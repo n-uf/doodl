@@ -24,6 +24,18 @@ import type { DrawModifiers } from "../types/input";
 export type KeyboardCommand = "undo" | "redo" | "delete" | "escape";
 
 /**
+ * Commands detected only when `onExtendedCommand` is set: Ctrl/Cmd+A selects
+ * all, arrows nudge by `[dx, dy]` (1, or 10 with Shift).
+ */
+export type ExtendedKeyboardCommand =
+  | "selectAll"
+  | { nudge: readonly [number, number] };
+
+/** Arrow nudge step, and with Shift (page units). */
+export const KEYBOARD_NUDGE_STEP = 1;
+export const KEYBOARD_NUDGE_STEP_SHIFT = 10;
+
+/**
  * Keyboard driver callbacks
  */
 export interface KeyboardDriverCallbacks {
@@ -34,6 +46,12 @@ export interface KeyboardDriverCallbacks {
    * returns nothing (void) keeps the earlier behaviour and prevents.
    */
   onCommand?: (command: KeyboardCommand) => boolean | void;
+  /**
+   * Called for select-all and arrow keys. Return true when the command was used:
+   * only then is the key's default action prevented, so arrows and Ctrl/Cmd+A
+   * stay with the page (scrolling, page navigation, text selection) otherwise.
+   */
+  onExtendedCommand?: (command: ExtendedKeyboardCommand) => boolean;
   /** Called when modifiers change */
   onModifiersChange?: (modifiers: DrawModifiers) => void;
 }
@@ -326,6 +344,37 @@ export class KeyboardDriver {
       // nothing keep working as before.
       const handler = this._callbacks.onCommand;
       if (handler && handler(command) !== false) event.preventDefault();
+      return;
+    }
+
+    if (this._callbacks.onExtendedCommand) {
+      const extended = this._detectExtendedCommand(event);
+      if (extended && this._callbacks.onExtendedCommand(extended)) {
+        event.preventDefault();
+      }
+    }
+  }
+
+  private _detectExtendedCommand(
+    e: KeyboardEvent
+  ): ExtendedKeyboardCommand | null {
+    const isCtrl = e.ctrlKey || e.metaKey;
+    if (isCtrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") {
+      return "selectAll";
+    }
+    if (isCtrl || e.altKey) return null;
+    const step = e.shiftKey ? KEYBOARD_NUDGE_STEP_SHIFT : KEYBOARD_NUDGE_STEP;
+    switch (e.key) {
+      case "ArrowLeft":
+        return { nudge: [-step, 0] };
+      case "ArrowRight":
+        return { nudge: [step, 0] };
+      case "ArrowUp":
+        return { nudge: [0, -step] };
+      case "ArrowDown":
+        return { nudge: [0, step] };
+      default:
+        return null;
     }
   }
 
@@ -356,14 +405,16 @@ export class KeyboardDriver {
 
   private _detectCommand(e: KeyboardEvent): KeyboardCommand | null {
     const isCtrl = e.ctrlKey || e.metaKey;
+    // With Shift held most layouts report "Z", not "z".
+    const letter = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
     // Undo: Ctrl+Z (without Shift)
-    if (isCtrl && e.key === "z" && !e.shiftKey) {
+    if (isCtrl && letter === "z" && !e.shiftKey) {
       return "undo";
     }
 
     // Redo: Ctrl+Shift+Z or Ctrl+Y
-    if ((isCtrl && e.key === "z" && e.shiftKey) || (isCtrl && e.key === "y")) {
+    if ((isCtrl && letter === "z" && e.shiftKey) || (isCtrl && letter === "y")) {
       return "redo";
     }
 

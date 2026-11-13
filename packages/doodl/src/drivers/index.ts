@@ -21,11 +21,14 @@ export type {
 // =============================================================================
 
 export {
+  KEYBOARD_NUDGE_STEP,
+  KEYBOARD_NUDGE_STEP_SHIFT,
   KeyboardDriver,
   createKeyboardDriver,
   isEditableKeyboardTarget,
 } from "./keyboard-driver";
 export type {
+  ExtendedKeyboardCommand,
   KeyboardCommand,
   KeyboardDriverCallbacks,
   KeyboardDriverOptions,
