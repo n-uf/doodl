@@ -14,6 +14,12 @@
  * spans paint as a mis-scaled ghost layer and annotation overlays diverge.
  * `@n-uf/doodl-react`'s text-layer.css (font-size / --total-scale-factor)
  * is pulled in via PageAnnotationLayer.
+ *
+ * Inside an `AnnotationDocumentProvider` (the `PdfAnnotationViewer` provides one)
+ * the page is one page view of the shared document, keyed by `pageId` (default:
+ * the page number): the pages share one selection, one undo history, one tool
+ * and one keyboard. Without a provider the page keeps a private document, as
+ * before.
  */
 
 import {
@@ -31,10 +37,11 @@ import {
 // PdfAnnotationPage is a common exclusive import path — keep shapes registered
 // even when consumers never import from @n-uf/doodl directly.
 registerBuiltinShapes();
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Page } from "react-pdf";
 // Side-effect: transparent, page-sized text layer for find/selection.
 import "react-pdf/dist/Page/TextLayer.css";
+import { usePdfTextLayer } from "../hooks/use-pdf-text-layer";
 import type { PageDimensions, PageRenderResult } from "../types";
 
 // =============================================================================
@@ -44,19 +51,28 @@ import type { PageDimensions, PageRenderResult } from "../types";
 export interface PdfAnnotationPageProps {
   /** Page number (1-indexed) */
   pageNumber: number;
+  /**
+   * The page's id in the shared annotation document (default: `pageNumber`).
+   * Only meaningful inside an `AnnotationDocumentProvider`.
+   */
+  pageId?: string | number;
   /** Current scale factor */
   scale: number;
   /** Shapes for this page (page coordinates) */
   shapes?: DrawShape[];
-  /** Current annotation tool */
+  /**
+   * Current annotation tool (default: `"select"` without a document). Inside a
+   * document the tool belongs to the document: it is set only when this prop is given.
+   */
   tool?: DrawTool;
-  /** Current annotation style */
+  /** Current annotation style (inside a document, set on it only when given) */
   style?: ShapeStyle;
   /** Whether annotations are enabled (default: true) */
   annotationsEnabled?: boolean;
   /**
    * Selection-only mode (default: false).
    * Disables draw/edit/drag/resize; pointer selection still works.
+   * Inside a document it is set on the document only when this prop is given.
    */
   readOnly?: boolean;
   /**
@@ -71,9 +87,17 @@ export interface PdfAnnotationPageProps {
   defaultActivationAnimation?: ActivationAnimationType;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
-  /** Callback when shapes change */
+  /**
+   * Callback when shapes change. Inside a document it fires only while this page
+   * is mounted: listen at the document (`useAnnotationDocument({ onShapesChange })`)
+   * to hear changes on unmounted pages too (undo on a far page).
+   */
   onShapesChange?: (shapes: DrawShape[]) => void;
-  /** Callback when history state changes */
+  /**
+   * Callback when history state changes.
+   * @deprecated Inside a document the history belongs to the document: use
+   * `useDocumentHistory(doc)` or `useAnnotationDocument({ onHistoryChange })`.
+   */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Callback when page dimensions are known */
   onDimensionsChange?: (dimensions: PageDimensions) => void;
@@ -115,12 +139,13 @@ export interface PdfAnnotationPageProps {
  */
 export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   pageNumber,
+  pageId,
   scale,
   shapes,
-  tool = "select",
+  tool,
   style,
   annotationsEnabled = true,
-  readOnly = false,
+  readOnly,
   enablePing = true,
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
@@ -135,10 +160,9 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   className = "",
   style_,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [textLayerElement, setTextLayerElement] = useState<HTMLElement | null>(
-    null
-  );
+  // The page container and its captured text layer. `refresh` cancels its pending
+  // animation frame when the page unmounts (a layer that is gone must not be captured).
+  const { containerRef, textLayerElement, refresh } = usePdfTextLayer();
   const [pageDimensions, setPageDimensions] = useState<PageDimensions | null>(
     null
   );
@@ -161,31 +185,15 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
       onRenderSuccess?.(page);
 
       // Capture text layer after render
-      requestAnimationFrame(() => {
-        const container = containerRef.current;
-        if (container) {
-          const textLayer = container.querySelector(
-            ".react-pdf__Page__textContent"
-          ) as HTMLElement | null;
-          setTextLayerElement(textLayer);
-        }
-      });
+      refresh();
     },
-    [onDimensionsChange, onRenderSuccess]
+    [onDimensionsChange, onRenderSuccess, refresh]
   );
 
   // Re-capture text layer when scale prop changes
   useEffect(() => {
-    requestAnimationFrame(() => {
-      const container = containerRef.current;
-      if (container) {
-        const textLayer = container.querySelector(
-          ".react-pdf__Page__textContent"
-        ) as HTMLElement | null;
-        setTextLayerElement(textLayer);
-      }
-    });
-  }, [scale]);
+    refresh();
+  }, [scale, refresh]);
 
   return (
     <div ref={containerRef} className={`relative ${className}`} style={style_}>
@@ -201,6 +209,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
       {/* Annotation Layer */}
       {annotationsEnabled && pageDimensions && (
         <PageAnnotationLayer
+          pageId={pageId ?? pageNumber}
           pageWidth={pageDimensions.width}
           pageHeight={pageDimensions.height}
           scale={scale}
