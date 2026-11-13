@@ -35,4 +35,11 @@ export interface DrawShape {
    * readers that do not know it ignore it. Old data without it loads by its page key.
    */
   pageId?: string;
+  /**
+   * Links marks that one action created together, such as the per-page parts of a
+   * text highlight dragged across a page break. The marks stay independent
+   * (selecting one does not select the others); one undo removes or restores them
+   * together because they were committed as one transaction. Old data has none.
+   */
+  groupId?: string;
 }

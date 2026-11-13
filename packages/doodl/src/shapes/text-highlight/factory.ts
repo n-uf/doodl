@@ -19,13 +19,15 @@ export const DEFAULT_TEXT_HIGHLIGHT_STYLE: ShapeStyle = {
 };
 
 /**
- * Create a text highlight shape
+ * Create a text highlight shape.
+ * `groupId` links the per-page parts of one selection that crossed pages.
  */
 export function createTextHighlightShape(
   rects: Bounds[],
   text: string,
   style: ShapeStyle = DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  anchor?: TextHighlightAnchor
+  anchor?: TextHighlightAnchor,
+  groupId?: string
 ): TextHighlightShape {
   return {
     id: generateShapeId(),
@@ -34,7 +36,13 @@ export function createTextHighlightShape(
     text,
     style: { ...style },
     anchor,
+    ...(groupId !== undefined ? { groupId } : {}),
   };
+}
+
+/** A new id for the marks one action creates together (see `DrawShape.groupId`). */
+export function generateShapeGroupId(): string {
+  return `group-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /**
