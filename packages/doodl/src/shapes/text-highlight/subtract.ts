@@ -134,18 +134,24 @@ function subtractFromHighlightShape(
   }
 
   // Check if we have multiple disconnected groups (splits)
-  const groups = groupConnectedRects(currentRects, options);
+  const groups = groupConnectedRects(currentRects, options, eraserRects);
 
   // The text always follows the rects: re-derive it from the remaining rects
   // when a text layer is available, otherwise keep it and flag it stale.
   const { textContext } = options;
+
+  // The anchor's offsets described the unedited range: once the rects changed
+  // (trim, erase, split) it no longer fits, on the modified shape and on every
+  // split piece. Other fields (behavior, consumer metadata) are kept; split
+  // pieces get new ids and share the original metadata.
+  const { anchor: _anchor, ...base } = shape;
 
   if (groups.length === 1) {
     // Single group - just modified
     return {
       remove: false,
       modified: refreshHighlightText(
-        { ...shape, rects: currentRects },
+        { ...base, rects: currentRects },
         textContext
       ),
       splits: [],
@@ -153,28 +159,24 @@ function subtractFromHighlightShape(
   }
 
   // Multiple groups - main shape gets first group, rest are splits.
-  // Each split keeps the original shape's fields (behavior, consumer
-  // metadata); the anchor is dropped because its offsets described the
-  // unsplit range.
   const [mainGroup, ...splitGroups] = groups;
 
   const modified = refreshHighlightText(
-    { ...shape, rects: mainGroup ?? [] },
+    { ...base, rects: mainGroup ?? [] },
     textContext
   );
 
-  const splits: TextHighlightShape[] = splitGroups.map((rects) => {
-    const { anchor: _anchor, ...rest } = shape;
-    return refreshHighlightText(
+  const splits: TextHighlightShape[] = splitGroups.map((rects) =>
+    refreshHighlightText(
       {
-        ...rest,
+        ...base,
         id: generateShapeId(),
         rects,
         style: { ...shape.style },
       },
       textContext
-    );
-  });
+    )
+  );
 
   return { remove: false, modified, splits };
 }
@@ -294,10 +296,16 @@ function areRectsEqual(a: Bounds[], b: Bounds[]): boolean {
 /**
  * Group rects into connected components (same row, adjacent X)
  * Used to detect when subtraction creates disconnected pieces
+ *
+ * Gaps up to 10px that existed before the erase stay connected. A gap that an
+ * eraser rect opened (the eraser lies across it) always splits, so every
+ * piece is a contiguous run of the layer's text rather than one shape whose
+ * text skips the erased characters.
  */
 function groupConnectedRects(
   rects: Bounds[],
-  options: SubtractOptions
+  options: SubtractOptions,
+  eraserRects: Bounds[] = []
 ): Bounds[][] {
   const { rowTolerance = 3 } = options;
 
@@ -326,7 +334,15 @@ function groupConnectedRects(
     const sameRow = rectsOnSameRow(rect, lastInGroup, rowTolerance);
     const xAdjacent = rect.x <= lastInGroup.x + lastInGroup.width + 10; // 10px gap allowed
 
-    if (sameRow && xAdjacent) {
+    const lastRight = lastInGroup.x + lastInGroup.width;
+    const openedByEraser = eraserRects.some(
+      (eraser) =>
+        rectsOnSameRow(eraser, rect, rowTolerance) &&
+        eraser.x < rect.x &&
+        eraser.x + eraser.width > lastRight
+    );
+
+    if (sameRow && xAdjacent && !openedByEraser) {
       currentGroup.push(rect);
     } else {
       groups.push(currentGroup);
