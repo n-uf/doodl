@@ -1,8 +1,9 @@
 /**
  * Text extraction for freehand shapes
  *
- * Freehand paths use DOM intersection to find text within their bounding box,
- * snapped to whole words (a word is taken when at least half of it is inside).
+ * Freehand paths use DOM intersection to find text under the stroke and, when the
+ * path is closed, inside the loop it encloses, snapped to whole words (a word is
+ * taken when at least half of it is covered).
  */
 
 import type {
@@ -11,13 +12,15 @@ import type {
   TextExtractor,
 } from "../common/types/text-extract";
 import { extractTextFromBounds } from "../common/utils/text-intersection";
-import { getFreehandBounds, type FreehandShape } from "./types";
+import { getTextAreaBounds } from "../common/utils/text-region";
+import type { FreehandShape } from "./types";
 
 /**
  * Extract text from a freehand shape
  *
- * Finds text in the DOM text layer that intersects with the path's bounding box.
- * Note: Uses rectangular bounds, not precise path intersection.
+ * Coverage is the swept stroke (the path widened by its stroke width, a hairline
+ * at least) plus, for a closed path, the area it encloses: a highlighter stroke
+ * across a line takes the words it crosses, a lasso takes the words it encloses.
  */
 export const extractText: TextExtractor<FreehandShape> = (
   shape,
@@ -27,19 +30,27 @@ export const extractText: TextExtractor<FreehandShape> = (
     return { content: "", source: "none" };
   }
 
-  const bounds = getFreehandBounds(shape);
-
-  // Handle empty path
-  if (bounds.width === 0 || bounds.height === 0) {
+  // Handle empty path (a perfectly straight stroke has zero-height bounds but is not empty)
+  if (shape.points.length === 0) {
     return { content: "", source: "none" };
   }
 
+  // The stroke width is in page units, or in screen px when the style says so.
+  const strokeWidth = shape.style.strokeWidth ?? 2;
+  const geometry = {
+    kind: "freehand",
+    points: shape.points,
+    closed: shape.closed,
+    strokeWidth: shape.style.screenSpaceStroke
+      ? strokeWidth / context.scale
+      : strokeWidth,
+  } as const;
   const text = extractTextFromBounds(
     context.textLayer,
-    bounds,
+    getTextAreaBounds(geometry),
     context.scale,
     context.offset,
-    { snap: "word" }
+    { snap: "word", geometry }
   );
 
   if (!text) {

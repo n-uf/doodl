@@ -6,6 +6,13 @@
  */
 
 import type { Bounds } from "../../../types/geometry";
+import {
+  createTextRegion,
+  getTextAreaBounds,
+  scaleTextAreaGeometry,
+  type TextAreaGeometry,
+  type TextRegion,
+} from "./text-region";
 
 // =============================================================================
 // TYPES
@@ -680,9 +687,19 @@ function trimEdges(text: string): string {
  *    punctuation (`: ; , . ! ?`, dashes, bullets) trimmed. Brackets, quotes,
  *    currency signs and inner punctuation stay.
  *
+ * With a `region` (the mark's own outline, in the same space as the characters)
+ * "inside" follows the outline instead of `area`: a character is inside when
+ * `region.containsChar` says so, a word is taken when at least half of its width
+ * (half of its box area when rotated) is made of inside characters, and rule 3
+ * touches words with `region.touchesBox`. `area` is then the region's bounding box.
+ *
  * Pure: takes measured characters and the area in the same coordinate space.
  */
-function snapToWords(chars: MeasuredChar[], area: Bounds): string {
+function snapToWords(
+  chars: MeasuredChar[],
+  area: Bounds,
+  region?: TextRegion
+): string {
   const usable = chars.filter((c) => c.rect.width > 0 || c.rect.height > 0);
 
   // Rotated spans (vertical, diagonal) keep their text order as one run each;
@@ -713,6 +730,7 @@ function snapToWords(chars: MeasuredChar[], area: Bounds): string {
   const taken = words.filter((w) => {
     // A punctuation-only word (a dash, a bullet) says nothing and must not block rule 3.
     if (trimEdges(w.text) === "") return false;
+    if (region) return coveredShare(w, region) >= WORD_TAKE_RATIO - 1e-9;
     if (w.rotated) {
       // A rotated word has no line: half of its box must be inside the mark.
       const insideW = Math.min(w.right, areaRight) - Math.max(w.left, area.x);
@@ -732,19 +750,47 @@ function snapToWords(chars: MeasuredChar[], area: Bounds): string {
     return inside / width >= WORD_TAKE_RATIO - 1e-9;
   });
 
-  const chosen = taken.length > 0 ? taken : touchedWordsOnBestLine(lineWords, area);
+  const chosen =
+    taken.length > 0 ? taken : touchedWordsOnBestLine(lineWords, area, region);
 
   return trimEdges(chosen.map((w) => w.text).join(" "));
 }
 
 /**
- * Rule 3: the words `area` touches, on the single line that overlaps `area`
- * vertically the most (ties: the line whose centre is closer to the centre of
- * `area`). Never words from a neighbouring line.
+ * Share of a word that lies inside `region`: the width of its inside characters
+ * over its width (box area for a rotated word, which has no line).
+ */
+function coveredShare(word: TextWord, region: TextRegion): number {
+  const weight = (c: MeasuredChar): number =>
+    word.rotated ? c.rect.width * c.rect.height : c.rect.width;
+  let total = 0;
+  let inside = 0;
+  let insideCount = 0;
+  for (const c of word.chars) {
+    const isInside = region.containsChar(c.rect);
+    total += weight(c);
+    if (isInside) {
+      inside += weight(c);
+      insideCount++;
+    }
+  }
+  return total > 0 ? inside / total : insideCount / word.chars.length;
+}
+
+/**
+ * Rule 3: the words `area` touches (`region` when given: its outline, not its
+ * bounding box), on the single line that overlaps `area` vertically the most
+ * (ties: the line whose centre is closer to the centre of `area`). Never words
+ * from a neighbouring line.
+ *
+ * With a `region` the overlap is how much of the touched characters' height the
+ * outline covers, so a corner of a big diagonal mark that only nicks a line is a
+ * graze like any other.
  */
 function touchedWordsOnBestLine(
   lineWords: TextWord[][],
-  area: Bounds
+  area: Bounds,
+  region?: TextRegion
 ): TextWord[] {
   const areaBottom = area.y + area.height;
   const areaCenter = area.y + area.height / 2;
@@ -752,15 +798,21 @@ function touchedWordsOnBestLine(
     null;
 
   for (const words of lineWords) {
-    const touched = words.filter((w) =>
-      w.chars.some((c) => boxesOverlap(c.rect, area))
+    const touchedChars = words.flatMap((w) =>
+      w.chars.filter((c) =>
+        region ? region.touchesBox(c.rect) : boxesOverlap(c.rect, area)
+      )
     );
-    if (touched.length === 0) continue;
+    if (touchedChars.length === 0) continue;
+    const touchedSet = new Set(touchedChars);
+    const touched = words.filter((w) => w.chars.some((c) => touchedSet.has(c)));
 
     const rects = words.flatMap((w) => w.chars.map((c) => c.rect));
     const top = Math.min(...rects.map((r) => r.y));
     const bottom = Math.max(...rects.map((r) => r.y + r.height));
-    const overlap = Math.min(bottom, areaBottom) - Math.max(top, area.y);
+    const overlap = region
+      ? Math.max(...touchedChars.map((c) => region.coveredHeight(c.rect)))
+      : Math.min(bottom, areaBottom) - Math.max(top, area.y);
     // A graze (a big mark around a signature below the line) is not a mark on the
     // line: it must cover half the line's height, or have its centre on the line.
     const centerOnLine = areaCenter >= top && areaCenter <= bottom;
@@ -893,6 +945,13 @@ export type TextSnapMode = "char" | "word";
 export interface ExtractTextOptions {
   /** How the text is cut at the edge of the bounds. Default `"char"`. */
   snap?: TextSnapMode;
+  /**
+   * The mark's own outline in canvas coordinates (rotated rect, ellipse, polygon,
+   * freehand stroke or lasso). With `snap: "word"` "inside" follows this outline
+   * instead of the bounding box, and its own bounds replace `bounds`. Ignored by
+   * `snap: "char"`.
+   */
+  geometry?: TextAreaGeometry;
 }
 
 /**
@@ -930,7 +989,19 @@ export function extractTextFromBounds(
   );
 
   if (options.snap === "word") {
-    const picked = selectWordCandidates(nodes, bounds).flatMap((i) => {
+    // The outline's own bounds shortlist the nodes; the outline decides inside.
+    const region = options.geometry
+      ? createTextRegion(
+          scaleTextAreaGeometry(
+            options.geometry,
+            scale,
+            layerRect.left - offset.x,
+            layerRect.top - offset.y
+          )
+        )
+      : undefined;
+    const area = options.geometry ? getTextAreaBounds(options.geometry) : bounds;
+    const picked = selectWordCandidates(nodes, area).flatMap((i) => {
       const node = nodes[i];
       return node ? [node] : [];
     });
@@ -939,7 +1010,8 @@ export function extractTextFromBounds(
     }
     return snapToWords(
       measureChars(picked.map((node) => node.textNode)),
-      toScreenBounds(bounds, layerRect, scale, offset)
+      region?.bounds ?? toScreenBounds(area, layerRect, scale, offset),
+      region
     );
   }
 

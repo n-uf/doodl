@@ -1,8 +1,9 @@
 /**
  * Text extraction for ellipse shapes
  *
- * Ellipses use DOM intersection to find text within their bounding box, snapped
- * to whole words (a word is taken when at least half of it is inside).
+ * Ellipses use DOM intersection to find text under their own outline (rotation
+ * included), snapped to whole words (a word is taken when at least half of it is
+ * inside the ellipse).
  */
 
 import type {
@@ -11,13 +12,14 @@ import type {
   TextExtractor,
 } from "../common/types/text-extract";
 import { extractTextFromBounds } from "../common/utils/text-intersection";
-import { getEllipseBounds, type EllipseShape } from "./types";
+import { getTextAreaBounds } from "../common/utils/text-region";
+import type { EllipseShape } from "./types";
 
 /**
  * Extract text from an ellipse shape
  *
- * Finds text in the DOM text layer that intersects with the ellipse's bounding box.
- * Note: Uses rectangular bounds, not precise ellipse intersection.
+ * Finds text in the DOM text layer under the ellipse itself, not its bounding
+ * box: words in the corners of the box that the ellipse does not cover are left out.
  */
 export const extractText: TextExtractor<EllipseShape> = (
   shape,
@@ -27,13 +29,20 @@ export const extractText: TextExtractor<EllipseShape> = (
     return { content: "", source: "none" };
   }
 
-  const bounds = getEllipseBounds(shape);
+  const geometry = {
+    kind: "ellipse",
+    cx: shape.cx,
+    cy: shape.cy,
+    rx: shape.rx,
+    ry: shape.ry,
+    rotation: shape.rotation,
+  } as const;
   const text = extractTextFromBounds(
     context.textLayer,
-    bounds,
+    getTextAreaBounds(geometry),
     context.scale,
     context.offset,
-    { snap: "word" }
+    { snap: "word", geometry }
   );
 
   if (!text) {

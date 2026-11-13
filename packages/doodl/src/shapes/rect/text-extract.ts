@@ -1,8 +1,9 @@
 /**
  * Text extraction for rectangle shapes
  *
- * Rectangles use DOM intersection to find text within their bounds, snapped to
- * whole words (a word is taken when at least half of it is inside).
+ * Rectangles use DOM intersection to find text within their bounds (their
+ * rotated outline when they carry a rotation), snapped to whole words (a word is
+ * taken when at least half of it is inside).
  * Falls back to stored text property when DOM extraction fails.
  */
 
@@ -12,6 +13,7 @@ import type {
   TextExtractor,
 } from "../common/types/text-extract";
 import { extractTextFromBounds } from "../common/utils/text-intersection";
+import { getTextAreaBounds } from "../common/utils/text-region";
 import { getRectBounds, type RectShape } from "./types";
 
 /**
@@ -37,13 +39,23 @@ export const extractText: TextExtractor<RectShape> = (
 
   // Text layer available - always use DOM extraction result
   // Empty string is valid (shape over blank zone)
-  const bounds = getRectBounds(shape);
+  // A rotated rect is matched by its own outline; an upright one by its bounds.
+  const geometry = shape.rotation
+    ? ({
+        kind: "rect",
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        rotation: shape.rotation,
+      } as const)
+    : undefined;
   const text = extractTextFromBounds(
     context.textLayer,
-    bounds,
+    geometry ? getTextAreaBounds(geometry) : getRectBounds(shape),
     context.scale,
     context.offset,
-    { snap: "word" }
+    geometry ? { snap: "word", geometry } : { snap: "word" }
   );
 
   return {
