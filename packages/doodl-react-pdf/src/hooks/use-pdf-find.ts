@@ -3,9 +3,12 @@
 /**
  * usePdfFind - Reusable find-in-PDF state machine
  *
- * Wraps `findTextInTextLayer` (from `@n-uf/doodl`) with:
+ * Wraps `findTextInTextLayerDetailed` (from `@n-uf/doodl`) with:
  * - debounced multi-page search across whatever text layers the consumer
  *   currently has rendered (single page, exploded/scroll, virtualized, …)
+ * - a re-search when the page list changes or a page's text layer renders /
+ *   re-renders (a MutationObserver per searched layer), keeping the active
+ *   match by identity so a virtualised scroll does not jump back to match 1
  * - ephemeral highlight shapes per match (backdrop behavior: not
  *   persisted/selectable/tracked — safe to merge into a page's shape array
  *   without touching real annotations or undo history)
@@ -22,12 +25,12 @@
  */
 
 import {
-  findTextInTextLayer,
+  findTextInTextLayerDetailed,
   type DrawShape,
   type RectShape,
   type ShapeStyle,
 } from "@n-uf/doodl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // =============================================================================
 // TYPES
@@ -39,6 +42,12 @@ export interface FindMatchRef {
   page: number;
   /** Index of this match within its page's results */
   matchIndexOnPage: number;
+  /**
+   * Start index of the match in the page's concatenated text-layer text.
+   * Stable across re-searches and zoom, so `page` + `startIndex` identifies a
+   * match (`matchIndexOnPage` can shift when matches appear before it).
+   */
+  startIndex: number;
   /** Shape id of the match's primary (first-bound) highlight rect — ping target */
   shapeId: string;
   /** Matched text */
@@ -64,9 +73,17 @@ export interface UsePdfFindOptions {
   getScale: (page: number) => number;
   /** Case-sensitive search (default: false) */
   caseSensitive?: boolean;
-  /** Debounce (ms) before re-searching on query/page changes (default: 200) */
+  /**
+   * Whole-word matching (default: false = substring). Initial value, like
+   * `caseSensitive`; passes `matchMode: "word"` to the search when on.
+   */
+  wholeWord?: boolean;
+  /** Debounce (ms) before re-searching on query/option changes (default: 200) */
   debounceMs?: number;
-  /** Max matches per page passed to `findTextInTextLayer` (default: 50) */
+  /**
+   * Max matches per page passed to `findTextInTextLayerDetailed`
+   * (default: 50). Pages cut short are listed in `truncatedPages`.
+   */
   maxMatchesPerPage?: number;
   /** Style for non-active match highlights (default: amber fill, no stroke) */
   matchStyle?: ShapeStyle;
@@ -82,6 +99,9 @@ export interface UsePdfFindReturn {
   /** Case-sensitive toggle */
   caseSensitive: boolean;
   setCaseSensitive: (value: boolean) => void;
+  /** Whole-word toggle (default: false = substring) */
+  wholeWord: boolean;
+  setWholeWord: (value: boolean) => void;
   /** All matches across the searched pages, in page/document order */
   matches: FindMatchRef[];
   /** Index of the active match within `matches`, or -1 when none */
@@ -89,7 +109,9 @@ export interface UsePdfFindReturn {
   /** The active match, or null */
   activeMatch: FindMatchRef | null;
   /**
-   * Bumped whenever the active match changes (search landing, next, prev).
+   * Bumped whenever the active match changes (new search landing, next, prev,
+   * or a re-search that had to move the active match). A re-search that keeps
+   * the same active match (pages changed, a layer rendered) does not bump it.
    * Watch this (plus `activeMatch`) to scroll-into-view + ping.
    */
   locateToken: number;
@@ -103,6 +125,25 @@ export interface UsePdfFindReturn {
   getShapesForPage: (page: number) => DrawShape[];
   /** True while a debounced search is pending/running */
   isSearching: boolean;
+  /**
+   * True when at least one page has more matches than `maxMatchesPerPage`,
+   * so `matches` is not the complete list.
+   */
+  truncated: boolean;
+  /** Pages (in search order) whose match list was cut at `maxMatchesPerPage` */
+  truncatedPages: number[];
+  /**
+   * Run a pending debounced search now (no-op when none is pending). A
+   * following `next()`/`prev()` navigates the fresh results.
+   */
+  flush: () => void;
+  /**
+   * Re-search soon (debounced), keeping the active match. Call it when a text
+   * layer changed in a way the hook cannot see (e.g. a layer element that
+   * mounted after the page list was set). Content changes of already mounted
+   * layers are picked up automatically.
+   */
+  refresh: () => void;
 }
 
 // =============================================================================
@@ -111,6 +152,8 @@ export interface UsePdfFindReturn {
 
 const DEFAULT_DEBOUNCE_MS = 200;
 const DEFAULT_MAX_MATCHES_PER_PAGE = 50;
+/** Settle time (ms) after a text-layer mutation before re-searching. */
+const LAYER_SETTLE_MS = 100;
 const FIND_SHAPE_PREFIX = "find-match";
 
 /**
@@ -158,7 +201,66 @@ function findMatchShapeId(page: number, matchIndex: number, boundIndex: number):
 interface PageMatches {
   page: number;
   /** One entry per match on this page; each entry is its bounds rects. */
-  matches: { text: string; bounds: { x: number; y: number; width: number; height: number }[] }[];
+  matches: {
+    text: string;
+    startIndex: number;
+    bounds: { x: number; y: number; width: number; height: number }[];
+  }[];
+}
+
+/** Everything one search produced; replaced as a whole. */
+interface FindState {
+  pageMatches: PageMatches[];
+  matches: FindMatchRef[];
+  activeIndex: number;
+  truncatedPages: number[];
+}
+
+const EMPTY_STATE: FindState = {
+  pageMatches: [],
+  matches: [],
+  activeIndex: -1,
+  truncatedPages: [],
+};
+
+/** Flatten per-page results into the page-ordered match list. */
+function flattenMatches(pageMatches: PageMatches[]): FindMatchRef[] {
+  const flat: FindMatchRef[] = [];
+  for (const pageEntry of pageMatches) {
+    pageEntry.matches.forEach((match, matchIndexOnPage) => {
+      flat.push({
+        page: pageEntry.page,
+        matchIndexOnPage,
+        startIndex: match.startIndex,
+        shapeId: findMatchShapeId(pageEntry.page, matchIndexOnPage, 0),
+        text: match.text,
+      });
+    });
+  }
+  return flat;
+}
+
+/**
+ * Pick the active match of a new result list: the previously active match when
+ * it is still there (page + start index), else the nearest match after it
+ * (the last one when none follows), else the first.
+ */
+function pickActiveIndex(
+  matches: FindMatchRef[],
+  previous: FindMatchRef | null
+): number {
+  if (matches.length === 0) return -1;
+  if (previous === null) return 0;
+  const exact = matches.findIndex(
+    (m) => m.page === previous.page && m.startIndex === previous.startIndex
+  );
+  if (exact >= 0) return exact;
+  const after = matches.findIndex(
+    (m) =>
+      m.page > previous.page ||
+      (m.page === previous.page && m.startIndex > previous.startIndex)
+  );
+  return after >= 0 ? after : matches.length - 1;
 }
 
 // =============================================================================
@@ -171,6 +273,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     getTextLayer,
     getScale,
     caseSensitive: caseSensitiveProp,
+    wholeWord: wholeWordProp,
     debounceMs = DEFAULT_DEBOUNCE_MS,
     maxMatchesPerPage = DEFAULT_MAX_MATCHES_PER_PAGE,
     matchStyle = DEFAULT_MATCH_STYLE,
@@ -178,170 +281,285 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   } = options;
 
   const [query, setQueryState] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(caseSensitiveProp ?? false);
-  const [pageMatches, setPageMatches] = useState<PageMatches[]>([]);
-  const [activeIndex, setActiveIndex] = useState(-1);
+  const [caseSensitive, setCaseSensitiveState] = useState(
+    caseSensitiveProp ?? false
+  );
+  const [wholeWord, setWholeWordState] = useState(wholeWordProp ?? false);
+  const [state, setState] = useState<FindState>(EMPTY_STATE);
   const [locateToken, setLocateToken] = useState(0);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Stable refs for values read inside the debounced search (avoid stale closures
-  // without re-triggering the debounce timer on every render).
+  // Everything a (debounced / observer-driven) search reads lives in refs that
+  // are written synchronously, so a search that fires later always sees the
+  // current pages, query and options — never the ones captured when it was
+  // scheduled.
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const getTextLayerRef = useRef(getTextLayer);
   getTextLayerRef.current = getTextLayer;
   const getScaleRef = useRef(getScale);
   getScaleRef.current = getScale;
+  const maxMatchesRef = useRef(maxMatchesPerPage);
+  maxMatchesRef.current = maxMatchesPerPage;
+  const debounceMsRef = useRef(debounceMs);
+  debounceMsRef.current = debounceMs;
+  const queryRef = useRef("");
+  const caseSensitiveRef = useRef(caseSensitive);
+  const wholeWordRef = useRef(wholeWord);
+  // Latest committed result, readable before React re-renders (flush + next).
+  const stateRef = useRef<FindState>(EMPTY_STATE);
+
+  const commitState = useCallback((nextState: FindState) => {
+    stateRef.current = nextState;
+    setState(nextState);
+  }, []);
 
   const debounceHandleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchTokenRef = useRef(0);
+  /** A pending debounced search came from a query change (lands on match 1). */
+  const pendingFreshRef = useRef(false);
+  const layerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const observersRef = useRef(
+    new Map<number, { layer: HTMLElement; observer: MutationObserver }>()
+  );
 
+  const disconnectObservers = useCallback(() => {
+    for (const entry of observersRef.current.values()) {
+      entry.observer.disconnect();
+    }
+    observersRef.current.clear();
+    if (layerTimerRef.current !== null) {
+      clearTimeout(layerTimerRef.current);
+      layerTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Search every page in the current list, synchronously.
+   *
+   * `fresh` (the query changed) lands on the first match and bumps the locate
+   * token. Otherwise the active match is kept by identity (page + start index),
+   * or moves to the nearest match after it, and the token is bumped only when
+   * the active match actually changed.
+   */
   const runSearch = useCallback(
-    (searchQuery: string, searchPages: number[], nextCaseSensitive: boolean) => {
-      const token = ++searchTokenRef.current;
+    (fresh: boolean) => {
+      const searchQuery = queryRef.current;
       if (searchQuery.trim().length === 0) {
-        setPageMatches([]);
-        setActiveIndex(-1);
+        commitState(EMPTY_STATE);
         setIsSearching(false);
+        disconnectObservers();
         return;
       }
 
-      setIsSearching(true);
       const results: PageMatches[] = [];
-      for (const page of searchPages) {
+      const truncatedPages: number[] = [];
+      for (const page of pagesRef.current) {
         const layer = getTextLayerRef.current(page);
         if (!layer) continue;
         const scale = getScaleRef.current(page);
-        const found = findTextInTextLayer(searchQuery, layer, {
+        const found = findTextInTextLayerDetailed(searchQuery, layer, {
           scale,
-          ignoreCase: !nextCaseSensitive,
-          maxMatches: maxMatchesPerPage,
+          ignoreCase: !caseSensitiveRef.current,
+          maxMatches: maxMatchesRef.current,
+          matchMode: wholeWordRef.current ? "word" : "substring",
         });
-        if (found.length > 0) {
+        if (found.truncated) truncatedPages.push(page);
+        if (found.matches.length > 0) {
           results.push({
             page,
-            matches: found.map((m) => ({ text: m.text, bounds: m.bounds })),
+            matches: found.matches.map((m) => ({
+              text: m.text,
+              startIndex: m.startIndex,
+              bounds: m.bounds,
+            })),
           });
         }
       }
 
-      // A newer search superseded this one while it ran — drop the result.
-      if (token !== searchTokenRef.current) return;
+      const previous = stateRef.current;
+      const previousActive =
+        fresh || previous.activeIndex < 0
+          ? null
+          : (previous.matches[previous.activeIndex] ?? null);
+      const flat = flattenMatches(results);
+      const activeIndex = pickActiveIndex(flat, previousActive);
+      const nextActive = activeIndex >= 0 ? flat[activeIndex]! : null;
+      const activeChanged =
+        nextActive !== null &&
+        (previousActive === null ||
+          nextActive.page !== previousActive.page ||
+          nextActive.startIndex !== previousActive.startIndex);
 
-      setPageMatches(results);
-      const hasMatches = results.some((r) => r.matches.length > 0);
-      setActiveIndex(hasMatches ? 0 : -1);
+      commitState({
+        pageMatches: results,
+        matches: flat,
+        activeIndex,
+        truncatedPages,
+      });
+      if (activeChanged) setLocateToken((t) => t + 1);
       setIsSearching(false);
     },
-    [maxMatchesPerPage]
+    [commitState, disconnectObservers]
   );
 
+  const flush = useCallback(() => {
+    if (debounceHandleRef.current === null) return;
+    clearTimeout(debounceHandleRef.current);
+    debounceHandleRef.current = null;
+    const fresh = pendingFreshRef.current;
+    pendingFreshRef.current = false;
+    runSearch(fresh);
+  }, [runSearch]);
+
   const scheduleSearch = useCallback(
-    (nextQuery: string, nextPages: number[], nextCaseSensitive: boolean) => {
+    (fresh: boolean) => {
+      pendingFreshRef.current = pendingFreshRef.current || fresh;
       if (debounceHandleRef.current !== null) {
         clearTimeout(debounceHandleRef.current);
       }
+      if (queryRef.current.trim().length > 0) setIsSearching(true);
       debounceHandleRef.current = setTimeout(() => {
-        runSearch(nextQuery, nextPages, nextCaseSensitive);
-      }, debounceMs);
+        debounceHandleRef.current = null;
+        const wasFresh = pendingFreshRef.current;
+        pendingFreshRef.current = false;
+        runSearch(wasFresh);
+      }, debounceMsRef.current);
     },
-    [debounceMs, runSearch]
+    [runSearch]
   );
 
   const setQuery = useCallback(
     (next: string) => {
+      queryRef.current = next;
       setQueryState(next);
-      scheduleSearch(next, pages, caseSensitive);
+      scheduleSearch(true);
     },
-    [scheduleSearch, pages, caseSensitive]
+    [scheduleSearch]
   );
 
-  const setCaseSensitiveAndResearch = useCallback(
+  const setCaseSensitive = useCallback(
     (value: boolean) => {
-      setCaseSensitive(value);
-      scheduleSearch(query, pages, value);
+      caseSensitiveRef.current = value;
+      setCaseSensitiveState(value);
+      scheduleSearch(false);
     },
-    [scheduleSearch, query, pages]
+    [scheduleSearch]
   );
+
+  const setWholeWord = useCallback(
+    (value: boolean) => {
+      wholeWordRef.current = value;
+      setWholeWordState(value);
+      scheduleSearch(false);
+    },
+    [scheduleSearch]
+  );
+
+  /**
+   * Watch the text layer of every searched page: when its spans are added or
+   * replaced (first render, zoom, re-render) search again, keeping the active
+   * match. A layer that exists but is still empty is retried this way too.
+   */
+  const syncObservers = useCallback(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const observers = observersRef.current;
+    const wanted = new Set(pagesRef.current);
+    for (const [page, entry] of observers) {
+      if (!wanted.has(page)) {
+        entry.observer.disconnect();
+        observers.delete(page);
+      }
+    }
+    for (const page of wanted) {
+      const layer = getTextLayerRef.current(page);
+      const existing = observers.get(page);
+      if (existing !== undefined && existing.layer === layer) continue;
+      existing?.observer.disconnect();
+      observers.delete(page);
+      if (!layer) continue;
+      const observer = new MutationObserver(() => {
+        if (layerTimerRef.current !== null) clearTimeout(layerTimerRef.current);
+        layerTimerRef.current = setTimeout(() => {
+          layerTimerRef.current = null;
+          if (queryRef.current.trim().length === 0) return;
+          // A pending query search will read the new layer itself.
+          if (debounceHandleRef.current !== null) return;
+          runSearch(false);
+        }, LAYER_SETTLE_MS);
+      });
+      observer.observe(layer, { childList: true });
+      observers.set(page, { layer, observer });
+    }
+  }, [runSearch]);
+
+  const refresh = useCallback(() => {
+    if (queryRef.current.trim().length === 0) return;
+    syncObservers();
+    scheduleSearch(false);
+  }, [scheduleSearch, syncObservers]);
 
   // Re-search (immediately, no debounce) when the set of searchable pages
-  // changes and a query is active — e.g. more pages mount during scroll.
+  // changes and a query is active — e.g. more pages mount during scroll. The
+  // active match is kept, so a virtualised scroll does not jump back to 1.
   const pagesKey = pages.join(",");
   useEffect(() => {
-    if (query.trim().length === 0) return;
-    runSearch(query, pages, caseSensitive);
+    if (queryRef.current.trim().length === 0) return;
+    runSearch(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run keyed on pagesKey, not the pages array identity
   }, [pagesKey]);
+
+  // After every result, watch the layers of the searched pages (including
+  // ones that mounted since the previous search).
+  useEffect(() => {
+    if (queryRef.current.trim().length > 0) syncObservers();
+  }, [state, pagesKey, syncObservers]);
 
   useEffect(() => {
     return () => {
       if (debounceHandleRef.current !== null) {
         clearTimeout(debounceHandleRef.current);
       }
+      disconnectObservers();
     };
-  }, []);
+  }, [disconnectObservers]);
 
-  // Flatten to a stable, page-ordered match list.
-  const matches = useMemo<FindMatchRef[]>(() => {
-    const flat: FindMatchRef[] = [];
-    for (const pageEntry of pageMatches) {
-      pageEntry.matches.forEach((match, matchIndexOnPage) => {
-        flat.push({
-          page: pageEntry.page,
-          matchIndexOnPage,
-          shapeId: findMatchShapeId(pageEntry.page, matchIndexOnPage, 0),
-          text: match.text,
-        });
-      });
-    }
-    return flat;
-  }, [pageMatches]);
-
+  const { pageMatches, matches, activeIndex, truncatedPages } = state;
   const activeMatch = activeIndex >= 0 ? (matches[activeIndex] ?? null) : null;
 
-  const next = useCallback(() => {
-    setActiveIndex((prev) => {
-      if (matches.length === 0) return -1;
-      const nextIndex = prev < 0 ? 0 : (prev + 1) % matches.length;
-      return nextIndex;
-    });
-    setLocateToken((t) => t + 1);
-  }, [matches.length]);
-
-  const prev = useCallback(() => {
-    setActiveIndex((prevIndex) => {
-      if (matches.length === 0) return -1;
-      const nextIndex =
-        prevIndex <= 0 ? matches.length - 1 : prevIndex - 1;
-      return nextIndex;
-    });
-    setLocateToken((t) => t + 1);
-  }, [matches.length]);
-
-  // Bump locate on fresh search landing on a match too (index 0 selected above).
-  useEffect(() => {
-    if (activeIndex >= 0) {
+  const step = useCallback(
+    (direction: 1 | -1) => {
+      const current = stateRef.current;
+      const count = current.matches.length;
+      if (count === 0) return;
+      const index =
+        direction === 1
+          ? current.activeIndex < 0
+            ? 0
+            : (current.activeIndex + 1) % count
+          : current.activeIndex <= 0
+            ? count - 1
+            : current.activeIndex - 1;
+      commitState({ ...current, activeIndex: index });
       setLocateToken((t) => t + 1);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on new result sets, not every activeIndex change (next/prev bump themselves)
-  }, [pageMatches]);
+    },
+    [commitState]
+  );
+
+  const next = useCallback(() => step(1), [step]);
+  const prev = useCallback(() => step(-1), [step]);
 
   const clear = useCallback(() => {
     if (debounceHandleRef.current !== null) {
       clearTimeout(debounceHandleRef.current);
       debounceHandleRef.current = null;
     }
-    searchTokenRef.current += 1;
+    pendingFreshRef.current = false;
+    queryRef.current = "";
     setQueryState("");
-    setPageMatches([]);
-    setActiveIndex(-1);
+    commitState(EMPTY_STATE);
     setIsSearching(false);
-  }, []);
-
-  // Clear highlights on unmount.
-  useEffect(() => {
-    return () => {
-      setPageMatches([]);
-    };
-  }, []);
+    disconnectObservers();
+  }, [commitState, disconnectObservers]);
 
   const getShapesForPage = useCallback(
     (page: number): DrawShape[] => {
@@ -379,7 +597,9 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     query,
     setQuery,
     caseSensitive,
-    setCaseSensitive: setCaseSensitiveAndResearch,
+    setCaseSensitive,
+    wholeWord,
+    setWholeWord,
     matches,
     activeIndex,
     activeMatch,
@@ -389,5 +609,9 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     clear,
     getShapesForPage,
     isSearching,
+    truncated: truncatedPages.length > 0,
+    truncatedPages,
+    flush,
+    refresh,
   };
 }
