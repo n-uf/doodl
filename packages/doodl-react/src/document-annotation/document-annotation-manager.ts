@@ -3,17 +3,31 @@
  *
  * Central manager for multi-page document annotations.
  * Supports both focus mode (single page) and exploded mode (all pages).
- * Configurable history: per-page or global, with mode-specific settings.
+ *
+ * @deprecated An adapter over `AnnotationDocument` (`manager.document`), kept
+ * working for one release cycle. Create the document with `useAnnotationDocument`
+ * (or `createAnnotationDocument`), join pages with `AnnotationDocumentProvider` and
+ * `PageAnnotationLayer`, and read selection and history with `useDocumentSelection`
+ * and `useDocumentHistory`. Differences from the old standalone manager:
+ * - History is the document's: patch-based (undo reverts only the entry's own
+ *   changes). The view mode no longer changes history; the history mode is chosen
+ *   once, at construction, from `historyConfig` for the initial view mode
+ *   (`"per-page"` becomes the document's per-page history, `"global"` its one
+ *   ordered stack). `transitionBehavior` is ignored.
+ * - Setting a page's shapes to what it already holds changes and records nothing.
+ * - `PageAnnotationState.history` is always empty.
  */
 
 import {
   DEFAULT_SHAPE_STYLE,
+  createAnnotationDocument,
+  type AnnotationDocument,
   type DrawShape,
   type DrawTool,
+  type PageId,
   type ShapeStyle,
 } from "@n-uf/doodl";
-import { GlobalHistoryManager } from "./global-history";
-import { PerPageHistoryManager } from "./per-page-history";
+import { untagShapes } from "./shape-utils";
 import type {
   DocumentAnnotationData,
   DocumentAnnotationEventName,
@@ -29,26 +43,31 @@ import type {
 
 const DEFAULT_MAX_HISTORY = 50;
 
+/** Page size the adapter registers (US Letter in points) until a layer defines the real one. */
+const PLACEHOLDER_PAGE = { width: 612, height: 792 };
+
+/** Origins of changes that are not edits (they do not make a page dirty). */
+const CLEAN_ORIGINS = new Set(["init", "import"]);
+
 type EventCallback<T extends DocumentAnnotationEventName> =
   DocumentAnnotationEvents[T];
 
+/**
+ * @deprecated Use `AnnotationDocument` (see the class comment).
+ */
 export class DocumentAnnotationManager {
-  // Page state
-  private _pages: Map<number, PageAnnotationState> = new Map();
+  // The document that holds marks, selection, tool, style, active page and history
+  private _doc: AnnotationDocument;
   private _totalPages: number;
+  private _dirty = new Set<number>();
+  private _offDocument: (() => void)[] = [];
 
   // View state
   private _viewMode: ViewMode;
-  private _activePageNumber: number = 1;
 
-  // Tool/Style state
-  private _tool: DrawTool = "select";
-  private _style: ShapeStyle = { ...DEFAULT_SHAPE_STYLE };
-
-  // History managers
-  private _perPageHistory: PerPageHistoryManager;
-  private _globalHistory: GlobalHistoryManager;
+  // History
   private _historyConfig: HistoryConfig;
+  private _historyMode: HistoryMode;
 
   // Events
   private _listeners = new Map<
@@ -59,8 +78,6 @@ export class DocumentAnnotationManager {
   constructor(options: DocumentAnnotationManagerOptions) {
     this._totalPages = options.totalPages;
     this._viewMode = options.initialViewMode ?? "focus";
-    this._tool = options.initialTool ?? "select";
-    this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
 
     // History config
     this._historyConfig = options.historyConfig ?? {
@@ -68,21 +85,49 @@ export class DocumentAnnotationManager {
       focusMode: "per-page",
       transitionBehavior: "clear",
     };
+    this._historyMode = this._getHistoryModeFor(this._viewMode);
 
-    const maxHistory = options.maxHistorySize ?? DEFAULT_MAX_HISTORY;
-    this._perPageHistory = new PerPageHistoryManager(maxHistory);
-    this._globalHistory = new GlobalHistoryManager(maxHistory);
-
-    // Initialize pages
+    const pages: { id: PageId; width: number; height: number }[] = [];
     for (let i = 1; i <= this._totalPages; i++) {
-      const initialShapes = options.initialShapes?.get(i) ?? [];
-      this._pages.set(i, {
-        pageNumber: i,
-        shapes: initialShapes,
-        history: { undoStack: [], redoStack: [] },
-        isDirty: false,
-      });
+      pages.push({ id: String(i), ...PLACEHOLDER_PAGE });
     }
+    this._doc = createAnnotationDocument({
+      pages,
+      initialShapes: options.initialShapes
+        ? [...options.initialShapes].map(
+            ([page, shapes]) => [String(page), shapes.map((s) => ({ ...s }))] as const
+          )
+        : undefined,
+      tool: options.initialTool ?? "select",
+      style: options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE },
+      history: {
+        mode: this._historyMode === "per-page" ? "per-page" : "document",
+        maxEntries: options.maxHistorySize ?? DEFAULT_MAX_HISTORY,
+      },
+    });
+
+    const doc = this._doc;
+    this._offDocument = [
+      doc.on("shapesChange", (pageId, shapes, meta) => {
+        const pageNumber = Number(pageId);
+        if (!CLEAN_ORIGINS.has(meta.origin)) this._dirty.add(pageNumber);
+        this._emit("shapesChange", pageNumber, [...untagShapes(shapes)]);
+      }),
+      doc.on("historyChange", () => this._emitHistoryChange()),
+      doc.on("activePageChange", (pageId) => {
+        if (pageId !== null) this._emit("activePageChange", Number(pageId));
+      }),
+      doc.on("toolChange", (tool) => this._emit("toolChange", tool)),
+      doc.on("styleChange", (style) => this._emit("styleChange", { ...style })),
+    ];
+  }
+
+  /**
+   * The document behind this manager: pass it to `AnnotationDocumentProvider`
+   * (or `PageAnnotationLayer`'s `document` prop) to show its pages.
+   */
+  get document(): AnnotationDocument {
+    return this._doc;
   }
 
   // ===========================================================================
@@ -98,15 +143,16 @@ export class DocumentAnnotationManager {
   }
 
   get activePageNumber(): number {
-    return this._activePageNumber;
+    const active = this._doc.activePageId;
+    return active === null ? 1 : Number(active);
   }
 
   get tool(): DrawTool {
-    return this._tool;
+    return this._doc.tool;
   }
 
   get style(): ShapeStyle {
-    return { ...this._style };
+    return { ...this._doc.style };
   }
 
   get historyConfig(): HistoryConfig {
@@ -117,31 +163,28 @@ export class DocumentAnnotationManager {
   // PAGE OPERATIONS
   // ===========================================================================
 
+  private _hasPage(pageNumber: number): boolean {
+    return Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= this._totalPages;
+  }
+
   /**
    * Get shapes for a page
    */
   getPageShapes(pageNumber: number): DrawShape[] {
-    const page = this._pages.get(pageNumber);
-    return page ? [...page.shapes] : [];
+    if (!this._hasPage(pageNumber)) return [];
+    return [...untagShapes(this._doc.getPageShapes(String(pageNumber)))];
   }
 
   /**
    * Set shapes for a page (with history tracking)
    */
   setPageShapes(pageNumber: number, shapes: DrawShape[]): void {
-    const page = this._pages.get(pageNumber);
-    if (!page) return;
-
-    // Track in history
-    this._pushHistory(pageNumber, page.shapes);
-
-    // Update state
-    page.shapes = shapes.map((s) => ({ ...s }));
-    page.isDirty = true;
-
-    // Emit events
-    this._emit("shapesChange", pageNumber, page.shapes);
-    this._emitHistoryChange();
+    if (!this._hasPage(pageNumber)) return;
+    this._doc.setPageShapes(
+      String(pageNumber),
+      shapes.map((s) => ({ ...s })),
+      { history: true, origin: "manager" }
+    );
   }
 
   /**
@@ -191,7 +234,16 @@ export class DocumentAnnotationManager {
    * Get all pages state (for rendering)
    */
   getAllPages(): PageAnnotationState[] {
-    return Array.from(this._pages.values());
+    const pages: PageAnnotationState[] = [];
+    for (let i = 1; i <= this._totalPages; i++) {
+      pages.push({
+        pageNumber: i,
+        shapes: this.getPageShapes(i),
+        history: { undoStack: [], redoStack: [] },
+        isDirty: this._dirty.has(i),
+      });
+    }
+    return pages;
   }
 
   /**
@@ -199,8 +251,8 @@ export class DocumentAnnotationManager {
    */
   getAllShapesFlat(): DrawShape[] {
     const all: DrawShape[] = [];
-    for (const page of this._pages.values()) {
-      all.push(...page.shapes);
+    for (let i = 1; i <= this._totalPages; i++) {
+      all.push(...this.getPageShapes(i));
     }
     return all;
   }
@@ -214,39 +266,29 @@ export class DocumentAnnotationManager {
    * @param pageNumber - Page to undo on (for per-page mode)
    */
   undo(pageNumber?: number): UndoRedoResult {
-    const mode = this._getCurrentHistoryMode();
-    const targetPage = pageNumber ?? this._activePageNumber;
+    return this._apply("undo", pageNumber);
+  }
 
-    if (mode === "per-page") {
-      const currentShapes = this.getPageShapes(targetPage);
-      const previousShapes = this._perPageHistory.undo(targetPage, currentShapes);
-
-      if (previousShapes) {
-        const page = this._pages.get(targetPage);
-        if (page) {
-          page.shapes = previousShapes;
-          page.isDirty = true;
-          this._emit("shapesChange", targetPage, previousShapes);
-          this._emitHistoryChange();
-        }
-        return { success: true, affectedPage: targetPage, shapes: previousShapes };
-      }
-      return { success: false, affectedPage: null, shapes: null };
-    } else {
-      // Global history
-      const result = this._globalHistory.undo((pn) => this.getPageShapes(pn));
-
-      if (result.success && result.affectedPage !== null && result.shapes) {
-        const page = this._pages.get(result.affectedPage);
-        if (page) {
-          page.shapes = result.shapes;
-          page.isDirty = true;
-          this._emit("shapesChange", result.affectedPage, result.shapes);
-          this._emitHistoryChange();
-        }
-      }
-      return result;
-    }
+  /**
+   * Revert or reapply the latest entry and report the page it changed first.
+   * Per-page history: the latest entry touching `pageNumber` (default: the active page).
+   */
+  private _apply(kind: "undo" | "redo", pageNumber?: number): UndoRedoResult {
+    const state = this._doc.historyState();
+    const pages = kind === "undo" ? state.undoPageIds : state.redoPageIds;
+    const target = pageNumber ?? this.activePageNumber;
+    const ok =
+      kind === "undo"
+        ? this._doc.undo(String(target))
+        : this._doc.redo(String(target));
+    if (!ok) return { success: false, affectedPage: null, shapes: null };
+    const affected =
+      this._historyMode === "per-page" ? target : Number(pages[0] ?? target);
+    return {
+      success: true,
+      affectedPage: affected,
+      shapes: this.getPageShapes(affected),
+    };
   }
 
   /**
@@ -254,65 +296,21 @@ export class DocumentAnnotationManager {
    * @param pageNumber - Page to redo on (for per-page mode)
    */
   redo(pageNumber?: number): UndoRedoResult {
-    const mode = this._getCurrentHistoryMode();
-    const targetPage = pageNumber ?? this._activePageNumber;
-
-    if (mode === "per-page") {
-      const currentShapes = this.getPageShapes(targetPage);
-      const nextShapes = this._perPageHistory.redo(targetPage, currentShapes);
-
-      if (nextShapes) {
-        const page = this._pages.get(targetPage);
-        if (page) {
-          page.shapes = nextShapes;
-          page.isDirty = true;
-          this._emit("shapesChange", targetPage, nextShapes);
-          this._emitHistoryChange();
-        }
-        return { success: true, affectedPage: targetPage, shapes: nextShapes };
-      }
-      return { success: false, affectedPage: null, shapes: null };
-    } else {
-      // Global history
-      const result = this._globalHistory.redo((pn) => this.getPageShapes(pn));
-
-      if (result.success && result.affectedPage !== null && result.shapes) {
-        const page = this._pages.get(result.affectedPage);
-        if (page) {
-          page.shapes = result.shapes;
-          page.isDirty = true;
-          this._emit("shapesChange", result.affectedPage, result.shapes);
-          this._emitHistoryChange();
-        }
-      }
-      return result;
-    }
+    return this._apply("redo", pageNumber);
   }
 
   /**
    * Check if undo is available
    */
   canUndo(pageNumber?: number): boolean {
-    const mode = this._getCurrentHistoryMode();
-    const targetPage = pageNumber ?? this._activePageNumber;
-
-    if (mode === "per-page") {
-      return this._perPageHistory.canUndo(targetPage);
-    }
-    return this._globalHistory.canUndo();
+    return this._doc.canUndo(pageNumber === undefined ? undefined : String(pageNumber));
   }
 
   /**
    * Check if redo is available
    */
   canRedo(pageNumber?: number): boolean {
-    const mode = this._getCurrentHistoryMode();
-    const targetPage = pageNumber ?? this._activePageNumber;
-
-    if (mode === "per-page") {
-      return this._perPageHistory.canRedo(targetPage);
-    }
-    return this._globalHistory.canRedo();
+    return this._doc.canRedo(pageNumber === undefined ? undefined : String(pageNumber));
   }
 
   /**
@@ -329,20 +327,22 @@ export class DocumentAnnotationManager {
    * Peek at which page would be affected by undo (global mode only)
    */
   peekUndoPage(): number | null {
-    if (this._getCurrentHistoryMode() === "global") {
-      return this._globalHistory.peekUndoPage();
+    if (this._historyMode === "global") {
+      const first = this._doc.historyState().undoPageIds[0];
+      return first === undefined ? null : Number(first);
     }
-    return this._activePageNumber;
+    return this.activePageNumber;
   }
 
   /**
    * Peek at which page would be affected by redo (global mode only)
    */
   peekRedoPage(): number | null {
-    if (this._getCurrentHistoryMode() === "global") {
-      return this._globalHistory.peekRedoPage();
+    if (this._historyMode === "global") {
+      const first = this._doc.historyState().redoPageIds[0];
+      return first === undefined ? null : Number(first);
     }
-    return this._activePageNumber;
+    return this.activePageNumber;
   }
 
   // ===========================================================================
@@ -355,30 +355,17 @@ export class DocumentAnnotationManager {
   setViewMode(mode: ViewMode): void {
     if (mode === this._viewMode) return;
 
-    const oldMode = this._viewMode;
-    const oldHistoryMode = this._getHistoryModeFor(oldMode);
-    const newHistoryMode = this._getHistoryModeFor(mode);
-
-    // Handle history transition if modes differ
-    if (oldHistoryMode !== newHistoryMode) {
-      this._handleHistoryTransition(oldHistoryMode, newHistoryMode);
-    }
-
+    // The view mode no longer changes the history (the document keeps one).
     this._viewMode = mode;
     this._emit("viewModeChange", mode);
-    this._emitHistoryChange();
   }
 
   /**
    * Set active page (focus mode)
    */
   setActivePage(pageNumber: number): void {
-    if (pageNumber < 1 || pageNumber > this._totalPages) return;
-    if (pageNumber === this._activePageNumber) return;
-
-    this._activePageNumber = pageNumber;
-    this._emit("activePageChange", pageNumber);
-    this._emitHistoryChange();
+    if (!this._hasPage(pageNumber)) return;
+    this._doc.setActivePage(String(pageNumber));
   }
 
   // ===========================================================================
@@ -389,17 +376,14 @@ export class DocumentAnnotationManager {
    * Set current tool
    */
   setTool(tool: DrawTool): void {
-    if (tool === this._tool) return;
-    this._tool = tool;
-    this._emit("toolChange", tool);
+    this._doc.setTool(tool);
   }
 
   /**
    * Set current style
    */
   setStyle(style: Partial<ShapeStyle>): void {
-    this._style = { ...this._style, ...style };
-    this._emit("styleChange", this._style);
+    this._doc.setStyle({ ...this._doc.style, ...style });
   }
 
   // ===========================================================================
@@ -411,9 +395,10 @@ export class DocumentAnnotationManager {
    */
   exportAll(): DocumentAnnotationData {
     const pages: Record<number, DrawShape[]> = {};
-    for (const [pageNumber, page] of this._pages) {
-      if (page.shapes.length > 0) {
-        pages[pageNumber] = page.shapes;
+    for (let pageNumber = 1; pageNumber <= this._totalPages; pageNumber++) {
+      const shapes = this.getPageShapes(pageNumber);
+      if (shapes.length > 0) {
+        pages[pageNumber] = shapes;
       }
     }
 
@@ -433,18 +418,14 @@ export class DocumentAnnotationManager {
    */
   importAll(data: DocumentAnnotationData): void {
     // Clear history
-    this._perPageHistory.clearAll();
-    this._globalHistory.clear();
+    this._doc.clearHistory();
 
-    // Update pages
+    // Update pages (every page reports, changed or not, as before)
     for (let i = 1; i <= this._totalPages; i++) {
       const shapes = data.pages[i] ?? [];
-      const page = this._pages.get(i);
-      if (page) {
-        page.shapes = shapes;
-        page.isDirty = false;
-        this._emit("shapesChange", i, shapes);
-      }
+      const changed = this._doc.setPageShapes(String(i), shapes, { origin: "import" });
+      this._dirty.delete(i);
+      if (!changed) this._emit("shapesChange", i, [...shapes]);
     }
 
     this._emitHistoryChange();
@@ -500,55 +481,10 @@ export class DocumentAnnotationManager {
   // INTERNAL
   // ===========================================================================
 
-  private _getCurrentHistoryMode(): HistoryMode {
-    return this._getHistoryModeFor(this._viewMode);
-  }
-
   private _getHistoryModeFor(viewMode: ViewMode): HistoryMode {
     return viewMode === "exploded"
       ? this._historyConfig.explodedMode
       : this._historyConfig.focusMode;
-  }
-
-  private _pushHistory(pageNumber: number, previousShapes: DrawShape[]): void {
-    const mode = this._getCurrentHistoryMode();
-
-    if (mode === "per-page") {
-      this._perPageHistory.pushUndo(pageNumber, previousShapes);
-    } else {
-      this._globalHistory.pushUndo(pageNumber, previousShapes);
-    }
-  }
-
-  private _handleHistoryTransition(
-    oldMode: HistoryMode,
-    newMode: HistoryMode
-  ): void {
-    switch (this._historyConfig.transitionBehavior) {
-      case "clear":
-        // Clear the new mode's history
-        if (newMode === "global") {
-          this._globalHistory.clear();
-        } else {
-          this._perPageHistory.clearAll();
-        }
-        break;
-
-      case "preserve-current":
-        // Keep old history frozen, don't touch new
-        // (effectively starts fresh in new mode)
-        break;
-
-      case "merge-best-effort":
-        // Complex merge logic - for now, just clear
-        // TODO: Implement merge if needed
-        if (newMode === "global") {
-          this._globalHistory.clear();
-        } else {
-          this._perPageHistory.clearAll();
-        }
-        break;
-    }
   }
 
   private _emit<T extends DocumentAnnotationEventName>(

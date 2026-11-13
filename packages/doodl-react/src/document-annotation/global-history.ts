@@ -11,6 +11,10 @@ import type { GlobalHistoryEntry, HistoryState, UndoRedoResult } from "./types";
 
 const DEFAULT_MAX_HISTORY = 50;
 
+/**
+ * @deprecated No longer used by `DocumentAnnotationManager`, which keeps its
+ * history in the `AnnotationDocument`. Kept exported for one release cycle.
+ */
 export class GlobalHistoryManager {
   private _undoStack: GlobalHistoryEntry[] = [];
   private _redoStack: GlobalHistoryEntry[] = [];

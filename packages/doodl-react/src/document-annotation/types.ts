@@ -12,16 +12,20 @@ import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
 
 /**
  * History mode for undo/redo operations
+ * @deprecated Part of the `DocumentAnnotationManager` adapter; the document's
+ * history mode is `"document"` or `"per-page"`.
  */
 export type HistoryMode = "per-page" | "global";
 
 /**
  * View mode for document display
+ * @deprecated Part of the `DocumentAnnotationManager` adapter.
  */
 export type ViewMode = "focus" | "exploded";
 
 /**
  * Behavior when transitioning between modes with different history strategies
+ * @deprecated Ignored: the view mode no longer changes the history.
  */
 export type TransitionBehavior =
   | "clear" // Clear history on transition (simple, predictable)
@@ -30,6 +34,8 @@ export type TransitionBehavior =
 
 /**
  * History configuration
+ * @deprecated Only the mode of the initial view mode is used (`"per-page"` maps to
+ * the document's per-page history); `transitionBehavior` is ignored.
  */
 export interface HistoryConfig {
   /** History mode for exploded view */
@@ -42,6 +48,7 @@ export interface HistoryConfig {
 
 /**
  * Default history configuration (recommended)
+ * @deprecated See `HistoryConfig`.
  */
 export const DEFAULT_HISTORY_CONFIG: HistoryConfig = {
   explodedMode: "global",
@@ -55,6 +62,7 @@ export const DEFAULT_HISTORY_CONFIG: HistoryConfig = {
 
 /**
  * Entry in global history stack (tracks which page was modified)
+ * @deprecated Used only by the deprecated `GlobalHistoryManager`.
  */
 export interface GlobalHistoryEntry {
   /** Page number that was modified */
@@ -67,6 +75,7 @@ export interface GlobalHistoryEntry {
 
 /**
  * Per-page history state
+ * @deprecated Used only by the deprecated `PerPageHistoryManager`.
  */
 export interface PageHistory {
   undoStack: DrawShape[][];
@@ -85,7 +94,10 @@ export interface PageAnnotationState {
   pageNumber: number;
   /** Current shapes on this page */
   shapes: DrawShape[];
-  /** Per-page history (used when historyMode is "per-page") */
+  /**
+   * Per-page history.
+   * @deprecated Always empty: the history lives in the `AnnotationDocument`.
+   */
   history: PageHistory;
   /** Whether this page has unsaved changes */
   isDirty: boolean;

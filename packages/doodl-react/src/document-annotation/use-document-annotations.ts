@@ -120,6 +120,12 @@ export interface UseDocumentAnnotationsReturn {
 // HOOK
 // =============================================================================
 
+/**
+ * @deprecated An adapter over `AnnotationDocument` (`manager.document`), kept
+ * working for one release cycle. Use `useAnnotationDocument` with
+ * `AnnotationDocumentProvider`, `useDocumentSelection` and `useDocumentHistory`;
+ * see `DocumentAnnotationManager` for what differs from the old behaviour.
+ */
 export function useDocumentAnnotations(
   options: UseDocumentAnnotationsOptions
 ): UseDocumentAnnotationsReturn {
