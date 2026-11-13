@@ -7,7 +7,8 @@
  * element that contains all pages, a controlled `shapes` map written back from the
  * document-level `onShapesChange` (so pages that are not mounted are heard too),
  * and the tool set on the document. An `<input>` sits outside the root, like a
- * side panel.
+ * side panel. With `text: true` each page also has a text layer of plain HTML
+ * lines under its annotation layer (for the text-highlight tools).
  */
 
 import type {
@@ -39,11 +40,19 @@ export interface FixtureEvent {
   meta: ShapesChangeMeta;
 }
 
+/** Lines of text on each page of a `text: true` fixture (line k of page n reads "Page n line k text"). */
+export const TEXT_LINES = 9;
+/** Height of one text line in page units (the lines start 10 units below the page top). */
+export const TEXT_LINE_HEIGHT = 20;
+export const TEXT_TOP = 10;
+
 export interface FixtureState {
   scale: number;
   tool: DrawTool;
   /** Whether page 1 is mounted (virtualisation drops a page that is far off screen). */
   page1: boolean;
+  /** Give each page a text layer (plain HTML lines) for the text-highlight tools. */
+  text: boolean;
 }
 
 export interface TwoPageFixtureProps extends FixtureState {
@@ -59,9 +68,11 @@ export interface TwoPageFixtureProps extends FixtureState {
 function Page(props: {
   page: PageNumber;
   scale: number;
+  text: boolean;
   controllerRef: React.MutableRefObject<PageAnnotationController | null>;
 }): React.ReactElement {
-  const { page, scale, controllerRef } = props;
+  const { page, scale, text, controllerRef } = props;
+  const [textLayer, setTextLayer] = useState<HTMLElement | null>(null);
 
   return (
     <div
@@ -74,12 +85,34 @@ function Page(props: {
         boxShadow: "0 0 0 1px #888",
       }}
     >
+      {text && (
+        <div
+          ref={setTextLayer}
+          data-testid={`text-${page}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            paddingTop: TEXT_TOP * scale,
+            paddingLeft: 10 * scale,
+            boxSizing: "border-box",
+            font: `${14 * scale}px/${TEXT_LINE_HEIGHT * scale}px monospace`,
+            whiteSpace: "pre",
+            color: "#222",
+          }}
+        >
+          {Array.from({ length: TEXT_LINES }, (_, k) => (
+            <div key={k}>{`Page ${page} line ${k + 1} text`}</div>
+          ))}
+        </div>
+      )}
       <PageAnnotationLayer
         pageId={page}
         pageWidth={PAGE_WIDTH}
         pageHeight={PAGE_HEIGHT}
         scale={scale}
         controllerRef={controllerRef}
+        textLayerElement={text ? textLayer : undefined}
         style_={{ position: "absolute" }}
       />
     </div>
@@ -87,7 +120,7 @@ function Page(props: {
 }
 
 export function TwoPageFixture(props: TwoPageFixtureProps): React.ReactElement {
-  const { scale, tool, page1, controllerRefs, docRef, log } = props;
+  const { scale, tool, page1, text, controllerRefs, docRef, log } = props;
   const [shapes, setShapes] = useState<Map<string, DrawShape[]>>(() => new Map());
   const doc = useAnnotationDocument({
     tool,
@@ -116,9 +149,9 @@ export function TwoPageFixture(props: TwoPageFixtureProps): React.ReactElement {
           }}
         >
           {page1 && (
-            <Page page={1} scale={scale} controllerRef={controllerRefs[0]} />
+            <Page page={1} scale={scale} text={text} controllerRef={controllerRefs[0]} />
           )}
-          <Page page={2} scale={scale} controllerRef={controllerRefs[1]} />
+          <Page page={2} scale={scale} text={text} controllerRef={controllerRefs[1]} />
         </div>
       </AnnotationDocumentProvider>
     </div>
@@ -134,6 +167,8 @@ export interface MountedFixture {
   controller(page: PageNumber): PageAnnotationController;
   /** The canvas element a page's layer currently draws on. */
   canvas(page: PageNumber): HTMLCanvasElement;
+  /** A page's text layer (only with `text: true`). */
+  textLayer(page: PageNumber): HTMLElement;
   /** The element that contains all pages (the document root). */
   root(): HTMLElement;
   /** The input outside the root (a side panel). */
@@ -171,6 +206,7 @@ export async function mountTwoPageFixture(
     scale: initial.scale ?? 1,
     tool: initial.tool ?? "rect",
     page1: initial.page1 ?? true,
+    text: initial.text ?? false,
   };
 
   const render = (): void => {
@@ -195,6 +231,13 @@ export async function mountTwoPageFixture(
       if (!c || c.getScale() !== state.scale || !canvasOf(page)) return false;
     }
     if (!state.page1 && (controllerRefs[0].current || canvasOf(1))) return false;
+    // A text tool makes the document's text-selection driver take each page's text layer.
+    if (state.text && (state.tool === "text-highlight" || state.tool === "text-unhighlight")) {
+      for (const page of pages) {
+        const layer = host.querySelector<HTMLElement>(`[data-testid="text-${page}"]`);
+        if (!layer || layer.style.userSelect !== "text") return false;
+      }
+    }
     // The document's tool is set by an effect after mount.
     return docRef.current?.tool === state.tool;
   };
@@ -216,6 +259,11 @@ export async function mountTwoPageFixture(
       const canvas = canvasOf(page);
       if (!canvas) throw new Error(`no canvas for page ${page}`);
       return canvas;
+    },
+    textLayer: (page) => {
+      const layer = host.querySelector<HTMLElement>(`[data-testid="text-${page}"]`);
+      if (!layer) throw new Error(`no text layer for page ${page}`);
+      return layer;
     },
     root: () => host.querySelector<HTMLElement>('[data-testid="doc-root"]')!,
     outsideInput: () =>
