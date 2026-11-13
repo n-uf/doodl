@@ -124,9 +124,13 @@ export class MouseDriver {
     let y = (clientY - rect.top) / this._scale;
 
     if (this._clamp) {
-      // Clamp to LOGICAL bounds (canvas pixel size / scale)
-      const logicalWidth = this._canvas.width / this._scale;
-      const logicalHeight = this._canvas.height / this._scale;
+      // Clamp to page units: the canvas's CSS size / scale. The buffer size
+      // (canvas.width) is the CSS size × devicePixelRatio on high-DPI screens,
+      // so it is used only when the canvas has no layout box.
+      const cssWidth = rect.width > 0 ? rect.width : this._canvas.width;
+      const cssHeight = rect.height > 0 ? rect.height : this._canvas.height;
+      const logicalWidth = cssWidth / this._scale;
+      const logicalHeight = cssHeight / this._scale;
       x = Math.max(0, Math.min(logicalWidth, x));
       y = Math.max(0, Math.min(logicalHeight, y));
     }
