@@ -4,6 +4,7 @@
 
 import type { Point } from "../../types/geometry";
 import { getTextHighlightBounds } from "./factory";
+import { refreshHighlightText, type HighlightTextContext } from "./text-derive";
 import type { TextHighlightShape } from "./types";
 
 /**
@@ -17,12 +18,19 @@ export function getTextHighlightPosition(shape: TextHighlightShape): Point {
 /**
  * Transform a text highlight by a delta
  * Transforms all rects by the same delta
+ *
+ * The moved rects cover different text, so `text` is re-derived from them when
+ * `textContext` can supply a text layer. The shape module is called without
+ * one (`transform(shape, delta)`), so the moved shape is marked `textStale`
+ * and Doodl re-derives the text through the module's `extractText`
+ * (`capturesTextOnTransform`) when it has a text layer.
  */
 export function transformTextHighlight(
   shape: TextHighlightShape,
-  delta: Point
+  delta: Point,
+  textContext?: HighlightTextContext
 ): TextHighlightShape {
-  return {
+  const moved: TextHighlightShape = {
     ...shape,
     rects: shape.rects.map((rect) => ({
       x: rect.x + delta.x,
@@ -33,4 +41,7 @@ export function transformTextHighlight(
     // Clear anchor since position has changed
     anchor: undefined,
   };
+
+  if (delta.x === 0 && delta.y === 0) return moved;
+  return refreshHighlightText(moved, textContext);
 }

@@ -158,7 +158,7 @@ export interface ShapeModule<T extends DrawShape> {
    *
    * This provides fallback text when DOM is unavailable (e.g., during zoom).
    *
-   * Default: false (text-highlight captures text via selection, not via this)
+   * Default: false (text-highlight sets it so its text follows its rects)
    */
   capturesTextOnTransform?: boolean;
 }
