@@ -1,21 +1,36 @@
 /**
- * PageAnnotationController - Vanilla multi-page document annotation controller
+ * PageAnnotationController - one page of a document, for hosts that drive it by code.
  *
- * Wraps Doodl with page-specific coordinate transformation.
- * Stores shapes in page coordinates (native units) for portability.
- * Transforms to/from canvas coordinates based on scale.
+ * Two shapes, one API:
+ * - With `document` (and a `pageId`) the controller is a facade over a page view
+ *   of that shared `AnnotationDocument`: marks, selection, tool, style and history
+ *   live in the document, so attaching, detaching and resizing never lose them.
+ *   `getSelectedIds` returns this page's share of the document selection, `select`
+ *   replaces the document selection, and `undo`/`redo`/`canUndo`/`canRedo` go
+ *   through the document history.
+ * - Without it the controller builds a standalone `Doodl` (a private one-page
+ *   document, keys on `window`), as before.
+ *
+ * Shapes are always in page coordinates (native units): the page view works in
+ * page units, so no transform is needed.
  */
 
 import {
   createDoodl,
+  createPageView,
   DEFAULT_SHAPE_STYLE,
+  toPageId,
   type ActivationAnimationType,
+  type AnnotationDocument,
   type Doodl,
   type DrawShape,
   type DrawTool,
+  type PageId,
+  type PageView,
   type PingOptions,
   type ShapeStyle,
 } from "@n-uf/doodl";
+import { untagShapes } from "./document-annotation/shape-utils";
 import type {
   PageAnnotationControllerOptions,
   PageAnnotationEventName,
@@ -24,23 +39,35 @@ import type {
 
 type EventCallback<T extends PageAnnotationEventName> = PageAnnotationEvents[T];
 
+/** Page id of the private one-page document a standalone controller builds. */
+const STANDALONE_PAGE: PageId = "main";
+
 export class PageAnnotationController {
-  // Doodl instance
+  // Standalone engine (no shared document)
   private _doodl: Doodl | null = null;
+  // Page view (shared document)
+  private _view: PageView | null = null;
+  // The document this page belongs to: the shared one, or the standalone engine's own
+  private _doc: AnnotationDocument | null;
+  private readonly _shared: boolean;
+  private readonly _pageId: PageId;
+  private _offDocument: (() => void)[] = [];
+  private _lastSelection: readonly string[] = [];
+
   private _canvas: HTMLCanvasElement | null = null;
   private _textLayer: HTMLElement | null = null;
 
-  // Page dimensions (constant, in native units)
+  // Page dimensions (in native units; the host may re-measure the page)
   private _pageWidth: number;
   private _pageHeight: number;
 
   // Current scale
   private _scale: number;
 
-  // Source of truth: shapes in page coordinates
+  // Standalone only: the marks as last known (a shared document holds them itself)
   private _pageShapes: DrawShape[] = [];
 
-  // Tool and style
+  // Tool and style (standalone: the initial values handed to the engine)
   private _tool: DrawTool;
   private _style: ShapeStyle;
 
@@ -50,7 +77,7 @@ export class PageAnnotationController {
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
 
-  // Flag to prevent feedback loops during transform
+  // Flag to prevent feedback loops during the controller's own syncs
   private _isTransforming = false;
 
   // Event listeners
@@ -63,7 +90,6 @@ export class PageAnnotationController {
     this._pageWidth = options.pageWidth;
     this._pageHeight = options.pageHeight;
     this._scale = options.scale ?? 1;
-    this._pageShapes = options.initialShapes ?? [];
     this._tool = options.initialTool ?? "select";
     this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
     this._mergeHighlights = options.mergeHighlights ?? true;
@@ -71,6 +97,17 @@ export class PageAnnotationController {
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
       options.defaultActivationAnimation ?? "ping";
+
+    this._shared = options.document !== undefined && options.pageId !== undefined;
+    this._doc = this._shared ? (options.document ?? null) : null;
+    this._pageId = this._shared
+      ? toPageId(options.pageId as string | number)
+      : STANDALONE_PAGE;
+
+    if (options.initialShapes) {
+      if (this._doc) this._doc.setPageShapes(this._pageId, options.initialShapes);
+      else this._pageShapes = [...options.initialShapes];
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -78,58 +115,73 @@ export class PageAnnotationController {
   // ═══════════════════════════════════════════════════════════════
 
   /**
-   * Attach to a canvas element
+   * Attach to a canvas element: creates the page view (shared document) or the
+   * standalone engine on it.
    */
   attach(canvas: HTMLCanvasElement, textLayer?: HTMLElement): void {
-    if (this._doodl) {
+    if (this._doodl || this._view) {
       this.detach();
     }
 
     this._canvas = canvas;
     this._textLayer = textLayer ?? null;
 
-    // Set initial canvas dimensions (logical pixels)
-    // RenderDriver will handle DPR scaling in its constructor
+    // The engine reads the canvas size as logical (CSS) pixels and applies the
+    // device pixel ratio itself.
     const logicalWidth = Math.round(this._pageWidth * this._scale);
     const logicalHeight = Math.round(this._pageHeight * this._scale);
     canvas.width = logicalWidth;
     canvas.height = logicalHeight;
 
-    // Create Doodl instance with current scale
-    // RenderDriver will configure canvas for DPR-aware rendering
-    this._doodl = createDoodl(canvas, {
-      backgroundColor: "transparent",
-      textLayer: textLayer,
-      initialTool: this._tool,
-      initialStyle: this._style,
-      scale: this._scale, // CRITICAL: Pass scale for correct coordinate handling
-      mergeHighlights: this._mergeHighlights,
-      readOnly: this._readOnly,
-      enablePing: this._enablePing,
-      defaultActivationAnimation: this._defaultActivationAnimation,
-    });
+    if (this._shared && this._doc) {
+      // The host defined the page: its size wins over the canvas size.
+      this._doc.definePage(this._pageId, {
+        width: this._pageWidth,
+        height: this._pageHeight,
+      });
+      this._view = createPageView(this._doc, this._pageId, canvas, {
+        scale: this._scale,
+        textLayer: this._textLayer,
+        backgroundColor: "transparent",
+        mergeHighlights: this._mergeHighlights,
+        enablePing: this._enablePing,
+        defaultActivationAnimation: this._defaultActivationAnimation,
+        syncPageSize: false,
+      });
+    } else {
+      this._doodl = createDoodl(canvas, {
+        backgroundColor: "transparent",
+        textLayer: textLayer,
+        initialTool: this._tool,
+        initialStyle: this._style,
+        scale: this._scale, // CRITICAL: Pass scale for correct coordinate handling
+        mergeHighlights: this._mergeHighlights,
+        readOnly: this._readOnly,
+        enablePing: this._enablePing,
+        defaultActivationAnimation: this._defaultActivationAnimation,
+      });
+      this._doc = this._doodl.getDocument();
+      // Load existing shapes (page coordinates = engine coordinates)
+      this._syncShapesToCanvas();
+    }
 
-    // Load existing shapes (page → canvas coords)
-    this._syncShapesToCanvas();
-
-    // Forward events
-    this._doodl.on("shapesChange", this._handleShapesChange.bind(this));
-    this._doodl.on("toolChange", (tool) => this._emit("toolChange", tool));
-    this._doodl.on("styleChange", (style) => this._emit("styleChange", style));
-    this._doodl.on("historyChange", (state) =>
-      this._emit("historyChange", state)
-    );
-    this._doodl.on("selectionChange", (ids) =>
-      this._emit("selectionChange", ids)
-    );
+    this._connect();
   }
 
   /**
-   * Detach from canvas
+   * Detach from the canvas. A shared document keeps every mark, the selection and
+   * the history; a standalone engine is destroyed together with its document.
    */
   detach(): void {
-    this._doodl?.destroy();
-    this._doodl = null;
+    this._disconnect();
+    if (this._doodl) {
+      this._pageShapes = this._shapesOfDocument();
+      this._doodl.destroy();
+      this._doodl = null;
+      this._doc = null;
+    }
+    this._view?.destroy();
+    this._view = null;
     this._canvas = null;
     this._textLayer = null;
   }
@@ -140,6 +192,62 @@ export class PageAnnotationController {
   destroy(): void {
     this.detach();
     this._listeners.clear();
+  }
+
+  /** The document this controller works on once attached (a shared one: always). */
+  getDocument(): AnnotationDocument | null {
+    return this._doc;
+  }
+
+  /** The page id this controller works on (`"main"` for a standalone controller). */
+  getPageId(): PageId {
+    return this._pageId;
+  }
+
+  private _connect(): void {
+    this._disconnect();
+    const doc = this._doc;
+    if (!doc) return;
+    this._lastSelection = doc.getSelection().byPage.get(this._pageId) ?? [];
+    this._offDocument = [
+      doc.on("shapesChange", (pageId, shapes, meta) => {
+        if (pageId !== this._pageId || this._isTransforming) return;
+        // The host's own syncs through a shared document are not echoed.
+        if (this._shared && meta.origin === "host") return;
+        const out = [...untagShapes(shapes)];
+        if (!this._shared) this._pageShapes = out;
+        this._emit("shapesChange", out, meta);
+      }),
+      doc.on("selectionChange", (event) => {
+        const ids = event.byPage.get(this._pageId) ?? [];
+        if (
+          ids.length === this._lastSelection.length &&
+          ids.every((id, i) => id === this._lastSelection[i])
+        ) {
+          return;
+        }
+        this._lastSelection = ids;
+        this._emit("selectionChange", [...ids]);
+      }),
+      doc.on("historyChange", (state) =>
+        this._emit("historyChange", {
+          canUndo: state.canUndo,
+          canRedo: state.canRedo,
+        })
+      ),
+      doc.on("toolChange", (tool) => this._emit("toolChange", tool)),
+      doc.on("styleChange", (style) => this._emit("styleChange", { ...style })),
+    ];
+  }
+
+  private _disconnect(): void {
+    for (const off of this._offDocument) off();
+    this._offDocument = [];
+  }
+
+  /** The engine drawing this page (the standalone `Doodl` or the page view). */
+  private get _engine(): Doodl | PageView | null {
+    return this._doodl ?? this._view;
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -161,23 +269,35 @@ export class PageAnnotationController {
   }
 
   /**
-   * Set scale factor (triggers coordinate re-transform)
+   * Set scale factor. The canvas is resized and redrawn in place: the engine, its
+   * document, the selection and the history stay.
    */
   setScale(scale: number): void {
     if (scale === this._scale) return;
     this._scale = scale;
+    this._resizeCanvas();
+    this._engine?.setScale(scale);
+  }
 
-    // Resize canvas with DPR-aware dimensions
-    // Use doodl.setDimensions() to properly handle Retina displays
-    const logicalWidth = Math.round(this._pageWidth * scale);
-    const logicalHeight = Math.round(this._pageHeight * scale);
-    this._doodl?.setDimensions(logicalWidth, logicalHeight);
+  /**
+   * Set the page size in native units (the host re-measured the page). The canvas
+   * is resized in place; marks keep their page coordinates.
+   */
+  setPageSize(pageWidth: number, pageHeight: number): void {
+    if (pageWidth === this._pageWidth && pageHeight === this._pageHeight) return;
+    this._pageWidth = pageWidth;
+    this._pageHeight = pageHeight;
+    if (this._shared) {
+      this._doc?.definePage(this._pageId, { width: pageWidth, height: pageHeight });
+    }
+    this._resizeCanvas();
+  }
 
-    // Update Doodl scale for SelectionDriver
-    this._doodl?.setScale(scale);
-
-    // Re-transform shapes
-    this._syncShapesToCanvas();
+  /** Resize the canvas to the page at the current scale (DPR-aware, no rebuild). */
+  private _resizeCanvas(): void {
+    const logicalWidth = Math.round(this._pageWidth * this._scale);
+    const logicalHeight = Math.round(this._pageHeight * this._scale);
+    this._engine?.setDimensions(logicalWidth, logicalHeight);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -188,13 +308,26 @@ export class PageAnnotationController {
    * Get all shapes in page coordinates
    */
   getShapes(): DrawShape[] {
-    return [...this._pageShapes];
+    return this._doc ? this._shapesOfDocument() : [...this._pageShapes];
+  }
+
+  private _shapesOfDocument(): DrawShape[] {
+    return this._doc ? [...untagShapes(this._doc.getPageShapes(this._pageId))] : [];
   }
 
   /**
-   * Set shapes (expects page coordinates)
+   * Set shapes (expects page coordinates). A host sync: no history entry. In a
+   * shared document the selection keeps the marks that still exist. Pass
+   * `origin: "host"` for a sync that must not be echoed to listeners (the default
+   * `"controller"` is reported like any other change).
    */
-  setShapes(shapes: DrawShape[]): void {
+  setShapes(shapes: DrawShape[], options: { origin?: string } = {}): void {
+    if (this._shared && this._doc) {
+      this._doc.setPageShapes(this._pageId, shapes, {
+        origin: options.origin ?? "controller",
+      });
+      return;
+    }
     this._pageShapes = [...shapes];
     this._syncShapesToCanvas();
     this._emit("shapesChange", this._pageShapes);
@@ -204,18 +337,14 @@ export class PageAnnotationController {
    * Add a shape (expects page coordinates)
    */
   addShape(shape: DrawShape): void {
-    this._pageShapes = [...this._pageShapes, shape];
-    this._syncShapesToCanvas();
-    this._emit("shapesChange", this._pageShapes);
+    this.setShapes([...this.getShapes(), shape]);
   }
 
   /**
    * Clear all shapes
    */
   clearShapes(): void {
-    this._pageShapes = [];
-    this._syncShapesToCanvas();
-    this._emit("shapesChange", this._pageShapes);
+    this.setShapes([]);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -226,30 +355,31 @@ export class PageAnnotationController {
    * Get current tool
    */
   getTool(): DrawTool {
-    return this._doodl?.getTool() ?? this._tool;
+    return this._doc?.tool ?? this._tool;
   }
 
   /**
-   * Set current tool
+   * Set current tool (a shared document: the tool of every page)
    */
   setTool(tool: DrawTool): void {
     this._tool = tool;
-    this._doodl?.setTool(tool);
+    // readOnly locks the tool to select (selection-only)
+    this._doc?.setTool(this._doc.readOnly ? "select" : tool);
   }
 
   /**
    * Get current style
    */
   getStyle(): ShapeStyle {
-    return this._doodl?.getStyle() ?? this._style;
+    return this._doc ? { ...this._doc.style } : this._style;
   }
 
   /**
-   * Set current style
+   * Set current style (a shared document: the style of every page)
    */
   setStyle(style: Partial<ShapeStyle>): void {
     this._style = { ...this._style, ...style };
-    this._doodl?.setStyle(style);
+    if (this._doc) this._doc.setStyle({ ...this._doc.style, ...style });
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -261,7 +391,7 @@ export class PageAnnotationController {
    */
   setTextLayer(textLayer: HTMLElement): void {
     this._textLayer = textLayer;
-    this._doodl?.setTextLayer(textLayer);
+    this._engine?.setTextLayer(textLayer);
   }
 
   /**
@@ -269,49 +399,40 @@ export class PageAnnotationController {
    */
   clearTextLayer(): void {
     this._textLayer = null;
-    this._doodl?.clearTextLayer();
+    if (this._doodl) this._doodl.clearTextLayer();
+    else this._view?.setTextLayer(null);
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // UNDO/REDO
+  // UNDO/REDO (through the document history)
   // ═══════════════════════════════════════════════════════════════
 
   /**
-   * Undo last action
+   * Undo the document's last action (any page, in a shared document)
    */
   undo(): boolean {
-    const result = this._doodl?.undo() ?? false;
-    if (result) {
-      // Sync back to page coords
-      this._syncShapesFromCanvas();
-    }
-    return result;
+    return this._doc?.undo() ?? false;
   }
 
   /**
-   * Redo last undone action
+   * Redo the last undone action
    */
   redo(): boolean {
-    const result = this._doodl?.redo() ?? false;
-    if (result) {
-      // Sync back to page coords
-      this._syncShapesFromCanvas();
-    }
-    return result;
+    return this._doc?.redo() ?? false;
   }
 
   /**
    * Check if undo is available
    */
   canUndo(): boolean {
-    return this._doodl?.canUndo() ?? false;
+    return this._doc?.canUndo() ?? false;
   }
 
   /**
    * Check if redo is available
    */
   canRedo(): boolean {
-    return this._doodl?.canRedo() ?? false;
+    return this._doc?.canRedo() ?? false;
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -319,32 +440,36 @@ export class PageAnnotationController {
   // ═══════════════════════════════════════════════════════════════
 
   /**
-   * Get selected shape IDs
+   * Get the selected shape IDs of this page (its share of the document selection)
    */
   getSelectedIds(): string[] {
-    return this._doodl?.getSelectedIds() ?? [];
+    return [...(this._doc?.getSelection().byPage.get(this._pageId) ?? [])];
   }
 
   /**
-   * Select shapes by ID
+   * Select shapes by ID. In a shared document this replaces the whole document
+   * selection; ids that are not selectable marks of the document are dropped.
    */
   select(ids: string[]): void {
-    this._doodl?.select(ids);
+    this._doc?.select(ids, { origin: "host" });
   }
 
   /**
-   * Delete selected shapes
+   * Delete the selected shapes (a shared document: the whole selection, as the
+   * Delete key does)
    */
   deleteSelected(): void {
-    this._doodl?.deleteSelected();
+    this._doc?.deleteSelected();
   }
 
   /**
    * Remove a shape by ID
    */
   removeShape(id: string): void {
-    this._doodl?.removeShape(id);
-    this._syncShapesFromCanvas();
+    this._doc?.transact("Remove", (tx) => tx.remove(id, this._pageId), {
+      origin: "controller",
+      bypassReadOnly: true,
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -355,7 +480,7 @@ export class PageAnnotationController {
    * Force re-render
    */
   render(): void {
-    this._doodl?.render();
+    this._engine?.render();
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -368,37 +493,40 @@ export class PageAnnotationController {
    * No-op when `enablePing` is false.
    */
   ping(shapeId: string, options?: PingOptions): void {
-    this._doodl?.ping(shapeId, options);
+    this._engine?.ping(shapeId, options);
   }
 
   /** Selection-only mode (draw/edit/drag/resize disabled; select still works) */
   setReadOnly(readOnly: boolean): void {
     this._readOnly = readOnly;
-    this._doodl?.setReadOnly(readOnly);
+    const doc = this._doc;
+    if (!doc) return;
+    doc.setReadOnly(readOnly);
+    if (readOnly && doc.tool !== "select") doc.setTool("select");
   }
 
   isReadOnly(): boolean {
-    return this._doodl?.isReadOnly() ?? this._readOnly;
+    return this._doc?.readOnly ?? this._readOnly;
   }
 
   /** Enable/disable activation-frame `ping()` animation */
   setEnablePing(enablePing: boolean): void {
     this._enablePing = enablePing;
-    this._doodl?.setEnablePing(enablePing);
+    this._engine?.setEnablePing(enablePing);
   }
 
   isPingEnabled(): boolean {
-    return this._doodl?.isPingEnabled() ?? this._enablePing;
+    return this._engine?.isPingEnabled() ?? this._enablePing;
   }
 
   setDefaultActivationAnimation(type: ActivationAnimationType): void {
     this._defaultActivationAnimation = type;
-    this._doodl?.setDefaultActivationAnimation(type);
+    this._engine?.setDefaultActivationAnimation(type);
   }
 
   getDefaultActivationAnimation(): ActivationAnimationType {
     return (
-      this._doodl?.getDefaultActivationAnimation() ??
+      this._engine?.getDefaultActivationAnimation() ??
       this._defaultActivationAnimation
     );
   }
@@ -408,40 +536,20 @@ export class PageAnnotationController {
   // ═══════════════════════════════════════════════════════════════
 
   /**
-   * Sync page shapes to canvas
+   * Sync page shapes to the standalone engine
    *
-   * Note: Doodl internally handles scale via MouseDriver/SelectionDriver (divide by scale)
-   * and RenderDriver (ctx.scale). So Doodl's "logical" coords are already scale-independent
-   * and equivalent to page coordinates. No additional transformation needed.
+   * Note: the engine works in page units (the render driver scales by `scale`),
+   * so its coordinates are page coordinates. No transformation needed.
    */
   private _syncShapesToCanvas(): void {
     if (!this._doodl) return;
 
     this._isTransforming = true;
-    // Doodl coords = page coords (no transformation needed)
-    this._doodl.setShapes([...this._pageShapes]);
-    this._isTransforming = false;
-  }
-
-  /**
-   * Sync canvas shapes to page
-   */
-  private _syncShapesFromCanvas(): void {
-    if (!this._doodl) return;
-
-    // Doodl coords = page coords (no transformation needed)
-    this._pageShapes = [...this._doodl.getShapes()];
-  }
-
-  /**
-   * Handle shapes change from Doodl
-   */
-  private _handleShapesChange(canvasShapes: DrawShape[]): void {
-    if (this._isTransforming) return;
-
-    // Doodl coords = page coords (no transformation needed)
-    this._pageShapes = [...canvasShapes];
-    this._emit("shapesChange", this._pageShapes);
+    try {
+      this._doodl.setShapes([...this._pageShapes]);
+    } finally {
+      this._isTransforming = false;
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -477,12 +585,12 @@ export class PageAnnotationController {
 
   private _emit<T extends PageAnnotationEventName>(
     event: T,
-    data: Parameters<PageAnnotationEvents[T]>[0]
+    ...args: Parameters<PageAnnotationEvents[T]>
   ): void {
     const callbacks = this._listeners.get(event);
     if (callbacks) {
-      for (const cb of callbacks) {
-        (cb as (arg: Parameters<PageAnnotationEvents[T]>[0]) => void)(data);
+      for (const cb of [...callbacks]) {
+        (cb as (...a: Parameters<PageAnnotationEvents[T]>) => void)(...args);
       }
     }
   }

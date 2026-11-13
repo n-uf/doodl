@@ -4,9 +4,20 @@
  * usePageAnnotation - React hook for page annotation
  *
  * Manages PageAnnotationController lifecycle and provides state/actions.
+ *
+ * Meant for a single page: the controller keeps its own one-page document. To
+ * annotate several pages with one selection, history and keyboard, join a shared
+ * document instead: `useAnnotationDocument` + `AnnotationDocumentProvider` +
+ * `PageAnnotationLayer` with a `pageId` (or pass `document` and `pageId` here).
  */
 
-import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
+import type {
+  AnnotationDocument,
+  DrawShape,
+  DrawTool,
+  PageIdInput,
+  ShapeStyle,
+} from "@n-uf/doodl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createPageAnnotationController,
@@ -14,6 +25,10 @@ import {
 } from "./page-annotation-controller";
 
 export interface UsePageAnnotationOptions {
+  /** Join this shared document as page `pageId` (needs both) */
+  document?: AnnotationDocument;
+  /** The page's id in the shared document */
+  pageId?: PageIdInput;
   /** Page width in native units */
   pageWidth: number;
   /** Page height in native units */
@@ -67,6 +82,8 @@ export function usePageAnnotation(
   options: UsePageAnnotationOptions
 ): UsePageAnnotationReturn {
   const {
+    document: sharedDocument,
+    pageId,
     pageWidth,
     pageHeight,
     scale = 1,
@@ -85,6 +102,8 @@ export function usePageAnnotation(
   // Create controller on mount
   useEffect(() => {
     const controller = createPageAnnotationController({
+      document: sharedDocument,
+      pageId,
       pageWidth,
       pageHeight,
       scale,
@@ -114,7 +133,7 @@ export function usePageAnnotation(
     };
     // Only recreate on dimension change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageWidth, pageHeight]);
+  }, [pageWidth, pageHeight, sharedDocument, pageId]);
 
   // Actions
   const attach = useCallback(

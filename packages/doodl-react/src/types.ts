@@ -4,8 +4,11 @@
 
 import type {
   ActivationAnimationType,
+  AnnotationDocument,
   DrawShape,
   DrawTool,
+  PageIdInput,
+  ShapesChangeMeta,
   ShapeStyle,
 } from "@n-uf/doodl";
 
@@ -51,6 +54,14 @@ export interface PageCoordinateContext {
  * Options for creating a page annotation controller
  */
 export interface PageAnnotationControllerOptions {
+  /**
+   * Join this shared document as page `pageId` (needs both). Marks, selection,
+   * tool, style and history then live in the document. Without them the
+   * controller builds its own standalone one-page engine.
+   */
+  document?: AnnotationDocument;
+  /** The page's id in the shared document (numbers are normalised with `String`) */
+  pageId?: PageIdInput;
   /** Page width in native units */
   pageWidth: number;
   /** Page height in native units */
@@ -86,15 +97,22 @@ export interface PageAnnotationControllerOptions {
  * Events emitted by PageAnnotationController
  */
 export interface PageAnnotationEvents {
-  /** Fired when shapes change (shapes in page coordinates) */
-  shapesChange: (shapes: DrawShape[]) => void;
+  /**
+   * Fired when shapes change (shapes in page coordinates). In a shared document
+   * `meta` says who changed them and carries the id of the commit (once per
+   * commit: a gesture end, a command, an undo or redo).
+   */
+  shapesChange: (shapes: DrawShape[], meta?: ShapesChangeMeta) => void;
   /** Fired when tool changes */
   toolChange: (tool: DrawTool) => void;
   /** Fired when style changes */
   styleChange: (style: ShapeStyle) => void;
-  /** Fired when history state changes */
+  /**
+   * Fired when history state changes. The history belongs to the document: in a
+   * shared document every page's controller reports the same document-wide state.
+   */
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  /** Fired when selection changes (selected shape IDs) */
+  /** Fired when this page's share of the selection changes (selected shape IDs) */
   selectionChange: (selectedIds: string[]) => void;
 }
 
