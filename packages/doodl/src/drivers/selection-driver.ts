@@ -13,6 +13,10 @@
  * - Plain HTML text: takes the selected text nodes' line rects, clipped to
  *   the container
  * - Clears native selection after capture
+ *
+ * Page views no longer use this class: a document's text selection runs in
+ * one `DocumentTextSelection` that splits a selection across pages. The class
+ * stays for hosts with a single container; both share `captureSelectionPart`.
  */
 
 import { mergeHighlightRects } from "../shapes/text-highlight/merge";
@@ -91,6 +95,213 @@ export interface SelectionDriverOptions {
 type ViewportRect = Pick<DOMRect, "left" | "top" | "width" | "height">;
 
 // =============================================================================
+// SELECTION PARTS (shared with the document-wide driver)
+// =============================================================================
+
+/** What `getSelectionPartRects` and `captureSelectionPart` need to know about one text layer. */
+export interface SelectionPartContext {
+  /** The text layer the rects are taken from and clipped to. */
+  textLayer: HTMLElement;
+  /** Layer CSS pixels per page unit. */
+  scale: number;
+  /** Span rects of the layer for this gesture (PDF.js layers). */
+  spanRects: SpanRectsCache;
+  /** Where the drag went (viewport coordinates). */
+  dragBounds: Pick<DragBoundsTracker, "isRectWithinBounds">;
+  /** Validate rects against the positioned text spans (resolved, not "auto"). */
+  validateSpans: boolean;
+  /** Merge overlapping and adjacent rects. */
+  merge: boolean;
+}
+
+/** The part of a selection that lies in one text layer. */
+export interface SelectionPart {
+  /** Rects in page units. */
+  rects: Bounds[];
+  text: string;
+  /** True when `text` could not be derived from the rects and may be too wide. */
+  textStale: boolean;
+}
+
+/**
+ * Filtered selection rects of one text layer in logical (unscaled) layer
+ * coordinates, and how many sizable rects the filters removed.
+ */
+export function getSelectionPartRects(
+  range: Range,
+  ctx: SelectionPartContext
+): { rects: Bounds[]; dropped: number } {
+  const refRect = ctx.textLayer.getBoundingClientRect();
+  const counter = { dropped: 0 };
+  const rects = ctx.validateSpans
+    ? getSpanValidatedRects(range, refRect, ctx, counter)
+    : getTextRects(range, refRect, counter);
+
+  return {
+    dropped: counter.dropped,
+    rects: rects.map((rect) => ({
+      x: (rect.left - refRect.left) / ctx.scale,
+      y: (rect.top - refRect.top) / ctx.scale,
+      width: rect.width / ctx.scale,
+      height: rect.height / ctx.scale,
+    })),
+  };
+}
+
+/** Rects for the live preview: filtered, and merged when the context merges. */
+export function getSelectionPreviewRects(
+  range: Range,
+  ctx: SelectionPartContext
+): Bounds[] {
+  const { rects } = getSelectionPartRects(range, ctx);
+  return ctx.merge ? mergeHighlightRects(rects) : rects;
+}
+
+/**
+ * Turn a selection range into the part for one text layer: filtered and
+ * merged rects, and the text they cover. Null when no rect survives.
+ *
+ * `selectionText` is the browser's string for the range. By default it is the
+ * text unless filtering removed rects (then the text under the surviving rects
+ * is derived; see `SelectionDriverCallbacks.onSelectionEnd`). With
+ * `preferDerived` (a range clipped out of a longer selection, whose string may
+ * glue lines together) the text under the rects wins whenever it can be
+ * derived, and `selectionText` is only the fallback.
+ */
+export function captureSelectionPart(
+  range: Range,
+  selectionText: string,
+  ctx: SelectionPartContext,
+  options: { preferDerived?: boolean } = {}
+): SelectionPart | null {
+  const { rects: found, dropped } = getSelectionPartRects(range, ctx);
+  if (found.length === 0) return null;
+  const rects = ctx.merge ? mergeHighlightRects(found) : found;
+
+  // The browser's selection string covers everything selected. When no rect
+  // was filtered out it is exactly what the rects cover, and it keeps text
+  // that spans several text nodes intact ("Hel" + "lo" stays "Hello").
+  // Only when filtering (drag bounds, span validation, container clip)
+  // removed rects does the text follow the surviving rects.
+  const selectedText = selectionText.replace(/\s+/g, " ").trim();
+  let text = selectedText;
+  let textStale = false;
+  if (options.preferDerived || dropped > 0) {
+    const derived = deriveTextFromRects(rects, {
+      textLayer: ctx.textLayer,
+      scale: ctx.scale,
+    });
+    if (derived !== null) {
+      // Phantom or clipped rects that carry no text must not change the
+      // text: when the derived text only differs in whitespace ("Hel lo"
+      // vs "Hello"), keep the browser's string.
+      const squash = (s: string) => s.replace(/\s+/g, "");
+      if (options.preferDerived || squash(derived) !== squash(selectedText)) {
+        text = derived;
+      }
+    } else if (!options.preferDerived) {
+      textStale = true; // no layout: the selection string may be too wide
+    }
+  }
+
+  return { rects, text, textStale };
+}
+
+/**
+ * Plain HTML text: line rects of the selected text nodes, clipped to the
+ * container. Element border boxes (which range.getClientRects() adds for
+ * fully selected elements) are never included.
+ */
+function getTextRects(
+  range: Range,
+  refRect: DOMRect,
+  counter: { dropped: number }
+): ViewportRect[] {
+  const rects: ViewportRect[] = [];
+
+  for (const rect of getRangeTextRects(range)) {
+    const left = Math.max(rect.left, refRect.left);
+    const top = Math.max(rect.top, refRect.top);
+    const right = Math.min(rect.right, refRect.right);
+    const bottom = Math.min(rect.bottom, refRect.bottom);
+    if (right - left < 1 || bottom - top < 1) {
+      counter.dropped++; // selected text clipped away by the container
+      continue;
+    }
+    rects.push({ left, top, width: right - left, height: bottom - top });
+  }
+
+  return rects;
+}
+
+/**
+ * PDF.js text layers: range client rects filtered by drag bounds and
+ * validated against the positioned text spans (drops phantom rects)
+ */
+function getSpanValidatedRects(
+  range: Range,
+  refRect: DOMRect,
+  ctx: SelectionPartContext,
+  counter: { dropped: number }
+): DOMRect[] {
+  const clientRects = range.getClientRects();
+  const containerWidth = refRect.width;
+  const containerHeight = refRect.height;
+
+  const spanRects = ctx.spanRects.getRects();
+  const hasSpans = spanRects.length > 0;
+
+  const rects: DOMRect[] = [];
+  let sizableRects = 0;
+
+  for (let i = 0; i < clientRects.length; i++) {
+    const rect = clientRects[i]!;
+
+    // Filter: Zero-size rects (br elements, line breaks)
+    if (rect.width < 1 || rect.height < 1) continue;
+    sizableRects++;
+
+    // Filter: Rects outside container bounds
+    if (
+      rect.right < refRect.left ||
+      rect.left > refRect.right ||
+      rect.bottom < refRect.top ||
+      rect.top > refRect.bottom
+    ) {
+      continue;
+    }
+
+    // Filter: Rects outside drag bounds (phantom rects from greedy selection)
+    if (!ctx.dragBounds.isRectWithinBounds(rect)) continue;
+
+    // Filter: Container-sized rects (phantom selection covering entire page)
+    if (rect.height / containerHeight > 0.5) continue;
+
+    if (hasSpans) {
+      // Filter: rect must start on a text span it overlaps...
+      const overlapsSpan = spanRects.some(
+        (spanRect) =>
+          rectsOverlap(rect, spanRect) && isLegitimateTextRect(rect, spanRect)
+      );
+      // ...or be a connector between adjacent lines
+      if (!overlapsSpan && !isVerticallyBetween(rect, spanRects)) continue;
+    } else {
+      // No spans to validate against: reject oversized rects
+      const maxLineHeight = 100 * ctx.scale;
+      if (rect.height > maxLineHeight) continue;
+      const rectArea = rect.width * rect.height;
+      const containerArea = containerWidth * containerHeight;
+      if (rectArea > containerArea * 0.5) continue;
+    }
+
+    rects.push(rect);
+  }
+
+  counter.dropped += sizableRects - rects.length;
+  return rects;
+}
+
+// =============================================================================
 // SELECTION DRIVER
 // =============================================================================
 
@@ -111,7 +322,6 @@ export class SelectionDriver {
   private _isSelecting = false;
   private _hasPendingFinalization = false; // Guard against double RAF finalization
   private _useSpanValidation = false; // Resolved per gesture from _validateAgainstSpans
-  private _droppedRects = 0; // Sizable rects removed by the last _getSelectionRects filtering
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Domain utilities
@@ -313,44 +523,20 @@ export class SelectionDriver {
       return;
     }
 
-    // Get filtered selection rectangles
-    let rects = this._getSelectionRects(selection);
-    if (rects.length === 0) {
+    // Filtered, merged selection rectangles and the text under them
+    const part =
+      selection.rangeCount > 0
+        ? captureSelectionPart(selection.getRangeAt(0), text, this._partContext())
+        : null;
+    if (!part) {
       this._endSelection(true);
       return;
     }
 
-    // Merge overlapping/adjacent rects if enabled
-    if (this._mergeHighlights) {
-      rects = mergeHighlightRects(rects);
-    }
-
-    // The browser's selection string covers everything selected. When no rect
-    // was filtered out it is exactly what the rects cover, and it keeps text
-    // that spans several text nodes intact ("Hel" + "lo" stays "Hello").
-    // Only when filtering (drag bounds, span validation, container clip)
-    // removed rects does the text follow the surviving rects.
-    const selectedText = text.replace(/\s+/g, " ").trim();
-    let finalText = selectedText;
-    let textStale = false;
-    if (this._droppedRects > 0) {
-      const derived = deriveTextFromRects(rects, {
-        textLayer: this._textContainer,
-        scale: this._scale,
-      });
-      if (derived !== null) {
-        // Phantom or clipped rects that carry no text must not change the
-        // text: when the derived text only differs in whitespace ("Hel lo"
-        // vs "Hello"), keep the browser's string.
-        const squash = (s: string) => s.replace(/\s+/g, "");
-        if (squash(derived) !== squash(selectedText)) finalText = derived;
-      } else {
-        textStale = true; // no layout: the selection string may be too wide
-      }
-    }
-
     // Emit selection
-    this._callbacks.onSelectionEnd(rects, finalText, { textStale });
+    this._callbacks.onSelectionEnd(part.rects, part.text, {
+      textStale: part.textStale,
+    });
 
     // End selection (no cancel callback)
     this._endSelection(false);
@@ -372,13 +558,13 @@ export class SelectionDriver {
     if (!isSelectionWithinContainer(selection, this._textContainer)) return;
 
     const text = selection.toString();
-    let rects = this._getSelectionRects(selection);
+    if (selection.rangeCount === 0) return;
+    const rects = getSelectionPreviewRects(
+      selection.getRangeAt(0),
+      this._partContext()
+    );
 
     if (rects.length > 0) {
-      // Merge for preview as well
-      if (this._mergeHighlights) {
-        rects = mergeHighlightRects(rects);
-      }
       this._callbacks.onSelectionChange?.(rects, text);
     }
   }
@@ -397,112 +583,16 @@ export class SelectionDriver {
     }
   }
 
-  /**
-   * Get filtered selection rectangles in logical (unscaled) container
-   * coordinates
-   */
-  private _getSelectionRects(selection: Selection): Bounds[] {
-    this._droppedRects = 0;
-    if (selection.rangeCount === 0) return [];
-
-    const range = selection.getRangeAt(0);
-    const refRect = this._textContainer.getBoundingClientRect();
-    const rects = this._useSpanValidation
-      ? this._getSpanValidatedRects(range, refRect)
-      : this._getTextRects(range, refRect);
-
-    return rects.map((rect) => ({
-      x: (rect.left - refRect.left) / this._scale,
-      y: (rect.top - refRect.top) / this._scale,
-      width: rect.width / this._scale,
-      height: rect.height / this._scale,
-    }));
-  }
-
-  /**
-   * Plain HTML text: line rects of the selected text nodes, clipped to the
-   * container. Element border boxes (which range.getClientRects() adds for
-   * fully selected elements) are never included.
-   */
-  private _getTextRects(range: Range, refRect: DOMRect): ViewportRect[] {
-    const rects: ViewportRect[] = [];
-
-    for (const rect of getRangeTextRects(range)) {
-      const left = Math.max(rect.left, refRect.left);
-      const top = Math.max(rect.top, refRect.top);
-      const right = Math.min(rect.right, refRect.right);
-      const bottom = Math.min(rect.bottom, refRect.bottom);
-      if (right - left < 1 || bottom - top < 1) {
-        this._droppedRects++; // selected text clipped away by the container
-        continue;
-      }
-      rects.push({ left, top, width: right - left, height: bottom - top });
-    }
-
-    return rects;
-  }
-
-  /**
-   * PDF.js text layers: range client rects filtered by drag bounds and
-   * validated against the positioned text spans (drops phantom rects)
-   */
-  private _getSpanValidatedRects(range: Range, refRect: DOMRect): DOMRect[] {
-    const clientRects = range.getClientRects();
-    const containerWidth = refRect.width;
-    const containerHeight = refRect.height;
-
-    const spanRects = this._spanRectsCache.getRects();
-    const hasSpans = spanRects.length > 0;
-
-    const rects: DOMRect[] = [];
-    let sizableRects = 0;
-
-    for (let i = 0; i < clientRects.length; i++) {
-      const rect = clientRects[i]!;
-
-      // Filter: Zero-size rects (br elements, line breaks)
-      if (rect.width < 1 || rect.height < 1) continue;
-      sizableRects++;
-
-      // Filter: Rects outside container bounds
-      if (
-        rect.right < refRect.left ||
-        rect.left > refRect.right ||
-        rect.bottom < refRect.top ||
-        rect.top > refRect.bottom
-      ) {
-        continue;
-      }
-
-      // Filter: Rects outside drag bounds (phantom rects from greedy selection)
-      if (!this._dragTracker.isRectWithinBounds(rect)) continue;
-
-      // Filter: Container-sized rects (phantom selection covering entire page)
-      if (rect.height / containerHeight > 0.5) continue;
-
-      if (hasSpans) {
-        // Filter: rect must start on a text span it overlaps...
-        const overlapsSpan = spanRects.some(
-          (spanRect) =>
-            rectsOverlap(rect, spanRect) &&
-            isLegitimateTextRect(rect, spanRect)
-        );
-        // ...or be a connector between adjacent lines
-        if (!overlapsSpan && !isVerticallyBetween(rect, spanRects)) continue;
-      } else {
-        // No spans to validate against: reject oversized rects
-        const maxLineHeight = 100 * this._scale;
-        if (rect.height > maxLineHeight) continue;
-        const rectArea = rect.width * rect.height;
-        const containerArea = containerWidth * containerHeight;
-        if (rectArea > containerArea * 0.5) continue;
-      }
-
-      rects.push(rect);
-    }
-
-    this._droppedRects += sizableRects - rects.length;
-    return rects;
+  /** The text layer's facts for the shared rect and text logic. */
+  private _partContext(): SelectionPartContext {
+    return {
+      textLayer: this._textContainer,
+      scale: this._scale,
+      spanRects: this._spanRectsCache,
+      dragBounds: this._dragTracker,
+      validateSpans: this._useSpanValidation,
+      merge: this._mergeHighlights,
+    };
   }
 
   // ===========================================================================
