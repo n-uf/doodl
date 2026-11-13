@@ -1,0 +1,144 @@
+/**
+ * A text highlight dragged across a page break, on a real PDF (page-aware
+ * rework, S8).
+ *
+ * `PdfAnnotationViewer` shows `fixtures/two-page.pdf` ("Page one", "Page two")
+ * in scroll mode. With the text-highlight tool a real mouse drag from page 1's
+ * pdf.js text layer into page 2's makes one highlight per page, each with its
+ * own rects and text, sharing a `groupId`, as one undo step.
+ */
+
+import { userEvent } from "@vitest/browser/context";
+import type { DrawShape } from "@n-uf/doodl";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  mountViewer,
+  until,
+  type MountedViewer,
+  type PageNumber,
+} from "./viewer-fixture";
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface HighlightLike extends DrawShape {
+  rects: { x: number; y: number; width: number; height: number }[];
+  text: string;
+  groupId?: string;
+}
+
+// Vitest's userEvent forwards the options to Playwright; its position types are
+// empty, hence the cast. Pass fresh `{x, y}` copies on every call.
+type PositionedDrag = Parameters<typeof userEvent.dragAndDrop>[2] & {
+  sourcePosition: Point;
+  targetPosition: Point;
+};
+
+let viewer: MountedViewer | null = null;
+
+function vw(): MountedViewer {
+  if (!viewer) throw new Error("viewer is not mounted");
+  return viewer;
+}
+
+afterEach(() => {
+  viewer?.unmount();
+  viewer = null;
+});
+
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80));
+
+/** pdf.js's text layer of a page, once it holds the page's text. */
+async function textLayer(page: PageNumber): Promise<HTMLElement> {
+  const word = page === 1 ? "one" : "two";
+  return until(() => {
+    const layer = vw().root().querySelector<HTMLElement>(
+      `.react-pdf__Page[data-page-number="${page}"] .react-pdf__Page__textContent`,
+    );
+    return layer?.textContent?.includes(word) ? layer : null;
+  });
+}
+
+/** Wait until the document's text-selection driver has taken both text layers. */
+async function waitForTextLayers(): Promise<void> {
+  const layers = [await textLayer(1), await textLayer(2)];
+  await until(() => layers.every((layer) => layer.style.userSelect === "text"));
+}
+
+async function dragText(from: { page: PageNumber; at: Point }, to: { page: PageNumber; at: Point }): Promise<void> {
+  await userEvent.dragAndDrop(await textLayer(from.page), await textLayer(to.page), {
+    sourcePosition: { x: from.at.x, y: from.at.y },
+    targetPosition: { x: to.at.x, y: to.at.y },
+  } as PositionedDrag);
+  await settle();
+}
+
+const highlightsOf = (page: PageNumber): HighlightLike[] =>
+  vw()
+    .doc.getPageShapes(String(page))
+    .filter((s) => s.type === "text-highlight") as unknown as HighlightLike[];
+
+// The line sits 40 units below the top ("Page one" at x = 24, 18 units high).
+const LINE_Y = 32;
+// Over the "o" of "one" (page 1) and past "Page t" of "Page two" (page 2).
+const FROM_PAGE_1 = { page: 1 as PageNumber, at: { x: 85, y: LINE_Y } };
+const TO_PAGE_2 = { page: 2 as PageNumber, at: { x: 72, y: LINE_Y } };
+
+describe("PdfAnnotationViewer: text-highlight drag across a page break", () => {
+  it("makes one highlight per page with its own text, linked by a groupId, undone in one step", async () => {
+    viewer = await mountViewer({ tool: "text-highlight", viewMode: "scroll" });
+    await waitForTextLayers();
+
+    await dragText(FROM_PAGE_1, TO_PAGE_2);
+
+    const h1 = highlightsOf(1);
+    const h2 = highlightsOf(2);
+    expect(h1).toHaveLength(1);
+    expect(h2).toHaveLength(1);
+    // page 1 holds the tail of its line, page 2 the head of its own, never the other's words
+    expect(h1[0]!.text).toMatch(/ne$/);
+    expect(h1[0]!.text).not.toContain("Page two");
+    expect(h2[0]!.text.startsWith("Page")).toBe(true);
+    expect(h2[0]!.text).not.toContain("one");
+    for (const h of [h1[0]!, h2[0]!]) {
+      expect(h.rects.length).toBeGreaterThan(0);
+      for (const r of h.rects) {
+        expect(r.y).toBeGreaterThanOrEqual(0);
+        expect(r.y + r.height).toBeLessThanOrEqual(200);
+        expect(r.x + r.width).toBeLessThanOrEqual(300);
+      }
+    }
+    expect(h1[0]!.groupId).toBeTruthy();
+    expect(h2[0]!.groupId).toBe(h1[0]!.groupId);
+    expect(vw().doc.undoCount).toBe(1);
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await settle();
+    expect(highlightsOf(1)).toHaveLength(0);
+    expect(highlightsOf(2)).toHaveLength(0);
+
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await settle();
+    expect(highlightsOf(1)).toHaveLength(1);
+    expect(highlightsOf(2)).toHaveLength(1);
+  });
+
+  it("a drag inside one page makes one highlight with no groupId", async () => {
+    viewer = await mountViewer({ tool: "text-highlight", viewMode: "scroll" });
+    await waitForTextLayers();
+
+    await dragText(
+      { page: 1, at: { x: 26, y: LINE_Y } },
+      { page: 1, at: { x: 60, y: LINE_Y } },
+    );
+
+    expect(highlightsOf(2)).toHaveLength(0);
+    const h1 = highlightsOf(1);
+    expect(h1).toHaveLength(1);
+    expect(h1[0]!.text.startsWith("Pa")).toBe(true);
+    expect("groupId" in h1[0]!).toBe(false);
+    expect(vw().doc.undoCount).toBe(1);
+  });
+});
