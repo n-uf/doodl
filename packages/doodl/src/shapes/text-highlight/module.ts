@@ -38,9 +38,10 @@ export const TEXT_HIGHLIGHT_MODULE: ShapeModule<TextHighlightShape> = {
   // Text extraction
   extractText,
 
-  // Text follows the rects: Doodl re-extracts the text from the text layer
-  // whenever a highlight is added, moved or updated
-  capturesTextOnTransform: true,
+  // capturesTextOnTransform stays unset on purpose: Doodl would re-extract the
+  // text on every addShape/updateShape/drag frame and rewrite host-supplied
+  // text (e.g. search terms). Text is re-derived explicitly for user erase,
+  // split, move, merge and selection through `textContext`.
 
   // Creation behavior - text selection mode
   creation: {

@@ -21,9 +21,9 @@ export function getTextHighlightPosition(shape: TextHighlightShape): Point {
  *
  * The moved rects cover different text, so `text` is re-derived from them when
  * `textContext` can supply a text layer. The shape module is called without
- * one (`transform(shape, delta)`), so the moved shape is marked `textStale`
- * and Doodl re-derives the text through the module's `extractText`
- * (`capturesTextOnTransform`) when it has a text layer.
+ * one (`transform(shape, delta)`), so the moved shape is marked `textStale`.
+ * A caller with a text layer re-derives it after the user's move with
+ * `refreshHighlightText` or by passing `textContext` here.
  */
 export function transformTextHighlight(
   shape: TextHighlightShape,

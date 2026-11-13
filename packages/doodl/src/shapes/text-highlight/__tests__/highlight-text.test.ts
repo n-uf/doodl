@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from "vitest";
 import type { Bounds } from "../../../types/geometry";
+import { shapeWantsCapturedText } from "../../common/dispatch";
 import { TEXT_HIGHLIGHT_MODULE } from "../module";
 import {
   canMergeHighlightShapes,
@@ -202,8 +203,17 @@ describe("transform", () => {
     expect(moved.textStale).toBeUndefined();
   });
 
-  test("the module asks Doodl to re-capture the text on transform", () => {
-    expect(TEXT_HIGHLIGHT_MODULE.capturesTextOnTransform).toBe(true);
+  test("a host-added highlight keeps its text on addShape and a style-only updateShape", () => {
+    // Doodl's addShape/updateShape/drag-frame paths re-extract and overwrite
+    // `text` only for shapes whose module sets capturesTextOnTransform (the
+    // gate is shapeWantsCapturedText). Host search terms must not be rewritten.
+    expect(TEXT_HIGHLIGHT_MODULE.capturesTextOnTransform).not.toBe(true);
+    const hostShape = highlight([charsRect(0, 5)], "Hello");
+    expect(shapeWantsCapturedText(hostShape)).toBe(false);
+    // style-only update: the shape's text is untouched by the module
+    const restyled = { ...hostShape, style: { fill: "#f00" } };
+    expect(shapeWantsCapturedText(restyled)).toBe(false);
+    expect(restyled.text).toBe("Hello");
   });
 });
 
