@@ -49,10 +49,11 @@ export interface SelectionDriverCallbacks {
   /**
    * Called when selection is finalized.
    *
-   * `text` is the text under the rects that survived filtering (drag bounds,
-   * span validation), not the browser's whole selection string. If it could
-   * not be derived from the rects (no layout), `text` falls back to the
-   * browser's selection string and `info.textStale` is true.
+   * `text` is the browser's selection string (whitespace collapsed) when no
+   * rect was filtered out. When filtering (drag bounds, span validation,
+   * container clip) removed rects, it is the text under the rects that
+   * survived; if that cannot be derived (no layout), `text` falls back to the
+   * selection string and `info.textStale` is true.
    */
   onSelectionEnd: (
     rects: Bounds[],
@@ -110,6 +111,7 @@ export class SelectionDriver {
   private _isSelecting = false;
   private _hasPendingFinalization = false; // Guard against double RAF finalization
   private _useSpanValidation = false; // Resolved per gesture from _validateAgainstSpans
+  private _droppedRects = 0; // Sizable rects removed by the last _getSelectionRects filtering
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Domain utilities
@@ -323,19 +325,28 @@ export class SelectionDriver {
       rects = mergeHighlightRects(rects);
     }
 
-    // The browser's selection string covers everything selected, but only the
-    // rects that survived filtering are highlighted: the text follows the rects
-    const derived = deriveTextFromRects(rects, {
-      textLayer: this._textContainer,
-      scale: this._scale,
-    });
+    // The browser's selection string covers everything selected. When no rect
+    // was filtered out it is exactly what the rects cover, and it keeps text
+    // that spans several text nodes intact ("Hel" + "lo" stays "Hello").
+    // Only when filtering (drag bounds, span validation, container clip)
+    // removed rects does the text follow the surviving rects.
+    const selectedText = text.replace(/\s+/g, " ").trim();
+    let finalText = selectedText;
+    let textStale = false;
+    if (this._droppedRects > 0) {
+      const derived = deriveTextFromRects(rects, {
+        textLayer: this._textContainer,
+        scale: this._scale,
+      });
+      if (derived !== null) {
+        finalText = derived;
+      } else {
+        textStale = true; // no layout: the selection string may be too wide
+      }
+    }
 
     // Emit selection
-    this._callbacks.onSelectionEnd(
-      rects,
-      derived ?? text,
-      derived === null ? { textStale: true } : { textStale: false }
-    );
+    this._callbacks.onSelectionEnd(rects, finalText, { textStale });
 
     // End selection (no cancel callback)
     this._endSelection(false);
@@ -387,6 +398,7 @@ export class SelectionDriver {
    * coordinates
    */
   private _getSelectionRects(selection: Selection): Bounds[] {
+    this._droppedRects = 0;
     if (selection.rangeCount === 0) return [];
 
     const range = selection.getRangeAt(0);
@@ -416,7 +428,10 @@ export class SelectionDriver {
       const top = Math.max(rect.top, refRect.top);
       const right = Math.min(rect.right, refRect.right);
       const bottom = Math.min(rect.bottom, refRect.bottom);
-      if (right - left < 1 || bottom - top < 1) continue;
+      if (right - left < 1 || bottom - top < 1) {
+        this._droppedRects++; // selected text clipped away by the container
+        continue;
+      }
       rects.push({ left, top, width: right - left, height: bottom - top });
     }
 
@@ -436,12 +451,14 @@ export class SelectionDriver {
     const hasSpans = spanRects.length > 0;
 
     const rects: DOMRect[] = [];
+    let sizableRects = 0;
 
     for (let i = 0; i < clientRects.length; i++) {
       const rect = clientRects[i]!;
 
       // Filter: Zero-size rects (br elements, line breaks)
       if (rect.width < 1 || rect.height < 1) continue;
+      sizableRects++;
 
       // Filter: Rects outside container bounds
       if (
@@ -480,6 +497,7 @@ export class SelectionDriver {
       rects.push(rect);
     }
 
+    this._droppedRects += sizableRects - rects.length;
     return rects;
   }
 
