@@ -339,7 +339,11 @@ export class SelectionDriver {
         scale: this._scale,
       });
       if (derived !== null) {
-        finalText = derived;
+        // Phantom or clipped rects that carry no text must not change the
+        // text: when the derived text only differs in whitespace ("Hel lo"
+        // vs "Hello"), keep the browser's string.
+        const squash = (s: string) => s.replace(/\s+/g, "");
+        if (squash(derived) !== squash(selectedText)) finalText = derived;
       } else {
         textStale = true; // no layout: the selection string may be too wide
       }

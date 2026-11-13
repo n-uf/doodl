@@ -422,6 +422,34 @@ describe("SelectionDriver text comes from the rects that survived filtering", ()
     expect(text).toBe("Hello");
   });
 
+  test("a filtered phantom rect with no text does not turn \"Hello\" into \"Hel lo\"", () => {
+    stubRangeBox();
+    const h = setup(
+      '<span style="position:absolute">Hel</span>' +
+        '<span style="position:absolute">lo</span>',
+    );
+    h.container.classList.add("textLayer");
+    const [s1, s2] = Array.from(h.container.querySelectorAll("span"));
+    stubBox(s1!, rect(10, 100, 3 * CHAR_W, LINE_H));
+    stubBox(s2!, rect(10 + 3 * CHAR_W, 100, 2 * CHAR_W, LINE_H));
+    layoutText(s1!.firstChild!, 10, 100);
+    layoutText(s2!.firstChild!, 10 + 3 * CHAR_W, 100);
+    multiNodeRangeRects = [
+      rect(10, 100, 3 * CHAR_W, LINE_H),
+      rect(10 + 3 * CHAR_W, 100, 2 * CHAR_W, LINE_H),
+      rect(200, 60, 100, LINE_H), // phantom in the blank zone: filtered out
+    ];
+    const range = document.createRange();
+    range.setStart(s1!.firstChild!, 0);
+    range.setEnd(s2!.firstChild!, 2);
+    h.select(range, 105, 105);
+
+    const [rects, text, info] = h.onSelectionEnd.mock.calls[0]!;
+    expect(rects).toHaveLength(1); // merged "Hel" + "lo"; the phantom is gone
+    expect(text).toBe("Hello");
+    expect(info).toEqual({ textStale: false });
+  });
+
   test("without layout the browser's selection string is used and flagged stale", () => {
     // jsdom has no Range.getBoundingClientRect: nothing can be derived
     (Range.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect =
