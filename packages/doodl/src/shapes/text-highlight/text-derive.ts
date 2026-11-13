@@ -53,7 +53,7 @@ export function sortRectsInReadingOrder(rects: Bounds[]): Bounds[] {
   for (const rect of byY) {
     const tolerance = Math.max(
       ROW_TOLERANCE,
-      rowStart ? rowStart.height / 2 : 0
+      rowStart ? Math.max(rowStart.height, rect.height) / 2 : 0
     );
     if (rowStart && centerY(rect) - centerY(rowStart) <= tolerance) {
       rows[rows.length - 1]!.push(rect);
@@ -115,7 +115,10 @@ function extractRect(context: HighlightTextContext, rect: Bounds): string {
  * (no text layer, extraction threw, or nothing was found under the rects).
  *
  * Rects are visited in reading order. Pieces on the same row that touch are
- * joined without a space; every other piece boundary is a single space.
+ * concatenated as extracted (a space only if the extractor returned one at the
+ * boundary); every other piece boundary is a single space. Note that
+ * `extractTextFromBounds` trims its result, so with the DOM extractor a space
+ * at a rect edge is already gone (triage item 4, owned elsewhere).
  */
 export function deriveTextFromRects(
   rects: Bounds[],
@@ -128,14 +131,17 @@ export function deriveTextFromRects(
 
   try {
     for (const rect of sortRectsInReadingOrder(dropCoveredRects(rects))) {
-      const piece = extractRect(context, rect).trim();
+      // Keep the extractor's whitespace: the separator between touching rects
+      // is decided from the untrimmed text ("John " + "Smith" -> "John Smith",
+      // "Hel" + "lo" -> "Hello"). Whitespace is collapsed at the end.
+      const piece = extractRect(context, rect);
       if (!piece) continue;
 
       if (result) {
         const sameRow =
           previous !== null &&
           Math.abs(centerY(rect) - centerY(previous)) <=
-            Math.max(ROW_TOLERANCE, previous.height / 2);
+            Math.max(ROW_TOLERANCE, Math.max(previous.height, rect.height) / 2);
         const touching =
           sameRow &&
           previous !== null &&
