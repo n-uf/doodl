@@ -36,16 +36,19 @@ export function getAnnotationTextLayer(
 ): HTMLElement | null {
   if (typeof document === "undefined") return null;
 
-  const el = document.querySelector(selector) as HTMLElement | null;
-  if (el) {
-    const rect = el.getBoundingClientRect();
-    // Only return if element has dimensions (is properly rendered)
-    if (rect.width > 0 && rect.height > 0) {
-      return el;
-    }
+  // The first layer that has dimensions: a collapsed (not yet laid out) match
+  // must not hide a rendered one behind it.
+  for (const el of document.querySelectorAll(selector)) {
+    if (el instanceof HTMLElement && hasLayout(el)) return el;
   }
 
   return null;
+}
+
+/** Whether an element has dimensions (is properly rendered). */
+function hasLayout(el: HTMLElement): boolean {
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
 }
 
 // =============================================================================
@@ -87,12 +90,15 @@ export function getAnnotationTextLayersByPage(
   const queryRoot = container ?? document;
   const textLayers = queryRoot.querySelectorAll(selector);
 
+  // First rendered layer that does not sit in a numbered page container
+  let unnumbered: HTMLElement | null = null;
+
   for (const layer of textLayers) {
     if (!(layer instanceof HTMLElement)) continue;
 
-    // Check if element has dimensions (is properly rendered)
-    const rect = layer.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) continue;
+    // A layer without dimensions is not laid out yet (or hidden): it has no
+    // usable geometry, so it is left out of the map.
+    if (!hasLayout(layer)) continue;
 
     // Find parent .react-pdf__Page to get page number
     const pageContainer = layer.closest(PDF_PAGE_CONTAINER_SELECTOR);
@@ -104,11 +110,15 @@ export function getAnnotationTextLayersByPage(
         map.set(pageNum, layer);
       }
     } else {
-      // Fallback: if no page container found, assume single page (page 1)
-      // This handles non-react-pdf text layers (e.g., text mode)
-      map.set(1, layer);
-      break; // Only use first valid layer for single-page mode
+      unnumbered ??= layer;
     }
+  }
+
+  // Fallback for non-react-pdf text layers (e.g., text mode): with no numbered
+  // page at all, the first such layer is the single page (page 1). It never
+  // replaces a layer that knows its page number, whatever the DOM order.
+  if (unnumbered && map.size === 0) {
+    map.set(1, unnumbered);
   }
 
   return map;
