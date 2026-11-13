@@ -8,7 +8,7 @@
  * for use with PageAnnotationLayer's text-highlight tool.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UsePdfTextLayerReturn } from "../types";
 
 /** CSS selector for react-pdf text layer */
@@ -46,9 +46,36 @@ export function usePdfTextLayer(): UsePdfTextLayerReturn {
     null
   );
 
+  /** The pending animation frame of `refresh`, if any (at most one). */
+  const frameRef = useRef<number | null>(null);
+
+  const cancelPending = useCallback(() => {
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+  }, []);
+
+  const unmountedRef = useRef(false);
+
+  // A frame still pending when the page goes away must not run: the container is
+  // gone, and it would set state on an unmounted component (a stale capture).
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      cancelPending();
+    };
+  }, [cancelPending]);
+
   const refresh = useCallback(() => {
-    // Use requestAnimationFrame to ensure DOM has updated
-    requestAnimationFrame(() => {
+    // A late call (a render callback that fires after unmount) schedules nothing.
+    if (unmountedRef.current) return;
+    // Use requestAnimationFrame to ensure DOM has updated. A newer refresh
+    // replaces a pending one (a burst of refreshes captures once).
+    cancelPending();
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
       const container = containerRef.current;
       if (!container) {
         setTextLayerElement(null);
@@ -60,7 +87,7 @@ export function usePdfTextLayer(): UsePdfTextLayerReturn {
       ) as HTMLElement | null;
       setTextLayerElement(textLayer);
     });
-  }, []);
+  }, [cancelPending]);
 
   return {
     containerRef,
