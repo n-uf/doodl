@@ -214,6 +214,8 @@ export interface FindBarControlledProps extends FindBarChromeProps {
    * so Enter during the debounce does not step through the old results.
    * Return true when it ran a search for a changed query (which landed on the
    * first match): Enter then shows that match instead of stepping past it.
+   * This holds for Shift+Enter too: after a fresh flush it shows match 1
+   * rather than stepping back to the last match (intended).
    */
   onFlush?: () => boolean | void;
   /** Go to previous match */
