@@ -4,6 +4,19 @@
  * Multi-page document annotation management with configurable history modes.
  */
 
+// Shared document: provider, hooks (the page-aware API)
+export {
+  AnnotationDocumentProvider,
+  useAnnotationDocumentContext,
+  type AnnotationDocumentProviderProps,
+} from "./annotation-document-provider";
+export {
+  useAnnotationDocument,
+  type UseAnnotationDocumentOptions,
+} from "./use-annotation-document";
+export { useAnnotationDocumentRoot } from "./use-annotation-document-root";
+export { useDocumentHistory, useDocumentSelection } from "./use-document-selection";
+
 // Types
 export type {
   DocumentAnnotationData,

@@ -70,7 +70,36 @@ export {
 } from "./transform";
 
 // =============================================================================
-// DOCUMENT ANNOTATION (multi-page with configurable history)
+// SHARED DOCUMENT (pages that share one selection, history, tool and keyboard)
+// =============================================================================
+
+export {
+  AnnotationDocumentProvider,
+  useAnnotationDocument,
+  useAnnotationDocumentContext,
+  useAnnotationDocumentRoot,
+  useDocumentHistory,
+  useDocumentSelection,
+} from "./document-annotation";
+
+export type {
+  AnnotationDocumentProviderProps,
+  UseAnnotationDocumentOptions,
+} from "./document-annotation";
+
+// The document model itself lives in @n-uf/doodl; these types are what the hooks hand out.
+export type {
+  AnnotationDocument,
+  DocShape,
+  DocumentHistoryState,
+  DocumentSelection,
+  DocumentSelectionChangeEvent,
+  PageId,
+  ShapesChangeMeta,
+} from "@n-uf/doodl";
+
+// =============================================================================
+// DOCUMENT ANNOTATION (deprecated: adapters over the document)
 // =============================================================================
 
 export {
