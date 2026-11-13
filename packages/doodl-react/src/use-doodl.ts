@@ -20,6 +20,14 @@ import { flushSync } from "react-dom";
 
 export interface UseDoodlOptions
   extends Omit<DoodlOptions, "initialState" | "textLayer"> {
+  /**
+   * Canvas width in CSS pixels. The canvas buffer is sized to it times the device
+   * pixel ratio (and again when it changes). Without it the canvas's current CSS
+   * size is used once the engine is created.
+   */
+  width?: number;
+  /** Canvas height in CSS pixels (see `width`). */
+  height?: number;
   /** Initial shapes */
   initialShapes?: DrawShape[];
   /** Callback when shapes change */
@@ -75,6 +83,8 @@ export interface UseDoodlReturn {
 
 export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const {
+    width,
+    height,
     initialShapes,
     initialTool = "select",
     initialStyle = DEFAULT_SHAPE_STYLE,
@@ -153,6 +163,15 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       boundsPolicy,
     });
 
+    // The canvas buffer defaults to 300x150: size it to the canvas's CSS size
+    // (times devicePixelRatio) before anything is placed on it, or marks render
+    // off the pointer.
+    const cssWidth = width ?? canvas.clientWidth;
+    const cssHeight = height ?? canvas.clientHeight;
+    if (cssWidth > 0 && cssHeight > 0) {
+      doodl.setDimensions(cssWidth, cssHeight);
+    }
+
     // Load initial shapes
     if (initialShapesRef.current?.length) {
       doodl.setShapes(initialShapesRef.current);
@@ -198,6 +217,13 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     // Only recreate on canvas change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Resize: keep the canvas buffer in step with the CSS size
+  useEffect(() => {
+    if (width !== undefined && height !== undefined && width > 0 && height > 0) {
+      doodlRef.current?.setDimensions(width, height);
+    }
+  }, [width, height]);
 
   // Sync scale
   useEffect(() => {

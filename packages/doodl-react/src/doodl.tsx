@@ -162,6 +162,8 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     exportJSON,
     importJSON,
   } = useDoodl({
+    width,
+    height,
     initialShapes,
     initialTool,
     initialStyle,
