@@ -30,7 +30,7 @@ export function useAnnotationDocumentRoot(
 ): (element: HTMLElement | null) => void {
   const provided = useAnnotationDocumentContext();
   const target = doc ?? provided;
-  const { keyTarget, extendedKeys } = options;
+  const { keyTarget, extendedKeys, outside } = options;
   const unbind = useRef<(() => void) | null>(null);
 
   // React calls the ref with null on unmount and when this function changes (a new
@@ -40,10 +40,10 @@ export function useAnnotationDocumentRoot(
       unbind.current?.();
       unbind.current = null;
       if (element && target) {
-        unbind.current = bindDocumentInput(target, element, { keyTarget, extendedKeys });
+        unbind.current = bindDocumentInput(target, element, { keyTarget, extendedKeys, outside });
       }
     },
-    [target, keyTarget, extendedKeys]
+    [target, keyTarget, extendedKeys, outside]
   );
 
   return bind;
