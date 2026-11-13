@@ -386,14 +386,40 @@ describe("SelectionDriver text comes from the rects that survived filtering", ()
     expect(info).toEqual({ textStale: false });
   });
 
-  test("a drag over both lines keeps both texts", () => {
+  test("when no rect was filtered out the selection string is kept", () => {
     stubRangeBox();
     const { h, range } = setupSelection();
     h.select(range, 105, 135);
 
-    const [rects, text] = h.onSelectionEnd.mock.calls[0]!;
+    const [rects, text, info] = h.onSelectionEnd.mock.calls[0]!;
     expect(rects).toHaveLength(2);
-    expect(text).toBe("Developer: Jane");
+    expect(text).toBe("Developer:Jane");
+    expect(info).toEqual({ textStale: false });
+  });
+
+  test("text split over several spans stays whole when nothing was filtered", () => {
+    stubRangeBox();
+    const h = setup(
+      '<span style="position:absolute">Hel</span>' +
+        '<span style="position:absolute">lo</span>',
+    );
+    h.container.classList.add("textLayer");
+    const [s1, s2] = Array.from(h.container.querySelectorAll("span"));
+    stubBox(s1!, rect(10, 100, 3 * CHAR_W, LINE_H));
+    stubBox(s2!, rect(10 + 3 * CHAR_W, 100, 2 * CHAR_W, LINE_H));
+    layoutText(s1!.firstChild!, 10, 100);
+    layoutText(s2!.firstChild!, 10 + 3 * CHAR_W, 100);
+    multiNodeRangeRects = [
+      rect(10, 100, 3 * CHAR_W, LINE_H),
+      rect(10 + 3 * CHAR_W, 100, 2 * CHAR_W, LINE_H),
+    ];
+    const range = document.createRange();
+    range.setStart(s1!.firstChild!, 0);
+    range.setEnd(s2!.firstChild!, 2);
+    h.select(range, 105, 105);
+
+    const [, text] = h.onSelectionEnd.mock.calls[0]!;
+    expect(text).toBe("Hello");
   });
 
   test("without layout the browser's selection string is used and flagged stale", () => {

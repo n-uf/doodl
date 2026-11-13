@@ -20,6 +20,7 @@ import { subtractFromExistingHighlights } from "../subtract";
 import {
   deriveTextFromRects,
   refreshHighlightText,
+  sortRectsInReadingOrder,
   type HighlightTextContext,
 } from "../text-derive";
 import { transformTextHighlight } from "../transform";
@@ -87,19 +88,36 @@ function highlight(
 describe("subtract re-derives the text from the remaining rects", () => {
   const layer = fakeLayer(FULL);
 
-  test("erasing one character in the middle of a single-group highlight", () => {
+  test("erasing one character in the middle splits at the gap: no text that skips the erased glyph", () => {
     const shape = highlight([charsRect(0, 13)], FULL);
-    // erase the "S": the pieces stay within the 10px connection gap
+    // erase the "S": the gap is only 8px, but the erase opened it
     const result = subtractFromExistingHighlights([charsRect(5, 6)], [shape], {
       textContext: layer,
     });
 
-    expect(result.splitShapes).toEqual([]);
     expect(result.modifiedShapes).toHaveLength(1);
-    const modified = result.modifiedShapes[0]!;
-    expect(modified.rects).toHaveLength(2);
-    expect(modified.text).toBe("John mith Jr");
-    expect(modified.textStale).toBeUndefined();
+    expect(result.splitShapes).toHaveLength(1);
+    const texts = [result.modifiedShapes[0]!, result.splitShapes[0]!].map(
+      (s) => s.text
+    );
+    expect(texts).toEqual(["John", "mith Jr"]);
+    // every piece is a real substring of the layer
+    for (const t of texts) expect(FULL).toContain(t);
+    expect(result.modifiedShapes[0]!.rects).toHaveLength(1);
+    expect(result.splitShapes[0]!.rects).toHaveLength(1);
+  });
+
+  test("a gap that existed before the erase stays connected (10px rule)", () => {
+    // two rects 8px apart, as drawn: "John" and "Smith "
+    const shape = highlight([charsRect(0, 4), charsRect(5, 11)], "John Smith");
+    // erase the trailing "h " of "Smith ": nothing opens between the two rects
+    const result = subtractFromExistingHighlights([charsRect(9, 11)], [shape], {
+      textContext: layer,
+    });
+
+    expect(result.splitShapes).toEqual([]);
+    expect(result.modifiedShapes[0]!.rects).toHaveLength(2);
+    expect(result.modifiedShapes[0]!.text).toBe("John Smit");
   });
 
   test("erasing the tail of a highlight", () => {
@@ -109,6 +127,17 @@ describe("subtract re-derives the text from the remaining rects", () => {
     });
 
     expect(result.modifiedShapes[0]!.text).toBe("John Smith");
+  });
+
+  test("the anchor is dropped from the modified shape whenever its rects changed", () => {
+    const shape = highlight([charsRect(0, 13)], FULL, {
+      anchor: { startOffset: 0, endOffset: 13 },
+    });
+    const result = subtractFromExistingHighlights([charsRect(10, 13)], [shape], {
+      textContext: layer,
+    });
+    expect(result.modifiedShapes[0]!.anchor).toBeUndefined();
+    expect("anchor" in result.modifiedShapes[0]!).toBe(false);
   });
 
   test("splitting into two groups gives each piece its own text, no placeholders", () => {
@@ -141,12 +170,13 @@ describe("subtract re-derives the text from the remaining rects", () => {
     });
     expect(split!.behavior).toBe("interactive");
     expect(split!.anchor).toBeUndefined();
+    expect(main!.anchor).toBeUndefined();
   });
 
   test("without a text layer the stored text is kept and marked stale", () => {
     const shape = highlight([charsRect(0, 13)], FULL);
 
-    const single = subtractFromExistingHighlights([charsRect(5, 6)], [shape]);
+    const single = subtractFromExistingHighlights([charsRect(10, 13)], [shape]);
     expect(single.modifiedShapes[0]!.text).toBe(FULL);
     expect(single.modifiedShapes[0]!.textStale).toBe(true);
 
@@ -255,6 +285,42 @@ describe("merge", () => {
     expect(merged.textStale).toBeUndefined();
   });
 
+  test("equal texts over different rects are two occurrences, not exact", () => {
+    const a = highlight([charsRect(0, 2)], "ha");
+    const b = { ...highlight([charsRect(2, 4)], "ha"), id: "h2" };
+
+    // text layer: the union covers "haha"
+    const derived = mergeHighlightShapes(a, b, { textContext: fakeLayer("haha") });
+    expect(derived.text).toBe("haha");
+    expect(derived.textStale).toBeUndefined();
+
+    // no text layer: both occurrences are kept and the text is flagged stale
+    const fallback = mergeHighlightShapes(a, b);
+    expect(fallback.text).toBe("ha ha");
+    expect(fallback.textStale).toBe(true);
+
+    // the very same rect twice is exact
+    const same = mergeHighlightShapes(a, { ...a, id: "h3" });
+    expect(same.text).toBe("ha");
+    expect(same.textStale).toBeUndefined();
+  });
+
+  test("a missing behavior equals the default preset", () => {
+    const implicit = highlight([charsRect(0, 5)], "John ");
+    const explicit = {
+      ...highlight([charsRect(4, 10)], " Smith", { behavior: "interactive" }),
+      id: "h2",
+    } as TextHighlightShape;
+    expect(canMergeHighlightShapes(implicit, explicit)).toBe(true);
+    expect(canMergeHighlightShapes(explicit, implicit)).toBe(true);
+
+    const backdrop = {
+      ...explicit,
+      behavior: "backdrop",
+    } as TextHighlightShape;
+    expect(canMergeHighlightShapes(implicit, backdrop)).toBe(false);
+  });
+
   test("keeps every field of the first shape", () => {
     const a = highlight([charsRect(0, 4)], "John", {
       metadata: { linkId: "L1" },
@@ -355,6 +421,30 @@ describe("deriveTextFromRects / refreshHighlightText", () => {
     expect(deriveTextFromRects([charsRect(0, 2), charsRect(2, 4)], layer)).toBe(
       "John"
     );
+  });
+
+  test("the separator between touching rects is decided from the untrimmed text", () => {
+    // "John " + "Smith": the space stays, never "JohnSmith"
+    expect(deriveTextFromRects([charsRect(0, 5), charsRect(5, 10)], layer)).toBe(
+      "John Smith"
+    );
+    // "Jo" + "hn": no space invented
+    expect(deriveTextFromRects([charsRect(0, 2), charsRect(2, 4)], layer)).toBe(
+      "John"
+    );
+    // "John" + " " + "Smith": a whitespace-only piece still separates
+    expect(
+      deriveTextFromRects(
+        [charsRect(0, 4), charsRect(4, 5), charsRect(5, 10)],
+        layer
+      )
+    ).toBe("John Smith");
+  });
+
+  test("rows are grouped by the larger of the two rect heights", () => {
+    const small: Bounds = { x: 50, y: 100, width: 10, height: 4 };
+    const tall: Bounds = { x: 10, y: 100, width: 10, height: 20 };
+    expect(sortRectsInReadingOrder([small, tall])).toEqual([tall, small]);
   });
 
   test("a rect covered by another adds no repeated text", () => {
