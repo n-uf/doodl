@@ -28,13 +28,16 @@ describe("FindBar keyboard", () => {
     document.body.innerHTML = "";
   });
 
-  it("flushes the pending search before stepping on Enter", () => {
+  it("flushes first and steps on Enter when the flush did not land a new query", () => {
     const calls: string[] = [];
     const ui = renderUi(
       <FindBar
         value="foo"
         onChange={() => {}}
-        onFlush={() => calls.push("flush")}
+        onFlush={() => {
+          calls.push("flush");
+          return false;
+        }}
         onNext={() => calls.push("next")}
         onPrev={() => calls.push("prev")}
         matchCount={3}
@@ -47,6 +50,30 @@ describe("FindBar keyboard", () => {
     keydown(input, { key: "Enter", shiftKey: true });
 
     expect(calls).toEqual(["flush", "next", "flush", "prev"]);
+  });
+
+  it("shows match 1 instead of stepping when the flush ran a search for a changed query", () => {
+    const calls: string[] = [];
+    const ui = renderUi(
+      <FindBar
+        value="foo"
+        onChange={() => {}}
+        onFlush={() => {
+          calls.push("flush");
+          return true;
+        }}
+        onNext={() => calls.push("next")}
+        onPrev={() => calls.push("prev")}
+        matchCount={3}
+        matchIndex={0}
+      />
+    );
+    const input = inputOf(ui.container);
+
+    keydown(input, { key: "Enter" });
+    keydown(input, { key: "Enter", shiftKey: true });
+
+    expect(calls).toEqual(["flush", "flush"]);
   });
 
   it("ignores Enter and Escape while an IME composition is active", () => {
@@ -139,7 +166,7 @@ describe("FindBar bound to usePdfFind", () => {
     document.body.innerHTML = "";
   });
 
-  it("Enter during the debounce searches the typed query, then moves to the next match", () => {
+  it("Enter during the debounce searches the typed query and shows match 1; the next Enter steps", () => {
     const layer = makeTextLayer("foo foo foo");
     let find!: ReturnType<typeof usePdfFind>;
     function Bar() {
@@ -159,11 +186,40 @@ describe("FindBar bound to usePdfFind", () => {
     keydown(input, { key: "Enter" });
 
     expect(find.matches).toHaveLength(3);
-    expect(find.activeIndex).toBe(1);
+    expect(find.activeIndex).toBe(0);
     // The pending timer was consumed; nothing re-runs later.
     act(() => {
       vi.advanceTimersByTime(1000);
     });
+    expect(find.activeIndex).toBe(0);
+
+    // Nothing pending now: Enter steps as usual.
+    keydown(input, { key: "Enter" });
+    expect(find.activeIndex).toBe(1);
+  });
+
+  it("Enter during the debounce of an option toggle (same query) steps from the kept match", () => {
+    const layer = makeTextLayer("foo foo foo");
+    let find!: ReturnType<typeof usePdfFind>;
+    function Bar() {
+      find = usePdfFind({
+        pages: [1],
+        getTextLayer: () => layer,
+        getScale: () => 1,
+      });
+      return <FindBar find={find} />;
+    }
+    const ui = renderUi(<Bar />);
+    const input = inputOf(ui.container);
+    act(() => find.setQuery("foo"));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(find.activeIndex).toBe(0);
+
+    act(() => find.setCaseSensitive(true));
+    keydown(input, { key: "Enter" });
+
     expect(find.activeIndex).toBe(1);
   });
 });
