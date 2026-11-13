@@ -212,8 +212,10 @@ export interface FindBarControlledProps extends FindBarChromeProps {
   /**
    * Run a pending (debounced) search now. Called on Enter before navigating,
    * so Enter during the debounce does not step through the old results.
+   * Return true when it ran a search for a changed query (which landed on the
+   * first match): Enter then shows that match instead of stepping past it.
    */
-  onFlush?: () => void;
+  onFlush?: () => boolean | void;
   /** Go to previous match */
   onPrev?: () => void;
   /** Go to next match */
@@ -241,7 +243,7 @@ interface ResolvedFindBarState {
   matchCount: number;
   truncated: boolean;
   isSearching: boolean;
-  onFlush: (() => void) | undefined;
+  onFlush: (() => boolean | void) | undefined;
   onPrev: (() => void) | undefined;
   onNext: (() => void) | undefined;
   onClear: (() => void) | undefined;
@@ -366,8 +368,9 @@ export function FindBar(props: FindBarProps): ReactElement {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      // Enter during the debounce: search the typed query first, then step.
-      onFlush?.();
+      // Enter during the debounce for a changed query: search it and show
+      // match 1 (not yet seen) instead of stepping past it. Otherwise step.
+      if (onFlush?.() === true) return;
       if (event.shiftKey) {
         onPrev?.();
       } else {
