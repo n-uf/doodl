@@ -127,6 +127,71 @@ describe("bindDocumentInput", () => {
     expect(doc.getAllShapes()).toHaveLength(1);
   });
 
+  describe("keys after a press outside, with the root still focused", () => {
+    const OUTSIDE = '[data-part="drawer"]';
+
+    /** Selects "a" (the press focuses the root), then presses a part that cannot take focus. */
+    function pressOutside(kind: "part" | "page"): Two {
+      const m = mountTwo({ outside: OUTSIDE });
+      const target = document.createElement(kind === "part" ? "aside" : "div");
+      if (kind === "part") {
+        target.setAttribute("data-part", "drawer");
+        m.root.appendChild(target);
+      } else {
+        document.body.appendChild(target);
+      }
+      m.doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(m.c1, 20, 20);
+      expect(document.activeElement).toBe(m.root);
+      click(target, 1, 1);
+      // a non-focusable target leaves focus where it was
+      expect(document.activeElement).toBe(m.root);
+      expect(m.doc.getSelection().ids).toEqual(["a"]);
+      if (kind === "page") target.remove();
+      return m;
+    }
+
+    for (const kind of ["part", "page"] as const) {
+      const where = kind === "part" ? "in an outside part" : "outside the root";
+
+      it(`Delete does nothing after a press ${where}`, () => {
+        const { doc, root } = pressOutside(kind);
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(1);
+      });
+
+      it(`a press inside the root re-enables keys after one ${where}`, () => {
+        const { doc, root, c1 } = pressOutside(kind);
+        click(c1, 20, 20);
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(0);
+      });
+
+      it(`keyboard focus entering the root re-enables keys after a press ${where}`, () => {
+        const { doc, root } = pressOutside(kind);
+        root.blur();
+        root.focus();
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(0);
+      });
+    }
+
+    it("focus moving into a control outside, without a press, keeps keys away after it returns to BODY", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
+      input.blur();
+      expect(document.activeElement).toBe(document.body);
+      key(document.body, "Delete");
+      input.remove();
+      expect(doc.getAllShapes()).toHaveLength(1);
+      expect(root.isConnected).toBe(true);
+    });
+  });
+
   describe("gapArea", () => {
     const AREA = '[data-part="pages"]';
 

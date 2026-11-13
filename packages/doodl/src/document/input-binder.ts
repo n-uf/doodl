@@ -5,7 +5,10 @@
  * - Keys act while focus is inside the root (`keyTarget: "root"`, the default)
  *   and never while an editable field has focus. With nothing focused (BODY),
  *   keys also act when the last press was inside the root; a press outside, or
- *   focus in a control outside the root, keeps them away. `keyTarget: "window"`
+ *   focus in a control outside the root, keeps them away. After a press outside
+ *   the root (or in an `outside` part) keys stay away until the next press
+ *   inside, or keyboard focus entering the root, even if focus is still on the
+ *   root because the pressed part cannot take focus. `keyTarget: "window"`
  *   keeps the single-canvas behaviour: keys anywhere on the page reach the document.
  * - A press anywhere in the root focuses it (without scrolling), so keys work
  *   right after clicking a page. The press is heard in the capture phase, so a
@@ -144,18 +147,26 @@ export function bindDocumentInput(
   const inDocumentPart = (target: unknown): boolean =>
     isNode(target) && (root as HTMLElement).contains(target) && !inOutsidePart(target);
 
-  // Whether the last primary press landed in the document's part of the root.
-  // With nothing focused (BODY: a press on a part that cannot take focus, or a
-  // control that drops it), keys still belong to the document while this holds.
-  let pressInside = false;
+  // Where the last primary press, or else the last keyboard focus move, landed:
+  // in the document's part of the root, or outside it (outside the root, or in an
+  // `outside` part). Null until one happened.
+  //  - After an outside one, keys are ignored until the next press in the
+  //    document's part or a keyboard focus into it, even while focus is still on
+  //    the root (a click on a non-focusable panel leaves it there).
+  //  - With nothing focused (BODY: a press on a part that cannot take focus, or a
+  //    control that drops it), keys act only after an inside one.
+  let lastPlace: "inside" | "outside" | null = null;
+  // A press is under way (pointerdown until pointerup): focus moves in it come
+  // from the press, not from the keyboard.
+  let pressing = false;
 
   /** Keys with `keyTarget: "root"`: from inside the root, or with nothing focused after a press inside. */
   const acceptKey = (event: KeyboardEvent): boolean => {
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement) {
-      return pressInside;
+      return lastPlace === "inside";
     }
-    return inDocumentPart(event.target);
+    return lastPlace !== "outside" && inDocumentPart(event.target);
   };
 
   const keyboard = new KeyboardDriver(
@@ -172,7 +183,16 @@ export function bindDocumentInput(
   const onAnyPointerDown = (event: Event): void => {
     const e = event as MouseEvent & { isPrimary?: boolean };
     if (e.isPrimary === false) return;
-    pressInside = inDocumentPart(e.target);
+    pressing = true;
+    lastPlace = inDocumentPart(e.target) ? "inside" : "outside";
+  };
+  const onPressEnd = (): void => {
+    pressing = false;
+  };
+  /** Focus that moves without a press (Tab, a script) re-evaluates where keys belong. */
+  const onFocusIn = (event: Event): void => {
+    if (pressing) return;
+    lastPlace = inDocumentPart(event.target) ? "inside" : "outside";
   };
 
   // Capture phase: a page view that stops the press (or captures the pointer)
@@ -191,12 +211,20 @@ export function bindDocumentInput(
       root.focus({ preventScroll: true });
     }
   };
-  if (keyTarget === "root") document.addEventListener("pointerdown", onAnyPointerDown, true);
+  if (keyTarget === "root") {
+    document.addEventListener("pointerdown", onAnyPointerDown, true);
+    document.addEventListener("pointerup", onPressEnd, true);
+    document.addEventListener("pointercancel", onPressEnd, true);
+    document.addEventListener("focusin", onFocusIn, true);
+  }
   root?.addEventListener("pointerdown", onPointerDown, true);
 
   return () => {
     keyboard.destroy();
     document.removeEventListener("pointerdown", onAnyPointerDown, true);
+    document.removeEventListener("pointerup", onPressEnd, true);
+    document.removeEventListener("pointercancel", onPressEnd, true);
+    document.removeEventListener("focusin", onFocusIn, true);
     root?.removeEventListener("pointerdown", onPointerDown, true);
     if (addedTabIndex) root?.removeAttribute("tabindex");
   };
