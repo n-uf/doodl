@@ -15,7 +15,9 @@
  *   keys there are treated as outside the root (`keyTarget: "root"`).
  * - A press in the root outside every page (the gap between pages, margins)
  *   clears the selection (Shift keeps it). Presses outside the root are not
- *   seen, so toolbars and side panels can act on the selection.
+ *   seen, so toolbars and side panels can act on the selection. `gapArea` (a
+ *   selector) narrows that to a part of the root, for a root that also holds
+ *   toolbars: other presses in the root keep the selection.
  *
  * Keys: Delete/Backspace delete the selection (a polygon vertex while editing
  * one); Ctrl/Cmd+Z undo; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo; Escape cancels
@@ -48,6 +50,15 @@ export interface DocumentInputOptions {
    * the root. Keys while focus is inside a match are ignored.
    */
   outside?: string;
+  /**
+   * CSS selector for the part of the root where a press outside every page is a
+   * gap click (clears the selection). With it set, a press counts as a gap click
+   * only inside a match (`target.closest(gapArea)`, a match within the root);
+   * any other press in the root, such as on a toolbar background, keeps the
+   * selection and still focuses the root (unless it is in `outside`). Default:
+   * the whole root.
+   */
+  gapArea?: string;
 }
 
 /** Elements whose presses belong to themselves, not to the document root. */
@@ -121,6 +132,14 @@ export function bindDocumentInput(
     const part = target.closest(outsideSelector);
     return part !== null && part !== root && root.contains(part);
   };
+  const gapAreaSelector = options.gapArea;
+  /** Where a press outside every page counts as a gap click. */
+  const inGapArea = (target: unknown): boolean => {
+    if (!gapAreaSelector) return true;
+    if (!root || !isElement(target)) return false;
+    const area = target.closest(gapAreaSelector);
+    return area !== null && root.contains(area);
+  };
   /** Inside the root and not in an outside part. */
   const inDocumentPart = (target: unknown): boolean =>
     isNode(target) && (root as HTMLElement).contains(target) && !inOutsidePart(target);
@@ -167,7 +186,7 @@ export function bindDocumentInput(
     if (isElement(target) && target !== root && target.closest(INTERACTIVE)) return;
     const onPage =
       isElement(target) && getPageViews(doc).some((view) => view.containsTarget(target));
-    if (!onPage && e.button === 0) doc.click({ kind: "gap" }, { shift: e.shiftKey });
+    if (!onPage && e.button === 0 && inGapArea(target)) doc.click({ kind: "gap" }, { shift: e.shiftKey });
     if (keyTarget === "root" && document.activeElement !== root) {
       root.focus({ preventScroll: true });
     }
