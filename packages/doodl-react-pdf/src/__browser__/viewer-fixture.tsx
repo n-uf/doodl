@@ -21,7 +21,7 @@ import type {
   DrawTool,
 } from "@n-uf/doodl";
 import { useAnnotationDocument } from "@n-uf/doodl-react";
-import React, { useState } from "react";
+import React, { StrictMode, Suspense, use, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { pdfjs } from "react-pdf";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -49,6 +49,16 @@ export interface ViewerOptions extends Partial<ViewerState> {
   externalDocument?: boolean;
   /** The host keeps the annotations (`annotations` + `onAnnotationsChange`). */
   controlled?: boolean;
+  /** The PDF source: default the fixture PDF's URL; a `File` is what a host with an opened file passes. */
+  source?: string | File;
+  /** Mount under `<StrictMode>`, which replays effects on the loaded tree. */
+  strict?: boolean;
+}
+
+/** The fixture PDF as a `File`, the way a host that let the user open one holds it. */
+export async function fixturePdfFile(): Promise<File> {
+  const bytes = await (await fetch(pdfUrl)).arrayBuffer();
+  return new File([bytes], "two-page.pdf", { type: "application/pdf" });
 }
 
 /** What the harness heard from the viewer, in order. */
@@ -59,15 +69,55 @@ export interface ViewerLog {
   history: DocumentHistoryState[];
 }
 
-interface HarnessProps extends ViewerState, Pick<ViewerOptions, "externalDocument" | "controlled"> {
+interface HarnessProps
+  extends ViewerState,
+    Pick<ViewerOptions, "externalDocument" | "controlled" | "source"> {
   handleRef: React.MutableRefObject<PdfAnnotationViewerHandle | null>;
   docRef: React.MutableRefObject<AnnotationDocument | null>;
   log: ViewerLog;
 }
 
+let suspenseGate: Promise<void> | null = null;
+let rerenderSuspenseGate: (() => void) | null = null;
+
+/** Suspends while `suspenseGate` is set; part of the harness's Suspense boundary. */
+function SuspenseGate(): null {
+  const [, tick] = useState(0);
+  rerenderSuspenseGate = () => tick((n) => n + 1);
+  if (suspenseGate) use(suspenseGate);
+  return null;
+}
+
+/**
+ * Make the harness's Suspense boundary hide the mounted viewer for `ms` and reveal it
+ * again, as a lazy page does in a host. React replays the viewer's effects on the reveal.
+ */
+export async function hideAndRevealViewer(ms = 100): Promise<void> {
+  const gate = new Promise<void>((resolve) =>
+    setTimeout(() => {
+      suspenseGate = null;
+      resolve();
+    }, ms)
+  );
+  suspenseGate = gate;
+  rerenderSuspenseGate?.();
+  await gate;
+  // Let React retry the boundary and the PDF settle.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
 function Harness(props: HarnessProps): React.ReactElement {
-  const { scale, tool, viewMode, externalDocument, controlled, handleRef, docRef, log } =
-    props;
+  const {
+    scale,
+    tool,
+    viewMode,
+    externalDocument,
+    controlled,
+    source = pdfUrl,
+    handleRef,
+    docRef,
+    log,
+  } = props;
   const [annotations, setAnnotations] = useState<Map<number, DrawShape[]>>(
     () => new Map()
   );
@@ -75,12 +125,14 @@ function Harness(props: HarnessProps): React.ReactElement {
   const hostDocument = useAnnotationDocument({ tool });
 
   return (
-    <PdfAnnotationViewer
+    <Suspense fallback={null}>
+      <SuspenseGate />
+      <PdfAnnotationViewer
       ref={(handle) => {
         handleRef.current = handle;
         docRef.current = handle ? handle.getDocument() : null;
       }}
-      source={pdfUrl}
+      source={source}
       scale={scale}
       viewMode={viewMode}
       pageGap={40}
@@ -98,7 +150,8 @@ function Harness(props: HarnessProps): React.ReactElement {
       onSelectionChange={(event) => log.selection.push(event)}
       onHistoryChange={(state) => log.history.push(state)}
       className="viewer-root"
-    />
+      />
+    </Suspense>
   );
 }
 
@@ -144,16 +197,18 @@ export async function mountViewer(options: ViewerOptions = {}): Promise<MountedV
   };
 
   const render = (): void => {
-    root.render(
+    const harness = (
       <Harness
         {...state}
         externalDocument={options.externalDocument}
         controlled={options.controlled}
+        source={options.source}
         handleRef={handleRef}
         docRef={docRef}
         log={log}
       />
     );
+    root.render(options.strict ? <StrictMode>{harness}</StrictMode> : harness);
   };
 
   const canvasOf = (page: PageNumber): HTMLCanvasElement | null => {

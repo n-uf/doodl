@@ -39,6 +39,7 @@ import type {
   PdfSource,
   PdfViewMode,
 } from "../types";
+import { usePdfDocumentFile } from "../hooks/use-pdf-document-file";
 import { PdfAnnotationPage } from "./pdf-annotation-page";
 
 // =============================================================================
@@ -248,6 +249,10 @@ export const PdfAnnotationViewer = React.forwardRef<
     },
     ref
   ) => {
+    // What react-pdf loads: a File becomes an object URL, never a buffer pdf.js
+    // can detach (see usePdfDocumentFile)
+    const documentFile = usePdfDocumentFile(source);
+
     // State
     const [numPages, setNumPages] = useState(0);
     const [internalPage, setInternalPage] = useState(1);
@@ -485,10 +490,13 @@ export const PdfAnnotationViewer = React.forwardRef<
       <AnnotationDocumentProvider document={doc}>
         <div ref={setRootElement} className={`${className}`} style={style_}>
           <Document
-            file={source}
+            file={documentFile}
             onLoadSuccess={handleDocumentLoadSuccess}
             onLoadError={handleDocumentLoadError}
             loading={defaultLoading}
+            // A File's object URL is made right after the first render: until
+            // then the document has no file, which reads as loading
+            noData={defaultLoading}
             error={defaultError}
           >
             {viewMode === "scroll" ? (

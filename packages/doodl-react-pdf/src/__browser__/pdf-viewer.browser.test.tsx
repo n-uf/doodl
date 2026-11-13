@@ -13,6 +13,8 @@ import { userEvent } from "@vitest/browser/context";
 import type { DrawShape } from "@n-uf/doodl";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  fixturePdfFile,
+  hideAndRevealViewer,
   mountViewer,
   until,
   type MountedViewer,
@@ -303,5 +305,29 @@ describe("PdfAnnotationViewer, single mode", () => {
 
     expect(vw().handle.getCurrentPage()).toBe(2);
     expect(shapesOf(1)).toHaveLength(1);
+  });
+});
+
+describe("PdfAnnotationViewer with a File source", () => {
+  it("renders both pages after StrictMode and a Suspense reveal replay its effects (no detached buffer)", async () => {
+    const file = await fixturePdfFile();
+
+    await open({ source: file, strict: true });
+    // A Suspense boundary around the viewer hides it and reveals it again, as a lazy page does
+    await hideAndRevealViewer();
+
+    // The revealed viewer loads its document again and renders both pages
+    const pages = await until(() => {
+      const found = vw().root()?.querySelectorAll(".react-pdf__Page");
+      return found?.length === 2 ? found : null;
+    });
+    expect([...pages].map((page) => page.getAttribute("data-page-number"))).toEqual(["1", "2"]);
+    expect(vw().root().textContent).not.toContain("Failed to load PDF");
+
+    // The pages are live: a drag on the second one draws there
+    await vw().waitForPage(2);
+    await drag(2, RECT_2.from, RECT_2.to);
+    expect(shapesOf(2)).toHaveLength(1);
+    expect(shapesOf(1)).toHaveLength(0);
   });
 });
