@@ -257,10 +257,12 @@ export type {
 // =============================================================================
 
 export {
+  canMergeHighlightShapes,
   createTextHighlightController,
   createTextHighlightShape,
   DEFAULT_MARKER_SETTINGS,
   DEFAULT_TEXT_HIGHLIGHT_STYLE,
+  deriveTextFromRects,
   getTextHighlightBounds,
   getTextHighlightPosition,
   highlightShapesOverlap,
@@ -271,6 +273,7 @@ export {
   mergeHighlightRects,
   mergeHighlightShapes,
   mergeWithExistingHighlights,
+  refreshHighlightText,
   renderTextHighlight,
   resetMarkerSettings,
   setMarkerSettings,
@@ -280,6 +283,7 @@ export {
 } from "./text-highlight";
 export type {
   HighlightMergeOptions,
+  HighlightTextContext,
   MarkerSettings,
   MergeWithExistingResult,
   TextHighlightAnchor,

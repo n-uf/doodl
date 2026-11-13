@@ -13,6 +13,7 @@ export {
 } from "./factory";
 export { hitTestTextHighlight, hitTestTextHighlightStroke } from "./hit-test";
 export {
+  canMergeHighlightShapes,
   highlightShapesOverlap,
   mergeHighlightRects,
   mergeHighlightShapes,
@@ -33,6 +34,13 @@ export {
   setMarkerSettings,
 } from "./render";
 export type { MarkerSettings } from "./render";
+export {
+  deriveTextFromRects,
+  markTextStale,
+  refreshHighlightText,
+  sortRectsInReadingOrder,
+} from "./text-derive";
+export type { HighlightTextContext } from "./text-derive";
 export { getTextHighlightPosition, transformTextHighlight } from "./transform";
 export type { TextHighlightAnchor, TextHighlightShape } from "./types";
 export { isValidTextHighlight } from "./validate";

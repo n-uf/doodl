@@ -96,6 +96,7 @@ export type {
   FreehandPathMode,
   FreehandShape,
   HighlightMergeOptions,
+  HighlightTextContext,
   InkBracketBounds,
   MarkerSettings,
   PolygonShape,
@@ -121,6 +122,7 @@ export {
   createTextShape,
   DEFAULT_MARKER_SETTINGS,
   DEFAULT_TEXT_HIGHLIGHT_STYLE,
+  deriveTextFromRects,
   getEllipseBounds,
   getFreehandBounds,
   getPolygonBounds,
@@ -129,6 +131,7 @@ export {
   getTextHighlightBounds,
   markerSettings,
   mergeHighlightRects,
+  refreshHighlightText,
   resetMarkerSettings,
   setMarkerSettings,
   underlineBelowRect,
@@ -407,6 +410,7 @@ export { createSelectionDriver, SelectionDriver } from "./src/drivers";
 export type {
   SelectionDriverCallbacks,
   SelectionDriverOptions,
+  SelectionEndInfo,
 } from "./src/drivers";
 
 // State Driver (validation, serialization, utilities)
