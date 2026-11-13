@@ -150,27 +150,33 @@ export class SelectController implements DrawingController<DrawShape> {
       if (this._state.mode === "vertex-editing") {
         this._exitVertexEditMode();
       }
+      const selectionClick = { id: null, shift: modifiers.shift };
       if (!modifiers.shift && context.selectedIds.length > 0) {
-        return { setSelection: [] };
+        return { setSelection: [], selectionClick };
       }
-      return NO_ACTION;
+      return { selectionClick };
     }
 
     const isSelected = context.selectedIds.includes(hitId);
 
     // Shift+click: toggle selection
     if (modifiers.shift) {
+      const selectionClick = { id: hitId, shift: true };
       if (isSelected) {
         return {
           setSelection: context.selectedIds.filter((id) => id !== hitId),
+          selectionClick,
         };
       }
-      return { setSelection: [...context.selectedIds, hitId] };
+      return { setSelection: [...context.selectedIds, hitId], selectionClick };
     }
 
     // Click on unselected shape: select it
     if (!isSelected) {
-      return { setSelection: [hitId] };
+      return {
+        setSelection: [hitId],
+        selectionClick: { id: hitId, shift: false },
+      };
     }
 
     // Click on already selected: begin move only when editable
