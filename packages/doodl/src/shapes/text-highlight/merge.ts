@@ -12,6 +12,11 @@
  */
 
 import type { Bounds } from "../../types/geometry";
+import {
+  deriveTextFromRects,
+  sortRectsInReadingOrder,
+  type HighlightTextContext,
+} from "./text-derive";
 import type { TextHighlightShape } from "./types";
 
 // =============================================================================
@@ -23,6 +28,12 @@ export interface HighlightMergeOptions {
   rowTolerance?: number;
   /** X-gap tolerance for adjacent merge (default: 2) */
   gapTolerance?: number;
+  /**
+   * Text layer to derive a merged shape's text from (shape merges only).
+   * Without it the texts are combined in reading order and the result is
+   * marked `textStale` unless it is exact.
+   */
+  textContext?: HighlightTextContext;
 }
 
 // =============================================================================
@@ -199,17 +210,119 @@ function combineHighlightText(textA: string, textB: string): string {
     }
   }
 
-  // No overlap found - concatenate with space
-  // But use the longer text if one is much shorter (likely a subset)
-  if (textA.length > textB.length * 2) return textA;
-  if (textB.length > textA.length * 2) return textB;
-
+  // No overlap found - concatenate with space. Never drop one text: the rects
+  // are unioned, so both texts describe covered text.
   return `${textA} ${textB}`.trim();
+}
+
+/** Stable deep equality (object key order does not matter) */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  if (a === null || b === null) return false;
+
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    if (a.length !== b.length) return false;
+    return a.every((item, i) => deepEqual(item, b[i]));
+  }
+
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  // Keys holding `undefined` count as absent
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(objB, key) &&
+      deepEqual(objA[key], objB[key])
+  );
+}
+
+/**
+ * Whether two highlights may be merged into one shape.
+ *
+ * Highlights that differ in `metadata` (consumer data such as link ids),
+ * `behavior` or `anchor` stay separate: a merge would keep only the first
+ * shape's values and silently lose the other's.
+ */
+export function canMergeHighlightShapes(
+  a: TextHighlightShape,
+  b: TextHighlightShape
+): boolean {
+  const extraA = a as TextHighlightShape & { metadata?: unknown };
+  const extraB = b as TextHighlightShape & { metadata?: unknown };
+  return (
+    deepEqual(extraA.metadata, extraB.metadata) &&
+    deepEqual(a.behavior, b.behavior) &&
+    deepEqual(a.anchor, b.anchor)
+  );
+}
+
+/** Whether every rect of `inner` lies inside some rect of `outer` */
+function rectsCovered(inner: Bounds[], outer: Bounds[]): boolean {
+  const eps = 0.5;
+  return inner.every((r) =>
+    outer.some(
+      (o) =>
+        r.x >= o.x - eps &&
+        r.y >= o.y - eps &&
+        r.x + r.width <= o.x + o.width + eps &&
+        r.y + r.height <= o.y + o.height + eps
+    )
+  );
+}
+
+/** Whether `a` starts before `b` in reading order */
+function startsBefore(a: TextHighlightShape, b: TextHighlightShape): boolean {
+  const ra = sortRectsInReadingOrder(a.rects)[0];
+  const rb = sortRectsInReadingOrder(b.rects)[0];
+  if (!ra || !rb) return true;
+  const dy = centerY(ra) - centerY(rb);
+  if (Math.abs(dy) > Math.max(3, Math.min(ra.height, rb.height) / 2)) {
+    return dy < 0;
+  }
+  return ra.x <= rb.x;
+}
+
+/**
+ * Text and staleness of a merge when no text layer can derive it.
+ *
+ * Exact when the texts are equal or one highlight's rects lie inside the
+ * other's; otherwise the texts are combined in reading order and flagged
+ * stale (the combination is a best effort, not what the rects cover).
+ */
+function combineWithoutTextLayer(
+  a: TextHighlightShape,
+  b: TextHighlightShape
+): { text: string; stale: boolean } {
+  const staleIn = a.textStale === true || b.textStale === true;
+
+  if (a.text === b.text) return { text: a.text, stale: staleIn };
+  if (rectsCovered(b.rects, a.rects)) {
+    return { text: a.text, stale: a.textStale === true };
+  }
+  if (rectsCovered(a.rects, b.rects)) {
+    return { text: b.text, stale: b.textStale === true };
+  }
+
+  const [first, second] = startsBefore(a, b) ? [a, b] : [b, a];
+  return { text: combineHighlightText(first.text, second.text), stale: true };
 }
 
 /**
  * Merge two text highlight shapes into one
- * Combines all rects and merges overlapping ones
+ *
+ * Combines all rects and merges overlapping ones. The result keeps every
+ * field of the first shape (`id`, `style`, `behavior`, `anchor`, consumer
+ * metadata); only `rects` and `text` change. Callers that must not lose the
+ * second shape's data check `canMergeHighlightShapes` first (as
+ * `mergeWithExistingHighlights` does).
+ *
+ * `text` is derived from the merged rects when `options.textContext` can
+ * supply a text layer. Otherwise the two texts are combined in reading order
+ * and `textStale` is set unless the result is exact.
  */
 export function mergeHighlightShapes(
   a: TextHighlightShape,
@@ -220,15 +333,19 @@ export function mergeHighlightShapes(
   const allRects = [...a.rects, ...b.rects];
   const mergedRects = mergeHighlightRects(allRects, options);
 
-  // Intelligently combine text (avoid duplication)
-  const combinedText = combineHighlightText(a.text, b.text);
+  const { textStale: _textStale, ...base } = a;
 
+  const derived = deriveTextFromRects(mergedRects, options.textContext);
+  if (derived !== null) {
+    return { ...base, rects: mergedRects, text: derived };
+  }
+
+  const combined = combineWithoutTextLayer(a, b);
   return {
-    id: a.id, // Keep the first shape's ID
-    type: "text-highlight",
+    ...base,
     rects: mergedRects,
-    text: combinedText,
-    style: { ...a.style }, // Keep first shape's style
+    text: combined.text,
+    ...(combined.stale ? { textStale: true } : {}),
   };
 }
 
@@ -244,7 +361,9 @@ export interface MergeWithExistingResult {
 
 /**
  * Try to merge a new highlight shape with existing highlight shapes
- * Returns the merged shape and IDs of shapes that were consumed
+ * Returns the merged shape and IDs of shapes that were consumed.
+ * Overlapping highlights whose `metadata`, `behavior` or `anchor` differ are
+ * left alone (see `canMergeHighlightShapes`).
  */
 export function mergeWithExistingHighlights(
   newShape: TextHighlightShape,
@@ -255,7 +374,10 @@ export function mergeWithExistingHighlights(
   const mergedIds: string[] = [];
 
   for (const existing of existingShapes) {
-    if (highlightShapesOverlap(result, existing, options)) {
+    if (
+      highlightShapesOverlap(result, existing, options) &&
+      canMergeHighlightShapes(result, existing)
+    ) {
       result = mergeHighlightShapes(result, existing, options);
       mergedIds.push(existing.id);
     }
