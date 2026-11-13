@@ -64,3 +64,7 @@ jobs:
 
       - name: Browser tests
         run: pnpm --filter @n-uf/doodl-react test:browser
+
+      # Same Chromium (Playwright's browser cache is shared by the packages).
+      - name: Browser tests (doodl-react-pdf)
+        run: pnpm --filter @n-uf/doodl-react-pdf test:browser
