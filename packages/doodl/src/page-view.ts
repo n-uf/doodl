@@ -32,9 +32,11 @@ import {
 import { RenderDriver } from "./drivers/render-driver";
 import type { PingEffect } from "./drivers/render-driver";
 import {
-  SelectionDriver,
-  type SelectionDriverOptions,
-} from "./drivers/selection-driver";
+  getDocumentTextSelection,
+  type TextSelectionSurface,
+  type TextSelectionSurfaceOptions,
+} from "./drivers/document-text-selection";
+import type { SelectionDriverOptions } from "./drivers/selection-driver";
 import { SpatialIndex } from "./drivers/utils";
 import {
   createHighlightController,
@@ -162,7 +164,7 @@ function sameGeometry(a: DrawShape, b: DrawShape): boolean {
 // PAGE VIEW
 // =============================================================================
 
-export class PageView {
+export class PageView implements TextSelectionSurface {
   readonly document: AnnotationDocument;
   readonly pageId: PageId;
   readonly canvas: HTMLCanvasElement;
@@ -170,7 +172,8 @@ export class PageView {
   private _scale: number;
   private _textLayer: HTMLElement | null = null;
   private _render: RenderDriver;
-  private _selectionDriver: SelectionDriver | null = null;
+  /** The document's text-selection driver, while this view has a text layer. */
+  private _textSelection: ReturnType<typeof getDocumentTextSelection> | null = null;
   private _selectionOptions: Omit<SelectionDriverOptions, "scale">;
   private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
   private _mergeHighlights: boolean;
@@ -300,8 +303,8 @@ export class PageView {
     this.canvas.removeEventListener("dblclick", this._onDblClick);
     for (const off of this._unsubscribe) off();
     this._unsubscribe = [];
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
+    this._textSelection?.unregister(this);
+    this._textSelection = null;
     this._render.destroy();
     VIEWS.get(this.document)?.delete(this);
   }
@@ -314,7 +317,6 @@ export class PageView {
   setScale(scale: number): void {
     this._scale = scale;
     this._render.setScale(scale);
-    this._selectionDriver?.setScale(scale);
     this._syncPage();
   }
 
@@ -384,12 +386,14 @@ export class PageView {
 
   /** Set or clear the text layer (text-highlight tools, text capture on commit). */
   setTextLayer(textLayer: HTMLElement | null): void {
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
+    this._textSelection?.unregister(this);
+    this._textSelection = null;
     this._textLayer = textLayer;
     if (textLayer) {
-      this._selectionDriver = this._createSelectionDriver(textLayer);
-      this._updateSelectionDriver();
+      // The document's one text-selection driver takes this page in (when the
+      // tool is a text tool and the document is editable).
+      this._textSelection = getDocumentTextSelection(this.document);
+      this._textSelection.register(this);
     }
   }
 
@@ -401,52 +405,36 @@ export class PageView {
     return this._textLayer ? { textLayer: this._textLayer, scale: this._scale } : undefined;
   }
 
-  private _createSelectionDriver(textLayer: HTMLElement): SelectionDriver {
-    return new SelectionDriver(
-      this.canvas,
-      textLayer,
-      {
-        onSelectionChange: (rects) => {
-          if (rects.length === 0) return;
-          const eraser = this.document.tool === "text-unhighlight";
-          this._preview = {
-            id: "preview-text-highlight",
-            type: "text-highlight",
-            rects,
-            text: "",
-            style: {
-              ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
-              fill: eraser ? "#ff6b6b" : (DEFAULT_TEXT_HIGHLIGHT_STYLE.fill ?? "#FFEB3B"),
-              fillOpacity: (DEFAULT_TEXT_HIGHLIGHT_STYLE.fillOpacity ?? 0.4) * 0.7,
-            },
-          } as DrawShape;
-          this._invalidate();
-        },
-        onSelectionEnd: (rects, text, info) => {
-          this._preview = null;
-          if (rects.length > 0) this._commitTextSelection(rects, text, info?.textStale === true);
-          this._invalidate();
-        },
-        onSelectionCancel: () => {
-          this._preview = null;
-          this._invalidate();
-        },
-      },
-      {
-        scale: this._scale,
-        mergeHighlights: this._mergeHighlights,
-        ...this._selectionOptions,
-      }
-    );
+  /** Text selection options for the document's text-selection driver. @internal */
+  getTextSelectionOptions(): TextSelectionSurfaceOptions {
+    return { mergeHighlights: this._mergeHighlights, ...this._selectionOptions };
   }
 
-  private _updateSelectionDriver(): void {
-    if (!this._selectionDriver) return;
-    if (TEXT_SELECTION_TOOLS.has(this.document.tool) && !this.document.readOnly) {
-      this._selectionDriver.enable();
-    } else {
-      this._selectionDriver.disable();
+  /**
+   * Show the live preview of a text selection on this page (rects in page
+   * units), or clear it with null. Called by the document's text-selection driver.
+   * @internal
+   */
+  setTextSelectionPreview(rects: Bounds[] | null): void {
+    if (!rects || rects.length === 0) {
+      if (this._preview?.id !== "preview-text-highlight") return;
+      this._preview = null;
+      this._invalidate();
+      return;
     }
+    const eraser = this.document.tool === "text-unhighlight";
+    this._preview = {
+      id: "preview-text-highlight",
+      type: "text-highlight",
+      rects,
+      text: "",
+      style: {
+        ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
+        fill: eraser ? "#ff6b6b" : (DEFAULT_TEXT_HIGHLIGHT_STYLE.fill ?? "#FFEB3B"),
+        fillOpacity: (DEFAULT_TEXT_HIGHLIGHT_STYLE.fillOpacity ?? 0.4) * 0.7,
+      },
+    } as DrawShape;
+    this._invalidate();
   }
 
   private _pageHighlights(): TextHighlightShape[] {
@@ -460,18 +448,27 @@ export class PageView {
    * transaction: `"text-unhighlight"` erases the rects from this page's
    * highlights, any other tool adds a highlight (merged with the ones it
    * overlaps). Text is re-derived from the text layer when there is one.
-   * The view's own selection driver calls this; hosts that own text selection
-   * (a document-wide driver) may call it too. `rects` are in page units.
+   * The document's text-selection driver calls this (once per page, inside one
+   * transaction when a selection crosses pages, with a shared `groupId` for
+   * highlights); hosts that own text selection may call it too. `rects` are in
+   * page units. Inside a `doc.transact` the change joins that transaction.
    */
   applyTextSelection(
     rects: Bounds[],
     text: string,
-    info: { textStale?: boolean } = {}
+    info: { textStale?: boolean; groupId?: string } = {}
   ): void {
-    if (rects.length > 0) this._commitTextSelection(rects, text, info.textStale === true);
+    if (rects.length > 0) {
+      this._commitTextSelection(rects, text, info.textStale === true, info.groupId);
+    }
   }
 
-  private _commitTextSelection(rects: Bounds[], text: string, textStale: boolean): void {
+  private _commitTextSelection(
+    rects: Bounds[],
+    text: string,
+    textStale: boolean,
+    groupId?: string
+  ): void {
     const doc = this.document;
     if (doc.readOnly) return;
     const pid = this.pageId;
@@ -500,7 +497,13 @@ export class PageView {
       return;
     }
 
-    let shape = createTextHighlightShape(rects, text, DEFAULT_TEXT_HIGHLIGHT_STYLE);
+    let shape = createTextHighlightShape(
+      rects,
+      text,
+      DEFAULT_TEXT_HIGHLIGHT_STYLE,
+      undefined,
+      groupId
+    );
     if (textStale) shape = markTextStale(shape);
     let mergedIds: string[] = [];
     if (this._mergeHighlights) {
@@ -685,12 +688,10 @@ export class PageView {
   private _onToolChange(): void {
     this.cancel();
     this._updateCursor();
-    this._updateSelectionDriver();
   }
 
   private _onReadOnlyChange(): void {
     this.cancel();
-    this._updateSelectionDriver();
   }
 
   /** The document ended this view's gesture (Escape, tool change, another page's press). */
