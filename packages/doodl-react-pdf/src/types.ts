@@ -4,6 +4,9 @@
 
 import type {
   ActivationAnimationType,
+  AnnotationDocument,
+  DocumentHistoryState,
+  DocumentSelectionChangeEvent,
   DrawShape,
   DrawTool,
   ShapeStyle,
@@ -111,13 +114,21 @@ export interface PdfAnnotationBaseProps {
 export interface PdfAnnotationPageProps extends PdfAnnotationBaseProps {
   /** Page number (1-indexed) */
   pageNumber: number;
+  /**
+   * The page's id in the shared annotation document (default: `pageNumber`).
+   * Only meaningful inside an `AnnotationDocumentProvider`.
+   */
+  pageId?: string | number;
   /** Current scale factor */
   scale: number;
   /** Shapes for this page */
   shapes?: DrawShape[];
-  /** Callback when shapes change */
+  /** Callback when shapes change (inside a document: while this page is mounted) */
   onShapesChange?: (shapes: DrawShape[]) => void;
-  /** Callback when history state changes */
+  /**
+   * Callback when history state changes.
+   * @deprecated Inside a document the history belongs to the document.
+   */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Controller ref for external access */
   controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
@@ -141,8 +152,18 @@ export interface PdfAnnotationViewerProps extends PdfAnnotationBaseProps {
   onPageChange?: (page: number) => void;
   /** Per-page annotations (controlled) */
   annotations?: PageAnnotations;
-  /** Callback when annotations change for any page */
+  /** Callback when annotations change for any page (also by undo/redo on a page that is not mounted) */
   onAnnotationsChange?: (page: number, shapes: DrawShape[]) => void;
+  /**
+   * The annotation document to adopt instead of creating one: the one selection,
+   * history, tool and keyboard of all pages (`useAnnotationDocument` from
+   * `@n-uf/doodl-react`).
+   */
+  document?: AnnotationDocument;
+  /** Callback when the undo history changes (document-wide) */
+  onHistoryChange?: (state: DocumentHistoryState) => void;
+  /** Callback when the selection changes (document-wide) */
+  onSelectionChange?: (event: DocumentSelectionChangeEvent) => void;
   /** Callback when PDF loads successfully */
   onPdfLoad?: (numPages: number) => void;
   /** Callback when PDF dimensions are known */

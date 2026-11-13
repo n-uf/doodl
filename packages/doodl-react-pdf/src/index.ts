@@ -125,3 +125,13 @@ export type {
   FindBarProps,
 } from "./components/find-bar";
 
+// The annotation document behind the viewer's pages (types only, SSR-safe): the
+// `document` prop and `onSelectionChange`/`onHistoryChange` speak these. Create the
+// document with `useAnnotationDocument` from "@n-uf/doodl-react".
+export type {
+  AnnotationDocument,
+  DocumentHistoryState,
+  DocumentSelection,
+  DocumentSelectionChangeEvent,
+} from "@n-uf/doodl";
+
