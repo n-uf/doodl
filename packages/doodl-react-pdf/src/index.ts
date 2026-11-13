@@ -42,6 +42,7 @@ export {
   PDF_ZOOM_STEP_BUTTON_STYLE,
   PDF_FIT_MODE_ORDER,
   usePdfFind,
+  usePdfDocumentFile,
 } from "./hooks";
 
 // Utilities (SSR-safe - guard for document internally)

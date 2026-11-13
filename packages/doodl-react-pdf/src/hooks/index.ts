@@ -51,6 +51,7 @@ export {
   type ContainerBoxMetrics,
   type MeasureBoxInsets,
 } from "./fit-scale";
+export { usePdfDocumentFile } from "./use-pdf-document-file";
 export {
   usePdfFind,
   type FindMatchRef,
