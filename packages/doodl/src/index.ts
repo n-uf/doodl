@@ -121,6 +121,11 @@ export type {
 // gesture lock, history class, click helpers, command runner and the DEFAULT_* and
 // NUDGE_* constants stay internal (see ./document/index.ts for in-package use).
 export { createAnnotationDocument, toPageId } from "./document";
+// Page view (render, hit test, pointer input of one page) and the document's input binder.
+export { createPageView } from "./page-view";
+export type { PageView, PageViewOptions } from "./page-view";
+export { bindDocumentInput } from "./document/input-binder";
+export type { DocumentInputOptions } from "./document/input-binder";
 export type {
   AnnotationDocument,
   AnnotationDocumentOptions,

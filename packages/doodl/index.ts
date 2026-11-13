@@ -381,9 +381,12 @@ export type {
 export {
   createKeyboardDriver,
   isEditableKeyboardTarget,
+  KEYBOARD_NUDGE_STEP,
+  KEYBOARD_NUDGE_STEP_SHIFT,
   KeyboardDriver,
 } from "./src/drivers";
 export type {
+  ExtendedKeyboardCommand,
   KeyboardCommand,
   KeyboardDriverCallbacks,
   KeyboardDriverOptions,
@@ -450,3 +453,51 @@ export type {
   DoodlOptions,
   PingOptions,
 } from "./src/doodl";
+
+// =============================================================================
+// DOCUMENT MODEL (multi-page annotation document) AND PAGE VIEWS
+// =============================================================================
+
+// Construction goes through the factories; the classes are exported as types only.
+export { createAnnotationDocument, toPageId } from "./src/document";
+export { bindDocumentInput } from "./src/document/input-binder";
+export type { DocumentInputOptions } from "./src/document/input-binder";
+export { createPageView } from "./src/page-view";
+export type { PageView, PageViewOptions } from "./src/page-view";
+export type {
+  AnnotationDocument,
+  AnnotationDocumentOptions,
+  ClickOptions,
+  ClickTarget,
+  DocShape,
+  DocumentChangeEvent,
+  DocumentCommand,
+  DocumentEventName,
+  DocumentEvents,
+  DocumentGesture,
+  DocumentHistoryMode,
+  DocumentHistoryOptions,
+  DocumentHistoryState,
+  DocumentPageView,
+  DocumentPingOptions,
+  DocumentSelection,
+  DocumentSelectionChangeEvent,
+  DocumentTransaction,
+  GestureCommitOptions,
+  GestureInfo,
+  GestureOptions,
+  GesturePreviewEvent,
+  HistoryAppliedEvent,
+  LocateEvent,
+  PageId,
+  PageIdInput,
+  PageInfo,
+  PageSize,
+  SelectMode,
+  SetPageShapesOptions,
+  ShapePatch,
+  ShapesChangeMeta,
+  TransactionBuilder,
+  TransactionPatch,
+  TransactOptions,
+} from "./src/document";
