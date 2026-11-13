@@ -6,15 +6,18 @@
  * - text-intersection: bounds → text (what text is inside this region?)
  * - text-bounds-finder: text → bounds (where does this text appear?)
  *
- * Geometry strategy for PDF.js text layers:
- * Spans use `transform: scaleX(--scale-x)`, which makes
- * `Range.getClientRects()` unreliable for substring matches (wrong/phantom
- * rects, often full-span or misaligned). Instead we:
+ * Geometry strategy:
  * 1. Map concatenated text → DOM char positions
  * 2. Find substring matches
- * 3. Derive bounds from each parent span's *visual*
- *    `getBoundingClientRect()` sliced proportionally by character offsets
- *    within that span (matches how PDF.js lays out glyph advances)
+ * 3. Measure the matched characters one by one (`Range.getBoundingClientRect`
+ *    on a single character, the same measurement text-intersection.ts uses)
+ *    and build the rects from those glyph boxes. This follows proportional
+ *    fonts, `scaleX` stretching and rotation exactly; only spans that hold a
+ *    match are measured. A character-count slice of the span's box is kept
+ *    only as a fallback for a span whose characters cannot be measured.
+ *
+ * The geometry itself (rows, unions, merging) is pure and works on plain
+ * boxes, so it is tested in node; only `measureGlyphs` touches the DOM.
  */
 
 import type { Bounds } from "../../../types/geometry";
@@ -387,13 +390,164 @@ function collectMatchSegments(
 }
 
 /**
- * Bounds for one span segment via proportional slice of the span's visual rect.
- *
- * PDF.js stretches each span with scaleX so the *element* box matches glyph
- * advances; character fractions of that box are the reliable substring quads.
- * Range.getClientRects() is not used here — it misbehaves under scaleX.
+ * One character's box in screen coordinates (what `Range.getBoundingClientRect`
+ * reports for a single character).
  */
-function boundsForSpanSegment(
+interface GlyphBox {
+  char: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Measure the characters `[startChar, endChar)` of a text node, one Range per
+ * character. Characters whose box is empty (zero-width, collapsed) or cannot
+ * be measured are left out. Returns null when the DOM has no Range API.
+ */
+function measureGlyphs(
+  textNode: Text,
+  startChar: number,
+  endChar: number,
+): GlyphBox[] | null {
+  if (
+    typeof document === "undefined" ||
+    typeof document.createRange !== "function"
+  ) {
+    return null;
+  }
+  const text = textNode.textContent ?? "";
+  const range = document.createRange();
+  const glyphs: GlyphBox[] = [];
+  for (
+    let i = Math.max(0, startChar);
+    i < Math.min(endChar, text.length);
+    i++
+  ) {
+    try {
+      range.setStart(textNode, i);
+      range.setEnd(textNode, i + 1);
+      const r = range.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        glyphs.push({
+          char: text.charAt(i),
+          left: r.left,
+          top: r.top,
+          right: r.left + r.width,
+          bottom: r.top + r.height,
+        });
+      }
+    } catch {
+      // Range can throw on odd nodes: skip the character
+    }
+  }
+  return glyphs;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2
+    ? sorted[mid]!
+    : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/**
+ * Split the glyphs of one text node (in text order) at line breaks, so a node
+ * that wraps over several lines gives one row each rather than one box over
+ * all of them.
+ *
+ * A line break is a step between two visible characters that goes back
+ * against the run's usual direction (the median step: right for horizontal
+ * text, down for text rotated 90 degrees, along the slope for slanted text)
+ * by more than half a character, and sideways by more than half a character.
+ * Rotated and slanted text never steps back, so it stays one row; a
+ * subscript or kerning overlap is too small to count.
+ */
+function splitIntoRows(glyphs: GlyphBox[]): GlyphBox[][] {
+  if (glyphs.length === 0) return [];
+
+  const visibleIdx: number[] = [];
+  glyphs.forEach((g, i) => {
+    if (g.char.trim() !== "") visibleIdx.push(i);
+  });
+  if (visibleIdx.length < 3) return [glyphs];
+
+  const centre = (g: GlyphBox) => ({
+    x: (g.left + g.right) / 2,
+    y: (g.top + g.bottom) / 2,
+  });
+  const steps = visibleIdx.slice(1).map((gi, k) => {
+    const a = centre(glyphs[visibleIdx[k]!]!);
+    const b = centre(glyphs[gi]!);
+    return { x: b.x - a.x, y: b.y - a.y };
+  });
+
+  const em = median(
+    visibleIdx.map((i) => {
+      const g = glyphs[i]!;
+      return Math.max(g.right - g.left, g.bottom - g.top);
+    }),
+  );
+  const dirX = median(steps.map((s) => s.x));
+  const dirY = median(steps.map((s) => s.y));
+  const dirLen = Math.hypot(dirX, dirY);
+  if (dirLen < em * 0.05) return [glyphs];
+
+  const breakBefore = new Set<number>();
+  steps.forEach((s, k) => {
+    const along = (s.x * dirX + s.y * dirY) / dirLen;
+    const across = Math.abs(s.x * dirY - s.y * dirX) / dirLen;
+    if (along < -em * 0.5 && across > em * 0.5) {
+      breakBefore.add(visibleIdx[k + 1]!);
+    }
+  });
+  if (breakBefore.size === 0) return [glyphs];
+
+  const rows: GlyphBox[][] = [[]];
+  glyphs.forEach((g, i) => {
+    if (breakBefore.has(i)) rows.push([]);
+    rows[rows.length - 1]!.push(g);
+  });
+  return rows;
+}
+
+/**
+ * Page-space rects of measured glyphs: one axis-aligned box per row, the hull
+ * of the row's glyph boxes. For rotated or slanted text that is the box
+ * around the rotated glyphs.
+ *
+ * @param glyphs - glyph boxes of one text-node segment, in text order, in
+ *   screen coordinates
+ * @param layer - the text layer's screen origin
+ * @param scale - divisor from screen to page units
+ */
+function boundsOfGlyphs(
+  glyphs: GlyphBox[],
+  layer: { left: number; top: number },
+  scale: number,
+): Bounds[] {
+  return splitIntoRows(glyphs).map((row) => {
+    const left = Math.min(...row.map((g) => g.left));
+    const top = Math.min(...row.map((g) => g.top));
+    const right = Math.max(...row.map((g) => g.right));
+    const bottom = Math.max(...row.map((g) => g.bottom));
+    return {
+      x: (left - layer.left) / scale,
+      y: (top - layer.top) / scale,
+      width: (right - left) / scale,
+      height: (bottom - top) / scale,
+    };
+  });
+}
+
+/**
+ * Fallback bounds for one span segment: a character-count slice of the
+ * span's visual rect. Exact only for a monospaced, unrotated span; used when
+ * the segment's characters cannot be measured.
+ */
+function boundsForSpanSegmentFallback(
   segment: SpanSegment,
   layerRect: DOMRect,
   scale: number,
@@ -426,7 +580,29 @@ function boundsForSpanSegment(
 }
 
 /**
- * Compute page-space bounds for a match using span-proportional geometry.
+ * Bounds for one span segment from its measured glyph boxes, or the
+ * character-count fallback when nothing could be measured.
+ */
+function boundsForSpanSegment(
+  segment: SpanSegment,
+  layerRect: DOMRect,
+  scale: number,
+): Bounds[] {
+  const glyphs = measureGlyphs(
+    segment.textNode,
+    segment.startChar,
+    segment.endChar,
+  );
+  if (glyphs && glyphs.length > 0) {
+    return boundsOfGlyphs(glyphs, layerRect, scale);
+  }
+  const fallback = boundsForSpanSegmentFallback(segment, layerRect, scale);
+  return fallback ? [fallback] : [];
+}
+
+/**
+ * Compute page-space bounds for a match from the measured boxes of its
+ * glyphs. Only the spans that hold part of the match are measured.
  */
 function boundsForMatch(
   charPositions: CharPosition[],
@@ -440,9 +616,8 @@ function boundsForMatch(
   const bounds: Bounds[] = [];
 
   for (const segment of segments) {
-    const bound = boundsForSpanSegment(segment, layerRect, scale);
-    if (bound && bound.width > 0 && bound.height > 0) {
-      bounds.push(bound);
+    for (const bound of boundsForSpanSegment(segment, layerRect, scale)) {
+      if (bound.width > 0 && bound.height > 0) bounds.push(bound);
     }
   }
 
@@ -641,8 +816,8 @@ function isNoSpaceScript(char: string | undefined): boolean {
  *
  * 1. Build char→node position map from text layer
  * 2. Find substring matches in concatenated text
- * 3. Derive substring-accurate bounds from parent span visual rects
- *    (proportional character slices — safe under PDF.js scaleX transforms)
+ * 3. Derive bounds from the measured box of each matched glyph (one rect per
+ *    row; the box around the glyphs for rotated text)
  *
  * Layer text and query are normalised alike (NFKC, whitespace runs, soft
  * hyphen, case) and `startIndex`/`endIndex` refer to the original text.
@@ -848,6 +1023,8 @@ export function hasTextInTextLayer(
 export const __testOnly = {
   collectMatchSegments,
   mergeAdjacentBounds,
+  splitIntoRows,
+  boundsOfGlyphs,
   normalizeWithMap,
   normalizeQuery,
   isWordBoundary,
