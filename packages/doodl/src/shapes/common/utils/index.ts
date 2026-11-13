@@ -75,6 +75,26 @@ export type {
   TextSnapMode,
 } from "./text-intersection";
 
+// Shape-precise text regions (rotated rect, ellipse, polygon, freehand)
+export {
+  createTextRegion,
+  distanceToPolyline,
+  getTextAreaBounds,
+  pointInEllipse,
+  pointInPolygon,
+  pointInRotatedRect,
+  rotatePoint,
+  scaleTextAreaGeometry,
+} from "./text-region";
+export type {
+  EllipseAreaGeometry,
+  FreehandAreaGeometry,
+  PolygonAreaGeometry,
+  RectAreaGeometry,
+  TextAreaGeometry,
+  TextRegion,
+} from "./text-region";
+
 // Text bounds finder (reverse of text-intersection: text → bounds)
 export {
   findTextInTextLayer,

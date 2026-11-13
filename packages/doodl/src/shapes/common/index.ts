@@ -79,6 +79,15 @@ export {
   getTextFromSpans,
   getTextNodes,
   hasTextInBounds,
+  // Shape-precise text regions
+  createTextRegion,
+  distanceToPolyline,
+  getTextAreaBounds,
+  pointInEllipse,
+  pointInPolygon,
+  pointInRotatedRect,
+  rotatePoint,
+  scaleTextAreaGeometry,
   // Text bounds finder (text → bounds)
   findTextInTextLayer,
   findTextInTextLayerDetailed,
@@ -87,7 +96,13 @@ export {
 
 export type {
   CanvasContextOptions,
+  EllipseAreaGeometry,
   ExtractTextOptions,
+  FreehandAreaGeometry,
+  PolygonAreaGeometry,
+  RectAreaGeometry,
+  TextAreaGeometry,
+  TextRegion,
   FindTextOptions,
   FindTextResult,
   IntersectionMode,
