@@ -293,15 +293,16 @@ export class Doodl {
   }
 
   /**
-   * Set all shapes (a host sync: no history, text kept as given) and clear the
-   * selection. Always emits `shapesChange` and `selectionChange`.
+   * Set all shapes (a host sync: no history, text kept as given). Marks that
+   * stay in the list stay selected; selected marks that are gone drop out of
+   * the selection. Always emits `shapesChange`; emits `selectionChange` only
+   * when the selection changed.
    */
   setShapes(shapes: DrawShape[]): void {
     const enforced = shapes
       .map((shape) => this._enforce(shape, "setShapes - shape"))
       .filter((s): s is DrawShape => s !== null);
     this._syncShapes(enforced);
-    if (!this._doc.clearSelection("host")) this._emit("selectionChange", []);
   }
 
   /** Replace the page's shapes without history; emit `shapesChange` even when nothing changed. */

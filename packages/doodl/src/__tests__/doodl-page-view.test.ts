@@ -218,12 +218,11 @@ describe("a press on a mark moves it, selected or not", () => {
     expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x });
   });
 
-  it("the host re-syncing the shapes clears the selection; the next press still drags", () => {
+  it("after the selection was cleared, the next press still drags", () => {
     m = mountDoodl({ initialTool: "rect" });
     drag(m.canvas, [10, 10], [50, 40], {}, 8);
     const drawn = m.doodl.getShapes()[0] as RectShape;
-    // a host that hands the shapes back (as page layers do) drops the selection
-    m.doodl.setShapes(m.doodl.getShapes());
+    m.doodl.deselectAll();
     expect(m.doodl.getSelectedIds()).toEqual([]);
     m.doodl.setTool("select");
     drag(m.canvas, [30, 25], [110, 25], {}, 8);
@@ -256,5 +255,53 @@ describe("a press on a mark moves it, selected or not", () => {
     drag(m.canvas, [20, 20], [80, 20]);
     expect(m.doodl.getSelectedIds()).toEqual(["a"]);
     expect((m.doodl.getShapes()[0] as RectShape).x).toBe(10);
+  });
+});
+
+describe("a host sync keeps the surviving selection", () => {
+  it("a sync that still holds the selected mark keeps it selected and emits no selectionChange", () => {
+    m = mountDoodl({ initialTool: "rect" });
+    drag(m.canvas, [10, 10], [50, 40], {}, 8);
+    const drawn = m.doodl.getShapes()[0] as RectShape;
+    const selections: string[][] = [];
+    const changes: DrawShape[][] = [];
+    m.doodl.on("selectionChange", (ids) => selections.push(ids));
+    m.doodl.on("shapesChange", (s) => changes.push(s));
+    m.doodl.setShapes([{ ...drawn }, rect("host", 100, 10, 20, 20)]);
+    expect(m.doodl.getSelectedIds()).toEqual([drawn.id]);
+    expect(selections).toHaveLength(0);
+    expect(changes).toHaveLength(1);
+  });
+
+  it("a sync without the selected mark drops it with exactly one selectionChange", () => {
+    m = mountDoodl();
+    m.doodl.setShapes([rect("a", 10, 10, 30, 30), rect("b", 100, 10, 30, 30)]);
+    m.doodl.select(["a", "b"]);
+    const selections: string[][] = [];
+    m.doodl.on("selectionChange", (ids) => selections.push(ids));
+    m.doodl.setShapes([rect("b", 100, 10, 30, 30)]);
+    expect(m.doodl.getSelectedIds()).toEqual(["b"]);
+    expect(selections).toEqual([["b"]]);
+    m.doodl.setShapes([]);
+    expect(m.doodl.getSelectedIds()).toEqual([]);
+    expect(selections).toEqual([["b"], []]);
+  });
+
+  it("a sync with no selection emits no selectionChange", () => {
+    m = mountDoodl();
+    const selections: string[][] = [];
+    m.doodl.on("selectionChange", (ids) => selections.push(ids));
+    m.doodl.setShapes([rect("a", 10, 10, 30, 30)]);
+    expect(selections).toHaveLength(0);
+  });
+
+  it("the press after a draw and a same-mark host sync drags at once", () => {
+    m = mountDoodl({ initialTool: "rect" });
+    drag(m.canvas, [10, 10], [50, 40], {}, 8);
+    const drawn = m.doodl.getShapes()[0] as RectShape;
+    m.doodl.setShapes(m.doodl.getShapes());
+    m.doodl.setTool("select");
+    drag(m.canvas, [30, 25], [110, 25], {}, 8);
+    expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x + 80 });
   });
 });
