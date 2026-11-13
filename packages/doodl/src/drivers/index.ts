@@ -64,6 +64,7 @@ export { SelectionDriver, createSelectionDriver } from "./selection-driver";
 export type {
   SelectionDriverCallbacks,
   SelectionDriverOptions,
+  SelectionEndInfo,
 } from "./selection-driver";
 
 // =============================================================================

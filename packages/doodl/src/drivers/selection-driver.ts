@@ -16,6 +16,7 @@
  */
 
 import { mergeHighlightRects } from "../shapes/text-highlight/merge";
+import { deriveTextFromRects } from "../shapes/text-highlight/text-derive";
 import type { Bounds, DrawModifiers, Point } from "../types";
 import {
   createDragBoundsTracker,
@@ -34,13 +35,30 @@ import {
 // TYPES
 // =============================================================================
 
+/** Extra facts about a finalized selection */
+export interface SelectionEndInfo {
+  /** True when `text` is the browser's selection string, not derived from the rects */
+  textStale: boolean;
+}
+
 export interface SelectionDriverCallbacks {
   /** Called when selection starts */
   onSelectionStart?: (point: Point) => void;
   /** Called as selection changes (for preview) */
   onSelectionChange?: (rects: Bounds[], text: string) => void;
-  /** Called when selection is finalized */
-  onSelectionEnd: (rects: Bounds[], text: string) => void;
+  /**
+   * Called when selection is finalized.
+   *
+   * `text` is the text under the rects that survived filtering (drag bounds,
+   * span validation), not the browser's whole selection string. If it could
+   * not be derived from the rects (no layout), `text` falls back to the
+   * browser's selection string and `info.textStale` is true.
+   */
+  onSelectionEnd: (
+    rects: Bounds[],
+    text: string,
+    info?: SelectionEndInfo
+  ) => void;
   /** Called if selection cancelled */
   onSelectionCancel?: () => void;
 }
@@ -305,8 +323,19 @@ export class SelectionDriver {
       rects = mergeHighlightRects(rects);
     }
 
+    // The browser's selection string covers everything selected, but only the
+    // rects that survived filtering are highlighted: the text follows the rects
+    const derived = deriveTextFromRects(rects, {
+      textLayer: this._textContainer,
+      scale: this._scale,
+    });
+
     // Emit selection
-    this._callbacks.onSelectionEnd(rects, text);
+    this._callbacks.onSelectionEnd(
+      rects,
+      derived ?? text,
+      derived === null ? { textStale: true } : { textStale: false }
+    );
 
     // End selection (no cancel callback)
     this._endSelection(false);
