@@ -56,6 +56,12 @@ export interface KeyboardDriverOptions {
   target?: EventTarget;
   /** Whether keyboard input is disabled */
   disabled?: boolean;
+  /**
+   * Decides per key event whether this driver hears it (default: every event on
+   * the target). Used to listen on the document and still take only the keys
+   * that belong to one element.
+   */
+  accept?: (event: KeyboardEvent) => boolean;
 }
 
 /**
@@ -88,6 +94,7 @@ export class KeyboardDriver {
   private _target: EventTarget;
   private _callbacks: KeyboardDriverCallbacks;
   private _disabled: boolean;
+  private _accept: ((event: KeyboardEvent) => boolean) | undefined;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -101,6 +108,7 @@ export class KeyboardDriver {
     this._target = options.target ?? window;
     this._callbacks = callbacks;
     this._disabled = options.disabled ?? false;
+    this._accept = options.accept;
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -164,6 +172,7 @@ export class KeyboardDriver {
     if (this._disabled) return;
 
     const event = e as KeyboardEvent;
+    if (this._accept && !this._accept(event)) return;
     this._updateModifiers(event);
 
     // Leave text editing alone — preventDefault on Backspace/Esc/Ctrl+Z here
@@ -215,6 +224,7 @@ export class KeyboardDriver {
     if (this._disabled) return;
 
     const event = e as KeyboardEvent;
+    if (this._accept && !this._accept(event)) return;
     this._updateModifiers(event);
   }
 
