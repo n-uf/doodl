@@ -48,10 +48,39 @@ describe("usePdfFind", () => {
     act(() => hook.current.setQuery("foo"));
     // Pages change while the debounce is pending (virtualised scroll).
     hook.rerender(options([1, 2]));
-    expect(hook.current.matches.map((m) => m.page)).toEqual([1, 2]);
+    // The pending search reads the new pages itself: no early run.
+    expect(hook.current.matches).toHaveLength(0);
+    expect(hook.current.isSearching).toBe(true);
 
     await elapse(DEBOUNCE);
     expect(hook.current.matches.map((m) => m.page)).toEqual([1, 2]);
+    expect(hook.current.isSearching).toBe(false);
+  });
+
+  it("a pages change during a new query's debounce lands once on match 1 (no early jump, '…' stays up)", async () => {
+    const layers: Layers = {
+      1: makeTextLayer("foo bar"),
+      2: makeTextLayer("bar"),
+      3: makeTextLayer("foo bar"),
+    };
+    const { hook, options } = setup(layers);
+    hook.rerender(options([1, 2, 3]));
+    act(() => hook.current.setQuery("bar"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.next());
+    act(() => hook.current.next());
+    expect(hook.current.activeMatch?.page).toBe(3);
+
+    act(() => hook.current.setQuery("foo"));
+    const token = hook.current.locateToken;
+    hook.rerender(options([1, 2, 3, 4]));
+
+    expect(hook.current.isSearching).toBe(true);
+    expect(hook.current.locateToken).toBe(token);
+
+    await elapse(DEBOUNCE);
+    expect(hook.current.activeIndex).toBe(0);
+    expect(hook.current.locateToken).toBe(token + 1);
     expect(hook.current.isSearching).toBe(false);
   });
 
@@ -77,22 +106,191 @@ describe("usePdfFind", () => {
     expect(hook.current.locateToken).toBe(token);
   });
 
-  it("moves to the nearest match after the active one when it leaves, and bumps the token", async () => {
+  it("an unmounted active page does not move the scroll; the exact match returns with the page", async () => {
+    const layers: Layers = {
+      5: makeTextLayer("foo"),
+      6: makeTextLayer("foo"),
+      7: makeTextLayer("x"),
+      8: makeTextLayer("foo"),
+    };
+    const { hook, options } = setup(layers);
+    hook.rerender(options([5, 6, 7]));
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.next()); // page 6
+    expect(hook.current.activeMatch?.page).toBe(6);
+    const token = hook.current.locateToken;
+
+    hook.rerender(options([7, 8])); // virtualised: 5 and 6 unmount
+
+    // Silent: nearest match, no locate bump.
+    expect(hook.current.activeMatch?.page).toBe(8);
+    expect(hook.current.locateToken).toBe(token);
+
+    hook.rerender(options([5, 6, 7, 8]));
+    expect(hook.current.activeMatch?.page).toBe(6);
+    expect(hook.current.locateToken).toBe(token);
+  });
+
+  it("moves to the nearest match after the active one, and bumps, when its match is gone from a searched page", async () => {
+    const layers: Layers = {
+      1: makeTextLayer("foo"),
+      2: makeTextLayer("foo"),
+      3: makeTextLayer("foo"),
+    };
+    const { hook } = setup(layers);
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.next()); // page 2
+    const token = hook.current.locateToken;
+
+    await act(async () => {
+      layers[2]!.replaceChildren();
+      addSpan(layers[2]!, "no match here");
+      await Promise.resolve();
+    });
+    await elapse(150);
+
+    expect(hook.current.activeMatch?.page).toBe(3);
+    expect(hook.current.locateToken).toBe(token + 1);
+  });
+
+  it("orders 'nearest after' by the pages list, not by page number", async () => {
     const layers: Layers = {
       1: makeTextLayer("foo"),
       2: makeTextLayer("foo"),
       3: makeTextLayer("foo"),
     };
     const { hook, options } = setup(layers);
+    hook.rerender(options([3, 2, 1]));
     act(() => hook.current.setQuery("foo"));
     await elapse(DEBOUNCE);
-    act(() => hook.current.next()); // page 2
+    act(() => hook.current.next()); // page 2 (second in the list)
+    expect(hook.current.activeMatch?.page).toBe(2);
+
+    await act(async () => {
+      layers[2]!.replaceChildren();
+      addSpan(layers[2]!, "nothing");
+      await Promise.resolve();
+    });
+    await elapse(150);
+
+    expect(hook.current.activeMatch?.page).toBe(1);
+  });
+
+  it("a layer emptied mid-rebuild (zoom) keeps the active match and does not bump", async () => {
+    const layers: Layers = {
+      1: makeTextLayer("foo"),
+      2: makeTextLayer("foo"),
+      3: makeTextLayer("foo"),
+    };
+    const { hook } = setup(layers);
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.next());
+    expect(hook.current.activeMatch?.page).toBe(2);
     const token = hook.current.locateToken;
 
-    hook.rerender(options([1, 3])); // page 2 unmounts
+    await act(async () => {
+      layers[2]!.replaceChildren();
+      await Promise.resolve();
+    });
+    await elapse(150);
+    expect(hook.current.matches).toHaveLength(3);
+    expect(hook.current.activeMatch?.page).toBe(2);
+    expect(hook.current.locateToken).toBe(token);
 
-    expect(hook.current.activeMatch?.page).toBe(3);
-    expect(hook.current.locateToken).toBeGreaterThan(token);
+    await act(async () => {
+      addSpan(layers[2]!, "foo");
+      await Promise.resolve();
+    });
+    await elapse(150);
+    expect(hook.current.activeMatch?.page).toBe(2);
+    expect(hook.current.locateToken).toBe(token);
+  });
+
+  it("does not keep a not-ready page's old matches for a different query", async () => {
+    const layers: Layers = {
+      1: makeTextLayer("foo bar"),
+      2: makeTextLayer("foo"),
+    };
+    const { hook } = setup(layers);
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches).toHaveLength(2);
+
+    layers[2]!.replaceChildren();
+    act(() => hook.current.setQuery("bar"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => m.page)).toEqual([1]);
+  });
+
+  it("re-searches only the page whose layer changed and keeps the other pages' results", async () => {
+    const layers: Layers = {};
+    const calls: number[] = [];
+    for (let i = 1; i <= 300; i++) layers[i] = makeTextLayer("foo");
+    const { hook } = setup(layers, {
+      getTextLayer: (page) => {
+        calls.push(page);
+        return layers[page] ?? null;
+      },
+    });
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches).toHaveLength(300);
+    const shapesBefore = hook.current.getShapesForPage(7);
+    calls.length = 0;
+
+    await act(async () => {
+      addSpan(layers[150]!, "foo");
+      await Promise.resolve();
+    });
+    await elapse(150);
+
+    expect(new Set(calls)).toEqual(new Set([150]));
+    expect(hook.current.matches).toHaveLength(301);
+    expect(hook.current.matches.filter((m) => m.page === 150)).toHaveLength(2);
+    expect(hook.current.getShapesForPage(7)).toEqual(shapesBefore);
+
+    // Stepping does not touch the layers at all.
+    calls.length = 0;
+    act(() => hook.current.next());
+    expect(calls).toHaveLength(0);
+  });
+
+  it("clears isSearching when a search throws", () => {
+    let boom = false;
+    const layers: Layers = { 1: makeTextLayer("foo") };
+    const { hook } = setup(layers, {
+      getTextLayer: (page) => {
+        if (boom) throw new Error("layer lookup failed");
+        return layers[page] ?? null;
+      },
+    });
+    boom = true;
+    act(() => hook.current.setQuery("foo"));
+    expect(hook.current.isSearching).toBe(true);
+    let thrown: unknown;
+    act(() => {
+      try {
+        hook.current.flush();
+      } catch (error) {
+        thrown = error;
+      }
+    });
+    expect((thrown as Error).message).toBe("layer lookup failed");
+    expect(hook.current.isSearching).toBe(false);
+  });
+
+  it("refresh() does not show isSearching", async () => {
+    const layers: Layers = { 1: makeTextLayer("foo") };
+    const { hook } = setup(layers);
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.refresh());
+    expect(hook.current.isSearching).toBe(false);
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches).toHaveLength(1);
   });
 
   it("lands on the first match and bumps the token for a new query", async () => {
