@@ -238,3 +238,94 @@ describe("extractShapeText: area shapes snap to whole words", () => {
     });
   }
 });
+
+describe("extractShapeText: area shapes use their own outline", () => {
+  // "Registered Address: 575 Lexington Avenue, 4th Floor, New York, NY 10022, USA":
+  // layer px x 117..726 on one line, y 312.69..332.69 (middle 322.69); canvas = layer / SCALE.
+  const base = { id: "s", style: { ...DEFAULT_SHAPE_STYLE } };
+  const midY = 322.69 / SCALE;
+  const text = registeredAddress.chars.map((c) => c.c).join("");
+  const spanOf = (word: string): [number, number] => {
+    const i = text.indexOf(word);
+    return [registeredAddress.chars[i]!.r[0]!, registeredAddress.chars[i + word.length - 1]!.r[2]!];
+  };
+
+  beforeAll(() => {
+    registerBuiltinShapes();
+  });
+
+  it("an ellipse takes the words under it, not those in its bounding box's corners", () => {
+    const offset = { x: 30, y: 12 };
+    const layer = buildLayer(registeredAddress);
+    // Centred over the line's middle, the line sits in the ellipse's bottom tip: the box
+    // (the whole line, 117..726) holds every word, the ellipse only those around the centre.
+    const cx = (117 + 726) / 2 / SCALE;
+    const ellipseX = cx + offset.x / SCALE;
+    const ellipseY = midY - 25 + offset.y / SCALE;
+    const ellipse = {
+      ...base,
+      type: "ellipse",
+      cx: ellipseX,
+      cy: ellipseY,
+      rx: (726 - 117) / 2 / SCALE,
+      ry: 27,
+    } as DrawShape;
+    const box = {
+      ...base,
+      type: "rect",
+      x: ellipseX - (726 - 117) / 2 / SCALE,
+      y: ellipseY - 27,
+      width: (726 - 117) / SCALE,
+      height: 54,
+    } as unknown as DrawShape;
+
+    const inBox = extractShapeText(box, { textLayer: layer, scale: SCALE, offset }).content;
+    const inEllipse = extractShapeText(ellipse, { textLayer: layer, scale: SCALE, offset }).content;
+    expect(inBox).toBe("Registered Address: 575 Lexington Avenue, 4th Floor, New York, NY 10022, USA");
+    expect(inEllipse).toContain("Lexington");
+    expect(inEllipse).not.toContain("Registered");
+    expect(inEllipse).not.toContain("USA");
+  });
+
+  it("a perfectly horizontal freehand stroke takes the words it crosses", () => {
+    const layer = buildLayer(registeredAddress);
+    const [from] = spanOf("Address:");
+    const [, to] = spanOf("575");
+    const stroke = {
+      ...base,
+      type: "freehand",
+      closed: false,
+      points: [
+        { x: from / SCALE, y: midY },
+        { x: to / SCALE, y: midY },
+      ],
+    } as DrawShape;
+
+    expect(
+      extractShapeText(stroke, { textLayer: layer, scale: SCALE, offset: { x: 0, y: 0 } }).content
+    ).toBe("Address: 575");
+  });
+
+  it("a rect with a rotation reads its own outline: turned 90 degrees it is a column", () => {
+    const layer = buildLayer(registeredAddress);
+    const [from, to] = spanOf("Lexington");
+    const centerX = (from + to) / 2 / SCALE;
+    const rect = (rotation?: number): DrawShape =>
+      ({
+        ...base,
+        type: "rect",
+        x: centerX - 50,
+        y: midY - 5,
+        width: 100,
+        height: 10,
+        ...(rotation === undefined ? {} : { rotation }),
+      }) as unknown as DrawShape;
+    const context = { textLayer: layer, scale: SCALE, offset: { x: 0, y: 0 } };
+
+    // Upright: 100 canvas px wide, so it takes the words across "575 Lexington ...".
+    expect(extractShapeText(rect(), context).content).toContain("575");
+    expect(extractShapeText(rect(0), context).content).toContain("575");
+    // Turned: a 10 px column through the middle of "Lexington", which it takes whole.
+    expect(extractShapeText(rect(90), context).content).toBe("Lexington");
+  });
+});
