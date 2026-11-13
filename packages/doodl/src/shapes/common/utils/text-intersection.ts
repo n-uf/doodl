@@ -7,6 +7,12 @@
 
 import type { Bounds } from "../../../types/geometry";
 import {
+  buildCharTextMap,
+  WORD_GAP_RATIO,
+  type CharTextMap,
+  type MeasuredChar,
+} from "./text-layer-map";
+import {
   createTextRegion,
   getTextAreaBounds,
   scaleTextAreaGeometry,
@@ -342,91 +348,13 @@ function toScreenBounds(
   };
 }
 
-/**
- * Extract characters from a text node that fall within shape bounds
- * Uses Range API for accurate character positioning
- *
- * @param textNode - The DOM Text node
- * @param shapeBounds - Shape bounds in screen coordinates
- * @param layerRect - Text layer's bounding rect for coordinate conversion
- * @param scale - Scale factor
- * @param offset - Optional offset
- * @returns Characters that fall within bounds
- */
-function extractCharsInBounds(
-  textNode: Text,
-  shapeBounds: Bounds,
-  layerRect: DOMRect,
-  scale: number,
-  offset: { x: number; y: number } = { x: 0, y: 0 }
-): string {
-  const text = textNode.textContent ?? "";
-  if (!text) return "";
-
-  // Convert shape bounds to screen coordinates for comparison
-  const screenBounds = toScreenBounds(shapeBounds, layerRect, scale, offset);
-
-  let result = "";
-
-  for (let i = 0; i < text.length; i++) {
-    try {
-      const range = document.createRange();
-      range.setStart(textNode, i);
-      range.setEnd(textNode, i + 1);
-      const charRect = range.getBoundingClientRect();
-
-      // Check if character center is within shape bounds
-      const charCenterX = charRect.left + charRect.width / 2;
-      const charCenterY = charRect.top + charRect.height / 2;
-
-      const isInside =
-        charCenterX >= screenBounds.x &&
-        charCenterX <= screenBounds.x + screenBounds.width &&
-        charCenterY >= screenBounds.y &&
-        charCenterY <= screenBounds.y + screenBounds.height;
-
-      if (isInside) {
-        result += text[i];
-      }
-    } catch {
-      // Range API can throw for certain edge cases, skip character
-      continue;
-    }
-  }
-
-  return result;
-}
-
 // =============================================================================
 // WORD SNAPPING
 // =============================================================================
 
-/**
- * One character of the text layer with its measured box.
- *
- * `rect` is in the same coordinate space as the area handed to `snapToWords`.
- * `node` identifies the text node (span) the character came from; two characters
- * with the same `node` belong to the same run of text.
- */
-interface MeasuredChar {
-  char: string;
-  rect: Bounds;
-  node: unknown;
-}
-
-/**
- * A gap between two characters of different spans no wider than this many
- * character heights is not visible, so the spans hold one word. A space glyph is
- * about 0.22 character heights wide.
- */
-const WORD_JOIN_GAP_RATIO = 0.1;
-
-/**
- * Two spans that overlap by more than this many character heights are not one
- * word (a stretched span running over its neighbour); rounding overlaps are
- * about a pixel.
- */
-const WORD_JOIN_OVERLAP_RATIO = 0.2;
+// The characters of a text layer, their reading order and the separators between
+// spans come from the shared text map (text-layer-map.ts), the same one the
+// finder searches: a word is a run of non-space characters of that map.
 
 /** Share of a line's height a mark must cover to count as a mark on that line (rule 3). */
 const LINE_TOUCH_RATIO = 0.5;
@@ -470,168 +398,49 @@ function makeWord(chars: MeasuredChar[], rotated: boolean): TextWord {
   };
 }
 
-/**
- * A step of a character centre smaller than this many character heights counts
- * as "about zero" when deciding whether a span runs one way (jitter, rounding).
- */
-const ROTATED_STEP_TOLERANCE = 0.1;
-
-/**
- * A rotated span's centres must drift vertically by more than this many
- * character heights from its first to its last character.
- */
-const ROTATED_MIN_DRIFT = 0.5;
-
-/**
- * Is this span (its characters in text order) rotated: vertical, diagonal or
- * only a few degrees off the horizontal?
- *
- * The centres of its visible characters move one way in x and one way in y
- * (steps of about zero allowed), and the vertical drift from the first to the
- * last character exceeds half a character height, spread over the span rather
- * than in one jump. A wrapped horizontal text node is not rotated: its x jumps
- * back at a line break. A subscript is not either: its y goes down and up again.
- */
-function isRotatedRun(chars: MeasuredChar[]): boolean {
-  const visible = chars.filter((c) => c.char.trim() !== "");
-  if (visible.length < 3) return false;
-
-  const meanHeight =
-    visible.reduce((sum, c) => sum + c.rect.height, 0) / visible.length;
-  const tolerance = meanHeight * ROTATED_STEP_TOLERANCE;
-
-  let xUp = false;
-  let xDown = false;
-  let yUp = false;
-  let yDown = false;
-  let largestStepY = 0;
-  for (let i = 1; i < visible.length; i++) {
-    const prev = visible[i - 1] as MeasuredChar;
-    const cur = visible[i] as MeasuredChar;
-    const dx = cur.rect.x + cur.rect.width / 2 - (prev.rect.x + prev.rect.width / 2);
-    const dy = charCenterY(cur) - charCenterY(prev);
-    if (dx > tolerance) xUp = true;
-    if (dx < -tolerance) xDown = true;
-    if (dy > tolerance) yUp = true;
-    if (dy < -tolerance) yDown = true;
-    largestStepY = Math.max(largestStepY, Math.abs(dy));
-  }
-  if ((xUp && xDown) || (yUp && yDown)) return false;
-
-  const drift = Math.abs(
-    charCenterY(visible[visible.length - 1] as MeasuredChar) -
-      charCenterY(visible[0] as MeasuredChar)
-  );
-  // One big jump is an indented line break, not a slope.
-  return drift > meanHeight * ROTATED_MIN_DRIFT && largestStepY <= drift * 0.85;
-}
-
-/** Split a rotated span, characters in text order, into words at its whitespace. */
-function splitRotatedRun(chars: MeasuredChar[]): TextWord[] {
-  const words: TextWord[] = [];
-  let current: MeasuredChar[] = [];
-  const flush = (): void => {
-    if (current.length > 0) words.push(makeWord(current, true));
-    current = [];
-  };
-  for (const c of chars) {
-    if (/\s/.test(c.char)) flush();
-    else current.push(c);
-  }
-  flush();
-  return words;
-}
-
 function charCenterY(c: MeasuredChar): number {
   return c.rect.y + c.rect.height / 2;
 }
 
 /**
- * Group measured characters into visual lines: characters whose boxes share at
- * least half of the smaller height with the line's first character. Lines come
- * back top to bottom, each ordered by `orderLine`.
+ * The words of a text map, grouped by visual line (a rotated run is a line of
+ * its own), lines in reading order. A word is a run of non-space units of the
+ * map: whitespace, an inserted separator or a new line ends it.
  */
-function groupIntoLines(chars: MeasuredChar[]): MeasuredChar[][] {
-  const lines: { top: number; bottom: number; chars: MeasuredChar[] }[] = [];
-
-  for (const c of chars) {
-    const top = c.rect.y;
-    const bottom = c.rect.y + c.rect.height;
-    const line = lines.find((l) => {
-      const overlap = Math.min(bottom, l.bottom) - Math.max(top, l.top);
-      const smaller = Math.min(bottom - top, l.bottom - l.top);
-      return overlap > 0 && overlap >= smaller * 0.5;
-    });
-    if (line) {
-      line.chars.push(c);
-    } else {
-      lines.push({ top, bottom, chars: [c] });
-    }
-  }
-
-  lines.sort((a, b) => a.top + a.bottom - (b.top + b.bottom));
-  return lines.map((l) => orderLine(l.chars));
-}
-
-/**
- * Put the characters of one line left to right without interleaving spans.
- *
- * A span's characters keep their text order; the spans (one text node on this
- * line) are ordered by where they start. Sorting single characters would mix the
- * tails of neighbouring spans whose boxes overlap, which PDF.js text layers do
- * when a fallback font is wider than the PDF's font.
- */
-function orderLine(chars: MeasuredChar[]): MeasuredChar[] {
-  const segments = new Map<unknown, MeasuredChar[]>();
-  for (const c of chars) {
-    const segment = segments.get(c.node);
-    if (segment) segment.push(c);
-    else segments.set(c.node, [c]);
-  }
-  const left = (segment: MeasuredChar[]): number =>
-    Math.min(...segment.map((c) => c.rect.x));
-  return [...segments.values()]
-    .sort((a, b) => left(a) - left(b))
-    .flat();
-}
-
-/**
- * Split one line (left to right) into words: runs of non-space characters. A run
- * continues across two spans when there is no whitespace and no visible gap
- * between them.
- */
-function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
-  const words: TextWord[] = [];
+function wordsByLine(text: CharTextMap): TextWord[][] {
+  const { map, units } = text;
+  const lines: TextWord[][] = [];
   let current: MeasuredChar[] = [];
+  let currentLine = -1;
+  let currentRotated = false;
 
   const flush = (): void => {
-    if (current.length === 0) return;
-    words.push(makeWord(current, false));
+    if (current.length > 0) {
+      (lines[lines.length - 1] as TextWord[]).push(
+        makeWord(current, currentRotated)
+      );
+    }
     current = [];
   };
 
-  for (const c of line) {
-    if (/\s/.test(c.char)) {
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (!unit || /\s/.test(unit.char)) {
       flush();
       continue;
     }
-    const prev = current[current.length - 1];
-    if (prev && prev.node !== c.node) {
-      const gap = c.rect.x - (prev.rect.x + prev.rect.width);
-      const height = Math.min(prev.rect.height, c.rect.height);
-      // Neither a visible gap nor a deep overlap (two unrelated spans on top of each other).
-      if (
-        gap > height * WORD_JOIN_GAP_RATIO ||
-        gap < -height * WORD_JOIN_OVERLAP_RATIO
-      ) {
-        flush();
-      }
+    const run = map.runs[map.runOf[i] as number] as { line?: number; rotated?: boolean };
+    if (run.line !== currentLine) {
+      flush();
+      currentLine = run.line ?? -1;
+      currentRotated = run.rotated === true;
+      lines.push([]);
     }
-    current.push(c);
+    current.push(unit);
   }
   flush();
 
-  return words;
+  return lines.filter((words) => words.length > 0);
 }
 
 /** True when the two boxes share some area (touching edges do not count). */
@@ -672,7 +481,8 @@ function trimEdges(text: string): string {
  * Text under an area mark, snapped to whole words.
  *
  * 1. Words are runs of non-space characters on one line, joined across spans
- *    when there is no whitespace and no visible gap between them. A rotated
+ *    when there is no whitespace and no visible gap between them (the shared
+ *    text map's rule, the one the finder searches with). A rotated
  *    span (vertical, diagonal) is one run in text order, split at its
  *    whitespace; its words are judged by their union box (half of its area).
  * 2. A word is taken whole when at least half of its width is inside `area`
@@ -700,28 +510,9 @@ function snapToWords(
   area: Bounds,
   region?: TextRegion
 ): string {
-  const usable = chars.filter((c) => c.rect.width > 0 || c.rect.height > 0);
-
-  // Rotated spans (vertical, diagonal) keep their text order as one run each;
-  // everything else is grouped into visual lines.
-  const byNode = new Map<unknown, MeasuredChar[]>();
-  for (const c of usable) {
-    const run = byNode.get(c.node);
-    if (run) run.push(c);
-    else byNode.set(c.node, [c]);
-  }
-  const rotatedRuns = [...byNode.values()].filter(isRotatedRun);
-  const rotatedNodes = new Set(rotatedRuns.map((run) => (run[0] as MeasuredChar).node));
-  const upright = usable.filter((c) => !rotatedNodes.has(c.node));
-
-  const centerOf = (words: TextWord[]): number =>
-    (Math.min(...words.map((w) => w.top)) + Math.max(...words.map((w) => w.bottom))) / 2;
-  const lineWords = [
-    ...groupIntoLines(upright).map(splitLineIntoWords),
-    ...rotatedRuns.map(splitRotatedRun),
-  ]
-    .filter((words) => words.length > 0)
-    .sort((a, b) => centerOf(a) - centerOf(b));
+  // The shared text map: spans in reading order, separators by the one rule the
+  // finder searches with. Words are the runs of non-space characters of it.
+  const lineWords = wordsByLine(buildCharTextMap(chars));
   const words = lineWords.flat();
 
   const areaRight = area.x + area.width;
@@ -885,7 +676,9 @@ function selectWordCandidates(
       const overlap =
         Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
       if (overlap < Math.min(a.height, b.height) * 0.5) continue;
-      const tolerance = Math.min(a.height, b.height) * WORD_JOIN_GAP_RATIO;
+      // The map joins two spans closer than WORD_GAP_RATIO of the previous
+      // (left) span's height; the taller of the two bounds that for either order.
+      const tolerance = Math.max(a.height, b.height) * WORD_GAP_RATIO;
       const gap = Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width));
       if (gap <= tolerance) {
         chosen.add(i);
@@ -1024,37 +817,61 @@ export function extractTextFromBounds(
     return "";
   }
 
-  // Step 3: Sort candidates by reading order (top-to-bottom, left-to-right)
-  const ROW_TOLERANCE = 5;
-  candidates.sort((a, b) => {
-    const aY = a.bounds.y + a.bounds.height / 2;
-    const bY = b.bounds.y + b.bounds.height / 2;
+  // Step 3: Measure the candidates' characters (Range API) and lay them out in
+  // the shared text map: reading order, separators by the finder's rule.
+  const text = buildCharTextMap(
+    measureChars(candidates.map((candidate) => candidate.textNode))
+  );
 
-    if (Math.abs(aY - bY) < ROW_TOLERANCE) {
-      return a.bounds.x - b.bounds.x;
+  // Step 4: Keep the characters whose centre is inside the bounds.
+  return textInsideBounds(
+    text,
+    toScreenBounds(bounds, layerRect, scale, offset)
+  );
+}
+
+/**
+ * The characters of a text map whose centre is inside `area` (same coordinate
+ * space as the characters), as one string.
+ *
+ * Between two kept characters of different spans a space goes where the map
+ * has a separator (a visible gap, another line) or where characters between
+ * them were left out; touching spans ("Smi" + "th") join without one. The
+ * result has single spaces and no edge spaces.
+ */
+function textInsideBounds(text: CharTextMap, area: Bounds): string {
+  const { map, units } = text;
+  const right = area.x + area.width;
+  const bottom = area.y + area.height;
+
+  let result = "";
+  let lastRun = -1;
+  let pendingSpace = false;
+  let skipped = false;
+
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (!unit) {
+      pendingSpace = true; // a separator of the map
+      continue;
     }
-    return aY - bY;
-  });
-
-  // Step 4: Character-level extraction on candidates using Range API
-  const extractedParts: string[] = [];
-
-  for (const candidate of candidates) {
-    const chars = extractCharsInBounds(
-      candidate.textNode,
-      bounds,
-      layerRect,
-      scale,
-      offset
-    );
-
-    if (chars.trim()) {
-      extractedParts.push(chars.trim());
+    const cx = unit.rect.x + unit.rect.width / 2;
+    const cy = unit.rect.y + unit.rect.height / 2;
+    if (cx < area.x || cx > right || cy < area.y || cy > bottom) {
+      skipped = true;
+      continue;
     }
+    const run = map.runOf[i] as number;
+    if (lastRun >= 0 && (pendingSpace || (skipped && run !== lastRun))) {
+      result += " ";
+    }
+    result += unit.char;
+    lastRun = run;
+    pendingSpace = false;
+    skipped = false;
   }
 
-  // Join with spaces, collapse multiple spaces
-  return extractedParts.join(" ").replace(/\s+/g, " ").trim();
+  return result.replace(/\s+/g, " ").trim();
 }
 
 /**

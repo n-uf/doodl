@@ -21,6 +21,7 @@
  */
 
 import type { Bounds } from "../../../types/geometry";
+import { getParentSpan, mapTextLayer } from "./text-layer-map";
 
 // =============================================================================
 // TYPES
@@ -110,137 +111,33 @@ export interface FindTextOptions {
 // =============================================================================
 
 /**
- * Horizontal gap between two spans, as a fraction of the span height, above
- * which a synthetic space is inserted (zoom-independent replacement for the
- * old fixed 2px).
- */
-const WORD_GAP_RATIO = 0.15;
-
-const SOFT_HYPHEN = "\u00AD";
-/** Whitespace other than U+FEFF, at the end / start of a string. */
-const SPACE_AT_END_RE = /[^\S\uFEFF]$/u;
-const SPACE_AT_START_RE = /^[^\S\uFEFF]/u;
-
-/**
- * Check if two DOM elements have visual separation (different lines or horizontal gap)
- *
- * Uses bounding rects to determine if elements are visually separated,
- * which indicates a word boundary vs. font subsetting split.
- *
- * @param prevElement - Previous element's parent span
- * @param currElement - Current element's parent span
- * @param gapRatio - Minimum horizontal gap, as a fraction of the previous
- *   span's height (a proxy for font size), to count as a word boundary
- *   (default: 0.15). Relative, so word joins do not depend on zoom.
- * @returns true if there's visual separation (should add space)
- */
-function hasVisualSeparation(
-  prevElement: Element | null,
-  currElement: Element | null,
-  gapRatio = WORD_GAP_RATIO,
-): boolean {
-  if (!prevElement || !currElement) return false;
-
-  const prevRect = prevElement.getBoundingClientRect();
-  const currRect = currElement.getBoundingClientRect();
-
-  // Different lines: significant Y difference (more than line height variation)
-  const yDiff = Math.abs(currRect.top - prevRect.top);
-  if (yDiff > prevRect.height * 0.5) {
-    return true;
-  }
-
-  // Same line but horizontal gap: space between end of prev and start of curr
-  const gap = currRect.left - prevRect.right;
-  if (gap > prevRect.height * gapRatio) {
-    return true;
-  }
-
-  return false;
-}
-
-/**
- * Get the parent span element for a text node (for position checking)
- */
-function getParentSpan(textNode: Text): Element | null {
-  let parent: Node | null = textNode.parentNode;
-  while (parent && parent.nodeType !== Node.ELEMENT_NODE) {
-    parent = parent.parentNode;
-  }
-  return parent as Element | null;
-}
-
-/**
  * Build a character position map from a text layer element
  *
- * Walks all text nodes in the DOM tree and creates a mapping from
- * each character position in the concatenated text to its source
- * DOM Text node and local character index.
- *
- * Uses position-aware concatenation:
+ * The text and the separators between spans come from the shared text map
+ * (text-layer-map.ts), the same one text extraction under a mark reads, so a
+ * mark's captured text is found again here:
  * - Visually adjacent text (font subsetting): "SOFT" + "WARE" → "SOFTWARE"
  * - Line breaks or word gaps: "software" + "development" → "software development"
+ *
+ * Each character maps to its source DOM Text node and local character index.
+ * A separator the map inserted is synthetic: not a real DOM character, never a
+ * Range endpoint.
  *
  * @param textLayer - The text layer DOM element
  * @returns TextLayerMap with fullText and charPositions
  */
 function buildTextLayerMap(textLayer: HTMLElement): TextLayerMap {
-  const fullTextChars: string[] = [];
-  const charPositions: CharPosition[] = [];
-
-  const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
-  let node: Text | null = walker.nextNode() as Text | null;
-  let prevNode: Text | null = null;
-  let prevSpan: Element | null = null;
-
-  while (node) {
-    const text = node.textContent ?? "";
-    if (text.length === 0) {
-      node = walker.nextNode() as Text | null;
-      continue;
-    }
-
-    const currSpan = getParentSpan(node);
-
-    // Check if we need to add a space between this node and previous
-    // Only add space if:
-    // 1. There was a previous node with content
-    // 2. Previous didn't end with whitespace
-    // 3. Current doesn't start with whitespace
-    // 4. There's visual separation (different lines or horizontal gap)
-    // 5. Previous didn't end in a soft hyphen (a hyphenation point at a line
-    //    wrap: "confi" + SHY, then "dential", is one word)
-    // U+FEFF (a BOM) is not whitespace for this decision.
-    const prevChar = fullTextChars[fullTextChars.length - 1] ?? "";
-    const shouldAddSpace =
-      prevNode &&
-      fullTextChars.length > 0 &&
-      prevSpan !== currSpan && // Different spans (same span = definitely same word)
-      !SPACE_AT_END_RE.test(prevChar) &&
-      !SPACE_AT_START_RE.test(text) &&
-      prevChar !== SOFT_HYPHEN &&
-      hasVisualSeparation(prevSpan, currSpan);
-
-    if (shouldAddSpace) {
-      // Synthetic separator — not a real DOM character. Must not be used as a
-      // Range endpoint (old code mapped these to charIndex 0 of the next node,
-      // which corrupted substring geometry).
-      fullTextChars.push(" ");
-      charPositions.push({ textNode: null, charIndex: -1, synthetic: true });
-    }
-
-    // Map each character to its node position
-    for (let i = 0; i < text.length; i++) {
-      fullTextChars.push(text[i] ?? "");
-      charPositions.push({ textNode: node, charIndex: i, synthetic: false });
-    }
-
-    prevNode = node;
-    prevSpan = currSpan;
-    node = walker.nextNode() as Text | null;
-  }
-
-  return { fullText: fullTextChars.join(""), charPositions };
+  const map = mapTextLayer(textLayer);
+  const charPositions: CharPosition[] = map.runOf.map((run, i) =>
+    run < 0
+      ? { textNode: null, charIndex: -1, synthetic: true }
+      : {
+          textNode: (map.runs[run] as { key: Text }).key,
+          charIndex: map.charOf[i] as number,
+          synthetic: false,
+        },
+  );
+  return { fullText: map.text, charPositions };
 }
 
 // =============================================================================
