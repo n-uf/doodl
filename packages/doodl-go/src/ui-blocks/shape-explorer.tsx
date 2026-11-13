@@ -37,7 +37,7 @@ export interface ShapeExplorerProps {
   /** CSS selector to find text layer element in DOM */
   textLayerSelector?: string;
   /** Currently selected shape IDs */
-  selectedIds: string[];
+  selectedIds: readonly string[];
   /** Canvas scale factor */
   scale: number;
   /** Theme tokens */
@@ -210,7 +210,7 @@ interface GroupNodeProps {
   group: ShapeGroup;
   isExpanded: boolean;
   expandedShapeIds: Set<string>;
-  selectedIds: string[];
+  selectedIds: readonly string[];
   onToggleGroup: () => void;
   onToggleShape: (id: string) => void;
   onSelectShape: (id: string) => void;

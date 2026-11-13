@@ -34,7 +34,9 @@ import {
 import { FindBar } from "@n-uf/doodl-react-pdf/components";
 import {
   Doodl,
-  PageAnnotationController,
+  useAnnotationDocument,
+  useDocumentHistory,
+  useDocumentSelection,
   type DoodlRef,
 } from "@n-uf/doodl-react";
 import React, {
@@ -213,7 +215,6 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
 
     // Refs
     const doodlRef = useRef<DoodlRef>(null);
-    const pdfControllerRef = useRef<PageAnnotationController | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const canvasContainerRef = useRef<HTMLDivElement>(null);
 
@@ -226,8 +227,10 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
     const [currentStyle, setCurrentStyle] =
       useState<ShapeStyle>(DEFAULT_SHAPE_STYLE);
     const [shapeCount, setShapeCount] = useState(0);
-    const [canUndo, setCanUndo] = useState(false);
-    const [canRedo, setCanRedo] = useState(false);
+    // Canvas (text) mode history, from its standalone document. In PDF mode the
+    // history is the PDF document's (see `pdfHistory`).
+    const [textCanUndo, setTextCanUndo] = useState(false);
+    const [textCanRedo, setTextCanRedo] = useState(false);
     const [showData, setShowData] = useState(true);
     const [showMarker, setShowMarker] = useState(false);
     const [showExplorer, setShowExplorer] = useState(true);
@@ -238,7 +241,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
 
     // Shape explorer state
     const [explorerShapes, setExplorerShapes] = useState<DrawShape[]>([]);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [textSelectedIds, setTextSelectedIds] = useState<string[]>([]);
     const textLayerRef = useRef<HTMLDivElement>(null);
 
     // Right panel resize state
@@ -285,6 +288,18 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
     const [pdfViewMode, setPdfViewMode] = useState<PdfViewMode>("exploded");
     const [showFindBar, setShowFindBar] = useState(false);
 
+    // PDF annotations (per-page storage)
+    const { annotations: pdfAnnotations, setPageAnnotations: setPdfPageAnnotations } =
+      usePdfAnnotations();
+
+    // The one annotation document behind all PDF pages: one selection, one undo
+    // history, one tool and one keyboard (Delete, Ctrl/Cmd+Z, arrows) across the
+    // pages. It carries the tool and style; PdfContent syncs the marks. Canvas
+    // (text) mode has its own standalone document inside `<Doodl>`.
+    const pdfDoc = useAnnotationDocument({ tool: activeTool, style: currentStyle });
+    const pdfSelection = useDocumentSelection(pdfDoc);
+    const pdfHistory = useDocumentHistory(pdfDoc);
+
     // Find-in-PDF: searches whichever pages are currently mounted — the
     // current page in "single" mode, all pages in "exploded" (scroll) mode
     // (PdfContent renders every page there, no virtualization yet).
@@ -313,8 +328,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
 
     // Locate the active find match: switch to its page in single mode (ping
     // fires once the page swap lands, below), or scroll it into view in
-    // exploded mode. v1 limitation: exploded mode scrolls but doesn't ping
-    // (no per-page controller map is threaded through PdfContent yet).
+    // exploded mode. Exploded mode scrolls but doesn't ping yet.
     useEffect(() => {
       if (mode !== "pdf" || !pdfFind.activeMatch) return;
       if (
@@ -333,9 +347,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
 
       if (pdfViewMode === "single") {
         if (pdfFind.activeMatch.page !== pdfCurrentPage) return;
-        pdfControllerRef.current?.ping(pdfFind.activeMatch.shapeId, {
-          type: "locateFlash",
-        });
+        pdfDoc.ping(pdfFind.activeMatch.shapeId, { type: "locateFlash" });
         return;
       }
 
@@ -551,13 +563,6 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       };
     }, [isResizingPanel]);
 
-    // PDF annotations (per-page storage)
-    const {
-      annotations: pdfAnnotations,
-      setPageAnnotations: setPdfPageAnnotations,
-      getAllShapesFlat: getAllPdfShapesFlat,
-    } = usePdfAnnotations();
-
     // Mode change handler
     const handleModeChange = useCallback(
       (newMode: DoodleGoMode) => {
@@ -570,10 +575,10 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
     // Tool change handler
     const handleToolChange = useCallback(
       (tool: DrawTool) => {
+        // Canvas mode: its own document. PDF mode: `activeTool` is set on the
+        // PDF document by `useAnnotationDocument`.
         if (mode === "text") {
           doodlRef.current?.setTool(tool);
-        } else {
-          pdfControllerRef.current?.setTool(tool);
         }
         setActiveTool(tool);
 
@@ -594,8 +599,6 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
           const newStyle = { ...prev, ...updates };
           if (mode === "text") {
             doodlRef.current?.setStyle(newStyle);
-          } else {
-            pdfControllerRef.current?.setStyle(newStyle);
           }
           return newStyle;
         });
@@ -614,96 +617,92 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       [onShapesChange],
     );
 
-    // Shapes change handler (PDF) - receives shapes for current page
+    // Shapes change handler (PDF) - the public `onShapesChange` callback.
     // Strips ephemeral overlays (e.g. find-match highlights, behavior.persisted
-    // === false) before they touch shape counts, the explorer, or state JSON —
-    // those are render-only decorations, never real annotations.
+    // === false): those are render-only decorations, never real annotations.
+    // The object count, the explorer and the state JSON are derived from
+    // `pdfAnnotations` below, so they stay right for any page (also after an
+    // undo on a page that was off screen).
     const handlePdfShapesChange = useCallback(
       (rawShapes: DrawShape[]) => {
-        const shapes = rawShapes.filter(
-          (shape) => resolveBehavior(shape.behavior).persisted,
+        onShapesChange?.(
+          rawShapes.filter((shape) => resolveBehavior(shape.behavior).persisted),
         );
-        // Get total count across all pages
-        const allShapes = getAllPdfShapesFlat();
-        // Update current page shapes in the count
-        const otherPagesCount =
-          allShapes.length - (pdfAnnotations.get(pdfCurrentPage)?.length ?? 0);
-        const totalCount = otherPagesCount + shapes.length;
-
-        setShapeCount(totalCount);
-        setExplorerShapes(shapes); // Current page shapes for explorer
-
-        // Build annotations object - always include current page shapes
-        // (fixes bug where empty map would miss the first shape)
-        const annotationsObj: Record<number, DrawShape[]> = {
-          [pdfCurrentPage]: shapes,
-        };
-        // Add shapes from other pages
-        for (const [page, pageShapes] of pdfAnnotations.entries()) {
-          if (page !== pdfCurrentPage) {
-            annotationsObj[page] = pageShapes;
-          }
-        }
-
-        setStateJson(
-          JSON.stringify(
-            {
-              currentPage: pdfCurrentPage,
-              totalPages: pdfTotalPages,
-              annotations: annotationsObj,
-            },
-            null,
-            2,
-          ),
-        );
-        onShapesChange?.(shapes);
       },
-      [
-        onShapesChange,
-        pdfCurrentPage,
-        pdfTotalPages,
-        pdfAnnotations,
-        getAllPdfShapesFlat,
-      ],
+      [onShapesChange],
     );
 
-    // History change handler
-    const handleHistoryChange = useCallback(
+    // PDF mode: object count and state JSON follow the per-page annotations
+    useEffect(() => {
+      if (mode !== "pdf") return;
+      let total = 0;
+      for (const shapes of pdfAnnotations.values()) total += shapes.length;
+      setShapeCount(total);
+      setStateJson(
+        JSON.stringify(
+          {
+            currentPage: pdfCurrentPage,
+            totalPages: pdfTotalPages,
+            annotations: Object.fromEntries(pdfAnnotations),
+          },
+          null,
+          2,
+        ),
+      );
+    }, [mode, pdfAnnotations, pdfCurrentPage, pdfTotalPages]);
+
+    // Canvas (text) mode history change handler
+    const handleTextHistoryChange = useCallback(
       (state: { canUndo: boolean; canRedo: boolean }) => {
-        setCanUndo(state.canUndo);
-        setCanRedo(state.canRedo);
+        setTextCanUndo(state.canUndo);
+        setTextCanRedo(state.canRedo);
       },
       [],
     );
 
-    // Undo handler
+    // Undo/redo: PDF mode acts on the document (one history for all pages)
+    const canUndo = mode === "text" ? textCanUndo : pdfHistory.canUndo;
+    const canRedo = mode === "text" ? textCanRedo : pdfHistory.canRedo;
+
     const handleUndo = useCallback(() => {
       if (mode === "text") {
         doodlRef.current?.undo();
       } else {
-        pdfControllerRef.current?.undo();
+        pdfDoc.undo();
       }
-    }, [mode]);
+    }, [mode, pdfDoc]);
 
-    // Redo handler
     const handleRedo = useCallback(() => {
       if (mode === "text") {
         doodlRef.current?.redo();
       } else {
-        pdfControllerRef.current?.redo();
+        pdfDoc.redo();
       }
-    }, [mode]);
+    }, [mode, pdfDoc]);
 
-    // Clear handler
+    // Clear handler. PDF mode: every mark on the pages shown (the current page in
+    // single view, all pages in scroll view), as one undoable step.
     const handleClear = useCallback(() => {
       if (mode === "text") {
         doodlRef.current?.clear();
       } else {
-        pdfControllerRef.current?.clearShapes();
-        // Also clear from annotations map for current page
-        setPdfPageAnnotations(pdfCurrentPage, []);
+        const pages =
+          pdfViewMode === "single"
+            ? [pdfCurrentPage]
+            : Array.from(pdfAnnotations.keys());
+        pdfDoc.transact(
+          "Clear",
+          (tx) => {
+            for (const page of pages) {
+              for (const shape of pdfAnnotations.get(page) ?? []) {
+                tx.remove(shape.id, page);
+              }
+            }
+          },
+          { origin: "user", trackAll: true },
+        );
       }
-    }, [mode, pdfCurrentPage, setPdfPageAnnotations]);
+    }, [mode, pdfDoc, pdfViewMode, pdfCurrentPage, pdfAnnotations]);
 
     // PDF page navigation handlers
     const handlePrevPage = useCallback(() => {
@@ -873,11 +872,64 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       ],
     );
 
+    // Selection: PDF mode reads the one selection of the document (across
+    // pages); canvas mode reads its standalone document's selection.
+    const selectedIds = mode === "pdf" ? pdfSelection.ids : textSelectedIds;
+
+    // A shape picked in the explorer while another page is shown (single view):
+    // go to its page, then select it once the page is there.
+    const [pendingPdfSelectId, setPendingPdfSelectId] = useState<string | null>(
+      null,
+    );
+    useEffect(() => {
+      if (!pendingPdfSelectId) return;
+      if (pdfDoc.pageOf(pendingPdfSelectId) !== String(pdfCurrentPage)) return;
+      pdfDoc.select([pendingPdfSelectId]);
+      setPendingPdfSelectId(null);
+    }, [pendingPdfSelectId, pdfCurrentPage, pdfDoc]);
+
+    const handleShapeSelect = useCallback(
+      (id: string) => {
+        if (mode === "text") {
+          doodlRef.current?.doodl?.select([id]);
+          setTextSelectedIds([id]);
+          return;
+        }
+        const page = Number(pdfDoc.pageOf(id));
+        if (
+          pdfViewMode === "single" &&
+          Number.isInteger(page) &&
+          page !== pdfCurrentPage
+        ) {
+          setPendingPdfSelectId(id);
+          setPdfCurrentPage(page);
+          return;
+        }
+        pdfDoc.select([id]);
+      },
+      [mode, pdfDoc, pdfViewMode, pdfCurrentPage],
+    );
+
+    const handleShapeRemove = useCallback(
+      (id: string) => {
+        if (mode === "text") {
+          doodlRef.current?.doodl?.removeShape(id);
+          return;
+        }
+        pdfDoc.transact("Remove", (tx) => tx.remove(id), {
+          origin: "user",
+          trackAll: true,
+        });
+      },
+      [mode, pdfDoc],
+    );
+
     // Status bar items
     const statusItems = [
       { label: "MODE", value: mode.toUpperCase() },
       { label: "TOOL", value: activeTool.toUpperCase() },
       { label: "OBJECTS", value: shapeCount },
+      { label: "SELECTION", value: `${selectedIds.length} selected` },
       ...(mode === "pdf" && pdfTotalPages > 0 && pdfViewMode === "single"
         ? [{ label: "PAGE", value: `${pdfCurrentPage}/${pdfTotalPages}` }]
         : []),
@@ -1246,10 +1298,10 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                           </div>
                         }
                         onShapesChange={handleTextShapesChange}
-                        onSelectionChange={setSelectedIds}
+                        onSelectionChange={setTextSelectedIds}
                         onToolChange={setActiveTool}
                         onStyleChange={setCurrentStyle}
-                        onHistoryChange={handleHistoryChange}
+                        onHistoryChange={handleTextHistoryChange}
                       />
 
                       {/* Corner resize handles - positioned absolutely in canvas container */}
@@ -1353,6 +1405,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                   >
                     <PdfContent
                       pdfSource={pdfSource}
+                      document={pdfDoc}
                       tool={activeTool}
                       style={currentStyle}
                       scale={pdfScale}
@@ -1364,8 +1417,6 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                       annotations={pdfAnnotations}
                       onAnnotationsChange={handlePdfAnnotationsChange}
                       onShapesChange={handlePdfShapesChange}
-                      onHistoryChange={handleHistoryChange}
-                      controllerRef={pdfControllerRef}
                       onDimensionsChange={setPdfDimensions}
                       onPdfLoad={handlePdfLoad}
                       mergeHighlights={mergeHighlights}
@@ -1411,21 +1462,8 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                 scale={mode === "pdf" ? pdfScale : 1}
                 tokens={t}
                 isDark={isDark}
-                onShapeSelect={(id) => {
-                  if (mode === "text") {
-                    doodlRef.current?.doodl?.select([id]);
-                  } else {
-                    pdfControllerRef.current?.select([id]);
-                  }
-                  setSelectedIds([id]);
-                }}
-                onShapeRemove={(id) => {
-                  if (mode === "text") {
-                    doodlRef.current?.doodl?.removeShape(id);
-                  } else {
-                    pdfControllerRef.current?.removeShape(id);
-                  }
-                }}
+                onShapeSelect={handleShapeSelect}
+                onShapeRemove={handleShapeRemove}
               />
             )}
 
