@@ -30,7 +30,13 @@ import {
   type RectShape,
   type ShapeStyle,
 } from "@n-uf/doodl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 // =============================================================================
 // TYPES
@@ -217,6 +223,8 @@ interface FindState {
   matches: FindMatchRef[];
   activeIndex: number;
   truncatedPages: number[];
+  /** Query + options these results were found with. */
+  key: string;
 }
 
 const EMPTY_STATE: FindState = {
@@ -224,6 +232,7 @@ const EMPTY_STATE: FindState = {
   matches: [],
   activeIndex: -1,
   truncatedPages: [],
+  key: "",
 };
 
 /** Flatten per-page results into the page-ordered match list. */
@@ -243,27 +252,80 @@ function flattenMatches(pageMatches: PageMatches[]): FindMatchRef[] {
   return flat;
 }
 
+/** The user's place in the results: a match by page + start index. */
+interface Anchor {
+  page: number;
+  startIndex: number;
+}
+
+function anchorOf(match: FindMatchRef): Anchor {
+  return { page: match.page, startIndex: match.startIndex };
+}
+
 /**
- * Pick the active match of a new result list: the previously active match when
- * it is still there (page + start index), else the nearest match after it
- * (the last one when none follows), else the first.
+ * Nearest match after the anchor, in the order of the searched pages (the last
+ * match when none follows). An anchor on a page that is not in the list is
+ * placed by page number.
  */
-function pickActiveIndex(
+function nearestAfter(
   matches: FindMatchRef[],
-  previous: FindMatchRef | null
+  anchor: Anchor,
+  pages: number[]
 ): number {
-  if (matches.length === 0) return -1;
-  if (previous === null) return 0;
-  const exact = matches.findIndex(
-    (m) => m.page === previous.page && m.startIndex === previous.startIndex
-  );
-  if (exact >= 0) return exact;
-  const after = matches.findIndex(
-    (m) =>
-      m.page > previous.page ||
-      (m.page === previous.page && m.startIndex > previous.startIndex)
-  );
+  const position = new Map(pages.map((page, i) => [page, i]));
+  const anchorPos = position.get(anchor.page);
+  const after = matches.findIndex((m) => {
+    if (anchorPos === undefined) {
+      return m.page > anchor.page || (m.page === anchor.page && m.startIndex > anchor.startIndex);
+    }
+    const pos = position.get(m.page) ?? Infinity;
+    return (
+      pos > anchorPos || (pos === anchorPos && m.startIndex > anchor.startIndex)
+    );
+  });
   return after >= 0 ? after : matches.length - 1;
+}
+
+interface ResolvedActive {
+  index: number;
+  anchor: Anchor | null;
+  /** The active match moved to somewhere the consumer should scroll to. */
+  moved: boolean;
+}
+
+/**
+ * Pick the active match of a new result list from the user's anchor.
+ *
+ * - no anchor: the first match (a landing, so `moved`);
+ * - the anchor's match is there: keep it;
+ * - gone, but its page is not searchable right now (unmounted, layer missing
+ *   or empty): point at the nearest match silently and keep the anchor, so the
+ *   exact match is restored when the page comes back;
+ * - gone while its page was searched: move to the nearest match after it and
+ *   re-anchor there (`moved`).
+ */
+function resolveActive(
+  matches: FindMatchRef[],
+  anchor: Anchor | null,
+  anchorPageSearched: boolean,
+  pages: number[]
+): ResolvedActive {
+  if (matches.length === 0) return { index: -1, anchor, moved: false };
+  if (anchor === null) {
+    return { index: 0, anchor: anchorOf(matches[0]!), moved: true };
+  }
+  const exact = matches.findIndex(
+    (m) => m.page === anchor.page && m.startIndex === anchor.startIndex
+  );
+  if (exact >= 0) return { index: exact, anchor, moved: false };
+  const index = nearestAfter(matches, anchor, pages);
+  if (!anchorPageSearched) return { index, anchor, moved: false };
+  return { index, anchor: anchorOf(matches[index]!), moved: true };
+}
+
+/** A text layer whose spans exist; an empty one is mid-render (or rebuilt). */
+function layerHasText(layer: HTMLElement): boolean {
+  return layer.querySelector("span") !== null;
 }
 
 // =============================================================================
@@ -292,21 +354,27 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   const [locateToken, setLocateToken] = useState(0);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Everything a (debounced / observer-driven) search reads lives in refs that
-  // are written synchronously, so a search that fires later always sees the
-  // current pages, query and options — never the ones captured when it was
-  // scheduled.
+  // Everything a (debounced / observer-driven) search reads lives in refs, so
+  // a search that fires later always sees the current pages, query and
+  // options — never the ones captured when it was scheduled. Option refs are
+  // synced in a layout effect (not during render), before any passive effect.
   const pagesRef = useRef(pages);
-  pagesRef.current = pages;
   const getTextLayerRef = useRef(getTextLayer);
-  getTextLayerRef.current = getTextLayer;
   const getScaleRef = useRef(getScale);
-  getScaleRef.current = getScale;
   const maxMatchesRef = useRef(maxMatchesPerPage);
-  maxMatchesRef.current = maxMatchesPerPage;
   const debounceMsRef = useRef(debounceMs);
-  debounceMsRef.current = debounceMs;
+  useLayoutEffect(() => {
+    pagesRef.current = pages;
+    getTextLayerRef.current = getTextLayer;
+    getScaleRef.current = getScale;
+    maxMatchesRef.current = maxMatchesPerPage;
+    debounceMsRef.current = debounceMs;
+  });
   const queryRef = useRef("");
+  /** The user's place in the results (see resolveActive). */
+  const anchorRef = useRef<Anchor | null>(null);
+  /** Pages whose layer mutated since they were last searched. */
+  const dirtyPagesRef = useRef(new Set<number>());
   const caseSensitiveRef = useRef(caseSensitive);
   const wholeWordRef = useRef(wholeWord);
   // Latest committed result, readable before React re-renders (flush + next).
@@ -330,80 +398,178 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
       entry.observer.disconnect();
     }
     observersRef.current.clear();
+    dirtyPagesRef.current.clear();
     if (layerTimerRef.current !== null) {
       clearTimeout(layerTimerRef.current);
       layerTimerRef.current = null;
     }
   }, []);
 
-  /**
-   * Search every page in the current list, synchronously.
-   *
-   * `fresh` (the query changed) lands on the first match and bumps the locate
-   * token. Otherwise the active match is kept by identity (page + start index),
-   * or moves to the nearest match after it, and the token is bumped only when
-   * the active match actually changed.
-   */
-  const runSearch = useCallback(
-    (fresh: boolean) => {
-      const searchQuery = queryRef.current;
-      if (searchQuery.trim().length === 0) {
-        commitState(EMPTY_STATE);
-        setIsSearching(false);
-        disconnectObservers();
-        return;
-      }
+  const runSearchRef = useRef<(fresh: boolean, only?: Set<number>) => void>(
+    () => {}
+  );
 
-      const results: PageMatches[] = [];
-      const truncatedPages: number[] = [];
-      for (const page of pagesRef.current) {
-        const layer = getTextLayerRef.current(page);
-        if (!layer) continue;
-        const scale = getScaleRef.current(page);
-        const found = findTextInTextLayerDetailed(searchQuery, layer, {
-          scale,
-          ignoreCase: !caseSensitiveRef.current,
-          maxMatches: maxMatchesRef.current,
-          matchMode: wholeWordRef.current ? "word" : "substring",
-        });
-        if (found.truncated) truncatedPages.push(page);
-        if (found.matches.length > 0) {
-          results.push({
-            page,
-            matches: found.matches.map((m) => ({
-              text: m.text,
-              startIndex: m.startIndex,
-              bounds: m.bounds,
-            })),
-          });
+  /**
+   * Watch the text layer of the searched pages (all of them, or just `only`):
+   * when a layer's spans are added or replaced (first render, zoom,
+   * re-render) that page is marked dirty and searched again after a short
+   * settle, keeping the active match.
+   */
+  const syncObservers = useCallback((only?: Iterable<number>) => {
+    if (typeof MutationObserver === "undefined") return;
+    const observers = observersRef.current;
+    const wanted = new Set(pagesRef.current);
+    if (only === undefined) {
+      for (const [page, entry] of observers) {
+        if (!wanted.has(page)) {
+          entry.observer.disconnect();
+          observers.delete(page);
         }
       }
-
-      const previous = stateRef.current;
-      const previousActive =
-        fresh || previous.activeIndex < 0
-          ? null
-          : (previous.matches[previous.activeIndex] ?? null);
-      const flat = flattenMatches(results);
-      const activeIndex = pickActiveIndex(flat, previousActive);
-      const nextActive = activeIndex >= 0 ? flat[activeIndex]! : null;
-      const activeChanged =
-        nextActive !== null &&
-        (previousActive === null ||
-          nextActive.page !== previousActive.page ||
-          nextActive.startIndex !== previousActive.startIndex);
-
-      commitState({
-        pageMatches: results,
-        matches: flat,
-        activeIndex,
-        truncatedPages,
+    }
+    for (const page of only ?? wanted) {
+      if (!wanted.has(page)) continue;
+      const layer = getTextLayerRef.current(page);
+      const existing = observers.get(page);
+      if (existing !== undefined && existing.layer === layer) continue;
+      existing?.observer.disconnect();
+      observers.delete(page);
+      if (!layer) continue;
+      const observer = new MutationObserver(() => {
+        dirtyPagesRef.current.add(page);
+        if (layerTimerRef.current !== null) clearTimeout(layerTimerRef.current);
+        layerTimerRef.current = setTimeout(() => {
+          layerTimerRef.current = null;
+          if (queryRef.current.trim().length === 0) return;
+          // A pending query search covers every page itself.
+          if (debounceHandleRef.current !== null) return;
+          const dirty = new Set(
+            [...dirtyPagesRef.current].filter((p) =>
+              pagesRef.current.includes(p)
+            )
+          );
+          dirtyPagesRef.current.clear();
+          if (dirty.size === 0) return;
+          runSearchRef.current(false, dirty);
+        }, LAYER_SETTLE_MS);
       });
-      if (activeChanged) setLocateToken((t) => t + 1);
-      setIsSearching(false);
+      observer.observe(layer, { childList: true });
+      observers.set(page, { layer, observer });
+    }
+  }, []);
+
+  /**
+   * Search synchronously: every page in the current list, or only `only`
+   * (pages whose layer changed) spliced into the previous results.
+   *
+   * A page whose layer is missing or has no text spans yet is "not ready": its
+   * previous matches (same query and options) are kept instead of being
+   * replaced by "no matches", so a layer that is cleared and refilled (zoom)
+   * does not lose the active match.
+   *
+   * `fresh` (the query changed) lands on the first match and bumps the locate
+   * token. Otherwise the user's anchor (page + start index) keeps the active
+   * match, and the token is bumped only when the anchor's match is gone from a
+   * page that was searched (see resolveActive).
+   */
+  const runSearch = useCallback(
+    (fresh: boolean, only?: Set<number>) => {
+      try {
+        const searchQuery = queryRef.current;
+        if (searchQuery.trim().length === 0) {
+          anchorRef.current = null;
+          commitState(EMPTY_STATE);
+          disconnectObservers();
+          return;
+        }
+
+        const key = JSON.stringify([
+          searchQuery,
+          caseSensitiveRef.current,
+          wholeWordRef.current,
+        ]);
+        const previous = stateRef.current;
+        const reuse = previous.key === key;
+        const previousByPage = new Map(
+          reuse ? previous.pageMatches.map((p) => [p.page, p]) : []
+        );
+        const previousTruncated = new Set(reuse ? previous.truncatedPages : []);
+        const searchedPages: number[] = [];
+        const notReady = new Set<number>();
+        const results: PageMatches[] = [];
+        const truncatedPages: number[] = [];
+        const pages = pagesRef.current;
+
+        for (const page of pages) {
+          const examine = only === undefined || only.has(page) || !reuse;
+          const kept = previousByPage.get(page);
+          if (!examine) {
+            if (kept) results.push(kept);
+            if (previousTruncated.has(page)) truncatedPages.push(page);
+            continue;
+          }
+          searchedPages.push(page);
+          const layer = getTextLayerRef.current(page);
+          if (!layer || !layerHasText(layer)) {
+            notReady.add(page);
+            if (kept) results.push(kept);
+            if (previousTruncated.has(page)) truncatedPages.push(page);
+            continue;
+          }
+          const found = findTextInTextLayerDetailed(searchQuery, layer, {
+            scale: getScaleRef.current(page),
+            ignoreCase: !caseSensitiveRef.current,
+            maxMatches: maxMatchesRef.current,
+            matchMode: wholeWordRef.current ? "word" : "substring",
+          });
+          if (found.truncated) truncatedPages.push(page);
+          if (found.matches.length > 0) {
+            results.push({
+              page,
+              matches: found.matches.map((m) => ({
+                text: m.text,
+                startIndex: m.startIndex,
+                bounds: m.bounds,
+              })),
+            });
+          }
+        }
+
+        const flat = flattenMatches(results);
+        const anchor = fresh ? null : anchorRef.current;
+        const resolved = resolveActive(
+          flat,
+          anchor,
+          anchor !== null &&
+            pages.includes(anchor.page) &&
+            !notReady.has(anchor.page),
+          pages
+        );
+        anchorRef.current = resolved.anchor;
+
+        commitState({
+          pageMatches: results,
+          matches: flat,
+          activeIndex: resolved.index,
+          truncatedPages,
+          key,
+        });
+        if (resolved.moved) setLocateToken((t) => t + 1);
+        if (only === undefined) {
+          dirtyPagesRef.current.clear();
+          syncObservers();
+        } else {
+          syncObservers(searchedPages);
+        }
+      } finally {
+        setIsSearching(false);
+      }
     },
-    [commitState, disconnectObservers]
+    [commitState, disconnectObservers, syncObservers]
   );
+  useLayoutEffect(() => {
+    runSearchRef.current = runSearch;
+  }, [runSearch]);
 
   const flush = useCallback((): boolean => {
     if (debounceHandleRef.current === null) return false;
@@ -416,12 +582,14 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   }, [runSearch]);
 
   const scheduleSearch = useCallback(
-    (fresh: boolean) => {
+    (fresh: boolean, showSearching = true) => {
       pendingFreshRef.current = pendingFreshRef.current || fresh;
       if (debounceHandleRef.current !== null) {
         clearTimeout(debounceHandleRef.current);
       }
-      if (queryRef.current.trim().length > 0) setIsSearching(true);
+      if (showSearching && queryRef.current.trim().length > 0) {
+        setIsSearching(true);
+      }
       debounceHandleRef.current = setTimeout(() => {
         debounceHandleRef.current = null;
         const wasFresh = pendingFreshRef.current;
@@ -460,63 +628,28 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   );
 
   /**
-   * Watch the text layer of every searched page: when its spans are added or
-   * replaced (first render, zoom, re-render) search again, keeping the active
-   * match. A layer that exists but is still empty is retried this way too.
+   * Re-search soon, keeping the active match, and watch layers that mounted
+   * since the last search. It does not show `isSearching` (nothing the user
+   * typed is pending).
    */
-  const syncObservers = useCallback(() => {
-    if (typeof MutationObserver === "undefined") return;
-    const observers = observersRef.current;
-    const wanted = new Set(pagesRef.current);
-    for (const [page, entry] of observers) {
-      if (!wanted.has(page)) {
-        entry.observer.disconnect();
-        observers.delete(page);
-      }
-    }
-    for (const page of wanted) {
-      const layer = getTextLayerRef.current(page);
-      const existing = observers.get(page);
-      if (existing !== undefined && existing.layer === layer) continue;
-      existing?.observer.disconnect();
-      observers.delete(page);
-      if (!layer) continue;
-      const observer = new MutationObserver(() => {
-        if (layerTimerRef.current !== null) clearTimeout(layerTimerRef.current);
-        layerTimerRef.current = setTimeout(() => {
-          layerTimerRef.current = null;
-          if (queryRef.current.trim().length === 0) return;
-          // A pending query search will read the new layer itself.
-          if (debounceHandleRef.current !== null) return;
-          runSearch(false);
-        }, LAYER_SETTLE_MS);
-      });
-      observer.observe(layer, { childList: true });
-      observers.set(page, { layer, observer });
-    }
-  }, [runSearch]);
-
   const refresh = useCallback(() => {
     if (queryRef.current.trim().length === 0) return;
     syncObservers();
-    scheduleSearch(false);
+    scheduleSearch(false, false);
   }, [scheduleSearch, syncObservers]);
 
   // Re-search (immediately, no debounce) when the set of searchable pages
   // changes and a query is active — e.g. more pages mount during scroll. The
-  // active match is kept, so a virtualised scroll does not jump back to 1.
+  // user's anchor keeps the active match, so a virtualised scroll does not
+  // jump back to 1. A pending debounced search reads the current pages itself
+  // (and must not be pre-empted: it would land twice and clear "…" early).
   const pagesKey = pages.join(",");
   useEffect(() => {
+    if (debounceHandleRef.current !== null) return;
     if (queryRef.current.trim().length === 0) return;
     runSearch(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run keyed on pagesKey, not the pages array identity
   }, [pagesKey]);
-
-  // After every result, watch the layers of the searched pages (including
-  // ones that mounted since the previous search).
-  useEffect(() => {
-    if (queryRef.current.trim().length > 0) syncObservers();
-  }, [state, pagesKey, syncObservers]);
 
   useEffect(() => {
     return () => {
@@ -543,6 +676,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
           : current.activeIndex <= 0
             ? count - 1
             : current.activeIndex - 1;
+      anchorRef.current = anchorOf(current.matches[index]!);
       commitState({ ...current, activeIndex: index });
       setLocateToken((t) => t + 1);
     },
@@ -559,6 +693,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     }
     pendingFreshRef.current = false;
     queryRef.current = "";
+    anchorRef.current = null;
     setQueryState("");
     commitState(EMPTY_STATE);
     setIsSearching(false);
