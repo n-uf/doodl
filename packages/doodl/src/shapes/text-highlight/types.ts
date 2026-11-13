@@ -13,8 +13,18 @@ export interface TextHighlightShape extends DrawShape {
   type: "text-highlight";
   /** Multiple rects for multi-line selections */
   rects: Bounds[];
-  /** Original text content (for search/export) */
+  /**
+   * Text covered by `rects` (for search/export).
+   * Re-derived from the rects whenever they change and a text layer is
+   * available; see `textStale`.
+   */
   text: string;
+  /**
+   * True when `rects` changed (erase, split, move, merge) but no text layer
+   * was available to re-derive `text`, so `text` may no longer match the rects.
+   * Absent when `text` is known to match.
+   */
+  textStale?: boolean;
   /** Optional anchor info for re-anchoring */
   anchor?: TextHighlightAnchor;
 }
