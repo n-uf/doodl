@@ -29,6 +29,7 @@ import {
   type PdfAnnotationPageProps,
   type PdfSource,
   usePdfAnnotations as usePdfAnnotationsCore,
+  usePdfDocumentFile,
 } from "@n-uf/doodl-react-pdf";
 import {
   AnnotationDocumentProvider,
@@ -46,7 +47,6 @@ import React, {
   useState,
 } from "react";
 import { isEditableKeyEvent } from "../hooks/use-keyboard-shortcuts";
-import { usePdfDocumentFile } from "../hooks/use-pdf-document-file";
 import type { ThemeTokens } from "../tokens/themes";
 
 // Re-export types from doodl-pdf-react
