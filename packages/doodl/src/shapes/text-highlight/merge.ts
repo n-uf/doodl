@@ -11,6 +11,7 @@
  * 3. Merge overlapping/adjacent rects in row
  */
 
+import { DEFAULT_BEHAVIOR_PRESET } from "../../types/behavior";
 import type { Bounds } from "../../types/geometry";
 import {
   deriveTextFromRects,
@@ -255,7 +256,10 @@ export function canMergeHighlightShapes(
   const extraB = b as TextHighlightShape & { metadata?: unknown };
   return (
     deepEqual(extraA.metadata, extraB.metadata) &&
-    deepEqual(a.behavior, b.behavior) &&
+    deepEqual(
+      a.behavior ?? DEFAULT_BEHAVIOR_PRESET,
+      b.behavior ?? DEFAULT_BEHAVIOR_PRESET
+    ) &&
     deepEqual(a.anchor, b.anchor)
   );
 }
@@ -289,17 +293,15 @@ function startsBefore(a: TextHighlightShape, b: TextHighlightShape): boolean {
 /**
  * Text and staleness of a merge when no text layer can derive it.
  *
- * Exact when the texts are equal or one highlight's rects lie inside the
- * other's; otherwise the texts are combined in reading order and flagged
- * stale (the combination is a best effort, not what the rects cover).
+ * Exact only when one highlight's rects lie inside the other's (equal texts
+ * alone do not count: "ha" + "ha" side by side cover "haha"); otherwise the
+ * texts are combined in reading order and flagged stale (the combination is a
+ * best effort, not what the rects cover).
  */
 function combineWithoutTextLayer(
   a: TextHighlightShape,
   b: TextHighlightShape
 ): { text: string; stale: boolean } {
-  const staleIn = a.textStale === true || b.textStale === true;
-
-  if (a.text === b.text) return { text: a.text, stale: staleIn };
   if (rectsCovered(b.rects, a.rects)) {
     return { text: a.text, stale: a.textStale === true };
   }
@@ -308,7 +310,12 @@ function combineWithoutTextLayer(
   }
 
   const [first, second] = startsBefore(a, b) ? [a, b] : [b, a];
-  return { text: combineHighlightText(first.text, second.text), stale: true };
+  // Equal texts over different rects are two occurrences, not one
+  const text =
+    first.text === second.text
+      ? `${first.text} ${second.text}`.trim()
+      : combineHighlightText(first.text, second.text);
+  return { text, stale: true };
 }
 
 /**
