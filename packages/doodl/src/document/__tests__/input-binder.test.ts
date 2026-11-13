@@ -77,6 +77,56 @@ describe("bindDocumentInput", () => {
     t!.unbind = () => undefined;
   });
 
+  it("a press on an element nested in the root focuses the root, even when the page stops it", () => {
+    const { root, gap } = mountTwo();
+    const inner = document.createElement("span");
+    gap.appendChild(inner);
+    inner.addEventListener("pointerdown", (e) => e.stopPropagation());
+    expect(document.activeElement).toBe(document.body);
+    click(inner, 1, 1);
+    expect(document.activeElement).toBe(root);
+  });
+
+  it("keys with BODY focused reach the document after a press inside the root", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    root.blur();
+    expect(document.activeElement).toBe(document.body);
+    key(document.body, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(0);
+    key(document.body, "z", { ctrl: true });
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("keys with BODY focused do not reach the document after a press outside the root", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
+    click(outside, 1, 1);
+    root.blur();
+    expect(document.activeElement).toBe(document.body);
+    key(document.body, "Delete");
+    outside.remove();
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("keys do not reach the document while an input outside the root has focus", () => {
+    const { doc, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    click(input, 1, 1);
+    input.focus();
+    key(input, "Delete");
+    key(document.body, "Delete");
+    input.remove();
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
   it("one selection: a mark on page 2 replaces the one on page 1", () => {
     const { doc, c1, c2 } = mountTwo();
     doc.setPageShapes(1, [rect("a", 10, 10)]);

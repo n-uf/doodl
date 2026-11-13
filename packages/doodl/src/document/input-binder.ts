@@ -3,10 +3,13 @@
  * that holds all of its pages (focus and gap clicks).
  *
  * - Keys act while focus is inside the root (`keyTarget: "root"`, the default)
- *   and never while an editable field has focus. `keyTarget: "window"` keeps the
- *   single-canvas behaviour: keys anywhere on the page reach the document.
+ *   and never while an editable field has focus. With nothing focused (BODY),
+ *   keys also act when the last press was inside the root; a press outside, or
+ *   focus in a control outside the root, keeps them away. `keyTarget: "window"`
+ *   keeps the single-canvas behaviour: keys anywhere on the page reach the document.
  * - A press anywhere in the root focuses it (without scrolling), so keys work
- *   right after clicking a page.
+ *   right after clicking a page. The press is heard in the capture phase, so a
+ *   page view that stops it still leaves focus in the root.
  * - A press in the root outside every page (the gap between pages, margins)
  *   clears the selection (Shift keeps it). Presses outside the root are not
  *   seen, so toolbars and side panels can act on the selection.
@@ -42,6 +45,10 @@ const INTERACTIVE =
 
 function isElement(node: unknown): node is Element {
   return typeof Element !== "undefined" && node instanceof Element;
+}
+
+function isNode(node: unknown): node is Node {
+  return typeof Node !== "undefined" && node instanceof Node;
 }
 
 /**
@@ -96,14 +103,39 @@ export function bindDocumentInput(
       ? doc.command("selectAll")
       : doc.command({ nudge: command.nudge });
 
+  // Whether the last primary press landed inside the root. With nothing focused
+  // (BODY: a press on a part that cannot take focus, or a control that drops it),
+  // keys still belong to the document while this holds.
+  let pressInside = false;
+
+  /** Keys with `keyTarget: "root"`: from inside the root, or with nothing focused after a press inside. */
+  const acceptKey = (event: KeyboardEvent): boolean => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      return pressInside;
+    }
+    return isNode(event.target) && (root as HTMLElement).contains(event.target);
+  };
+
   const keyboard = new KeyboardDriver(
     {
       onCommand,
       onExtendedCommand: extendedKeys ? onExtendedCommand : undefined,
     },
-    { target: keyTarget === "window" ? window : (root as HTMLElement) }
+    keyTarget === "window"
+      ? { target: window }
+      : { target: document, accept: acceptKey }
   );
 
+  /** Tracks where the last press landed, whether or not it reached the root. */
+  const onAnyPointerDown = (event: Event): void => {
+    const e = event as MouseEvent & { isPrimary?: boolean };
+    if (e.isPrimary === false) return;
+    pressInside = isNode(e.target) && (root as HTMLElement).contains(e.target);
+  };
+
+  // Capture phase: a page view that stops the press (or captures the pointer)
+  // must not keep the root from taking focus.
   const onPointerDown = (event: Event): void => {
     if (!root) return;
     const e = event as MouseEvent & { isPrimary?: boolean };
@@ -117,11 +149,13 @@ export function bindDocumentInput(
       root.focus({ preventScroll: true });
     }
   };
-  root?.addEventListener("pointerdown", onPointerDown);
+  if (keyTarget === "root") document.addEventListener("pointerdown", onAnyPointerDown, true);
+  root?.addEventListener("pointerdown", onPointerDown, true);
 
   return () => {
     keyboard.destroy();
-    root?.removeEventListener("pointerdown", onPointerDown);
+    document.removeEventListener("pointerdown", onAnyPointerDown, true);
+    root?.removeEventListener("pointerdown", onPointerDown, true);
     if (addedTabIndex) root?.removeAttribute("tabindex");
   };
 }
