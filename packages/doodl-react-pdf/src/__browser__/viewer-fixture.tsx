@@ -1,0 +1,212 @@
+/**
+ * Browser fixture: `PdfAnnotationViewer` on a real two-page PDF.
+ *
+ * The PDF is `fixtures/two-page.pdf` (made by `scripts/make-fixture-pdf.mjs`): two
+ * pages of 300 x 200 points, so one page unit is one CSS pixel at scale 1. It is
+ * rendered by react-pdf and pdf.js in Chromium, with the viewer's real annotation
+ * layers on top.
+ *
+ * The harness wires the viewer the ways a host does: the viewer owns its document
+ * (read back with `getDocument()`), or the host creates it with
+ * `useAnnotationDocument` and passes it as `document`; annotations are uncontrolled
+ * or controlled (`annotations` + `onAnnotationsChange`). Every document-wide
+ * callback is logged.
+ */
+
+import type {
+  AnnotationDocument,
+  DocumentHistoryState,
+  DocumentSelectionChangeEvent,
+  DrawShape,
+  DrawTool,
+} from "@n-uf/doodl";
+import { useAnnotationDocument } from "@n-uf/doodl-react";
+import React, { useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { pdfjs } from "react-pdf";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  PdfAnnotationViewer,
+  type PdfAnnotationViewerHandle,
+} from "../components/pdf-annotation-viewer";
+import pdfUrl from "./fixtures/two-page.pdf?url";
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+export const PAGE_WIDTH = 300;
+export const PAGE_HEIGHT = 200;
+
+export type PageNumber = 1 | 2;
+
+export interface ViewerState {
+  scale: number;
+  tool: DrawTool;
+  viewMode: "single" | "scroll";
+}
+
+export interface ViewerOptions extends Partial<ViewerState> {
+  /** The host creates the document and passes it as `document` (default: the viewer owns it). */
+  externalDocument?: boolean;
+  /** The host keeps the annotations (`annotations` + `onAnnotationsChange`). */
+  controlled?: boolean;
+}
+
+/** What the harness heard from the viewer, in order. */
+export interface ViewerLog {
+  /** `onAnnotationsChange(page, shapes)` (controlled mode only). */
+  annotations: Array<{ page: number; shapes: DrawShape[] }>;
+  selection: DocumentSelectionChangeEvent[];
+  history: DocumentHistoryState[];
+}
+
+interface HarnessProps extends ViewerState, Pick<ViewerOptions, "externalDocument" | "controlled"> {
+  handleRef: React.MutableRefObject<PdfAnnotationViewerHandle | null>;
+  docRef: React.MutableRefObject<AnnotationDocument | null>;
+  log: ViewerLog;
+}
+
+function Harness(props: HarnessProps): React.ReactElement {
+  const { scale, tool, viewMode, externalDocument, controlled, handleRef, docRef, log } =
+    props;
+  const [annotations, setAnnotations] = useState<Map<number, DrawShape[]>>(
+    () => new Map()
+  );
+  // The host's document: its tool is the host's to set, the viewer must leave it alone.
+  const hostDocument = useAnnotationDocument({ tool });
+
+  return (
+    <PdfAnnotationViewer
+      ref={(handle) => {
+        handleRef.current = handle;
+        docRef.current = handle ? handle.getDocument() : null;
+      }}
+      source={pdfUrl}
+      scale={scale}
+      viewMode={viewMode}
+      pageGap={40}
+      document={externalDocument ? hostDocument : undefined}
+      tool={externalDocument ? undefined : tool}
+      annotations={controlled ? annotations : undefined}
+      onAnnotationsChange={
+        controlled
+          ? (page, shapes) => {
+              log.annotations.push({ page, shapes });
+              setAnnotations((prev) => new Map(prev).set(page, shapes));
+            }
+          : undefined
+      }
+      onSelectionChange={(event) => log.selection.push(event)}
+      onHistoryChange={(state) => log.history.push(state)}
+      className="viewer-root"
+    />
+  );
+}
+
+export interface MountedViewer {
+  /** The document behind both pages (`getDocument()` of the viewer). */
+  doc: AnnotationDocument;
+  handle: PdfAnnotationViewerHandle;
+  log: ViewerLog;
+  /** The annotation canvas of a page (in single mode: only the shown page has one). */
+  canvas(page: PageNumber): HTMLCanvasElement;
+  /** The element that contains all pages (the document root). */
+  root(): HTMLElement;
+  /** Re-render with a new tool, scale or view mode. */
+  update(next: Partial<ViewerState>): Promise<void>;
+  /** Wait until the annotation layer of a page is live (after a page change). */
+  waitForPage(page: PageNumber): Promise<void>;
+  unmount(): void;
+}
+
+export async function until<T>(read: () => T | null | undefined | false): Promise<T> {
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    const value = read();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error("viewer fixture: timed out waiting");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Mount the viewer into `document.body` and wait until the PDF is rendered and its layers are live. */
+export async function mountViewer(options: ViewerOptions = {}): Promise<MountedViewer> {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root: Root = createRoot(host);
+
+  const log: ViewerLog = { annotations: [], selection: [], history: [] };
+  const handleRef: HarnessProps["handleRef"] = { current: null };
+  const docRef: HarnessProps["docRef"] = { current: null };
+  let state: ViewerState = {
+    scale: options.scale ?? 1,
+    tool: options.tool ?? "rect",
+    viewMode: options.viewMode ?? "scroll",
+  };
+
+  const render = (): void => {
+    root.render(
+      <Harness
+        {...state}
+        externalDocument={options.externalDocument}
+        controlled={options.controlled}
+        handleRef={handleRef}
+        docRef={docRef}
+        log={log}
+      />
+    );
+  };
+
+  const canvasOf = (page: PageNumber): HTMLCanvasElement | null => {
+    const pdfPage = host.querySelector(`.react-pdf__Page[data-page-number="${page}"]`);
+    return (
+      pdfPage?.parentElement?.querySelector<HTMLCanvasElement>(
+        "canvas:not(.react-pdf__Page__canvas)"
+      ) ?? null
+    );
+  };
+
+  const pagesOf = (viewMode: ViewerState["viewMode"]): PageNumber[] =>
+    viewMode === "scroll" ? [1, 2] : [handleRef.current?.getCurrentPage() === 2 ? 2 : 1];
+
+  const settled = (): boolean => {
+    const doc = docRef.current;
+    if (!doc || !handleRef.current) return false;
+    // The tool reaches the document by an effect after mount
+    if (doc.tool !== state.tool) return false;
+    return pagesOf(state.viewMode).every((page) => canvasOf(page) !== null);
+  };
+
+  render();
+  await until(settled);
+
+  return {
+    get doc() {
+      return docRef.current as AnnotationDocument;
+    },
+    get handle() {
+      return handleRef.current as PdfAnnotationViewerHandle;
+    },
+    log,
+    canvas: (page) => {
+      const canvas = canvasOf(page);
+      if (!canvas) throw new Error(`no annotation canvas for page ${page}`);
+      return canvas;
+    },
+    root: () => host.querySelector<HTMLElement>(".viewer-root")!,
+    update: async (next) => {
+      state = { ...state, ...next };
+      render();
+      await until(settled);
+      // Let the PDF re-render and any resize settle.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    },
+    waitForPage: async (page) => {
+      await until(() => canvasOf(page));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    },
+    unmount: () => {
+      root.unmount();
+      host.remove();
+    },
+  };
+}
