@@ -9,6 +9,7 @@ import { CanvasPool } from "../canvas-pool";
 const createMockCanvas = (): HTMLCanvasElement => {
   const ctx = {
     clearRect: vi.fn(),
+    setTransform: vi.fn(),
   };
   const canvas = {
     width: 0,
@@ -112,6 +113,40 @@ describe("CanvasPool", () => {
       pool.release(canvas);
 
       expect(ctx?.clearRect).toHaveBeenCalled();
+    });
+
+    test("should reset size, styles and transform of a canvas an engine changed", () => {
+      const canvas = pool.acquire(100, 50);
+      const ctx = canvas.getContext("2d") as unknown as {
+        setTransform: ReturnType<typeof vi.fn>;
+      };
+      const original = {
+        width: canvas.width,
+        height: canvas.height,
+        cssWidth: canvas.style.width,
+        cssHeight: canvas.style.height,
+      };
+
+      // what a page view does while it holds the canvas: zoom resize, cursor, pointer events
+      canvas.width = 450;
+      canvas.height = 225;
+      canvas.style.width = "450px";
+      canvas.style.height = "225px";
+      canvas.style.pointerEvents = "none";
+      canvas.style.cursor = "crosshair";
+
+      pool.release(canvas);
+
+      expect(canvas.width).toBe(original.width);
+      expect(canvas.height).toBe(original.height);
+      expect(canvas.style.width).toBe(original.cssWidth);
+      expect(canvas.style.height).toBe(original.cssHeight);
+      expect(canvas.style.pointerEvents).toBe("");
+      expect(canvas.style.cursor).toBe("");
+      expect(ctx.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
+
+      // and the next acquire of that size gets it back clean
+      expect(pool.acquire(100, 50)).toBe(canvas);
     });
 
     test("should handle releasing non-pooled canvas", () => {

@@ -217,6 +217,11 @@ export class CanvasPool {
   /**
    * Release a canvas back to the pool
    *
+   * The canvas comes back clean: while it was in use an engine may have resized
+   * it (zoom), scaled its transform, or set `pointer-events` and `cursor`, so the
+   * size and the inline styles are reset to what the pool handed out, the
+   * transform to identity, and the pixels cleared.
+   *
    * @param canvas - Canvas to release
    */
   release(canvas: HTMLCanvasElement): void {
@@ -225,9 +230,28 @@ export class CanvasPool {
       pooled.inUse = false;
       pooled.lastUsed = Date.now();
 
-      // Clear canvas content for reuse
+      // Size and CSS back to the pooled configuration (also resets the context
+      // state and clears the pixels: setting the buffer size does both)
+      const { physicalWidth, physicalHeight, dpr } = configureCanvasForDPR(
+        canvas,
+        pooled.logicalWidth,
+        pooled.logicalHeight,
+        this._enableHighDPI
+      );
+      pooled.physicalWidth = physicalWidth;
+      pooled.physicalHeight = physicalHeight;
+      pooled.dpr = dpr;
+
+      // Inline styles an engine or the selection driver left behind
+      canvas.style.pointerEvents = "";
+      canvas.style.cursor = "";
+      canvas.style.touchAction = "";
+      canvas.style.userSelect = "";
+
+      // Transform and pixels (explicit: not every environment resets on resize)
       const ctx = canvas.getContext("2d");
       if (ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
     }
