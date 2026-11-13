@@ -245,53 +245,98 @@ function buildTextLayerMap(textLayer: HTMLElement): TextLayerMap {
 // =============================================================================
 
 /**
+ * Two rects are on one row when they overlap vertically by at least this
+ * fraction of the shorter one's height. Relative to the line height, so the
+ * answer is the same at any zoom (the old rule was a fixed 5px).
+ */
+const ROW_OVERLAP_RATIO = 0.5;
+
+/**
+ * Horizontal gap, as a fraction of the shorter rect's height, still merged
+ * into one rect (the old fixed 2px on a 20px line).
+ */
+const MERGE_GAP_RATIO = 0.1;
+
+/** Vertical overlap of two rects (negative when they are apart). */
+function verticalOverlap(
+  aTop: number,
+  aBottom: number,
+  bTop: number,
+  bBottom: number,
+): number {
+  return Math.min(aBottom, bBottom) - Math.max(aTop, bTop);
+}
+
+/**
  * Merge adjacent or overlapping bounds into fewer rectangles
  *
- * Groups bounds that are on the same line (similar Y position) and
- * merges horizontally adjacent bounds.
+ * Groups bounds into rows (rects that overlap vertically by at least half of
+ * the shorter one's height) and merges, within a row, rects that touch or
+ * are closer than a tenth of the line height. A merged rect is the hull of
+ * its parts: min left / top, max right / bottom. Output is ordered by row,
+ * then by x.
  */
 function mergeAdjacentBounds(bounds: Bounds[]): Bounds[] {
   if (bounds.length <= 1) return bounds;
 
-  // Sort by Y then X
-  const sorted = [...bounds].sort((a, b) => {
-    const yDiff = a.y - b.y;
-    if (Math.abs(yDiff) < 5) {
-      // Same line (within 5px tolerance)
-      return a.x - b.x;
+  const byTop = [...bounds].sort((a, b) => a.y - b.y || a.x - b.x);
+
+  // Rows: each keeps the hull of its members' vertical extent.
+  const rows: { top: number; bottom: number; items: Bounds[] }[] = [];
+  for (const rect of byTop) {
+    const top = rect.y;
+    const bottom = rect.y + rect.height;
+    let row = rows.find((r) => {
+      const minHeight = Math.min(r.bottom - r.top, rect.height);
+      return (
+        minHeight > 0 &&
+        verticalOverlap(r.top, r.bottom, top, bottom) >=
+          minHeight * ROW_OVERLAP_RATIO
+      );
+    });
+    if (!row) {
+      row = { top, bottom, items: [] };
+      rows.push(row);
     }
-    return yDiff;
-  });
+    row.items.push(rect);
+    row.top = Math.min(row.top, top);
+    row.bottom = Math.max(row.bottom, bottom);
+  }
+  rows.sort((a, b) => a.top - b.top);
 
   const merged: Bounds[] = [];
-  let current = { ...sorted[0]! };
+  for (const row of rows) {
+    const items = [...row.items].sort((a, b) => a.x - b.x);
+    let left = items[0]!.x;
+    let right = left + items[0]!.width;
+    let top = items[0]!.y;
+    let bottom = top + items[0]!.height;
+    let height = items[0]!.height;
 
-  for (let i = 1; i < sorted.length; i++) {
-    const next = sorted[i]!;
-
-    // Check if same line and horizontally adjacent/overlapping
-    const sameLineY = Math.abs(current.y - next.y) < 5;
-    const horizontallyAdjacent = next.x <= current.x + current.width + 2;
-
-    if (sameLineY && horizontallyAdjacent) {
-      // Merge: extend current to include next
-      const newRight = Math.max(current.x + current.width, next.x + next.width);
-      current.width = newRight - current.x;
-      // Take max height
-      current.height = Math.max(current.height, next.height);
-    } else {
-      // Push current and start new
-      merged.push(current);
-      current = { ...next };
+    for (let i = 1; i < items.length; i++) {
+      const next = items[i]!;
+      const gapTolerance = Math.min(height, next.height) * MERGE_GAP_RATIO;
+      if (next.x <= right + gapTolerance) {
+        right = Math.max(right, next.x + next.width);
+        top = Math.min(top, next.y);
+        bottom = Math.max(bottom, next.y + next.height);
+        height = bottom - top;
+      } else {
+        merged.push({ x: left, y: top, width: right - left, height });
+        left = next.x;
+        right = next.x + next.width;
+        top = next.y;
+        bottom = top + next.height;
+        height = next.height;
+      }
     }
+    merged.push({ x: left, y: top, width: right - left, height });
   }
-
-  merged.push(current);
   return merged;
 }
 
 // =============================================================================
-// MATCH GEOMETRY (span-proportional)
+// MATCH GEOMETRY (measured glyph boxes)
 // =============================================================================
 
 interface SpanSegment {
