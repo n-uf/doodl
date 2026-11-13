@@ -133,10 +133,13 @@ export interface UsePdfFindReturn {
   /** Pages (in search order) whose match list was cut at `maxMatchesPerPage` */
   truncatedPages: number[];
   /**
-   * Run a pending debounced search now (no-op when none is pending). A
-   * following `next()`/`prev()` navigates the fresh results.
+   * Run a pending debounced search now (no-op when none is pending).
+   * Returns true when it ran a search for a changed query, which landed on
+   * the first match (so a caller handling Enter should not step on). Returns
+   * false when nothing was pending or the run only re-searched the same query
+   * (an option toggle, a layer change): the active match was kept.
    */
-  flush: () => void;
+  flush: () => boolean;
   /**
    * Re-search soon (debounced), keeping the active match. Call it when a text
    * layer changed in a way the hook cannot see (e.g. a layer element that
@@ -402,13 +405,14 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     [commitState, disconnectObservers]
   );
 
-  const flush = useCallback(() => {
-    if (debounceHandleRef.current === null) return;
+  const flush = useCallback((): boolean => {
+    if (debounceHandleRef.current === null) return false;
     clearTimeout(debounceHandleRef.current);
     debounceHandleRef.current = null;
     const fresh = pendingFreshRef.current;
     pendingFreshRef.current = false;
     runSearch(fresh);
+    return fresh;
   }, [runSearch]);
 
   const scheduleSearch = useCallback(
