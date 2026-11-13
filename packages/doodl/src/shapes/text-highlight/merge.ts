@@ -310,12 +310,10 @@ function combineWithoutTextLayer(
   }
 
   const [first, second] = startsBefore(a, b) ? [a, b] : [b, a];
-  // Equal texts over different rects are two occurrences, not one
-  const text =
-    first.text === second.text
-      ? `${first.text} ${second.text}`.trim()
-      : combineHighlightText(first.text, second.text);
-  return { text, stale: true };
+  // Best effort, always flagged stale. Equal texts over different rects give
+  // one copy ("ha" + "ha" -> "ha") rather than an invented "ha ha"; with a
+  // text layer the text derives from the rects instead ("haha").
+  return { text: combineHighlightText(first.text, second.text), stale: true };
 }
 
 /**

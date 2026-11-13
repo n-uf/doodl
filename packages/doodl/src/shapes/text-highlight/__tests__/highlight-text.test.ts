@@ -285,7 +285,7 @@ describe("merge", () => {
     expect(merged.textStale).toBeUndefined();
   });
 
-  test("equal texts over different rects are two occurrences, not exact", () => {
+  test("equal texts over different rects are stale, never an invented repeat", () => {
     const a = highlight([charsRect(0, 2)], "ha");
     const b = { ...highlight([charsRect(2, 4)], "ha"), id: "h2" };
 
@@ -294,10 +294,18 @@ describe("merge", () => {
     expect(derived.text).toBe("haha");
     expect(derived.textStale).toBeUndefined();
 
-    // no text layer: both occurrences are kept and the text is flagged stale
+    // no text layer: one copy (matches the layer), flagged stale
     const fallback = mergeHighlightShapes(a, b);
-    expect(fallback.text).toBe("ha ha");
+    expect(fallback.text).toBe("ha");
     expect(fallback.textStale).toBe(true);
+
+    // same for a single letter ("aa" must not become "a a")
+    const aa = mergeHighlightShapes(
+      highlight([charsRect(0, 1)], "a"),
+      { ...highlight([charsRect(1, 2)], "a"), id: "h2" }
+    );
+    expect(aa.text).toBe("a");
+    expect(aa.textStale).toBe(true);
 
     // the very same rect twice is exact
     const same = mergeHighlightShapes(a, { ...a, id: "h3" });
