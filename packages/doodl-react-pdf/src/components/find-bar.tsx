@@ -164,6 +164,8 @@ export interface FindBarChromeProps {
   buttonClassName?: string;
   /** ClassName for the case-sensitive toggle (falls back to `buttonClassName`) */
   caseSensitiveClassName?: string;
+  /** ClassName for the whole-word toggle (falls back to `caseSensitiveClassName`, then `buttonClassName`) */
+  wholeWordClassName?: string;
   /** Input placeholder (default: "Find in document…") */
   placeholder?: string;
   /** Autofocus the input on mount (default: true) */
@@ -172,6 +174,11 @@ export interface FindBarChromeProps {
   showMatchCount?: boolean;
   /** Show the case-sensitive toggle (default: true) */
   showCaseSensitiveToggle?: boolean;
+  /**
+   * Show the whole-word toggle (default: false). Needs `find`, or
+   * `onWholeWordChange` in controlled mode.
+   */
+  showWholeWordToggle?: boolean;
   /**
    * Skip default Tailwind chrome. Layout size styles remain; slot classNames
    * supply host theming (e.g. console `.pdf-tb-*`).
@@ -190,12 +197,23 @@ export interface FindBarControlledProps extends FindBarChromeProps {
   caseSensitive?: boolean;
   /** Case-sensitive toggle changed */
   onCaseSensitiveChange?: (caseSensitive: boolean) => void;
+  /** Whole-word mode (default: false) */
+  wholeWord?: boolean;
+  /** Whole-word toggle changed (shown when `showWholeWordToggle` is on) */
+  onWholeWordChange?: (wholeWord: boolean) => void;
   /** 0-based index of the active match; −1 when none (default: −1) */
   matchIndex?: number;
   /** Total match count (default: 0) */
   matchCount?: number;
+  /** True when the count is a lower bound (shows `+` after the total) */
+  truncated?: boolean;
   /** True while a search is pending (shows `…` in the count slot) */
   isSearching?: boolean;
+  /**
+   * Run a pending (debounced) search now. Called on Enter before navigating,
+   * so Enter during the debounce does not step through the old results.
+   */
+  onFlush?: () => void;
   /** Go to previous match */
   onPrev?: () => void;
   /** Go to next match */
@@ -217,9 +235,13 @@ interface ResolvedFindBarState {
   onChange: (value: string) => void;
   caseSensitive: boolean;
   onCaseSensitiveChange: ((caseSensitive: boolean) => void) | undefined;
+  wholeWord: boolean;
+  onWholeWordChange: ((wholeWord: boolean) => void) | undefined;
   matchIndex: number;
   matchCount: number;
+  truncated: boolean;
   isSearching: boolean;
+  onFlush: (() => void) | undefined;
   onPrev: (() => void) | undefined;
   onNext: (() => void) | undefined;
   onClear: (() => void) | undefined;
@@ -233,9 +255,13 @@ function resolveFindBarState(props: FindBarProps): ResolvedFindBarState {
       onChange: find.setQuery,
       caseSensitive: find.caseSensitive,
       onCaseSensitiveChange: find.setCaseSensitive,
+      wholeWord: find.wholeWord,
+      onWholeWordChange: find.setWholeWord,
       matchIndex: find.activeIndex,
       matchCount: find.matches.length,
+      truncated: find.truncated,
       isSearching: find.isSearching,
+      onFlush: find.flush,
       onPrev: find.prev,
       onNext: find.next,
       onClear: find.clear,
@@ -248,9 +274,13 @@ function resolveFindBarState(props: FindBarProps): ResolvedFindBarState {
     onChange: controlled.onChange,
     caseSensitive: controlled.caseSensitive ?? false,
     onCaseSensitiveChange: controlled.onCaseSensitiveChange,
+    wholeWord: controlled.wholeWord ?? false,
+    onWholeWordChange: controlled.onWholeWordChange,
     matchIndex: controlled.matchIndex ?? -1,
     matchCount: controlled.matchCount ?? 0,
+    truncated: controlled.truncated ?? false,
     isSearching: controlled.isSearching ?? false,
+    onFlush: controlled.onFlush,
     onPrev: controlled.onPrev,
     onNext: controlled.onNext,
     onClear: controlled.onClear,
@@ -272,10 +302,12 @@ export function FindBar(props: FindBarProps): ReactElement {
     matchCountClassName = "",
     buttonClassName = "",
     caseSensitiveClassName,
+    wholeWordClassName,
     placeholder = "Find in document…",
     autoFocus = true,
     showMatchCount = true,
     showCaseSensitiveToggle = true,
+    showWholeWordToggle = false,
     unstyled = false,
   } = props;
 
@@ -284,9 +316,13 @@ export function FindBar(props: FindBarProps): ReactElement {
     onChange,
     caseSensitive,
     onCaseSensitiveChange,
+    wholeWord,
+    onWholeWordChange,
     matchIndex,
     matchCount,
+    truncated,
     isSearching,
+    onFlush,
     onPrev,
     onNext,
     onClear,
@@ -308,7 +344,7 @@ export function FindBar(props: FindBarProps): ReactElement {
   const countLabel = isSearching
     ? "…"
     : hasMatches
-      ? `${matchIndex + 1}/${matchCount}`
+      ? `${matchIndex + 1}/${matchCount}${truncated ? "+" : ""}`
       : value.trim().length > 0
         ? "0/0"
         : "";
@@ -324,8 +360,14 @@ export function FindBar(props: FindBarProps): ReactElement {
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     // Keep find typing out of window-level canvas hotkeys (Backspace→delete).
     event.stopPropagation();
+    // IME composition: Enter / Escape belong to the composition (confirm /
+    // cancel the candidate), not to find. keyCode 229 covers browsers that
+    // report the commit keydown after `isComposing` has already cleared.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
+      // Enter during the debounce: search the typed query first, then step.
+      onFlush?.();
       if (event.shiftKey) {
         onPrev?.();
       } else {
@@ -373,9 +415,16 @@ export function FindBar(props: FindBarProps): ReactElement {
     unstyled ? undefined : FIND_BAR_CASE_SENSITIVE_TOGGLE_CLASS,
     caseSensitiveClassName ?? buttonClassName,
   );
+  const wholeWordButtonClass = joinClassNames(
+    unstyled ? undefined : DEFAULT_BUTTON_CLASS,
+    unstyled ? undefined : FIND_BAR_CASE_SENSITIVE_TOGGLE_CLASS,
+    wholeWordClassName ?? caseSensitiveClassName ?? buttonClassName,
+  );
 
   const showAa =
     showCaseSensitiveToggle && onCaseSensitiveChange !== undefined;
+  const showWholeWord =
+    showWholeWordToggle && onWholeWordChange !== undefined;
 
   return (
     <div
@@ -397,6 +446,20 @@ export function FindBar(props: FindBarProps): ReactElement {
           className={aaButtonClass}
         >
           Aa
+        </button>
+      ) : null}
+      {showWholeWord ? (
+        <button
+          type="button"
+          onMouseDown={retainInputFocus}
+          onClick={() => onWholeWordChange(!wholeWord)}
+          title={wholeWord ? "Whole word (on)" : "Whole word (off)"}
+          aria-label={wholeWord ? "Whole word: on" : "Whole word: off"}
+          aria-pressed={wholeWord}
+          style={FIND_BAR_CASE_SENSITIVE_TOGGLE_SIZE_STYLE}
+          className={wholeWordButtonClass}
+        >
+          W
         </button>
       ) : null}
       <div
@@ -431,6 +494,11 @@ export function FindBar(props: FindBarProps): ReactElement {
           style={unstyled ? undefined : FIND_BAR_MATCH_COUNT_STYLE}
           className={countClass}
           aria-live="polite"
+          title={
+            truncated
+              ? "Some pages have more matches than are listed"
+              : undefined
+          }
         >
           {countLabel}
         </span>
