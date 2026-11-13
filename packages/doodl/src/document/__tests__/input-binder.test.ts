@@ -127,6 +127,41 @@ describe("bindDocumentInput", () => {
     expect(doc.getAllShapes()).toHaveLength(1);
   });
 
+  describe("gapArea", () => {
+    const AREA = '[data-part="pages"]';
+
+    function setup(options: DocumentInputOptions): Two & { toolbar: HTMLElement } {
+      const m = mountTwo(options);
+      m.gap.setAttribute("data-part", "pages");
+      const toolbar = document.createElement("div");
+      m.root.prepend(toolbar);
+      m.doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(m.c1, 20, 20);
+      expect(m.doc.getSelection().ids).toEqual(["a"]);
+      return { ...m, toolbar };
+    }
+
+    it("a press on the toolbar keeps the selection and still focuses the root", () => {
+      const { doc, root, toolbar } = setup({ gapArea: AREA });
+      (document.activeElement as HTMLElement).blur();
+      click(toolbar, 1, 1);
+      expect(doc.getSelection().ids).toEqual(["a"]);
+      expect(document.activeElement).toBe(root);
+    });
+
+    it("a gap press inside the gap area clears the selection", () => {
+      const { doc, gap } = setup({ gapArea: AREA });
+      click(gap, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+    });
+
+    it("without gapArea the whole root counts (a toolbar press clears)", () => {
+      const { doc, toolbar } = setup({});
+      click(toolbar, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+    });
+  });
+
   describe("outside", () => {
     const OUTSIDE = '[data-part="drawer"], [data-part="thumbs"]';
 
