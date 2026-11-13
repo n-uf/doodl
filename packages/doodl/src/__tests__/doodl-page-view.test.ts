@@ -201,3 +201,60 @@ describe("approved behaviour changes", () => {
     expect(m.doodl.getShapes()[0]).not.toHaveProperty("pageId");
   });
 });
+
+describe("a press on a mark moves it, selected or not", () => {
+  it("draw, switch to select, press and drag at once: one move, one undo", () => {
+    m = mountDoodl({ initialTool: "rect" });
+    drag(m.canvas, [10, 10], [50, 40], {}, 8);
+    const drawn = m.doodl.getShapes()[0] as RectShape;
+    expect(m.doodl.getSelectedIds()).toEqual([drawn.id]);
+    m.doodl.setTool("select");
+    pointer(m.canvas, "move", 30, 25);
+    drag(m.canvas, [30, 25], [110, 25], {}, 8);
+    expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x + 80 });
+    expect(m.doodl.getDocument().undoCount).toBe(2);
+    expect(m.doodl.getDocument().gesture).toBeNull();
+    m.doodl.undo();
+    expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x });
+  });
+
+  it("the host re-syncing the shapes clears the selection; the next press still drags", () => {
+    m = mountDoodl({ initialTool: "rect" });
+    drag(m.canvas, [10, 10], [50, 40], {}, 8);
+    const drawn = m.doodl.getShapes()[0] as RectShape;
+    // a host that hands the shapes back (as page layers do) drops the selection
+    m.doodl.setShapes(m.doodl.getShapes());
+    expect(m.doodl.getSelectedIds()).toEqual([]);
+    m.doodl.setTool("select");
+    drag(m.canvas, [30, 25], [110, 25], {}, 8);
+    expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x + 80 });
+    expect(m.doodl.getSelectedIds()).toEqual([drawn.id]);
+    m.doodl.undo();
+    expect(m.doodl.getShapes()[0]).toMatchObject({ id: drawn.id, x: drawn.x });
+  });
+
+  it("a press on an unselected mark without a drag selects it and records nothing", () => {
+    m = mountDoodl();
+    m.doodl.setShapes([rect("a", 10, 10, 30, 30)]);
+    click(m.canvas, 20, 20);
+    expect(m.doodl.getSelectedIds()).toEqual(["a"]);
+    expect(m.doodl.canUndo()).toBe(false);
+  });
+
+  it("a Shift press on an unselected mark adds it and does not drag", () => {
+    m = mountDoodl();
+    m.doodl.setShapes([rect("a", 10, 10, 30, 30), rect("b", 100, 10, 30, 30)]);
+    m.doodl.select(["a"]);
+    drag(m.canvas, [110, 20], [150, 20], { shift: true });
+    expect(m.doodl.getSelectedIds().sort()).toEqual(["a", "b"]);
+    expect(m.doodl.getShapes().map((s) => (s as RectShape).x)).toEqual([10, 100]);
+  });
+
+  it("a mark that is not editable is selected but not moved", () => {
+    m = mountDoodl();
+    m.doodl.setShapes([rect("a", 10, 10, 30, 30, { behavior: "anchored" })]);
+    drag(m.canvas, [20, 20], [80, 20]);
+    expect(m.doodl.getSelectedIds()).toEqual(["a"]);
+    expect((m.doodl.getShapes()[0] as RectShape).x).toBe(10);
+  });
+});

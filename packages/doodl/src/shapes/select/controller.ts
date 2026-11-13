@@ -171,8 +171,15 @@ export class SelectController implements DrawingController<DrawShape> {
       return { setSelection: [...context.selectedIds, hitId], selectionClick };
     }
 
-    // Click on unselected shape: select it
+    // Press on an unselected shape: select it, and let a drag from the same
+    // press move it (the selection is only that shape, as the press makes it)
     if (!isSelected) {
+      if (hitShape !== null && isShapeEditable(hitShape)) {
+        this._beginTransform("translate", point, null, {
+          ...context,
+          selectedIds: [hitId],
+        });
+      }
       return {
         setSelection: [hitId],
         selectionClick: { id: hitId, shift: false },
