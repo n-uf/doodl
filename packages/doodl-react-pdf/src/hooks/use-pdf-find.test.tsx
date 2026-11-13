@@ -171,21 +171,46 @@ describe("usePdfFind", () => {
     expect(hook.current.matches).toHaveLength(0);
     expect(hook.current.isSearching).toBe(true);
 
+    let landed = false;
     act(() => {
-      hook.current.flush();
+      landed = hook.current.flush();
       hook.current.next();
     });
 
+    // A changed query: true (landed on match 1), and next() steps from there.
+    expect(landed).toBe(true);
     expect(hook.current.matches).toHaveLength(3);
     expect(hook.current.activeIndex).toBe(1);
     expect(hook.current.isSearching).toBe(false);
   });
 
-  it("flush() with nothing pending does nothing", () => {
+  it("flush() returns false for a re-search of the same query and keeps the active match", async () => {
+    const layers: Layers = { 1: makeTextLayer("foo foo foo") };
+    const { hook } = setup(layers);
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    act(() => hook.current.next());
+    expect(hook.current.activeIndex).toBe(1);
+
+    act(() => hook.current.setCaseSensitive(true));
+    let landed = true;
+    act(() => {
+      landed = hook.current.flush();
+    });
+
+    expect(landed).toBe(false);
+    expect(hook.current.activeIndex).toBe(1);
+  });
+
+  it("flush() with nothing pending does nothing and returns false", () => {
     const layers: Layers = { 1: makeTextLayer("foo") };
     const { hook } = setup(layers);
     const before = hook.current;
-    act(() => hook.current.flush());
+    let landed = true;
+    act(() => {
+      landed = hook.current.flush();
+    });
+    expect(landed).toBe(false);
     expect(hook.current.matches).toBe(before.matches);
   });
 
