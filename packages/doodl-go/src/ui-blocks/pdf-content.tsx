@@ -10,24 +10,39 @@
  * - Scale-aware coordinate transformation
  * - Exploded mode: scroll through all pages
  *
+ * All pages share one annotation document: one selection, one undo history,
+ * one tool and one keyboard (Delete, Ctrl/Cmd+Z, arrow nudge) across the pages.
+ *
  * Uses @n-uf/doodl-react-pdf for core annotation functionality,
  * adding themed UI styling for DoodleGo.
  */
 
-import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
+import type {
+  AnnotationDocument,
+  DocumentHistoryState,
+  DrawShape,
+  DrawTool,
+  ShapeStyle,
+} from "@n-uf/doodl";
 import {
   type PageAnnotations,
   type PdfAnnotationPageProps,
   type PdfSource,
   usePdfAnnotations as usePdfAnnotationsCore,
 } from "@n-uf/doodl-react-pdf";
-import type { PageAnnotationController } from "@n-uf/doodl-react";
+import {
+  AnnotationDocumentProvider,
+  useAnnotationDocument,
+  useAnnotationDocumentRoot,
+  type PageAnnotationController,
+} from "@n-uf/doodl-react";
 import React, {
   lazy,
   Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { isEditableKeyEvent } from "../hooks/use-keyboard-shortcuts";
@@ -64,9 +79,17 @@ export type PdfViewMode = "single" | "exploded";
 export interface PdfContentProps {
   /** PDF source - URL string or File object */
   pdfSource: PdfSource;
-  /** Current drawing tool */
+  /**
+   * The annotation document behind all pages (create it with
+   * `useAnnotationDocument` from `@n-uf/doodl-react`). With it, the host owns the
+   * tool and style (set them on the document) and reads the selection and undo
+   * history from it. Without it, PdfContent creates its own document and applies
+   * `tool` and `style` to it.
+   */
+  document?: AnnotationDocument;
+  /** Current drawing tool (applied to the document only when none is passed) */
   tool: DrawTool;
-  /** Current style */
+  /** Current style (applied to the document only when none is passed) */
   style: ShapeStyle;
   /** Current scale (controlled by parent) */
   scale: number;
@@ -86,9 +109,15 @@ export interface PdfContentProps {
   onAnnotationsChange?: (page: number, shapes: DrawShape[]) => void;
   /** Legacy: Shapes change callback (all shapes flat) */
   onShapesChange?: (shapes: DrawShape[]) => void;
-  /** History change callback */
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  /** Controller ref for external access (single mode only) */
+  /**
+   * History change callback. Document-wide: one history for all pages, in both
+   * view modes (prefer `useDocumentHistory(document)`).
+   */
+  onHistoryChange?: (state: DocumentHistoryState) => void;
+  /**
+   * Controller ref for external access (single mode only: the controller of the
+   * shown page). For undo, redo, selection and tool use the document.
+   */
   controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
   /** Callback when PDF dimensions are known */
   onDimensionsChange?: (
@@ -119,14 +148,11 @@ export interface PdfContentProps {
 // THEMED PAGE WRAPPER (EXPLODED MODE)
 // =============================================================================
 
+// The page's marks, tool, style, history and selection all live in the shared
+// annotation document, so a page is given none of them.
 interface ThemedPageProps {
   pageNumber: number;
   scale: number;
-  tool: DrawTool;
-  style: ShapeStyle;
-  shapes: DrawShape[];
-  onShapesChange: (shapes: DrawShape[]) => void;
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   onDimensionsChange?: (dims: { width: number; height: number }) => void;
   tokens: ThemeTokens;
   isDark: boolean;
@@ -139,11 +165,6 @@ interface ThemedPageProps {
 function ThemedPage({
   pageNumber,
   scale,
-  tool,
-  style,
-  shapes,
-  onShapesChange,
-  onHistoryChange,
   onDimensionsChange,
   tokens,
   isDark,
@@ -163,12 +184,7 @@ function ThemedPage({
       <PdfAnnotationPage
         pageNumber={pageNumber}
         scale={scale}
-        tool={tool}
-        style={style}
-        shapes={shapes}
         mergeHighlights={mergeHighlights}
-        onShapesChange={onShapesChange}
-        onHistoryChange={onHistoryChange}
         onDimensionsChange={onDimensionsChange}
         className="shadow-lg"
       />
@@ -177,11 +193,54 @@ function ThemedPage({
 }
 
 // =============================================================================
+// DOCUMENT SHAPES
+// =============================================================================
+
+const NO_SHAPES: DrawShape[] = [];
+
+/**
+ * The marks of every page for the document: the page's annotations plus its
+ * ephemeral overlay shapes (find matches). A page whose annotations and overlay
+ * did not change keeps the same array, so the document syncs only changed pages.
+ */
+function usePageShapesForDocument(
+  annotations: PageAnnotations,
+  pageNumbers: readonly number[],
+  getOverlayShapesForPage?: (page: number) => DrawShape[],
+): Map<number, DrawShape[]> {
+  const cache = useRef(
+    new Map<number, { base: DrawShape[]; key: string; list: DrawShape[] }>(),
+  );
+  return useMemo(() => {
+    const out = new Map<number, DrawShape[]>();
+    const pages = new Set<number>([...annotations.keys(), ...pageNumbers]);
+    for (const page of pages) {
+      const base = annotations.get(page) ?? NO_SHAPES;
+      const overlay = getOverlayShapesForPage?.(page) ?? NO_SHAPES;
+      const key = overlay.length > 0 ? JSON.stringify(overlay) : "";
+      const hit = cache.current.get(page);
+      if (hit && hit.base === base && hit.key === key) {
+        out.set(page, hit.list);
+        continue;
+      }
+      const list = overlay.length > 0 ? [...base, ...overlay] : base;
+      cache.current.set(page, { base, key, list });
+      out.set(page, list);
+    }
+    for (const page of [...cache.current.keys()]) {
+      if (!pages.has(page)) cache.current.delete(page);
+    }
+    return out;
+  }, [annotations, pageNumbers, getOverlayShapesForPage]);
+}
+
+// =============================================================================
 // MAIN COMPONENT
 // =============================================================================
 
 export function PdfContent({
   pdfSource,
+  document: documentProp,
   tool,
   style,
   scale,
@@ -214,21 +273,16 @@ export function PdfContent({
     useState<PageAnnotations>(new Map());
   const annotations = controlledAnnotations ?? internalAnnotations;
 
-  const shapesForPage = useCallback(
-    (page: number): DrawShape[] => [
-      ...(annotations.get(page) ?? []),
-      ...(getOverlayShapesForPage?.(page) ?? []),
-    ],
-    [annotations, getOverlayShapesForPage],
-  );
-
-  // Get shapes for current page (single mode)
-  const currentPageShapes = shapesForPage(currentPage);
-
   // Page numbers array for exploded mode
   const pageNumbers = useMemo(
     () => Array.from({ length: numPages }, (_, i) => i + 1),
     [numPages],
+  );
+
+  const pageShapes = usePageShapesForDocument(
+    annotations,
+    pageNumbers,
+    getOverlayShapesForPage,
   );
 
   // Handle PDF load
@@ -276,12 +330,32 @@ export function PdfContent({
     ],
   );
 
-  // Handle shapes change for current page (single mode)
-  const handleShapesChange = useCallback(
-    (newShapes: DrawShape[]) => {
-      handleShapesChangeForPage(currentPage, newShapes);
+  // The one document behind all pages: the marks (synced from the annotations,
+  // also for pages that are not mounted), the one selection, history and tool.
+  // A page's change reaches the annotations through the document, so an undo on
+  // a page that is not mounted is heard too. With a document from the host, the
+  // host owns tool and style.
+  const doc = useAnnotationDocument({
+    document: documentProp,
+    shapes: pageShapes,
+    tool: documentProp ? undefined : tool,
+    style: documentProp ? undefined : style,
+    onShapesChange: (pageId, newShapes) => {
+      const pageNum = Number(pageId);
+      if (Number.isInteger(pageNum)) {
+        handleShapesChangeForPage(pageNum, newShapes);
+      }
     },
-    [currentPage, handleShapesChangeForPage],
+    onHistoryChange,
+  });
+  const rootRef = useAnnotationDocumentRoot(doc);
+  const rootElementRef = useRef<HTMLDivElement | null>(null);
+  const setRootElement = useCallback(
+    (element: HTMLDivElement | null) => {
+      rootElementRef.current = element;
+      rootRef(element);
+    },
+    [rootRef],
   );
 
   // Page navigation
@@ -307,11 +381,41 @@ export function PdfContent({
     goToPage(currentPage + 1);
   }, [currentPage, goToPage]);
 
+  // An undo or redo that changes another page brings that page to the person:
+  // single mode shows it, exploded mode scrolls it into view.
+  useEffect(() => {
+    return doc.on("historyApplied", ({ pageIds }) => {
+      const target = Number(pageIds[0]);
+      if (!Number.isInteger(target)) return;
+      if (viewMode === "single") {
+        if (!pageIds.includes(String(currentPage))) goToPage(target);
+      } else {
+        rootElementRef.current
+          ?.querySelector(`.react-pdf__Page[data-page-number="${target}"]`)
+          ?.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+  }, [doc, viewMode, currentPage, goToPage]);
+
+  // Single mode shows one page: a selection on a page that is not shown would be
+  // invisible, yet Delete and the arrows would still act on it. Leaving a page
+  // drops its marks from the selection.
+  useEffect(() => {
+    if (viewMode !== "single") return;
+    const selection = doc.getSelection();
+    const shown = selection.byPage.get(String(currentPage)) ?? [];
+    if (shown.length === selection.ids.length) return;
+    if (shown.length > 0) doc.select(shown, { mode: "replace", keepActive: true });
+    else doc.clearSelection();
+  }, [doc, viewMode, currentPage]);
+
   // Keyboard navigation (single mode only)
   useEffect(() => {
     if (viewMode !== "single") return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // The document took the key (an arrow that nudges the selection)
+      if (e.defaultPrevented) return;
       // Don't intercept while the user is typing in a field or contentEditable
       if (isEditableKeyEvent(e)) return;
 
@@ -364,7 +468,13 @@ export function PdfContent({
   // Exploded mode: show all pages in scrollable container
   if (viewMode === "exploded") {
     return (
-      <div className="flex flex-col items-center py-4 px-4">
+      <AnnotationDocumentProvider document={doc}>
+      {/* The root contains all pages: the document binds its keys, focus and gap clicks to it */}
+      <div
+        ref={setRootElement}
+        data-pdf-content-root="exploded"
+        className="flex flex-col items-center py-4 px-4 outline-none"
+      >
         <Suspense fallback={pdfLoadingFallback}>
           <ReactPdfDocument
             file={pdfSource}
@@ -382,13 +492,6 @@ export function PdfContent({
                   key={pageNum}
                   pageNumber={pageNum}
                   scale={scale}
-                  tool={tool}
-                  style={style}
-                  shapes={shapesForPage(pageNum)}
-                  onShapesChange={(shapes) =>
-                    handleShapesChangeForPage(pageNum, shapes)
-                  }
-                  onHistoryChange={onHistoryChange}
                   onDimensionsChange={
                     pageNum === 1 ? onDimensionsChange : undefined
                   }
@@ -401,12 +504,18 @@ export function PdfContent({
           </ReactPdfDocument>
         </Suspense>
       </div>
+      </AnnotationDocumentProvider>
     );
   }
 
   // Single page mode
   return (
-    <div className="flex flex-col items-center justify-center min-h-full p-4">
+    <AnnotationDocumentProvider document={doc}>
+    <div
+      ref={setRootElement}
+      data-pdf-content-root="single"
+      className="flex flex-col items-center justify-center min-h-full p-4 outline-none"
+    >
       {/* Page navigation bar (controlled by showInlineNavigator prop) */}
       {showInlineNavigator && numPages > 1 && (
         <div
@@ -478,12 +587,7 @@ export function PdfContent({
               key={`page-${currentPage}`}
               pageNumber={currentPage}
               scale={scale}
-              tool={tool}
-              style={style}
-              shapes={currentPageShapes}
               mergeHighlights={mergeHighlights}
-              onShapesChange={handleShapesChange}
-              onHistoryChange={onHistoryChange}
               onDimensionsChange={onDimensionsChange}
               onTextLayerChange={onTextLayerChange}
               controllerRef={controllerRef}
@@ -500,6 +604,7 @@ export function PdfContent({
         </div>
       )}
     </div>
+    </AnnotationDocumentProvider>
   );
 }
 
