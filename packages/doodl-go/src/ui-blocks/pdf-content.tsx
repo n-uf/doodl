@@ -46,6 +46,7 @@ import React, {
   useState,
 } from "react";
 import { isEditableKeyEvent } from "../hooks/use-keyboard-shortcuts";
+import { usePdfDocumentFile } from "../hooks/use-pdf-document-file";
 import type { ThemeTokens } from "../tokens/themes";
 
 // Re-export types from doodl-pdf-react
@@ -264,6 +265,9 @@ export function PdfContent({
 }: PdfContentProps): React.ReactElement {
   const [numPages, setNumPages] = useState(0);
 
+  // What react-pdf loads: a File becomes an object URL, never a buffer pdf.js can detach
+  const documentFile = usePdfDocumentFile(pdfSource);
+
   // Internal page state (used if not controlled)
   const [internalPage, setInternalPage] = useState(1);
   const currentPage = controlledPage ?? internalPage;
@@ -477,9 +481,10 @@ export function PdfContent({
       >
         <Suspense fallback={pdfLoadingFallback}>
           <ReactPdfDocument
-            file={pdfSource}
+            file={documentFile}
             onLoadSuccess={handlePdfLoadSuccess}
             loading={pdfLoadingFallback}
+            noData={pdfLoadingFallback}
             error={
               <div className="flex items-center justify-center p-8 text-red-500">
                 Failed to load PDF
@@ -574,9 +579,10 @@ export function PdfContent({
       <div className="flex justify-center shrink-0">
         <Suspense fallback={pdfLoadingFallback}>
           <ReactPdfDocument
-            file={pdfSource}
+            file={documentFile}
             onLoadSuccess={handlePdfLoadSuccess}
             loading={pdfLoadingFallback}
+            noData={pdfLoadingFallback}
             error={
               <div className="flex items-center justify-center p-8 text-red-500">
                 Failed to load PDF
