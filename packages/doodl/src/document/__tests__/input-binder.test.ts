@@ -11,7 +11,7 @@ import { click, drag, installCanvasStubs, key, pointer } from "../../__tests__/d
 import { createPageView, getPageViews, type PageView } from "../../page-view";
 import type { RectShape } from "../../shapes/rect/types";
 import { createAnnotationDocument, type AnnotationDocument } from "../annotation-document";
-import { bindDocumentInput } from "../input-binder";
+import { bindDocumentInput, type DocumentInputOptions } from "../input-binder";
 
 const STYLE = { stroke: "#000", strokeWidth: 1, fill: "#ff0", fillOpacity: 0.3 };
 
@@ -32,7 +32,7 @@ interface Two {
 
 let t: Two | null = null;
 
-function mountTwo(): Two {
+function mountTwo(options: DocumentInputOptions = {}): Two {
   installCanvasStubs();
   const root = document.createElement("div");
   const gap = document.createElement("div");
@@ -52,7 +52,7 @@ function mountTwo(): Two {
   });
   const v1 = createPageView(doc, 1, c1);
   const v2 = createPageView(doc, 2, c2);
-  const unbind = bindDocumentInput(doc, root);
+  const unbind = bindDocumentInput(doc, root, options);
   t = { doc, root, gap, c1, c2, v1, v2, unbind };
   return t;
 }
@@ -125,6 +125,74 @@ describe("bindDocumentInput", () => {
     key(document.body, "Delete");
     input.remove();
     expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  describe("outside", () => {
+    const OUTSIDE = '[data-part="drawer"], [data-part="thumbs"]';
+
+    function addPanel(root: HTMLElement): { panel: HTMLElement; input: HTMLInputElement; button: HTMLButtonElement; text: HTMLElement } {
+      const panel = document.createElement("aside");
+      panel.setAttribute("data-part", "drawer");
+      const input = document.createElement("input");
+      const button = document.createElement("button");
+      const text = document.createElement("p");
+      panel.append(input, button, text);
+      root.appendChild(panel);
+      return { panel, input, button, text };
+    }
+
+    it("a press in an outside element keeps the selection and does not focus the root", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      const { text } = addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      (document.activeElement as HTMLElement).blur();
+      click(text, 1, 1);
+      expect(doc.getSelection().ids).toEqual(["a"]);
+      expect(document.activeElement).not.toBe(root);
+    });
+
+    it("keys with focus in an outside element are ignored, also with BODY focused after a press there", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      const { input, button, text } = addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      key(input, "Delete");
+      key(button, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(1);
+      click(text, 1, 1);
+      root.blur();
+      key(document.body, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(1);
+    });
+
+    it("a press in the root but not in an outside element behaves as before", () => {
+      const { doc, root, c1, gap } = mountTwo({ outside: OUTSIDE });
+      addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      expect(document.activeElement).toBe(root);
+      click(gap, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+      expect(document.activeElement).toBe(root);
+      click(c1, 20, 20);
+      key(root, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(0);
+    });
+
+    it("a match that contains the root does not make the root outside", () => {
+      const wrap = document.createElement("div");
+      wrap.setAttribute("data-part", "drawer");
+      document.body.appendChild(wrap);
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      wrap.appendChild(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      expect(document.activeElement).toBe(root);
+      key(root, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(0);
+      wrap.remove();
+    });
   });
 
   it("one selection: a mark on page 2 replaces the one on page 1", () => {

@@ -10,6 +10,9 @@
  * - A press anywhere in the root focuses it (without scrolling), so keys work
  *   right after clicking a page. The press is heard in the capture phase, so a
  *   page view that stops it still leaves focus in the root.
+ * - `outside` (a selector) marks parts of the root that are not the document's,
+ *   such as a side panel in a root that wraps the whole viewer: presses and
+ *   keys there are treated as outside the root (`keyTarget: "root"`).
  * - A press in the root outside every page (the gap between pages, margins)
  *   clears the selection (Shift keeps it). Presses outside the root are not
  *   seen, so toolbars and side panels can act on the selection.
@@ -37,6 +40,14 @@ export interface DocumentInputOptions {
    * off with `"window"` (a window-wide listener would take these keys from the page).
    */
   extendedKeys?: boolean;
+  /**
+   * CSS selector for parts of the root that do not belong to the document, such
+   * as a side panel inside a root that wraps the whole viewer. A press inside a
+   * match (`target.closest(outside)`, a match within the root) acts as a press
+   * outside the root: it keeps the selection, clears no gap and does not focus
+   * the root. Keys while focus is inside a match are ignored.
+   */
+  outside?: string;
 }
 
 /** Elements whose presses belong to themselves, not to the document root. */
@@ -103,9 +114,20 @@ export function bindDocumentInput(
       ? doc.command("selectAll")
       : doc.command({ nudge: command.nudge });
 
-  // Whether the last primary press landed inside the root. With nothing focused
-  // (BODY: a press on a part that cannot take focus, or a control that drops it),
-  // keys still belong to the document while this holds.
+  const outsideSelector = options.outside;
+  /** In the root, but in a part that is not the document's (`options.outside`). */
+  const inOutsidePart = (target: unknown): boolean => {
+    if (!outsideSelector || !root || !isElement(target)) return false;
+    const part = target.closest(outsideSelector);
+    return part !== null && part !== root && root.contains(part);
+  };
+  /** Inside the root and not in an outside part. */
+  const inDocumentPart = (target: unknown): boolean =>
+    isNode(target) && (root as HTMLElement).contains(target) && !inOutsidePart(target);
+
+  // Whether the last primary press landed in the document's part of the root.
+  // With nothing focused (BODY: a press on a part that cannot take focus, or a
+  // control that drops it), keys still belong to the document while this holds.
   let pressInside = false;
 
   /** Keys with `keyTarget: "root"`: from inside the root, or with nothing focused after a press inside. */
@@ -114,7 +136,7 @@ export function bindDocumentInput(
     if (!active || active === document.body || active === document.documentElement) {
       return pressInside;
     }
-    return isNode(event.target) && (root as HTMLElement).contains(event.target);
+    return inDocumentPart(event.target);
   };
 
   const keyboard = new KeyboardDriver(
@@ -131,7 +153,7 @@ export function bindDocumentInput(
   const onAnyPointerDown = (event: Event): void => {
     const e = event as MouseEvent & { isPrimary?: boolean };
     if (e.isPrimary === false) return;
-    pressInside = isNode(e.target) && (root as HTMLElement).contains(e.target);
+    pressInside = inDocumentPart(e.target);
   };
 
   // Capture phase: a page view that stops the press (or captures the pointer)
@@ -141,6 +163,7 @@ export function bindDocumentInput(
     const e = event as MouseEvent & { isPrimary?: boolean };
     if (e.isPrimary === false) return;
     const target = e.target;
+    if (inOutsidePart(target)) return;
     if (isElement(target) && target !== root && target.closest(INTERACTIVE)) return;
     const onPage =
       isElement(target) && getPageViews(doc).some((view) => view.containsTarget(target));
