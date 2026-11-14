@@ -53,6 +53,17 @@ export interface FixtureState {
   page1: boolean;
   /** Give each page a text layer (plain HTML lines) for the text-highlight tools. */
   text: boolean;
+  /**
+   * Lay the text out like a PDF.js text layer: a `.textLayer` with one
+   * absolutely positioned span per line (the drag bounds and span validation
+   * apply), instead of plain flowing lines.
+   */
+  positioned: boolean;
+  /**
+   * Put the pages in one scrolling container of this height (CSS px), the way
+   * a viewer stacks its pages in one shared scroller; null: no scroller.
+   */
+  scrollerHeight: number | null;
 }
 
 export interface TwoPageFixtureProps extends FixtureState {
@@ -69,10 +80,12 @@ function Page(props: {
   page: PageNumber;
   scale: number;
   text: boolean;
+  positioned: boolean;
   controllerRef: React.MutableRefObject<PageAnnotationController | null>;
 }): React.ReactElement {
-  const { page, scale, text, controllerRef } = props;
+  const { page, scale, text, positioned, controllerRef } = props;
   const [textLayer, setTextLayer] = useState<HTMLElement | null>(null);
+  const lineText = (k: number): string => `Page ${page} line ${k + 1} text`;
 
   return (
     <div
@@ -85,7 +98,35 @@ function Page(props: {
         boxShadow: "0 0 0 1px #888",
       }}
     >
-      {text && (
+      {text && positioned && (
+        <div
+          ref={setTextLayer}
+          data-testid={`text-${page}`}
+          className="textLayer"
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            font: `${14 * scale}px/${TEXT_LINE_HEIGHT * scale}px monospace`,
+            color: "#222",
+          }}
+        >
+          {Array.from({ length: TEXT_LINES }, (_, k) => (
+            <span
+              key={k}
+              style={{
+                position: "absolute",
+                left: 10 * scale,
+                top: (TEXT_TOP + k * TEXT_LINE_HEIGHT) * scale,
+                whiteSpace: "pre",
+              }}
+            >
+              {lineText(k)}
+            </span>
+          ))}
+        </div>
+      )}
+      {text && !positioned && (
         <div
           ref={setTextLayer}
           data-testid={`text-${page}`}
@@ -102,7 +143,7 @@ function Page(props: {
           }}
         >
           {Array.from({ length: TEXT_LINES }, (_, k) => (
-            <div key={k}>{`Page ${page} line ${k + 1} text`}</div>
+            <div key={k}>{lineText(k)}</div>
           ))}
         </div>
       )}
@@ -120,7 +161,8 @@ function Page(props: {
 }
 
 export function TwoPageFixture(props: TwoPageFixtureProps): React.ReactElement {
-  const { scale, tool, page1, text, controllerRefs, docRef, log } = props;
+  const { scale, tool, page1, text, positioned, scrollerHeight, controllerRefs, docRef, log } =
+    props;
   const [shapes, setShapes] = useState<Map<string, DrawShape[]>>(() => new Map());
   const doc = useAnnotationDocument({
     tool,
@@ -133,26 +175,51 @@ export function TwoPageFixture(props: TwoPageFixtureProps): React.ReactElement {
   docRef.current = doc;
   const rootRef = useAnnotationDocumentRoot(doc);
 
+  const pages = (
+    <div
+      ref={rootRef}
+      data-testid="doc-root"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: PAGE_GAP,
+        padding: 20,
+        width: "fit-content",
+      }}
+    >
+      {page1 && (
+        <Page
+          page={1}
+          scale={scale}
+          text={text}
+          positioned={positioned}
+          controllerRef={controllerRefs[0]}
+        />
+      )}
+      <Page
+        page={2}
+        scale={scale}
+        text={text}
+        positioned={positioned}
+        controllerRef={controllerRefs[1]}
+      />
+    </div>
+  );
+
   return (
     <div>
       <input data-testid="outside-input" defaultValue="" />
       <AnnotationDocumentProvider document={doc}>
-        <div
-          ref={rootRef}
-          data-testid="doc-root"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: PAGE_GAP,
-            padding: 20,
-            width: "fit-content",
-          }}
-        >
-          {page1 && (
-            <Page page={1} scale={scale} text={text} controllerRef={controllerRefs[0]} />
-          )}
-          <Page page={2} scale={scale} text={text} controllerRef={controllerRefs[1]} />
-        </div>
+        {scrollerHeight === null ? (
+          pages
+        ) : (
+          <div
+            data-testid="scroller"
+            style={{ height: scrollerHeight, overflowY: "auto", width: "fit-content" }}
+          >
+            {pages}
+          </div>
+        )}
       </AnnotationDocumentProvider>
     </div>
   );
@@ -171,6 +238,8 @@ export interface MountedFixture {
   textLayer(page: PageNumber): HTMLElement;
   /** The element that contains all pages (the document root). */
   root(): HTMLElement;
+  /** The shared scroller around the pages (only with `scrollerHeight`). */
+  scroller(): HTMLElement;
   /** The input outside the root (a side panel). */
   outsideInput(): HTMLInputElement;
   /** Re-render with a new tool, scale or page 1 mounted state (what a toolbar, zoom or virtualiser does). */
@@ -207,6 +276,8 @@ export async function mountTwoPageFixture(
     tool: initial.tool ?? "rect",
     page1: initial.page1 ?? true,
     text: initial.text ?? false,
+    positioned: initial.positioned ?? false,
+    scrollerHeight: initial.scrollerHeight ?? null,
   };
 
   const render = (): void => {
@@ -266,6 +337,11 @@ export async function mountTwoPageFixture(
       return layer;
     },
     root: () => host.querySelector<HTMLElement>('[data-testid="doc-root"]')!,
+    scroller: () => {
+      const scroller = host.querySelector<HTMLElement>('[data-testid="scroller"]');
+      if (!scroller) throw new Error("the fixture has no scroller");
+      return scroller;
+    },
     outsideInput: () =>
       host.querySelector<HTMLInputElement>('[data-testid="outside-input"]')!,
     update: async (next) => {
