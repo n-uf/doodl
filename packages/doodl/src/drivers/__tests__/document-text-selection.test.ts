@@ -556,4 +556,70 @@ describe("drag bounds follow the page when the view scrolls during a drag", () =
     // both lines kept (page units: layer top is -400)
     expect(h!.rects).toHaveLength(2);
   });
+
+  it("keeps the lines when the span rects were measured before the view scrolled", () => {
+    // Pages stacked in one shared scroller: the scroll moves both layers. The
+    // live preview measures (and caches) the spans before the scroll; the
+    // finished selection is checked against them after it.
+    document.body.innerHTML = "";
+    const doc = createAnnotationDocument();
+    doc.setTool("text-highlight");
+    let scrollTop = 0;
+    const lines: Text[][] = [];
+    for (let p = 0; p < 2; p++) {
+      const canvas = document.createElement("canvas");
+      const layer = document.createElement("div");
+      layer.className = "textLayer"; // positioned (PDF.js) layer: spans validate the rects
+      const pageTop = p * 300;
+      layer.getBoundingClientRect = () => rect(0, pageTop - scrollTop, 600, 260);
+      const texts: Text[] = [];
+      for (let k = 0; k < 2; k++) {
+        const span = document.createElement("span");
+        const text = document.createTextNode(`page ${p + 1} line ${k + 1}`);
+        span.appendChild(text);
+        const lineTop = pageTop + 200 + k * 30;
+        span.getBoundingClientRect = () => rect(10, lineTop - scrollTop, 96, LINE_H);
+        layer.appendChild(span);
+        texts.push(text);
+      }
+      lines.push(texts);
+      document.body.append(canvas, layer);
+      createPageView(doc, `p${p + 1}`, canvas, { textLayer: layer });
+    }
+    const [p1, p2] = lines as [Text[], Text[]];
+    const lineRect = (p: number, k: number) =>
+      rect(10, p * 300 + 200 + k * 30 - scrollTop, 96, LINE_H);
+    const selection = window.getSelection()!;
+
+    // press on page 1's first line; the preview runs while the selection grows
+    p1[0]!.parentElement!.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, clientY: 210 })
+    );
+    multiNodeRangeRects = [lineRect(0, 0), lineRect(0, 1)];
+    selection.removeAllRanges();
+    selection.addRange(range(p1[0]!, 0, p1[1]!, 11));
+    document.dispatchEvent(new Event("selectionchange"));
+
+    // the shared scroller scrolls 250px (page 1's first line leaves the view), the
+    // drag ends on page 2's first line
+    scrollTop = 250;
+    multiNodeRangeRects = [lineRect(0, 0), lineRect(0, 1), lineRect(1, 0)];
+    selection.removeAllRanges();
+    selection.addRange(range(p1[0]!, 0, p2[0]!, 11));
+    document.dispatchEvent(new Event("selectionchange"));
+    const endY = lineRect(1, 0).top + 10;
+    document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: endY }));
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientY: endY }));
+    flushFrames();
+
+    const [h1] = highlights(doc, "p1");
+    const [h2] = highlights(doc, "p2");
+    expect(h1).toBeDefined();
+    expect(h2).toBeDefined();
+    // page 1 keeps both lines (page units: 200 and 230), page 2 its first line
+    expect(h1!.rects.map((r) => r.y)).toEqual([200, 230]);
+    expect(h2!.rects.map((r) => r.y)).toEqual([200]);
+    expect(h2!.groupId).toBe(h1!.groupId);
+    expect(doc.undoCount).toBe(1);
+  });
 });

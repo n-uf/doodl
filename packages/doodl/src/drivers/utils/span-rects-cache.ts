@@ -7,6 +7,12 @@
  * PDF text layers render text as positioned span elements. By caching
  * their rects, we can efficiently validate which selection rects
  * correspond to actual text vs phantom blank-zone rects.
+ *
+ * The rects are viewport (client) rects, and a selection is compared with
+ * them in viewport coordinates at the moment it is read. When the container
+ * moved in the viewport since the rects were measured (the view scrolled
+ * during a drag), the cached rects are moved by the same amount, so they stay
+ * on the text they were measured on.
  */
 
 // =============================================================================
@@ -50,36 +56,33 @@ export interface SpanRectsCache {
  */
 export function createSpanRectsCache(container: HTMLElement): SpanRectsCache {
   let cachedRects: DOMRect[] | null = null;
+  // Where the container was in the viewport when `cachedRects` were measured.
+  let cachedAt: { left: number; top: number } | null = null;
 
   return {
     getRects(): DOMRect[] {
-      if (cachedRects !== null) {
+      const box = container.getBoundingClientRect();
+      if (cachedRects !== null && cachedAt !== null) {
+        const dx = box.left - cachedAt.left;
+        const dy = box.top - cachedAt.top;
+        if (dx !== 0 || dy !== 0) {
+          // The container moved (the view scrolled): move the rects with it.
+          cachedRects = cachedRects.map(
+            (r) => new DOMRect(r.x + dx, r.y + dy, r.width, r.height)
+          );
+          cachedAt = { left: box.left, top: box.top };
+        }
         return cachedRects;
       }
 
-      const rects: DOMRect[] = [];
-      const spans = container.querySelectorAll("span");
-
-      for (const span of spans) {
-        // Skip empty or whitespace-only spans
-        const text = span.textContent;
-        if (!text || text.trim().length === 0) {
-          continue;
-        }
-
-        const rect = span.getBoundingClientRect();
-        // Skip zero-dimension spans
-        if (rect.width > 0 && rect.height > 0) {
-          rects.push(rect);
-        }
-      }
-
-      cachedRects = rects;
-      return rects;
+      cachedRects = getSpanRects(container);
+      cachedAt = { left: box.left, top: box.top };
+      return cachedRects;
     },
 
     clear(): void {
       cachedRects = null;
+      cachedAt = null;
     },
 
     hasRects(): boolean {
