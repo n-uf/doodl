@@ -623,3 +623,82 @@ describe("drag bounds follow the page when the view scrolls during a drag", () =
     expect(doc.undoCount).toBe(1);
   });
 });
+
+describe("the press point stays the anchor when the browser moves it", () => {
+  // Chrome restarts a drag whose selection is still a caret once the view
+  // scrolls: the native anchor jumps to the pointer (page chrome, the next page).
+  const pressAt = (target: Node, y: number, init: MouseEventInit = {}) =>
+    target.parentElement!.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, clientY: y, detail: 1, ...init })
+    );
+
+  it("rebuilds the range from the press caret, and the native selection with it", () => {
+    const f = setup();
+    const [p1, p2] = f.pages;
+    const selection = window.getSelection()!;
+    pressAt(p1!.text, 15);
+    // the press places the caret mid-word ("page o|ne text": offset 6)
+    selection.collapse(p1!.text, 6);
+    document.dispatchEvent(new Event("selectionchange"));
+    // the browser re-anchors: the selection now runs from page two's start
+    selection.setBaseAndExtent(p2!.text, 0, p2!.text, 4);
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(selection.anchorNode).toBe(p1!.text);
+    expect(selection.anchorOffset).toBe(6);
+    expect(selection.focusNode).toBe(p2!.text);
+    expect(selection.focusOffset).toBe(4);
+
+    // and even if the browser moves it once more just before the release
+    selection.setBaseAndExtent(p2!.text, 0, p2!.text, 4);
+    f.release(215);
+    expect(highlights(f.doc, "p1")[0]!.text).toBe("ne text");
+    expect(highlights(f.doc, "p2")[0]!.text).toBe("page");
+    expect(highlights(f.doc, "p2")[0]!.groupId).toBe(highlights(f.doc, "p1")[0]!.groupId);
+    expect(f.doc.undoCount).toBe(1);
+  });
+
+  it("a caret the browser moved into page chrome still selects from the press point", () => {
+    const f = setup();
+    const [p1] = f.pages;
+    const selection = window.getSelection()!;
+    pressAt(p1!.text, 15);
+    selection.collapse(p1!.text, 5);
+    document.dispatchEvent(new Event("selectionchange"));
+    // the caret jumped into the chrome under the pointer and stayed a caret
+    selection.collapse(f.gaps[0]!, 3);
+    f.release(150);
+    expect(highlights(f.doc, "p1")[0]!.text).toBe("one text");
+    expect(highlights(f.doc, "p2")).toHaveLength(0);
+  });
+
+  it("works backwards: the press on page two stays the anchor", () => {
+    const f = setup();
+    const [p1, p2] = f.pages;
+    const selection = window.getSelection()!;
+    pressAt(p2!.text, 215);
+    selection.collapse(p2!.text, 4);
+    document.dispatchEvent(new Event("selectionchange"));
+    // re-anchored on page one, focus on page one's "text"
+    selection.setBaseAndExtent(p1!.text, 13, p1!.text, 9);
+    f.release(15);
+    expect(highlights(f.doc, "p1")[0]!.text).toBe("text");
+    expect(highlights(f.doc, "p2")[0]!.text).toBe("page");
+    expect(f.doc.undoCount).toBe(1);
+  });
+
+  it.each([
+    ["a double-click", { detail: 2 }],
+    ["a Shift+click", { shiftKey: true }],
+  ])("%s keeps the browser's selection as it is", (_name, init) => {
+    const f = setup();
+    const [p1, p2] = f.pages;
+    const selection = window.getSelection()!;
+    pressAt(p1!.text, 15, init);
+    selection.setBaseAndExtent(p2!.text, 0, p2!.text, 4);
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(selection.anchorNode).toBe(p2!.text);
+    f.release(240);
+    expect(highlights(f.doc, "p1")).toHaveLength(0);
+    expect(highlights(f.doc, "p2")[0]!.text).toBe("page");
+  });
+});

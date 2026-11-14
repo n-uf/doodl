@@ -7,6 +7,9 @@
  *
  * - a press in any page's text layer starts the gesture; the drag may end
  *   anywhere (the next page, the gap between pages, page chrome);
+ * - the press point stays the anchor of a drag, also when the browser moves
+ *   the native anchor (Chrome does, for a drag that scrolls while its
+ *   selection is still a caret): see `_anchoredRange`;
  * - when the selection is finished it is split by the text layers it crosses
  *   (`clipRangeToElement`): each page gets its own rects and its own text, and
  *   the gap, the page chrome and anything outside a text layer contribute
@@ -88,13 +91,32 @@ interface ResolvedRange {
   whole: boolean;
 }
 
+/** The range a gesture selects; `rebuilt` when it is not the browser's selection. */
+interface AnchoredRange {
+  range: Range;
+  rebuilt: boolean;
+}
+
 interface SurfaceGesture {
   spanRects: SpanRectsCache;
   validateSpans: boolean;
 }
 
+/** A caret: a boundary point of the DOM. */
+interface Caret {
+  node: Node;
+  offset: number;
+}
+
 interface Gesture {
   start: TextSelectionSurface;
+  /**
+   * Where the press placed the caret, the anchor of the drag (null: the
+   * browser's anchor is kept, e.g. a double-click or a Shift+click).
+   */
+  press: Caret | null;
+  /** Whether the press may still be taken from the first selection seen. */
+  pressPending: boolean;
   dragTracker: DragBoundsTracker;
   /** Drag bounds in the frame of the start layer, so scrolling during the drag keeps them valid. */
   dragBounds: Pick<DragBoundsTracker, "isRectWithinBounds">;
@@ -133,6 +155,56 @@ export function clipRangeToElement(
   if (startsBefore) clipped.setStart(full.startContainer, full.startOffset);
   if (endsAfter) clipped.setEnd(full.endContainer, full.endOffset);
   return clipped.collapsed ? null : { range: clipped, whole: false };
+}
+
+/** The caret under a client point (null when the browser cannot tell). */
+function caretFromPoint(doc: Document, x: number, y: number): Caret | null {
+  const d = doc as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  try {
+    if (typeof d.caretPositionFromPoint === "function") {
+      const position = d.caretPositionFromPoint(x, y);
+      if (position) return { node: position.offsetNode, offset: position.offset };
+    }
+    if (typeof d.caretRangeFromPoint === "function") {
+      const range = d.caretRangeFromPoint(x, y);
+      if (range) return { node: range.startContainer, offset: range.startOffset };
+    }
+  } catch {
+    // no caret at that point
+  }
+  return null;
+}
+
+/** Whether the client point lies on the selection's (non-collapsed) range. */
+function isPointInSelection(selection: Selection, x: number, y: number): boolean {
+  if (selection.rangeCount === 0 || selection.isCollapsed) return false;
+  const rects = selection.getRangeAt(0).getClientRects?.() ?? [];
+  for (const rect of Array.from(rects)) {
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true;
+  }
+  return false;
+}
+
+/**
+ * The range from `anchor` to the selection's focus, in document order (the
+ * focus may lie before the anchor: a backwards drag).
+ */
+function rangeFromCaret(anchor: Caret, selection: Selection): Range | null {
+  const { focusNode, focusOffset } = selection;
+  if (!focusNode) return null;
+  const range = anchor.node.ownerDocument!.createRange();
+  try {
+    range.setStart(anchor.node, anchor.offset);
+    range.setEnd(anchor.node, anchor.offset);
+    if (range.comparePoint(focusNode, focusOffset) < 0) range.setStart(focusNode, focusOffset);
+    else range.setEnd(focusNode, focusOffset);
+  } catch {
+    return null;
+  }
+  return range;
 }
 
 function inDocumentOrder(a: HTMLElement, b: HTMLElement): number {
@@ -298,6 +370,22 @@ export class DocumentTextSelection {
     this._hasPendingFinalization = false;
 
     const startLayer = this._enabled.get(start)!;
+
+    // The press point anchors the drag. Only a plain press places a caret
+    // there: a double/triple-click selects a word or line, a Shift+click
+    // extends the current selection, and a press on a selection may drag it.
+    const selection = startLayer.ownerDocument.getSelection();
+    const plainPress =
+      e.button === 0 &&
+      e.detail <= 1 &&
+      !e.shiftKey &&
+      !(selection && isPointInSelection(selection, e.clientX, e.clientY));
+    let press: Caret | null = null;
+    if (plainPress) {
+      const caret = caretFromPoint(startLayer.ownerDocument, e.clientX, e.clientY);
+      if (caret && startLayer.contains(caret.node)) press = caret;
+    }
+
     const top0 = startLayer.getBoundingClientRect().top;
     let lastShift = 0;
     const shift = (): number => {
@@ -320,6 +408,8 @@ export class DocumentTextSelection {
     }
     this._gesture = {
       start,
+      press,
+      pressPending: plainPress,
       dragTracker,
       dragBounds: {
         isRectWithinBounds: (rect, tolerance) => {
@@ -362,9 +452,11 @@ export class DocumentTextSelection {
     if (!this._isSelecting || !g) return;
 
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+    if (!selection) return;
+    const anchored = this._anchoredRange(selection, g, true);
+    if (!anchored) return;
 
-    const resolved = this._resolveRanges(selection, g);
+    const resolved = this._resolveRanges(anchored, selection, g);
     if (resolved.length === 0) return;
 
     const shown = new Set<TextSelectionSurface>();
@@ -397,19 +489,20 @@ export class DocumentTextSelection {
     if (!g) return;
 
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    const anchored = selection ? this._anchoredRange(selection, g, false) : null;
+    if (!selection || !anchored) {
       this._end();
       return;
     }
 
-    const resolved = this._resolveRanges(selection, g);
+    const resolved = this._resolveRanges(anchored, selection, g);
     if (resolved.length === 0) {
       this._end();
       return;
     }
 
     const startOptions = g.start.getTextSelectionOptions();
-    const text = selection.toString();
+    const text = anchored.rebuilt ? anchored.range.toString() : selection.toString();
     if (text.length < (startOptions.minSelectionLength ?? 1)) {
       this._end();
       return;
@@ -463,12 +556,17 @@ export class DocumentTextSelection {
    * edges. Whatever lies outside every text layer (the gap between pages, page
    * chrome, side panels) belongs to no page.
    */
-  private _resolveRanges(selection: Selection, g: Gesture): ResolvedRange[] {
-    if (selection.rangeCount === 0) return [];
-    const range = selection.getRangeAt(0);
+  private _resolveRanges(
+    anchored: AnchoredRange,
+    selection: Selection,
+    g: Gesture
+  ): ResolvedRange[] {
+    const { range, rebuilt } = anchored;
     const candidates: [TextSelectionSurface, HTMLElement][] = [];
     for (const [surface, layer] of this._enabled) {
-      if (g.surfaces.has(surface) && isSelectionWithinContainer(selection, layer)) {
+      if (!g.surfaces.has(surface)) continue;
+      // a rebuilt range is not the selection: clipping alone says which pages it reaches
+      if (rebuilt || isSelectionWithinContainer(selection, layer)) {
         candidates.push([surface, layer]);
       }
     }
@@ -479,6 +577,51 @@ export class DocumentTextSelection {
       if (clip) resolved.push({ surface, ...clip });
     }
     return resolved;
+  }
+
+  /**
+   * The range the gesture selects: from the press point to the selection's
+   * focus. Null when it selects nothing (a caret).
+   *
+   * Chrome re-anchors a drag whose selection is still a caret (a press with
+   * no move yet, or moves only over non-selectable space such as PDF.js's
+   * `endOfContent`): once the view scrolls, its next drag moves restart the
+   * selection at the pointer, so the press point is lost. When the
+   * selection's anchor is no longer the press caret, the range is rebuilt
+   * from the press caret to the current focus and, while the drag runs
+   * (`repair`), the native selection is set to it too, so the browser goes on
+   * extending from the press point. Where the anchor is the press caret (a
+   * drag inside one page, word/line selection, keyboard selection) the
+   * browser's selection is used as it is.
+   */
+  private _anchoredRange(selection: Selection, g: Gesture, repair: boolean): AnchoredRange | null {
+    if (selection.rangeCount === 0) return null;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    // The browser's own caret at the press is the truth: the first selection
+    // seen in the gesture still has it (a re-anchor needs a scroll first).
+    if (g.pressPending) {
+      g.pressPending = false;
+      const layer = this._enabled.get(g.start);
+      if (anchorNode && layer?.contains(anchorNode)) {
+        g.press = { node: anchorNode, offset: anchorOffset };
+      }
+    }
+    // a text layer that re-rendered dropped the press node: keep the browser's anchor
+    if (g.press && !g.press.node.isConnected) g.press = null;
+    const press = g.press;
+    if (!press || (anchorNode === press.node && anchorOffset === press.offset)) {
+      return selection.isCollapsed ? null : { range: selection.getRangeAt(0), rebuilt: false };
+    }
+
+    const range = rangeFromCaret(press, selection);
+    if (repair && focusNode) {
+      try {
+        selection.setBaseAndExtent(press.node, press.offset, focusNode, focusOffset);
+      } catch {
+        // the rebuilt range still drives the preview and the commit
+      }
+    }
+    return range && !range.collapsed ? { range, rebuilt: true } : null;
   }
 
   /**
