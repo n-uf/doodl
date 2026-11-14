@@ -53,6 +53,11 @@ export interface ViewerOptions extends Partial<ViewerState> {
   source?: string | File;
   /** Mount under `<StrictMode>`, which replays effects on the loaded tree. */
   strict?: boolean;
+  /**
+   * Mount the viewer in one scrolling container of this height (CSS px), the
+   * way a host stacks the pages in a shared scroller (`scroller()` returns it).
+   */
+  scrollerHeight?: number;
 }
 
 /** The fixture PDF as a `File`, the way a host that let the user open one holds it. */
@@ -164,6 +169,8 @@ export interface MountedViewer {
   canvas(page: PageNumber): HTMLCanvasElement;
   /** The element that contains all pages (the document root). */
   root(): HTMLElement;
+  /** The element the viewer is mounted in (the shared scroller with `scrollerHeight`). */
+  scroller(): HTMLElement;
   /** Re-render with a new tool, scale or view mode. */
   update(next: Partial<ViewerState>): Promise<void>;
   /** Wait until the annotation layer of a page is live (after a page change). */
@@ -184,6 +191,11 @@ export async function until<T>(read: () => T | null | undefined | false): Promis
 /** Mount the viewer into `document.body` and wait until the PDF is rendered and its layers are live. */
 export async function mountViewer(options: ViewerOptions = {}): Promise<MountedViewer> {
   const host = document.createElement("div");
+  if (options.scrollerHeight !== undefined) {
+    host.style.height = `${options.scrollerHeight}px`;
+    host.style.overflowY = "auto";
+    host.style.width = "fit-content";
+  }
   document.body.appendChild(host);
   const root: Root = createRoot(host);
 
@@ -248,6 +260,7 @@ export async function mountViewer(options: ViewerOptions = {}): Promise<MountedV
       return canvas;
     },
     root: () => host.querySelector<HTMLElement>(".viewer-root")!,
+    scroller: () => host,
     update: async (next) => {
       state = { ...state, ...next };
       render();

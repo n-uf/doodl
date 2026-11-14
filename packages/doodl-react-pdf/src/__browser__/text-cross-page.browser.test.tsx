@@ -11,6 +11,7 @@
 import { userEvent } from "@vitest/browser/context";
 import type { DrawShape } from "@n-uf/doodl";
 import { afterEach, describe, expect, it } from "vitest";
+import { moveTo, press, release, wheel } from "./mouse";
 import {
   mountViewer,
   until,
@@ -141,4 +142,76 @@ describe("PdfAnnotationViewer: text-highlight drag across a page break", () => {
     expect("groupId" in h1[0]!).toBe(false);
     expect(vw().doc.undoCount).toBe(1);
   });
+});
+
+// The pages in one shared scroller, too short to show page 1's line and page 2's
+// at once: a real mouse presses on page 1, the preview runs, the scroller scrolls
+// while the button is held (page 1's line leaves the view), the drag ends on page 2.
+describe("PdfAnnotationViewer: text-highlight drag across a page break while the scroller scrolls", () => {
+  const SCROLLER_HEIGHT = 150;
+
+  function clientPoint(layer: HTMLElement, at: Point): Point {
+    const box = layer.getBoundingClientRect();
+    return { x: box.left + at.x, y: box.top + at.y };
+  }
+
+  async function scrollingDrag(scroll: "wheel" | "script"): Promise<void> {
+    const [layer1, layer2] = [await textLayer(1), await textLayer(2)];
+    const scroller = vw().scroller();
+    const box = scroller.getBoundingClientRect();
+    // the scroller cannot show both ends of the drag
+    const target = clientPoint(layer2, TO_PAGE_2.at).y;
+    expect(target).toBeGreaterThan(box.bottom);
+    // scroll until page 2's line is in the middle of the scroller (whole wheel notches)
+    const px = Math.ceil((target - box.top - SCROLLER_HEIGHT / 2) / 50) * 50;
+
+    const a = clientPoint(layer1, FROM_PAGE_1.at);
+    await moveTo(a.x, a.y);
+    await press();
+    await moveTo(a.x + 15, a.y, 3);
+    await settle();
+
+    if (scroll === "wheel") {
+      for (let left = px; left > 0; left -= 50) await wheel(Math.min(50, left));
+    } else {
+      scroller.scrollTop += px;
+    }
+    await until(() => scroller.scrollTop >= px - 10);
+    await settle();
+    // page 1's line is above the scroller now
+    expect(clientPoint(layer1, FROM_PAGE_1.at).y).toBeLessThan(
+      scroller.getBoundingClientRect().top,
+    );
+
+    const b = clientPoint(layer2, TO_PAGE_2.at);
+    // the release point is in view (no autoscroll moves it away)
+    expect(b.y).toBeGreaterThan(box.top);
+    expect(b.y).toBeLessThan(box.bottom);
+    await moveTo(b.x, b.y, 6);
+    await release();
+    await settle();
+  }
+
+  for (const scroll of ["wheel", "script"] as const) {
+    it(`keeps page 1's part (${scroll} scroll)`, async () => {
+      viewer = await mountViewer({
+        tool: "text-highlight",
+        viewMode: "scroll",
+        scrollerHeight: SCROLLER_HEIGHT,
+      });
+      await waitForTextLayers();
+
+      await scrollingDrag(scroll);
+
+      const h1 = highlightsOf(1);
+      const h2 = highlightsOf(2);
+      expect(h1).toHaveLength(1);
+      expect(h2).toHaveLength(1);
+      expect(h1[0]!.text).toMatch(/ne$/);
+      expect(h2[0]!.text.startsWith("Page")).toBe(true);
+      expect(h2[0]!.groupId).toBe(h1[0]!.groupId);
+      expect(h1[0]!.groupId).toBeTruthy();
+      expect(vw().doc.undoCount).toBe(1);
+    });
+  }
 });

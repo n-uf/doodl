@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { mouse } from "./src/__browser__/mouse-command";
 
 /**
  * Browser-mode checks (real Chromium via Playwright, headless).
@@ -36,6 +37,8 @@ export default defineConfig({
       instances: [{ browser: "chromium" }],
       viewport: { width: 800, height: 900 },
       screenshotFailures: false,
+      // a real mouse a test can hold down while it scrolls (src/__browser__/mouse.ts)
+      commands: { mouse },
     },
   },
 });
