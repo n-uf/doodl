@@ -13,6 +13,7 @@
  * out of view.
  */
 
+import { userEvent } from "@vitest/browser/context";
 import type { DrawShape } from "@n-uf/doodl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { moveTo, press, release, wheel } from "./mouse";
@@ -264,5 +265,131 @@ describe("text-unhighlight across a page break while the shared scroller scrolls
     expect(highlightsOf(1)).toHaveLength(0);
     expect(highlightsOf(2)).toHaveLength(0);
     expect(fx().doc.undoCount).toBe(2);
+  });
+});
+
+/**
+ * Chrome re-anchors a drag whose selection is still a bare caret: after a
+ * press with no move yet (or moves only over non-selectable space), a scroll
+ * makes its next drag moves restart the selection at the pointer, so the
+ * press point is lost and page 1 would keep nothing. The driver keeps the
+ * press point as the anchor whatever the browser does.
+ */
+describe("a drag pressed mid-word that scrolls before the selection grows", () => {
+  /** Mid-word in "line" of page 1's line 8 ("Page 1 l|ine 8 text"). */
+  const MID_WORD: At = { page: 1, x: 81, line: TEXT_LINES - 1 };
+
+  /** Press at `from` and hold still, wheel the scroller, dwell at each of `via`, release at `to`. */
+  async function pressScrollDwell(
+    from: At,
+    px: number,
+    via: (() => { x: number; y: number })[],
+    to: At,
+    beforeRelease?: () => void,
+  ): Promise<number> {
+    const a = clientPoint(from);
+    await moveTo(a.x, a.y);
+    await press();
+    await settle();
+    const scroller = fx().scroller();
+    const top0 = scroller.scrollTop;
+    const sign = Math.sign(px);
+    for (let left = Math.abs(px); left > 0; left -= 50) await wheel(sign * Math.min(50, left));
+    const scrolled = (await scrollSettled()) - top0;
+    for (const point of via) {
+      const p = point();
+      await moveTo(p.x, p.y, 4);
+      for (let i = 0; i < 4; i++) {
+        await moveTo(p.x + (i % 2), p.y);
+        await wait(30);
+      }
+    }
+    const b = clientPoint(to);
+    await moveTo(b.x, b.y, 6);
+    await settle();
+    beforeRelease?.();
+    await release();
+    await settle();
+    return scrolled;
+  }
+
+  /** The middle of the gap between the pages, now. */
+  const inGap = (): { x: number; y: number } => {
+    const p1 = fx().textLayer(1).getBoundingClientRect();
+    const p2 = fx().textLayer(2).getBoundingClientRect();
+    return { x: p1.left + 150, y: (p1.bottom + p2.top) / 2 };
+  };
+
+  /** Page 1 below its last line (no text there), now. */
+  const belowPage1Text = (): { x: number; y: number } => {
+    const p1 = fx().textLayer(1).getBoundingClientRect();
+    return { x: p1.left + 250, y: p1.bottom - 4 };
+  };
+
+  function expectPage1FromMidWord(): void {
+    const h1 = highlightsOf(1);
+    const h2 = highlightsOf(2);
+    expect(h1).toHaveLength(1);
+    expect(h2).toHaveLength(1);
+    expect(linesOf(h1[0]!)).toEqual([TEXT_LINES - 1, TEXT_LINES]);
+    // it starts mid-word, where the press was
+    expect(h1[0]!.text).toContain(`${TEXT_LINES - 1} text`);
+    expect(h1[0]!.text).not.toContain(`Page 1 line ${TEXT_LINES - 1}`);
+    expect(h1[0]!.text).toContain(`Page 1 line ${TEXT_LINES} text`);
+    expect(linesOf(h2[0]!)).toEqual([1]);
+    expect(h2[0]!.text.startsWith("Page 2")).toBe(true);
+    expect(h2[0]!.groupId).toBe(h1[0]!.groupId);
+    expect(h1[0]!.groupId).toBeTruthy();
+    expect(fx().doc.undoCount).toBe(1);
+  }
+
+  it("keeps page 1's part when the pointer dwells in the gap between the pages", async () => {
+    let native: { anchorOnPage1: boolean; focusOnPage2: boolean } | null = null;
+    const scrolled = await pressScrollDwell(MID_WORD, 200, [inGap], TO_PAGE_2, () => {
+      const selection = window.getSelection()!;
+      native = {
+        anchorOnPage1: fx().textLayer(1).contains(selection.anchorNode),
+        focusOnPage2: fx().textLayer(2).contains(selection.focusNode),
+      };
+    });
+    expect(scrolled).toBeGreaterThanOrEqual(190);
+    // the browser's own selection runs from the press point too while the button is held
+    expect(native).toEqual({ anchorOnPage1: true, focusOnPage2: true });
+    expectPage1FromMidWord();
+  });
+
+  it("a double-click still highlights the word under the pointer", async () => {
+    const a = clientPoint({ page: 1, x: 81, line: 3 });
+    await userEvent.dblClick(fx().textLayer(1), {
+      position: { x: a.x - fx().textLayer(1).getBoundingClientRect().left, y: lineY(3) },
+    } as Parameters<typeof userEvent.dblClick>[1]);
+    await settle();
+    const h1 = highlightsOf(1);
+    expect(h1).toHaveLength(1);
+    expect(h1[0]!.text.trim()).toBe("line");
+    expect(highlightsOf(2)).toHaveLength(0);
+  });
+
+  it("keeps page 1's part when the pointer dwells on page 1 below its text, then in the gap", async () => {
+    const scrolled = await pressScrollDwell(MID_WORD, 100, [belowPage1Text, inGap], TO_PAGE_2);
+    expect(scrolled).toBeGreaterThanOrEqual(90);
+    expectPage1FromMidWord();
+  });
+
+  it("keeps page 2's part when the drag goes backwards from page 2 into page 1", async () => {
+    fx().scroller().scrollTop = 220;
+    await scrollSettled();
+    // mid-word in "line" of page 2's line 2, scroll up, dwell in the gap, release on page 1's last line
+    await pressScrollDwell({ page: 2, x: 81, line: 2 }, -150, [inGap], { page: 1, x: 30, line: TEXT_LINES });
+    const h1 = highlightsOf(1);
+    const h2 = highlightsOf(2);
+    expect(h1).toHaveLength(1);
+    expect(h2).toHaveLength(1);
+    expect(linesOf(h1[0]!)).toEqual([TEXT_LINES]);
+    expect(linesOf(h2[0]!)).toEqual([1, 2]);
+    expect(h2[0]!.text).toContain("Page 2 line 1 text");
+    expect(h2[0]!.text).not.toContain("2 text");
+    expect(h2[0]!.groupId).toBe(h1[0]!.groupId);
+    expect(fx().doc.undoCount).toBe(1);
   });
 });
