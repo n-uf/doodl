@@ -155,7 +155,14 @@ describe("PdfAnnotationViewer: text-highlight drag across a page break while the
     return { x: box.left + at.x, y: box.top + at.y };
   }
 
-  async function scrollingDrag(scroll: "wheel" | "script"): Promise<void> {
+  /**
+   * `grow`: the selection grows along page 1's line before the scroll. `still`:
+   * the pointer holds still after the press, so the selection is still a
+   * caret when the view scrolls, then dwells in the gap between the pages and
+   * the view scrolls on: Chrome then restarts the native selection at the
+   * pointer, off page 1.
+   */
+  async function scrollingDrag(scroll: "wheel" | "script", mode: "grow" | "still" = "grow"): Promise<void> {
     const [layer1, layer2] = [await textLayer(1), await textLayer(2)];
     const scroller = vw().scroller();
     const box = scroller.getBoundingClientRect();
@@ -164,20 +171,46 @@ describe("PdfAnnotationViewer: text-highlight drag across a page break while the
     expect(target).toBeGreaterThan(box.bottom);
     // scroll until page 2's line is in the middle of the scroller (whole wheel notches)
     const px = Math.ceil((target - box.top - SCROLLER_HEIGHT / 2) / 50) * 50;
+    const gapAt = (): Point => {
+      const page1 = layer1.getBoundingClientRect();
+      return { x: page1.left + 150, y: (page1.bottom + layer2.getBoundingClientRect().top) / 2 };
+    };
+    const scrollBy = async (by: number): Promise<void> => {
+      const end = scroller.scrollTop + by;
+      if (scroll === "wheel") {
+        for (let left = by; left > 0; left -= 50) await wheel(Math.min(50, left));
+      } else {
+        scroller.scrollTop = end;
+      }
+      await until(() => scroller.scrollTop >= end - 10);
+      await settle();
+    };
+    const dwell = async (at: Point): Promise<void> => {
+      await moveTo(at.x, at.y, 4);
+      for (let i = 0; i < 4; i++) {
+        await moveTo(at.x + (i % 2), at.y);
+        await settle();
+      }
+    };
 
     const a = clientPoint(layer1, FROM_PAGE_1.at);
     await moveTo(a.x, a.y);
     await press();
-    await moveTo(a.x + 15, a.y, 3);
-    await settle();
-
-    if (scroll === "wheel") {
-      for (let left = px; left > 0; left -= 50) await wheel(Math.min(50, left));
+    if (mode === "grow") {
+      await moveTo(a.x + 15, a.y, 3);
+      await settle();
+      await scrollBy(px);
     } else {
-      scroller.scrollTop += px;
+      await settle();
+      // bring the gap into view, dwell there, scroll on from there
+      const first = Math.max(50, Math.floor((gapAt().y - box.top - 20) / 50) * 50);
+      await scrollBy(first);
+      const gap = gapAt();
+      expect(gap.y).toBeGreaterThan(box.top);
+      expect(gap.y).toBeLessThan(box.bottom);
+      await dwell(gap);
+      if (px > first) await scrollBy(px - first);
     }
-    await until(() => scroller.scrollTop >= px - 10);
-    await settle();
     // page 1's line is above the scroller now
     expect(clientPoint(layer1, FROM_PAGE_1.at).y).toBeLessThan(
       scroller.getBoundingClientRect().top,
@@ -214,4 +247,26 @@ describe("PdfAnnotationViewer: text-highlight drag across a page break while the
       expect(vw().doc.undoCount).toBe(1);
     });
   }
+
+  it("keeps page 1's part from the press point when the selection is still a caret as the view scrolls", async () => {
+    viewer = await mountViewer({
+      tool: "text-highlight",
+      viewMode: "scroll",
+      scrollerHeight: SCROLLER_HEIGHT,
+    });
+    await waitForTextLayers();
+
+    await scrollingDrag("wheel", "still");
+
+    const h1 = highlightsOf(1);
+    const h2 = highlightsOf(2);
+    expect(h1).toHaveLength(1);
+    expect(h2).toHaveLength(1);
+    // from the press over the "o" of "one" to the line's end
+    expect(h1[0]!.text).toMatch(/ne$/);
+    expect(h1[0]!.text).not.toContain("Page");
+    expect(h2[0]!.text.startsWith("Page")).toBe(true);
+    expect(h2[0]!.groupId).toBe(h1[0]!.groupId);
+    expect(vw().doc.undoCount).toBe(1);
+  });
 });
