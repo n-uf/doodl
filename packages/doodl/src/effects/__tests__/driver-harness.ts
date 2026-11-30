@@ -78,3 +78,72 @@ export function pingCalls(
   const without = renderPingFrame({ ...args, effects: [] });
   return withEffects.slice(without.length - 1, withEffects.length - 1);
 }
+
+/** What one frame drew of the spotlight's dim. */
+export interface DimFrame {
+  /** Alpha of every dim fill in the frame (so two stacked dims show as two). */
+  alphas: number[];
+  /** Cut-out rects in the frame, across all dims. */
+  cutouts: number;
+}
+
+/**
+ * One RenderDriver kept across frames, so layer lifetimes can be followed
+ * over time. `frame(now)` renders at `now` with the given effects and shapes.
+ */
+export function createPingStage(canvas = { width: 400, height: 300 }) {
+  registerBuiltinShapes();
+  const { ctx, log } = createRecordingContext();
+  const fake = {
+    ...canvas,
+    style: {},
+    getContext: () => ctx,
+  } as unknown as HTMLCanvasElement;
+  let now = 0;
+  let shapes: HarnessShape[] = [];
+  let effects: PingEffect[] = [];
+
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const driver = new RenderDriver(
+    fake,
+    {
+      getShapes: () => shapes.map(rectShape),
+      getSelectedIds: () => new Set<string>(),
+      getPreviewShape: () => null,
+      getPingEffects: () => effects,
+    },
+    { scale: 1, rendering: { enableHighDPI: false } },
+  );
+
+  return {
+    frame(args: {
+      now: number;
+      shapes: HarnessShape[];
+      effects: PingEffect[];
+    }): DimFrame {
+      now = args.now;
+      shapes = args.shapes;
+      effects = args.effects;
+      log.length = 0;
+      driver.renderNow();
+      const alphas: number[] = [];
+      for (const [name, value] of log) {
+        const m = name === "set:fillStyle" && /^rgba\(8,10,16,([\d.e-]+)\)$/.exec(String(value));
+        if (m) alphas.push(Number(m[1]));
+      }
+      // each rect shape draws one `rect` itself, each dim one for the canvas
+      const rects = log.filter(([n]) => n === "rect").length;
+      return {
+        alphas,
+        cutouts: Math.max(0, rects - alphas.length - args.shapes.length),
+      };
+    },
+    destroy() {
+      driver.destroy();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    },
+  };
+}

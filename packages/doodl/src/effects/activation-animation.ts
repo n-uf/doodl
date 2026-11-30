@@ -50,23 +50,31 @@ export interface ActivationLayerShape {
 }
 
 /**
- * What a layer renderer gets: one pass for a whole run, not one per shape.
+ * What a layer renderer gets: one pass per frame for every active shape of
+ * its type, whichever call started them.
  */
 export interface ActivationLayerFrame {
-  /** Progress 0..1 of the whole run, first shape's start to last shape's end. */
-  t: number;
+  /**
+   * The layer's fade level, 0..1. The layer has its own lifetime: it fades in
+   * when the first run of the type starts, holds while any run is active, and
+   * fades out as the last one ends. It never jumps when runs join. Scale your
+   * drawing by it.
+   */
+  level: number;
+  /** Milliseconds since the layer started. */
+  elapsed: number;
   /** Canvas size in logical units. */
   width: number;
   height: number;
   /** Current render scale (CSS px per logical unit). */
   scale: number;
-  /** Every shape in the run. */
+  /** Every active shape of the type. */
   shapes: readonly ActivationLayerShape[];
 }
 
 /**
- * Draws once per frame for all shapes of a run, before their own renderers
- * (for example a dim layer with a hole per shape).
+ * Draws at most once per frame per type, before the shapes' own renderers (for
+ * example a dim layer with a hole per shape).
  */
 export type ActivationLayerRenderer = (
   ctx: CanvasRenderingContext2D,
@@ -78,8 +86,9 @@ const LAYER_RENDERERS = new Map<string, ActivationLayerRenderer>();
 
 /**
  * Register or replace an activation animation strategy by name.
- * An optional `layer` renderer draws once per frame for all shapes of a run,
- * before the per-shape `renderer` (the built-in `"spotlight"` dims with it).
+ * An optional `layer` renderer draws at most once per frame for all active
+ * shapes of the type, before the per-shape `renderer` (the built-in
+ * `"spotlight"` dims with it).
  */
 export function registerActivationAnimation(
   type: string,
@@ -257,10 +266,10 @@ const renderSpotlight: ActivationAnimationRenderer = (ctx, frame) => {
 
 /**
  * The spotlight's dim layer: the canvas covered, each shape's bounds (padded
- * 4 px) cut out. `t` is the progress of the whole run.
+ * 4 px) cut out. Its alpha is the layer's fade level times 0.5.
  */
 const renderSpotlightDim: ActivationLayerRenderer = (ctx, layer) => {
-  const a = envelope(layer.t, 0.15, 0.7) * 0.5;
+  const a = layer.level * 0.5;
   if (a < 0.01) return;
   const pad = 4 / layer.scale;
 

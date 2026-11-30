@@ -16,6 +16,13 @@
 
 import type { ActivationAnimationType } from "../effects/activation-animation";
 import {
+  extendLayer,
+  layerLevel,
+  layerSettled,
+  startLayer,
+  type LayerLifetime,
+} from "../effects/layer-lifetime";
+import {
   getActivationAnimationRenderer,
   getActivationLayerRenderer,
   renderHeldOutline,
@@ -145,6 +152,12 @@ export class RenderDriver {
 
   // Dirty rectangle tracking
   private _dirtyRectManager: DirtyRectManager;
+
+  // Activation layers (the spotlight's dim), one per type, with their own lifetime
+  private _layers = new Map<
+    ActivationAnimationType,
+    { lifetime: LayerLifetime; shapes: Bounds[] }
+  >();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -555,57 +568,14 @@ export class RenderDriver {
     ctx: CanvasRenderingContext2D,
     shapes: DrawShape[]
   ): boolean {
-    const effects = this._stateProvider.getPingEffects?.();
-    if (!effects || effects.length === 0) return false;
+    const effects = this._stateProvider.getPingEffects?.() ?? [];
+    if (effects.length === 0 && this._layers.size === 0) return false;
 
     const now = performance.now();
     const sc = this._scale;
-    let hasActive = false;
 
-    // Layer pass first, under the per-shape effects: at most one layer per
-    // frame per type, cutting out every active shape of that type across all
-    // runs (so separate calls, or a re-ping mid-sequence, never stack dims and
-    // never leave a lit shape under another run's dim). A shape counts from
-    // its run's start to its run's end, started or not. The layer's progress
-    // runs over the union of those spans.
-    const layers = new Map<
-      ActivationAnimationType,
-      { start: number; end: number; shapes: Bounds[] }
-    >();
-    for (const effect of effects) {
-      if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
-      const span = effect.run ?? effect;
-      const spanEnd = span.startTime + span.duration;
-      if (now >= spanEnd) continue;
-      const shape = shapes.find((s) => s.id === effect.shapeId);
-      if (!shape) continue;
-      const layer = layers.get(effect.type);
-      if (layer) {
-        layer.start = Math.min(layer.start, span.startTime);
-        layer.end = Math.max(layer.end, spanEnd);
-        layer.shapes.push(getShapeBounds(shape));
-      } else {
-        layers.set(effect.type, {
-          start: span.startTime,
-          end: spanEnd,
-          shapes: [getShapeBounds(shape)],
-        });
-      }
-    }
-    if (layers.size > 0) {
-      const combined = this._dpr * sc;
-      for (const [type, layer] of layers) {
-        const t = (now - layer.start) / (layer.end - layer.start);
-        if (t < 0 || t >= 1) continue;
-        getActivationLayerRenderer(type)?.(ctx, {
-          t,
-          width: this._canvas.width / combined,
-          height: this._canvas.height / combined,
-          scale: sc,
-          shapes: layer.shapes,
-        });
-      }
-    }
+    // Layers first, under the per-shape effects.
+    let hasActive = this._renderLayers(ctx, effects, shapes, now);
 
     for (const effect of effects) {
       const t = (now - effect.startTime) / effect.duration;
@@ -661,6 +631,78 @@ export class RenderDriver {
     }
 
     return hasActive;
+  }
+
+  /**
+   * The layer pass: one layer per type with a layer renderer, with its own
+   * lifetime (see `effects/layer-lifetime.ts`), drawn at most once per frame
+   * and cutting out every active shape of the type across all runs.
+   *
+   * A run counts from its start to its end whether or not its shape has
+   * started; a removed shape leaves the cut-outs but not the layer's timing.
+   * The layer starts with the first active run of its type, its end follows
+   * the latest run's end, and it is dropped when no run is active and its
+   * level is back at 0. Returns true while a layer is still showing.
+   */
+  private _renderLayers(
+    ctx: CanvasRenderingContext2D,
+    effects: PingEffect[],
+    shapes: DrawShape[],
+    now: number
+  ): boolean {
+    type Seen = { start: number; end: number; shapes: Bounds[] };
+    const seen = new Map<ActivationAnimationType, Seen>();
+    for (const effect of effects) {
+      if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
+      const span = effect.run ?? effect;
+      const spanEnd = span.startTime + span.duration;
+      if (now >= spanEnd) continue;
+      let entry = seen.get(effect.type);
+      if (!entry) {
+        entry = { start: span.startTime, end: spanEnd, shapes: [] };
+        seen.set(effect.type, entry);
+      }
+      entry.start = Math.min(entry.start, span.startTime);
+      entry.end = Math.max(entry.end, spanEnd);
+      const shape = shapes.find((s) => s.id === effect.shapeId);
+      if (shape) entry.shapes.push(getShapeBounds(shape));
+    }
+
+    let showing = false;
+    const combined = this._dpr * this._scale;
+    for (const type of new Set([...seen.keys(), ...this._layers.keys()])) {
+      let layer = this._layers.get(type);
+      const entry = seen.get(type);
+      if (entry) {
+        if (!layer || layerSettled(layer.lifetime, now)) {
+          layer = {
+            lifetime: startLayer(entry.start, entry.end),
+            shapes: entry.shapes,
+          };
+          this._layers.set(type, layer);
+        } else {
+          extendLayer(layer.lifetime, now, entry.end);
+          layer.shapes = entry.shapes;
+        }
+      } else if (!layer || layerSettled(layer.lifetime, now)) {
+        this._layers.delete(type);
+        continue;
+      }
+      // Still showing: either runs are active, or the fade-out is finishing
+      // (it then keeps the cut-outs it last had).
+      showing = true;
+      const level = layerLevel(layer!.lifetime, now);
+      if (level <= 0) continue;
+      getActivationLayerRenderer(type)?.(ctx, {
+        level,
+        elapsed: Math.max(0, now - layer!.lifetime.start),
+        width: this._canvas.width / combined,
+        height: this._canvas.height / combined,
+        scale: this._scale,
+        shapes: layer!.shapes,
+      });
+    }
+    return showing;
   }
 
   /**

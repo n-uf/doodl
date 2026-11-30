@@ -53,9 +53,11 @@ doodl.ping(hitIds, { type: "halo", timing: "sequence" }); // every hit, one afte
 
 Default colour is `[59, 130, 246]` (except `locateFlash`). Your own effects go in with
 `registerActivationAnimation(name, renderer, layer?)`: `renderer(ctx, { t, x, y, width, height, color, fill, scale })`
-draws one shape at progress `t` (0 to 1); the optional `layer(ctx, { t, width, height, scale, shapes })` draws at most once per
+draws one shape at progress `t` (0 to 1); the optional `layer(ctx, { level, elapsed, width, height, scale, shapes })` draws at most once per
 frame per type, under the shapes, for every shape of that type still playing, whichever call started it (the
-spotlight's dim is one).
+spotlight's dim is one). A layer has its own lifetime: it fades in when the first call of its type starts, holds
+while any call is playing, and fades out as the last one ends. `level` (0 to 1) is that fade: scale your drawing
+by it and it never jumps when calls join or shapes are removed.
 
 ### Options
 
