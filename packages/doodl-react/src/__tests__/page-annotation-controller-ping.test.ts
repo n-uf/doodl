@@ -100,12 +100,23 @@ describe("PageAnnotationController.ping", () => {
       pageId: 1,
       initialShapes: [rect("a", 20, 20), rect("b", 120, 20)],
     });
+    // a real mark on page 2 of the same document, with no view attached
+    doc.setPageShapes(2, [rect("on-page-2", 20, 20)]);
+    expect(doc.pageOf("on-page-2")).toBeDefined();
+    expect(doc.pageOf("on-page-2")).not.toBe(doc.pageOf("a"));
     controller.attach(fakeCanvas());
-    controller.ping(["b", "a", "elsewhere"], { type: "ring", timing: "lead" });
+
+    controller.ping(["b", "a", "on-page-2"], { type: "ring", timing: "lead" });
+
+    // page 1's view plays only its own marks; the lead goes to the first in reading order
     const quiet = Object.fromEntries(
       [...pings(controller)].map(([id, e]) => [id, !!e.quiet]),
     );
     expect(quiet).toEqual({ a: false, b: true });
+    // a page's controller pings its own page: the page-2 mark is neither
+    // played here nor queued for page 2 (the document's own `ping` does that)
+    expect(pings(controller).has("on-page-2")).toBe(false);
+    expect(doc.pendingPingIds(2)).toEqual([]);
     controller.detach();
   });
 
