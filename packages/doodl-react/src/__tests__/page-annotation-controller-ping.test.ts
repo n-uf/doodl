@@ -2,61 +2,115 @@
  * PageAnnotationController.ping: one id as before, several in one call.
  */
 
-import { beforeEach, describe, expect, test, vi } from "vitest";
-
-const doodl = vi.hoisted(() => ({
-  ping: vi.fn(),
-  on: vi.fn(),
-  destroy: vi.fn(),
-  setShapes: vi.fn(),
-}));
-
-vi.mock("@n-uf/doodl", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@n-uf/doodl")>()),
-  createDoodl: () => doodl,
-}));
-
+import { createAnnotationDocument, type DrawShape } from "@n-uf/doodl";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PageAnnotationController } from "../page-annotation-controller";
 
-function attached(): PageAnnotationController {
-  const controller = new PageAnnotationController({
-    pageWidth: 200,
-    pageHeight: 100,
-  } as never);
-  controller.attach(document.createElement("canvas"));
-  return controller;
+/** A canvas whose 2D context swallows every call (jsdom has none). */
+function fakeCanvas(): HTMLCanvasElement {
+  const ctx = new Proxy(
+    {},
+    {
+      get: (_t, prop) =>
+        prop === "getTransform"
+          ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 })
+          : typeof prop === "string"
+            ? () => {}
+            : undefined,
+      set: () => true,
+    },
+  );
+  const canvas = document.createElement("canvas");
+  canvas.getContext = (() => ctx) as unknown as typeof canvas.getContext;
+  return canvas;
+}
+
+const rect = (id: string, x: number, y: number): DrawShape =>
+  ({
+    id,
+    type: "rect",
+    x,
+    y,
+    width: 50,
+    height: 16,
+    style: { stroke: "#000", strokeWidth: 1, fill: "none", opacity: 1 },
+  }) as unknown as DrawShape;
+
+/** The pings the page's view holds (the effects the render driver draws). */
+function pings(controller: PageAnnotationController): Map<string, Record<string, unknown>> {
+  const c = controller as unknown as {
+    _doodl: { _view: { _pings: Map<string, Record<string, unknown>> } } | null;
+    _view: { _pings: Map<string, Record<string, unknown>> } | null;
+  };
+  return (c._doodl?._view ?? c._view)!._pings;
 }
 
 describe("PageAnnotationController.ping", () => {
   beforeEach(() => {
-    doodl.ping.mockClear();
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  test("a single id passes through as before", () => {
-    attached().ping("a", { type: "halo" });
-    expect(doodl.ping).toHaveBeenCalledWith("a", { type: "halo" });
-  });
-
-  test("several ids and the new options pass through in one call", () => {
-    const options = {
-      type: "spotlight",
-      timing: "sequence",
-      stagger: 120,
-      order: "reading",
-      fill: [0, 221, 255],
-      reducedMotion: false,
-    } as const;
-    attached().ping(["a", "b", "c"], options as never);
-    expect(doodl.ping).toHaveBeenCalledTimes(1);
-    expect(doodl.ping).toHaveBeenCalledWith(["a", "b", "c"], options);
-  });
-
-  test("does nothing before attach", () => {
+  const standalone = () => {
     const controller = new PageAnnotationController({
       pageWidth: 200,
       pageHeight: 100,
-    } as never);
-    controller.ping(["a", "b"]);
-    expect(doodl.ping).not.toHaveBeenCalled();
+      initialShapes: [rect("a", 20, 20), rect("b", 120, 20), rect("c", 20, 60)],
+    });
+    controller.attach(fakeCanvas());
+    return controller;
+  };
+
+  test("a single id still pings one shape", () => {
+    const controller = standalone();
+    controller.ping("a", { type: "halo" });
+    expect([...pings(controller).keys()]).toEqual(["a"]);
+    expect(pings(controller).get("a")).toMatchObject({ type: "halo", startTime: 1000 });
+    controller.detach();
+  });
+
+  test("several ids and the new options play as one run", () => {
+    const controller = standalone();
+    controller.ping(["c", "a", "b"], {
+      type: "ring",
+      timing: "sequence",
+      stagger: 120,
+      fill: [0, 221, 255],
+    });
+    const byId = Object.fromEntries(
+      [...pings(controller)].map(([id, e]) => [id, e.startTime]),
+    );
+    // reading order: a, b (the top line), then c
+    expect(byId).toEqual({ a: 1000, b: 1120, c: 1240 });
+    expect(pings(controller).get("a")).toMatchObject({ fill: [0, 221, 255] });
+    controller.detach();
+  });
+
+  test("on a shared document the marks of this page play, others are skipped", () => {
+    const doc = createAnnotationDocument();
+    const controller = new PageAnnotationController({
+      pageWidth: 200,
+      pageHeight: 100,
+      document: doc,
+      pageId: 1,
+      initialShapes: [rect("a", 20, 20), rect("b", 120, 20)],
+    });
+    controller.attach(fakeCanvas());
+    controller.ping(["b", "a", "elsewhere"], { type: "ring", timing: "lead" });
+    const quiet = Object.fromEntries(
+      [...pings(controller)].map(([id, e]) => [id, !!e.quiet]),
+    );
+    expect(quiet).toEqual({ a: false, b: true });
+    controller.detach();
+  });
+
+  test("does nothing before attach", () => {
+    const controller = new PageAnnotationController({ pageWidth: 200, pageHeight: 100 });
+    expect(() => controller.ping(["a", "b"])).not.toThrow();
   });
 });
