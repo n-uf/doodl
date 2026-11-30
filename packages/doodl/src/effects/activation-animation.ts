@@ -316,6 +316,21 @@ export const renderQuietOutline: ActivationAnimationRenderer = (ctx, frame) => {
   ctx.restore();
 };
 
+/**
+ * Reduced motion: a held outline, no animation, whatever the effect. The
+ * driver draws it for the whole duration of the ping.
+ */
+export const renderHeldOutline: ActivationAnimationRenderer = (ctx, frame) => {
+  const { x, y, width, height, color, scale } = frame;
+  const pad = 3 / scale;
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},1)`;
+  ctx.lineWidth = 2 / scale;
+  ctx.strokeRect(x - pad, y - pad, width + pad * 2, height + pad * 2);
+  ctx.restore();
+};
+
 registerActivationAnimation("ping", renderPingStub);
 registerActivationAnimation("ring", renderRing);
 registerActivationAnimation("halo", renderHalo);

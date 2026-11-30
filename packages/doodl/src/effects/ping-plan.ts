@@ -46,6 +46,26 @@ export function readingOrder<T extends PingTarget>(targets: readonly T[]): T[] {
   return lines.flatMap((line) => line.sort((a, b) => a.bounds.x - b.bounds.x));
 }
 
+/** How long (ms) the held outline stays when reduced motion and no `duration`. */
+export const REDUCED_MOTION_HOLD_MS = 1200;
+
+/**
+ * Whether to hold an outline instead of animating: the caller's choice, else
+ * the `prefers-reduced-motion` media query where there is one.
+ */
+export function resolveReducedMotion(option: boolean | undefined): boolean {
+  if (option !== undefined) return option;
+  try {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface PlanPingOptions {
   /** Default `"together"`. */
   timing?: PingTiming;

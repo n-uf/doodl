@@ -22,6 +22,8 @@ import {
 } from "./effects/activation-animation";
 import {
   planPing,
+  REDUCED_MOTION_HOLD_MS,
+  resolveReducedMotion,
   type PingOrder,
   type PingTarget,
   type PingTiming,
@@ -669,23 +671,29 @@ export class PageView implements TextSelectionSurface {
     if (targets.length === 0) return;
 
     const type = (options?.type ?? this._defaultActivationAnimation) as ActivationAnimationType;
-    const duration =
+    const reduced = resolveReducedMotion(options?.reducedMotion);
+    const given =
       options?.duration !== undefined &&
       Number.isFinite(options.duration) &&
       options.duration > 0
         ? options.duration
-        : defaultDurationForAnimation(type);
+        : undefined;
+    // Reduced motion holds an outline for the duration, not the preset's own.
+    const duration =
+      given ??
+      (reduced ? REDUCED_MOTION_HOLD_MS : defaultDurationForAnimation(type));
     const color = options?.color ?? defaultColorForAnimation(type);
 
     const plan = planPing(targets, {
       timing: options?.timing,
       stagger: options?.stagger,
       order: options?.order,
+      reducedMotion: reduced,
     });
     const startTime = performance.now();
     const lastDelay = plan.reduce((m, p) => Math.max(m, p.delay), 0);
     // Shapes of one run share one layer pass (the spotlight's dim).
-    const run = getActivationLayerRenderer(type)
+    const run = !reduced && getActivationLayerRenderer(type)
       ? { id: ++this._pingRunSeq, startTime, duration: duration + lastDelay }
       : undefined;
 
@@ -698,6 +706,7 @@ export class PageView implements TextSelectionSurface {
         fill: options?.fill,
         type,
         quiet: item.quiet || undefined,
+        reduced: reduced || undefined,
         run,
       });
     }

@@ -18,6 +18,7 @@ import type { ActivationAnimationType } from "../effects/activation-animation";
 import {
   getActivationAnimationRenderer,
   getActivationLayerRenderer,
+  renderHeldOutline,
   renderQuietOutline,
 } from "../effects/activation-animation";
 import {
@@ -66,6 +67,11 @@ export interface PingEffect {
   type: ActivationAnimationType;
   /** Draw the quiet outline instead of the effect (`timing: "lead"`). */
   quiet?: boolean;
+  /**
+   * Reduced motion: hold an outline for the duration instead of the effect
+   * (no layer pass either).
+   */
+  reduced?: boolean;
   /**
    * The run this effect belongs to when several shapes were pinged together.
    * Effects with the same `id` share one layer pass (for example one dim for
@@ -563,7 +569,7 @@ export class RenderDriver {
       { type: ActivationAnimationType; t: number; shapes: Bounds[] }
     >();
     effects.forEach((effect, index) => {
-      if (!getActivationLayerRenderer(effect.type)) return;
+      if (effect.reduced || !getActivationLayerRenderer(effect.type)) return;
       const shape = shapes.find((s) => s.id === effect.shapeId);
       if (!shape) return;
       const key = effect.run ? effect.run.id : `solo:${index}`;
@@ -606,9 +612,10 @@ export class RenderDriver {
       const [r, g, bb] = effect.color;
       const type = effect.type;
 
-      // The quieter outline the other shapes get under `timing: "lead"`.
-      if (effect.quiet) {
-        renderQuietOutline(ctx, {
+      // Reduced motion, or the quieter outline the other shapes get under
+      // `timing: "lead"`: a still outline instead of the effect.
+      if (effect.reduced || effect.quiet) {
+        (effect.reduced ? renderHeldOutline : renderQuietOutline)(ctx, {
           t,
           x: b.x,
           y: b.y,

@@ -177,6 +177,13 @@ export interface PingOptions {
    * - `"given"`: the order of the ids passed to `ping()`
    */
   order?: PingOrder;
+  /**
+   * Hold a plain outline for the duration instead of any motion: no animation,
+   * no dim, no stagger. When omitted it follows the `prefers-reduced-motion`
+   * media query at the time of the call. Without `duration` the outline holds
+   * 1200 ms.
+   */
+  reducedMotion?: boolean;
 }
 
 type EventName = keyof DoodlEvents;

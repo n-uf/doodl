@@ -246,6 +246,8 @@ export interface DocumentPingOptions {
   color?: [number, number, number];
   /** Second colour for tints and glows (see `PingOptions.fill`). */
   fill?: [number, number, number];
+  /** Hold an outline instead of motion (see `PingOptions.reducedMotion`). */
+  reducedMotion?: boolean;
 }
 
 export interface DocumentEvents {
