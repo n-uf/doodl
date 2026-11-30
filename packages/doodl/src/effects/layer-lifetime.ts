@@ -34,7 +34,10 @@ export interface LayerLevel {
   held: string[];
 }
 
-/** A layer whose first run started at `start`, still at level 0 there. */
+/**
+ * A layer starting at `start` (the frame its first active shape was seen),
+ * still at level 0 there.
+ */
 export function startLayer(start: number): LayerLevel {
   return { level: 0, time: start, startedAt: start, held: [] };
 }

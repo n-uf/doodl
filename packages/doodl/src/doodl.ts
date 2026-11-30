@@ -554,9 +554,8 @@ export class Doodl {
    * No-op when `enablePing` is false.
    */
   ping(target: string | readonly string[], options?: PingOptions): void {
-    // Straight to the view: the document's ping takes a single id until the
-    // next commit.
-    this._view.ping(target, options);
+    if (!this._view.isPingEnabled()) return;
+    this._doc.ping(target, options);
   }
 
   /** Whether activation-frame `ping()` animation is enabled */

@@ -24,9 +24,7 @@ import {
   planPing,
   REDUCED_MOTION_HOLD_MS,
   resolveReducedMotion,
-  type PingOrder,
   type PingTarget,
-  type PingTiming,
 } from "./effects/ping-plan";
 import type { AnnotationDocument } from "./document/annotation-document";
 import {
@@ -127,13 +125,6 @@ export interface PageViewOptions {
    */
   syncPageSize?: boolean;
 }
-
-/** What a page view's ping takes: the document's ping options plus how several marks play. */
-export type PageViewPingOptions = DocumentPingOptions & {
-  timing?: PingTiming;
-  stagger?: number;
-  order?: PingOrder;
-};
 
 // =============================================================================
 // REGISTRY (for the input binder)
@@ -652,13 +643,13 @@ export class PageView implements TextSelectionSurface {
    * Play a ping over a mark of this page, or over several marks as one run
    * (no-op when pings are off). Ids that are not on this page are skipped.
    */
-  ping(target: string | readonly string[], options?: PageViewPingOptions): void {
+  ping(target: string | readonly string[], options?: DocumentPingOptions): void {
     this._playPing(target, options);
   }
 
   private _playPing(
     target: string | readonly string[],
-    options?: PageViewPingOptions
+    options?: DocumentPingOptions
   ): void {
     if (!this._enablePing) return;
 
