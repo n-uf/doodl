@@ -69,7 +69,10 @@ export interface ActivationLayerFrame {
   height: number;
   /** Current render scale (CSS px per logical unit). */
   scale: number;
-  /** Every active shape of the type. */
+  /**
+   * The shapes to leave out of the layer: every active shape of the type, and
+   * while the layer fades out the last active set minus removed shapes.
+   */
   shapes: readonly ActivationLayerShape[];
 }
 
