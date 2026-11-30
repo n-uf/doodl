@@ -18,6 +18,7 @@ import type { ActivationAnimationType } from "../effects/activation-animation";
 import {
   getActivationAnimationRenderer,
   getActivationLayerRenderer,
+  renderQuietOutline,
 } from "../effects/activation-animation";
 import {
   clearCanvas,
@@ -63,6 +64,8 @@ export interface PingEffect {
   fill?: [number, number, number];
   /** Animation preset (default behavior is `"ping"`). */
   type: ActivationAnimationType;
+  /** Draw the quiet outline instead of the effect (`timing: "lead"`). */
+  quiet?: boolean;
   /**
    * The run this effect belongs to when several shapes were pinged together.
    * Effects with the same `id` share one layer pass (for example one dim for
@@ -602,6 +605,20 @@ export class RenderDriver {
       const b = getShapeBounds(shape);
       const [r, g, bb] = effect.color;
       const type = effect.type;
+
+      // The quieter outline the other shapes get under `timing: "lead"`.
+      if (effect.quiet) {
+        renderQuietOutline(ctx, {
+          t,
+          x: b.x,
+          y: b.y,
+          width: b.width,
+          height: b.height,
+          color: effect.color,
+          scale: sc,
+        });
+        continue;
+      }
 
       // Specialized multi-pass path for the default border-trace comet.
       if (type === "ping") {

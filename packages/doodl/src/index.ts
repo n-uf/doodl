@@ -115,6 +115,8 @@ export type {
   DoodlEvents,
   DoodlOptions,
   PingOptions,
+  PingOrder,
+  PingTiming,
 } from "./doodl";
 
 // =============================================================================

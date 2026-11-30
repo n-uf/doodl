@@ -14,6 +14,9 @@
 
 import type { SelectionDriverOptions } from "./drivers";
 import type { ActivationAnimationType } from "./effects/activation-animation";
+import type { PingOrder, PingTiming } from "./effects/ping-plan";
+
+export type { PingOrder, PingTiming } from "./effects/ping-plan";
 
 export type {
   ActivationAnimationFrame,
@@ -158,6 +161,22 @@ export interface PingOptions {
    * Falls back to `color`.
    */
   fill?: [number, number, number];
+  /**
+   * How several shapes (an array passed to `ping()`) play (default `"together"`):
+   * - `"together"`: all start at once
+   * - `"sequence"`: one after another, `stagger` ms apart
+   * - `"lead"`: the first plays the effect, the others a quieter version
+   *   (a still outline at low alpha, no motion), all at once
+   */
+  timing?: PingTiming;
+  /** Gap in ms between shapes for `timing: "sequence"` (default 150). */
+  stagger?: number;
+  /**
+   * The order several shapes play in (default `"reading"`):
+   * - `"reading"`: by shape bounds, top to bottom, then left to right
+   * - `"given"`: the order of the ids passed to `ping()`
+   */
+  order?: PingOrder;
 }
 
 type EventName = keyof DoodlEvents;
@@ -514,16 +533,23 @@ export class Doodl {
   // ===========================================================================
 
   /**
-   * Show a brief activation-frame animation over a shape.
+   * Show a brief activation-frame animation over one shape, or over several.
    * Default type is border-trace `"ping"`; pass `type: "locateFlash"` (etc.)
    * or set `defaultActivationAnimation` for other presets.
+   *
+   * Pass an array of ids to play them as one run: `timing` says whether they
+   * start together, one after another (`stagger` ms apart) or with the first
+   * leading and the others quiet, and `order` says in which order. Ids that
+   * name no shape are skipped.
+   *
    * Multiple effects on different shapes can coexist.
    * Re-pinging the same shape restarts its animation.
    * No-op when `enablePing` is false.
    */
-  ping(shapeId: string, options?: PingOptions): void {
-    if (!this._view.isPingEnabled()) return;
-    this._doc.ping(shapeId, options);
+  ping(target: string | readonly string[], options?: PingOptions): void {
+    // Straight to the view: the document's ping takes a single id until the
+    // next commit.
+    this._view.ping(target, options);
   }
 
   /** Whether activation-frame `ping()` animation is enabled */

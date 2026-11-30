@@ -299,6 +299,23 @@ const renderSweep: ActivationAnimationRenderer = (ctx, frame) => {
   ctx.restore();
 };
 
+/**
+ * The quieter version the other shapes get under `timing: "lead"`: a still
+ * outline at low alpha, no motion, whatever the effect.
+ */
+export const renderQuietOutline: ActivationAnimationRenderer = (ctx, frame) => {
+  const { x, y, width, height, color, scale } = frame;
+  const a = 0.38 * envelope(frame.t, 0.12, 0.6);
+  const pad = 3 / scale;
+  if (a < 0.01) return;
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},${a})`;
+  ctx.lineWidth = 1.5 / scale;
+  ctx.strokeRect(x - pad, y - pad, width + pad * 2, height + pad * 2);
+  ctx.restore();
+};
+
 registerActivationAnimation("ping", renderPingStub);
 registerActivationAnimation("ring", renderRing);
 registerActivationAnimation("halo", renderHalo);

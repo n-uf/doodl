@@ -17,8 +17,15 @@
 import {
   defaultColorForAnimation,
   defaultDurationForAnimation,
+  getActivationLayerRenderer,
   type ActivationAnimationType,
 } from "./effects/activation-animation";
+import {
+  planPing,
+  type PingOrder,
+  type PingTarget,
+  type PingTiming,
+} from "./effects/ping-plan";
 import type { AnnotationDocument } from "./document/annotation-document";
 import {
   toPageId,
@@ -119,6 +126,13 @@ export interface PageViewOptions {
   syncPageSize?: boolean;
 }
 
+/** What a page view's ping takes: the document's ping options plus how several marks play. */
+export type PageViewPingOptions = DocumentPingOptions & {
+  timing?: PingTiming;
+  stagger?: number;
+  order?: PingOrder;
+};
+
 // =============================================================================
 // REGISTRY (for the input binder)
 // =============================================================================
@@ -183,6 +197,7 @@ export class PageView implements TextSelectionSurface {
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
   private _pings = new Map<string, PingEffect>();
+  private _pingRunSeq = 0;
 
   /** Draw-tool preview (rubber band, polygon in progress, text selection). */
   private _preview: DrawShape | null = null;
@@ -631,23 +646,61 @@ export class PageView implements TextSelectionSurface {
   // PING
   // ===========================================================================
 
-  /** Play a ping over a mark of this page (no-op when pings are off). */
-  ping(shapeId: string, options?: DocumentPingOptions): void {
-    this._playPing(shapeId, options);
+  /**
+   * Play a ping over a mark of this page, or over several marks as one run
+   * (no-op when pings are off). Ids that are not on this page are skipped.
+   */
+  ping(target: string | readonly string[], options?: PageViewPingOptions): void {
+    this._playPing(target, options);
   }
 
-  private _playPing(shapeId: string, options?: DocumentPingOptions): void {
+  private _playPing(
+    target: string | readonly string[],
+    options?: PageViewPingOptions
+  ): void {
     if (!this._enablePing) return;
-    if (!this.document.getPageShapes(this.pageId).some((s) => s.id === shapeId)) return;
+
+    const onPage = this.document.getPageShapes(this.pageId);
+    const targets: PingTarget[] = [];
+    for (const id of typeof target === "string" ? [target] : new Set(target)) {
+      const shape = onPage.find((s) => s.id === id);
+      if (shape) targets.push({ id, bounds: getShapeBounds(shape) });
+    }
+    if (targets.length === 0) return;
+
     const type = (options?.type ?? this._defaultActivationAnimation) as ActivationAnimationType;
-    this._pings.set(shapeId, {
-      shapeId,
-      startTime: performance.now(),
-      duration: options?.duration ?? defaultDurationForAnimation(type),
-      color: options?.color ?? defaultColorForAnimation(type),
-      fill: options?.fill,
-      type,
+    const duration =
+      options?.duration !== undefined &&
+      Number.isFinite(options.duration) &&
+      options.duration > 0
+        ? options.duration
+        : defaultDurationForAnimation(type);
+    const color = options?.color ?? defaultColorForAnimation(type);
+
+    const plan = planPing(targets, {
+      timing: options?.timing,
+      stagger: options?.stagger,
+      order: options?.order,
     });
+    const startTime = performance.now();
+    const lastDelay = plan.reduce((m, p) => Math.max(m, p.delay), 0);
+    // Shapes of one run share one layer pass (the spotlight's dim).
+    const run = getActivationLayerRenderer(type)
+      ? { id: ++this._pingRunSeq, startTime, duration: duration + lastDelay }
+      : undefined;
+
+    for (const item of plan) {
+      this._pings.set(item.id, {
+        shapeId: item.id,
+        startTime: startTime + item.delay,
+        duration,
+        color,
+        fill: options?.fill,
+        type,
+        quiet: item.quiet || undefined,
+        run,
+      });
+    }
     this._invalidate();
   }
 
