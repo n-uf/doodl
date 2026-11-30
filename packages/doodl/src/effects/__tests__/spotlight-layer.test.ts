@@ -1,24 +1,26 @@
 // @vitest-environment jsdom
 /**
- * The spotlight's dim has its own lifetime in the driver: it starts with the
- * first run of its type, holds while any run is active, follows the latest
- * run's end, and fades out at the end. Its alpha never jumps when runs join or
- * shapes are removed.
+ * The spotlight's dim is a slew-limited level per type in the driver: each
+ * frame the target is 1 while the type has an active shape (its run started and
+ * not ended, its shape still there) and 0 otherwise, and the level moves toward
+ * it at fixed rates (180 ms in, 360 ms out), whatever the runs' lengths. The
+ * cut-outs are exactly the active shapes.
  */
 
 import { afterEach, describe, expect, test } from "vitest";
 import type { PingEffect } from "../../drivers/render-driver";
 import {
-  extendLayer,
-  layerLevel,
-  layerMaxSlope,
-  layerSettled,
+  LAYER_FADE_IN_MS,
+  LAYER_FADE_OUT_MS,
   startLayer,
+  stepLayer,
 } from "../layer-lifetime";
 import { createPingStage, type HarnessShape } from "./driver-harness";
 
 const FRAME_MS = 16;
 const DIM_ALPHA = 0.5;
+const RISE_STEP = FRAME_MS / LAYER_FADE_IN_MS; // 16/180 of the level per frame
+const FALL_STEP = FRAME_MS / LAYER_FADE_OUT_MS; // 16/360
 const COLOR: [number, number, number] = [0, 107, 125];
 
 const SHAPES: HarnessShape[] = [0, 1, 2, 3, 4, 5].map((i) => ({
@@ -46,34 +48,30 @@ function effectOf(
   };
 }
 
-describe("layer lifetime", () => {
-  test("for one run it is the page's envelope: 15 % in, hold, 30 % out", () => {
-    const layer = startLayer(0, 1000);
-    for (let ms = 0; ms <= 1000; ms += 10) {
-      const t = ms / 1000;
-      const page = Math.min(1, t / 0.15) * Math.min(1, (1 - t) / 0.3);
-      expect(layerLevel(layer, ms)).toBeCloseTo(page, 9);
-    }
-    expect(layerSettled(layer, 999)).toBe(false);
-    expect(layerSettled(layer, 1000)).toBe(true);
+describe("layer level", () => {
+  test("rises over 180 ms and falls over 360 ms, linearly", () => {
+    const layer = startLayer(0);
+    expect(stepLayer(layer, 90, 1)).toBeCloseTo(0.5, 12);
+    expect(stepLayer(layer, 180, 1)).toBe(1);
+    expect(stepLayer(layer, 500, 1)).toBe(1); // holds at 1
+    expect(stepLayer(layer, 680, 0)).toBeCloseTo(0.5, 12);
+    expect(stepLayer(layer, 860, 0)).toBe(0);
+    expect(stepLayer(layer, 900, 0)).toBe(0);
   });
 
-  test("a run joining mid fade-out re-anchors at the current level", () => {
-    const layer = startLayer(0, 1000);
-    const before = layerLevel(layer, 900); // 1 - 200/300
-    extendLayer(layer, 900, 1900);
-    expect(layerLevel(layer, 900)).toBeCloseTo(before, 12);
-    // it rises again at the fade-in slope, holds, and falls to the new end
-    expect(layerLevel(layer, 900 + 75)).toBeCloseTo(before + 75 / 150, 9);
-    expect(layerLevel(layer, 1100)).toBe(1);
-    expect(layerLevel(layer, 1600)).toBe(1);
-    expect(layerLevel(layer, 1900)).toBe(0);
+  test("turning around mid-fade continues from the current level", () => {
+    const layer = startLayer(0);
+    stepLayer(layer, 180, 1);
+    stepLayer(layer, 360, 0); // half way down
+    expect(layer.level).toBeCloseTo(0.5, 12);
+    expect(stepLayer(layer, 450, 1)).toBeCloseTo(1, 12); // 0.5 + 90/180
   });
 
-  test("an end that is not later changes nothing", () => {
-    const layer = startLayer(0, 1000);
+  test("time going backwards changes nothing", () => {
+    const layer = startLayer(100);
+    stepLayer(layer, 190, 1);
     const copy = { ...layer };
-    extendLayer(layer, 500, 800);
+    stepLayer(layer, 150, 1);
     expect(layer).toEqual(copy);
   });
 });
@@ -116,93 +114,153 @@ describe("the dim across runs, drawn", () => {
       ].filter((e): e is PingEffect => e !== null);
     const frames = sample(effectsAt, () => shapes, 2400);
 
-    // never more than one dim, and never a jump bigger than the fade-in slope allows
-    const maxStep = DIM_ALPHA * (1 / (0.15 * 1000)) * FRAME_MS + 1e-6;
-    for (let i = 1; i < frames.length; i++) {
-      expect(frames[i]!.dims).toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(frames[i]!.alpha - frames[i - 1]!.alpha),
-        `alpha step at ${frames[i]!.now} ms`,
-      ).toBeLessThanOrEqual(maxStep);
-    }
+    // never more than one dim, and every step within the fixed fade rates
+    expectSmooth(frames);
     const at = (ms: number) => frames.find((f) => f.now >= ms)!;
     expect(at(0).alpha).toBe(0);
     expect(at(480).alpha).toBeCloseTo(DIM_ALPHA, 6); // holding
-    // through the hand-off the dim only dips to where A's fade had got to when
-    // B's run was first drawn (frame 912 ms: 1 - 212/300 of the way, alpha
-    // 0.147), then rises again: it never drops to 0.5 and back
-    for (const f of frames.filter((f) => f.now >= 900 && f.now <= 1200)) {
-      expect(f.alpha).toBeGreaterThanOrEqual(0.14);
+    // A ends at 1000 but B is active from 900: the target stays 1, so there is
+    // no dip at all and no new fade-in: the dim holds at full the whole time
+    for (const f of frames.filter((f) => f.now >= 300 && f.now <= 1850)) {
+      expect(f.alpha, `alpha at ${f.now} ms`).toBeCloseTo(DIM_ALPHA, 6);
     }
-    expect(at(912).alpha).toBeCloseTo(0.5 * (1 - 212 / 300), 4);
-    expect(at(928).alpha).toBeGreaterThan(at(912).alpha);
-    expect(at(1100).alpha).toBeCloseTo(DIM_ALPHA, 6);
-    expect(at(1500).alpha).toBeCloseTo(DIM_ALPHA, 6); // holding for B
-    // B's fade-out: 300 ms (30 % of A's 1000 ms) ending at B's end, 1900 ms
-    expect(at(1750).alpha).toBeCloseTo((DIM_ALPHA * (1900 - at(1750).now)) / 300, 6);
-    expect(at(1920).alpha).toBe(0);
+    // after B ends (1900) it fades out over 360 ms from the full level; the
+    // last frame with B active is 1888 ms, the fall counts from there
+    expect(at(1920).alpha).toBeCloseTo(DIM_ALPHA * (1 - (at(1920).now - 1888) / 360), 6);
+    expect(at(2300).alpha).toBe(0);
     // both shapes are cut out while both runs are active, B's alone after A ends
     expect(at(950).cutouts).toBe(2);
     expect(at(1300).cutouts).toBe(1);
   });
 
-  test("a removed shape leaves the cut-outs but does not move the layer's timing", () => {
-    const run = { id: 1, startTime: 0, duration: 1000 };
-    const both = SHAPES.slice(0, 2);
+  test("(1) every shape removed: the dim fades out at once, with no cut-outs", () => {
+    const run = { id: 1, startTime: 0, duration: 5000 };
+    const two = SHAPES.slice(0, 2);
     const effects = [effectOf("s0", run), effectOf("s1", run)];
-    const effectsAt = (now: number) => (now < 1000 ? effects : []);
-    const shapesAt = (now: number) => (now < 500 ? both : both.slice(1));
-    const withRemoval = sample(effectsAt, shapesAt, 1100);
-    const without = sample(effectsAt, () => both, 1100);
-    expect(withRemoval.map((f) => f.alpha)).toEqual(without.map((f) => f.alpha));
-    expect(withRemoval.find((f) => f.now >= 400)!.cutouts).toBe(2);
-    expect(withRemoval.find((f) => f.now >= 600)!.cutouts).toBe(1);
-  });
-
-  test("no dim at all once every run has ended", () => {
-    const run = { id: 1, startTime: 0, duration: 800 };
     const frames = sample(
-      (now) => (now < 800 ? [effectOf("s0", run)] : []),
-      () => SHAPES.slice(0, 1),
-      1200,
+      (now) => (now < 5000 ? effects : []),
+      (now) => (now < 1000 ? two : []),
+      1600,
     );
-    expect(frames.filter((f) => f.now >= 800).every((f) => f.dims === 0)).toBe(true);
+    expectSmooth(frames);
+    expect(frames.find((f) => f.now >= 800)!.alpha).toBeCloseTo(DIM_ALPHA, 6);
+    expect(frames.find((f) => f.now >= 800)!.cutouts).toBe(2);
+    // gone 360 ms (+ a frame) after the last shape went at 1000 ms, not at 5000
+    for (const f of frames.filter((f) => f.now >= 1000 + 360 + FRAME_MS)) {
+      expect(f.alpha, `alpha at ${f.now} ms`).toBe(0);
+    }
+    // while it fades there is nothing to cut out
+    for (const f of frames.filter((f) => f.now >= 1000 && f.alpha > 0)) {
+      expect(f.cutouts).toBe(0);
+    }
   });
 
-  test("random overlapping runs, joins and removals: the alpha never jumps", () => {
-    const MIN_LENGTH = 600;
-    const maxStep = DIM_ALPHA * (1 / (0.15 * MIN_LENGTH)) * FRAME_MS + 1e-6;
+  test("(2) effects cleared mid-run (ping disabled): the dim fades out at once", () => {
+    const run = { id: 1, startTime: 0, duration: 5000 };
+    const effects = [effectOf("s0", run), effectOf("s1", run)];
+    const frames = sample(
+      (now) => (now < 1000 ? effects : []),
+      () => SHAPES.slice(0, 2),
+      1600,
+    );
+    expectSmooth(frames);
+    for (const f of frames.filter((f) => f.now >= 1000 + 360 + FRAME_MS)) {
+      expect(f.alpha, `alpha at ${f.now} ms`).toBe(0);
+    }
+    for (const f of frames.filter((f) => f.now >= 1000 && f.alpha > 0)) {
+      expect(f.cutouts, `stale cut-outs at ${f.now} ms`).toBe(0);
+    }
+  });
 
-    for (let seed = 1; seed <= 60; seed++) {
+  test("(3) the fades do not depend on the runs' lengths", () => {
+    // a 100 ms run joined by a 5 s run: no 30 ms fade-out, the dim holds
+    const short = { id: 1, startTime: 0, duration: 100 };
+    const long = { id: 2, startTime: 50, duration: 5000 };
+    const a = sample(
+      (now) =>
+        [
+          now < 100 ? effectOf("s0", short) : null,
+          now >= 50 && now < 5050 ? effectOf("s1", long) : null,
+        ].filter((e): e is PingEffect => e !== null),
+      () => SHAPES.slice(0, 2),
+      5600,
+    );
+    expectSmooth(a);
+    expect(a.find((f) => f.now >= 200)!.alpha).toBeCloseTo(DIM_ALPHA, 6);
+    for (const f of a.filter((f) => f.now >= 200 && f.now <= 5000)) {
+      expect(f.alpha, `alpha at ${f.now} ms`).toBeCloseTo(DIM_ALPHA, 6);
+    }
+    expect(a.find((f) => f.now >= 5050 + 360 + FRAME_MS)!.alpha).toBe(0);
+
+    // a 5 s first run with a 200 ms join at 4 s: the dim never leaves full
+    const first = { id: 3, startTime: 0, duration: 5000 };
+    const join = { id: 4, startTime: 4000, duration: 200 };
+    const b = sample(
+      (now) =>
+        [
+          now < 5000 ? effectOf("s0", first) : null,
+          now >= 4000 && now < 4200 ? effectOf("s1", join) : null,
+        ].filter((e): e is PingEffect => e !== null),
+      () => SHAPES.slice(0, 2),
+      5600,
+    );
+    expectSmooth(b);
+    for (const f of b.filter((f) => f.now >= 300 && f.now <= 4990)) {
+      expect(f.alpha, `alpha at ${f.now} ms`).toBeCloseTo(DIM_ALPHA, 6);
+    }
+    expect(b.find((f) => f.now >= 5000 + 360 + FRAME_MS)!.alpha).toBe(0);
+
+    // a lone 100 ms run only gets as far as its time allows: the fade-in is
+    // 180 ms whatever the run, so the level peaks near 100/180
+    const lone = sample(
+      (now) => (now < 100 ? [effectOf("s0", { id: 5, startTime: 0, duration: 100 })] : []),
+      () => SHAPES.slice(0, 1),
+      800,
+    );
+    expectSmooth(lone);
+    const peak = Math.max(...lone.map((f) => f.alpha));
+    expect(peak).toBeLessThan(DIM_ALPHA * (100 / LAYER_FADE_IN_MS) + 1e-6);
+    expect(peak).toBeGreaterThan(0.1);
+  });
+
+  test("random runs of 50 to 5000 ms, joins, removals and clears: smooth, exact cut-outs, gone in time", () => {
+    for (let seed = 1; seed <= 40; seed++) {
       const random = mulberry32(seed);
       const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
 
-      // 2 to 8 pings of 1 to 4 shapes at random times, 600 to 2000 ms each
+      // 2 to 8 pings of 1 to 4 shapes at random times, 50 to 5000 ms each
       type Ping = { at: number; ids: string[]; duration: number; stagger: number };
       const pings: Ping[] = Array.from({ length: int(2, 8) }, () => ({
-        at: int(0, 3000),
+        at: int(0, 4000),
         ids: shuffled(SHAPES.map((s) => s.id), random).slice(0, int(1, 4)),
-        duration: int(MIN_LENGTH, 2000),
+        duration: int(50, 5000),
         stagger: random() < 0.5 ? 0 : int(50, 200),
       }));
-      // 0 to 3 shapes removed at random times
+      // 0 to 3 shapes removed, and the effects cleared once in a third of the runs
       const removals = Array.from({ length: int(0, 3) }, () => ({
-        at: int(0, 4000),
+        at: int(0, 6000),
         id: SHAPES[int(0, SHAPES.length - 1)]!.id,
       }));
-      const lastEnd = Math.max(
-        ...pings.map((p) => p.at + p.duration + (p.ids.length - 1) * p.stagger),
-      );
-      const longest = Math.max(...pings.map((p) => p.duration + (p.ids.length - 1) * p.stagger));
+      const clearAt = random() < 0.33 ? int(500, 6000) : Infinity;
+      const horizon =
+        Math.max(...pings.map((p) => p.at + p.duration + (p.ids.length - 1) * p.stagger)) +
+        LAYER_FADE_OUT_MS +
+        4 * FRAME_MS;
 
       // The effects map as Doodl keeps it: a later ping of a shape replaces its
-      // effect; an effect goes when its run is over.
+      // effect; an effect goes when its run is over, or when ping is disabled.
       const live = new Map<string, PingEffect>();
       const pending = [...pings].sort((a, b) => a.at - b.at);
       let runId = 0;
+      let cleared = false;
       const effectsAt = (now: number): PingEffect[] => {
+        if (!cleared && now >= clearAt) {
+          cleared = true;
+          live.clear();
+        }
         while (pending.length && pending[0]!.at <= now) {
           const p = pending.shift()!;
+          if (cleared) continue; // a ping while ping is disabled does nothing
           const run = {
             id: ++runId,
             startTime: p.at,
@@ -219,26 +277,71 @@ describe("the dim across runs, drawn", () => {
       const shapesAt = (now: number) =>
         SHAPES.filter((s) => !removals.some((r) => r.id === s.id && r.at <= now));
 
-      const frames = sample(effectsAt, shapesAt, lastEnd + longest);
-      for (let i = 1; i < frames.length; i++) {
-        const f = frames[i]!;
-        expect(f.dims, `seed ${seed}: dims at ${f.now} ms`).toBeLessThanOrEqual(1);
-        expect(
-          Math.abs(f.alpha - frames[i - 1]!.alpha),
-          `seed ${seed}: alpha step at ${f.now} ms`,
-        ).toBeLessThanOrEqual(maxStep);
+      // An active shape: its effect is live, its run has started and not ended,
+      // and the shape is still on the canvas.
+      stage = createPingStage();
+      const frames: Frame[] = [];
+      let lastActiveAt = -Infinity;
+      let activeNow = 0;
+      for (let now = 0; now <= horizon; now += FRAME_MS) {
+        const shapes = shapesAt(now);
+        const effects = effectsAt(now);
+        activeNow = effects.filter(
+          (e) =>
+            shapes.some((s) => s.id === e.shapeId) &&
+            now >= e.run!.startTime &&
+            now < e.run!.startTime + e.run!.duration,
+        ).length;
+        if (activeNow > 0) lastActiveAt = now;
+        const f = stage.frame({ now, shapes, effects });
+        frames.push({
+          now,
+          alpha: f.alphas.length ? f.alphas[0]! : 0,
+          dims: f.alphas.length,
+          cutouts: f.cutouts,
+        });
+        // every frame with a dim cuts out exactly the active shapes
+        if (f.alphas.length) {
+          expect(f.cutouts, `seed ${seed}: cut-outs at ${now} ms`).toBe(activeNow);
+        }
       }
-      // gone once all runs have ended plus the fade
-      for (const f of frames.filter((f) => f.now >= lastEnd + 0.3 * longest + FRAME_MS * 2)) {
+      stage.destroy();
+      stage = null;
+
+      expectSmooth(frames, `seed ${seed}: `);
+      // gone within 360 ms and a frame of the last active shape ending, being
+      // removed or being cleared (the first frame it is no longer active)
+      for (const f of frames.filter(
+        (f) => f.now >= lastActiveAt + FRAME_MS + LAYER_FADE_OUT_MS + FRAME_MS,
+      )) {
         expect(f.alpha, `seed ${seed}: alpha at ${f.now} ms`).toBe(0);
       }
     }
-  });
-
-  test("the bound used above is the layer's own steepest fade", () => {
-    expect(DIM_ALPHA * layerMaxSlope(startLayer(0, 1000)) * 1000).toBeCloseTo(DIM_ALPHA / 0.15, 9);
-  });
+  }, 60_000);
 });
+
+interface Frame {
+  now: number;
+  alpha: number;
+  dims: number;
+  cutouts: number;
+}
+
+/**
+ * At most one dim per frame, and no step faster than the fade rates: up by at
+ * most 16/180 of the level (alpha 0.5 x that) per 16 ms frame, down by at most
+ * 16/360. A dim below alpha 0.01 is not drawn, so a frame may read 0.01 low.
+ */
+function expectSmooth(frames: Frame[], label = ""): void {
+  const tolerance = 0.01 + 1e-6;
+  for (let i = 1; i < frames.length; i++) {
+    const f = frames[i]!;
+    expect(f.dims, `${label}dims at ${f.now} ms`).toBeLessThanOrEqual(1);
+    const step = f.alpha - frames[i - 1]!.alpha;
+    const limit = (step > 0 ? DIM_ALPHA * RISE_STEP : DIM_ALPHA * FALL_STEP) + tolerance;
+    expect(Math.abs(step), `${label}alpha step at ${f.now} ms`).toBeLessThanOrEqual(limit);
+  }
+}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

@@ -16,11 +16,9 @@
 
 import type { ActivationAnimationType } from "../effects/activation-animation";
 import {
-  extendLayer,
-  layerLevel,
-  layerSettled,
   startLayer,
-  type LayerLifetime,
+  stepLayer,
+  type LayerLevel,
 } from "../effects/layer-lifetime";
 import {
   getActivationAnimationRenderer,
@@ -153,11 +151,8 @@ export class RenderDriver {
   // Dirty rectangle tracking
   private _dirtyRectManager: DirtyRectManager;
 
-  // Activation layers (the spotlight's dim), one per type, with their own lifetime
-  private _layers = new Map<
-    ActivationAnimationType,
-    { lifetime: LayerLifetime; shapes: Bounds[] }
-  >();
+  // Activation layers (the spotlight's dim), one per type, each with its own fade level
+  private _layers = new Map<ActivationAnimationType, LayerLevel>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -634,15 +629,16 @@ export class RenderDriver {
   }
 
   /**
-   * The layer pass: one layer per type with a layer renderer, with its own
-   * lifetime (see `effects/layer-lifetime.ts`), drawn at most once per frame
-   * and cutting out every active shape of the type across all runs.
+   * The layer pass: one layer per type with a layer renderer (see
+   * `effects/layer-lifetime.ts`), drawn at most once per frame and cutting out
+   * exactly the active shapes of the type across all runs.
    *
-   * A run counts from its start to its end whether or not its shape has
-   * started; a removed shape leaves the cut-outs but not the layer's timing.
-   * The layer starts with the first active run of its type, its end follows
-   * the latest run's end, and it is dropped when no run is active and its
-   * level is back at 0. Returns true while a layer is still showing.
+   * A shape is active while its run has started and not ended and the shape
+   * is still on the canvas (a staggered shape counts from its run's start). A
+   * type with an active shape has target 1, otherwise 0; the layer's level
+   * moves toward it at fixed rates, so clearing the effects or removing every
+   * shape fades the layer out at once. It is deleted at level 0 with target 0.
+   * Returns true while a layer is still showing.
    */
   private _renderLayers(
     ctx: CanvasRenderingContext2D,
@@ -650,56 +646,49 @@ export class RenderDriver {
     shapes: DrawShape[],
     now: number
   ): boolean {
-    type Seen = { start: number; end: number; shapes: Bounds[] };
-    const seen = new Map<ActivationAnimationType, Seen>();
+    const active = new Map<
+      ActivationAnimationType,
+      { start: number; shapes: Bounds[] }
+    >();
     for (const effect of effects) {
       if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
-      const span = effect.run ?? effect;
-      const spanEnd = span.startTime + span.duration;
-      if (now >= spanEnd) continue;
-      let entry = seen.get(effect.type);
-      if (!entry) {
-        entry = { start: span.startTime, end: spanEnd, shapes: [] };
-        seen.set(effect.type, entry);
-      }
-      entry.start = Math.min(entry.start, span.startTime);
-      entry.end = Math.max(entry.end, spanEnd);
+      const run = effect.run ?? effect;
+      if (now < run.startTime || now >= run.startTime + run.duration) continue;
       const shape = shapes.find((s) => s.id === effect.shapeId);
-      if (shape) entry.shapes.push(getShapeBounds(shape));
+      if (!shape) continue;
+      let entry = active.get(effect.type);
+      if (!entry) {
+        entry = { start: run.startTime, shapes: [] };
+        active.set(effect.type, entry);
+      }
+      entry.start = Math.min(entry.start, run.startTime);
+      entry.shapes.push(getShapeBounds(shape));
     }
 
     let showing = false;
     const combined = this._dpr * this._scale;
-    for (const type of new Set([...seen.keys(), ...this._layers.keys()])) {
+    for (const type of new Set([...active.keys(), ...this._layers.keys()])) {
+      const entry = active.get(type);
       let layer = this._layers.get(type);
-      const entry = seen.get(type);
-      if (entry) {
-        if (!layer || layerSettled(layer.lifetime, now)) {
-          layer = {
-            lifetime: startLayer(entry.start, entry.end),
-            shapes: entry.shapes,
-          };
-          this._layers.set(type, layer);
-        } else {
-          extendLayer(layer.lifetime, now, entry.end);
-          layer.shapes = entry.shapes;
-        }
-      } else if (!layer || layerSettled(layer.lifetime, now)) {
+      if (!layer) {
+        if (!entry) continue;
+        layer = startLayer(Math.min(entry.start, now));
+        this._layers.set(type, layer);
+      }
+      const level = stepLayer(layer, now, entry ? 1 : 0);
+      if (!entry && level === 0) {
         this._layers.delete(type);
         continue;
       }
-      // Still showing: either runs are active, or the fade-out is finishing
-      // (it then keeps the cut-outs it last had).
       showing = true;
-      const level = layerLevel(layer!.lifetime, now);
       if (level <= 0) continue;
       getActivationLayerRenderer(type)?.(ctx, {
         level,
-        elapsed: Math.max(0, now - layer!.lifetime.start),
+        elapsed: Math.max(0, now - layer.startedAt),
         width: this._canvas.width / combined,
         height: this._canvas.height / combined,
         scale: this._scale,
-        shapes: layer!.shapes,
+        shapes: entry?.shapes ?? [],
       });
     }
     return showing;

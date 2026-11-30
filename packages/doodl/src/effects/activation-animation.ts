@@ -55,10 +55,11 @@ export interface ActivationLayerShape {
  */
 export interface ActivationLayerFrame {
   /**
-   * The layer's fade level, 0..1. The layer has its own lifetime: it fades in
-   * when the first run of the type starts, holds while any run is active, and
-   * fades out as the last one ends. It never jumps when runs join. Scale your
-   * drawing by it.
+   * The layer's fade level, 0..1. The layer has its own level per type: it
+   * rises over 180 ms while the type has an active shape (its run started and
+   * not ended, its shape still there) and falls over 360 ms when it has none,
+   * whatever the runs' lengths. It never jumps, and clearing the effects or
+   * removing every shape starts the fade-out at once. Scale your drawing by it.
    */
   level: number;
   /** Milliseconds since the layer started. */
