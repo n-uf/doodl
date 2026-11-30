@@ -149,7 +149,7 @@ describe("Doodl.ping with several ids", () => {
   const view = () => (doodl as unknown as { _view: ViewInternals })._view;
   const effects = (): PingEffect[] => Array.from(view()._pings.values());
 
-  test("a string pings one shape as before: now, not quiet, no run", () => {
+  test("a string ping of a type without a layer starts now, is not quiet and has no run", () => {
     doodl.ping("a", { type: "ring" });
     expect(effects()).toEqual([
       expect.objectContaining({

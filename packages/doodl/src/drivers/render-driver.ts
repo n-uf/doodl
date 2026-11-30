@@ -74,8 +74,8 @@ export interface PingEffect {
   reduced?: boolean;
   /**
    * The run this effect belongs to when several shapes were pinged together.
-   * Effects with the same `id` share one layer pass (for example one dim for
-   * all spotlit shapes), and the run ends when its last shape ends.
+   * The run ends when its last shape ends; its shapes stay in the type's
+   * layer (for example the spotlight's one dim) until then.
    */
   run?: { id: number; startTime: number; duration: number };
 }
@@ -562,35 +562,43 @@ export class RenderDriver {
     const sc = this._scale;
     let hasActive = false;
 
-    // Layer pass first (a type's layer renderer draws once per run, under the
-    // per-shape effects). Every shape of a run is in its layer, started or not.
+    // Layer pass first, under the per-shape effects: at most one layer per
+    // frame per type, cutting out every active shape of that type across all
+    // runs (so separate calls, or a re-ping mid-sequence, never stack dims and
+    // never leave a lit shape under another run's dim). A shape counts from
+    // its run's start to its run's end, started or not. The layer's progress
+    // runs over the union of those spans.
     const layers = new Map<
-      string | number,
-      { type: ActivationAnimationType; t: number; shapes: Bounds[] }
+      ActivationAnimationType,
+      { start: number; end: number; shapes: Bounds[] }
     >();
-    effects.forEach((effect, index) => {
-      if (effect.reduced || !getActivationLayerRenderer(effect.type)) return;
+    for (const effect of effects) {
+      if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
+      const span = effect.run ?? effect;
+      const spanEnd = span.startTime + span.duration;
+      if (now >= spanEnd) continue;
       const shape = shapes.find((s) => s.id === effect.shapeId);
-      if (!shape) return;
-      const key = effect.run ? effect.run.id : `solo:${index}`;
-      let layer = layers.get(key);
-      if (!layer) {
-        const span = effect.run ?? effect;
-        layer = {
-          type: effect.type,
-          t: (now - span.startTime) / span.duration,
-          shapes: [],
-        };
-        layers.set(key, layer);
+      if (!shape) continue;
+      const layer = layers.get(effect.type);
+      if (layer) {
+        layer.start = Math.min(layer.start, span.startTime);
+        layer.end = Math.max(layer.end, spanEnd);
+        layer.shapes.push(getShapeBounds(shape));
+      } else {
+        layers.set(effect.type, {
+          start: span.startTime,
+          end: spanEnd,
+          shapes: [getShapeBounds(shape)],
+        });
       }
-      layer.shapes.push(getShapeBounds(shape));
-    });
+    }
     if (layers.size > 0) {
       const combined = this._dpr * sc;
-      for (const layer of layers.values()) {
-        if (layer.t < 0 || layer.t >= 1) continue;
-        getActivationLayerRenderer(layer.type)?.(ctx, {
-          t: layer.t,
+      for (const [type, layer] of layers) {
+        const t = (now - layer.start) / (layer.end - layer.start);
+        if (t < 0 || t >= 1) continue;
+        getActivationLayerRenderer(type)?.(ctx, {
+          t,
           width: this._canvas.width / combined,
           height: this._canvas.height / combined,
           scale: sc,

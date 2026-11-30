@@ -147,6 +147,51 @@ describe("spotlight", () => {
     expect(rects[1]).toEqual(["rect", 6, 6, 58, 28]);
   });
 
+  const dimCount = (calls: ReturnType<typeof pingCalls>) =>
+    calls.filter(
+      ([n, v]) => n === "set:fillStyle" && String(v).startsWith("rgba(8,10,16"),
+    ).length;
+
+  test("three single-id pings give one dim with all three cut out", () => {
+    const calls = pingCalls({
+      shapes,
+      effects: [effect("a", 0), effect("b", 100), effect("c", 200)],
+      now: 500,
+    });
+    expect(dimCount(calls)).toBe(1);
+    expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + shapes.length);
+  });
+
+  test("a re-ping of one shape mid-sequence keeps one dim, all three cut out", () => {
+    const run1 = { id: 1, startTime: 0, duration: 1300 };
+    const run2 = { id: 2, startTime: 400, duration: 1000 };
+    const effects: PingEffect[] = [
+      { ...effect("a", 400), run: run2 }, // the re-ping replaced a's effect
+      { ...effect("b", 150), run: run1 },
+      { ...effect("c", 300), run: run1 },
+    ];
+    for (const now of [450, 1000, 1250]) {
+      const calls = pingCalls({ shapes, effects, now });
+      expect(dimCount(calls)).toBe(1);
+      expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + 3);
+    }
+    // once the first run has ended only the re-pinged shape is still lit
+    const late = pingCalls({ shapes, effects, now: 1350 });
+    expect(dimCount(late)).toBe(1);
+    expect(late.filter(([n]) => n === "rect")).toHaveLength(1 + 1);
+  });
+
+  test("a finished run's shapes leave the dim, and the dim ends with the last run", () => {
+    const effects: PingEffect[] = [
+      { ...effect("a", 0), run: { id: 1, startTime: 0, duration: 1000 } },
+      { ...effect("b", 800), run: { id: 2, startTime: 800, duration: 1000 } },
+    ];
+    const calls = pingCalls({ shapes, effects, now: 1200 });
+    expect(dimCount(calls)).toBe(1);
+    expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + 1);
+    expect(dimCount(pingCalls({ shapes, effects, now: 1800 }))).toBe(0);
+  });
+
   test("a run's dim keeps every shape's cut-out until the run ends", () => {
     const run = { id: 7, startTime: 0, duration: 1150 };
     const effects: PingEffect[] = [
