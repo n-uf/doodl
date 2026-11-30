@@ -631,7 +631,8 @@ export class RenderDriver {
   /**
    * The layer pass: one layer per type with a layer renderer (see
    * `effects/layer-lifetime.ts`), drawn at most once per frame and cutting out
-   * exactly the active shapes of the type across all runs.
+   * the active shapes of the type across all runs (during a fade-out: the last
+   * active set minus removed shapes).
    *
    * A shape is active while its run has started and not ended and the shape
    * is still on the canvas (a staggered shape counts from its run's start). A
@@ -648,7 +649,7 @@ export class RenderDriver {
   ): boolean {
     const active = new Map<
       ActivationAnimationType,
-      { start: number; shapes: Bounds[] }
+      { start: number; ids: string[]; shapes: Bounds[] }
     >();
     for (const effect of effects) {
       if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
@@ -658,10 +659,11 @@ export class RenderDriver {
       if (!shape) continue;
       let entry = active.get(effect.type);
       if (!entry) {
-        entry = { start: run.startTime, shapes: [] };
+        entry = { start: run.startTime, ids: [], shapes: [] };
         active.set(effect.type, entry);
       }
       entry.start = Math.min(entry.start, run.startTime);
+      entry.ids.push(shape.id);
       entry.shapes.push(getShapeBounds(shape));
     }
 
@@ -681,6 +683,18 @@ export class RenderDriver {
         continue;
       }
       showing = true;
+      // While target is 1 the cut-outs are exactly the active shapes. During
+      // a fade-out they are the last active set minus removed shapes, so a
+      // shape whose run just ended does not go dark under the fading dim.
+      let cutouts: Bounds[];
+      if (entry) {
+        layer.held = entry.ids;
+        cutouts = entry.shapes;
+      } else {
+        const present = shapes.filter((s) => layer.held.includes(s.id));
+        layer.held = present.map((s) => s.id);
+        cutouts = present.map((s) => getShapeBounds(s));
+      }
       if (level <= 0) continue;
       getActivationLayerRenderer(type)?.(ctx, {
         level,
@@ -688,7 +702,7 @@ export class RenderDriver {
         width: this._canvas.width / combined,
         height: this._canvas.height / combined,
         scale: this._scale,
-        shapes: entry?.shapes ?? [],
+        shapes: cutouts,
       });
     }
     return showing;

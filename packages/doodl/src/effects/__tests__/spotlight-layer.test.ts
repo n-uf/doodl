@@ -3,8 +3,9 @@
  * The spotlight's dim is a slew-limited level per type in the driver: each
  * frame the target is 1 while the type has an active shape (its run started and
  * not ended, its shape still there) and 0 otherwise, and the level moves toward
- * it at fixed rates (180 ms in, 360 ms out), whatever the runs' lengths. The
- * cut-outs are exactly the active shapes.
+ * it at fixed rates (180 ms in, 360 ms out), whatever the runs' lengths. While
+ * the target is 1 the cut-outs are exactly the active shapes; during a fade-out
+ * they are the last active set minus removed shapes.
  */
 
 import { afterEach, describe, expect, test } from "vitest";
@@ -167,8 +168,31 @@ describe("the dim across runs, drawn", () => {
     for (const f of frames.filter((f) => f.now >= 1000 + 360 + FRAME_MS)) {
       expect(f.alpha, `alpha at ${f.now} ms`).toBe(0);
     }
+    // the shapes are still there, so they stay cut out while the dim fades
     for (const f of frames.filter((f) => f.now >= 1000 && f.alpha > 0)) {
-      expect(f.cutouts, `stale cut-outs at ${f.now} ms`).toBe(0);
+      expect(f.cutouts, `cut-outs at ${f.now} ms`).toBe(2);
+    }
+  });
+
+  test("a shape whose run just ended stays cut out through the fade-out; a removed one drops at once", () => {
+    const run = { id: 1, startTime: 0, duration: 1000 };
+    const two = SHAPES.slice(0, 2);
+    const effects = [effectOf("s0", run), effectOf("s1", run)];
+    const frames = sample(
+      (now) => (now < 1000 ? effects : []),
+      // s1 is removed half way through the fade-out
+      (now) => (now < 1180 ? two : two.slice(0, 1)),
+      1500,
+    );
+    expectSmooth(frames);
+    const fading = frames.filter((f) => f.now >= 1000 && f.alpha > 0);
+    expect(fading.length).toBeGreaterThan(10);
+    for (const f of fading) {
+      expect(f.cutouts, `cut-outs at ${f.now} ms`).toBe(f.now < 1180 ? 2 : 1);
+    }
+    // while the target is 1 the cut-outs are exactly the active shapes
+    for (const f of frames.filter((f) => f.now >= 300 && f.now < 1000)) {
+      expect(f.cutouts).toBe(2);
     }
   });
 
@@ -282,17 +306,27 @@ describe("the dim across runs, drawn", () => {
       stage = createPingStage();
       const frames: Frame[] = [];
       let lastActiveAt = -Infinity;
-      let activeNow = 0;
+      let held: string[] = []; // the last active set, minus removed shapes
       for (let now = 0; now <= horizon; now += FRAME_MS) {
         const shapes = shapesAt(now);
         const effects = effectsAt(now);
-        activeNow = effects.filter(
-          (e) =>
-            shapes.some((s) => s.id === e.shapeId) &&
-            now >= e.run!.startTime &&
-            now < e.run!.startTime + e.run!.duration,
-        ).length;
-        if (activeNow > 0) lastActiveAt = now;
+        const activeIds = effects
+          .filter(
+            (e) =>
+              shapes.some((s) => s.id === e.shapeId) &&
+              now >= e.run!.startTime &&
+              now < e.run!.startTime + e.run!.duration,
+          )
+          .map((e) => e.shapeId);
+        if (activeIds.length > 0) {
+          lastActiveAt = now;
+          held = activeIds;
+        } else {
+          held = held.filter((id) => shapes.some((s) => s.id === id));
+        }
+        // with an active shape: exactly the active shapes; otherwise (fading
+        // out): the last active set minus removed shapes
+        const expectedCutouts = activeIds.length > 0 ? activeIds.length : held.length;
         const f = stage.frame({ now, shapes, effects });
         frames.push({
           now,
@@ -300,9 +334,8 @@ describe("the dim across runs, drawn", () => {
           dims: f.alphas.length,
           cutouts: f.cutouts,
         });
-        // every frame with a dim cuts out exactly the active shapes
         if (f.alphas.length) {
-          expect(f.cutouts, `seed ${seed}: cut-outs at ${now} ms`).toBe(activeNow);
+          expect(f.cutouts, `seed ${seed}: cut-outs at ${now} ms`).toBe(expectedCutouts);
         }
       }
       stage.destroy();

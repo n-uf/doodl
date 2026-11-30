@@ -8,7 +8,9 @@
  * whatever the lengths of the runs: it fades in over 180 ms and out over
  * 360 ms. So it never jumps, joins and long or short runs change nothing about
  * the fades, and clearing the effects or removing every shape starts the
- * fade-out at once. The layer is deleted when the level and the target are 0.
+ * fade-out at once. While the target is 1 the cut-outs are exactly the active
+ * shapes; during a fade-out they are the last active set minus removed shapes.
+ * The layer is deleted when the level and the target are 0.
  * Pure functions of time, so they are tested without a canvas.
  */
 
@@ -24,11 +26,17 @@ export interface LayerLevel {
   time: number;
   /** When the layer started. */
   startedAt: number;
+  /**
+   * Ids of the shapes that were active the last frame the target was 1. While
+   * the layer fades out they stay cut out (minus any removed), so a shape does
+   * not go dark under the dim as its run ends.
+   */
+  held: string[];
 }
 
 /** A layer whose first run started at `start`, still at level 0 there. */
 export function startLayer(start: number): LayerLevel {
-  return { level: 0, time: start, startedAt: start };
+  return { level: 0, time: start, startedAt: start, held: [] };
 }
 
 /**
