@@ -48,13 +48,14 @@ doodl.ping(hitIds, { type: "halo", timing: "sequence" }); // every hit, one afte
 | `"pulse"` | A thin outline grows from 3 to 13 px and fades, with a light glow. | 900 ms |
 | `"ring"` | A square outline draws itself clockwise from the top left corner, holds, then fades. | 1200 ms |
 | `"halo"` | A soft halo grows out from the shape's edge (2 to 16 px) and fades, once. Fills and glows with `fill`. | 1200 ms |
-| `"spotlight"` | The canvas dims around the shapes while a thin outline holds on each. One dim for all shapes of a call, not one per shape. | 1200 ms |
+| `"spotlight"` | The canvas dims around the shapes while a thin outline holds on each. One dim at a time, however many shapes or calls are playing, never one per shape. | 1200 ms |
 | `"sweep"` | A bar under the shape runs left to right, holds, then fades (an underline sweep). | 1200 ms |
 
 Default colour is `[59, 130, 246]` (except `locateFlash`). Your own effects go in with
 `registerActivationAnimation(name, renderer, layer?)`: `renderer(ctx, { t, x, y, width, height, color, fill, scale })`
-draws one shape at progress `t` (0 to 1); the optional `layer(ctx, { t, width, height, scale, shapes })` draws once per
-frame for all shapes of a call, under the shapes (the spotlight's dim is one).
+draws one shape at progress `t` (0 to 1); the optional `layer(ctx, { t, width, height, scale, shapes })` draws at most once per
+frame per type, under the shapes, for every shape of that type still playing, whichever call started it (the
+spotlight's dim is one).
 
 ### Options
 
