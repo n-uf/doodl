@@ -27,4 +27,51 @@ import { createDoodl } from "@n-uf/doodl";
 const doodl = createDoodl(canvasElement);
 ```
 
+## Ping: point at a shape
+
+`doodl.ping(idOrIds, options?)` draws a short effect over one shape, or over several, to show the user where
+something is (a search hit, a located mark). The effect is on the canvas only and leaves no shape behind. It does
+nothing when `enablePing` is `false`.
+
+```ts
+doodl.ping("shape-1"); // the default "ping" comet
+doodl.ping("shape-1", { type: "ring", duration: 1500, color: [0, 107, 125] });
+doodl.ping(hitIds, { type: "halo", timing: "sequence" }); // every hit, one after another
+```
+
+### Presets (`type`)
+
+| `type` | What it draws | Default duration |
+| --- | --- | --- |
+| `"ping"` | A comet runs 1.5 laps round the border, its tail collapsing into the head. The default. | 1200 ms |
+| `"locateFlash"` | A 7 px outline shrinks to 2 px and fades (the old console locate flash). Default colour `[122, 165, 248]`. | 1100 ms |
+| `"pulse"` | A thin outline grows from 3 to 13 px and fades, with a light glow. | 900 ms |
+| `"ring"` | A square outline draws itself clockwise from the top left corner, holds, then fades. | 1200 ms |
+| `"halo"` | A soft halo grows out from the shape's edge (2 to 16 px) and fades, once. Fills and glows with `fill`. | 1200 ms |
+| `"spotlight"` | The canvas dims around the shapes while a thin outline holds on each. One dim at a time, however many shapes or calls are playing, never one per shape. | 1200 ms |
+| `"sweep"` | A bar under the shape runs left to right, holds, then fades (an underline sweep). | 1200 ms |
+
+Default colour is `[59, 130, 246]` (except `locateFlash`). Your own effects go in with
+`registerActivationAnimation(name, renderer, layer?)`: `renderer(ctx, { t, x, y, width, height, color, fill, scale })`
+draws one shape at progress `t` (0 to 1); the optional `layer(ctx, { level, elapsed, width, height, scale, shapes })` draws at most once per
+frame per type, under the shapes, for every shape of that type still playing, whichever call started it (the
+spotlight's dim is one). A layer has its own fade `level` (0 to 1) per type: it rises over 180 ms while any
+shape of the type is playing and falls over 360 ms when none is, whatever the lengths of the calls. Scale your drawing
+by it: it never jumps when calls join, and clearing the pings or removing every shape fades it out at once.
+
+### Options
+
+| Option | Meaning |
+| --- | --- |
+| `type` | A preset above, or a name you registered. Default: the `defaultActivationAnimation` option of `createDoodl`, else `"ping"`. |
+| `duration` | Milliseconds, any positive number. With several shapes it is each shape's own run. |
+| `color` | `[r, g, b]` for strokes. |
+| `fill` | `[r, g, b]` for tints and glows (`"halo"`). Falls back to `color`. |
+| `timing` | Several ids only. `"together"` (default): all start at once. `"sequence"`: one after another, `stagger` ms apart. `"lead"`: the first gets the full effect, the others a quieter one (a still outline at low alpha, no motion), all at once. |
+| `stagger` | Milliseconds between shapes for `"sequence"`. Default 150. |
+| `order` | Several ids only. `"reading"` (default): by shape bounds, top to bottom, then left to right (tops within 6 units share a line). `"given"`: the order of the ids you passed. |
+| `reducedMotion` | `true` holds a solid outline for the duration (1200 ms without `duration`) instead of any motion: no comet, dim or stagger. When omitted it follows `prefers-reduced-motion` at the time of the call. |
+
+Ids that name no shape are skipped, and an id listed twice plays once. Pinging a shape again restarts its effect.
+
 See the [repository README](../../README.md) for package graph and docs links.

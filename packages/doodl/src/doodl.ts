@@ -14,17 +14,24 @@
 
 import type { SelectionDriverOptions } from "./drivers";
 import type { ActivationAnimationType } from "./effects/activation-animation";
+import type { PingOrder, PingTiming } from "./effects/ping-plan";
+
+export type { PingOrder, PingTiming } from "./effects/ping-plan";
 
 export type {
   ActivationAnimationFrame,
   ActivationAnimationRenderer,
   ActivationAnimationType,
+  ActivationLayerFrame,
+  ActivationLayerRenderer,
+  ActivationLayerShape,
   BuiltinActivationAnimation,
 } from "./effects/activation-animation";
 export {
   defaultColorForAnimation,
   defaultDurationForAnimation,
   getActivationAnimationRenderer,
+  getActivationLayerRenderer,
   registerActivationAnimation,
 } from "./effects/activation-animation";
 import {
@@ -87,7 +94,8 @@ export interface DoodlOptions {
   enablePing?: boolean;
   /**
    * Default activation animation when `ping()` omits `type` (default: `"ping"`).
-   * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"`. Custom names via
+   * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"` | `"ring"` | `"halo"` |
+   * `"spotlight"` | `"sweep"`. Custom names via
    * `registerActivationAnimation()`.
    */
   defaultActivationAnimation?: ActivationAnimationType;
@@ -134,13 +142,48 @@ export interface PingOptions {
    * - `"ping"`: border-trace comet (historical default)
    * - `"locateFlash"`: expanding box-shadow flash (console pre-doodl locate)
    * - `"pulse"`: soft expanding outline
+   * - `"ring"`: a square outline draws itself clockwise, holds, fades
+   * - `"halo"`: a soft glowing halo grows from the edge and fades
+   * - `"spotlight"`: the canvas dims around the shapes, one dim for all
+   * - `"sweep"`: a bar under the shape runs left to right, holds, fades
    * Custom ids work after `registerActivationAnimation(name, renderer)`.
    */
   type?: ActivationAnimationType;
-  /** Duration in milliseconds (default depends on `type`) */
+  /**
+   * Duration in milliseconds, any positive number (default depends on `type`).
+   * With several shapes it is each shape's own run.
+   */
   duration?: number;
   /** RGB color tuple (default depends on `type`) */
   color?: [number, number, number];
+  /**
+   * Second RGB colour for tints and glows (`"halo"` fills and glows with it).
+   * Falls back to `color`.
+   */
+  fill?: [number, number, number];
+  /**
+   * How several shapes (an array passed to `ping()`) play (default `"together"`):
+   * - `"together"`: all start at once
+   * - `"sequence"`: one after another, `stagger` ms apart
+   * - `"lead"`: the first plays the effect, the others a quieter version
+   *   (a still outline at low alpha, no motion), all at once
+   */
+  timing?: PingTiming;
+  /** Gap in ms between shapes for `timing: "sequence"` (default 150). */
+  stagger?: number;
+  /**
+   * The order several shapes play in (default `"reading"`):
+   * - `"reading"`: by shape bounds, top to bottom, then left to right
+   * - `"given"`: the order of the ids passed to `ping()`
+   */
+  order?: PingOrder;
+  /**
+   * Hold a plain outline for the duration instead of any motion: no animation,
+   * no dim, no stagger. When omitted it follows the `prefers-reduced-motion`
+   * media query at the time of the call. Without `duration` the outline holds
+   * 1200 ms.
+   */
+  reducedMotion?: boolean;
 }
 
 type EventName = keyof DoodlEvents;
@@ -497,16 +540,22 @@ export class Doodl {
   // ===========================================================================
 
   /**
-   * Show a brief activation-frame animation over a shape.
+   * Show a brief activation-frame animation over one shape, or over several.
    * Default type is border-trace `"ping"`; pass `type: "locateFlash"` (etc.)
    * or set `defaultActivationAnimation` for other presets.
+   *
+   * Pass an array of ids to play them as one run: `timing` says whether they
+   * start together, one after another (`stagger` ms apart) or with the first
+   * leading and the others quiet, and `order` says in which order. Ids that
+   * name no shape are skipped.
+   *
    * Multiple effects on different shapes can coexist.
    * Re-pinging the same shape restarts its animation.
    * No-op when `enablePing` is false.
    */
-  ping(shapeId: string, options?: PingOptions): void {
+  ping(target: string | readonly string[], options?: PingOptions): void {
     if (!this._view.isPingEnabled()) return;
-    this._doc.ping(shapeId, options);
+    this._doc.ping(target, options);
   }
 
   /** Whether activation-frame `ping()` animation is enabled */

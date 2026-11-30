@@ -15,7 +15,17 @@
  */
 
 import type { ActivationAnimationType } from "../effects/activation-animation";
-import { getActivationAnimationRenderer } from "../effects/activation-animation";
+import {
+  startLayer,
+  stepLayer,
+  type LayerLevel,
+} from "../effects/layer-lifetime";
+import {
+  getActivationAnimationRenderer,
+  getActivationLayerRenderer,
+  renderHeldOutline,
+  renderQuietOutline,
+} from "../effects/activation-animation";
 import {
   clearCanvas,
   configureSharpRendering,
@@ -52,11 +62,27 @@ import {
  */
 export interface PingEffect {
   shapeId: string;
+  /** `performance.now()` time the effect starts; may lie in the future. */
   startTime: number;
   duration: number;
   color: [number, number, number];
+  /** Second colour for tints and glows (falls back to `color`). */
+  fill?: [number, number, number];
   /** Animation preset (default behavior is `"ping"`). */
   type: ActivationAnimationType;
+  /** Draw the quiet outline instead of the effect (`timing: "lead"`). */
+  quiet?: boolean;
+  /**
+   * Reduced motion: hold an outline for the duration instead of the effect
+   * (no layer pass either).
+   */
+  reduced?: boolean;
+  /**
+   * The run this effect belongs to when several shapes were pinged together.
+   * The run ends when its last shape ends; its shapes stay in the type's
+   * layer (for example the spotlight's one dim) until then.
+   */
+  run?: { id: number; startTime: number; duration: number };
 }
 
 /**
@@ -124,6 +150,9 @@ export class RenderDriver {
 
   // Dirty rectangle tracking
   private _dirtyRectManager: DirtyRectManager;
+
+  // Activation layers (the spotlight's dim), one per type, each with its own fade level
+  private _layers = new Map<ActivationAnimationType, LayerLevel>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -534,17 +563,20 @@ export class RenderDriver {
     ctx: CanvasRenderingContext2D,
     shapes: DrawShape[]
   ): boolean {
-    const effects = this._stateProvider.getPingEffects?.();
-    if (!effects || effects.length === 0) return false;
+    const effects = this._stateProvider.getPingEffects?.() ?? [];
+    if (effects.length === 0 && this._layers.size === 0) return false;
 
     const now = performance.now();
     const sc = this._scale;
-    let hasActive = false;
+
+    // Layers first, under the per-shape effects.
+    let hasActive = this._renderLayers(ctx, effects, shapes, now);
 
     for (const effect of effects) {
       const t = (now - effect.startTime) / effect.duration;
       if (t >= 1) continue;
       hasActive = true;
+      if (t < 0) continue;
 
       const shape = shapes.find((s) => s.id === effect.shapeId);
       if (!shape) continue;
@@ -552,6 +584,21 @@ export class RenderDriver {
       const b = getShapeBounds(shape);
       const [r, g, bb] = effect.color;
       const type = effect.type;
+
+      // Reduced motion, or the quieter outline the other shapes get under
+      // `timing: "lead"`: a still outline instead of the effect.
+      if (effect.reduced || effect.quiet) {
+        (effect.reduced ? renderHeldOutline : renderQuietOutline)(ctx, {
+          t,
+          x: b.x,
+          y: b.y,
+          width: b.width,
+          height: b.height,
+          color: effect.color,
+          scale: sc,
+        });
+        continue;
+      }
 
       // Specialized multi-pass path for the default border-trace comet.
       if (type === "ping") {
@@ -573,11 +620,94 @@ export class RenderDriver {
         width: b.width,
         height: b.height,
         color: effect.color,
+        fill: effect.fill,
         scale: sc,
       });
     }
 
     return hasActive;
+  }
+
+  /**
+   * The layer pass: one layer per type with a layer renderer (see
+   * `effects/layer-lifetime.ts`), drawn at most once per frame and cutting out
+   * the active shapes of the type across all runs (during a fade-out: the last
+   * active set minus removed shapes).
+   *
+   * A shape is active while its run has started and not ended and the shape
+   * is still on the canvas (a staggered shape counts from its run's start). A
+   * type with an active shape has target 1, otherwise 0; the layer's level
+   * moves toward it at fixed rates, so clearing the effects or removing every
+   * shape fades the layer out at once. It is deleted at level 0 with target 0.
+   * Returns true while a layer is still showing.
+   */
+  private _renderLayers(
+    ctx: CanvasRenderingContext2D,
+    effects: PingEffect[],
+    shapes: DrawShape[],
+    now: number
+  ): boolean {
+    const active = new Map<
+      ActivationAnimationType,
+      { ids: string[]; shapes: Bounds[] }
+    >();
+    for (const effect of effects) {
+      if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
+      const run = effect.run ?? effect;
+      if (now < run.startTime || now >= run.startTime + run.duration) continue;
+      const shape = shapes.find((s) => s.id === effect.shapeId);
+      if (!shape) continue;
+      let entry = active.get(effect.type);
+      if (!entry) {
+        entry = { ids: [], shapes: [] };
+        active.set(effect.type, entry);
+      }
+      entry.ids.push(shape.id);
+      entry.shapes.push(getShapeBounds(shape));
+    }
+
+    let showing = false;
+    const combined = this._dpr * this._scale;
+    for (const type of new Set([...active.keys(), ...this._layers.keys()])) {
+      const entry = active.get(type);
+      let layer = this._layers.get(type);
+      if (!layer) {
+        if (!entry) continue;
+        // Dated to this frame, not to the run's start: a layer that starts
+        // late (a shape re-added mid-run, a late first frame) fades in from 0
+        // at the fixed rate instead of jumping by the whole gap.
+        layer = startLayer(now);
+        this._layers.set(type, layer);
+      }
+      const level = stepLayer(layer, now, entry ? 1 : 0);
+      if (!entry && level === 0) {
+        this._layers.delete(type);
+        continue;
+      }
+      showing = true;
+      // While target is 1 the cut-outs are exactly the active shapes. During
+      // a fade-out they are the last active set minus removed shapes, so a
+      // shape whose run just ended does not go dark under the fading dim.
+      let cutouts: Bounds[];
+      if (entry) {
+        layer.held = entry.ids;
+        cutouts = entry.shapes;
+      } else {
+        const present = shapes.filter((s) => layer.held.includes(s.id));
+        layer.held = present.map((s) => s.id);
+        cutouts = present.map((s) => getShapeBounds(s));
+      }
+      if (level <= 0) continue;
+      getActivationLayerRenderer(type)?.(ctx, {
+        level,
+        elapsed: Math.max(0, now - layer.startedAt),
+        width: this._canvas.width / combined,
+        height: this._canvas.height / combined,
+        scale: this._scale,
+        shapes: cutouts,
+      });
+    }
+    return showing;
   }
 
   /**

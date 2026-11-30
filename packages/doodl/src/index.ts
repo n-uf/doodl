@@ -101,16 +101,22 @@ export {
   defaultColorForAnimation,
   defaultDurationForAnimation,
   getActivationAnimationRenderer,
+  getActivationLayerRenderer,
   registerActivationAnimation,
 } from "./doodl";
 export type {
   ActivationAnimationFrame,
   ActivationAnimationRenderer,
   ActivationAnimationType,
+  ActivationLayerFrame,
+  ActivationLayerRenderer,
+  ActivationLayerShape,
   BuiltinActivationAnimation,
   DoodlEvents,
   DoodlOptions,
   PingOptions,
+  PingOrder,
+  PingTiming,
 } from "./doodl";
 
 // =============================================================================

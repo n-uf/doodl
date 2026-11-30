@@ -1,0 +1,249 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`existing presets keep their draw calls > locateFlash at fixed frames 1`] = `
+[
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.55)",
+      ],
+      [
+        "set:lineWidth",
+        3.5,
+      ],
+      [
+        "set:lineJoin",
+        "round",
+      ],
+      [
+        "strokeRect",
+        38.25,
+        28.25,
+        123.5,
+        27.5,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0,
+  },
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.23203125000000002)",
+      ],
+      [
+        "set:lineWidth",
+        2.054688,
+      ],
+      [
+        "set:lineJoin",
+        "round",
+      ],
+      [
+        "strokeRect",
+        38.972656,
+        28.972656,
+        122.054688,
+        26.054688,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0.25,
+  },
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.06875)",
+      ],
+      [
+        "set:lineWidth",
+        1.3125,
+      ],
+      [
+        "set:lineJoin",
+        "round",
+      ],
+      [
+        "strokeRect",
+        39.34375,
+        29.34375,
+        121.3125,
+        25.3125,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0.5,
+  },
+  {
+    "log": [],
+    "t": 0.75,
+  },
+  {
+    "log": [],
+    "t": 1,
+  },
+]
+`;
+
+exports[`existing presets keep their draw calls > pulse at fixed frames 1`] = `
+[
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.45)",
+      ],
+      [
+        "set:lineWidth",
+        1,
+      ],
+      [
+        "set:shadowColor",
+        "rgba(59,130,246,0.225)",
+      ],
+      [
+        "set:shadowBlur",
+        4,
+      ],
+      [
+        "strokeRect",
+        38.5,
+        28.5,
+        123,
+        27,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0,
+  },
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.18984375)",
+      ],
+      [
+        "set:lineWidth",
+        1,
+      ],
+      [
+        "set:shadowColor",
+        "rgba(59,130,246,0.094921875)",
+      ],
+      [
+        "set:shadowBlur",
+        4,
+      ],
+      [
+        "strokeRect",
+        35.609375,
+        25.609375,
+        128.78125,
+        32.78125,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0.25,
+  },
+  {
+    "log": [
+      [
+        "save",
+      ],
+      [
+        "set:strokeStyle",
+        "rgba(59,130,246,0.05625)",
+      ],
+      [
+        "set:lineWidth",
+        1,
+      ],
+      [
+        "set:shadowColor",
+        "rgba(59,130,246,0.028125)",
+      ],
+      [
+        "set:shadowBlur",
+        4,
+      ],
+      [
+        "strokeRect",
+        34.125,
+        24.125,
+        131.75,
+        35.75,
+      ],
+      [
+        "restore",
+      ],
+    ],
+    "t": 0.5,
+  },
+  {
+    "log": [],
+    "t": 0.75,
+  },
+  {
+    "log": [],
+    "t": 1,
+  },
+]
+`;
+
+exports[`the ping comet, drawn by RenderDriver > draws the same calls at fixed frames 1`] = `
+[
+  {
+    "calls": 38,
+    "digest": "b00c1d5057386df8c492134899179578b66b58c3",
+    "t": 0,
+  },
+  {
+    "calls": 627,
+    "digest": "ac14ae0beb0efa2a02a33739d2e3b42f9c9f8170",
+    "t": 0.25,
+  },
+  {
+    "calls": 627,
+    "digest": "31607ad6c8c1ee55afb79b890c7c074e747d88c9",
+    "t": 0.5,
+  },
+  {
+    "calls": 627,
+    "digest": "c689d91bd2555c5f923e7a4256e6cb8d4a1de193",
+    "t": 0.75,
+  },
+  {
+    "calls": 38,
+    "digest": "b00c1d5057386df8c492134899179578b66b58c3",
+    "t": 1,
+  },
+]
+`;

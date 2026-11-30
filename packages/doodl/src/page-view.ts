@@ -17,8 +17,15 @@
 import {
   defaultColorForAnimation,
   defaultDurationForAnimation,
+  getActivationLayerRenderer,
   type ActivationAnimationType,
 } from "./effects/activation-animation";
+import {
+  planPing,
+  REDUCED_MOTION_HOLD_MS,
+  resolveReducedMotion,
+  type PingTarget,
+} from "./effects/ping-plan";
 import type { AnnotationDocument } from "./document/annotation-document";
 import {
   toPageId,
@@ -183,6 +190,7 @@ export class PageView implements TextSelectionSurface {
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
   private _pings = new Map<string, PingEffect>();
+  private _pingRunSeq = 0;
 
   /** Draw-tool preview (rubber band, polygon in progress, text selection). */
   private _preview: DrawShape | null = null;
@@ -631,22 +639,68 @@ export class PageView implements TextSelectionSurface {
   // PING
   // ===========================================================================
 
-  /** Play a ping over a mark of this page (no-op when pings are off). */
-  ping(shapeId: string, options?: DocumentPingOptions): void {
-    this._playPing(shapeId, options);
+  /**
+   * Play a ping over a mark of this page, or over several marks as one run
+   * (no-op when pings are off). Ids that are not on this page are skipped.
+   */
+  ping(target: string | readonly string[], options?: DocumentPingOptions): void {
+    this._playPing(target, options);
   }
 
-  private _playPing(shapeId: string, options?: DocumentPingOptions): void {
+  private _playPing(
+    target: string | readonly string[],
+    options?: DocumentPingOptions
+  ): void {
     if (!this._enablePing) return;
-    if (!this.document.getPageShapes(this.pageId).some((s) => s.id === shapeId)) return;
+
+    const onPage = this.document.getPageShapes(this.pageId);
+    const targets: PingTarget[] = [];
+    for (const id of typeof target === "string" ? [target] : new Set(target)) {
+      const shape = onPage.find((s) => s.id === id);
+      if (shape) targets.push({ id, bounds: getShapeBounds(shape) });
+    }
+    if (targets.length === 0) return;
+
     const type = (options?.type ?? this._defaultActivationAnimation) as ActivationAnimationType;
-    this._pings.set(shapeId, {
-      shapeId,
-      startTime: performance.now(),
-      duration: options?.duration ?? defaultDurationForAnimation(type),
-      color: options?.color ?? defaultColorForAnimation(type),
-      type,
+    const reduced = resolveReducedMotion(options?.reducedMotion);
+    const given =
+      options?.duration !== undefined &&
+      Number.isFinite(options.duration) &&
+      options.duration > 0
+        ? options.duration
+        : undefined;
+    // Reduced motion holds an outline for the duration, not the preset's own.
+    const duration =
+      given ??
+      (reduced ? REDUCED_MOTION_HOLD_MS : defaultDurationForAnimation(type));
+    const color = options?.color ?? defaultColorForAnimation(type);
+
+    const plan = planPing(targets, {
+      timing: options?.timing,
+      stagger: options?.stagger,
+      order: options?.order,
+      reducedMotion: reduced,
     });
+    const startTime = performance.now();
+    const lastDelay = plan.reduce((m, p) => Math.max(m, p.delay), 0);
+    // Shapes of one run share one layer pass (the spotlight's dim).
+    const run = !reduced && getActivationLayerRenderer(type)
+      ? { id: ++this._pingRunSeq, startTime, duration: duration + lastDelay }
+      : undefined;
+
+    for (const item of plan) {
+      this._pings.set(item.id, {
+        shapeId: item.id,
+        startTime: startTime + item.delay,
+        duration,
+        color,
+        fill: options?.fill,
+        type,
+        quiet: item.quiet || undefined,
+        reduced: reduced || undefined,
+        run,
+      });
+    }
     this._invalidate();
   }
 
@@ -675,7 +729,10 @@ export class PageView implements TextSelectionSurface {
     const now = performance.now();
     const active: PingEffect[] = [];
     for (const [id, effect] of this._pings) {
-      if (now - effect.startTime >= effect.duration) this._pings.delete(id);
+      // A run's shapes stay until the whole run ends (a shared dim layer
+      // needs every shape's cut-out to the last frame).
+      const span = effect.run ?? effect;
+      if (now - span.startTime >= span.duration) this._pings.delete(id);
       else active.push(effect);
     }
     return active;

@@ -488,12 +488,13 @@ export class PageAnnotationController {
   // ═══════════════════════════════════════════════════════════════
 
   /**
-   * Show a brief ping animation over a shape (expanding ring + glow).
-   * Activation-frame animation for locate/select flash.
-   * No-op when `enablePing` is false.
+   * Show a brief ping animation over a shape, or over several shapes of this
+   * page in one call (pass an array; `timing`, `stagger` and `order` of
+   * `PingOptions` say how they play). Activation-frame animation for
+   * locate/select flash. No-op when `enablePing` is false.
    */
-  ping(shapeId: string, options?: PingOptions): void {
-    this._engine?.ping(shapeId, options);
+  ping(target: string | readonly string[], options?: PingOptions): void {
+    this._engine?.ping(target, options);
   }
 
   /** Selection-only mode (draw/edit/drag/resize disabled; select still works) */

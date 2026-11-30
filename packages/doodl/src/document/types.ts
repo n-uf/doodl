@@ -6,6 +6,7 @@
  * gesture in progress, one undo history, and the events. It has no DOM.
  */
 
+import type { PingOrder, PingTiming } from "../effects/ping-plan";
 import type { DrawShape } from "../shapes/common/types/shape";
 import type { DrawTool } from "../tools";
 import type { Bounds, Point } from "../types/geometry";
@@ -244,6 +245,19 @@ export interface DocumentPingOptions {
   type?: string;
   duration?: number;
   color?: [number, number, number];
+  /** Second colour for tints and glows (see `PingOptions.fill`). */
+  fill?: [number, number, number];
+  /** Hold an outline instead of motion (see `PingOptions.reducedMotion`). */
+  reducedMotion?: boolean;
+  /**
+   * How several marks play (see `PingOptions.timing`). Applies within each
+   * page: a view plays the marks of its own page.
+   */
+  timing?: PingTiming;
+  /** Gap in ms for `timing: "sequence"` (see `PingOptions.stagger`). */
+  stagger?: number;
+  /** Order of several marks on a page (see `PingOptions.order`). */
+  order?: PingOrder;
 }
 
 export interface DocumentEvents {
@@ -344,8 +358,11 @@ export interface SetPageShapesOptions {
 export interface DocumentPageView {
   /** The page's marks, selection or gesture preview changed: redraw. */
   invalidate?(): void;
-  /** Play the ping for a mark on this page. */
-  ping?(shapeId: string, options?: DocumentPingOptions): void;
+  /**
+   * Play the ping for a mark on this page: one id as a string, several marks
+   * of this page as an array (played as one run, see `DocumentPingOptions`).
+   */
+  ping?(shapeId: string | readonly string[], options?: DocumentPingOptions): void;
 }
 
 // =============================================================================

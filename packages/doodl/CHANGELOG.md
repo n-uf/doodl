@@ -1,5 +1,18 @@
 # @n-uf/doodl
 
+## Unreleased
+
+Behaviour changes first. The API changes are additive only.
+
+- **`ping()` honours `prefers-reduced-motion`.** With the media query on, every preset now holds a solid outline for its duration instead of moving (1200 ms when no `duration` is given). Pass `reducedMotion: false` to keep the motion, or `true` to force the outline. Without the query nothing changes: the existing presets (`"ping"`, `"locateFlash"`, `"pulse"`) draw exactly as before.
+- **A `ping()` duration of 0, a negative number or a non-finite value now falls back to the preset's default.** Before, `duration: 0` was taken as given. Any positive number of milliseconds is used as given.
+- New presets for `ping()`: `"ring"` (an outline draws itself round the shape), `"halo"` (a soft glowing halo grows from the edge), `"spotlight"` (the canvas dims around the shapes, one dim for all) and `"sweep"` (a bar runs under the shape). Each lasts 1200 ms by default.
+- New `PingOptions.fill`: a second colour for tints and glows (`"halo"`); falls back to `color`. `ActivationAnimationFrame.fill` carries it to custom renderers.
+- `ping()` takes an array of ids as well as one id, with `timing` (`"together"` | `"sequence"` | `"lead"`), `stagger` (ms, default 150) and `order` (`"reading"` | `"given"`). New types `PingTiming` and `PingOrder`.
+- `AnnotationDocument.ping()` takes an id or an array of ids (and `DocumentPingOptions` gains `timing`, `stagger` and `order`): the marks of one page reach its view as one call, each page plays its own. `DocumentPageView.ping` may therefore get an array. A page with one mark still gets a plain string.
+- `registerActivationAnimation(type, renderer, layer?)` takes an optional layer renderer that draws at most once per frame per type, cutting out every active shape of that type across all calls (the spotlight's dim, so separate pings never stack dims). The layer gets a fade `level` (0 to 1) and `elapsed` ms: the level rises over 180 ms while the type has an active shape and falls over 360 ms when it has none, whatever the calls' lengths; it never jumps, and clearing the pings or removing every shape fades it out at once. New `getActivationLayerRenderer` and types `ActivationLayerRenderer`, `ActivationLayerFrame`, `ActivationLayerShape`.
+- `DocumentPingOptions` gains `fill` and `reducedMotion`. `@n-uf/doodl-react`'s `PageAnnotationController.ping()` takes an id or an array of ids and the new options.
+
 ## 26.11.1 — 2026-11-13
 
 Behaviour changes first. The API changes are additive only.
