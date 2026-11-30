@@ -62,6 +62,11 @@ import {
 const EMPTY_SHAPES: readonly DocShape[] = Object.freeze([]);
 const MAX_PENDING_PINGS_PER_PAGE = 20;
 
+/** One mark goes to a view as a string (as before), several as an array. */
+function pingTarget(ids: string[]): string | string[] {
+  return ids.length === 1 ? ids[0]! : ids;
+}
+
 const DEFAULT_GESTURE_LABELS: Record<string, string> = {
   draw: "Draw",
   polygon: "Draw",
@@ -400,7 +405,7 @@ export class AnnotationDocument {
   private readonly views = new Map<PageId, Set<DocumentPageView>>();
   private readonly pendingPings = new Map<
     PageId,
-    { id: string; options?: DocumentPingOptions }[]
+    { ids: string[]; options?: DocumentPingOptions }[]
   >();
   private readonly warned = new Set<string>();
   private readonly warnFn: (message: string) => void;
@@ -1305,7 +1310,8 @@ export class AnnotationDocument {
     if (queue && view.ping) {
       this.pendingPings.delete(pid);
       for (const p of queue) {
-        if (this.pageOf(p.id) === pid) view.ping(p.id, p.options);
+        const live = p.ids.filter((id) => this.pageOf(id) === pid);
+        if (live.length > 0) view.ping(pingTarget(live), p.options);
       }
     }
     view.invalidate?.();
@@ -1364,26 +1370,42 @@ export class AnnotationDocument {
     });
   }
 
-  /** Ping a mark, now if a view of its page is attached, else when one attaches. */
-  ping(id: string, options?: DocumentPingOptions): boolean {
-    const pid = this.pageOf(id);
-    if (pid === undefined) return false;
-    const targets = [...(this.views.get(pid) ?? [])].filter((v) => v.ping);
-    if (targets.length > 0) {
-      for (const v of targets) v.ping?.(id, options);
-      return true;
+  /**
+   * Ping a mark, or several, now if a view of its page is attached, else when
+   * one attaches. The marks of one page play as one run (`timing`, `stagger`
+   * and `order` of `DocumentPingOptions` apply within a page; each page plays
+   * its own). Returns false when no id is in this document.
+   */
+  ping(target: string | readonly string[], options?: DocumentPingOptions): boolean {
+    const byPage = new Map<PageId, string[]>();
+    for (const id of typeof target === "string" ? [target] : new Set(target)) {
+      const pid = this.pageOf(id);
+      if (pid === undefined) continue;
+      const list = byPage.get(pid);
+      if (list) list.push(id);
+      else byPage.set(pid, [id]);
     }
-    const queue = this.pendingPings.get(pid) ?? [];
-    const next = queue.filter((p) => p.id !== id);
-    next.push({ id, options });
-    if (next.length > MAX_PENDING_PINGS_PER_PAGE) next.shift();
-    this.pendingPings.set(pid, next);
+    if (byPage.size === 0) return false;
+    for (const [pid, ids] of byPage) {
+      const targets = [...(this.views.get(pid) ?? [])].filter((v) => v.ping);
+      if (targets.length > 0) {
+        for (const v of targets) v.ping?.(pingTarget(ids), options);
+        continue;
+      }
+      // Queued marks collapse: a later ping of a mark replaces its earlier one.
+      const next = (this.pendingPings.get(pid) ?? [])
+        .map((p) => ({ ...p, ids: p.ids.filter((id) => !ids.includes(id)) }))
+        .filter((p) => p.ids.length > 0);
+      next.push({ ids, options });
+      if (next.length > MAX_PENDING_PINGS_PER_PAGE) next.shift();
+      this.pendingPings.set(pid, next);
+    }
     return true;
   }
 
   /** Pings waiting for a view (for tests and diagnostics). */
   pendingPingIds(pageId: PageIdInput): string[] {
-    return (this.pendingPings.get(toPageId(pageId)) ?? []).map((p) => p.id);
+    return (this.pendingPings.get(toPageId(pageId)) ?? []).flatMap((p) => p.ids);
   }
 
   // ---------------------------------------------------------------------------
