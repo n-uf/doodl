@@ -1,5 +1,16 @@
 # @n-uf/doodl
 
+## Unreleased
+
+Behaviour changes first. The API changes are additive only.
+
+- **`ping()` honours `prefers-reduced-motion`.** With the media query on, every preset now holds a solid outline for its duration instead of moving (1200 ms when no `duration` is given). Pass `reducedMotion: false` to keep the motion, or `true` to force the outline. Without the query nothing changes: the existing presets (`"ping"`, `"locateFlash"`, `"pulse"`) draw exactly as before.
+- New presets for `ping()`: `"ring"` (an outline draws itself round the shape), `"halo"` (a soft glowing halo grows from the edge), `"spotlight"` (the canvas dims around the shapes, one dim for all) and `"sweep"` (a bar runs under the shape). Each lasts 1200 ms by default.
+- New `PingOptions.fill`: a second colour for tints and glows (`"halo"`); falls back to `color`. `ActivationAnimationFrame.fill` carries it to custom renderers.
+- `ping()` takes an array of ids as well as one id, with `timing` (`"together"` | `"sequence"` | `"lead"`), `stagger` (ms, default 150) and `order` (`"reading"` | `"given"`). New types `PingTiming` and `PingOrder`.
+- `registerActivationAnimation(type, renderer, layer?)` takes an optional layer renderer that draws once per frame for all shapes of a call (the spotlight's dim). New `getActivationLayerRenderer` and types `ActivationLayerRenderer`, `ActivationLayerFrame`, `ActivationLayerShape`.
+- `PingOptions.duration` accepts any positive number of milliseconds; a zero, negative or non-finite value falls back to the preset's default. `DocumentPingOptions` gains `fill` and `reducedMotion`.
+
 ## 26.11.1 — 2026-11-13
 
 Behaviour changes first. The API changes are additive only.
