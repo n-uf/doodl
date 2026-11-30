@@ -645,6 +645,7 @@ export class PageView implements TextSelectionSurface {
       startTime: performance.now(),
       duration: options?.duration ?? defaultDurationForAnimation(type),
       color: options?.color ?? defaultColorForAnimation(type),
+      fill: options?.fill,
       type,
     });
     this._invalidate();
@@ -675,7 +676,10 @@ export class PageView implements TextSelectionSurface {
     const now = performance.now();
     const active: PingEffect[] = [];
     for (const [id, effect] of this._pings) {
-      if (now - effect.startTime >= effect.duration) this._pings.delete(id);
+      // A run's shapes stay until the whole run ends (a shared dim layer
+      // needs every shape's cut-out to the last frame).
+      const span = effect.run ?? effect;
+      if (now - span.startTime >= span.duration) this._pings.delete(id);
       else active.push(effect);
     }
     return active;

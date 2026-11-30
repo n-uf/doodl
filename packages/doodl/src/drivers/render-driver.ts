@@ -15,7 +15,10 @@
  */
 
 import type { ActivationAnimationType } from "../effects/activation-animation";
-import { getActivationAnimationRenderer } from "../effects/activation-animation";
+import {
+  getActivationAnimationRenderer,
+  getActivationLayerRenderer,
+} from "../effects/activation-animation";
 import {
   clearCanvas,
   configureSharpRendering,
@@ -52,11 +55,20 @@ import {
  */
 export interface PingEffect {
   shapeId: string;
+  /** `performance.now()` time the effect starts; may lie in the future. */
   startTime: number;
   duration: number;
   color: [number, number, number];
+  /** Second colour for tints and glows (falls back to `color`). */
+  fill?: [number, number, number];
   /** Animation preset (default behavior is `"ping"`). */
   type: ActivationAnimationType;
+  /**
+   * The run this effect belongs to when several shapes were pinged together.
+   * Effects with the same `id` share one layer pass (for example one dim for
+   * all spotlit shapes), and the run ends when its last shape ends.
+   */
+  run?: { id: number; startTime: number; duration: number };
 }
 
 /**
@@ -541,10 +553,48 @@ export class RenderDriver {
     const sc = this._scale;
     let hasActive = false;
 
+    // Layer pass first (a type's layer renderer draws once per run, under the
+    // per-shape effects). Every shape of a run is in its layer, started or not.
+    const layers = new Map<
+      string | number,
+      { type: ActivationAnimationType; t: number; shapes: Bounds[] }
+    >();
+    effects.forEach((effect, index) => {
+      if (!getActivationLayerRenderer(effect.type)) return;
+      const shape = shapes.find((s) => s.id === effect.shapeId);
+      if (!shape) return;
+      const key = effect.run ? effect.run.id : `solo:${index}`;
+      let layer = layers.get(key);
+      if (!layer) {
+        const span = effect.run ?? effect;
+        layer = {
+          type: effect.type,
+          t: (now - span.startTime) / span.duration,
+          shapes: [],
+        };
+        layers.set(key, layer);
+      }
+      layer.shapes.push(getShapeBounds(shape));
+    });
+    if (layers.size > 0) {
+      const combined = this._dpr * sc;
+      for (const layer of layers.values()) {
+        if (layer.t < 0 || layer.t >= 1) continue;
+        getActivationLayerRenderer(layer.type)?.(ctx, {
+          t: layer.t,
+          width: this._canvas.width / combined,
+          height: this._canvas.height / combined,
+          scale: sc,
+          shapes: layer.shapes,
+        });
+      }
+    }
+
     for (const effect of effects) {
       const t = (now - effect.startTime) / effect.duration;
       if (t >= 1) continue;
       hasActive = true;
+      if (t < 0) continue;
 
       const shape = shapes.find((s) => s.id === effect.shapeId);
       if (!shape) continue;
@@ -573,6 +623,7 @@ export class RenderDriver {
         width: b.width,
         height: b.height,
         color: effect.color,
+        fill: effect.fill,
         scale: sc,
       });
     }

@@ -244,6 +244,8 @@ export interface DocumentPingOptions {
   type?: string;
   duration?: number;
   color?: [number, number, number];
+  /** Second colour for tints and glows (see `PingOptions.fill`). */
+  fill?: [number, number, number];
 }
 
 export interface DocumentEvents {

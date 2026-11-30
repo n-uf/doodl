@@ -6,7 +6,14 @@
  * `registerActivationAnimation()`.
  */
 
-export type BuiltinActivationAnimation = "ping" | "locateFlash" | "pulse";
+export type BuiltinActivationAnimation =
+  | "ping"
+  | "locateFlash"
+  | "pulse"
+  | "ring"
+  | "halo"
+  | "spotlight"
+  | "sweep";
 
 /** Preset name or a custom registered strategy id. */
 export type ActivationAnimationType = BuiltinActivationAnimation | (string & {});
@@ -20,6 +27,11 @@ export interface ActivationAnimationFrame {
   width: number;
   height: number;
   color: [number, number, number];
+  /**
+   * Optional second colour (`PingOptions.fill`) for tints and glows.
+   * Presets that use it fall back to `color`.
+   */
+  fill?: [number, number, number];
   /** Current render scale (CSS px per logical unit). */
   scale: number;
 }
@@ -29,14 +41,61 @@ export type ActivationAnimationRenderer = (
   frame: ActivationAnimationFrame,
 ) => void;
 
-const DEFAULT_RENDERERS = new Map<string, ActivationAnimationRenderer>();
+/** Bounds of one shape taking part in a run, in logical canvas units. */
+export interface ActivationLayerShape {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-/** Register or replace an activation animation strategy by name. */
+/**
+ * What a layer renderer gets: one pass for a whole run, not one per shape.
+ */
+export interface ActivationLayerFrame {
+  /** Progress 0..1 of the whole run, first shape's start to last shape's end. */
+  t: number;
+  /** Canvas size in logical units. */
+  width: number;
+  height: number;
+  /** Current render scale (CSS px per logical unit). */
+  scale: number;
+  /** Every shape in the run. */
+  shapes: readonly ActivationLayerShape[];
+}
+
+/**
+ * Draws once per frame for all shapes of a run, before their own renderers
+ * (for example a dim layer with a hole per shape).
+ */
+export type ActivationLayerRenderer = (
+  ctx: CanvasRenderingContext2D,
+  layer: ActivationLayerFrame,
+) => void;
+
+const DEFAULT_RENDERERS = new Map<string, ActivationAnimationRenderer>();
+const LAYER_RENDERERS = new Map<string, ActivationLayerRenderer>();
+
+/**
+ * Register or replace an activation animation strategy by name.
+ * An optional `layer` renderer draws once per frame for all shapes of a run,
+ * before the per-shape `renderer` (the built-in `"spotlight"` dims with it).
+ */
 export function registerActivationAnimation(
   type: string,
   renderer: ActivationAnimationRenderer,
+  layer?: ActivationLayerRenderer,
 ): void {
   DEFAULT_RENDERERS.set(type, renderer);
+  if (layer) LAYER_RENDERERS.set(type, layer);
+  else LAYER_RENDERERS.delete(type);
+}
+
+/** The layer renderer registered with a type, if any. */
+export function getActivationLayerRenderer(
+  type: ActivationAnimationType,
+): ActivationLayerRenderer | undefined {
+  return LAYER_RENDERERS.get(type);
 }
 
 /** Resolve a renderer for a type; falls back to `"ping"` when unknown. */
@@ -121,6 +180,129 @@ const renderPulse: ActivationAnimationRenderer = (ctx, frame) => {
   ctx.restore();
 };
 
+/** Rises over the first `inEnd` of the run, falls over the last `1 - outStart`. */
+function envelope(t: number, inEnd: number, outStart: number): number {
+  return Math.min(1, t / inEnd) * Math.min(1, (1 - t) / (1 - outStart));
+}
+
+/**
+ * Ring: a square outline draws itself clockwise from the top left corner
+ * (first 35 %), holds, then fades (last 25 %).
+ */
+const renderRing: ActivationAnimationRenderer = (ctx, frame) => {
+  const { t, x, y, width, height, color, scale } = frame;
+  const pad = 3 / scale;
+  const draw = easeOutCubic(Math.min(1, t / 0.35));
+  const fade = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+  const bx = x - pad;
+  const by = y - pad;
+  const bw = width + pad * 2;
+  const bh = height + pad * 2;
+  const per = 2 * (bw + bh);
+  if (fade <= 0.005) return;
+
+  ctx.save();
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "butt";
+  ctx.lineWidth = 2 / scale;
+  ctx.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},${0.95 * fade})`;
+  if (draw < 1) ctx.setLineDash([per * draw, per * 2]);
+  ctx.strokeRect(bx, by, bw, bh);
+  ctx.restore();
+};
+
+/**
+ * Halo: a soft halo grows from the shape's edge outwards (2 to 16 px) and
+ * fades, once. The fill and glow take `frame.fill`, else the stroke colour.
+ */
+const renderHalo: ActivationAnimationRenderer = (ctx, frame) => {
+  const { t, x, y, width, height, color, scale } = frame;
+  const f = frame.fill ?? color;
+  const e = easeOutCubic(t);
+  const s = (2 + e * 14) / scale;
+  const a = 0.5 * Math.pow(1 - t, 1.6);
+  if (a < 0.01) return;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(${f[0]},${f[1]},${f[2]},${a * 0.7})`;
+  ctx.shadowColor = `rgba(${f[0]},${f[1]},${f[2]},${a})`;
+  ctx.shadowBlur = 10 / scale;
+  ctx.beginPath();
+  ctx.rect(x - s, y - s, width + s * 2, height + s * 2);
+  ctx.rect(x, y, width, height);
+  ctx.fill("evenodd");
+  ctx.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},${a * 1.4 > 1 ? 1 : a * 1.4})`;
+  ctx.lineWidth = 1.5 / scale;
+  ctx.shadowBlur = 0;
+  ctx.strokeRect(x, y, width, height);
+  ctx.restore();
+};
+
+/**
+ * Spotlight, per shape: a thin outline that holds while the dim layer is on.
+ * The dim itself is `renderSpotlightDim`, one pass for all shapes.
+ */
+const renderSpotlight: ActivationAnimationRenderer = (ctx, frame) => {
+  const { x, y, width, height, color, scale } = frame;
+  const a = envelope(frame.t, 0.2, 0.7) * 0.9;
+  const pad = 2 / scale;
+  if (a < 0.01) return;
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(${color[0]},${color[1]},${color[2]},${a})`;
+  ctx.lineWidth = 1.5 / scale;
+  ctx.strokeRect(x - pad, y - pad, width + pad * 2, height + pad * 2);
+  ctx.restore();
+};
+
+/**
+ * The spotlight's dim layer: the canvas covered, each shape's bounds (padded
+ * 4 px) cut out. `t` is the progress of the whole run.
+ */
+const renderSpotlightDim: ActivationLayerRenderer = (ctx, layer) => {
+  const a = envelope(layer.t, 0.15, 0.7) * 0.5;
+  if (a < 0.01) return;
+  const pad = 4 / layer.scale;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(8,10,16,${a})`;
+  ctx.beginPath();
+  ctx.rect(0, 0, layer.width, layer.height);
+  for (const s of layer.shapes) {
+    ctx.rect(s.x - pad, s.y - pad, s.width + pad * 2, s.height + pad * 2);
+  }
+  ctx.fill("evenodd");
+  ctx.restore();
+};
+
+/**
+ * Sweep (underline sweep): a bar under the shape runs left to right (first
+ * 55 %), holds, then fades (last 20 %).
+ */
+const renderSweep: ActivationAnimationRenderer = (ctx, frame) => {
+  const { t, x, y, width, height, color, scale } = frame;
+  const run = easeOutCubic(Math.min(1, t / 0.55));
+  const fade = t < 0.8 ? 1 : 1 - (t - 0.8) / 0.2;
+  if (fade <= 0.005) return;
+  const h = 2.5 / scale;
+  const by = y + height + 2 / scale;
+  const w = width * run;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${0.95 * fade})`;
+  ctx.fillRect(x, by, w, h);
+  if (run < 1) {
+    ctx.shadowColor = `rgba(${color[0]},${color[1]},${color[2]},${0.8 * fade})`;
+    ctx.shadowBlur = 6 / scale;
+    ctx.fillRect(x + w - 3 / scale, by - 0.5 / scale, 3 / scale, h + 1 / scale);
+  }
+  ctx.restore();
+};
+
 registerActivationAnimation("ping", renderPingStub);
+registerActivationAnimation("ring", renderRing);
+registerActivationAnimation("halo", renderHalo);
+registerActivationAnimation("spotlight", renderSpotlight, renderSpotlightDim);
+registerActivationAnimation("sweep", renderSweep);
 registerActivationAnimation("locateFlash", renderLocateFlash);
 registerActivationAnimation("pulse", renderPulse);

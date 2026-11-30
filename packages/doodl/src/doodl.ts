@@ -19,12 +19,16 @@ export type {
   ActivationAnimationFrame,
   ActivationAnimationRenderer,
   ActivationAnimationType,
+  ActivationLayerFrame,
+  ActivationLayerRenderer,
+  ActivationLayerShape,
   BuiltinActivationAnimation,
 } from "./effects/activation-animation";
 export {
   defaultColorForAnimation,
   defaultDurationForAnimation,
   getActivationAnimationRenderer,
+  getActivationLayerRenderer,
   registerActivationAnimation,
 } from "./effects/activation-animation";
 import {
@@ -87,7 +91,8 @@ export interface DoodlOptions {
   enablePing?: boolean;
   /**
    * Default activation animation when `ping()` omits `type` (default: `"ping"`).
-   * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"`. Custom names via
+   * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"` | `"ring"` | `"halo"` |
+   * `"spotlight"` | `"sweep"`. Custom names via
    * `registerActivationAnimation()`.
    */
   defaultActivationAnimation?: ActivationAnimationType;
@@ -134,13 +139,25 @@ export interface PingOptions {
    * - `"ping"`: border-trace comet (historical default)
    * - `"locateFlash"`: expanding box-shadow flash (console pre-doodl locate)
    * - `"pulse"`: soft expanding outline
+   * - `"ring"`: a square outline draws itself clockwise, holds, fades
+   * - `"halo"`: a soft glowing halo grows from the edge and fades
+   * - `"spotlight"`: the canvas dims around the shapes, one dim for all
+   * - `"sweep"`: a bar under the shape runs left to right, holds, fades
    * Custom ids work after `registerActivationAnimation(name, renderer)`.
    */
   type?: ActivationAnimationType;
-  /** Duration in milliseconds (default depends on `type`) */
+  /**
+   * Duration in milliseconds, any positive number (default depends on `type`).
+   * With several shapes it is each shape's own run.
+   */
   duration?: number;
   /** RGB color tuple (default depends on `type`) */
   color?: [number, number, number];
+  /**
+   * Second RGB colour for tints and glows (`"halo"` fills and glows with it).
+   * Falls back to `color`.
+   */
+  fill?: [number, number, number];
 }
 
 type EventName = keyof DoodlEvents;
