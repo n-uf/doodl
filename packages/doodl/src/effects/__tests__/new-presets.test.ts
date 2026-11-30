@@ -121,6 +121,7 @@ describe("spotlight", () => {
         run: { id: 1, startTime: 0, duration: 1000 },
       })),
       now: 500,
+      lead: 400,
       canvas: { width: 400, height: 300 },
     });
     const dims = calls.filter(
@@ -142,6 +143,7 @@ describe("spotlight", () => {
       shapes: [shapes[0]!],
       effects: [effect("a")],
       now: 500,
+      lead: 400,
     });
     const rects = calls.filter(([n]) => n === "rect");
     expect(rects[1]).toEqual(["rect", 6, 6, 58, 28]);
@@ -157,6 +159,7 @@ describe("spotlight", () => {
       shapes,
       effects: [effect("a", 0), effect("b", 100), effect("c", 200)],
       now: 500,
+      lead: 400,
     });
     expect(dimCount(calls)).toBe(1);
     expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + shapes.length);
@@ -171,12 +174,12 @@ describe("spotlight", () => {
       { ...effect("c", 300), run: run1 },
     ];
     for (const now of [450, 1000, 1250]) {
-      const calls = pingCalls({ shapes, effects, now });
+      const calls = pingCalls({ shapes, effects, now, lead: 400 });
       expect(dimCount(calls)).toBe(1);
       expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + 3);
     }
     // once the first run has ended only the re-pinged shape is still lit
-    const late = pingCalls({ shapes, effects, now: 1350 });
+    const late = pingCalls({ shapes, effects, now: 1350, lead: 400 });
     expect(dimCount(late)).toBe(1);
     expect(late.filter(([n]) => n === "rect")).toHaveLength(1 + 1);
   });
@@ -186,10 +189,11 @@ describe("spotlight", () => {
       { ...effect("a", 0), run: { id: 1, startTime: 0, duration: 1000 } },
       { ...effect("b", 800), run: { id: 2, startTime: 800, duration: 1000 } },
     ];
-    const calls = pingCalls({ shapes, effects, now: 1200 });
+    const calls = pingCalls({ shapes, effects, now: 1200, lead: 400 });
     expect(dimCount(calls)).toBe(1);
     expect(calls.filter(([n]) => n === "rect")).toHaveLength(1 + 1);
-    expect(dimCount(pingCalls({ shapes, effects, now: 1800 }))).toBe(0);
+    // b ends at 1800; the dim has faded out 360 ms later
+    expect(dimCount(pingCalls({ shapes, effects, now: 2200, lead: 800 }))).toBe(0);
   });
 
   test("a run's dim keeps every shape's cut-out until the run ends", () => {
@@ -199,7 +203,12 @@ describe("spotlight", () => {
       { ...effect("b", 150), run },
     ];
     // at 1100 ms the first shape (0..1000) is done, the dim still holds both
-    const calls = pingCalls({ shapes: shapes.slice(0, 2), effects, now: 1100 });
+    const calls = pingCalls({
+      shapes: shapes.slice(0, 2),
+      effects,
+      now: 1100,
+      lead: 400,
+    });
     expect(calls.filter(([n]) => n === "rect")).toHaveLength(3);
     expect(calls.filter(([n]) => n === "strokeRect")).toHaveLength(1);
   });

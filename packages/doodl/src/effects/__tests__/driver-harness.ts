@@ -35,6 +35,12 @@ export function renderPingFrame(opts: {
   now: number;
   scale?: number;
   canvas?: { width: number; height: number };
+  /**
+   * Frames (every 16 ms) rendered on the same driver in the `lead` ms before
+   * `now`, whose calls are dropped: a layer such as the spotlight's dim fades
+   * in over time, so a single frame is not enough to see it.
+   */
+  lead?: number;
 }): RecordedCall[] {
   registerBuiltinShapes();
   const { ctx, log } = createRecordingContext();
@@ -48,7 +54,8 @@ export function renderPingFrame(opts: {
 
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("cancelAnimationFrame", () => {});
-  vi.spyOn(performance, "now").mockReturnValue(opts.now);
+  let at = opts.now;
+  vi.spyOn(performance, "now").mockImplementation(() => at);
 
   const driver = new RenderDriver(
     canvas,
@@ -60,6 +67,13 @@ export function renderPingFrame(opts: {
     },
     { scale: opts.scale ?? 1, rendering: { enableHighDPI: false } },
   );
+  const lead = opts.lead ?? 0;
+  for (let t = opts.now - lead; t < opts.now; t += 16) {
+    at = t;
+    driver.renderNow();
+  }
+  at = opts.now;
+  log.length = 0;
   driver.renderNow();
   driver.destroy();
   vi.unstubAllGlobals();

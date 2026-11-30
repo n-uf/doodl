@@ -649,7 +649,7 @@ export class RenderDriver {
   ): boolean {
     const active = new Map<
       ActivationAnimationType,
-      { start: number; ids: string[]; shapes: Bounds[] }
+      { ids: string[]; shapes: Bounds[] }
     >();
     for (const effect of effects) {
       if (effect.reduced || !getActivationLayerRenderer(effect.type)) continue;
@@ -659,10 +659,9 @@ export class RenderDriver {
       if (!shape) continue;
       let entry = active.get(effect.type);
       if (!entry) {
-        entry = { start: run.startTime, ids: [], shapes: [] };
+        entry = { ids: [], shapes: [] };
         active.set(effect.type, entry);
       }
-      entry.start = Math.min(entry.start, run.startTime);
       entry.ids.push(shape.id);
       entry.shapes.push(getShapeBounds(shape));
     }
@@ -674,7 +673,10 @@ export class RenderDriver {
       let layer = this._layers.get(type);
       if (!layer) {
         if (!entry) continue;
-        layer = startLayer(Math.min(entry.start, now));
+        // Dated to this frame, not to the run's start: a layer that starts
+        // late (a shape re-added mid-run, a late first frame) fades in from 0
+        // at the fixed rate instead of jumping by the whole gap.
+        layer = startLayer(now);
         this._layers.set(type, layer);
       }
       const level = stepLayer(layer, now, entry ? 1 : 0);

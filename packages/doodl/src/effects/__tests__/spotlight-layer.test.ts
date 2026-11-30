@@ -196,6 +196,43 @@ describe("the dim across runs, drawn", () => {
     }
   });
 
+  test("(4) a shape coming back or arriving late fades the dim in from 0, it does not jump", () => {
+    // run 0-5000 on s0 and s1; both removed at 1000 and brought back by undo at 2000
+    const run = { id: 1, startTime: 0, duration: 5000 };
+    const two = SHAPES.slice(0, 2);
+    const effects = [effectOf("s0", run), effectOf("s1", run)];
+    const undo = sample(
+      (now) => effects.filter(() => now < 5000),
+      (now) => (now >= 1000 && now < 2000 ? [] : two),
+      3000,
+    );
+    expectSmooth(undo);
+    expect(undo.find((f) => f.now >= 900 && f.now < 1000)!.alpha).toBeCloseTo(DIM_ALPHA, 6);
+    // faded out and gone while the shapes are away
+    expect(undo.find((f) => f.now >= 1000 + LAYER_FADE_OUT_MS + FRAME_MS)!.alpha).toBe(0);
+    // back at 2000: starts from 0 at the fixed rate, full again 180 ms later
+    const back = undo.filter((f) => f.now >= 2000);
+    expect(back[0]!.alpha).toBe(0);
+    expect(back.find((f) => f.now >= 2000 + LAYER_FADE_IN_MS + FRAME_MS)!.alpha).toBeCloseTo(
+      DIM_ALPHA,
+      6,
+    );
+    expect(back.find((f) => f.now >= 2100)!.cutouts).toBe(2);
+
+    // the shape is not on the canvas until 1500 though the run began at 0
+    const lateShape = sample(
+      (now) => (now < 5000 ? [effectOf("s0", run)] : []),
+      (now) => (now < 1500 ? [] : SHAPES.slice(0, 1)),
+      2200,
+    );
+    expectSmooth(lateShape);
+    expect(lateShape.filter((f) => f.now < 1500).every((f) => f.alpha === 0)).toBe(true);
+    expect(lateShape.find((f) => f.now >= 1500 + LAYER_FADE_IN_MS + FRAME_MS)!.alpha).toBeCloseTo(
+      DIM_ALPHA,
+      6,
+    );
+  });
+
   test("(3) the fades do not depend on the runs' lengths", () => {
     // a 100 ms run joined by a 5 s run: no 30 ms fade-out, the dim holds
     const short = { id: 1, startTime: 0, duration: 100 };
@@ -260,9 +297,20 @@ describe("the dim across runs, drawn", () => {
         duration: int(50, 5000),
         stagger: random() < 0.5 ? 0 : int(50, 200),
       }));
-      // 0 to 3 shapes removed, and the effects cleared once in a third of the runs
-      const removals = Array.from({ length: int(0, 3) }, () => ({
-        at: int(0, 6000),
+      // 0 to 3 shapes removed, half of them re-added (undo) 1 to 3 s later while
+      // the run may still be going; 0 to 2 shapes not on the canvas until a
+      // while in (a ping before the shape exists); and the effects cleared once
+      // in a third of the runs
+      const removals = Array.from({ length: int(0, 3) }, () => {
+        const at = int(0, 6000);
+        return {
+          at,
+          readdAt: random() < 0.5 ? at + int(1, 3000) : Infinity,
+          id: SHAPES[int(0, SHAPES.length - 1)]!.id,
+        };
+      });
+      const late = Array.from({ length: int(0, 2) }, () => ({
+        until: int(100, 3000),
         id: SHAPES[int(0, SHAPES.length - 1)]!.id,
       }));
       const clearAt = random() < 0.33 ? int(500, 6000) : Infinity;
@@ -299,7 +347,11 @@ describe("the dim across runs, drawn", () => {
         return [...live.values()];
       };
       const shapesAt = (now: number) =>
-        SHAPES.filter((s) => !removals.some((r) => r.id === s.id && r.at <= now));
+        SHAPES.filter(
+          (s) =>
+            !removals.some((r) => r.id === s.id && r.at <= now && now < r.readdAt) &&
+            !late.some((l) => l.id === s.id && now < l.until),
+        );
 
       // An active shape: its effect is live, its run has started and not ended,
       // and the shape is still on the canvas.
