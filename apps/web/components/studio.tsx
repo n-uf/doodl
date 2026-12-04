@@ -23,6 +23,9 @@ import { useFloatingLayout } from "./studio/use-floating-layout";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
 
+/** Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`). */
+const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space)}catch(e){}})()`;
+
 /** The status chip with the pointer position in page units. It owns the pointer state, so a mouse move re-renders only the chip. */
 function PointerChip({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
@@ -82,7 +85,12 @@ export function Studio(): React.ReactElement {
       data-space={api.space}
       data-doc={api.doc}
       aria-label="doodl studio"
+      suppressHydrationWarning
     >
+      {/* A dark-theme visitor must not see a light frame: this runs while the page is parsed, before the first paint,
+          and sets the stored theme and colour theme on the section (React keeps the attributes it is given, the
+          same values, once it has read the prefs after hydration). */}
+      <script dangerouslySetInnerHTML={{ __html: PREFS_SCRIPT }} />
       <div className="scrim" id="scrim" onClick={() => api.setDrawer(false)} />
       <Sidebar api={api} />
 
