@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTarget, resolveTarget } from "../anchor";
+import { fingerprintOf } from "../generated";
 import { boxOf } from "./harness";
 import { loadPage, type LoadedPage } from "./harness";
 import typedHtml from "./fixtures/typed-input.html?raw";
@@ -22,8 +23,27 @@ const TYPED = {
   secret: "hunter2-typed-passphrase",
   message: "Typed message body about refunds",
   draft: "Typed draft words in the editable span",
+  richWords: "Typed rich words about taxes",
+  richLink: "typed rich link about taxes",
 };
-const DEFAULTS = ["Default Visitor Name", "Default message text", "Editable draft text", "Feature request", "Billing question"];
+const DEFAULTS = [
+  "Default Visitor Name",
+  "Default message text",
+  "Editable draft text",
+  "Feature request",
+  "Billing question",
+  // Attributes on a control or in an editable region, which may echo what was typed.
+  "jane.typed@example.test",
+  "sticky default",
+  "typed title echo",
+  "Rich draft",
+  "First line",
+  "Typed link label",
+  "rich-doc",
+  "ref-1",
+  "Rich typed paragraph words",
+  "rich typed link text",
+];
 
 beforeEach(async () => {
   page = await loadPage(typedHtml, 900, 900);
@@ -34,6 +54,10 @@ beforeEach(async () => {
   (doc.getElementById("msg") as HTMLTextAreaElement).value = TYPED.message;
   (doc.getElementById("topic") as HTMLSelectElement).value = "Billing question";
   doc.getElementById("draft")!.textContent = TYPED.draft;
+  // A rich editor: typing replaces text in nested elements.
+  const line = doc.querySelector("#rich p") as HTMLElement;
+  (line.firstChild as Text).data = `${TYPED.richWords} `;
+  (line.querySelector("a") as HTMLElement).textContent = TYPED.richLink;
 });
 
 afterEach(() => page.cleanup());
@@ -60,6 +84,71 @@ describe("no input value appears in a target", () => {
     // Whatever anchor was chosen, it has a selector and facts.
     expect(target.selectors.length).toBeGreaterThan(0);
     expect(target.element?.tag).toBeDefined();
+  });
+
+  it("holds for a note on a paragraph or a link inside a rich editor (an editable ancestor)", async () => {
+    for (const selector of ["#rich", "#rich p", "#rich a", "#peek"]) {
+      const el = page.get(selector);
+      const target = createTarget(boxOf(el), { document: page.doc });
+      const json = JSON.stringify(target);
+      expectClean(json, `the target of ${selector}`);
+      if (selector.startsWith("#rich ")) {
+        // Inside the editor nothing of the text is read, and no attribute but an id or a test attribute is used.
+        expect(target.selectors.some((s) => s.type === "TextQuoteSelector")).toBe(false);
+        expect(target.fingerprint).toBe(fingerprintOf(""));
+        expect(target.element?.name).toBeUndefined();
+        expect(target.element?.nearbyText).toBeUndefined();
+        expect(json).not.toMatch(/aria-label|data-line|data-ref/);
+      }
+      // The selector still finds the element.
+      const css = target.selectors.find((s) => s.type === "CssSelector") as { value: string };
+      expect(page.doc.querySelector(css.value)).toBe(el);
+    }
+  });
+
+  it("does not read an editable region through aria-labelledby", async () => {
+    const target = createTarget(boxOf(page.get("#peek")), { document: page.doc });
+    // The label points at the editor, which is not read: the name is the button's own text.
+    expect(target.element).toMatchObject({ tag: "button", name: "Peek" });
+  });
+
+  it("holds when the whole document is in design mode", async () => {
+    page.doc.designMode = "on";
+    const target = createTarget(boxOf(page.get("h1")), { document: page.doc });
+    expect(target.selectors.some((s) => s.type === "TextQuoteSelector")).toBe(false);
+    expect(target.fingerprint).toBe(fingerprintOf(""));
+    expect(target.element?.name).toBeUndefined();
+  });
+
+  it("never turns a data-* value on a control, or a value-like data-* anywhere, into a selector", async () => {
+    const extra = page.get("#extra");
+    const named = createTarget(boxOf(extra), { document: page.doc });
+    expect(named.element?.name).toBe("Reference"); // its label, not its title
+    extra.removeAttribute("id"); // so no id wins first
+    const control = createTarget(boxOf(extra), { document: page.doc });
+    const controlJson = JSON.stringify(control);
+    expectClean(controlJson, "the target of an input with data-* values");
+    expect(controlJson).not.toMatch(/data-value|data-note-text|data-track|title/);
+    expect(control.element?.name).toBeUndefined(); // the label no longer points at it, and `title` is not read
+
+    // On an ordinary element a value-like data-* name is still refused; a plain hook is used.
+    const div = page.doc.createElement("div");
+    div.setAttribute("data-value", "jane.typed@example.test");
+    div.setAttribute("data-default-text", "sticky default");
+    div.setAttribute("data-initial", "x");
+    div.setAttribute("data-original-content", "y");
+    div.setAttribute("data-index", "3");
+    div.setAttribute("data-row-index", "4");
+    div.setAttribute("data-key", "k1");
+    div.setAttribute("data-position", "5");
+    div.textContent = "A plain block.";
+    div.style.cssText = "height:30px";
+    page.get("main").appendChild(div);
+    const before = createTarget(boxOf(div), { document: page.doc });
+    expect(JSON.stringify(before.selectors)).not.toMatch(/data-(value|default-text|initial|original-content|index|row-index|key|position)/);
+    div.setAttribute("data-section", "plain-block");
+    const after = createTarget(boxOf(div), { document: page.doc });
+    expect(after.selectors[0]).toEqual({ type: "CssSelector", value: '[data-section="plain-block"]' });
   });
 
   it("holds for a note on the whole page and for a note in the margin", async () => {

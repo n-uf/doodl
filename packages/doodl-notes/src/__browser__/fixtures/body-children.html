@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixture: blocks straight under body</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  body > div{padding:16px;border-bottom:1px solid #ddd}
+  div div{padding:8px}
+</style></head><body>
+<!-- Plain divs, no classes, ids or hooks: `div:nth-of-type(2)` alone matches inside the others too. -->
+<div><div><p>First block, first line.</p></div><div><p>First block, second line.</p></div><div><p>First block, third line.</p></div></div>
+<div><div><p>Second block, first line.</p></div><div><p>Second block, second line.</p></div><div><p>Second block, third line.</p></div></div>
+<div><div><p>Third block, first line.</p></div><div><p>Third block, second line.</p></div><div><p>Third block, third line.</p></div></div>
+</body></html>

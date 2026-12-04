@@ -9,13 +9,14 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { createTarget, resolveTarget } from "../anchor";
+import { createTarget, resolveTarget, resolveTargets } from "../anchor";
 import { fingerprintOf } from "../generated";
 import type { NoteTarget } from "../notes";
 import { boxOf, insertBlockAbove, insetBoxOf, loadPage, type LoadedPage } from "./harness";
 import baseHtml from "./fixtures/fixture.html?raw";
 import duplicateHtml from "./fixtures/duplicate-classes.html?raw";
 import generatedHtml from "./fixtures/generated-ids.html?raw";
+import repeatedHtml from "./fixtures/repeated-cards.html?raw";
 
 let page: LoadedPage | undefined;
 afterEach(() => {
@@ -150,17 +151,126 @@ describe("text", () => {
     expect(result.status === "text" && result.element).toBe(team);
   });
 
-  it("does not guess between equal quotes with equal context", async () => {
+  it("takes the occurrence nearest the recorded box when equal quotes have equal context", async () => {
     page = await loadPage(duplicateHtml);
-    const second = page.doc.querySelectorAll(".cards")[1]!.querySelector("a.btn") as HTMLElement;
-    const target = createTarget(boxOf(second), { document: page.doc });
-    // Wipe every way to tell the two groups apart: the selector breaks, and the text
-    // around both buttons is identical.
-    target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#nope" } : s));
-    const quote = target.selectors.find((s) => s.type === "TextQuoteSelector") as { prefix?: string; suffix?: string };
-    delete quote.prefix;
-    delete quote.suffix;
+    const buttons = Array.from(page.doc.querySelectorAll(".cards a.btn")) as HTMLElement[];
+    // Buttons 0 and 3 say the same ("Choose Starter") in the two groups.
+    for (const index of [0, 3]) {
+      const target = createTarget(boxOf(buttons[index]!), { document: page.doc });
+      // Wipe every way to tell the two groups apart: the selector breaks, and no context is kept.
+      target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#nope" } : s));
+      const quote = target.selectors.find((s) => s.type === "TextQuoteSelector") as { prefix?: string; suffix?: string };
+      delete quote.prefix;
+      delete quote.suffix;
+      const result = resolveTarget(target, { document: page.doc });
+      expect(result.status).toBe("text");
+      expect(result.status === "text" && result.element).toBe(buttons[index]);
+    }
+  });
+
+  it("is lost only when the quote occurs nowhere", async () => {
+    page = await loadPage(duplicateHtml);
+    const button = page.doc.querySelector("a.btn") as HTMLElement;
+    const target = createTarget(boxOf(button), { document: page.doc });
+    target.selectors = target.selectors.map((s) =>
+      s.type === "CssSelector" ? { ...s, value: "#nope" } : { ...s, exact: "words that are not on the page" },
+    );
     expect(resolveTarget(target, { document: page.doc }).status).toBe("lost");
+  });
+
+  it("climbs from the found range to the recorded element: the Pro plan card, not its button", async () => {
+    page = await loadPage(baseHtml);
+    const cta = page.get('[data-testid="pricing-cta"]');
+    const card = cta.closest(".plan") as HTMLElement;
+    // A note a little looser than the button: the card is the anchor, the quote is the button's text.
+    const target = createTarget(boxOf(cta, 16), { document: page.doc });
+    expect(target.element).toMatchObject({ tag: "div" });
+    expect(target.selectors.find((s) => s.type === "TextQuoteSelector")).toMatchObject({ exact: "Start free trial" });
+    target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#gone" } : s));
+
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("text");
+    if (result.status !== "text") throw new Error("expected text");
+    expect(result.range.commonAncestorContainer.parentElement).toBe(cta); // the quote is the button's text
+    expect(result.element).toBe(card); // but the note anchors to the card
+  });
+
+  it("keeps the nearest element when no ancestor has the recorded tag and size", async () => {
+    page = await loadPage(baseHtml);
+    const cta = page.get('[data-testid="pricing-cta"]');
+    const target = createTarget(boxOf(cta, 16), { document: page.doc });
+    target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#gone" } : s));
+    // The card shrinks to a tenth of its recorded width: outside the 0.5 to 2 clamp.
+    (cta.closest(".plan") as HTMLElement).style.width = `${target.box.width / 10}px`;
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element).toBe(cta);
+  });
+});
+
+describe("a position-based selector on repeated content (the wrong exact)", () => {
+  it("drops to text when three look-alike buttons shift by one: the context says which is which", async () => {
+    page = await loadPage(repeatedHtml);
+    const buttons = Array.from(page.doc.querySelectorAll("a.buy")) as HTMLElement[];
+    expect(buttons).toHaveLength(3);
+    const target = createTarget(boxOf(buttons[2]!), { document: page.doc });
+    expect(cssOf(target)).toContain(":nth-of-type("); // nothing but position tells the buttons apart
+    expect(target.selectors.find((s) => s.type === "TextQuoteSelector")).toMatchObject({ exact: "Buy" });
+    expect(target.selectors.find((s) => s.type === "TextQuoteSelector")).toMatchObject({
+      prefix: expect.stringMatching(/Plan C $/),
+    });
+    expect(resolveTarget(target, { document: page.doc }).status).toBe("exact");
+
+    // A fourth card, first in the list: `:nth-of-type(3)` now points at the old second card,
+    // whose button has the same text and the same fingerprint.
+    const first = page.doc.querySelector(".cards .card") as HTMLElement;
+    const extra = first.cloneNode(true) as HTMLElement;
+    extra.querySelector("h3")!.textContent = "Plan Z";
+    first.before(extra);
+    const stale = page.doc.querySelector(cssOf(target)!) as HTMLElement;
+    expect(stale).toBe(buttons[1]); // the positional selector is now wrong
+
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element).toBe(buttons[2]);
+  });
+
+  it("keeps exact when nothing was inserted", async () => {
+    page = await loadPage(repeatedHtml);
+    const buttons = Array.from(page.doc.querySelectorAll("a.buy")) as HTMLElement[];
+    for (const button of buttons) {
+      const target = createTarget(boxOf(button), { document: page.doc });
+      const result = resolveTarget(target, { document: page.doc });
+      expect(result.status).toBe("exact");
+      expect(result.status === "exact" && result.element).toBe(button);
+    }
+  });
+});
+
+describe("resolveTargets: many notes in one pass", () => {
+  it("gives what resolveTarget gives, in order, for every status", async () => {
+    page = await loadPage(baseHtml);
+    const cta = page.get('[data-testid="pricing-cta"]');
+    const line = page.get("#panel p:nth-of-type(12)");
+    const img = page.get("img.pic");
+    const exact = createTarget(boxOf(cta), { document: page.doc });
+    const text = createTarget(boxOf(line), { document: page.doc });
+    const lost = createTarget(boxOf(img), { document: page.doc });
+    // Shift the panel lines (text), remove the image (lost).
+    page.get("#panel").insertBefore(page.doc.createElement("p"), page.get("#panel").firstChild);
+    img.remove();
+
+    const batch = resolveTargets([exact, text, lost], { document: page.doc });
+    expect(batch.map((r) => r.status)).toEqual(["exact", "text", "lost"]);
+    const singles = [exact, text, lost].map((t) => resolveTarget(t, { document: page!.doc }));
+    expect(batch.map((r) => r.status)).toEqual(singles.map((r) => r.status));
+    expect(batch[0]!.status === "exact" && batch[0]!.element).toBe(cta);
+    expect(batch[1]!.status === "text" && batch[1]!.element).toBe(line);
+  });
+
+  it("returns an empty list for no targets", async () => {
+    page = await loadPage(baseHtml);
+    expect(resolveTargets([], { document: page.doc })).toEqual([]);
   });
 });
 
