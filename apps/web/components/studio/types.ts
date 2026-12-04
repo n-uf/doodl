@@ -89,7 +89,7 @@ export interface StudioApi {
 
   // ── documents ───────────────────────────────────────────────────────────
   doc: DocKind;
-  /** Display name of the open document ("Sample memo", "Agreement.pdf", or the opened file's name) */
+  /** Display name of the open document ("doodl.n-uf.com", "Agreement.pdf", or the opened file's name) */
   docName: string;
   openDoc: (d: DocKind) => void;
   /** True when the PDF is a file the visitor opened (not the bundled sample) */

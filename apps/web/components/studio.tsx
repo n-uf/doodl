@@ -69,7 +69,7 @@ function PointerChip({ api, internal }: { api: StudioApi; internal: StudioIntern
   return <StatusChip api={api} pointer={pointer} />;
 }
 
-export function Studio(): React.ReactElement {
+export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactElement {
   const { api, internal } = useStudioController();
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
@@ -103,7 +103,7 @@ export function Studio(): React.ReactElement {
           </div>
           <div className="desk" id="desk" ref={internal.deskRef}>
             <div className="stage" id="stage">
-              <MemoDoc api={api} internal={internal} />
+              <MemoDoc api={api} internal={internal} siteDoc={siteDoc} />
               <PdfDoc api={api} internal={internal} />
             </div>
           </div>
