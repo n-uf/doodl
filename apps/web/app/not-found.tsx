@@ -3,6 +3,7 @@ import { Sheet } from "@/components/site/article";
 import { Md } from "@/components/site/md";
 import { SiteShell } from "@/components/site/site-shell";
 import { loadPage } from "@/lib/content";
+import { OPEN_GRAPH, SHARE_IMAGE } from "./site";
 
 const page = loadPage("404.md");
 
@@ -12,6 +13,9 @@ export const metadata: Metadata = {
   title: { absolute: page.title },
   description: page.description,
   alternates: { canonical: null },
+  // its own share tags (the site default would show the home's title); no og:url: this address is not a page
+  openGraph: { ...OPEN_GRAPH, title: page.title, description: page.description },
+  twitter: { card: "summary_large_image", title: page.title, description: page.description, images: [SHARE_IMAGE.url] },
 };
 
 export default function NotFound() {
