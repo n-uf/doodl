@@ -55,35 +55,34 @@ export function mergeNotes(current: NotesDocument, text: string): MergeResult {
   }
   const notes = [...current.notes];
   const unsupported = [...(current.unsupported ?? [])];
-  // Every id on the page, known notes and notes of a newer kind alike, so one id never appears twice.
-  const ids = new Map<string, number>([...notes.map((note, i): [string, number] => [note.id, i]), ...unsupported.map((raw): [string, number] => [raw.id as string, -1])]);
+  // Every id on the page, known notes and notes of a newer kind alike (both lists), so one id never appears twice.
+  type Item = Record<string, unknown>;
+  const ids = new Map<unknown, Item>([...notes, ...unsupported].map((item) => [item.id, item as unknown as Item]));
   let kept = 0;
   let added = 0;
   let hidden = 0;
-  for (const note of withoutStatus(file.notes)) {
-    const at = ids.get(note.id);
-    if (at === undefined) {
-      ids.set(note.id, notes.push(note) - 1);
-      added++;
-    } else if (at < 0 || notes[at]!.comment !== note.comment || notes[at]!.createdAt !== note.createdAt) {
-      kept++;
+  const take = (item: Item, list: Item[], isHidden: boolean): void => {
+    const mine = ids.get(item.id);
+    if (mine) kept += +(mine.comment !== item.comment || mine.createdAt !== item.createdAt);
+    else {
+      ids.set(item.id, item);
+      list.push(item);
+      if (isHidden) hidden++;
+      else added++;
     }
-  }
-  for (const raw of file.unsupported ?? []) {
-    if (!ids.has(raw.id as string)) {
-      ids.set(raw.id as string, -1);
-      unsupported.push(raw);
-      hidden++;
-    }
-  }
-  if (added + hidden && notes.length + unsupported.length > MAX_NOTES) {
+  };
+  for (const note of withoutStatus(file.notes)) take(note as unknown as Item, notes as unknown as Item[], false);
+  for (const raw of file.unsupported ?? []) take(raw, unsupported, true);
+  const total = added + hidden;
+  if (total && notes.length + unsupported.length > MAX_NOTES) {
     return refuse(`the page would have ${notes.length + unsupported.length} notes (the limit is ${MAX_NOTES}).`);
   }
-  let message = added + hidden ? `Imported ${count(added + hidden)}.` : "Nothing new to import.";
+  let message = total ? `Imported ${count(total)}.` : "Nothing new to import.";
   if (kept) message += ` Kept your version of ${count(kept)}: the file has others with the same id.`;
   if (hidden) message += ` ${count(hidden)} made by a newer doodl can't be shown.`;
-  if (pathOf(file.page.url) !== pathOf(current.page.url)) message += ` The file is from another page (${pathOf(file.page.url).slice(0, 60)}).`;
-  return { document: { ...current, notes, ...(unsupported.length ? { unsupported } : {}) }, ok: true, added: added + hidden, message };
+  const from = pathOf(file.page.url);
+  if (from !== pathOf(current.page.url)) message += ` The file is from another page (${from.slice(0, 60)}).`;
+  return { document: { ...current, notes, ...(unsupported.length ? { unsupported } : {}) }, ok: true, added: total, message };
 }
 
 export interface ImportPanelOptions {
