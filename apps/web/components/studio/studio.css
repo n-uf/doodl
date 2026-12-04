@@ -572,8 +572,6 @@
 .dl .addr{padding:0 13px;gap:8px;font-size:12.5px}.dl .addr svg{width:14px;height:14px}.dl .addr i{font-size:11.5px}
 .dl .dact{padding:0 3px}.dl .dact .ab{height:24px;min-width:26px;padding:0 7px;border-radius:12px;font-size:12px}.dl .dact .ab svg{width:15px;height:15px}.dl .dact .ab.wide{padding:0 10px 0 8px}.dl .dact .vs{height:14px}
 .dl .pdfbar{padding:0 3px}.dl .pdfbar .ib{width:26px;height:24px;border-radius:12px}.dl .pdfbar .ib svg{width:15px;height:15px}
-/* a narrow card: the PDF bar drops under the document pills instead of being squeezed (it used to cut off its last button at 1000-1034 px) */
-.dl .ov{flex-wrap:wrap;row-gap:8px}.dl .ovr{margin-left:auto}
 .dl .pdfbar .pg,.dl .pdfbar .zp{height:24px;min-width:46px;font-size:12px}.dl .pdfbar .tx{height:24px;padding:0 10px;font-size:12px}.dl .pdfbar .fit{min-width:66px;padding:0 10px}.dl .pdfbar .sep{height:14px}
 .dl .fb{padding:0 4px 0 6px;gap:4px}.dl .fb .aa{height:24px;min-width:28px}.dl .fb input{height:24px;font-size:12.5px;width:11rem}.dl .fb .ib{width:24px;height:24px}.dl .fb .fx{width:20px;height:20px}
 }
@@ -700,6 +698,17 @@
 .dl .sdoc :is(.ds-section,.ds-faq)>h2::before{content:counter(dsec,decimal-leading-zero);display:block;font:600 11.5px/1 var(--ds-mono);letter-spacing:.1em;color:var(--ds-link);margin-bottom:10px}
 .dl .sdoc .ds-section{padding-top:6px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
 .dl .sdoc .ds-sections>.ds-section:first-child{border-top:0}
-/* the status chip starts above the bar when the card is too narrow for both side by side (the bar is about 450 px wide) */
-@container dlcard (max-width:1160px){.dl .chip{bottom:78px}}
+/* ---- the default arrangement (owner's), desktop and tablet; the markup carries data-vert for these four, so the first
+   paint already stands this way and nothing jumps after hydration ----
+   tools: a dock at the left edge, centred; document and action pills: a column at the top right; status chip: bottom
+   right; PDF bar (and the find bar under it): flat at the top left. The user can still move and turn every one. */
+@media (min-width:641px){
+.dl .ov{flex-wrap:nowrap;justify-content:flex-start}
+.dl .ovr{order:1;align-items:flex-start;margin-left:0}
+.dl .ovl{order:2;margin-left:auto;flex-direction:column;align-items:flex-end;gap:8px}
+.dl .bar{left:14px;right:auto;bottom:auto;top:50%;transform:translateY(-50%)}
+.dl .chip{left:auto;right:14px;bottom:14px}
+/* the dock on the left and the pills on the right leave the document its own centred column */
+.dl .stage{padding-left:76px;padding-right:76px}
+}
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}

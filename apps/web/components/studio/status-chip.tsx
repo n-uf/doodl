@@ -8,7 +8,7 @@ export function StatusChip({ api, pointer }: { api: StudioApi; pointer: { x: num
   const tool = TOOLS.find((t) => t.id === api.tool);
   const zoom = isPdf ? Math.round(api.pdf.scale * 100) : 100;
   return (
-    <div className="chip" id="chip">
+    <div className="chip" id="chip" data-vert="">
       <span>
         <u>Tool</u>
         <b id="stTool">{tool?.name ?? "Select"}</b>

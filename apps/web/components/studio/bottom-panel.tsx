@@ -167,9 +167,9 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     pal.style.maxHeight = capped;
     // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
     // a vertical dock has its palette beside the swatch (left, flipped right), a horizontal bar above it (flipped below)
-    const vert = !!anchor.closest("#bar")?.hasAttribute("data-vert");
-    // inside the card on a desktop (where the bar floats), inside the window on a phone (where it is the tray)
+    // inside the card on a desktop (where the bar floats), inside the window on a phone (where it is the tray, never a dock)
     const card = window.matchMedia("(max-width:640px)").matches ? null : anchor.closest<HTMLElement>(".card");
+    const vert = !!card && !!anchor.closest("#bar")?.hasAttribute("data-vert");
     const cb = card?.getBoundingClientRect();
     const bounds = cb
       ? { x: cb.left + POPUP_MARGIN, y: cb.top + POPUP_MARGIN, w: cb.width - 2 * POPUP_MARGIN, h: cb.height - 2 * POPUP_MARGIN }
@@ -214,7 +214,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const host = typeof document === "undefined" ? null : document.getElementById("studio");
 
   return (
-    <div className={open ? "bar open" : "bar"} id="bar" data-t={api.tool} ref={barRef}>
+    <div className={open ? "bar open" : "bar"} id="bar" data-vert="" data-t={api.tool} ref={barRef}>
       <ToolPins api={api} id="pins" />
       <button
         type="button"

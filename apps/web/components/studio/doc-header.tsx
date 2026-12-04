@@ -27,7 +27,7 @@ export function DocHeader({ api }: { api: StudioApi }) {
     : {};
   return (
     <div className="ovl">
-      <div className="addr" id="addrD" {...narrowProps}>
+      <div className="addr" id="addrD" data-vert="" {...narrowProps}>
         <span className="ic mi">
           <Icon name="marks" />
         </span>
@@ -37,7 +37,7 @@ export function DocHeader({ api }: { api: StudioApi }) {
         <span className="an">{api.docName}</span>
         <i className="ac">{countLabel(api.count, "shape", "shapes")}</i>
       </div>
-      <div className="dact" id="dact" role="toolbar" aria-label="Document actions">
+      <div className="dact" id="dact" data-vert="" role="toolbar" aria-label="Document actions">
         <button className="ab" id="expand" aria-label="Show sidebar" title="Show sidebar ( \ )" onClick={() => api.setCollapsed(false)}>
           <Icon name="sidebar" />
         </button>
