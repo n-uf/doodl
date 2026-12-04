@@ -11,12 +11,13 @@ import type { PageContent } from "@/lib/content";
 import { canonicalUrl } from "@/lib/jsonld";
 
 /** Bump when `npm run og` regenerates the per-page images, so social caches refetch them. */
-const PAGE_IMAGE_VERSION = 1;
+const PAGE_IMAGE_VERSION = 2;
 
 /** Share image of a page: the home keeps the studio capture, an inner page has public/og/<last route segment>.png (scripts/og-images.mjs). */
 function shareImage(page: PageContent, route: string): typeof SHARE_IMAGE {
   if (route === "/") return SHARE_IMAGE;
-  const slug = route.split("/").filter(Boolean).pop();
+  const parts = route.split("/").filter(Boolean);
+  const slug = parts[0] === "blog" ? parts.join("-") : parts.pop(); // blog pages: blog.png, blog-<article>.png
   return { url: `/og/${slug}.png?v=${PAGE_IMAGE_VERSION}`, width: 1200, height: 630, alt: `${page.h1} · doodl` };
 }
 
