@@ -686,6 +686,7 @@
 .dl .sdoc :is(.ds-section,.ds-faq)>h2{counter-increment:dsec;position:relative}
 .dl .sdoc :is(.ds-section,.ds-faq)>h2::before{content:counter(dsec,decimal-leading-zero);display:block;font:600 11.5px/1 var(--ds-mono);letter-spacing:.1em;color:var(--ds-link);margin-bottom:10px}
 .dl .sdoc .ds-section{padding-top:6px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.dl .sdoc .ds-sections>.ds-section:first-child{border-top:0}
 /* the status chip starts above the bar when the card is too narrow for both side by side (the bar is about 450 px wide) */
 @container dlcard (max-width:1160px){.dl .chip{bottom:78px}}
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
