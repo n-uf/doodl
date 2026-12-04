@@ -34,6 +34,13 @@ import {
 import { PHONE_QUERY } from "./use-media-query";
 
 const KEY = "doodl-studio-layout";
+/** Which floats stand up (`{ addr: 1, ... }`), remembered like their positions. */
+const ROT_KEY = "doodl-studio-rot";
+/** The floats that can turn into a vertical form (the tools bar turns through its own rule, see the tools bar). */
+const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "status"];
+/** A dragged float stands up when the pointer is within ENTER px of a side edge of the card, and lies down again beyond LEAVE px. */
+const ROT_ENTER = 70;
+const ROT_LEAVE = 200;
 /** Dispatched on `window` by `api.resetLayout()`. */
 export const RESET_LAYOUT_EVENT = "doodl-studio-reset-layout";
 /** Space kept between a float and the card edge, and between floats at home. */
@@ -68,10 +75,21 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     } catch {
       /* no or unreadable store: every float starts at home */
     }
+    let rot: Partial<Record<FloatId, 1>> = {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(ROT_KEY) ?? "null") as Record<string, unknown> | null;
+      for (const f of ROTATABLE) if (raw && raw[f] === 1) rot[f] = 1;
+    } catch {
+      /* no or unreadable store: every float lies flat */
+    }
+    /** floats that stand up only because they do not fit across the card (they lie down again when they fit) */
+    const forced = new Set<FloatId>();
     const persist = () => {
       try {
         if (Object.keys(anchors).length) localStorage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
         else localStorage.removeItem(KEY);
+        if (Object.keys(rot).length) localStorage.setItem(ROT_KEY, JSON.stringify(rot));
+        else localStorage.removeItem(ROT_KEY);
       } catch {
         /* private mode: positions simply do not stick */
       }
@@ -98,11 +116,41 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       return { x: r.x - dx, y: r.y - dy, w: r.w, h: r.h };
     };
 
+    /**
+     * Orientation: a float stands up when the user left it standing (`rot`) or when it is wider than the card; a float
+     * that stands up only for lack of room lies down again as soon as it fits across. Measuring a standing one means
+     * laying it down for a moment (a reflow, no paint).
+     */
+    const setVert = (e: HTMLElement, v: boolean) => {
+      if (e.hasAttribute("data-vert") !== v) e.toggleAttribute("data-vert", v);
+    };
+    const orient = (card: HTMLElement) => {
+      const room = card.clientWidth - 2 * MARGIN;
+      for (const f of ROTATABLE) {
+        const e = elOf(f);
+        if (!e || e.offsetParent === null) continue;
+        if (rot[f]) {
+          setVert(e, true);
+          continue;
+        }
+        const was = e.hasAttribute("data-vert");
+        if (was) setVert(e, false);
+        if (e.offsetWidth > room) {
+          forced.add(f);
+          setVert(e, true);
+        } else {
+          forced.delete(f);
+          setVert(e, false);
+        }
+      }
+    };
+
     /** Resolve every visible float: anchored ones where they were dropped (clamped), the rest clear of each other. */
     let dragging = false;
     const relayout = () => {
       const card = cardRef.current;
       if (!card || phone.matches || dragging) return;
+      orient(card);
       const cardRect = toRect(card.getBoundingClientRect());
       const floats: { id: FloatId; home: Rect; anchor?: Anchor; priority: number }[] = [];
       for (const f of FLOAT_IDS) {
@@ -122,6 +170,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         if (e) {
           e.style.removeProperty("--dx");
           e.style.removeProperty("--dy");
+          e.removeAttribute("data-vert");
         }
         delete applied[f];
       }
@@ -189,7 +238,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       const sx = ev.clientX;
       const sy = ev.clientY;
       const start = toRect(e.getBoundingClientRect());
-      const home = homeOf(e);
+      let home = homeOf(e);
       const threshold = DRAG_THRESHOLD[ev.pointerType as keyof typeof DRAG_THRESHOLD] ?? DRAG_THRESHOLD.mouse;
       let moved = false;
       let rafMove = 0;
@@ -197,6 +246,26 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       const frame = () => {
         rafMove = 0;
         if (!last) return;
+        // Near a side edge the float stands up, in the open it lies down again; its size (and home) change with it.
+        if ((ROTATABLE as readonly FloatId[]).includes(f)) {
+          const cr = card.getBoundingClientRect();
+          const near = Math.min(last.clientX - cr.left, cr.right - last.clientX);
+          const up = e.hasAttribute("data-vert");
+          if ((!up && near < ROT_ENTER) || (up && near > ROT_LEAVE)) {
+            setVert(e, !up);
+            if (up) {
+              rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== f));
+              forced.delete(f);
+            } else rot = { ...rot, [f]: 1 };
+            home = homeOf(e);
+            // the new shape is centred on the pointer (the old shape's grab point means nothing on a different shape)
+            const nr = e.getBoundingClientRect();
+            start.x = sx - nr.width / 2;
+            start.y = sy - nr.height / 2;
+            start.w = nr.width;
+            start.h = nr.height;
+          }
+        }
         const want: Rect = { ...start, x: start.x + (last.clientX - sx), y: start.y + (last.clientY - sy) };
         // the dragged float alone, clamped into the card: the others re-flow on release
         const a = toAnchor(want, toRect(card.getBoundingClientRect()));
@@ -262,12 +331,15 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     const dbl = (ev: MouseEvent) => {
       if (phone.matches) return;
       const hit = target(ev);
-      if (!hit || !anchors[hit.f]) return;
+      if (!hit || !(anchors[hit.f] || rot[hit.f])) return;
       // at tablet widths the header pill is a button that opens the drawer; a double click would only flash it
       if (hit.e.getAttribute("role") === "button") return;
+      // back home: position and orientation
       const { [hit.f]: _gone, ...rest } = anchors;
       void _gone;
       anchors = rest;
+      rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== hit.f));
+      forced.delete(hit.f);
       persist();
       relayout();
     };
@@ -280,6 +352,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     };
     const reset = () => {
       anchors = {};
+      rot = {};
+      forced.clear();
       persist();
       relayout();
     };
