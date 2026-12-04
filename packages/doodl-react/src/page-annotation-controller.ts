@@ -413,14 +413,29 @@ export class PageAnnotationController {
    * Note: Doodl internally handles scale via MouseDriver/SelectionDriver (divide by scale)
    * and RenderDriver (ctx.scale). So Doodl's "logical" coords are already scale-independent
    * and equivalent to page coordinates. No additional transformation needed.
+   *
+   * Loading never rewrites geometry: the engine's bounds policy is switched
+   * off for this call. The canvas is `Math.round(page * scale)` CSS pixels, so
+   * the engine's limit (`round(page * scale) / scale`) can lie up to
+   * `0.5 / scale` units inside the page, and a stored shape whose edge sits on
+   * the page edge (an A4 page is 595.276 wide) would be moved by the policy
+   * and saved that way by the next write-back. The policy still applies to
+   * drawing and editing, which is what keeps new marks on the page.
    */
   private _syncShapesToCanvas(): void {
-    if (!this._doodl) return;
+    const doodl = this._doodl;
+    if (!doodl) return;
 
+    const policy = doodl.getBoundsPolicy();
     this._isTransforming = true;
-    // Doodl coords = page coords (no transformation needed)
-    this._doodl.setShapes([...this._pageShapes]);
-    this._isTransforming = false;
+    doodl.setBoundsPolicy("allow");
+    try {
+      // Doodl coords = page coords (no transformation needed)
+      doodl.setShapes([...this._pageShapes]);
+    } finally {
+      doodl.setBoundsPolicy(policy);
+      this._isTransforming = false;
+    }
   }
 
   /**
