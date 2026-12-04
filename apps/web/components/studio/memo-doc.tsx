@@ -15,7 +15,7 @@ const MIN_H = 420;
 function MemoText(): React.ReactElement {
   return (
     <>
-      <h2>Office move: second floor</h2>
+      <p className="memo-h">Office move: second floor</p>
       <p className="meta">
         <span>To: Facilities team</span>
         <span>From: Operations</span>
