@@ -59,7 +59,7 @@ name: Release
 #            Packages, the tag and the pdf-n-uf notice. A package that isn't on
 #            npmjs at all is a first publish: its trusted publisher can't be
 #            checked from here, so the run warns (set it up first, see below).
-# Both jobs check out the commit the run started on (github.sha), the commit
+# All jobs check out the commit the run started on (github.sha), the commit
 # the npm provenance names.
 #
 # Credentials:
