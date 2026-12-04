@@ -85,6 +85,15 @@ export {
   serializeToObject,
 } from "./state-driver";
 
+// State format (the doodl.state envelope, shape version, the one reader)
+export {
+  migrateShapes,
+  readState,
+  readStateJSON,
+  validateShapes,
+} from "./state-format";
+export type { ReadStateResult } from "./state-format";
+
 // =============================================================================
 // UTILS - Selection utilities
 // =============================================================================
