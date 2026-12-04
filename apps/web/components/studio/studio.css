@@ -196,7 +196,7 @@
 .dl .docs .add{color:rgba(255,255,255,.7)}
 .dl .docs .tag{margin-left:auto;font:600 9.5px var(--ui);letter-spacing:.04em;opacity:.6;flex:none}
 /* the list of open documents: about four rows, then it scrolls; a long name is cut, the full name is the tooltip */
-.dl .docs .dlist{max-height:178px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;margin-right:-6px;padding-right:6px}
+.dl .docs .dlist{max-height:178px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;margin-right:-6px;padding-right:6px}
 .dl .docs .dn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dl .docs .dprow{position:relative}
 .dl .docs .dx{position:absolute;right:6px;top:8px;width:24px;height:24px;padding:0;gap:0;justify-content:center;border-radius:12px;opacity:0;color:#fff}
@@ -562,6 +562,9 @@
 /* first paint before any script: on a card too narrow to keep the chip beside the centred tools panel, start it above
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
+/* the page's text is selectable and its links work wherever no mark lies (the canvas passes the pointer through there) */
+.dl #memo[data-tool=select] .memo-in,.dl #memo[data-readonly] .memo-in{user-select:text!important;-webkit-user-select:text!important}
+.dl #memo[data-pass] canvas{pointer-events:none!important}
 /* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
 .dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:color-mix(in srgb,var(--card) 96%,transparent);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
 @keyframes seltext-in{from{opacity:0;transform:translateX(-50%) translateY(6px)}}
