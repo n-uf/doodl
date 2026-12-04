@@ -36,6 +36,8 @@ import {
   normalizeTrim,
   quoteAttributeValue,
 } from "./generated";
+import type { DrawShape } from "@n-uf/doodl";
+import { enclosedElement } from "./enclose";
 import { knownSelectors, statusFromSelectors } from "./notes";
 import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";
 import { MAX_SCALE, MIN_SCALE } from "./project";
@@ -68,6 +70,11 @@ export interface AnchorOptions {
    * coordinates, not the other way round: see the stage 0 report, check 2.)
    */
   words?: string;
+  /**
+   * The marks as drawn, in viewport px. When they are all closed shapes (an oval, a box, a loop) and enclose one
+   * element, that element is the anchor, before the 80 % rule (see `enclose.ts`).
+   */
+  shapes?: readonly DrawShape[];
 }
 
 export type ResolveOptions = Pick<AnchorOptions, "document" | "ignore">;
@@ -243,7 +250,10 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
   const scroll = scrollOf(doc);
   const view = doc.defaultView;
 
-  const pick = (elements: ArrayLike<Element>): Element | undefined => {
+  const enclosed = options.shapes && enclosedElement(options.shapes, doc, ignorer.within);
+  if (enclosed) return enclosed;
+
+  const pick =(elements: ArrayLike<Element>): Element | undefined => {
     const candidates: Candidate[] = [];
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i] as Element;
