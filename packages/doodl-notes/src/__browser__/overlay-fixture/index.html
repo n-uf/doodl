@@ -43,7 +43,15 @@
 <h2 id="pricing">Pricing</h2>
 <div class="grid">
  <div class="plan"><h3>Free</h3><p>$0 a month</p><button class="cta" data-testid="free-cta">Start reading</button></div>
- <div class="plan"><h3>Pro</h3><p>Pro plan, $12 a month</p><button class="cta" data-testid="pricing-cta">Start free trial</button></div>
+ <div class="plan"><h3>Pro</h3><p>Pro plan, $12 a month</p><script>
+  // ?late=ms: the Pro button is added by script that many ms after the page loads, as a hydrating app would.
+  (function () {
+    var button = '<button class="cta" data-testid="pricing-cta">Start free trial</button>', late = /[?&]late=(\d+)/.exec(location.search);
+    if (!late) return document.write(button);
+    var here = document.currentScript;
+    setTimeout(function () { here.insertAdjacentHTML("afterend", button); }, +late[1]);
+  })();
+ </script></div>
  <div class="plan"><h3>Team</h3><p>$40 a month for five seats</p><button class="cta" data-testid="team-cta">Talk to us</button></div>
 </div>
 <p class="shortcut-log">Page shortcut "/" pressed: <b id="slash-count">0</b> times</p>
