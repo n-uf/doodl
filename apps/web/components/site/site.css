@@ -634,11 +634,6 @@
   font-weight: 650;
   letter-spacing: -0.012em;
 }
-.ds .ds-cta :is(h2, h3) {
-  margin: 0 0 0.4em;
-  font: 650 21px/1.25 var(--ui);
-  letter-spacing: -0.018em;
-}
 .ds .ds-btn,
 .ds .ds-art a.ds-btn {
   display: inline-flex;
