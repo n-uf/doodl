@@ -107,14 +107,26 @@ describe("parseNotes: rejects what it cannot read", () => {
     expect(() => parseNotes(doc)).toThrow("notes[1].target.box.width must be a finite number");
   });
 
-  it("rejects an unknown note kind and mode", () => {
+  it("rejects a note kind or mode that is not a string", () => {
     const kind = fixture();
-    kind.notes[0].kind = "sticker";
+    kind.notes[0].kind = 5;
     expect(() => parseNotes(kind)).toThrow(/notes\[0\]\.kind must be one of "drawing", "highlight"/);
 
     const mode = fixture();
-    mode.notes[0].mode = "sticky";
+    mode.notes[0].mode = ["fixed"];
     expect(() => parseNotes(mode)).toThrow(/notes\[0\]\.mode must be one of/);
+
+    const both = fixture();
+    both.notes[0].kind = "sticker";
+    both.notes[0].mode = 7;
+    expect(() => parseNotes(both)).toThrow(/notes\[0\]\.mode must be a string/);
+  });
+
+  it("rejects an unsupported note that has no string id", () => {
+    const doc = fixture();
+    doc.notes[1].kind = "sticker";
+    delete doc.notes[1].id;
+    expect(() => parseNotes(doc)).toThrow("notes[1].id must be a string");
   });
 
   it("rejects a selector with no string type, and a known selector with a bad field", () => {
@@ -328,7 +340,7 @@ describe("unknown fields", () => {
     };
     const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
     const doc: Required<NotesDocument> = {
-      format: "doodl.notes", version: 1, shapeVersion: 1, page, notes: [],
+      format: "doodl.notes", version: 1, shapeVersion: 1, page, notes: [], unsupported: [],
     };
     const keys = (object: object): string[] => Object.keys(object).sort();
     const listed = (list: readonly string[]): string[] => [...list].sort();
@@ -362,12 +374,17 @@ describe("nesting depth", () => {
     expect(() => parseNotes(doc)).toThrow(nested);
   });
 
-  it("rejects deep objects in an unknown selector", () => {
+  it("rejects deep objects in an unknown selector and in an unsupported note", () => {
     let value: Record<string, unknown> = {};
     for (let i = 0; i < 20_000; i++) value = { a: value };
     const selector = fixture();
     selector.notes[0].target.selectors.push({ type: "Nested", value });
     expect(() => parseNotes(selector)).toThrow(nested);
+
+    const unsupported = fixture();
+    unsupported.notes[0].kind = "sticker";
+    unsupported.notes[0].extra = value;
+    expect(() => parseNotes(unsupported)).toThrow(nested);
   });
 
   it("accepts nesting right up to the limit and rejects one level more", () => {
@@ -383,6 +400,48 @@ describe("nesting depth", () => {
     doc.x = shared;
     doc.y = shared;
     expect(() => parseNotes(doc)).not.toThrow();
+  });
+
+});
+
+describe("unsupported notes", () => {
+  const withUnsupported = (): Record<string, any> => {
+    const doc = fixture();
+    doc.notes.push({
+      id: "n_future",
+      kind: "sticker",
+      mode: "document",
+      comment: "from a later doodl",
+      sticker: { emoji: "x" },
+    });
+    doc.notes.push({ id: "n_future2", kind: "drawing", mode: "sticky", extra: [1, 2] });
+    return doc;
+  };
+
+  it("moves a note of an unknown kind or mode to `unsupported`, in file order, and keeps the others", () => {
+    const parsed = parseNotes(withUnsupported());
+    expect(parsed.notes.map((n) => n.id)).toEqual(fixture().notes.map((n: Note) => n.id));
+    expect(parsed.unsupported?.map((n) => n.id)).toEqual(["n_future", "n_future2"]);
+    expect(parsed.unsupported?.[0]).toEqual(withUnsupported().notes[3]);
+  });
+
+  it("writes them back into `notes` on serialize, so the file round-trips", () => {
+    const doc = withUnsupported();
+    const parsed = parseNotes(doc);
+    expect(JSON.parse(serializeNotes(parsed))).toEqual(doc);
+    const again = parseNotes(serializeNotes(parsed));
+    expect(again).toEqual(parsed);
+    expect(serializeNotes(parsed)).not.toContain('"unsupported"');
+  });
+
+  it("sets no `unsupported` field when every note is supported", () => {
+    expect("unsupported" in parseNotes(fixture())).toBe(false);
+  });
+
+  it("does not take part in the unique-id check or in `notes`", () => {
+    const doc = withUnsupported();
+    doc.notes[4].id = doc.notes[0].id;
+    expect(parseNotes(doc).notes).toHaveLength(3);
   });
 });
 

@@ -38,5 +38,6 @@ export type {
   PlacementMode,
   TextQuoteSelector,
   UnknownSelector,
+  UnsupportedNote,
   WriterNote,
 } from "./notes";

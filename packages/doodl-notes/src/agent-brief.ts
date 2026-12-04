@@ -40,6 +40,7 @@ export function buildAgentBrief(doc: NotesDocument): string {
   lines.push(`- Page: ${oneLine(cleanPageUrl(doc.page.url))}`);
   lines.push(`- Exported: ${oneLine(doc.page.exportedAt)}`);
   lines.push(`- Notes: ${doc.notes.length}${statusSummary(doc.notes)}`);
+  for (const note of doc.unsupported ?? []) lines.push(`- ${unsupportedLine(note)}`);
   lines.push("");
   lines.push(
     "These notes were drawn on the live page by a person reviewing it. Each one is a change to make. " +
@@ -67,6 +68,22 @@ export function buildAgentBrief(doc: NotesDocument): string {
   lines.push(fence);
   lines.push("");
   return lines.join("\n");
+}
+
+/**
+ * One short line for a note this library cannot show (an unknown kind or mode).
+ * The values come from the file: quoted, cut short, and never a new line.
+ */
+function unsupportedLine(note: Record<string, unknown>): string {
+  const cut = (value: unknown): string => quoted(String(value).slice(0, 40));
+  const parts: string[] = [];
+  if (typeof note.kind === "string" && !["drawing", "highlight"].includes(note.kind)) {
+    parts.push(`of an unsupported kind (${cut(note.kind)})`);
+  }
+  if (typeof note.mode === "string" && !["document", "scroller", "fixed"].includes(note.mode)) {
+    parts.push(`with an unsupported placement (${cut(note.mode)})`);
+  }
+  return `1 note ${parts.join(" ")} was kept but not shown`;
 }
 
 function noteSection(note: Note, position: number, total: number): string[] {
