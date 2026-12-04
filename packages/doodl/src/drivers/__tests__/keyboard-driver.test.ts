@@ -104,6 +104,24 @@ describe("KeyboardDriver", () => {
     driver.destroy();
   });
 
+  test("a handler that returns nothing (void) still prevents, as before", () => {
+    const commands: KeyboardCommand[] = [];
+    const host = createHost();
+
+    // The public callback type stays `=> void` compatible.
+    const driver = new KeyboardDriver(
+      { onCommand: (command) => void commands.push(command) },
+      { target: host as unknown as EventTarget },
+    );
+
+    const event = createKeyEvent("Backspace", { tagName: "CANVAS" });
+    host.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(commands).toEqual(["delete"]);
+    driver.destroy();
+  });
+
   test("does not preventDefault when onCommand reports it did not act", () => {
     const commands: KeyboardCommand[] = [];
     const host = createHost();
