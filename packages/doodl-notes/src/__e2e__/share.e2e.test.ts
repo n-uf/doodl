@@ -47,7 +47,7 @@ afterAll(async () => {
 });
 
 const WORDING =
-  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history.";
+  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history, and scripts on the page may record the address.";
 
 describe("share links", () => {
   const contexts: BrowserContext[] = [];
