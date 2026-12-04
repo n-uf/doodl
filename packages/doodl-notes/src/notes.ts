@@ -1,0 +1,396 @@
+/**
+ * The notes format: one JSON document that holds the notes drawn on one page.
+ *
+ * Versioned from day one. `parseNotes` validates by itself (the core's
+ * `importJSON` does not) and rejects a document of another format, or of a
+ * newer version than this library knows, with a message that says why.
+ *
+ * Pure data and pure functions: no DOM, no storage, no network.
+ */
+
+import type { DrawShape } from "@n-uf/doodl";
+
+/**
+ * The format id, defined once. The libraries council may still rename it
+ * before the first publish; everything else reads it from here.
+ */
+export const NOTES_FORMAT = "doodl.notes";
+
+/** The format version this library writes, and the newest one it reads. */
+export const NOTES_VERSION = 1;
+
+/** What a note is: marks drawn over the page, or highlighted text. */
+export type NoteKind = "drawing" | "highlight";
+
+/**
+ * How a note is placed on the page.
+ * - `document`: scrolls with the page (the default)
+ * - `scroller`: the anchor sits inside a scrolling element
+ * - `fixed`: the anchor has a fixed or sticky ancestor
+ */
+export type PlacementMode = "document" | "scroller" | "fixed";
+
+/**
+ * How well a note's anchor was found again on the page. Resolved at run time;
+ * an exporter may write it into the note (`status`) so the brief can show it.
+ * - `exact`: the selector matched and the fingerprint agrees
+ * - `text`: found again by its quoted text
+ * - `moved`: the selector matched but the content there has changed
+ * - `lost`: not found
+ */
+export type NoteStatus = "exact" | "text" | "moved" | "lost";
+
+export interface NoteBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface NoteViewport {
+  width: number;
+  height: number;
+  dpr: number;
+  scrollY: number;
+}
+
+/** A W3C Web Annotation `CssSelector`. */
+export interface CssSelector {
+  type: "CssSelector";
+  value: string;
+}
+
+/** A W3C Web Annotation `TextQuoteSelector`. */
+export interface TextQuoteSelector {
+  type: "TextQuoteSelector";
+  exact: string;
+  prefix?: string;
+  suffix?: string;
+}
+
+export type NoteSelector = CssSelector | TextQuoteSelector;
+
+/** Facts about the anchor element, kept for the agent brief. Never input values. */
+export interface NoteElementFacts {
+  tag: string;
+  role?: string;
+  /** Accessible name. */
+  name?: string;
+  /** A readable path, for example `main > section:nth-of-type(2) > a.cta`. */
+  path?: string;
+  /** Test attributes and other hooks, for example `data-testid`. */
+  attributes?: Record<string, string>;
+  classes?: string[];
+  nearbyText?: string;
+}
+
+export interface NoteTarget {
+  selectors: NoteSelector[];
+  /** A short hash of the anchor's first 64 characters of normalised text. */
+  fingerprint: string;
+  /** The anchor's rectangle in document px when the note was made. */
+  box: NoteBox;
+  element?: NoteElementFacts;
+}
+
+export interface Note {
+  id: string;
+  kind: NoteKind;
+  comment: string;
+  createdAt: string;
+  viewport: NoteViewport;
+  mode: PlacementMode;
+  target: NoteTarget;
+  /** The core's shapes, in anchor px (origin at the anchor box's top-left). Empty for highlights. */
+  shapes: DrawShape[];
+  /** The words under the marks, or the highlighted text. */
+  words?: string;
+  /** Status at export time. Absent when unknown. */
+  status?: NoteStatus;
+}
+
+export interface NotesPage {
+  /** The page URL without query string or fragment. */
+  url: string;
+  title?: string;
+  exportedAt: string;
+}
+
+export interface NotesDocument {
+  format: typeof NOTES_FORMAT;
+  version: number;
+  page: NotesPage;
+  notes: Note[];
+}
+
+/** Thrown by `parseNotes` when the input is not a notes document this library can read. */
+export class NotesFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotesFormatError";
+  }
+}
+
+/**
+ * Strip the query string, the fragment and any credentials from a page URL, so
+ * a saved or shared notes file never carries tokens or personal data.
+ * Input that is not an absolute URL is cut at the first `?` or `#`.
+ */
+export function cleanPageUrl(url: string): string {
+  const trimmed = url.trim();
+  try {
+    const parsed = new URL(trimmed);
+    parsed.search = "";
+    parsed.hash = "";
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.href;
+  } catch {
+    const cut = trimmed.search(/[?#]/);
+    return cut === -1 ? trimmed : trimmed.slice(0, cut);
+  }
+}
+
+/**
+ * Bring an older notes document up to `NOTES_VERSION`. Version 1 is the only
+ * version, so this passes the document through; it exists so the parser has
+ * one place to route older versions when a version 2 arrives.
+ */
+export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
+  return raw;
+}
+
+/** Make an empty notes document for a page. */
+export function createNotesDocument(
+  page: { url: string; title?: string; exportedAt?: string },
+  notes: Note[] = [],
+): NotesDocument {
+  const doc: NotesDocument = {
+    format: NOTES_FORMAT,
+    version: NOTES_VERSION,
+    page: {
+      url: cleanPageUrl(page.url),
+      exportedAt: page.exportedAt ?? new Date().toISOString(),
+    },
+    notes,
+  };
+  if (page.title !== undefined) doc.page.title = page.title;
+  return doc;
+}
+
+/** Write a notes document as JSON. The page URL is cleaned on the way out. */
+export function serializeNotes(doc: NotesDocument, space: number | undefined = 2): string {
+  const clean: NotesDocument = { ...doc, page: { ...doc.page, url: cleanPageUrl(doc.page.url) } };
+  return JSON.stringify(clean, null, space);
+}
+
+/**
+ * Read and validate a notes document from JSON text or an already parsed value.
+ * Throws `NotesFormatError` with a message that names the problem.
+ */
+export function parseNotes(input: unknown): NotesDocument {
+  let value = input;
+  if (typeof input === "string") {
+    try {
+      value = JSON.parse(input);
+    } catch {
+      throw new NotesFormatError("Not a notes file: the text is not valid JSON.");
+    }
+  }
+  if (!isRecord(value)) {
+    throw new NotesFormatError("Not a notes file: expected a JSON object.");
+  }
+
+  if (value.format !== NOTES_FORMAT) {
+    const found = typeof value.format === "string" ? `"${value.format}"` : "none";
+    throw new NotesFormatError(`Not a doodl notes file: expected format "${NOTES_FORMAT}", found ${found}.`);
+  }
+
+  const version = value.version;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw new NotesFormatError("Invalid notes file: version must be a whole number of 1 or more.");
+  }
+  if (version > NOTES_VERSION) {
+    throw new NotesFormatError(
+      `This notes file is version ${version}, but this library reads versions up to ${NOTES_VERSION}. Update the library to open it.`,
+    );
+  }
+
+  const current = migrate(value);
+  return validateDocument(current);
+}
+
+// ── Validation ──────────────────────────────────────────────────────────
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fail(path: string, expectation: string): never {
+  throw new NotesFormatError(`Invalid notes file: ${path} ${expectation}.`);
+}
+
+function requireRecord(value: unknown, path: string): Record<string, unknown> {
+  if (!isRecord(value)) fail(path, "must be an object");
+  return value;
+}
+
+function requireString(value: unknown, path: string): string {
+  if (typeof value !== "string") fail(path, "must be a string");
+  return value;
+}
+
+function optionalString(value: unknown, path: string): string | undefined {
+  return value === undefined ? undefined : requireString(value, path);
+}
+
+function requireNumber(value: unknown, path: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(path, "must be a finite number");
+  return value;
+}
+
+function requireOneOf<T extends string>(value: unknown, allowed: readonly T[], path: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+    fail(path, `must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`);
+  }
+  return value as T;
+}
+
+function requireArray(value: unknown, path: string): unknown[] {
+  if (!Array.isArray(value)) fail(path, "must be an array");
+  return value;
+}
+
+function validateBox(value: unknown, path: string): NoteBox {
+  const raw = requireRecord(value, path);
+  const box = {
+    x: requireNumber(raw.x, `${path}.x`),
+    y: requireNumber(raw.y, `${path}.y`),
+    width: requireNumber(raw.width, `${path}.width`),
+    height: requireNumber(raw.height, `${path}.height`),
+  };
+  if (box.width < 0) fail(`${path}.width`, "must not be negative");
+  if (box.height < 0) fail(`${path}.height`, "must not be negative");
+  return box;
+}
+
+function validateViewport(value: unknown, path: string): NoteViewport {
+  const raw = requireRecord(value, path);
+  const viewport = {
+    width: requireNumber(raw.width, `${path}.width`),
+    height: requireNumber(raw.height, `${path}.height`),
+    dpr: requireNumber(raw.dpr, `${path}.dpr`),
+    scrollY: requireNumber(raw.scrollY, `${path}.scrollY`),
+  };
+  if (viewport.width <= 0) fail(`${path}.width`, "must be above 0");
+  if (viewport.height <= 0) fail(`${path}.height`, "must be above 0");
+  if (viewport.dpr <= 0) fail(`${path}.dpr`, "must be above 0");
+  return viewport;
+}
+
+function validateSelector(value: unknown, path: string): NoteSelector {
+  const raw = requireRecord(value, path);
+  const type = raw.type;
+  if (type === "CssSelector") {
+    return { type, value: requireString(raw.value, `${path}.value`) };
+  }
+  if (type === "TextQuoteSelector") {
+    const selector: TextQuoteSelector = { type, exact: requireString(raw.exact, `${path}.exact`) };
+    const prefix = optionalString(raw.prefix, `${path}.prefix`);
+    const suffix = optionalString(raw.suffix, `${path}.suffix`);
+    if (prefix !== undefined) selector.prefix = prefix;
+    if (suffix !== undefined) selector.suffix = suffix;
+    return selector;
+  }
+  return fail(`${path}.type`, 'must be "CssSelector" or "TextQuoteSelector"');
+}
+
+function validateElementFacts(value: unknown, path: string): NoteElementFacts {
+  const raw = requireRecord(value, path);
+  const facts: NoteElementFacts = { tag: requireString(raw.tag, `${path}.tag`) };
+  const role = optionalString(raw.role, `${path}.role`);
+  const name = optionalString(raw.name, `${path}.name`);
+  const elementPath = optionalString(raw.path, `${path}.path`);
+  const nearbyText = optionalString(raw.nearbyText, `${path}.nearbyText`);
+  if (role !== undefined) facts.role = role;
+  if (name !== undefined) facts.name = name;
+  if (elementPath !== undefined) facts.path = elementPath;
+  if (nearbyText !== undefined) facts.nearbyText = nearbyText;
+  if (raw.attributes !== undefined) {
+    const attrs = requireRecord(raw.attributes, `${path}.attributes`);
+    facts.attributes = {};
+    for (const [key, attr] of Object.entries(attrs)) {
+      facts.attributes[key] = requireString(attr, `${path}.attributes.${key}`);
+    }
+  }
+  if (raw.classes !== undefined) {
+    facts.classes = requireArray(raw.classes, `${path}.classes`).map((c, i) =>
+      requireString(c, `${path}.classes[${i}]`),
+    );
+  }
+  return facts;
+}
+
+function validateTarget(value: unknown, path: string): NoteTarget {
+  const raw = requireRecord(value, path);
+  const target: NoteTarget = {
+    selectors: requireArray(raw.selectors, `${path}.selectors`).map((s, i) =>
+      validateSelector(s, `${path}.selectors[${i}]`),
+    ),
+    fingerprint: requireString(raw.fingerprint, `${path}.fingerprint`),
+    box: validateBox(raw.box, `${path}.box`),
+  };
+  if (raw.element !== undefined) target.element = validateElementFacts(raw.element, `${path}.element`);
+  return target;
+}
+
+function validateShape(value: unknown, path: string): DrawShape {
+  const raw = requireRecord(value, path);
+  requireString(raw.id, `${path}.id`);
+  requireString(raw.type, `${path}.type`);
+  requireRecord(raw.style, `${path}.style`);
+  // The shape's own fields belong to the core's shape modules: pass them through.
+  return raw as unknown as DrawShape;
+}
+
+function validateNote(value: unknown, path: string): Note {
+  const raw = requireRecord(value, path);
+  const note: Note = {
+    id: requireString(raw.id, `${path}.id`),
+    kind: requireOneOf(raw.kind, ["drawing", "highlight"] as const, `${path}.kind`),
+    comment: requireString(raw.comment, `${path}.comment`),
+    createdAt: requireString(raw.createdAt, `${path}.createdAt`),
+    viewport: validateViewport(raw.viewport, `${path}.viewport`),
+    mode: requireOneOf(raw.mode, ["document", "scroller", "fixed"] as const, `${path}.mode`),
+    target: validateTarget(raw.target, `${path}.target`),
+    shapes: requireArray(raw.shapes, `${path}.shapes`).map((s, i) => validateShape(s, `${path}.shapes[${i}]`)),
+  };
+  const words = optionalString(raw.words, `${path}.words`);
+  if (words !== undefined) note.words = words;
+  if (raw.status !== undefined) {
+    note.status = requireOneOf(raw.status, ["exact", "text", "moved", "lost"] as const, `${path}.status`);
+  }
+  return note;
+}
+
+function validateDocument(raw: Record<string, unknown>): NotesDocument {
+  const page = requireRecord(raw.page, "page");
+  const doc: NotesDocument = {
+    format: NOTES_FORMAT,
+    version: NOTES_VERSION,
+    page: {
+      url: cleanPageUrl(requireString(page.url, "page.url")),
+      exportedAt: requireString(page.exportedAt, "page.exportedAt"),
+    },
+    notes: requireArray(raw.notes, "notes").map((n, i) => validateNote(n, `notes[${i}]`)),
+  };
+  const title = optionalString(page.title, "page.title");
+  if (title !== undefined) doc.page.title = title;
+
+  const seen = new Set<string>();
+  doc.notes.forEach((note, i) => {
+    if (seen.has(note.id)) fail(`notes[${i}].id`, `"${note.id}" is used by more than one note`);
+    seen.add(note.id);
+  });
+  return doc;
+}
