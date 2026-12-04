@@ -12,9 +12,11 @@
 // First publishes: npm can't set up a trusted publisher for a name it has no
 // record of, so CI can't publish a new name; the owner bootstraps it once by
 // hand (a placeholder version, then `npm trust`). Given an npmjs registry,
-// the list puts names with no record there last, so a package that is not
-// ready can't stop the established ones from publishing first, and refuses a
-// package that is already on npmjs but depends on such a name.
+// the list puts names that have no published version there last (no record at
+// all, or only the BOOTSTRAP_VERSION placeholder, whose trusted-publisher setup
+// may still be wrong or expired), so a package that is not ready can't stop
+// the established ones from publishing first, and refuses an established
+// package that depends on such a name.
 //
 // FROZEN means "left at its last published version": a frozen package stays in
 // the workspace but drops out of the list, so it is no longer bumped, packed
@@ -34,9 +36,12 @@
 //                                                  dependency order; with a
 //                                                  registry, first publishes
 //                                                  last (read-only `npm view`).
-//   node scripts/release-packages.mjs first-publish --registry <npmjs url>
-//                                                  the listed packages the
-//                                                  registry has no record of.
+//   node scripts/release-packages.mjs first-publish --registry <npmjs url> [--only none|bootstrap]
+//                                                  the listed packages with no
+//                                                  published version on the
+//                                                  registry: `none` = no
+//                                                  record at all, `bootstrap` =
+//                                                  only the placeholder.
 //   node scripts/release-packages.mjs unpublished --registry <url> [--registry <url> ...]
 //                                                  the listed packages whose
 //                                                  manifest version is missing
@@ -57,6 +62,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** npm names of public packages that stay at their last version (see above). */
 export const FROZEN = new Set([]);
+
+/** The placeholder version the owner publishes by hand to bootstrap a new name. */
+export const BOOTSTRAP_VERSION = "0.0.0-bootstrap";
 
 /**
  * Version numbers that exist on a registry's reservation list but not in its
@@ -140,14 +148,16 @@ export function listReleasePackages({ root = repoRoot, frozen = FROZEN } = {}) {
 }
 
 /**
- * Names with no record on the registry (`hasRecord(name)` false) go last, in
- * their dependency order. Throws when a package that has a record depends on
- * one that has none: the first could not be installed until the second is
- * bootstrapped. `packages` must already be in dependency order. Returns
- * { ordered, first }.
+ * Names with no published version on the registry (`isEstablished(name)`
+ * false: no record at all, or only the bootstrap placeholder) go last, in
+ * their dependency order. A bootstrapped name is allowed, but still a first
+ * publish: its trusted publisher is untested until the run publishes it.
+ * Throws when an established package depends on one of them: it could not be
+ * installed until that one is released. `packages` must already be in
+ * dependency order. Returns { ordered, first }.
  */
-export function orderByPublication(packages, hasRecord) {
-  const first = packages.filter(({ manifest }) => !hasRecord(manifest.name));
+export function orderByPublication(packages, isEstablished) {
+  const first = packages.filter(({ manifest }) => !isEstablished(manifest.name));
   const firstSet = new Set(first);
   const established = packages.filter((pkg) => !firstSet.has(pkg));
   const byName = new Map(packages.map((pkg) => [pkg.manifest.name, pkg]));
@@ -155,8 +165,8 @@ export function orderByPublication(packages, hasRecord) {
     for (const dep of dependenciesWithin(pkg, byName)) {
       if (firstSet.has(dep)) {
         throw new Error(
-          `${pkg.manifest.name} is already on npmjs but depends on ${dep.manifest.name}, which has never been published there. ` +
-            `Publish ${dep.manifest.name} first (the owner's bootstrap steps) or drop the dependency.`,
+          `${pkg.manifest.name} is already on npmjs but depends on ${dep.manifest.name}, which has no published version there (none, or only ${BOOTSTRAP_VERSION}). ` +
+            `Release ${dep.manifest.name} first or drop the dependency.`,
         );
       }
     }
@@ -226,9 +236,9 @@ export function isNotFound(stderr) {
 }
 
 /** stdout of a read-only `npm view <spec> <field>`, or null when the registry says not found. */
-function npmView(spec, field, registry) {
+function npmView(spec, field, registry, extraArgs = []) {
   try {
-    return execFileSync("npm", ["view", spec, field, "--registry", registry, `--@n-uf:registry=${registry}`], {
+    return execFileSync("npm", ["view", spec, field, ...extraArgs, "--registry", registry, `--@n-uf:registry=${registry}`], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
@@ -246,12 +256,26 @@ export function npmHasVersion(name, version, registry) {
   return true;
 }
 
-/** Does the registry have any record of the package name? */
-export function npmHasPackage(name, registry) {
-  const out = npmView(name, "name", registry);
-  if (out === null || out === "") return false;
-  if (out !== name) throw new Error(`Unexpected answer from ${registry} for ${name}: ${out}`);
-  return true;
+/**
+ * What the registry has of the package: "none" (no record), "bootstrap" (only
+ * the BOOTSTRAP_VERSION placeholder, or no versions at all) or "established"
+ * (some other version). `npm view … versions --json` answers an array, or a
+ * bare string when there is a single version.
+ */
+export function npmPublicationState(name, registry) {
+  const out = npmView(name, "versions", registry, ["--json"]);
+  if (out === null) return "none";
+  let versions = [];
+  if (out !== "") {
+    try {
+      versions = JSON.parse(out);
+    } catch {
+      throw new Error(`Unexpected answer from ${registry} for ${name}: ${out}`);
+    }
+  }
+  if (typeof versions === "string") versions = [versions];
+  if (!Array.isArray(versions)) throw new Error(`Unexpected answer from ${registry} for ${name}: ${out}`);
+  return versions.some((version) => version !== BOOTSTRAP_VERSION) ? "established" : "bootstrap";
 }
 
 /**
@@ -284,7 +308,8 @@ function main(argv) {
   const rootOption = option(argv, "--root")[0];
   const root = rootOption ? resolve(rootOption) : repoRoot;
   const registries = option(argv, "--registry");
-  const positional = argv.filter((arg, i) => !arg.startsWith("--") && argv[i - 1] !== "--root" && argv[i - 1] !== "--registry");
+  const valueFlags = ["--root", "--registry", "--only"];
+  const positional = argv.filter((arg, i) => !arg.startsWith("--") && !valueFlags.includes(argv[i - 1]));
   const command = positional[0] ?? "list";
 
   try {
@@ -303,7 +328,7 @@ function main(argv) {
     if (command === "list") {
       let packages = loadChecked(root);
       if (registries.length > 1) throw new Error("list takes at most one --registry (npmjs).");
-      if (registries.length === 1) packages = orderByPublication(packages, (name) => npmHasPackage(name, registries[0])).ordered;
+      if (registries.length === 1) packages = orderByPublication(packages, (name) => npmPublicationState(name, registries[0]) === "established").ordered;
       if (argv.includes("--json")) {
         console.log(JSON.stringify(packages.map(({ dir, manifest }) => ({ dir, name: manifest.name, version: manifest.version }))));
       } else {
@@ -311,8 +336,15 @@ function main(argv) {
       }
     } else if (command === "first-publish") {
       if (registries.length !== 1) throw new Error("first-publish needs exactly one --registry <npmjs url>.");
-      const { first } = orderByPublication(loadChecked(root), (name) => npmHasPackage(name, registries[0]));
-      for (const { dir } of first) console.log(dir);
+      const only = option(argv, "--only")[0];
+      if (only !== undefined && only !== "none" && only !== "bootstrap") throw new Error("--only takes none or bootstrap.");
+      const states = new Map();
+      const state = (name) => {
+        if (!states.has(name)) states.set(name, npmPublicationState(name, registries[0]));
+        return states.get(name);
+      };
+      const { first } = orderByPublication(loadChecked(root), (name) => state(name) === "established");
+      for (const { dir, manifest } of first) if (only === undefined || state(manifest.name) === only) console.log(dir);
     } else if (command === "unpublished") {
       if (registries.length === 0) throw new Error("unpublished needs at least one --registry <url>.");
       for (const { dir } of unpublishedPackages(loadChecked(root), registries)) console.log(dir);
