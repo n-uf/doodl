@@ -51,6 +51,10 @@
       "types": "./dist/types.d.ts",
       "import": "./dist/types.mjs",
       "require": "./dist/types.cjs"
+    },
+    "./styles/text-layer.css": {
+      "@n-uf/source": "./src/styles/text-layer.css",
+      "default": "./dist/text-layer.css"
     }
   },
   "files": [
@@ -69,7 +73,8 @@
     "check": "pnpm typecheck",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "node ../../scripts/api-report.mjs && vitest run --passWithNoTests"
+    "test": "node ../../scripts/api-report.mjs && vitest run --passWithNoTests",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@n-uf/doodl": "workspace:*",
@@ -85,7 +90,9 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@vitest/browser": "^3.2.7",
     "pdfjs-dist": "5.7.284",
+    "playwright": "^1.58.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-pdf": "^10.4.1",

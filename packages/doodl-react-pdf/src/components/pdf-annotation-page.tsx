@@ -12,8 +12,12 @@
  * consumer gets invisible-but-selectable text (`color: transparent`) and
  * absolute positioning (`inset: 0`) matching the PDF canvas. Without it,
  * spans paint as a mis-scaled ghost layer and annotation overlays diverge.
- * `@n-uf/doodl-react`'s text-layer.css (font-size / --total-scale-factor)
- * is pulled in via PageAnnotationLayer.
+ * This package's own `styles/text-layer.css` (font-size / --total-scale-factor)
+ * is imported below; it is scoped to the `data-doodl-page` wrapper this
+ * component renders, so other `.textLayer` elements on the page are left alone.
+ *
+ * Layout (the wrapper's `position: relative`, the overlay's absolute box) is
+ * inline style, so none of it needs Tailwind or any stylesheet.
  */
 
 import {
@@ -35,6 +39,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Page } from "react-pdf";
 // Side-effect: transparent, page-sized text layer for find/selection.
 import "react-pdf/dist/Page/TextLayer.css";
+// Side-effect: pdfjs-5 font scaling for the text layer, scoped to [data-doodl-page].
+import "../styles/text-layer.css";
 import type { PageDimensions, PageRenderResult } from "../types";
 
 // =============================================================================
@@ -188,7 +194,12 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   }, [scale]);
 
   return (
-    <div ref={containerRef} className={`relative ${className}`} style={style_}>
+    <div
+      ref={containerRef}
+      data-doodl-page=""
+      className={className || undefined}
+      style={{ position: "relative", ...style_ }}
+    >
       {/* PDF Page */}
       <Page
         pageNumber={pageNumber}
@@ -216,7 +227,6 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           onShapesChange={onShapesChange}
           onHistoryChange={onHistoryChange}
           controllerRef={controllerRef}
-          className="pointer-events-auto"
         />
       )}
     </div>
