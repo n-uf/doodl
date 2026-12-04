@@ -2,7 +2,7 @@ import type { PageContent, PageSection } from "@/lib/content";
 import { DEMOS, type TocItem } from "@/lib/site-types";
 import { Article } from "./article";
 import { LazyDemo } from "./lazy-demo";
-import { Md, MdInline } from "./md";
+import { Md, MdCta, MdInline } from "./md";
 
 /** The FAQ block with its h2: each question an h3 and each answer a paragraph, all visible server HTML. */
 function Faq({ page }: { page: PageContent }) {
@@ -52,7 +52,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
       demo={demo ?<LazyDemo kind={demo} /> : undefined}
       toc={toc}
       faq={<Faq page={page} />}
-      cta={page.cta.length > 0 ? <Md tokens={page.cta} /> : undefined}
+      cta={page.cta.length > 0 ? <MdCta tokens={page.cta} /> : undefined}
       related={
         page.related || page.trailing.length > 0 ? (
           <>

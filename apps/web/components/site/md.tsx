@@ -109,6 +109,45 @@ function MdTable({ table, heading }: { table: Tokens.Table; heading: string }) {
   );
 }
 
+/**
+ * Splits inline tokens after their first sentence: the first period, in a plain text token, that is followed by
+ * whitespace or the end of the token run. Periods inside `code`, links, bold and the like never end the lead, and
+ * neither does one inside a word ("26.11.1"). Every character stays on one side: the period goes to the lead, the
+ * whitespace after it to the rest. With no such period, the whole run is the lead.
+ */
+export function splitFirstSentence(tokens: Token[]): { lead: Token[]; rest: Token[] } {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type !== "text" || (t as Tokens.Text).tokens) continue;
+    const text = (t as Tokens.Text).text;
+    const m = /\.(?=\s|$)/.exec(text);
+    if (!m) continue;
+    const cut = m.index + 1;
+    const head = { ...t, raw: text.slice(0, cut), text: text.slice(0, cut) } as Token;
+    const tail = { ...t, raw: text.slice(cut), text: text.slice(cut) } as Token;
+    return { lead: [...tokens.slice(0, i), head], rest: text.slice(cut) ? [tail, ...tokens.slice(i + 1)] : tokens.slice(i + 1) };
+  }
+  return { lead: tokens, rest: [] };
+}
+
+/** The CTA block: the first sentence of its first paragraph is the lead (`ds-cta-lead`), everything else is the copy as written. */
+export function MdCta({ tokens }: { tokens: Token[] }): ReactNode {
+  const first = tokens[0];
+  if (!first || first.type !== "paragraph") return <Md tokens={tokens} />;
+  const { lead, rest } = splitFirstSentence((first as Tokens.Paragraph).tokens);
+  return (
+    <>
+      <p>
+        <strong className="ds-cta-lead">
+          <MdInline tokens={lead} />
+        </strong>
+        <MdInline tokens={rest} />
+      </p>
+      <Md tokens={tokens.slice(1)} />
+    </>
+  );
+}
+
 /** Block tokens. Tight list items hold `text` tokens, which render inline (no wrapping paragraph). */
 export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
   if (!tokens) return null;
