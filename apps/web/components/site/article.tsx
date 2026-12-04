@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import type { TocItem } from "@/lib/site-types";
 import "@/components/studio/studio.css";
 import "./site.css";
-import { SiteNotice } from "./site-notice";
 
 export interface ArticleProps {
-  /** "docs": inside SiteShell, with the On-this-page column. "doc": the studio's default document (the home body inside its card), with a Contents row and the notice at its foot. */
+  /**
+   * "docs": inside SiteShell, with the On-this-page column.
+   * "doc": the home page inside the studio's card, with a Contents row instead of the side column.
+   */
   variant: "docs" | "doc";
   /** the page's one and only h1 */
   h1: string;
@@ -101,18 +103,15 @@ export function Sheet({ children }: { children: ReactNode }): React.ReactElement
 }
 
 /**
- * A docs page body, or (variant "doc") the studio's default document. Order: h1, updated, intro, demo, takeaways,
- * contents, sections, FAQ, call to action, related pages. The "doc" variant sits inside the studio's card (the studio
- * supplies the window, theme and gradient), has a Contents row instead of the side column, and carries the notice.
+ * A docs page body, or the home page inside the studio's card ("doc"). Order: h1, updated, intro, demo, takeaways,
+ * contents, sections, FAQ, call to action, related pages.
  */
 export function Article(props: ArticleProps): React.ReactElement {
   if (props.variant === "doc") {
-    // The studio's default document: the same body inside the studio's card (the studio supplies the window, the
-    // theme and the gradient), the notice at its foot. `.ds` only scopes the site's own selectors.
+    // The studio's document: the card supplies the window, the theme and the gradient. `.ds` only scopes the site's own selectors.
     return (
       <div className="ds sdoc">
         <ArticleBody {...props} />
-        <SiteNotice />
       </div>
     );
   }
