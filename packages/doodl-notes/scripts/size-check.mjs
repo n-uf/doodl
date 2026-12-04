@@ -5,6 +5,7 @@
 // Builds, from source, into node_modules/.cache/doodl-notes-size (nothing is read from or written to `dist`,
 // and the core is bundled from its source, so no build has to run first), minified:
 // - the package code without the core (`index.ts`, the core left external): at most 22 kB gzip (the 15 kB design figure is deferred to a later trimming stage);
+//   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
 // - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 55 kB gzip;
 // and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking).
 // `src/__tests__/size.test.ts` runs the same checks. Exits 1 when a rule fails.
@@ -12,11 +13,23 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gzip } from "pako";
 import { build } from "tsup";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "node_modules/.cache/doodl-notes-size");
+
+/**
+ * The gzip size of a text, in bytes. Computed with a deflate written in JavaScript (pako, a port of zlib, at level
+ * 9), not with `node:zlib`: Node builds link different zlibs (Homebrew's macOS zlib, Chromium's zlib in the
+ * official binaries) that differ by about 130 bytes on these bundles, so the same code measured differently on a
+ * laptop and in CI. This gives every machine the same number, and one close to what a real zlib (and so a web
+ * server) produces. (fflate, another pure-JS deflate, is about 3.7 % larger than any zlib: it would have tightened
+ * the budgets by about 800 bytes.)
+ */
+export function gzipBytes(text) {
+  return gzip(new TextEncoder().encode(text), { level: 9 }).length;
+}
 
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
 export const BUDGETS = {
@@ -46,7 +59,7 @@ async function bundle(outDir, name, entry, { format, external }) {
     outExtension: () => ({ js: ".js" }),
   });
   const code = await readFile(join(outDir, `${name}.js`), "utf8");
-  return { code, raw: Buffer.byteLength(code), gzip: gzipSync(code, { level: 9 }).length };
+  return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code) };
 }
 
 /** Sizes of the three bundles, and the code of the `/format` one (for the "no core, no DOM" check). */
