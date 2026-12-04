@@ -467,30 +467,22 @@ function extras(raw: Record<string, unknown>, known: readonly string[]): Record<
   return Object.fromEntries(Object.entries(raw).filter(([key]) => !known.includes(key) && !FORBIDDEN_KEYS.has(key)));
 }
 
+/** The numbers `keys` of a record, in that order, each a finite number. */
+function numbers<K extends string>(raw: Record<string, unknown>, path: string, keys: readonly K[]): Record<K, number> {
+  return Object.fromEntries(keys.map((key) => [key, requireNumber(raw[key], `${path}.${key}`)])) as Record<K, number>;
+}
+
 function validateBox(value: unknown, path: string): NoteBox {
   const raw = requireRecord(value, path);
-  const box = {
-    x: requireNumber(raw.x, `${path}.x`),
-    y: requireNumber(raw.y, `${path}.y`),
-    width: requireNumber(raw.width, `${path}.width`),
-    height: requireNumber(raw.height, `${path}.height`),
-  };
-  if (box.width < 0) fail(`${path}.width`, "must not be negative");
-  if (box.height < 0) fail(`${path}.height`, "must not be negative");
+  const box = numbers(raw, path, FORMAT_KEYS.box);
+  for (const key of ["width", "height"] as const) if (box[key] < 0) fail(`${path}.${key}`, "must not be negative");
   return { ...box, ...extras(raw, FORMAT_KEYS.box) };
 }
 
 function validateViewport(value: unknown, path: string): NoteViewport {
   const raw = requireRecord(value, path);
-  const viewport = {
-    width: requireNumber(raw.width, `${path}.width`),
-    height: requireNumber(raw.height, `${path}.height`),
-    dpr: requireNumber(raw.dpr, `${path}.dpr`),
-    scrollY: requireNumber(raw.scrollY, `${path}.scrollY`),
-  };
-  if (viewport.width <= 0) fail(`${path}.width`, "must be above 0");
-  if (viewport.height <= 0) fail(`${path}.height`, "must be above 0");
-  if (viewport.dpr <= 0) fail(`${path}.dpr`, "must be above 0");
+  const viewport = numbers(raw, path, FORMAT_KEYS.viewport);
+  for (const key of ["width", "height", "dpr"] as const) if (viewport[key] <= 0) fail(`${path}.${key}`, "must be above 0");
   return { ...viewport, ...extras(raw, FORMAT_KEYS.viewport) };
 }
 
@@ -504,10 +496,10 @@ function validateSelector(value: unknown, path: string): NoteSelector {
   }
   if (type === "TextQuoteSelector") {
     const selector: TextQuoteSelector = { type, exact: requireString(raw.exact, `${path}.exact`) };
-    const prefix = optionalString(raw.prefix, `${path}.prefix`);
-    const suffix = optionalString(raw.suffix, `${path}.suffix`);
-    if (prefix !== undefined) selector.prefix = prefix;
-    if (suffix !== undefined) selector.suffix = suffix;
+    for (const key of ["prefix", "suffix"] as const) {
+      const text = optionalString(raw[key], `${path}.${key}`);
+      if (text !== undefined) selector[key] = text;
+    }
     return { ...selector, ...extras(raw, FORMAT_KEYS.textQuoteSelector) };
   }
   // Tolerant on purpose: a selector type this library does not know is kept as
@@ -520,14 +512,10 @@ function validateSelector(value: unknown, path: string): NoteSelector {
 function validateElementFacts(value: unknown, path: string): NoteElementFacts {
   const raw = requireRecord(value, path);
   const facts: NoteElementFacts = { tag: requireString(raw.tag, `${path}.tag`) };
-  const role = optionalString(raw.role, `${path}.role`);
-  const name = optionalString(raw.name, `${path}.name`);
-  const elementPath = optionalString(raw.path, `${path}.path`);
-  const nearbyText = optionalString(raw.nearbyText, `${path}.nearbyText`);
-  if (role !== undefined) facts.role = role;
-  if (name !== undefined) facts.name = name;
-  if (elementPath !== undefined) facts.path = elementPath;
-  if (nearbyText !== undefined) facts.nearbyText = nearbyText;
+  for (const key of ["role", "name", "path", "nearbyText"] as const) {
+    const text = optionalString(raw[key], `${path}.${key}`);
+    if (text !== undefined) facts[key] = text;
+  }
   if (raw.attributes !== undefined) {
     const attrs = requireRecord(raw.attributes, `${path}.attributes`);
     facts.attributes = {};

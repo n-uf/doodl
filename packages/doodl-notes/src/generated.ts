@@ -46,12 +46,11 @@ function hashSignals(token: string) {
     if (prevDigit !== curDigit) digitLetter++;
     if (prev >= "a" && prev <= "z" && cur >= "A" && cur <= "Z") lowerToUpper++;
   }
-  const hasDigit = /\d/.test(token);
-  const hasLetter = /[A-Za-z]/.test(token);
-  const hasUpper = /[A-Z]/.test(token);
-  const hasLower = /[a-z]/.test(token);
-  return { digitLetter, lowerToUpper, hasDigit, hasLetter, hasUpper, hasLower };
+  return { digitLetter, lowerToUpper };
 }
+
+/** An alphanumeric token with a digit, or with both cases: the look of a hash. */
+const mixed = (token: string): boolean => /\d/.test(token) || (/[A-Z]/.test(token) && /[a-z]/.test(token));
 
 /**
  * Does this id or class name look generated (a CSS-in-JS or CSS-modules hash,
@@ -79,27 +78,19 @@ export function looksGenerated(name: string): boolean {
 
   // `r-1udh08x`, `c-9fz1qa`: a one-letter prefix and a hash (react-native-web and the like).
   const short = /^[rc][-_]([A-Za-z0-9]{4,12})$/.exec(name);
-  if (short) {
-    const s = hashSignals(short[1] as string);
-    if (s.hasDigit || (s.hasUpper && s.hasLower)) return true;
-  }
+  if (short && mixed(short[1] as string)) return true;
 
   // `sc-bdfBwQ`, `css-1a2b3c`, `svelte-xyz123`: a known prefix and a hash tail.
   const prefix = CSS_IN_JS_PREFIX.exec(name);
   if (prefix && segments.length >= 2) {
     const tail = name.slice(prefix[0].length);
-    if (/^[A-Za-z0-9]{4,12}$/.test(tail)) {
-      const s = hashSignals(tail);
-      if (s.hasDigit || (s.hasUpper && s.hasLower)) return true;
-    }
+    if (/^[A-Za-z0-9]{4,12}$/.test(tail) && mixed(tail)) return true;
   }
 
   for (const segment of segments) {
-    if (!/^[A-Za-z0-9]{5,24}$/.test(segment)) continue;
-    const s = hashSignals(segment);
     // Two or more letter/digit changes (`x3F2a`, `1a2b3c`). One change is a
     // plain word with a number (`address1`, `heading2`).
-    if (s.hasDigit && s.hasLetter && s.digitLetter >= 2) return true;
+    if (/^[A-Za-z0-9]{5,24}$/.test(segment) && hashSignals(segment).digitLetter >= 2) return true;
   }
 
   // A short token of letters with two or more lower-to-upper changes: the
