@@ -24,6 +24,7 @@ const LINE_2 = "sentences that carry the argument";
 const rangeProto = Range.prototype as { getBoundingClientRect?: unknown };
 let savedRangeRect: unknown;
 const lineTops = new WeakMap<Text, number>();
+const lineLefts = new WeakMap<Text, number>();
 
 beforeAll(() => {
   savedRangeRect = rangeProto.getBoundingClientRect;
@@ -33,7 +34,7 @@ beforeAll(() => {
       const top = lineTops.get(node) ?? 0;
       const start = this.startContainer === this.endContainer ? this.startOffset : 0;
       const end = this.startContainer === this.endContainer ? this.endOffset : (node.textContent ?? "").length;
-      return new DOMRect(start * CHAR_W, top, (end - start) * CHAR_W, LINE_H);
+      return new DOMRect((lineLefts.get(node) ?? 0) + start * CHAR_W, top, (end - start) * CHAR_W, LINE_H);
     };
 });
 
@@ -89,6 +90,22 @@ afterEach(() => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
+
+/** Replace the text layer's text with one line of spans laid end to end. */
+function mount(...spans: string[]): void {
+  const layer = doodl.getTextLayer()!;
+  layer.replaceChildren();
+  let left = 0;
+  for (const s of spans) {
+    const span = document.createElement("span");
+    const text = document.createTextNode(s);
+    lineTops.set(text, 0);
+    lineLefts.set(text, left * CHAR_W);
+    left += s.length;
+    span.appendChild(text);
+    layer.appendChild(span);
+  }
+}
 
 /** The rect of characters [from, to) of line 1 (or line 2). */
 function chars(from: number, to: number, line = 0): Bounds {
@@ -244,5 +261,53 @@ describe("a partly erased text highlight keeps whole words", () => {
     erase([over("finding")]);
 
     expect(texts()).toEqual(["original text"]);
+  });
+
+  test("a word split over two spans of one piece is read once", () => {
+    mount("Reading is abc", "def ghij klm");
+    // One rect per span, as a selection across two spans gives.
+    highlight([chars(0, 14), chars(14, 26)]);
+    erase([chars(23, 26)]);
+
+    expect(texts()).toEqual(["Reading is abcdef ghij"]);
+  });
+
+  test("a word split over two spans counts its letters in both rects", () => {
+    mount("Reading is abc", "def ghij klm");
+    highlight([chars(0, 14), chars(14, 26)]);
+    // 3 letters of "abcdef" are in the first rect, 1 in the second: 4 of 6 is enough.
+    erase([chars(15, 26)]);
+
+    expect(texts()).toEqual(["Reading is abcdef"]);
+  });
+});
+
+describe("a partly erased highlight on text without spaces (CJK)", () => {
+  const SENTENCE = "这是一个很长的中文句子没有空格";
+
+  beforeEach(() => mount(SENTENCE));
+
+  test("erasing two characters in the middle leaves the characters on each side", () => {
+    highlight([chars(0, SENTENCE.length)]);
+    const at = SENTENCE.indexOf("中文");
+    erase([chars(at, at + 2)]);
+
+    expect(texts()).toEqual(["句子没有空格", "这是一个很长的"]);
+    expectNoOverlap();
+  });
+
+  test("erasing the last three characters trims the text", () => {
+    highlight([chars(0, SENTENCE.length)]);
+    erase([chars(SENTENCE.length - 3, SENTENCE.length)]);
+
+    expect(texts()).toEqual(["这是一个很长的中文句子没"]);
+  });
+
+  test("a CJK word between Latin words keeps its spaces", () => {
+    mount("read 中文 text");
+    highlight([chars(0, 12)]);
+    erase([chars(0, 5)]);
+
+    expect(texts()).toEqual(["中文 text"]);
   });
 });
