@@ -1,0 +1,157 @@
+/**
+ * Share links, in plain Node (no DOM): making the notes smaller, the payload, the fragment, and what a 20-note page
+ * costs in characters. The overlay's own behaviour (the button, the read-only view, the address) is in the e2e tests.
+ */
+import { describe, expect, it } from "vitest";
+import { parseNotes, serializeNotes } from "../notes";
+import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, takeFragment } from "../share";
+import { pageWith } from "./fixtures/link-notes";
+
+type Points = { x: number; y: number }[];
+
+describe("compactForLink", () => {
+  const doc = pageWith(20);
+  const compact = compactForLink(doc);
+
+  it("rounds every coordinate to a whole px and keeps the rest of each shape", () => {
+    const oval = compact.notes.find((note) => note.shapes[0]?.type === "ellipse")!;
+    const shape = oval.shapes[0] as unknown as Record<string, unknown>;
+    for (const key of ["cx", "cy", "rx", "ry"]) expect(Number.isInteger(shape[key]), key).toBe(true);
+    expect(shape.style).toEqual({ fill: "none", stroke: "#e5484d", strokeWidth: 3, strokeOpacity: 1, blendMode: "normal" });
+    const box = oval.target.box;
+    for (const value of [box.x, box.y, box.width, box.height]) expect(Number.isInteger(value)).toBe(true);
+    const rect = compact.notes.find((note) => note.shapes[0]?.type === "rect")!.shapes[0] as unknown as Record<string, unknown>;
+    for (const key of ["x", "y", "width", "height"]) expect(Number.isInteger(rect[key]), key).toBe(true);
+  });
+
+  it("simplifies a freehand path at 1 px: far fewer points, whole px, the ends where they were", () => {
+    const pen = doc.notes.find((note) => note.shapes[0]?.type === "freehand")!;
+    const before = (pen.shapes[0] as unknown as { points: Points }).points;
+    const after = (compact.notes.find((note) => note.id === pen.id)!.shapes[0] as unknown as { points: Points }).points;
+    expect(before).toHaveLength(120);
+    expect(after.length).toBeLessThan(before.length);
+    expect(after.length).toBeGreaterThan(8);
+    for (const point of after) {
+      expect(Number.isInteger(point.x)).toBe(true);
+      expect(Number.isInteger(point.y)).toBe(true);
+    }
+    expect(after[0]).toEqual({ x: Math.round(before[0]!.x), y: Math.round(before[0]!.y) });
+    expect(after.at(-1)).toEqual({ x: Math.round(before.at(-1)!.x), y: Math.round(before.at(-1)!.y) });
+    // Every original point is near the simplified path: within the 1 px of the simplification, plus the rounding.
+    const near = (p: { x: number; y: number }) => {
+      let best = Infinity;
+      for (let i = 0; i < after.length - 1; i++) {
+        const a = after[i]!;
+        const b = after[i + 1]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+        best = Math.min(best, Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)));
+      }
+      return best;
+    };
+    expect(Math.max(...before.map(near))).toBeLessThanOrEqual(1.5 + 1e-9);
+  });
+
+  it("is still the v1 document: it validates, with the same fields, ids, comments and anchors", () => {
+    const read = parseNotes(serializeNotes(compact, 0));
+    expect(read.format).toBe("doodl.notes");
+    expect(read.version).toBe(1);
+    expect(read.notes.map((note) => note.id)).toEqual(doc.notes.map((note) => note.id));
+    expect(read.notes.map((note) => note.comment)).toEqual(doc.notes.map((note) => note.comment));
+    expect(read.notes.map((note) => note.target.selectors)).toEqual(doc.notes.map((note) => note.target.selectors));
+    // No field was added to, or taken from, anything.
+    const keys = (value: unknown) => Object.keys(value as object).sort();
+    expect(read.notes.map(keys)).toEqual(doc.notes.map(keys));
+    expect(read.notes.map((note) => keys(note.target))).toEqual(doc.notes.map((note) => keys(note.target)));
+    expect(read.notes.map((note) => keys(note.target.box))).toEqual(doc.notes.map((note) => keys(note.target.box)));
+    expect(keys(read)).toEqual(keys(parseNotes(serializeNotes(doc))));
+  });
+
+  it("does not change the document it was given, and leaves notes of a newer kind as they are", () => {
+    const before = JSON.stringify(doc);
+    compactForLink(doc);
+    expect(JSON.stringify(doc)).toBe(before);
+    const newer = { ...doc, unsupported: [{ id: "u1", kind: "sticker", mode: "document", comment: "later", x: 1.5 }] };
+    expect(compactForLink(newer).unsupported).toEqual(newer.unsupported);
+  });
+});
+
+describe("the payload", () => {
+  it("round-trips text, in base64url with no padding", async () => {
+    const text = JSON.stringify({ note: "café, 日本語, \u{1f600}", n: [1.5, 2, 3] });
+    const payload = await encodeLink(text);
+    expect(payload).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(await decodeLink(payload)).toBe(text);
+  });
+
+  it("refuses what is not a payload", async () => {
+    for (const bad of ["", "!!!", "abc", "SGVsbG8", "a".repeat(5000)]) await expect(decodeLink(bad)).rejects.toThrow();
+  });
+});
+
+describe("a page with 20 notes", () => {
+  it("fits in a link, and the link reads back as the same notes", async () => {
+    const doc = pageWith(20);
+    const raw = serializeNotes(doc, 0);
+    const compact = serializeNotes(compactForLink(doc), 0);
+    const payload = await encodeLink(compact);
+    const url = `https://example.com/pricing${LINK_KEY}${payload}`;
+    // The figure the stage report quotes.
+    console.info(`20 notes: ${raw.length} chars of JSON, ${compact.length} made smaller, ${payload.length} in the payload, ${url.length} in the link (limit ${MAX_LINK_CHARS})`);
+    expect(url.length).toBeLessThanOrEqual(MAX_LINK_CHARS);
+    expect(payload.length).toBeLessThan((await encodeLink(raw)).length);
+    const read = parseNotes(await decodeLink(payload));
+    expect(read.notes).toHaveLength(20);
+    expect(read.notes.map((note) => note.comment)).toEqual(doc.notes.map((note) => note.comment));
+  });
+
+  it("is over the limit for a page with far more", async () => {
+    const payload = await encodeLink(serializeNotes(compactForLink(pageWith(80)), 0));
+    expect(payload.length + LINK_KEY.length + 30).toBeGreaterThan(MAX_LINK_CHARS);
+  });
+});
+
+describe("takeFragment", () => {
+  /** A window with just the address and a history that records the address it was given. */
+  function windowAt(href: string, state: unknown = { s: 1 }) {
+    const calls: Array<[unknown, string, string]> = [];
+    const win = {
+      location: { href, hash: new URL(href).hash },
+      history: { state, replaceState: (...args: [unknown, string, string]) => void calls.push(args) },
+    } as unknown as Window;
+    return { win, calls };
+  }
+
+  it("returns the payload and removes only the fragment, keeping the path, the query and the state", () => {
+    const { win, calls } = windowAt(`https://example.com/a/b?x=1&y=2${LINK_KEY}abc_-123`);
+    expect(takeFragment(win)).toBe("abc_-123");
+    expect(calls).toEqual([[{ s: 1 }, "", "https://example.com/a/b?x=1&y=2"]]);
+  });
+
+  it("keeps a hash route or an anchor that comes before it", () => {
+    const route = windowAt(`https://example.com/app?x=1#/pricing${LINK_KEY}zzz`);
+    expect(takeFragment(route.win)).toBe("zzz");
+    expect(route.calls[0]![2]).toBe("https://example.com/app?x=1#/pricing");
+    const anchor = windowAt(`https://example.com/#pricing${LINK_KEY}zzz`);
+    expect(takeFragment(anchor.win)).toBe("zzz");
+    expect(anchor.calls[0]![2]).toBe("https://example.com/#pricing");
+  });
+
+  it("does nothing to an address without it", () => {
+    for (const href of ["https://example.com/a", "https://example.com/a#/pricing", "https://example.com/a#doodl", "https://example.com/a?doodl=1"]) {
+      const { win, calls } = windowAt(href);
+      expect(takeFragment(win)).toBeUndefined();
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("still returns the payload when the page may not change its address", () => {
+    const { win } = windowAt(`https://example.com/a${LINK_KEY}abc`);
+    win.history.replaceState = () => {
+      throw new Error("SecurityError");
+    };
+    expect(takeFragment(win)).toBe("abc");
+  });
+});

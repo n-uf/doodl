@@ -1,0 +1,79 @@
+/**
+ * Share links: the notes in the page's own address, `<page url>#doodl=<payload>`. Nothing is uploaded: the payload
+ * is the notes JSON (the v1 format, no field added or changed), made smaller, deflated with the browser's
+ * `CompressionStream("deflate-raw")` and written as base64url.
+ *
+ * Made smaller means whole pixels, and freehand paths simplified at 1 px (Ramer-Douglas-Peucker, the core's
+ * `simplifyPath`); the result still reads as v1 through `parseNotes`.
+ *
+ * The overlay reads the fragment when it mounts and takes it off the address at once (`takeFragment`), so a router
+ * that starts after it never sees it.
+ */
+
+import { simplifyPath } from "@n-uf/doodl";
+import type { DrawShape, Point } from "@n-uf/doodl";
+import type { NotesDocument } from "./notes";
+
+export const LINK_KEY = "#doodl=";
+
+/** A link longer than this (the whole address) is refused: chat apps, mail clients and some servers cut or drop longer ones. */
+export const MAX_LINK_CHARS = 8000;
+
+/** The shape fields that are positions or sizes, in px. */
+const GEOMETRY = ["x", "y", "width", "height", "cx", "cy", "rx", "ry"];
+
+function compactShape(shape: DrawShape): DrawShape {
+  const out: Record<string, unknown> = { ...shape };
+  for (const key of GEOMETRY) if (typeof out[key] === "number") out[key] = Math.round(out[key]);
+  if (Array.isArray(out.points)) {
+    const whole = (out.points as Point[]).map((p) => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }));
+    out.points = simplifyPath(whole, 1);
+  }
+  return out as unknown as DrawShape;
+}
+
+/** The notes with whole-pixel coordinates and 1 px freehand paths: the same v1 document, smaller. Notes of a newer kind are left as they are. */
+export function compactForLink(doc: NotesDocument): NotesDocument {
+  return {
+    ...doc,
+    notes: doc.notes.map((note) => {
+      const { box } = note.target;
+      return {
+        ...note,
+        target: { ...note.target, box: { ...box, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } },
+        shapes: note.shapes.map(compactShape),
+      };
+    }),
+  };
+}
+
+/** Text to the link's payload: deflate-raw, then base64url without padding. */
+export async function encodeLink(text: string): Promise<string> {
+  const packed = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  let binary = "";
+  for (const byte of packed) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** A link's payload back to text. Throws on anything that is not one (bad characters, not deflate data). */
+export async function decodeLink(payload: string): Promise<string> {
+  const bytes = Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+}
+
+/**
+ * Take our fragment off the page's address and return its payload (undefined when there is none). Only `#doodl=…`
+ * is removed, with `history.replaceState` and the current state: the path, the query and what comes before it in the
+ * fragment (a hash route, `#/pricing`) stay. `history` is not patched.
+ */
+export function takeFragment(win: Window): string | undefined {
+  const { href, hash } = win.location;
+  const at = hash.lastIndexOf(LINK_KEY);
+  if (at < 0) return undefined;
+  try {
+    win.history.replaceState(win.history.state, "", href.slice(0, href.length - hash.length) + hash.slice(0, at));
+  } catch {
+    // A sandboxed page may not change its address: the notes are still shown.
+  }
+  return hash.slice(at + LINK_KEY.length);
+}

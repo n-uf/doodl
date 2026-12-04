@@ -13,7 +13,8 @@
 // Pages: `/` (the pricing page; `?nomount` serves it without the script tag), `/animated.html` (a marquee and a
 // carousel animating inline styles), `/spa/`, `/spa/pricing`, `/spa/about` (one document, routed with
 // history.pushState), `/hostile.html` (hostile page CSS), `/panel.html` (a scrolling panel, sticky bars, fields, a
-// paragraph that reflows).
+// paragraph that reflows), `/hash.html` (a hash-routed app: `#/pricing`, `#/about`; `?routerfirst` loads the router
+// before the overlay).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -60,12 +61,15 @@ const PAGES = {
   "/hostile.html": "hostile.html",
   "/animated.html": "animated.html",
   "/panel.html": "panel.html",
+  "/hash.html": "hash.html",
 };
 
-/** Build, then serve on the first free port (or `port`). Resolves `{ url, close }`. */
+/** Build, then serve on the first free port (or `port`). Resolves `{ url, close, requests }`; `requests` logs every request (its URL and Referer). */
 export async function startTry({ port } = {}) {
   await buildFixture();
+  const requests = [];
   const server = createServer(async (req, res) => {
+    requests.push({ url: req.url ?? "", referer: req.headers.referer ?? "" });
     const url = new URL(req.url ?? "/", "http://x");
     const path = url.pathname;
     try {
@@ -80,6 +84,9 @@ export async function startTry({ port } = {}) {
       } else if (path === "/overlay.js" || path === "/embed.js") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
         res.end(await readFile(join(outDir, path.slice(1))));
+      } else if (path === "/router.js") {
+        res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
+        res.end(await readFile(join(fixtureDir, "hash-router.js")));
       } else {
         res.writeHead(404).end("not found");
       }
@@ -100,6 +107,7 @@ export async function startTry({ port } = {}) {
   if (!bound) throw new Error("no free port in 5320-5329");
   return {
     url: `http://127.0.0.1:${bound}/`,
+    requests,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
