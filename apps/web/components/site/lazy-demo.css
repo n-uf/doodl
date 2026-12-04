@@ -1,0 +1,64 @@
+/*
+ * Placeholder box of the lazy live demos. Loaded with the page (a few lines), so the box has its final size from the
+ * first paint and the demo that replaces it never moves anything. The demo chunks bring their own CSS (demo.css).
+ * The box height is set per demo kind and per container width; the loaded demo fills it (height:100%).
+ */
+.ds-lazy {
+  container: ds-lazy / inline-size;
+  display: block;
+  width: 100%;
+}
+.ds-lazy-box {
+  position: relative;
+  height: var(--ds-h, 360px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--sheet, var(--card, #fbfaf8));
+  color: var(--ink, #1c1a1e);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 10px 30px rgba(40, 20, 50, 0.1), inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
+}
+/* phones (narrow container): stacked layouts are taller */
+.ds-lazy--text .ds-lazy-box { --ds-h: 360px; }
+.ds-lazy--json .ds-lazy-box { --ds-h: 640px; }
+.ds-lazy--pdf .ds-lazy-box { --ds-h: 840px; }
+@container ds-lazy (min-width: 640px) {
+  .ds-lazy--text .ds-lazy-box { --ds-h: 420px; }
+  .ds-lazy--json .ds-lazy-box { --ds-h: 420px; }
+  .ds-lazy--pdf .ds-lazy-box { --ds-h: 600px; }
+}
+
+/* the quiet skeleton: a bar for the toolbar, a paper for the canvas, the words "Live demo" */
+.ds-lazy-skel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+.ds-lazy-skel i {
+  display: block;
+  border-radius: 12px;
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+.ds-lazy-skel i:first-child { height: 44px; flex: none; }
+.ds-lazy-skel i:last-child { flex: 1; min-height: 0; }
+.ds-lazy-skel span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 500 13px/1.4 ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--mute, #7a7580);
+}
+.ds-lazy-err {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  font: 500 14px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--mute, #7a7580);
+}
