@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   alternates: { canonical: null },
   // its own share tags (the site default would show the home's title); no og:url: this address is not a page
   openGraph: { ...OPEN_GRAPH, title: page.title, description: page.description },
-  twitter: { card: "summary_large_image", title: page.title, description: page.description, images: [SHARE_IMAGE.url] },
+  twitter: { card: "summary_large_image", title: page.title, description: page.description, images: [{ url: SHARE_IMAGE.url, alt: SHARE_IMAGE.alt }] },
 };
 
 export default function NotFound() {
