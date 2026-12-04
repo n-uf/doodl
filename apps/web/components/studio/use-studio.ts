@@ -286,7 +286,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         if (kind === "memo") for (const id of ids) doodlRef.current?.doodl?.updateShape(id, patch as Partial<DrawShape>);
         else if (page !== undefined) {
           const c = ctrlOf(page);
-          if (c) c.setShapes(c.getShapes().map((sh) => (ids.includes(sh.id) ? ({ ...sh, ...patch } as DrawShape) : sh)));
+          if (c) {
+            c.setShapes(c.getShapes().map((sh) => (ids.includes(sh.id) ? ({ ...sh, ...patch } as DrawShape) : sh)));
+            c.select(ids); // setShapes clears the page's selection; the studio still shows these as selected
+          }
         }
       });
     },
@@ -320,7 +323,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         for (const e of entriesRef.current) if (e.page !== undefined && ids.includes(e.shape.id)) (pages.get(e.page) ?? pages.set(e.page, new Set()).get(e.page)!).add(e.shape.id);
         for (const [page, set] of pages) {
           const c = ctrlOf(page);
-          if (c) c.setShapes(c.getShapes().map((sh) => (set.has(sh.id) ? ({ ...sh, style: styled(sh) } as DrawShape) : sh)));
+          if (c) {
+            c.setShapes(c.getShapes().map((sh) => (set.has(sh.id) ? ({ ...sh, style: styled(sh) } as DrawShape) : sh)));
+            c.select([...set]); // setShapes clears the page's selection; the studio still shows these as selected
+          }
         }
       }
     }, 120);
@@ -511,12 +517,21 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     docKindRef.current = doc;
   }, [selectedIds, entries, doc]);
   // choosing a font changes the selected note too; selecting a note shows its own font
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const setTextStyle = useCallback(
     (patch: Partial<TextStyleChoice>) => {
       const next = { ...textStyleRef.current, ...patch };
       textStyleRef.current = next;
       setTextStyleState(next);
-      if (selected && selected.shape.type === "text") restyleText(doc, selected.page, [selected.shape.id], next);
+      // the placed note follows after a short gather, so dragging the Size slider is one history step, not one per tick
+      if (noteTimer.current) clearTimeout(noteTimer.current);
+      if (selected && selected.shape.type === "text") {
+        const target = { doc, page: selected.page, id: selected.shape.id };
+        noteTimer.current = setTimeout(() => {
+          noteTimer.current = null;
+          restyleText(target.doc, target.page, [target.id], textStyleRef.current);
+        }, 120);
+      }
     },
     [selected, doc, restyleText],
   );
@@ -1009,8 +1024,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       }
       const entry: PdfDocEntry = { id: `pdf-${++pdfSeq.current}`, name: file.name, source: file, own: true, marks: null, page: 1, used: Date.now() };
       let docs = pdfDocsRef.current;
-      // at the cap, drop the least recently shown PDF that is neither on screen nor the sample
-      if (docs.length >= MAX_PDFS) {
+      // at the cap (of the visitor's own PDFs: the samples are not counted), drop the least recently shown one that is not on screen
+      if (docs.filter((d) => d.own).length >= MAX_PDFS) {
         const victim = [...docs].filter((d) => d.own && d.id !== activePdfRef.current).sort((x, y) => x.used - y.used)[0];
         if (victim) {
           docs = docs.filter((d) => d.id !== victim.id);
