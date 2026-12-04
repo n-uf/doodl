@@ -131,8 +131,9 @@ export function usePdfAnnotations(
     return all;
   }, [annotations]);
 
+  // A copy, so a caller that sorts or pushes cannot change the memo
   const getAllShapesFlat = useCallback(
-    (): DrawShape[] => allShapesFlat,
+    (): DrawShape[] => allShapesFlat.slice(),
     [allShapesFlat]
   );
 

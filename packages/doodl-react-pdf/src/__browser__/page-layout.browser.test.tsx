@@ -7,6 +7,7 @@
  * follows an update, not one render later.
  */
 
+import { page as browserPage } from "@vitest/browser/context";
 import type { DrawShape } from "@n-uf/doodl";
 import { createRectShape } from "@n-uf/doodl";
 import React from "react";
@@ -87,8 +88,18 @@ const near = (a: number, b: number): void => {
 };
 
 describe("PdfAnnotationPage without Tailwind", () => {
-  for (const scale of [1, 1.5]) {
-    it(`the annotation canvas sits exactly over the page at scale ${scale}`, async () => {
+  afterEach(async () => {
+    await browserPage.viewport(1000, 900);
+  });
+
+  for (const [scale, viewportWidth] of [
+    [1, 1440],
+    [1.5, 1440],
+    [1, 390],
+    [1.5, 390],
+  ] as const) {
+    it(`the annotation canvas sits exactly over the page at scale ${scale}, ${viewportWidth} wide`, async () => {
+      await browserPage.viewport(viewportWidth, 900);
       const file = { data: makePdf() };
       const el = mount(
         <Document file={file}>
@@ -182,5 +193,29 @@ describe("usePdfAnnotations", () => {
       expect(r.exported).toBe(r.pages);
     }
     expect(renders[renders.length - 1]!.flat).toBe(3);
+  });
+
+  it("getAllShapesFlat hands out a copy, so a caller cannot change the memo", () => {
+    let read: () => DrawShape[] = () => [];
+    let add: (page: number, shapes: DrawShape[]) => void = () => {};
+    function Probe(): React.ReactElement {
+      const hook = usePdfAnnotations();
+      read = hook.getAllShapesFlat;
+      add = hook.setPageAnnotations;
+      return <span />;
+    }
+    mount(<Probe />);
+    flushSync(() =>
+      add(1, [
+        createRectShape(1, 2, 3, 4) as DrawShape,
+        createRectShape(5, 6, 7, 8) as DrawShape,
+      ]),
+    );
+    const first = read();
+    first.reverse();
+    first.push(createRectShape(0, 0, 1, 1) as DrawShape);
+    const second = read();
+    expect(second).toHaveLength(2);
+    expect((second[0] as unknown as { x: number }).x).toBe(1);
   });
 });
