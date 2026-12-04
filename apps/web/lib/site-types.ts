@@ -27,7 +27,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   { href: "/compare/react-pdf-annotation-libraries", file: "compare-react-pdf-annotation-libraries.md", label: "React PDF annotation libraries compared", kind: "compare" },
 ];
 
-/** Reserved by the SEO plan: never built, never linked, never in the sitemap. */
+/** Reserved by the SEO plan: never built, never linked, never in the sitemap. Documentation only: no code reads this list. */
 export const RESERVED_PATHS = ["/docs/highlight-text-in-pdf-javascript", "/docs/react-image-annotation"] as const;
 
 export interface TocItem {
@@ -38,7 +38,7 @@ export interface TocItem {
 }
 
 /** Which live demo a page shows under its intro (placeholder-free: real Doodl instances, lazy-loaded). */
-export type DemoKind = "text" | "pdf" | "json" | "none";
+export type DemoKind = "text" | "pdf" | "json";
 
 /** Page-to-demo map (the copy's "Demo slot" notes). */
 export const DEMOS: Readonly<Record<string, DemoKind>> = {

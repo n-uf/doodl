@@ -6,11 +6,11 @@ import { loadPage } from "@/lib/content";
 
 const page = loadPage("404.md");
 
-// No canonical (the home's would tell search engines this address is the home), no index, no sitemap entry.
+// No canonical (the home's would tell search engines this address is the home) and no sitemap entry. Next adds the
+// noindex robots tag to every not-found page itself, so none is set here (a second one would double it).
 export const metadata: Metadata = {
   title: { absolute: page.title },
   description: page.description,
-  robots: { index: false, follow: false },
   alternates: { canonical: null },
 };
 

@@ -32,7 +32,7 @@ export function faqJsonLd(page: PageContent) {
 }
 
 /** Home › Documentation › page (the compare page: Home › page; the docs hub: Home › Documentation). */
-export function breadcrumbJsonLd(route: string) {
+function breadcrumbJsonLd(route: string) {
   const label = SITE_PAGES.find((p) => p.href === route)?.label ?? route;
   const crumbs: { name: string; url: string }[] = [{ name: "Home", url: canonicalUrl("/") }];
   if (route.startsWith("/docs")) crumbs.push({ name: "Documentation", url: canonicalUrl("/docs") });
@@ -44,13 +44,12 @@ export function breadcrumbJsonLd(route: string) {
   };
 }
 
-export function techArticleJsonLd(page: PageContent, route: string) {
+function techArticleJsonLd(page: PageContent, route: string) {
   return {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: page.h1,
     description: page.description,
-    datePublished: page.updated,
     dateModified: page.updated,
     author: { "@id": ORG_ID },
     publisher: { "@id": ORG_ID },
