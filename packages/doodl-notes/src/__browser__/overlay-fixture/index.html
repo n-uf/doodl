@@ -40,6 +40,7 @@
  <div class="plan"><h3>Team</h3><p>$40 a month for five seats</p><button class="cta" data-testid="team-cta">Talk to us</button></div>
 </div>
 <p class="shortcut-log">Page shortcut "/" pressed: <b id="slash-count">0</b> times</p>
+<p><label>Search the docs <input id="search" type="text" placeholder="type here"></label></p>
 <article><script>
  var r="";for(var j=0;j<14;j++){r+='<p>Closing paragraph '+(j+1)+'. '+P[(j+2)%P.length]+'</p>'}document.write(r);
 </script></article>
@@ -47,8 +48,13 @@
 <script>
  // A page with its own global shortcut: "/" must not fire while a comment is typed.
  window.__slash = 0;
+ window.__slashCapture = 0;
  window.addEventListener("keydown", function (e) {
    if (e.key === "/") { window.__slash++; document.getElementById("slash-count").textContent = String(window.__slash); }
+ });
+ // The same shortcut as a capture-phase listener on the document, which runs before any bubble-phase one.
+ ["keydown", "keyup", "keypress"].forEach(function (type) {
+   document.addEventListener(type, function (e) { if (e.key === "/") window.__slashCapture++; }, true);
  });
 </script>
 <script src="/overlay.js"></script>

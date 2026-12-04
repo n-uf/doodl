@@ -61,6 +61,9 @@ export async function startTry({ port } = {}) {
       if (path === "/" || path === "/index.html") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.end(await readFile(join(fixtureDir, "index.html")));
+      } else if (path === "/hostile.html") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(await readFile(join(fixtureDir, "hostile.html")));
       } else if (path === "/overlay.js") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
         res.end(await readFile(join(outDir, "overlay.js")));

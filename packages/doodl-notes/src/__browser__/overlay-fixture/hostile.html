@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: hostile CSS</title>
+<!--
+  A page whose own CSS goes after the overlay's host element: a "hide what is not defined yet"
+  rule, a rule for the host by name, and a universal rule. The launcher and the notes must stay
+  visible and clickable. Served at /hostile.html.
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  main{max-width:640px;margin:0 auto;padding:24px}
+  button.cta{margin-top:12px;padding:10px 18px;background:#2b5cff;color:#fff;border:0;font:inherit;border-radius:8px;font-weight:600}
+  :not(:defined){visibility:hidden}
+  doodl-notes{display:none;position:static;z-index:-1;margin:40px;padding:40px;overflow:hidden;transform:scale(.2);filter:blur(4px);contain:strict}
+  *{opacity:.5}
+</style></head><body>
+<main>
+<h1>Hostile CSS</h1>
+<p>Pricing</p>
+<button class="cta" data-testid="pricing-cta">Start free trial</button>
+</main>
+<script src="/overlay.js"></script>
+<script>window.overlay = window.doodlNotes.mount();</script>
+</body></html>
