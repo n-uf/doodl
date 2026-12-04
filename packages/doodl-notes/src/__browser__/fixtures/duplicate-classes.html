@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixture: duplicate class names</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:24px 0}
+  .card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:16px}
+  .card .btn{display:inline-block;padding:8px 14px;background:#2b5cff;color:#fff;text-decoration:none;border-radius:6px}
+  .card p{margin:0 0 8px}
+  @media (max-width:640px){.cards{grid-template-columns:1fr}}
+</style></head><body>
+<main>
+<h1>Plans, with the same class names everywhere</h1>
+<!-- Every card and button shares its classes. Nothing has an id or a test attribute. -->
+<div class="cards">
+  <div class="card"><h3 class="title">Starter</h3><p class="blurb">Two notebooks, no sharing.</p><a class="btn" href="#starter">Choose Starter</a></div>
+  <div class="card"><h3 class="title">Studio</h3><p class="blurb">Twenty notebooks and shared folders.</p><a class="btn" href="#studio">Choose Studio</a></div>
+  <div class="card"><h3 class="title">Campus</h3><p class="blurb">Unlimited notebooks for a whole school.</p><a class="btn" href="#campus">Choose Campus</a></div>
+</div>
+<div class="cards">
+  <div class="card"><h3 class="title">Starter</h3><p class="blurb">Two notebooks, no sharing.</p><a class="btn" href="#starter-yearly">Choose Starter</a></div>
+  <div class="card"><h3 class="title">Studio</h3><p class="blurb">Twenty notebooks and shared folders.</p><a class="btn" href="#studio-yearly">Choose Studio</a></div>
+  <div class="card"><h3 class="title">Campus</h3><p class="blurb">Unlimited notebooks for a whole school.</p><a class="btn" href="#campus-yearly">Choose Campus</a></div>
+</div>
+</main></body></html>
