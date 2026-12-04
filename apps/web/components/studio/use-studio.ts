@@ -892,19 +892,14 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       else if (mod && !e.altKey && key === "y") run = actions.current.redo;
       else if (!mod && (e.key === "Delete" || e.key === "Backspace")) run = actions.current.deleteSelected;
       if (!run) return;
-      // A command that acted owns the key: the browser's own action (Backspace, Cmd+Y) is cancelled and no other Doodl
-      // instance (the hidden memo, the PDF pages) sees it (develop's "cancel a key only when its command acted").
-      if (run()) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      // Nothing acted. The other instances must still not run Undo / Redo on their own history, and a key aimed at the
-      // page body reaches no React handler anyway. Delete / Backspace on a focused control is let through, so that
-      // control's own onKeyDown still fires.
-      const t = e.composedPath?.()[0] ?? e.target;
-      const onBody = t === document || t === document.documentElement || t === document.body;
-      if (!(e.key === "Delete" || e.key === "Backspace") || onBody) e.stopPropagation();
+      // The studio owns these keys outside text fields (editable targets returned above, so a text field's own
+      // Backspace and its React handlers are untouched). Other Doodl instances (the hidden memo, every mounted PDF page,
+      // also the ones the user cannot see) must never see them: a hidden page that still holds a selection would delete
+      // it. No studio control handles Delete or Backspace itself, so stopping them loses nothing. The browser's own
+      // action (Backspace, Cmd+Y) is cancelled only when the studio's command acted (develop's "cancel a key only when
+      // its command acted").
+      e.stopPropagation();
+      if (run()) e.preventDefault();
     };
     window.addEventListener("keydown", onCapture, true);
     return () => window.removeEventListener("keydown", onCapture, true);
