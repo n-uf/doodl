@@ -20,6 +20,15 @@ pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom rea
 
 Import browser-only components via dynamic import to avoid SSR issues.
 
+## Styles
+
+`PdfAnnotationPage` needs no Tailwind: the annotation layer is placed with
+inline styles, over the page it annotates. It also imports
+`@n-uf/doodl-react-pdf/styles/text-layer.css` (pdfjs-5 font scaling for the text
+layer), scoped to the `data-doodl-page` wrapper it renders, so other
+`.textLayer` elements on your page keep their own styles. If your bundler does not
+follow CSS imports from packages, import that file once yourself.
+
 ## PDF.js worker (CDN)
 
 `react-pdf` needs `pdfjs.GlobalWorkerOptions.workerSrc` set to a worker whose
