@@ -49,6 +49,21 @@ import {
 
 const SAMPLE_PDF = "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf";
 const SAMPLE_PDF_NAME = "Agreement.pdf";
+/** How many PDFs can be open at once (the list in the sidebar scrolls, but does not grow without end). */
+const MAX_PDFS = 8;
+
+interface PdfDocEntry {
+  id: string;
+  name: string;
+  source: PdfSource;
+  /** opened by the user (can be closed); the sample cannot */
+  own: boolean;
+  /** the marks while another PDF is shown */
+  marks: Map<number, DrawShape[]> | null;
+  page: number;
+  /** last time it was shown (ms) */
+  used: number;
+}
 const PREFS_KEY = "doodl-studio-prefs";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const MEMO_SELECTOR = "[data-text-layer]";
@@ -868,6 +883,85 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     [find],
   );
   const openPicker = useCallback(() => fileInputRef.current?.click(), []);
+  // ── the open PDFs ───────────────────────────────────────────────────────
+  // One viewer shows one PDF at a time; every opened PDF keeps its marks and page in a snapshot while another is shown.
+  // The list is capped (MAX_PDFS): opening one more closes the least recently shown, never the one on screen or the sample.
+  const [pdfDocs, setPdfDocs] = useState<PdfDocEntry[]>([
+    { id: "sample", name: SAMPLE_PDF_NAME, source: SAMPLE_PDF, own: false, marks: null, page: 1, used: 0 },
+  ]);
+  const [activePdfId, setActivePdfId] = useState("sample");
+  const pdfDocsRef = useRef(pdfDocs);
+  const activePdfRef = useRef(activePdfId);
+  useEffect(() => {
+    pdfDocsRef.current = pdfDocs;
+    activePdfRef.current = activePdfId;
+  });
+  const pageNow = useRef(1);
+  useEffect(() => {
+    pageNow.current = page;
+  });
+  const pdfSeq = useRef(0);
+
+  /** Show `target` in the viewer (its marks restored); the one shown now is snapshotted into `docs` first. */
+  const showPdf = useCallback(
+    (docs: PdfDocEntry[], target: PdfDocEntry) => {
+      const now = Date.now();
+      const list = docs.map((d) =>
+        d.id === activePdfRef.current ? { ...d, marks: new Map(annotationsRef.current), page: pageNow.current, used: now } : d,
+      );
+      clearAllAnnotations();
+      pageRefs.current.clear();
+      setPageHist({});
+      setPdfSel([]);
+      setPdfDims(null);
+      setPageCount(0);
+      setPageState(target.page);
+      autoFitDone.current = false;
+      setPdfSource(target.source);
+      setPdfName(target.name);
+      setPdfIsOwn(target.own);
+      setPdfFileKey((k) => k + 1);
+      target.marks?.forEach((shapes, p) => setPageAnnotations(p, shapes));
+      annotationsRef.current = new Map(target.marks ?? []);
+      activePdfRef.current = target.id;
+      setActivePdfId(target.id);
+      setPdfDocs(list.map((d) => (d.id === target.id ? { ...d, used: now } : d)));
+      openDoc("pdf");
+    },
+    [clearAllAnnotations, setPageAnnotations, openDoc],
+  );
+  const openPdf = useCallback(
+    (id: string) => {
+      const docs = pdfDocsRef.current;
+      const target = docs.find((d) => d.id === id);
+      if (!target) return;
+      if (id === activePdfRef.current) {
+        openDoc("pdf");
+        return;
+      }
+      showPdf(docs, target);
+    },
+    [showPdf, openDoc],
+  );
+  const closePdf = useCallback(
+    (id: string) => {
+      const docs = pdfDocsRef.current;
+      const gone = docs.find((d) => d.id === id);
+      if (!gone || !gone.own) return; // the sample stays
+      const rest = docs.filter((d) => d.id !== id);
+      if (id !== activePdfRef.current) {
+        setPdfDocs(rest);
+        return;
+      }
+      // the one on screen closes: show the most recently used of the others
+      const next = [...rest].sort((x, y) => y.used - x.used)[0]!;
+      showPdf(
+        docs.filter((d) => d.id !== id),
+        next,
+      );
+    },
+    [showPdf],
+  );
   const onFile = useCallback(
     (file: File | undefined) => {
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -876,21 +970,19 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         toast("That is not a PDF file");
         return;
       }
-      clearAllAnnotations();
-      pageRefs.current.clear();
-      setPageHist({});
-      setPdfSel([]);
-      setPdfDims(null);
-      setPageCount(0);
-      setPageState(1);
-      autoFitDone.current = false;
-      setPdfSource(file);
-      setPdfName(file.name);
-      setPdfIsOwn(true);
-      setPdfFileKey((k) => k + 1);
-      openDoc("pdf");
+      const entry: PdfDocEntry = { id: `pdf-${++pdfSeq.current}`, name: file.name, source: file, own: true, marks: null, page: 1, used: Date.now() };
+      let docs = pdfDocsRef.current;
+      // at the cap, drop the least recently shown PDF that is neither on screen nor the sample
+      if (docs.length >= MAX_PDFS) {
+        const victim = [...docs].filter((d) => d.own && d.id !== activePdfRef.current).sort((x, y) => x.used - y.used)[0];
+        if (victim) {
+          docs = docs.filter((d) => d.id !== victim.id);
+          toast(`Closed ${victim.name} (at most ${MAX_PDFS} PDFs stay open)`);
+        }
+      }
+      showPdf([...docs, entry], entry);
     },
-    [clearAllAnnotations, openDoc, toast],
+    [showPdf, toast],
   );
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -1006,6 +1098,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     openDoc,
     pdfIsOwn,
     pdfName,
+    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own })),
+    activePdfId,
+    openPdf,
+    closePdf,
     tool,
     setTool,
     style,

@@ -114,6 +114,13 @@ export interface StudioApi {
   pdfIsOwn: boolean;
   /** Name the PDF row shows in the Documents list */
   pdfName: string;
+  /** The open PDFs (the sample first); the one in the viewer is `activePdfId` */
+  pdfDocs: { id: string; name: string; own: boolean }[];
+  activePdfId: string;
+  /** Show an open PDF (its marks and page come back) */
+  openPdf: (id: string) => void;
+  /** Close an opened PDF (the sample stays) */
+  closePdf: (id: string) => void;
 
   // ── tools & style ───────────────────────────────────────────────────────
   tool: DrawTool;

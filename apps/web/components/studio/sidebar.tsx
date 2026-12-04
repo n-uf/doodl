@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { Icon, Logo } from "./icons";
 import { ShapesExplorer } from "./shapes-explorer";
 import { SidebarGrip } from "./sidebar-grip";
@@ -68,6 +68,10 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
 
 export function Sidebar({ api }: { api: StudioApi }) {
   const isPdf = api.doc === "pdf";
+  // the list of documents scrolls: keep the one in the viewer in sight
+  useEffect(() => {
+    document.querySelector<HTMLElement>("#docs .dlist button.on")?.scrollIntoView({ block: "nearest" });
+  }, [api.activePdfId, api.doc]);
   const { setDrawer, setPanel, panel } = api;
   const goToPage = api.pdf.goToPage;
 
@@ -154,19 +158,40 @@ export function Sidebar({ api }: { api: StudioApi }) {
       <div>
         <div className="sh">Documents</div>
         <div className="docs" id="docs">
-          <button type="button" className={api.doc === "memo" ? "on" : undefined} onClick={() => openDoc("memo")}>
-            <span className="ic">
-              <Icon name="file" />
-            </span>
-            doodl.n-uf.com<span className="tag">WEB</span>
-          </button>
-          <button type="button" className={isPdf ? "on" : undefined} onClick={() => openDoc("pdf")}>
-            <span className="ic">
-              <Icon name="file" />
-            </span>
-            {api.pdfName}
-            <span className="tag">PDF</span>
-          </button>
+          {/* the list scrolls inside its own box, so many open documents never take the whole sidebar */}
+          <div className="dlist">
+            <button type="button" className={api.doc === "memo" ? "on" : undefined} onClick={() => openDoc("memo")}>
+              <span className="ic">
+                <Icon name="file" />
+              </span>
+              <span className="dn">doodl.n-uf.com</span>
+              <span className="tag">WEB</span>
+            </button>
+            {api.pdfDocs.map((d) => (
+              <div className="dprow" key={d.id}>
+                <button
+                  type="button"
+                  className={isPdf && d.id === api.activePdfId ? "on" : undefined}
+                  title={d.name}
+                  onClick={() => {
+                    api.openPdf(d.id);
+                    setDrawer(false);
+                  }}
+                >
+                  <span className="ic">
+                    <Icon name="file" />
+                  </span>
+                  <span className="dn">{d.name}</span>
+                  <span className="tag">PDF</span>
+                </button>
+                {d.own && (
+                  <button type="button" className="dx" aria-label={`Close ${d.name}`} title="Close this PDF" onClick={() => api.closePdf(d.id)}>
+                    <Icon name="close" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
           <button
             type="button"
             className="add"
