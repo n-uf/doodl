@@ -1,8 +1,10 @@
 import type { PageContent, PageSection } from "@/lib/content";
 import { DEMOS, type TocItem } from "@/lib/site-types";
+import { Fragment } from "react";
 import { Article } from "./article";
 import { LazyDemo } from "./lazy-demo";
 import { Md, MdCta, MdInline } from "./md";
+import { SiteNotice } from "./site-notice";
 
 /** The FAQ block with its h2: each question an h3 and each answer a paragraph, all visible server HTML. */
 function Faq({ page }: { page: PageContent }) {
@@ -24,18 +26,23 @@ function Faq({ page }: { page: PageContent }) {
   );
 }
 
-function Sections({ sections }: { sections: PageSection[] }) {
+function Sections({ sections, notice = false }: { sections: PageSection[]; notice?: boolean }) {
   return sections.map((s) => (
-    <section key={s.id} className="ds-section" aria-labelledby={s.id}>
-      <Md tokens={s.tokens} />
-    </section>
+    <Fragment key={s.id}>
+      {/* the stability notice belongs with the install steps: it sits right above them */}
+      {notice && s.id === "install" ? <SiteNotice /> : null}
+      <section className="ds-section" aria-labelledby={s.id}>
+        <Md tokens={s.tokens} />
+      </section>
+    </Fragment>
   ));
 }
 
 /**
  * A page of the site from its parsed copy, laid out through Article's slots. Every word comes from the copy:
  * intro, takeaways, demo (from DEMOS), sections, FAQ, CTA, sections after the CTA (the compare page's Sources) and
- * Related. The "doc" variant is the studio's default document (the home page's body).
+ * Related. The "doc" variant is the home page inside the studio's card (with a Contents row, and the stability notice
+ * above the Install section).
  */
 export function PageBody({ page, variant }: { page: PageContent; variant: "docs" | "doc" }) {
   const demo = DEMOS[page.url];
@@ -67,7 +74,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
         ) : undefined
       }
     >
-      <Sections sections={page.sections} />
+      <Sections sections={page.sections} notice={variant === "doc"} />
     </Article>
   );
 }
