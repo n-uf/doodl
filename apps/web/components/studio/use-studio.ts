@@ -747,7 +747,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     // the core's own export: versioned, and without temporary shapes (a half-drawn polygon)
     if (doc === "memo") {
       const own = doodlRef.current?.exportJSON();
-      return own ? JSON.stringify(JSON.parse(own), null, 2) : JSON.stringify({ shapes: memoShapes }, null, 2);
+      return own ?? JSON.stringify({ shapes: memoShapes }, null, 2);
     }
     const pages = [...annotations.entries()]
       .filter(([, shapes]) => shapes.length > 0)
@@ -768,8 +768,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         }
         return importAnnotations(text) ? { ok: true, dropped: 0 } : invalid;
       } catch (e) {
-        // the core's own words, e.g. "This drawing was made by a newer doodl ... Update @n-uf/doodl"
-        return e instanceof Error && e.message ? { ok: false, message: e.message } : invalid;
+        // a file from a newer doodl gets the core's own words ("... Update @n-uf/doodl to open it"); anything else is just invalid
+        return e instanceof Error && /newer doodl/i.test(e.message) ? { ok: false, message: e.message } : invalid;
       }
     },
     [doc, importAnnotations],
