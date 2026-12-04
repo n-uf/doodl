@@ -271,6 +271,8 @@ for (const dpr of [1, 2]) {
         "Element",
         "Selector",
         "Element path",
+        // The circle is anchored to the button it encloses, and the button has a test attribute.
+        "Test attributes",
         "Classes",
         "Selected text",
         "Nearby text",
@@ -714,9 +716,14 @@ for (const dpr of [1, 2]) {
         await first.page.waitForFunction(() => window.overlay !== undefined);
         await first.page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 2);
         await first.page.waitForTimeout(1500);
+        // Within the 2 s grace period the missing anchor is still looked for: the note is not shown (or listed) yet.
         expect(await first.page.locator(".note:not([hidden])").count()).toBe(1);
         expect(await first.page.locator(".note[hidden]").count()).toBe(1);
         expect(await first.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(50);
+        // After it, the lost note is drawn dashed where it was recorded, and listed.
+        await first.page.waitForFunction(() => document.querySelectorAll("doodl-notes")[0]!.shadowRoot!.querySelectorAll(".note.lost:not([hidden])").length === 1);
+        expect(await first.page.locator(".missing li").count()).toBe(1);
+        await first.page.waitForTimeout(500);
 
         // Over the idle window: no frame, though the page changes inline styles all the time.
         const window1 = await idle(first.page);
