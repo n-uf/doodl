@@ -7,6 +7,7 @@ import type {
   DrawShape,
   DrawTool,
   ShapeStyle,
+  TextStyle,
 } from "@n-uf/doodl";
 
 // =============================================================================
@@ -63,6 +64,12 @@ export interface PageAnnotationControllerOptions {
   initialTool?: DrawTool;
   /** Initial style */
   initialStyle?: ShapeStyle;
+  /**
+   * Initial text style for new text (font family, size, weight, style,
+   * alignment, colour, opacity). Fields left out keep the defaults. It
+   * survives a re-attach (a zoom that changes the canvas size).
+   */
+  initialTextStyle?: Partial<TextStyle>;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
   /**
@@ -92,6 +99,8 @@ export interface PageAnnotationEvents {
   toolChange: (tool: DrawTool) => void;
   /** Fired when style changes */
   styleChange: (style: ShapeStyle) => void;
+  /** Fired when the text style for new text changes (`setTextStyle`) */
+  textStyleChange: (style: TextStyle) => void;
   /** Fired when history state changes */
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Fired when selection changes (selected shape IDs) */

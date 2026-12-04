@@ -15,7 +15,20 @@ import { DEFAULT_TEXT_TOOL_STYLE, type TextStyle } from "@n-uf/doodl";
 export function initialTextStyle(
   prop: Partial<TextStyle> | undefined
 ): TextStyle {
-  const next: TextStyle = { ...DEFAULT_TEXT_TOOL_STYLE };
+  return mergeTextStyleOver({ ...DEFAULT_TEXT_TOOL_STYLE }, prop);
+}
+
+/**
+ * A complete text style with the valid fields of `prop` over it, by the core's
+ * `mergeTextStyle` rules: a field that is not valid is ignored (it keeps
+ * `base`'s), `opacity` is clamped, and a `color` key with an undefined value
+ * clears the colour.
+ */
+export function mergeTextStyleOver(
+  base: TextStyle,
+  prop: Partial<TextStyle> | undefined
+): TextStyle {
+  const next: TextStyle = { ...base };
   if (!prop) return next;
 
   if (typeof prop.fontFamily === "string" && prop.fontFamily.trim()) {
@@ -49,8 +62,12 @@ export function initialTextStyle(
   if (typeof prop.opacity === "number" && Number.isFinite(prop.opacity)) {
     next.opacity = Math.min(1, Math.max(0, prop.opacity));
   }
-  if (typeof prop.color === "string" && prop.color.trim()) {
-    next.color = prop.color;
+  if ("color" in prop) {
+    if (typeof prop.color === "string" && prop.color.trim()) {
+      next.color = prop.color;
+    } else if (prop.color === undefined) {
+      delete next.color;
+    }
   }
   return next;
 }
