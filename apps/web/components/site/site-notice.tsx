@@ -5,8 +5,8 @@ export function SiteNotice(): React.ReactElement {
   return (
     <footer className="ds-notice" aria-label="About this project">
       <p>
-        doodl is young and still changing. Its API and the saved-drawing JSON are not final. Versions are dates (YY.M.R); pin an exact version
-        and read the CHANGELOG before you upgrade.{" "}
+        Not yet stable: doodl is young and still changing. Versions are dates (YY.M.R), not semantic versions, so any release may break
+        things, including saved drawings. Pin an exact version and read the CHANGELOG before you upgrade.{" "}
         <a href={`${REPO}/blob/main/LICENSE`} rel="noopener" target="_blank">
           Licence: PolyForm Perimeter 1.0.1
         </a>{" "}
