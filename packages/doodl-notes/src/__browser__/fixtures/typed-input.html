@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixture: a form with typed values</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  main{max-width:640px;margin:0 auto;padding:24px}
+  form{background:#fff;border:1px solid #ddd;border-radius:10px;padding:16px}
+  label{display:block;margin:12px 0 4px;font-weight:600}
+  input,textarea,select{display:block;width:100%;padding:8px;font:inherit;border:1px solid #bbb;border-radius:6px}
+  button{margin-top:16px;padding:10px 18px;border:0;border-radius:8px;background:#2b5cff;color:#fff;font:inherit}
+  [contenteditable]{border:1px dashed #999;padding:8px;min-height:40px}
+</style></head><body>
+<main>
+<h1>Send us a note</h1>
+<p>We answer within two working days.</p>
+<!-- Sample values only. The test types over them and checks none ever reaches a target. -->
+<form id="contact" data-testid="contact-form">
+  <label for="who">Your name</label>
+  <input id="who" name="who" type="text" placeholder="Full name" value="Default Visitor Name">
+  <label for="mail">Email</label>
+  <input id="mail" name="mail" type="email" placeholder="you@example.test">
+  <label for="secret">Passphrase</label>
+  <input id="secret" name="secret" type="password">
+  <label for="topic">Topic</label>
+  <select id="topic" name="topic"><option>Billing question</option><option selected>Feature request</option></select>
+  <label for="msg">Message</label>
+  <textarea id="msg" name="msg" rows="3">Default message text</textarea>
+  <label>Draft <span contenteditable="true" id="draft">Editable draft text</span></label>
+  <button type="submit" data-testid="send-button">Send note</button>
+</form>
+</main></body></html>
