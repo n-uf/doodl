@@ -545,8 +545,8 @@
 .dl .ov:has([data-moved]){z-index:12}
 .dl .ov:has([data-dragging]){z-index:60}
 /* chip: fixed-width numbers so the pointer readout does not resize it (and re-flow it) while the pointer moves */
-.dl #stX,.dl #stY{display:inline-block;min-width:3ch;text-align:right}
-.dl #stTool{display:inline-block;min-width:5.5em}.dl #stZ{display:inline-block;min-width:3.4ch;text-align:right}
+.dl #stX,.dl #stY{display:inline-block;min-width:3.2ch;text-align:left}
+.dl #stTool{display:inline-block;min-width:4.6em}.dl #stZ{display:inline-block;min-width:3.4ch;text-align:left}
 /* first paint before any script: on a card too narrow to keep the chip beside the centred tools panel, start it above
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
@@ -567,6 +567,10 @@
 .dl .addr .an{font-weight:600}.dl .addr i,.dl .dact .ab{color:var(--ink)}.dl .addr i{color:var(--soft2)}
 .dl .dact .ab:disabled{opacity:.35}
 .dl .lnote{margin-top:14px}
+/* the page readout is a span now (not a button): keep it centred in its pill like the buttons beside it */
+.dl .pdfbar span.pg{display:inline-flex;align-items:center;justify-content:center}
+/* the Shortcuts tab (eleven keys, a note and the Reset button) fits without scrolling on a tall card */
+.dl .panel{max-height:min(700px,calc(100% - 28px))}
 .dl button.xid{text-align:left;padding:0}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:640px){.dl .bar .seld button{font-size:0;gap:0;padding:0 11px}.dl .mtop .addr .an{font-weight:500}}
