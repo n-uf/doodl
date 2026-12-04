@@ -13,9 +13,9 @@ export default function DemoJson(): ReactElement {
     <div className="ds-demo ds-demo--json">
       <DoodlBoard onState={(s) => setJson((prev) => (s && s !== prev ? s : prev))} />
       <section className="ds-demo-side" aria-label="Drawing state as JSON">
-        <h4 className="ds-demo-h">
+        <p className="ds-demo-h">
           State <code>exportJSON()</code>
-        </h4>
+        </p>
         <JsonView json={json} lines={24} label="Drawing state as JSON" />
       </section>
     </div>

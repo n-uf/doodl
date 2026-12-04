@@ -142,14 +142,16 @@
   font: 15px/1.65 ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   color: #1a1a1e;
 }
-.ds-demo .ds-demo-text h3 {
+/* the demo sits inside `.ds-art`, whose prose rules (`.ds .ds-art p`, h3, h4) are as specific as the plain demo rules: the
+   text rules below carry the extra `.ds` so the demo's own values win whatever the load order of the two stylesheets */
+.ds .ds-demo .ds-demo-text .ds-demo-text-h {
   margin: 0 0 0.45em;
   font-size: 1.15em;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.25;
 }
-.ds-demo .ds-demo-text p {
+.ds .ds-demo .ds-demo-text p {
   margin: 0;
 }
 @container ds-lazy (max-width: 520px) {
@@ -196,11 +198,12 @@
     flex: 1 1 0;
   }
 }
-.ds-demo .ds-demo-h {
-  margin: 0 0 8px;
-  font: 600 12px/1.3 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+/* a heading-like label (a `p`, so the page's outline stays h1, h2...); looks as the h4 did, before the prose rules were left out of it */
+.ds .ds-demo p.ds-demo-h {
+  margin: 24px 0 0.3em;
+  font: 650 16px/1.4 var(--ui, ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif);
   letter-spacing: 0.02em;
-  color: var(--mute, #7a7580);
+  color: var(--ink, #1c1a1e);
 }
 .ds-demo .ds-demo-json {
   position: relative;
@@ -377,7 +380,7 @@
   min-height: 0;
   padding: 4px 4px 8px;
 }
-.ds-demo .ds-demo-jsec .ds-demo-h {
+.ds .ds-demo .ds-demo-jsec p.ds-demo-h {
   margin: 0;
 }
 .ds-demo .ds-demo-toggle {
