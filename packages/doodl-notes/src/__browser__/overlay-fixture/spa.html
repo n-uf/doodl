@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: Lumen app</title>
+<!--
+  A single-page app: /spa/, /spa/pricing and /spa/about are one document, and
+  the router changes the path with history.pushState (which fires no event).
+  Each path keeps its own notes. The "Hash routes" buttons change only the
+  hash (#/one, #/two), which a hash router does.
+  The embed tag comes BEFORE the router script: the overlay reads the first
+  path before the router can change it.
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  header.site{background:#fff;border-bottom:1px solid #ddd;padding:14px 24px;display:flex;gap:24px;align-items:center}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  .plan{background:#fff;border:1px solid #ddd;border-radius:10px;padding:20px;max-width:360px}
+  button.cta{margin-top:12px;padding:10px 18px;background:#2b5cff;color:#fff;border:0;font:inherit;border-radius:8px;font-weight:600}
+</style></head><body>
+<header class="site"><b>Lumen app</b>
+ <nav><a href="/spa/" data-link>Home</a> · <a href="/spa/pricing" data-link>Pricing</a> · <a href="/spa/about" data-link>About</a></nav>
+ <span>Hash routes: <button type="button" data-hash="#/one">one</button> <button type="button" data-hash="#/two">two</button></span>
+</header>
+<main id="app"></main>
+<script src="/embed.js"></script>
+<script>if (window.doodlNotes) window.overlay = window.doodlNotes;</script>
+<script>
+ var views = {
+   "/spa/": '<h1>Welcome to Lumen</h1><p>A calm reading app. Pick Pricing or About.</p><button class="cta" data-testid="home-cta">Get started</button>',
+   "/spa/pricing": '<h1>Pricing</h1><div class="plan"><h3>Pro</h3><p>Pro plan, $12 a month</p><button class="cta" data-testid="pricing-cta">Start free trial</button></div>',
+   "/spa/about": '<h1>About Lumen</h1><p>We make reading calm.</p><button class="cta" data-testid="about-cta">Contact the team</button>'
+ };
+ function render() { document.getElementById("app").innerHTML = views[location.pathname] || views["/spa/"]; }
+ document.addEventListener("click", function (event) {
+   var link = event.target.closest && event.target.closest("a[data-link]");
+   if (link) { event.preventDefault(); history.pushState({}, "", link.getAttribute("href")); render(); }
+   var hash = event.target.closest && event.target.closest("button[data-hash]");
+   if (hash) location.hash = hash.getAttribute("data-hash");
+ });
+ window.addEventListener("popstate", render);
+ render();
+</script>
+</body></html>
