@@ -45,7 +45,7 @@ export function Highlights() {
   return (
     <>
       <PdfAnnotationViewer
-        source="/sample.pdf"
+        source="/your-file.pdf" // your PDF's URL
         scale={1.25}
         viewMode="scroll"
         tool="text-highlight"
@@ -103,6 +103,8 @@ For a text highlight, `shape.text` is the selected string. For the area tools (r
 - Rotated and slanted text reads in text order.
 
 Text highlights keep character-precise extraction: select half a word and you get half a word.
+
+If you want the text without writing code, the doodl studio does the same read for you: draw or select a mark on a PDF page and the "Text under the selection" card shows the words under it, with a Copy button.
 
 ## Erase part of a highlight
 
