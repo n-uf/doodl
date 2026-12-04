@@ -97,12 +97,6 @@ A (47 words): Yes, for drawing. `@n-uf/doodl` is the vanilla core with no depend
 **Q: How are drawings saved?**
 A (48 words): As JSON. In the core, `exportJSON()` returns a `DrawingState` document with a `version` field and a list of shapes. For PDFs, `usePdfAnnotations` exports the same shapes grouped by page. You store the string yourself. The format is not final, so a new release may need saved drawings converted.
 
-**Q: Which tools does doodl have?**
-A (54 words): The studio has select (V), rectangle (R), ellipse (O), polygon (P), freehand (F), text (T), text marker (M) and text eraser (U). The core adds a freehand highlighter (H). Marks can be moved, resized and deleted, and undo and redo keep 50 steps by default. The style covers fill, stroke, width, opacity and dash.
-
-**Q: How stable is doodl?**
-A (52 words): Not stable yet. The README says the API and the saved-drawing JSON are not final. Versions are dates (YY.M.R), not semantic versions, so any release can break things, including saved drawings. Pin an exact version and read the CHANGELOG before you upgrade. For a stable drawing canvas, the README itself recommends Excalidraw.
-
 **Q: Is doodl open source?**
 A (57 words): No. doodl is source-available under PolyForm Perimeter 1.0.1. You may use it for any purpose, including inside your own products, and you may change and distribute it with the licence text and notices. You may not provide a product that competes with doodl. The licence counts marketing a substitute for doodl as competing, even a free library.
 
