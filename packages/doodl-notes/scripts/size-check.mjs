@@ -205,6 +205,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // The package code does import the core: a bundle read as importing nothing means the check cannot see its imports.
     ...(bundleImports(sizes.lib.code).length > 0 ? [] : ["package code: no import of the core found in the bundle"]),
     ...strayBundleImports(sizes.format.code, []).map((line) => `/format entry: ${line}`),
+    // The React entry, as a production build leaves it, imports react and nothing else (not the core, not a deep path).
+    ...strayBundleImports(sizes.react.code, ["react"]).map((line) => `./react entry: ${line}`),
   ];
   if (strays.length > 0) {
     failed = true;

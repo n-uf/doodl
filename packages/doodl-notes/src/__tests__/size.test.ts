@@ -99,6 +99,9 @@ describe("the core is reached by its package name only", () => {
     const sizes = await script.measure();
     expect(script.strayBundleImports(sizes.lib.code, [core])).toEqual([]);
     expect(script.strayBundleImports(sizes.format.code, [])).toEqual([]);
+    // The React entry (as a production build leaves it) imports react, and nothing else: no core, no deep path.
+    expect(script.strayBundleImports(sizes.react.code, ["react"])).toEqual([]);
+    expect(script.bundleImports(sizes.react.code).map((i: { specifier: string }) => i.specifier)).toEqual(["react"]);
     // The check sees the core's named imports at all (so it would see a stray one).
     expect(script.bundleImports(sizes.lib.code).length).toBeGreaterThan(0);
   }, 120_000);
