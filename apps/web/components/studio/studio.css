@@ -572,7 +572,9 @@
 .dl .addr,.dl .dact,.dl .pdfbar,.dl .fb,.dl .chip{height:var(--pill);border-radius:calc(var(--pill)/2)}
 .dl .addr{padding:0 13px;gap:8px;font-size:12.5px}.dl .addr svg{width:14px;height:14px}.dl .addr i{font-size:11.5px}
 .dl .dact{padding:0 3px}.dl .dact .ab{height:24px;min-width:26px;padding:0 7px;border-radius:12px;font-size:12px}.dl .dact .ab svg{width:15px;height:15px}.dl .dact .ab.wide{padding:0 10px 0 8px}.dl .dact .vs{height:14px}
-.dl .pdfbar{padding:0 3px}.dl .pdfbar .ib{width:26px;height:24px}.dl .pdfbar .ib svg{width:15px;height:15px}
+.dl .pdfbar{padding:0 3px}.dl .pdfbar .ib{width:26px;height:24px;border-radius:12px}.dl .pdfbar .ib svg{width:15px;height:15px}
+/* a narrow card: the PDF bar drops under the document pills instead of being squeezed (it used to cut off its last button at 1000-1034 px) */
+.dl .ov{flex-wrap:wrap;row-gap:8px}.dl .ovr{margin-left:auto}
 .dl .pdfbar .pg,.dl .pdfbar .zp{height:24px;min-width:46px;font-size:12px}.dl .pdfbar .tx{height:24px;padding:0 10px;font-size:12px}.dl .pdfbar .fit{min-width:66px;padding:0 10px}.dl .pdfbar .sep{height:14px}
 .dl .fb{padding:0 4px 0 6px;gap:4px}.dl .fb .aa{height:24px;min-width:28px}.dl .fb input{height:24px;font-size:12.5px;width:11rem}.dl .fb .ib{width:24px;height:24px}.dl .fb .fx{width:20px;height:20px}
 }
