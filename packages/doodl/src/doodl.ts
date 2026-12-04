@@ -630,6 +630,20 @@ export class Doodl {
     return null;
   }
 
+  /**
+   * Canvas size in shape coordinates, for the bounds policy. Read from the
+   * size the render driver recorded (CSS pixels), not from canvas.width: the
+   * buffer is physical (Math.round(logical * dpr)), so it is DPR times too
+   * large, and at a fractional ratio dividing it back gives 400.8 for 401.
+   */
+  private _getLogicalBounds(): { width: number; height: number } {
+    const size = this._renderDriver.getDimensions();
+    return {
+      width: size.width / this._scale,
+      height: size.height / this._scale,
+    };
+  }
+
   private _applyAction(action: ControllerAction<DrawShape>): void {
     // Selection-only: allow selection changes, ignore draw/transform mutations
     if (this._readOnly) {
@@ -641,10 +655,7 @@ export class Doodl {
 
     // Use LOGICAL bounds (not pixel bounds) for shape enforcement
     // Shapes are stored in logical coordinates, so bounds must match
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
 
     if (action.addShape) {
       const result = enforceShapeBounds(
@@ -1026,10 +1037,7 @@ export class Doodl {
   /** Set all shapes */
   setShapes(shapes: DrawShape[]): void {
     // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
     const enforcedShapes = shapes
       .map((shape) => {
         const result = enforceShapeBounds(
@@ -1135,10 +1143,7 @@ export class Doodl {
   addShape(shape: DrawShape): void {
     const newShape = { ...shape, id: shape.id || generateShapeId() };
     // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
     const result = enforceShapeBounds(
       newShape,
       canvasBounds,
