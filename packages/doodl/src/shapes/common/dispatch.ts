@@ -276,6 +276,17 @@ export function isShapeDeletable<T extends DrawShape>(shape: T): boolean {
 export function hitTestShape<T extends DrawShape>(
   point: Point,
   shape: T,
+  tolerance?: number
+): HitTestResult;
+export function hitTestShape<T extends DrawShape>(
+  point: Point,
+  shape: T,
+  tolerance: number | undefined,
+  ctx: CanvasRenderingContext2D | undefined
+): HitTestResult;
+export function hitTestShape<T extends DrawShape>(
+  point: Point,
+  shape: T,
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
   ctx?: CanvasRenderingContext2D
 ): HitTestResult {
@@ -304,10 +315,22 @@ export function hitTestShape<T extends DrawShape>(
 export function isPointInShape<T extends DrawShape>(
   point: Point,
   shape: T,
+  tolerance?: number
+): boolean;
+export function isPointInShape<T extends DrawShape>(
+  point: Point,
+  shape: T,
+  tolerance: number | undefined,
+  ctx: CanvasRenderingContext2D | undefined
+): boolean;
+export function isPointInShape<T extends DrawShape>(
+  point: Point,
+  shape: T,
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
   ctx?: CanvasRenderingContext2D
 ): boolean {
-  return hitTestShape(point, shape, tolerance, ctx).hit;
+  return hitTestShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
+    .hit;
 }
 
 /**
@@ -316,11 +339,22 @@ export function isPointInShape<T extends DrawShape>(
 export function findShapesAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
+  tolerance?: number
+): T[];
+export function findShapesAtPoint<T extends DrawShape>(
+  point: Point,
+  shapes: T[],
+  tolerance: number | undefined,
+  ctx: CanvasRenderingContext2D | undefined
+): T[];
+export function findShapesAtPoint<T extends DrawShape>(
+  point: Point,
+  shapes: T[],
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
   ctx?: CanvasRenderingContext2D
 ): T[] {
   return shapes.filter((shape) =>
-    isPointInShape(point, shape, tolerance, ctx)
+    isPointInShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
   );
 }
 
@@ -330,12 +364,25 @@ export function findShapesAtPoint<T extends DrawShape>(
 export function findTopmostShapeAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
+  tolerance?: number
+): T | null;
+export function findTopmostShapeAtPoint<T extends DrawShape>(
+  point: Point,
+  shapes: T[],
+  tolerance: number | undefined,
+  ctx: CanvasRenderingContext2D | undefined
+): T | null;
+export function findTopmostShapeAtPoint<T extends DrawShape>(
+  point: Point,
+  shapes: T[],
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
   ctx?: CanvasRenderingContext2D
 ): T | null {
   for (let i = shapes.length - 1; i >= 0; i--) {
     const shape = shapes[i]!;
-    if (isPointInShape(point, shape, tolerance, ctx)) {
+    if (
+      isPointInShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
+    ) {
       return shape;
     }
   }
@@ -352,6 +399,11 @@ export function findTopmostShapeAtPoint<T extends DrawShape>(
  * `ctx` (optional) is a canvas context used to measure text. Without one a
  * text shape's width is estimated from its font size.
  */
+export function getShapeBounds<T extends DrawShape>(shape: T): Bounds;
+export function getShapeBounds<T extends DrawShape>(
+  shape: T,
+  ctx: CanvasRenderingContext2D | undefined
+): Bounds;
 export function getShapeBounds<T extends DrawShape>(
   shape: T,
   ctx?: CanvasRenderingContext2D
