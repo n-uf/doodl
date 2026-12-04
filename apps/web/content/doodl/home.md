@@ -41,7 +41,7 @@ The core has one more, a freehand highlighter on H. Undo history holds 50 steps 
 
 ## Draw on a canvas in React
 
-`<Doodl width={800} height={500} />` from `@n-uf/doodl-react` is a canvas with the drawing tools, undo and redo, and JSON export. Its ref gives you `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. The [React drawing canvas](/docs/react-drawing-canvas) guide has a short example and a dated table against react-sketch-canvas and react-canvas-draw.
+`<Doodl width={800} height={500} />` from `@n-uf/doodl-react` is a canvas with the drawing tools, undo and redo, and JSON export. Its ref gives you `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. In 26.11.1 the canvas buffer isn't sized from `width` and `height`, so the example also calls `setDimensions` on the instance. The [React drawing canvas](/docs/react-drawing-canvas) guide has a short example and a dated table against react-sketch-canvas and react-canvas-draw.
 
 ## Highlight text on a plain HTML page
 

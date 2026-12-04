@@ -26,14 +26,31 @@ The doodl documentation covers four npm packages for drawing and annotating in t
 pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
 ```
 
+In 26.11.1 the React components position their canvases with three Tailwind utility classes: `relative`, `absolute` and `inset-0`. If your app doesn't use Tailwind, define those three classes yourself. Without them, the PDF overlay renders below the page instead of on it.
+
 **2. Mount a canvas.** `<Doodl />` renders a canvas with the tools attached. Drawing starts on mouse down.
 
 ```tsx
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Doodl, type DoodlRef } from "@n-uf/doodl-react";
 
 export function Board() {
   const ref = useRef<DoodlRef>(null);
+
+  // 26.11.1 leaves the canvas buffer at 300x150, so size it on the instance. The ref
+  // holds the instance only after the first state change: nudge one, then retry.
+  useEffect(() => {
+    let frame = 0;
+    const size = () => {
+      const doodl = ref.current?.doodl;
+      if (doodl) return doodl.setDimensions(800, 500);
+      ref.current?.setStyle({});
+      frame = requestAnimationFrame(size);
+    };
+    size();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   return <Doodl ref={ref} width={800} height={500} initialTool="freehand" />;
 }
 ```
