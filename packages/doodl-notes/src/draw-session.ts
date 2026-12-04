@@ -21,6 +21,7 @@
 
 import { createDoodl, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
+import { el } from "./dom";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
 
@@ -70,11 +71,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const { doc, root } = options;
   const win = doc.defaultView as Window;
 
-  const canvas = doc.createElement("canvas");
-  canvas.className = "draw";
   const { width, height } = viewportSize(doc);
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: "draw", width, height });
   root.append(canvas);
 
   const doodl: Doodl = createDoodl(canvas, {
@@ -85,36 +83,28 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   doodl.setDimensions(width, height);
 
   // ── Toolbar ──
-  const bar = doc.createElement("div");
-  bar.className = "bar";
-  bar.setAttribute("role", "toolbar");
-  bar.setAttribute("aria-label", "Draw a note");
   const toolButtons = TOOLS.map(({ tool, label }) => {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.textContent = label;
+    const button = el<HTMLButtonElement>(doc, "button", {
+      type: "button",
+      textContent: label,
+      onclick: () => {
+        doodl.setTool(tool);
+        for (const other of toolButtons) other.setAttribute("aria-pressed", String(other === button));
+      },
+    });
     button.dataset.tool = tool;
     button.setAttribute("aria-pressed", String(tool === "freehand"));
-    button.addEventListener("click", () => {
-      doodl.setTool(tool);
-      for (const other of toolButtons) other.setAttribute("aria-pressed", String(other === button));
-    });
     return button;
   });
-  const done = doc.createElement("button");
-  done.type = "button";
+  const done = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Save note", onclick: () => options.onDone() });
   done.dataset.action = "done";
-  done.textContent = "Save note";
-  done.addEventListener("click", () => options.onDone());
-  const cancel = doc.createElement("button");
-  cancel.type = "button";
+  const cancel = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Cancel", onclick: () => options.onCancel() });
   cancel.dataset.action = "cancel";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", () => options.onCancel());
-  const status = doc.createElement("span");
-  status.className = "status";
+  const status = el<HTMLSpanElement>(doc, "span", { className: "status" });
   status.setAttribute("role", "status");
-  bar.append(...toolButtons, done, cancel, status);
+  const bar = el<HTMLDivElement>(doc, "div", { className: "bar" }, ...toolButtons, done, cancel, status);
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "Draw a note");
   root.append(bar);
 
   let statusTimer: ReturnType<typeof setTimeout> | undefined;

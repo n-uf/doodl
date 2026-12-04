@@ -10,6 +10,7 @@
 
 import { resolveTargets } from "./anchor";
 import { buildAgentBrief } from "./agent-brief";
+import { el } from "./dom";
 import { serializeNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 
@@ -54,8 +55,7 @@ export async function copyText(win: Window, doc: Document, root: ShadowRoot, tex
   } catch {
     // Fall through to the old way.
   }
-  const field = doc.createElement("textarea");
-  field.value = text;
+  const field = el<HTMLTextAreaElement>(doc, "textarea", { value: text });
   field.setAttribute("aria-hidden", "true");
   field.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
   root.append(field);
@@ -72,10 +72,7 @@ export async function copyText(win: Window, doc: Document, root: ShadowRoot, tex
 /** Save text as a file through a temporary link. */
 export function downloadText(win: Window, doc: Document, root: ShadowRoot, name: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = doc.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.hidden = true;
+  const link = el<HTMLAnchorElement>(doc, "a", { href: url, download: name, hidden: true });
   root.append(link);
   link.click();
   link.remove();
