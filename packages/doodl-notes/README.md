@@ -39,6 +39,24 @@ editable region. Those are skipped when reading the page's text, and attributes 
 regions are only used when they are an id, a test attribute or an `aria-label` (an id or a test attribute inside an
 editable region).
 
+## Known limits of anchoring
+
+Finding a note's anchor again is a best effort, and some cases give a confident wrong answer. They are known and
+covered by tests:
+
+- **Identical blocks with identical surroundings.** When a note's selector is positional (`:nth-of-type`) and the
+  page has several blocks with the same text and the same text around them (four identical cards in a row), a block
+  inserted above shifts the positions, and the note resolves as `exact` on the neighbouring card. The fingerprint and
+  the quote's prefix and suffix cannot tell the cards apart. A hook on the element (an id, a test attribute) avoids it.
+- **Images and other blocks with no text.** A gallery of images with no text around them and no hook
+  (`img:nth-of-type`) has the same problem: there is no text to check, so after an insert above the note resolves as
+  `exact` on the wrong image.
+- **A removed element whose text lives on.** When a quote has several occurrences, the one nearest the recorded box is
+  taken rather than giving up. If the element a note was drawn on is removed but the same words appear elsewhere (a
+  second "Read more" link), the note resolves as `text` on that neighbour instead of `lost`. A note is `lost` only
+  when its quote occurs nowhere.
+- **Quotes under three characters** are not made: the selector and fingerprint carry such a note alone.
+
 ## Desktop browsers first
 
 The first release draws with a mouse or trackpad on desktop browsers. On touch-only devices notes are shown
