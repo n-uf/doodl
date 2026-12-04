@@ -198,6 +198,53 @@ describe("status: an export-time snapshot", () => {
   });
 });
 
+describe("unknown fields", () => {
+  /** A copy of the fixture with an unknown field at every level the reader builds. */
+  function withExtras(): Record<string, any> {
+    const doc = fixture();
+    doc.generator = { name: "other-tool", version: "3" };
+    doc.page.referrerPolicy = "origin";
+    const note = doc.notes[0];
+    note.priority = "high";
+    note.viewport.orientation = "landscape";
+    note.target.confidence = 0.9;
+    note.target.box.unit = "css-px";
+    note.target.element.landmark = "main";
+    note.target.selectors[0].scope = "document";
+    note.target.selectors[1].lang = "en";
+    return doc;
+  }
+
+  it("accepts unknown fields at every level and writes them back", () => {
+    const doc = withExtras();
+    const parsed = parseNotes(doc);
+    expect(JSON.parse(serializeNotes(parsed))).toEqual(doc);
+    expect(parseNotes(serializeNotes(parsed))).toEqual(parsed);
+  });
+
+  it("keeps the envelope first, then the known fields, then the unknown ones", () => {
+    const keys = Object.keys(JSON.parse(serializeNotes(parseNotes(withExtras()))));
+    expect(keys).toEqual(["format", "version", "shapeVersion", "page", "notes", "generator"]);
+  });
+
+  it("does not let an unknown field replace a known one or the envelope", () => {
+    const doc = fixture();
+    const parsed = parseNotes(doc);
+    expect(parsed.format).toBe(NOTES_FORMAT);
+    expect(parsed.version).toBe(NOTES_VERSION);
+    expect(parsed.shapeVersion).toBe(1);
+  });
+
+  it("keeps a __proto__ key as plain data without changing the prototype", () => {
+    const text = serializeNotes(parseNotes(fixtureText)).replace("{", '{\n  "__proto__": { "polluted": true },');
+    const parsed = parseNotes(text);
+    expect(({} as any).polluted).toBeUndefined();
+    expect((parsed as any).polluted).toBeUndefined();
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+    expect(Object.keys(parsed)).toContain("__proto__");
+  });
+});
+
 describe("tolerant selectors", () => {
   const xpath = { type: "XPathSelector", value: "//main/section[2]/a", refinedBy: { type: "TextPositionSelector", start: 4, end: 9 } };
 
