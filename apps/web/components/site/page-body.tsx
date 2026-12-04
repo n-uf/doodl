@@ -49,7 +49,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
       updated={page.updated}
       intro={<Md tokens={page.intro} />}
       takeaways={<Md tokens={page.takeaways ? [page.takeaways] : []} />}
-      demo={demo && demo !== "none" ? <LazyDemo kind={demo} /> : undefined}
+      demo={demo ?<LazyDemo kind={demo} /> : undefined}
       toc={toc}
       faq={<Faq page={page} />}
       cta={page.cta.length > 0 ? <Md tokens={page.cta} /> : undefined}
