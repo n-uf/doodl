@@ -105,6 +105,7 @@ export type {
   TextHighlightAnchor,
   TextHighlightShape,
   TextShape,
+  TextStyle,
   UnderlineAlign,
   UnderlineBelowRectOptions,
   UnderlineRect,
@@ -352,6 +353,8 @@ export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   DEFAULT_TEXT_STYLE,
+  DEFAULT_TEXT_TOOL_STYLE,
+  GENERIC_FONT_FAMILIES,
   measureTextWidth,
 } from "./src/shapes";
 

@@ -192,13 +192,14 @@ export function calculateScale(
 export function applyTransform(
   shape: DrawShape,
   transform: Transform,
-  originalBounds: Bounds
+  originalBounds: Bounds,
+  ctx?: CanvasRenderingContext2D
 ): DrawShape {
   switch (transform.type) {
     case "translate":
       return applyTranslate(shape, transform.translate!);
     case "scale":
-      return applyScale(shape, transform, originalBounds);
+      return applyScale(shape, transform, originalBounds, ctx);
     default:
       return shape;
   }
@@ -222,12 +223,13 @@ export function applyTranslate(shape: DrawShape, delta: Point): DrawShape {
 export function applyScale(
   shape: DrawShape,
   transform: Transform,
-  selectionBounds: Bounds
+  selectionBounds: Bounds,
+  ctx?: CanvasRenderingContext2D
 ): DrawShape {
   const { scale, bounds: newBounds } = transform;
   if (!scale || !newBounds) return shape;
 
-  const shapeBounds = getShapeBounds(shape);
+  const shapeBounds = getShapeBounds(shape, ctx);
   const type = shape.type;
 
   // Calculate relative position within selection
@@ -313,13 +315,14 @@ export function applyScale(
 export function applyTransformToShapes(
   shapes: Map<string, DrawShape>,
   transform: Transform,
-  originalBounds: Bounds
+  originalBounds: Bounds,
+  ctx?: CanvasRenderingContext2D
 ): DrawShape[] {
   const result: DrawShape[] = [];
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- _id is intentionally unused in destructuring
   for (const [_id, shape] of shapes) {
-    result.push(applyTransform(shape, transform, originalBounds));
+    result.push(applyTransform(shape, transform, originalBounds, ctx));
   }
 
   return result;

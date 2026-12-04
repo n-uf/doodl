@@ -269,11 +269,15 @@ export function isShapeDeletable<T extends DrawShape>(shape: T): boolean {
 
 /**
  * Hit test a shape
+ *
+ * `ctx` (optional) is a canvas context used to measure text. Without one a
+ * text shape's width is estimated from its font size.
  */
 export function hitTestShape<T extends DrawShape>(
   point: Point,
   shape: T,
-  tolerance: number = DEFAULT_STROKE_TOLERANCE
+  tolerance: number = DEFAULT_STROKE_TOLERANCE,
+  ctx?: CanvasRenderingContext2D
 ): HitTestResult {
   const module = getShapeModule(shape);
   const hasFill = shape.style.fill !== "none" && shape.style.fill !== undefined;
@@ -284,11 +288,11 @@ export function hitTestShape<T extends DrawShape>(
   let onStroke = false;
 
   if (hasFill && module.hitTestFill) {
-    onFill = module.hitTestFill(point, shape);
+    onFill = module.hitTestFill(point, shape, ctx);
   }
 
   if (hasStroke && !onFill && module.hitTestStroke) {
-    onStroke = module.hitTestStroke(point, shape, tolerance);
+    onStroke = module.hitTestStroke(point, shape, tolerance, ctx);
   }
 
   return { hit: onFill || onStroke, onFill, onStroke };
@@ -300,33 +304,38 @@ export function hitTestShape<T extends DrawShape>(
 export function isPointInShape<T extends DrawShape>(
   point: Point,
   shape: T,
-  tolerance: number = DEFAULT_STROKE_TOLERANCE
+  tolerance: number = DEFAULT_STROKE_TOLERANCE,
+  ctx?: CanvasRenderingContext2D
 ): boolean {
-  return hitTestShape(point, shape, tolerance).hit;
+  return hitTestShape(point, shape, tolerance, ctx).hit;
 }
 
 /**
- * Find all shapes at a point
+ * Find all shapes at a point (`ctx`: see {@link hitTestShape})
  */
 export function findShapesAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
-  tolerance: number = DEFAULT_STROKE_TOLERANCE
+  tolerance: number = DEFAULT_STROKE_TOLERANCE,
+  ctx?: CanvasRenderingContext2D
 ): T[] {
-  return shapes.filter((shape) => isPointInShape(point, shape, tolerance));
+  return shapes.filter((shape) =>
+    isPointInShape(point, shape, tolerance, ctx)
+  );
 }
 
 /**
- * Find topmost shape at a point
+ * Find topmost shape at a point (`ctx`: see {@link hitTestShape})
  */
 export function findTopmostShapeAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
-  tolerance: number = DEFAULT_STROKE_TOLERANCE
+  tolerance: number = DEFAULT_STROKE_TOLERANCE,
+  ctx?: CanvasRenderingContext2D
 ): T | null {
   for (let i = shapes.length - 1; i >= 0; i--) {
     const shape = shapes[i]!;
-    if (isPointInShape(point, shape, tolerance)) {
+    if (isPointInShape(point, shape, tolerance, ctx)) {
       return shape;
     }
   }
@@ -339,9 +348,15 @@ export function findTopmostShapeAtPoint<T extends DrawShape>(
 
 /**
  * Get bounding box for shape
+ *
+ * `ctx` (optional) is a canvas context used to measure text. Without one a
+ * text shape's width is estimated from its font size.
  */
-export function getShapeBounds<T extends DrawShape>(shape: T): Bounds {
-  return getShapeModule(shape).getBounds(shape);
+export function getShapeBounds<T extends DrawShape>(
+  shape: T,
+  ctx?: CanvasRenderingContext2D
+): Bounds {
+  return getShapeModule(shape).getBounds(shape, ctx);
 }
 
 /**
@@ -368,19 +383,21 @@ export function transformShape<T extends DrawShape>(shape: T, delta: Point): T {
  * @param shape - Shape to enforce bounds on
  * @param canvasBounds - Canvas dimensions
  * @param policy - How to handle out-of-bounds shapes
+ * @param ctx - Optional canvas context used to measure text
  * @returns Enforcement result with status and potentially modified shape
  */
 export function enforceShapeBounds<T extends DrawShape>(
   shape: T,
   canvasBounds: CanvasBounds,
-  policy: BoundsPolicy = "constrain"
+  policy: BoundsPolicy = "constrain",
+  ctx?: CanvasRenderingContext2D
 ): BoundsEnforcementResult<T> {
   // Policy: allow - no enforcement
   if (policy === "allow") {
     return { status: "allowed", shape };
   }
 
-  const shapeBounds = getShapeBounds(shape);
+  const shapeBounds = getShapeBounds(shape, ctx);
   const overflow = calculateOverflow(shapeBounds, canvasBounds);
 
   // Shape fits within canvas
@@ -468,7 +485,7 @@ function renderDefaultSelection<T extends DrawShape>(
 ): void {
   // Import lazily to avoid circular dependencies
   // These are from select/selection-ui.ts
-  const bounds = getShapeBounds(shape);
+  const bounds = getShapeBounds(shape, ctx);
 
   ctx.save();
 

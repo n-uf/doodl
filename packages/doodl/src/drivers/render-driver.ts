@@ -19,6 +19,7 @@ import { getActivationAnimationRenderer } from "../effects/activation-animation"
 import {
   clearCanvas,
   configureSharpRendering,
+  createTextMeasureContext,
   getDevicePixelRatio,
   getOptimizedContext,
   getShapeBounds,
@@ -28,6 +29,7 @@ import {
   renderShapesWithBehavior,
   shapeSupportsEditMode,
   type ShapeEditState,
+  type TextMeasureContext,
 } from "../shapes";
 import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import { styleRenderPadding } from "../shapes/common/utils/stroke";
@@ -101,6 +103,8 @@ export interface RenderDriverOptions {
 export class RenderDriver {
   private _canvas: HTMLCanvasElement;
   private _ctx: CanvasRenderingContext2D;
+  /** The context wrapped for cached text measuring (hit tests, bounds) */
+  private _measure: TextMeasureContext;
   private _stateProvider: RenderStateProvider;
 
   // Options
@@ -161,6 +165,7 @@ export class RenderDriver {
       throw new Error("Failed to get 2D context from canvas");
     }
     this._ctx = ctx;
+    this._measure = createTextMeasureContext(ctx);
 
     // Configure canvas for high-DPI if enabled
     if (this._enableHighDPI) {
@@ -330,7 +335,7 @@ export class RenderDriver {
       return;
     }
 
-    const bounds = getShapeBounds(shape);
+    const bounds = getShapeBounds(shape, this._measure.ctx);
     const padding = styleRenderPadding(shape.style, this._scale);
     this._dirtyRectManager.markDirty(bounds, padding);
     this._needsRender = true;
@@ -394,6 +399,19 @@ export class RenderDriver {
    */
   getContext(): CanvasRenderingContext2D {
     return this._ctx;
+  }
+
+  /**
+   * The 2D context to pass where text is measured (hit tests, bounds). It is
+   * the same context with a per-font width cache in front of `measureText`.
+   */
+  getMeasureContext(): CanvasRenderingContext2D {
+    return this._measure.ctx;
+  }
+
+  /** Forget cached text widths (a font finished loading) */
+  clearMeasureCache(): void {
+    this._measure.clear();
   }
 
   // ===========================================================================
@@ -549,7 +567,7 @@ export class RenderDriver {
       const shape = shapes.find((s) => s.id === effect.shapeId);
       if (!shape) continue;
 
-      const b = getShapeBounds(shape);
+      const b = getShapeBounds(shape, this._measure.ctx);
       const [r, g, bb] = effect.color;
       const type = effect.type;
 
@@ -714,7 +732,7 @@ export class RenderDriver {
     shape: DrawShape,
     dirtyRegions: DirtyRegion[]
   ): boolean {
-    const bounds = getShapeBounds(shape);
+    const bounds = getShapeBounds(shape, this._measure.ctx);
     return boundsIntersectsRegions(bounds, dirtyRegions);
   }
 }

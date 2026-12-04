@@ -128,7 +128,7 @@ export function renderSelectionOutline(
   ctx: CanvasRenderingContext2D,
   shape: DrawShape
 ): void {
-  const bounds = getShapeBounds(shape);
+  const bounds = getShapeBounds(shape, ctx);
   renderSelectionBounds(ctx, bounds);
 }
 
@@ -166,7 +166,7 @@ export function renderSelectionHandles(
   ctx: CanvasRenderingContext2D,
   shape: DrawShape
 ): void {
-  const bounds = getShapeBounds(shape);
+  const bounds = getShapeBounds(shape, ctx);
   renderHandlesForBounds(ctx, bounds);
 }
 
@@ -232,7 +232,7 @@ export function renderMultiSelection(
   }
 
   // Render handles only on the combined bounding box
-  const combinedBounds = getCombinedBounds(shapes);
+  const combinedBounds = getCombinedBounds(shapes, ctx);
   if (combinedBounds) {
     renderHandlesForBounds(ctx, combinedBounds);
   }
@@ -240,9 +240,13 @@ export function renderMultiSelection(
 
 /**
  * Get combined bounding box of multiple shapes
+ * (`ctx`: optional canvas context used to measure text)
  */
-export function getCombinedBounds(shapes: DrawShape[]): Bounds | null {
+export function getCombinedBounds(
+  shapes: DrawShape[],
+  ctx?: CanvasRenderingContext2D
+): Bounds | null {
   if (shapes.length === 0) return null;
-  const allBounds = shapes.map(getShapeBounds);
+  const allBounds = shapes.map((shape) => getShapeBounds(shape, ctx));
   return mergeBounds(allBounds);
 }

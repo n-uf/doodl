@@ -25,6 +25,11 @@ export interface ControllerContext<TShape = { id: string }> {
   getShape: (id: string) => TShape | undefined;
   /** Find topmost shape at point */
   findShapeAtPoint: (point: Point) => TShape | null;
+  /**
+   * Canvas context for measuring text, when the host has one. Controllers
+   * pass it to `getShapeBounds` so a text shape's extent is its real width.
+   */
+  ctx?: CanvasRenderingContext2D;
 }
 
 // =============================================================================
