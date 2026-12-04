@@ -424,8 +424,10 @@ for (const dpr of [1, 2]) {
       await page.evaluate(() => {
         window.overlay = (window as any).doodlNotes;
       });
-      expect(await page.evaluate(() => (document.querySelector("doodl-notes") as HTMLElement).dataset.theme)).toBe("dark");
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--bg").trim())).toBe("#26262b");
+      // The host carries a namespaced attribute, never a bare data-theme the page's own rules could match.
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.getAttribute("data-doodl-theme"))).toBe("dark");
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.hasAttribute("data-theme"))).toBe(false);
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--doodl-notes-bg").trim())).toBe("#26262b");
       await page.keyboard.press("Alt+Shift+D");
       expect(await state(page)).toBe("idle");
       await page.keyboard.press("Control+.");
@@ -458,6 +460,113 @@ for (const dpr of [1, 2]) {
       });
       await page.waitForTimeout(400);
       expect(await noteCovers(page, cta)).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    it("follows its anchor when content above it changes by an inline style on a page whose html and body are 100% tall", async () => {
+      const { page, errors } = await open("?fill");
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).height)).toBe("900px");
+      const cta = testid(page, "pricing-cta");
+      await addNote(page, cta, "Follow me");
+      await page.waitForTimeout(200);
+      expect(await noteCovers(page, cta)).toBe(true);
+      // The root does not change size (it is as tall as the window), no node or class changes: only a style attribute.
+      await page.evaluate(() => {
+        (document.querySelector("article") as HTMLElement).style.paddingTop = "400px";
+      });
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).height)).toBe("900px");
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note:not([hidden])") !== null);
+      await page.waitForTimeout(700);
+      expect(await noteCovers(page, cta)).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    it("mounts one overlay however many times the script, or the script and the library, are included", async () => {
+      const { page, errors } = await open("?nomount");
+      const before = await page.evaluate(() => window.__keyListeners!());
+      await page.addScriptTag({ url: "/embed.js" });
+      await page.evaluate(() => {
+        (window as any).__first = (window as any).doodlNotes;
+      });
+      await page.addScriptTag({ url: "/embed.js" });
+      await page.addScriptTag({ url: "/embed.js" });
+      // The library from another bundle (its own copy of the module) does not mount a second one either.
+      await page.addScriptTag({ url: "/overlay.js" });
+      const result = await page.evaluate(() => {
+        const api = (window as any).doodlNotesApi;
+        const again = api.mount();
+        return {
+          hosts: document.querySelectorAll("doodl-notes").length,
+          sameHandle: (window as any).doodlNotes === (window as any).__first,
+          sameFromLibrary: again.host === (window as any).__first.host,
+        };
+      });
+      expect(result).toEqual({ hosts: 1, sameHandle: true, sameFromLibrary: true });
+      expect(await page.evaluate(() => window.__keyListeners!())).toEqual({ ...before, keydown: (before.keydown ?? 0) + 1 });
+
+      // It works, and saves once.
+      await page.evaluate(() => {
+        window.overlay = (window as any).doodlNotes;
+      });
+      await addNote(page, testid(page, "pricing-cta"), "One overlay");
+      await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/") !== null);
+      expect(parseNotes((await stored(page, "doodl-notes:notes:/"))!).notes.map((n) => n.comment)).toEqual(["One overlay"]);
+
+      // Unmounting through the library's copy removes the one overlay, and a new mount works.
+      await page.evaluate(() => (window as any).doodlNotesApi.unmount());
+      expect(await page.locator("doodl-notes").count()).toBe(0);
+      expect(await page.evaluate(() => window.__keyListeners!())).toEqual(before);
+      await page.evaluate(() => (window as any).doodlNotesApi.mount());
+      expect(await page.locator("doodl-notes").count()).toBe(1);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps a comment being typed when the route changes: the note is saved under the path it was drawn on, and the swap follows", async () => {
+      const { page, errors } = await open("spa/pricing");
+      const link = (name: string) => page.locator("a[data-link]", { hasText: name });
+      await testid(page, "pricing-cta").scrollIntoViewIfNeeded();
+      await startDrawing(page);
+      await circle(page, testid(page, "pricing-cta"));
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.locator(".comment textarea").type("Typed while the route changes");
+
+      await link("About").click();
+      await page.waitForFunction(() => location.pathname === "/spa/about");
+      await page.waitForTimeout(900);
+      // The comment field is still open, with what was typed.
+      expect(await state(page)).toBe("commenting");
+      expect(await page.locator(".comment textarea").inputValue()).toBe("Typed while the route changes");
+      await page.locator('.comment button[type="submit"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+
+      // Saved under /spa/pricing, with that page's address; /spa/about has nothing, and is what is shown now.
+      await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/spa/pricing") !== null);
+      const savedDoc = parseNotes((await stored(page, "doodl-notes:notes:/spa/pricing"))!);
+      expect(savedDoc.notes.map((n) => n.comment)).toEqual(["Typed while the route changes"]);
+      expect(savedDoc.page.url).toBe(new URL("/spa/pricing", tryout.url).href);
+      expect(await stored(page, "doodl-notes:notes:/spa/about")).toBeNull();
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
+      expect(await notes(page)).toEqual([]);
+
+      // Back: the note is on its button.
+      await page.goBack();
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      await page.waitForTimeout(200);
+      expect(await noteCovers(page, testid(page, "pricing-cta"))).toBe(true);
+
+      // Discarding instead: the swap happens when the field closes, and the discarded note is not kept.
+      await startDrawing(page);
+      await circle(page, testid(page, "pricing-cta"));
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await link("About").click();
+      await page.waitForTimeout(900);
+      expect(await state(page)).toBe("commenting");
+      await page.locator(".comment button", { hasText: "Discard" }).click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
+      expect(parseNotes((await stored(page, "doodl-notes:notes:/spa/pricing"))!).notes).toHaveLength(1);
       expect(errors).toEqual([]);
     });
 
@@ -513,33 +622,56 @@ for (const dpr of [1, 2]) {
       }
 
       for (const fixture of ["", "animated.html"]) {
-        const name = fixture === "" ? "the normal fixture" : "a fixture with an animated inline style";
-        it(`costs ${name} nothing while idle: no frames, task time within 5 ms of the page without the script, one key listener; no frames after a draw session`, async () => {
+        const animated = fixture !== "";
+        const title = animated
+          ? "costs a page that animates an inline style nothing in script while idle: no frames, script time within 5 ms and task time within 3x of the page without the script, one key listener; no frames after a draw session"
+          : "costs the normal page nothing while idle: no frames, task time within 5 ms of the page without the script, one key listener; no frames after a draw session";
+        it(title, async () => {
+          // Three 3 s windows on each page; the figures compared are the smallest of the three, so one busy moment
+          // on the machine (the runner, another process) does not decide the check.
+          const WINDOWS = 3;
           const baseline = await open(`${fixture}?nomount`);
           await baseline.page.waitForTimeout(1500);
-          const without = await idle(baseline.page);
+          const withoutRuns: Idle[] = [];
+          for (let i = 0; i < WINDOWS; i++) withoutRuns.push(await idle(baseline.page));
           const baselineKeys = await baseline.page.evaluate(() => window.__keyListeners!());
-          if (fixture) expect(await baseline.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(100);
+          if (animated) expect(await baseline.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(100);
 
           const seeded = await seed20(fixture);
           const { page, errors } = seeded;
-          const withScript = await idle(page);
-          if (fixture) expect(await page.evaluate(() => window.__animTicks!)).toBeGreaterThan(200);
+          const withRuns: Idle[] = [];
+          for (let i = 0; i < WINDOWS; i++) withRuns.push(await idle(page));
+          if (animated) expect(await page.evaluate(() => window.__animTicks!)).toBeGreaterThan(200);
 
-          expect(withScript.raf).toBe(0);
-          if (!fixture) {
+          const smallest = (runs: Idle[], pick: (run: Idle) => number) => Math.min(...runs.map(pick));
+          const withScript = {
+            taskMs: smallest(withRuns, (run) => run.taskMs),
+            scriptMs: smallest(withRuns, (run) => run.scriptMs),
+            raf: Math.max(...withRuns.map((run) => run.raf)),
+          };
+          const without = {
+            taskMs: smallest(withoutRuns, (run) => run.taskMs),
+            scriptMs: smallest(withoutRuns, (run) => run.scriptMs),
+          };
+
+          // No frame in any window.
+          expect(withRuns.map((run) => run.raf)).toEqual(Array(WINDOWS).fill(0));
+          if (!animated) {
             expect(withScript.taskMs - without.taskMs).toBeLessThanOrEqual(5);
           } else {
             // The page repaints every 16 ms by itself, so the browser's own rendering of 20 more canvases shows in
-            // the task time (noisy, tens of ms over 3 s). What the overlay's code costs is the script time, and
-            // it must not place its notes every frame: no frames requested, and script time within 5 ms.
+            // the task time (tens of ms over 3 s, and it varies). What the overlay's code costs is the script time,
+            // and it must not place its notes every frame: no frames requested, and script time within 5 ms. The
+            // task time only has a loose ceiling, against a real regression such as a placement every frame.
             expect(withScript.scriptMs - without.scriptMs).toBeLessThanOrEqual(5);
+            expect(withScript.taskMs).toBeLessThanOrEqual(without.taskMs * 3);
           }
           const keys = await page.evaluate(() => window.__keyListeners!());
           // The toggle, and nothing else.
           expect(keys).toEqual({ ...baselineKeys, keydown: (baselineKeys.keydown ?? 0) + 1 });
+          const fixed = (runs: Idle[], pick: (run: Idle) => number) => runs.map((run) => pick(run).toFixed(2)).join("/");
           console.info(
-            `idle ${fixture || "index"} dpr${dpr}: task without ${without.taskMs.toFixed(2)} ms, with ${withScript.taskMs.toFixed(2)} ms; script without ${without.scriptMs.toFixed(2)} ms, with ${withScript.scriptMs.toFixed(2)} ms; rAF ${withScript.raf}; keys ${JSON.stringify(keys)}`,
+            `idle ${fixture || "index"} dpr${dpr}: task ms without ${fixed(withoutRuns, (r) => r.taskMs)}, with ${fixed(withRuns, (r) => r.taskMs)}; script ms without ${fixed(withoutRuns, (r) => r.scriptMs)}, with ${fixed(withRuns, (r) => r.scriptMs)}; rAF ${withScript.raf}; keys ${JSON.stringify(keys)}`,
           );
 
           // A draw session that is left with Escape: frames stop again.
@@ -559,7 +691,7 @@ for (const dpr of [1, 2]) {
           expect(await page.evaluate(() => window.__keyListeners!())).toEqual(keys);
           expect(errors).toEqual([]);
           expect(baseline.errors).toEqual([]);
-        }, 90_000);
+        }, 180_000);
       }
     });
   });

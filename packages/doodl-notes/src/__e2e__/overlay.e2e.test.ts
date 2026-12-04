@@ -557,6 +557,9 @@ for (const dpr of [1, 2]) {
       expect(style).toEqual({ display: "block", visibility: "visible", opacity: "1", position: "absolute" });
       const launcher = page.locator(".launcher");
       expect(await launcher.isVisible()).toBe(true);
+      // The page's [data-theme] rules and short custom property names (--bg, --fg, ...) do not recolour the overlay.
+      expect(await launcher.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+      expect(await launcher.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(27, 27, 31)");
       await launcher.click();
       expect(await state(page)).toBe("drawing");
       await circle(page, cta(page));

@@ -14,7 +14,9 @@
   :not(:defined){visibility:hidden}
   doodl-notes{display:none;position:static;z-index:-1;margin:40px;padding:40px;overflow:hidden;transform:scale(.2);filter:blur(4px);contain:strict}
   *{opacity:.5}
-</style></head><body>
+  /* A page's own theming: [data-theme] rules and short custom property names. The overlay's colours must not change. */
+  html,[data-theme],[data-theme] *,doodl-notes{--bg:#f00;--fg:#f00;--line:#f00;--accent:#f00;--accent-fg:#f00;--doodl-theme:#f00}
+</style></head><body data-theme="dark">
 <main>
 <h1>Hostile CSS</h1>
 <p>Pricing</p>
