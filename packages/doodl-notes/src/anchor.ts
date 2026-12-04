@@ -50,6 +50,7 @@ import {
   rangeFromFlow,
   segmentIndexAt,
   segmentSpan,
+  type FlowSegment,
   type IgnorePredicate,
   type TextFlow,
 } from "./text-flow";
@@ -77,9 +78,17 @@ export interface AnchorOptions {
    * element, that element is the anchor, before the 80 % rule (see `enclose.ts`).
    */
   shapes?: readonly DrawShape[];
+  /**
+   * A highlight: the range of the selected text. The anchor is the range's nearest element, and the quote is the
+   * range's own text as the page's flow holds it (text of a field or an editable region is not in the flow, so it
+   * is never in the quote), not the words under marks.
+   */
+  range?: Range;
 }
 
 export interface ResolveOptions extends Pick<AnchorOptions, "document" | "ignore"> {
+  /** For each target (same order), whether the result must carry the range of the quote (a highlight draws it). */
+  ranges?: readonly boolean[];
   /**
    * For each target (same order), the extent of its note's marks in anchor px (`marksExtent`), or undefined. It
    * says how far the marks reach past the anchor, which a quote stored beside the anchor needs: without it the
@@ -90,9 +99,9 @@ export interface ResolveOptions extends Pick<AnchorOptions, "document" | "ignore
 
 /** What `resolveTarget` found. */
 export type ResolvedTarget =
-  | { status: "exact"; element: Element }
+  | { status: "exact"; element: Element; range?: Range }
   | { status: "text"; element: Element; range: Range }
-  | { status: "moved"; element: Element }
+  | { status: "moved"; element: Element; range?: Range }
   | { status: "lost" };
 
 // ── Limits from the design ──────────────────────────────────────────────
@@ -803,10 +812,13 @@ function buildQuote(
     exact = flow.text.slice(covered.from, covered.to + 1).slice(0, MAX_QUOTE_CHARS).trim();
     at = covered.from;
   }
-  if (!exact || at === undefined) return undefined;
+  return at === undefined ? undefined : quoteAt(flow, exact, at);
+}
+
+/** The quote of `exact`, which starts at flow index `at`, with its prefix and suffix. */
+function quoteAt(flow: TextFlow, exact: string, at: number): TextQuoteSelector | undefined {
   // Too short to find one place on a page: leave the quote out (the selector and fingerprint remain).
   if (exact.replace(/\s/g, "").length < MIN_QUOTE_CHARS) return undefined;
-
   const quote: TextQuoteSelector = { type: "TextQuoteSelector", exact };
   const prefix = flow.text.slice(Math.max(0, at - QUOTE_CONTEXT_CHARS), at).trimStart();
   const suffix = flow.text.slice(at + exact.length, at + exact.length + QUOTE_CONTEXT_CHARS).trimEnd();
@@ -815,16 +827,41 @@ function buildQuote(
   return quote;
 }
 
+/**
+ * The quote of the text a range holds, from its first to its last character that is not a space, read from the
+ * page's flow, where text of a field or an editable region is not, so it can never be in a quote. `span` is the
+ * flow's segments under the range's nearest element. A highlight's quote can be 2000 characters long (a pen mark's
+ * words stop at `MAX_QUOTE_CHARS`).
+ */
+function rangeQuote(flow: TextFlow, range: Range, span: { first: number; last: number } | null): TextQuoteSelector | undefined {
+  let from = -1;
+  let to = 0;
+  for (let i = span?.first ?? 0; i <= (span?.last ?? -1); i++) {
+    const { node, start, offsets } = flow.segments[i] as FlowSegment;
+    if (!range.intersectsNode(node)) continue;
+    const a = node === range.startContainer ? range.startOffset : 0;
+    const b = node === range.endContainer ? range.endOffset : node.length;
+    offsets.forEach((offset, k) => {
+      if (offset >= a && offset < b && flow.text[start + k] !== " ") {
+        if (from < 0) from = start + k;
+        to = start + k + 1;
+      }
+    });
+  }
+  return from < 0 ? undefined : quoteAt(flow, flow.text.slice(from, Math.min(to, from + 2000)), from);
+}
+
 // ── createTarget ────────────────────────────────────────────────────────
 
 /**
- * Make the `target` of a note from the note's bounding box in document px.
+ * Make the `target` of a note from the note's bounding box in document px (not read for a highlight, see
+ * `AnchorOptions.range`: its anchor and its quote come from the range).
  * Needs a laid-out page. See the module comment for what it never reads.
  */
 export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {}): WriterNote["target"] {
   const doc = pageDocument(options);
   const ignorer = makeIgnorer(options.ignore);
-  const anchor = findAnchorElement(noteBoxDocPx, options);
+  const anchor = options.range ? nearestElement(options.range) : findAnchorElement(noteBoxDocPx, options);
 
   const selectors: KnownSelector[] = [];
   const css = cssSelectorFor(anchor, options);
@@ -832,7 +869,9 @@ export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {})
 
   const pageFlow = buildFlow(pageRoot(doc), ignorer.self);
   const span = segmentSpan(pageFlow, anchor);
-  const quote = buildQuote(doc, pageFlow, span, noteBoxDocPx, options.words);
+  const quote = options.range
+    ? rangeQuote(pageFlow, options.range, span)
+    : buildQuote(doc, pageFlow, span, noteBoxDocPx, options.words);
   if (quote) selectors.push(quote);
 
   return {
@@ -863,7 +902,8 @@ function makeResolveContext(options: ResolveOptions): ResolveContext {
   };
 }
 
-function nearestElement(range: Range): Element {
+/** The element a range sits in: its common ancestor, or that node's parent. */
+export function nearestElement(range: Range): Element {
   let node: Node | null = range.commonAncestorContainer;
   while (node && node.nodeType !== 1) node = node.parentNode;
   return (node as Element | null) ?? range.startContainer.ownerDocument!.documentElement;
@@ -1138,7 +1178,15 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext, reach?: NoteBox): R
  */
 export function resolveTargets(targets: readonly NoteTarget[], options: ResolveOptions = {}): ResolvedTarget[] {
   const ctx = makeResolveContext(options);
-  return targets.map((target, i) => resolveOne(target, ctx, options.reach?.[i]));
+  return targets.map((target, i) => {
+    const found = resolveOne(target, ctx, options.reach?.[i]);
+    if (!options.ranges?.[i] || found.status === "lost" || found.range) return found;
+    // A highlight draws its quote's range: find it too when the element matched first. Of identical occurrences the
+    // one nearest the matched element is taken (not the one nearest where the element was).
+    const quote = target.selectors.find((s) => s.type === "TextQuoteSelector") as TextQuoteSelector | undefined;
+    const range = quote && findQuote(ctx, quote, documentBox(found.element));
+    return range ? { ...found, range } : found;
+  });
 }
 
 /** One note: `resolveTargets` for a single target. */
