@@ -43,7 +43,9 @@
     "check": "pnpm typecheck && pnpm test",
     "typecheck": "tsc --project tsconfig.json",
     "test": "vitest run",
-    "test:browser": "vitest run --config vitest.browser.config.ts"
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "try": "node scripts/try.mjs"
   },
   "dependencies": {
     "@n-uf/doodl": "workspace:*"
