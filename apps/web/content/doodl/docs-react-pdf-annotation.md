@@ -54,7 +54,7 @@ export function Annotator() {
       <button onClick={() => setStyle({ stroke: "#2563eb", strokeWidth: 3 })}>Blue</button>
       <button onClick={() => console.log(exportAnnotations())}>Export</button>
       <PdfAnnotationViewer
-        source="/contract.pdf"
+        source="/your-file.pdf" // your PDF's URL
         scale={1}
         tool={tool}
         style={style}
@@ -116,6 +116,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 
 - doodl does not write marks into the PDF file. A marked-up document is the original PDF plus your JSON, so if you need an annotated PDF to send to someone, another tool has to do that step.
 - In 26.11.1, `createDoodl` and `<Doodl />` don't draw on touch out of the box.
+- The viewer places its drawing canvas over each page with the Tailwind classes `relative`, `absolute` and `inset-0`. Without Tailwind, define those three classes, or the marks land below the page.
 - The saved JSON may change between releases. Pin an exact version.
 
 ## FAQ
