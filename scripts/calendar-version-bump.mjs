@@ -1,14 +1,10 @@
-// Calendar version bump for the four `@n-uf/doodl*` packages (`YY.M.R`, see
-// `_agent/versioning-policy.md`), which always share one version. `YY.M` is
+// Calendar version bump for the released `@n-uf/doodl*` packages (`YY.M.R`, see
+// `_agent/versioning-policy.md`), which always share one version. Which
+// packages those are (public and not frozen) comes from
+// `scripts/release-packages.mjs`, and so does BURNED_VERSIONS. `YY.M` is
 // derived from TODAY's date: `M` is the calendar month of the release, never
 // "the last month + 1". `R` continues within the same year/month and resets
 // to `0` when the month changes, then skips any BURNED value.
-//
-// Burned versions: npm permanently reserves an unpublished version number, so
-// a mis-numbered publish that was `npm unpublish`ed can never be reused. The
-// unpublished version also vanishes from `npm view … versions`, so nothing
-// upstream would stop this script from proposing it again. Record every burned
-// number here; the month's `R` counter starts after it.
 //
 // Usage (from the repo root): `--dry-run` prints the next version; `--apply`
 // writes it to every package's package.json via `npm version …
@@ -16,36 +12,16 @@
 // `CALENDAR_VERSION_CURRENT=YY.M.R`.
 
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { BURNED_VERSIONS, checkLockstep, listReleasePackages } from "./release-packages.mjs";
 
-/**
- * Version numbers that exist on a registry's reservation list but not in its
- * published list: never propose them again. None above the current versions.
- * (26.7.0 was unpublished from npmjs in July 2026; every later version is
- * higher, so it can't come up again.)
- */
-const BURNED_VERSIONS = new Set([]);
+const packages = listReleasePackages();
 
-const packagesDir = join(dirname(fileURLToPath(import.meta.url)), "..", "packages");
-const packages = readdirSync(packagesDir, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => {
-    const path = join(packagesDir, entry.name);
-    return { path, manifest: JSON.parse(readFileSync(join(path, "package.json"), "utf8")) };
-  })
-  .filter(({ manifest }) => !manifest.private);
-
-const versions = new Set(packages.map(({ manifest }) => manifest.version));
-if (versions.size !== 1) {
-  console.error(
-    `The packages must share one version: ${packages
-      .map(({ manifest }) => `${manifest.name}@${manifest.version}`)
-      .join(", ")}`,
-  );
+const lockstepProblem = checkLockstep(packages);
+if (lockstepProblem || packages.length === 0) {
+  console.error(lockstepProblem ?? "No public, non-frozen package found under packages/.");
   process.exit(1);
 }
+const versions = new Set(packages.map(({ manifest }) => manifest.version));
 
 const versionPattern = /^(\d+)\.(\d+)\.(\d+)$/;
 const currentVersion = String(process.env.CALENDAR_VERSION_CURRENT ?? [...versions][0]);
