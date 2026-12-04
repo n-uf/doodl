@@ -21,15 +21,31 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
   // newest shape until the user selects something else or it is deleted.
   const [recent, setRecent] = useState<ShapeEntry | null>(null);
   const seen = useRef<Set<string> | null>(null);
+  const toolRef = useRef(api.tool);
+  useEffect(() => {
+    toolRef.current = api.tool;
+  }, [api.tool]);
+  // the document on screen: switching to another (its marks were not just drawn) starts the count again
+  const docKey = `${doc}:${api.activePdfId}`;
+  const lastKey = useRef(docKey);
   useEffect(() => {
     const ids = new Set(entries.map((e) => e.shape.id));
+    if (lastKey.current !== docKey) {
+      lastKey.current = docKey;
+      seen.current = ids;
+      setRecent(null); // eslint-disable-line react-hooks/set-state-in-effect
+      return;
+    }
     const before = seen.current;
     seen.current = ids;
     if (before === null) return; // first render: nothing was just drawn
     const added = entries.find((e) => !before.has(e.shape.id));
-    if (added && ids.size > before.size) setRecent(added); // eslint-disable-line react-hooks/set-state-in-effect
+    // only while a drawing tool is active: marks that come back (an undone delete, a loaded file) or pieces the eraser
+    // leaves are not "just drawn"
+    const drawing = toolRef.current !== "select" && toolRef.current !== "text-unhighlight";
+    if (added && ids.size > before.size && drawing) setRecent(added); // eslint-disable-line react-hooks/set-state-in-effect
     else setRecent((r) => (r && ids.has(r.shape.id) ? (entries.find((e) => e.shape.id === r.shape.id) ?? null) : null));
-  }, [entries]);
+  }, [entries, docKey]);
   const selectedId = selected?.shape.id ?? null;
   useEffect(() => {
     if (selectedId !== null) setRecent(null); // eslint-disable-line react-hooks/set-state-in-effect
