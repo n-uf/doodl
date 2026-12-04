@@ -1,5 +1,13 @@
 # @n-uf/doodl
 
+## Unreleased
+
+- Fix: pointer input clamps to the canvas's logical (CSS pixel) size at a device pixel ratio above 1. The clamp used the physical buffer, so at DPR 2 and 3 a drag could end up to DPR times past the visible edge. It reads the size the canvas was given, so a fractional ratio gives 401, not 400.8, for a 401 px canvas.
+  - A key is cancelled (`preventDefault`) only when its command acted, so Backspace and Ctrl+Z on a page with nothing to delete or undo stay with the page.
+  - The keyboard guard reads the event's original target (through shadow roots, `select` and `contenteditable`), so typing in those fields is not taken as a drawing command.
+  - `KeyboardDriverCallbacks.onCommand` may return `boolean | void`; a callback that returns nothing keeps working.
+- Fix: the bounds policy (`boundsPolicy`) uses the canvas's CSS size at a device pixel ratio above 1, in `addShape`, `setShapes` and when a shape is moved or resized. It measured the physical buffer, so at DPR 2 and above a shape past the visible edge was kept. Now `"reject"` drops it and `"constrain"` moves it back to the edge. Loading a saved drawing (`importJSON`, `setState`, `initialState`) never applies the policy.
+
 ## 26.11.1 — 2026-11-13
 
 Behaviour changes first. The API changes are additive only.
