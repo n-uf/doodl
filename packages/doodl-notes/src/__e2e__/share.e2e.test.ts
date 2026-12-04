@@ -56,11 +56,12 @@ describe("share links", () => {
   });
 
   /** A fresh context (its own storage, as another person's browser), with the page opened at `path`. */
-  async function open(path = "") {
+  async function open(path = "", init?: () => void) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
     contexts.push(context);
     const page = await context.newPage();
+    if (init) await page.addInitScript(init);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => {
@@ -296,6 +297,71 @@ describe("share links", () => {
     expect(await bar(other.page).textContent()).toContain("Shared notes (20), read-only.");
     expect(errors).toEqual([]);
   }, 120_000);
+
+  /** `count` small notes (no marks) in the v1 format, as a file's text, with ids that start with `prefix`. */
+  function plainNotes(count: number, prefix: string): string {
+    const [first] = pageWith(1).notes;
+    const many = Array.from({ length: count }, (_, i) => ({ ...first!, id: `${prefix}${i}`, shapes: [], status: undefined }));
+    return serializeNotes({ ...pageWith(1), notes: many }, 0);
+  }
+
+  describe("the shared view", () => {
+    it("takes the same limit as an import: it is not shown when the page would hold over 1,000 notes, and Import keeps the bar when it is refused", async () => {
+      const { link } = await makeLink();
+      const payload = link.slice(link.indexOf("#doodl=") + 7);
+      // A page with 999 notes of its own (restored from storage when the link is opened): one more is room for the link's one.
+      const { page, errors } = await open("");
+      const bulk = plainNotes(999, "mine-");
+      expect(await page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), bulk)).toMatchObject({ ok: true, added: 999 });
+      await page.waitForTimeout(900);
+      // (A new load: going to the same address with only a new fragment would not reload the page.)
+      await page.goto("about:blank");
+      await page.goto(`${tryout.url}#doodl=${payload}`);
+      await bar(page).waitFor();
+      expect(await bar(page).textContent()).toContain("Shared notes (1), read-only.");
+      // One more of its own makes the shared note one too many: the merge is refused, and the notes stay in the view.
+      await page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), plainNotes(1, "later-"));
+      await bar(page).locator(".import-shared").click();
+      expect(await toast(page).textContent()).toMatch(/^Could not import: the page would have 1001 notes/);
+      expect(await bar(page).isHidden()).toBe(false);
+
+      // And a page already at the limit does not show the link's notes at all (one status line, no bar).
+      const full = await open("");
+      await full.page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), plainNotes(1000, "full-"));
+      await full.page.waitForTimeout(900);
+      await full.page.goto("about:blank");
+      await full.page.goto(`${tryout.url}#doodl=${payload}`);
+      await toast(full.page).waitFor();
+      expect(await toast(full.page).textContent()).toBe("The notes in this link could not be read.");
+      expect(await bar(full.page).isHidden()).toBe(true);
+      expect(errors).toEqual([]);
+    }, 120_000);
+
+    it("does not show the notes when the app changed route while the link was being decoded", async () => {
+      const { link } = await makeLink();
+      const payload = link.slice(link.indexOf("#doodl=") + 7);
+      // Decoding takes 600 ms here, so the route can change meanwhile.
+      const slow = () => {
+        const text = Response.prototype.text;
+        Response.prototype.text = async function (this: Response) {
+          const result = await text.call(this);
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          return result;
+        };
+      };
+      const moved = await open(`spa/pricing#doodl=${payload}`, slow);
+      await moved.page.evaluate(() => history.pushState({}, "", "/spa/about"));
+      await moved.page.waitForTimeout(1200);
+      expect(await bar(moved.page).isHidden()).toBe(true);
+      expect(await moved.page.locator(".note").count()).toBe(0);
+      expect(await toast(moved.page).isHidden()).toBe(true);
+
+      // The same page, left where it was, shows them.
+      const stayed = await open(`spa/pricing#doodl=${payload}`, slow);
+      await bar(stayed.page).waitFor();
+      expect(await bar(stayed.page).textContent()).toContain("Shared notes (1), read-only.");
+    }, 60_000);
+  });
 
   describe("a hash-routed app", () => {
     it("still routes right when embed.js comes first: the router sees #/pricing, and the notes show", async () => {
