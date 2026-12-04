@@ -1,0 +1,204 @@
+/**
+ * Shared contract of the studio (direction E, "Space").
+ *
+ * `useStudio` (use-studio.ts) builds one `StudioApi`; every chrome component receives it as `api`
+ * and renders from it. Components never touch Doodl instances or PDF state directly.
+ */
+
+import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
+import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
+
+export type ThemeMode = "light" | "dark";
+/** The three colour themes (the dots in the sidebar footer). */
+export type SpaceId = "dusk" | "ocean" | "sage";
+/** The memo (text document) or a PDF (the bundled sample, or a file the visitor opened). */
+export type DocKind = "memo" | "pdf";
+export type PdfView = "single" | "scroll";
+export type PanelTab = "data" | "fx" | "keys";
+
+export const SPACES: { id: SpaceId; name: string; color: string }[] = [
+  { id: "dusk", name: "Dusk", color: "#b4689f" },
+  { id: "ocean", name: "Ocean", color: "#4a86b8" },
+  { id: "sage", name: "Sage", color: "#6f9f84" },
+];
+
+/** One shape plus the page it sits on (1-indexed; `undefined` in the memo). */
+export interface ShapeEntry {
+  shape: DrawShape;
+  page?: number;
+}
+
+/** Page rectangle of a shape in `.card` coordinates (px), used for the hover/locate outline. */
+export interface FlashRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PdfFitState {
+  /** "Width" | "Height" | "Page" */
+  label: string;
+  /** Tooltip, e.g. "Fit width: click for height" */
+  title: string;
+  /** LED on: current zoom equals this fit mode */
+  active: boolean;
+  canFit: boolean;
+  cycle: () => void;
+}
+
+export interface PdfApi {
+  /** Current page, 1-indexed (scroll view: the page nearest the top of the desk) */
+  page: number;
+  pageCount: number;
+  /** 1 = 100% */
+  scale: number;
+  view: PdfView;
+  setView: (v: PdfView) => void;
+  fit: PdfFitState;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  zoomReset: () => void;
+  /** Go to a page: single view swaps the page, scroll view scrolls to it */
+  goToPage: (page: number) => void;
+  /** Open the system file picker for a PDF */
+  openPicker: () => void;
+  /** Number of shapes on each page (1-indexed key); pages without shapes are absent */
+  shapeCounts: Record<number, number>;
+}
+
+export interface StudioApi {
+  // ── chrome ──────────────────────────────────────────────────────────────
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  space: SpaceId;
+  /** A pick sticks: each document starts with its own space until the visitor picks one */
+  setSpace: (s: SpaceId) => void;
+  /** Wide screens: sidebar hidden (the `\` key and the buttons toggle it) */
+  collapsed: boolean;
+  setCollapsed: (v: boolean) => void;
+  /** Narrow screens (<= 900 px): the sidebar is a slide-over drawer */
+  drawer: boolean;
+  setDrawer: (v: boolean) => void;
+  /** Data / Marker FX / Shortcuts floating panel; `null` = closed */
+  panel: PanelTab | null;
+  setPanel: (p: PanelTab | null) => void;
+  toast: (message: string) => void;
+  /** The toast showing right now (auto-clears after about 2.4 s), or `null` */
+  toastMessage: string | null;
+
+  // ── documents ───────────────────────────────────────────────────────────
+  doc: DocKind;
+  /** Display name of the open document ("Sample memo", "Agreement.pdf", or the opened file's name) */
+  docName: string;
+  openDoc: (d: DocKind) => void;
+  /** True when the PDF is a file the visitor opened (not the bundled sample) */
+  pdfIsOwn: boolean;
+  /** Name the PDF row shows in the Documents list */
+  pdfName: string;
+
+  // ── tools & style ───────────────────────────────────────────────────────
+  tool: DrawTool;
+  setTool: (t: DrawTool) => void;
+  style: ShapeStyle;
+  setStyle: (patch: Partial<ShapeStyle>) => void;
+
+  // ── shapes ──────────────────────────────────────────────────────────────
+  /** Every persisted shape of the open document, in creation order (PDF: across pages, by page) */
+  entries: ShapeEntry[];
+  count: number;
+  selectedIds: string[];
+  /** The one selected shape, when exactly one is */
+  selected: ShapeEntry | null;
+  /** Human name of a shape type: "Rectangle", "Highlight", ... */
+  shapeLabel: (shape: DrawShape) => string;
+  /** Select a shape: switches page / scrolls to it first in a PDF */
+  select: (id: string) => void;
+  /** Select (when needed), scroll to the shape and outline it for a moment */
+  locate: (id: string) => void;
+  remove: (id: string) => void;
+  deleteSelected: () => void;
+  /** Remove every shape of the open document */
+  clear: () => void;
+  /** Hover in the explorer outlines the shape on the page; `null` clears it */
+  hover: (id: string | null) => void;
+  /** Outline to draw in `.card` coordinates, or `null` */
+  flash: FlashRect | null;
+  /** Bumps whenever PDF text layers render, so the explorer re-extracts shape text */
+  textVersion: number;
+  /** Render scale the explorer needs for text extraction (PDF zoom; 1 in the memo) */
+  textScale: number;
+  /** CSS selector of the text layer(s): `[data-text-layer]` (memo) or `.react-pdf__Page__textContent` (PDF) */
+  textLayerSelector: string;
+
+  // ── history ─────────────────────────────────────────────────────────────
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+
+  // ── PDF ─────────────────────────────────────────────────────────────────
+  /** Present in every state; only meaningful while `doc === "pdf"` */
+  pdf: PdfApi;
+  find: UsePdfFindReturn;
+  findOpen: boolean;
+  setFindOpen: (v: boolean) => void;
+
+  // ── marker FX, data, export, save ───────────────────────────────────────
+  fx: MarkerSettings;
+  setFx: (key: keyof MarkerSettings, value: number) => void;
+  resetFx: () => void;
+  /** Live JSON of the open document (the doodl state format) */
+  json: string;
+  /** Load JSON into the open document; returns false when it is not valid */
+  importJson: (text: string) => boolean;
+  /** Copy the state JSON to the clipboard and toast */
+  exportJson: () => void;
+  /** Save button shows only when shapes exist */
+  canSave: boolean;
+  saveOpen: boolean;
+  setSaveOpen: (v: boolean) => void;
+  /** Persist through `useStudio().saveDrawing` (gallery / localStorage) */
+  saveDrawing: (name: string) => void;
+}
+
+/** Label/icon/key of the eight tools, in toolbar order. */
+export const TOOLS: { id: DrawTool; name: string; key: string; icon: ToolIconName; hint: string }[] = [
+  { id: "select", name: "Select", key: "V", icon: "select", hint: "Select and move shapes" },
+  { id: "rect", name: "Rectangle", key: "R", icon: "rect", hint: "Draw a rectangle" },
+  { id: "ellipse", name: "Ellipse", key: "O", icon: "ellipse", hint: "Draw an ellipse" },
+  { id: "polygon", name: "Polygon", key: "P", icon: "polygon", hint: "Click corners, click the first to close" },
+  { id: "freehand", name: "Freehand", key: "F", icon: "freehand", hint: "Draw freely" },
+  { id: "text", name: "Text", key: "T", icon: "text", hint: "Click to add a note" },
+  { id: "text-highlight", name: "Marker", key: "M", icon: "marker", hint: "Drag across words to highlight" },
+  { id: "text-unhighlight", name: "Eraser", key: "U", icon: "unmarker", hint: "Drag across words to remove a highlight" },
+];
+
+export type ToolIconName = "select" | "rect" | "ellipse" | "polygon" | "freehand" | "text" | "marker" | "unmarker";
+
+/** Palette of the colour popover (first six are the ink colours of the prototype; the rest fill the 6x2 grid). */
+export const INKS = [
+  "#2f6df6", "#e5484d", "#f2a516", "#1f9d6b", "#8a5cf6", "#1c1a1e",
+  "#e0559a", "#14a3b8", "#7a8b99", "#a56a3a", "#ffc83d", "#ffffff",
+];
+
+/** Keyboard shortcuts for the Shortcuts tab: [keys, description]. */
+export const SHORTCUTS: [string, string][] = [
+  ["V", "Select & move"],
+  ["R O P", "Rectangle, ellipse, polygon"],
+  ["F", "Freehand"],
+  ["T", "Text"],
+  ["M", "Marker"],
+  ["U", "Eraser"],
+  ["⌫", "Delete selected"],
+  ["Esc", "Deselect"],
+  ["⌘Z", "Undo"],
+  ["⇧⌘Z", "Redo"],
+  ["\\", "Hide or show the sidebar"],
+];
+export const PDF_SHORTCUTS: [string, string][] = [
+  ["← →", "Previous / next page"],
+  ["Home", "First page"],
+  ["End", "Last page"],
+  ["⌘F", "Find in the PDF"],
+];
