@@ -145,7 +145,7 @@ export function JsonView({ json, lines = 24, label }: { json: string; lines?: nu
 function SampleText(): ReactElement {
   return (
     <div className="ds-demo-text" data-text-layer="text-mode">
-      <h3>Office move: second floor</h3>
+      <p className="ds-demo-text-h">Office move: second floor</p>
       <p>
         The move to the second floor starts on Monday. Please label every box with your name and desk number, and unplug
         your own equipment the evening before. Meeting rooms stay open until Wednesday noon. After that, book rooms from
@@ -220,7 +220,7 @@ export function DoodlBoard({ onState, className }: { onState?: (json: string) =>
         onRedo={() => doodlRef.current?.redo()}
         onClear={() => doodlRef.current?.clear()}
       />
-      <div ref={stageRef} className="ds-demo-stage ds-demo-paper" role="group" aria-label="Drawing area. Drawing needs a pointer: a mouse, a finger or a pen.">
+      <div ref={stageRef} className="ds-demo-stage ds-demo-paper" role="group" aria-label="Drawing area. Drawing needs a mouse; touch drawing is not supported in 26.11.1.">
         {box && (
           <Doodl
             ref={doodlRef}

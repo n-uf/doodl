@@ -80,7 +80,7 @@ export default function DemoPdf(): ReactElement {
         }}
       />
       <div className="ds-demo-body">
-        <div ref={stageRef} className="ds-demo-pages" role="group" aria-label="Sample PDF, page 1. Marking needs a pointer: a mouse, a finger or a pen.">
+        <div ref={stageRef} className="ds-demo-pages" role="group" aria-label="Sample PDF, page 1. Drawing needs a mouse; touch drawing is not supported in 26.11.1.">
           {box && (
             <PdfDocument
               file={FILE}
@@ -107,9 +107,9 @@ export default function DemoPdf(): ReactElement {
         </div>
         <aside className="ds-demo-side">
           <section className="ds-demo-list" aria-label="Highlighted text">
-            <h4 className="ds-demo-h">
+            <p className="ds-demo-h">
               Highlighted text <span className="ds-demo-count">{marks.length}</span>
-            </h4>
+            </p>
             {marks.length === 0 ? (
               <p className="ds-demo-empty" role="status">
                 Pick the marker and drag across words on the page.
@@ -128,12 +128,12 @@ export default function DemoPdf(): ReactElement {
             )}
           </section>
           <section className={"ds-demo-jsec" + (showJson ? " open" : "")}>
-            <h4 className="ds-demo-h">
+            <p className="ds-demo-h">
               <button type="button" className="ds-demo-toggle" aria-expanded={showJson} onClick={() => setShowJson((v) => !v)}>
                 <span>Saved as JSON</span>
                 <i aria-hidden="true">{showJson ? "−" : "+"}</i>
               </button>
-            </h4>
+            </p>
             {showJson && <JsonView json={json} lines={24} label="Annotations as JSON" />}
           </section>
         </aside>

@@ -5,7 +5,9 @@
  *
  * The server HTML (and the first client render) is a fixed-size placeholder with an accessible label, nothing else:
  * `@n-uf/doodl-react`, react-pdf and pdf.js live in the dynamic chunks below, which are requested when the placeholder
- * comes within ~400px of the viewport (never at page load). The placeholder has the demo's final height, so nothing
+ * comes within ~400px of the viewport and the browser has had an idle moment after hydration, so the chunks never
+ * compete with the page's first paint or its first interactions. (A demo that is already in range at load, near the
+ * top of a short page, loads right after that idle moment.) The placeholder has the demo's final height, so nothing
  * moves when the demo appears.
  *
  *   <LazyDemo kind="text" />   a Doodl canvas over a short text (React drawing canvas page)
@@ -15,11 +17,10 @@
 
 import dynamic from "next/dynamic";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import type { DemoKind } from "@/lib/site-types";
 import "./lazy-demo.css";
 
-export type LazyDemoKind = "text" | "pdf" | "json";
-
-const LABELS: Record<LazyDemoKind, string> = {
+const LABELS: Record<DemoKind, string> = {
   text: "Live demo: a drawing canvas over sample text",
   json: "Live demo: a drawing canvas and its JSON state",
   pdf: "Live demo: highlight and annotate a sample PDF page",
@@ -52,28 +53,54 @@ class DemoBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   }
 }
 
-export function LazyDemo({ kind }: { kind: LazyDemoKind }): ReactNode {
+export function LazyDemo({ kind }: { kind: DemoKind }): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [near, setNear] = useState(false);
 
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true); // eslint-disable-line react-hooks/set-state-in-effect
-      return;
+    // Two conditions, in either order: the placeholder is in range, and the browser has been idle once after hydration.
+    let inRange = typeof IntersectionObserver === "undefined";
+    let idle = false;
+    let done = false;
+    const go = (): void => {
+      if (inRange && idle && !done) {
+        done = true;
+        setNear(true);
+      }
+    };
+    const onIdle = (): void => {
+      idle = true;
+      go();
+    };
+    let idleHandle: number;
+    let idleIsCallback = false;
+    if (typeof window.requestIdleCallback === "function") {
+      idleIsCallback = true;
+      idleHandle = window.requestIdleCallback(onIdle, { timeout: 2500 });
+    } else {
+      idleHandle = window.setTimeout(onIdle, 1200);
     }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setNear(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: "400px 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
+    let io: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            inRange = true;
+            io?.disconnect();
+            go();
+          }
+        },
+        { rootMargin: "400px 0px" },
+      );
+      io.observe(el);
+    }
+    return () => {
+      io?.disconnect();
+      if (idleIsCallback) window.cancelIdleCallback(idleHandle);
+      else window.clearTimeout(idleHandle);
+    };
   }, []);
 
   const Demo = DEMOS[kind];
