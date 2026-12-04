@@ -7,6 +7,9 @@
 // - the package code without the core (`index.ts`, the core left external): at most 24.5 kB gzip (the 15 kB design figure is deferred to a later trimming stage);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
 // - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 55 kB gzip;
+// - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
+//   "production" and react external: at most 300 bytes gzip (184 measured), and none of the overlay in it (the dynamic import is
+//   dead code there, so the wrapper is all that is left);
 // and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking),
 // and that the core is reached only by its package name (no deep path, no relative path out of the package; the built
 // package code imports nothing else, and the `/format` entry nothing at all).
@@ -37,9 +40,10 @@ export function gzipBytes(text) {
 export const BUDGETS = {
   packageWithoutCore: 24_500,
   embedWithCore: 55_000,
+  reactWrapperInProduction: 300,
 };
 
-async function bundle(outDir, name, entry, { format, external }) {
+async function bundle(outDir, name, entry, { format, external, production }) {
   await build({
     entry: { [name]: join(root, entry) },
     outDir,
@@ -53,10 +57,12 @@ async function bundle(outDir, name, entry, { format, external }) {
     dts: false,
     silent: true,
     config: false,
-    ...(external ? { external: ["@n-uf/doodl"] } : { noExternal: [/.*/] }),
+    ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/] }),
     esbuildOptions(options) {
       // The core from its TypeScript source: no `pnpm build` of the core first.
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
+      // A production build of an app: a bundler replaces this, and what sits behind it is dead code.
+      if (production) options.define = { "process.env.NODE_ENV": '"production"' };
     },
     outExtension: () => ({ js: ".js" }),
   });
@@ -64,7 +70,7 @@ async function bundle(outDir, name, entry, { format, external }) {
   return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code) };
 }
 
-/** Sizes of the three bundles, and the code of the `/format` one (for the "no core, no DOM" check). */
+/** Sizes of the bundles, and the code of the `/format` one (for the "no core, no DOM" check) and the `./react` one (for the "no overlay" check). */
 export async function measure() {
   // Each call builds into a folder of its own and removes it: tests (and `pnpm size`) may run side by side.
   const dir = join(outDir, `run-${randomUUID()}`);
@@ -72,7 +78,8 @@ export async function measure() {
     const lib = await bundle(dir, "lib", "index.ts", { format: "esm", external: true });
     const format = await bundle(dir, "format", "src/format.ts", { format: "esm", external: true });
     const embed = await bundle(dir, "embed", "src/embed.ts", { format: "iife", external: false });
-    return { lib, format, embed };
+    const react = await bundle(dir, "react", "src/react.ts", { format: "esm", external: true, production: true });
+    return { lib, format, embed, react };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -80,7 +87,8 @@ export async function measure() {
 
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist") continue;
+    // (Dot folders hold generated files, such as the Next fixture app's `.next`.)
+    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(path);
     else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) yield path;
@@ -175,6 +183,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = [
     ["package without the core (index)", sizes.lib.gzip, BUDGETS.packageWithoutCore],
     ["embed.js with the core", sizes.embed.gzip, BUDGETS.embedWithCore],
+    ["./react wrapper in a production build", sizes.react.gzip, BUDGETS.reactWrapperInProduction],
   ];
   let failed = false;
   for (const [label, size, budget] of rows) {
