@@ -8,12 +8,14 @@
 
 import { extractShapeText, type ExtractedText } from "@n-uf/doodl";
 import { getAnnotationDisplayInfo, getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doodl-react-pdf";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./icons";
 import type { StudioApi } from "./types";
 
 export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | null {
   const { selected, doc, textVersion, textScale, textLayerSelector } = api;
+  // closed for this shape; selecting another shape (or this one again later, after another) shows the card again
+  const [closedId, setClosedId] = useState<string | null>(null);
 
   const text = useMemo<ExtractedText | null>(() => {
     void textVersion;
@@ -31,8 +33,14 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
     }
   }, [selected, doc, textVersion, textScale, textLayerSelector]);
 
+  // a closed card stays closed only while that shape is the selection
+  const selectedId = selected?.shape.id ?? null;
+  useEffect(() => {
+    if (closedId !== null && selectedId !== closedId) setClosedId(null); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [selectedId, closedId]);
+
   const content = text?.content.replace(/\s+/g, " ").trim() ?? "";
-  if (!selected || !content) return null;
+  if (!selected || !content || closedId === selected.shape.id) return null;
 
   const label = getAnnotationDisplayInfo(selected.shape.type).label;
   const where = selected.page !== undefined ? ` · page ${selected.page}` : "";
@@ -48,10 +56,15 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
         <span>
           Text under the selection <i>{label + where}</i>
         </span>
-        <button type="button" onClick={copy} title="Copy this text">
-          <Icon name="copy" />
-          Copy
-        </button>
+        <span className="stb">
+          <button type="button" onClick={copy} title="Copy this text">
+            <Icon name="copy" />
+            Copy
+          </button>
+          <button type="button" className="stx" aria-label="Close" title="Close" onClick={() => setClosedId(selected.shape.id)}>
+            <Icon name="close" />
+          </button>
+        </span>
       </div>
       <p>{content}</p>
     </aside>
