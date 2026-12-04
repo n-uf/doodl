@@ -222,11 +222,15 @@ export function TextEditor({
         fontWeight: fontWeightValue,
         fontStyle,
         textAlign,
+        // The box is 4 px wider than the text on each side (padding), and the
+        // margin only moves its left edge. A percentage is taken of the padded
+        // box, so add back the 4 px (centre) or 8 px (right) of padding that
+        // would otherwise put the typed text left of where the canvas draws it.
         transform:
           textAlign === "center"
-            ? "translateX(-50%)"
+            ? "translateX(calc(-50% + 4px))"
             : textAlign === "right"
-              ? "translateX(-100%)"
+              ? "translateX(calc(-100% + 8px))"
               : undefined,
         // Opacity goes on the colour, not the box, so the edit outline stays visible
         color:
