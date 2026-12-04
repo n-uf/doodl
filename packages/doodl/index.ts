@@ -167,6 +167,7 @@ export {
   createEmptyState,
   createIdleDrawingState,
   DRAWING_STATE_VERSION,
+  SHAPE_VERSION,
 } from "./src/types/state";
 
 // =============================================================================
@@ -423,10 +424,12 @@ export {
   isValidMetadata,
   isValidState,
   mergeStates,
+  migrateShapes,
   repairState,
   serializeState,
   serializeToObject,
   StateError,
+  validateShapes,
 } from "./src/drivers";
 
 // =============================================================================

@@ -108,7 +108,9 @@ export {
   createEmptySelection,
   createEmptyState,
   createIdleDrawingState,
+  DRAWING_STATE_FORMAT,
   DRAWING_STATE_VERSION,
+  SHAPE_VERSION,
 } from "./state";
 
 // Performance

@@ -10,48 +10,27 @@
  */
 
 import { isValidShape } from "../shapes";
-import type { DrawingMetadata, DrawingState, DrawShape } from "../types";
-import { createEmptyState, DRAWING_STATE_VERSION } from "../types";
+import type { DrawingState, DrawShape } from "../types";
+import {
+  createEmptyState,
+  DRAWING_STATE_FORMAT,
+  DRAWING_STATE_VERSION,
+  SHAPE_VERSION,
+} from "../types";
+import {
+  isValidMetadata,
+  orderEnvelope,
+  readState,
+  StateError,
+} from "./state-format";
 
-// =============================================================================
-// ERROR
-// =============================================================================
-
-/**
- * State operation error
- */
-export class StateError extends Error {
-  constructor(
-    message: string,
-    public details?: unknown
-  ) {
-    super(message);
-    this.name = "StateError";
-  }
-}
+// The error class and the metadata check live in state-format (the reader needs
+// them); they are part of this driver's public surface.
+export { isValidMetadata, StateError };
 
 // =============================================================================
 // VALIDATION
 // =============================================================================
-
-/**
- * Validate drawing metadata
- */
-export function isValidMetadata(obj: unknown): obj is DrawingMetadata {
-  if (typeof obj !== "object" || obj === null) return false;
-
-  const meta = obj as DrawingMetadata;
-  if (meta.createdAt !== undefined && typeof meta.createdAt !== "string")
-    return false;
-  if (meta.modifiedAt !== undefined && typeof meta.modifiedAt !== "string")
-    return false;
-  if (meta.source !== undefined && typeof meta.source !== "string")
-    return false;
-  if (meta.pageIndex !== undefined && typeof meta.pageIndex !== "number")
-    return false;
-
-  return true;
-}
 
 /**
  * Validate drawing state structure
@@ -87,14 +66,17 @@ export function isValidState(obj: unknown): obj is DrawingState {
  * Serialize drawing state to JSON string
  */
 export function serializeState(state: DrawingState): string {
-  const serializable: DrawingState = {
+  const serializable = orderEnvelope({
     ...state,
+    format: DRAWING_STATE_FORMAT,
+    version: DRAWING_STATE_VERSION,
+    shapeVersion: SHAPE_VERSION,
     metadata: {
       ...state.metadata,
       modifiedAt: new Date().toISOString(),
       createdAt: state.metadata?.createdAt ?? new Date().toISOString(),
     },
-  };
+  });
 
   return JSON.stringify(serializable, null, 2);
 }
@@ -122,16 +104,18 @@ export function deserializeState(json: string): DrawingState {
 
 /**
  * Deserialize drawing state from plain object
+ *
+ * Strict: reads like `importJSON` (earlier versions are converted, a file from
+ * a newer doodl throws), but a shape that is not valid is an error here, not
+ * dropped. Use `importJSON` or `repairState` to load what can be loaded.
  */
 export function deserializeFromObject(obj: unknown): DrawingState {
-  if (!isValidState(obj)) {
+  const { state, dropped } = readState(obj);
+  const metadata = (obj as { metadata?: unknown }).metadata;
+  if (dropped > 0 || (metadata !== undefined && !isValidMetadata(metadata))) {
     throw new StateError("Invalid drawing state structure", obj);
   }
-
-  // Version mismatch - future migrations would be applied here
-  // For now, we accept older versions but the caller can check obj.version if needed
-
-  return obj;
+  return state;
 }
 
 // =============================================================================
@@ -156,7 +140,9 @@ export function mergeStates(
   const baseShapes = base.shapes.filter((s) => !overlayIds.has(s.id));
 
   return {
+    format: DRAWING_STATE_FORMAT,
     version: DRAWING_STATE_VERSION,
+    shapeVersion: SHAPE_VERSION,
     shapes: [...baseShapes, ...overlay.shapes],
     metadata: {
       createdAt:
