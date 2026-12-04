@@ -10,12 +10,12 @@ export const SITE_TITLE = "DOODL: canvas drawing and annotation for the web";
 export const SITE_DESCRIPTION =
   "Draw and annotate in the browser: freehand, shapes and text markup on a canvas or on PDF pages, with JSON export. The DOODL library studio by n-uf.";
 
-/** Share image: a 1200×630 capture of the studio's sample PDF with sample marks (public/og.png). */
+/** Share image: a 1200×630 capture of the studio on the sample memo with sample marks (public/og.png). `?v=2` busts caches of the old card. */
 export const SHARE_IMAGE = {
-  url: "/og.png",
+  url: "/og.png?v=2",
   width: 1200,
   height: 630,
-  alt: "The DOODL studio showing a sample PDF page marked up with a highlight, a rectangle, an ellipse and a freehand line",
+  alt: "The doodl studio: a sample memo with two highlights, a circled phrase and a freehand line above the drawing tools",
 };
 
 /** Open Graph fields shared by the layout and the home (which sets its own og:url, see app/page.tsx). */
