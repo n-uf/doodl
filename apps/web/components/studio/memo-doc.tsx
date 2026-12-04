@@ -100,10 +100,12 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
       const h0 = h;
       const sgx = corner.includes("w") ? -1 : 1;
       const sgy = corner.includes("n") ? -1 : 1;
+      // the page is centred, so its width changes by twice the pointer travel; it hangs from the top, so its height follows the pointer 1:1
+      const avail = Math.max(MIN_W, (internal.deskRef.current?.clientWidth ?? MAX_W) - 40);
       const move = (ev: PointerEvent) => {
         setMemoSize({
-          w: Math.max(MIN_W, Math.min(MAX_W, w0 + 2 * sgx * (ev.clientX - sx))),
-          h: Math.max(MIN_H, h0 + 2 * sgy * (ev.clientY - sy)),
+          w: Math.max(MIN_W, Math.min(MAX_W, avail, w0 + 2 * sgx * (ev.clientX - sx))),
+          h: Math.max(MIN_H, h0 + sgy * (ev.clientY - sy)),
         });
       };
       const up = () => {
@@ -116,7 +118,7 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", up);
     },
-    [w, h, setMemoSize],
+    [w, h, setMemoSize, internal.deskRef],
   );
 
   return (

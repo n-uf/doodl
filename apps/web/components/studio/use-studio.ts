@@ -43,7 +43,7 @@ import {
   type ThemeMode,
 } from "./types";
 
-export const SAMPLE_PDF = "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf";
+const SAMPLE_PDF = "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf";
 const SAMPLE_PDF_NAME = "Agreement.pdf";
 const PREFS_KEY = "doodl-studio-prefs";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -201,31 +201,37 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [style, setStyleState] = useState<ShapeStyle>({ ...BASE_STYLE });
   const shapeStyleRef = useRef<ShapeStyle>({ ...BASE_STYLE });
 
-  const setTool = useCallback((t: DrawTool) => {
-    setToolState(t);
-    doodlRef.current?.setTool(t);
-    if (t === "text-highlight") {
-      setStyleState({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
-      doodlRef.current?.setStyle({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
-    } else if (t === "text") {
-      // Notes are plain filled text (an outline would make them bold and squashed): the line colour becomes the text colour.
-      const base = shapeStyleRef.current;
-      const note = { ...base, fill: base.stroke && base.stroke !== "none" ? base.stroke : "#2f6df6", fillOpacity: 1, stroke: "none", strokeWidth: 0 };
-      setStyleState(note);
-      doodlRef.current?.setStyle(note);
-    } else {
-      setStyleState({ ...shapeStyleRef.current });
-      doodlRef.current?.setStyle({ ...shapeStyleRef.current });
-    }
+  const styleRef = useRef<ShapeStyle>({ ...BASE_STYLE });
+  const toolRef = useRef<DrawTool>("select");
+  const applyStyle = useCallback((next: ShapeStyle) => {
+    styleRef.current = next;
+    setStyleState(next);
+    doodlRef.current?.setStyle(next);
   }, []);
-  const setStyle = useCallback((patch: Partial<ShapeStyle>) => {
-    setStyleState((prev) => {
-      const next = { ...prev, ...patch };
-      doodlRef.current?.setStyle(next);
-      if (tool !== "text-highlight") shapeStyleRef.current = next;
-      return next;
-    });
-  }, [tool]);
+
+  const setTool = useCallback(
+    (t: DrawTool) => {
+      toolRef.current = t;
+      setToolState(t);
+      doodlRef.current?.setTool(t);
+      if (t === "text-highlight") applyStyle({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
+      else if (t === "text") {
+        // Notes are plain filled text (an outline would make them bold and squashed): the line colour becomes the text colour.
+        const base = shapeStyleRef.current;
+        applyStyle({ ...base, fill: base.stroke && base.stroke !== "none" ? base.stroke : "#2f6df6", fillOpacity: 1, stroke: "none", strokeWidth: 0 });
+      } else applyStyle({ ...shapeStyleRef.current });
+    },
+    [applyStyle],
+  );
+  const setStyle = useCallback(
+    (patch: Partial<ShapeStyle>) => {
+      const next = { ...styleRef.current, ...patch };
+      // the remembered shape style is the one of the drawing tools, not of the marker or the text note
+      if (toolRef.current !== "text-highlight" && toolRef.current !== "text") shapeStyleRef.current = next;
+      applyStyle(next);
+    },
+    [applyStyle],
+  );
 
   // ── memo shapes ─────────────────────────────────────────────────────────
   const [memoShapes, setMemoShapes] = useState<DrawShape[]>([]);
@@ -234,7 +240,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [memoSize, setMemoSize] = useState<{ w: number; h: number } | null>(null);
 
   // ── PDF state ───────────────────────────────────────────────────────────
-  const { annotations, setPageAnnotations, clearAllAnnotations, exportAnnotations, importAnnotations } = usePdfAnnotations();
+  const { annotations, setPageAnnotations, clearAllAnnotations, importAnnotations } = usePdfAnnotations();
   const [pdfDims, setPdfDims] = useState<{ width: number; height: number } | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [page, setPageState] = useState(1);
@@ -265,9 +271,12 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const scale = viewport.scale;
 
   const setScale = viewport.setScale;
-  const zoomIn = useCallback(() => setScale(clampScale(ZOOM_STEPS.find((s) => s > scale + 0.001) ?? 2)), [scale, setScale]);
+  const zoomIn = useCallback(
+    () => setScale(clampScale(ZOOM_STEPS.find((s) => s > scale + 0.001) ?? scale + 0.25)),
+    [scale, setScale],
+  );
   const zoomOut = useCallback(
-    () => setScale(clampScale([...ZOOM_STEPS].reverse().find((s) => s < scale - 0.001) ?? 0.5)),
+    () => setScale(clampScale([...ZOOM_STEPS].reverse().find((s) => s < scale - 0.001) ?? scale - 0.25)),
     [scale, setScale],
   );
   const zoomReset = viewport.resetZoom;
@@ -338,10 +347,21 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
 
   // ── find ────────────────────────────────────────────────────────────────
   const [findOpen, setFindOpenState] = useState(false);
-  const findPages = useMemo(
-    () => (doc !== "pdf" ? [] : view === "single" ? [page] : Array.from({ length: pageCount }, (_, i) => i + 1)),
-    [doc, view, page, pageCount],
-  );
+  // Zoom or fit changes redraw the text layers, so the find highlights are searched again once the scale settles.
+  const [settledScale, setSettledScale] = useState(scale);
+  useEffect(() => {
+    const t = setTimeout(() => setSettledScale(scale), 350);
+    return () => clearTimeout(t);
+  }, [scale]);
+  // Find searches the pages whose text layer is on screen now (scroll view mounts only the pages near the viewport);
+  // the list is rebuilt as pages render, scroll in or change zoom, so usePdfFind searches again.
+  const [findPages, setFindPages] = useState<number[]>([]);
+  useEffect(() => {
+    const desk = deskRef.current;
+    const next =
+      doc === "pdf" && desk ? [...getAnnotationTextLayersByPage(PDF_TEXT_LAYER_SELECTOR, desk).keys()].sort((a, b) => a - b) : [];
+    setFindPages((prev) => (prev.length === next.length && prev.every((p, i) => p === next[i]) ? prev : next));
+  }, [doc, view, page, pageCount, settledScale, textVersion]);
   const getFindTextLayer = useCallback((p: number): HTMLElement | null => {
     const desk = deskRef.current;
     if (!desk) return null;
@@ -357,23 +377,26 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     [find],
   );
 
-  // Locate the active match: swap to its page (single view) or scroll its page into view, then flash it.
+  // Locate the active match once per next/previous step (not on every scroll): scroll it to the middle, then ping it.
+  const lastLocate = useRef(0);
   useEffect(() => {
-    if (doc !== "pdf" || !find.activeMatch) return;
-    if (view === "single" && find.activeMatch.page !== page) setPageState(find.activeMatch.page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per locateToken bump
-  }, [find.locateToken]);
-  useEffect(() => {
-    if (doc !== "pdf" || !find.activeMatch) return;
     const m = find.activeMatch;
-    if (view === "single") {
-      if (m.page === page) ctrlOf(page)?.ping(m.shapeId, { type: "locateFlash" });
-      return;
+    if (doc !== "pdf" || !m || find.locateToken === lastLocate.current) return;
+    lastLocate.current = find.locateToken;
+    const desk = deskRef.current;
+    if (view === "scroll" && desk) {
+      const pageEl = desk.querySelector<HTMLElement>(`.pcont[data-pn="${m.page}"]`);
+      const shape = find.getShapesForPage(m.page).find((s) => s.id === m.shapeId);
+      if (pageEl && shape) {
+        const dr = desk.getBoundingClientRect();
+        const pr = pageEl.getBoundingClientRect();
+        const b = getShapeBounds(shape);
+        const y = desk.scrollTop + (pr.top - dr.top) + (b.y + b.height / 2) * scale;
+        desk.scrollTo({ top: Math.max(0, y - dr.height / 2), behavior: "smooth" });
+      }
     }
-    const el = deskRef.current?.querySelector<HTMLElement>(`.pcont[data-pn="${m.page}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per locateToken bump
-  }, [find.locateToken, page, doc, view]);
+    ctrlOf(m.page)?.ping(m.shapeId, { type: "locateFlash" });
+  }, [find.locateToken, find.activeMatch, find.getShapesForPage, doc, view, scale, ctrlOf]);
 
   // ── shapes (entries, counts) ────────────────────────────────────────────
   const pdfEntries = useMemo<ShapeEntry[]>(() => {
@@ -398,32 +421,60 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     return c;
   }, [annotations]);
 
-  // autosave a saved drawing, as the previous studio did
-  const autosave = useRef(currentDrawingId);
-  useEffect(() => {
-    autosave.current = currentDrawingId;
-  }, [currentDrawingId]);
+  // A saved drawing keeps saving while you edit the document it was saved from (as the previous studio did).
+  // It runs from the edit callbacks only, never on mount or on a document switch, so opening a drawing never wipes it.
   const flatShapes = useMemo(() => entries.map((e) => e.shape), [entries]);
+  const autosave = useRef<{ id: string | null; doc: DocKind | null }>({ id: currentDrawingId, doc: null });
   useEffect(() => {
-    if (autosave.current) updateDrawing(autosave.current, flatShapes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the shapes change
-  }, [flatShapes]);
+    autosave.current.id = currentDrawingId;
+  }, [currentDrawingId]);
+  const autosaveShapes = useCallback(
+    (from: DocKind, shapes: DrawShape[]) => {
+      const a = autosave.current;
+      if (a.id && (a.doc === null || a.doc === from)) {
+        a.doc = from;
+        updateDrawing(a.id, shapes);
+      }
+    },
+    [updateDrawing],
+  );
+  const annotationsRef = useRef(annotations);
+  useEffect(() => {
+    annotationsRef.current = annotations;
+  }, [annotations]);
 
   // ── surface callbacks ───────────────────────────────────────────────────
-  const onMemoShapes = useCallback((shapes: DrawShape[]) => setMemoShapes(shapes.filter((s) => resolveBehavior(s.behavior).persisted)), []);
+  const onMemoShapes = useCallback(
+    (raw: DrawShape[]) => {
+      const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
+      setMemoShapes(shapes);
+      autosaveShapes("memo", shapes);
+    },
+    [autosaveShapes],
+  );
   const onMemoSelection = useCallback((ids: string[]) => setMemoSel(ids), []);
   const onMemoHistory = useCallback((h: { canUndo: boolean; canRedo: boolean }) => setMemoHist(h), []);
   const onMemoStyle = useCallback((s: ShapeStyle) => {
-    setStyleState((prev) => ({ ...prev, ...s }));
+    styleRef.current = { ...styleRef.current, ...s };
+    setStyleState(styleRef.current);
   }, []);
-  const onMemoTool = useCallback((t: DrawTool) => setToolState(t), []);
+  const onMemoTool = useCallback((t: DrawTool) => {
+    toolRef.current = t;
+    setToolState(t);
+  }, []);
 
   const onPageShapes = useCallback(
     (p: number, raw: DrawShape[]) => {
       lastEdited.current = p;
-      setPageAnnotations(p, raw.filter((s) => resolveBehavior(s.behavior).persisted));
+      const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
+      const next = new Map(annotationsRef.current);
+      if (shapes.length) next.set(p, shapes);
+      else next.delete(p);
+      annotationsRef.current = next;
+      setPageAnnotations(p, shapes);
+      autosaveShapes("pdf", [...next.keys()].sort((a, b) => a - b).flatMap((k) => next.get(k) ?? []));
     },
-    [setPageAnnotations],
+    [setPageAnnotations, autosaveShapes],
   );
   const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
     setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
@@ -452,9 +503,19 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     const desk = deskRef.current;
     if (!desk) return;
     const h = () => refreshSelection();
+    // a press on a page drops the selections of the other pages, so there is one selection at a time
+    const down = (e: PointerEvent) => {
+      const p = Number((e.target as Element | null)?.closest?.<HTMLElement>(".pcont")?.dataset.pn);
+      if (!p) return;
+      pageRefs.current.forEach((r, q) => {
+        if (q !== p) r.current?.select([]);
+      });
+    };
+    desk.addEventListener("pointerdown", down, true);
     desk.addEventListener("pointerup", h);
     window.addEventListener("keyup", h);
     return () => {
+      desk.removeEventListener("pointerdown", down, true);
       desk.removeEventListener("pointerup", h);
       window.removeEventListener("keyup", h);
     };
@@ -463,14 +524,16 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   // ── history ─────────────────────────────────────────────────────────────
   const pdfCanUndo = Object.values(pageHist).some((h) => h.canUndo);
   const pdfCanRedo = Object.values(pageHist).some((h) => h.canRedo);
+  // the page to undo / redo on: the last edited one, then the current one, then any with live history
   const pickPage = useCallback(
     (kind: "canUndo" | "canRedo") => {
-      if (pageHist[lastEdited.current]?.[kind]) return lastEdited.current;
-      if (pageHist[page]?.[kind]) return page;
-      const k = Object.keys(pageHist).find((p) => pageHist[Number(p)]?.[kind]);
-      return k ? Number(k) : null;
+      const live = (p: number) => {
+        const c = ctrlOf(p);
+        return !!c && (kind === "canUndo" ? c.canUndo() : c.canRedo());
+      };
+      return [lastEdited.current, page, ...Object.keys(pageHist).map(Number)].find(live) ?? null;
     },
-    [pageHist, page],
+    [pageHist, page, ctrlOf],
   );
   const undo = useCallback(() => {
     if (doc === "memo") doodlRef.current?.undo();
@@ -499,6 +562,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       }
       const c = ctrlOf(p);
       if (c) {
+        // one selection at a time across pages
+        pageRefs.current.forEach((r, q) => {
+          if (q !== p) r.current?.select([]);
+        });
         c.select([id]);
         refreshSelection();
       } else if (tries < 20) setTimeout(() => trySelect(id, p, tries + 1), 100);
@@ -532,9 +599,22 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     [entryOf, ctrlOf, setPageAnnotations, annotations],
   );
   const deleteSelected = useCallback(() => {
-    if (doc === "memo") doodlRef.current?.deleteSelected();
-    else selectedIds.forEach(remove);
-  }, [doc, selectedIds, remove]);
+    if (doc === "memo") {
+      doodlRef.current?.deleteSelected();
+      return;
+    }
+    // pages with a live layer remove through it; the others are rewritten once per page
+    const rest = new Map<number, Set<string>>();
+    selectedIds.forEach((id) => {
+      const e = entries.find((x) => x.shape.id === id);
+      if (!e || e.page === undefined) return;
+      const c = ctrlOf(e.page);
+      if (c) c.removeShape(id);
+      else rest.set(e.page, (rest.get(e.page) ?? new Set()).add(id));
+    });
+    rest.forEach((ids, p) => setPageAnnotations(p, (annotations.get(p) ?? []).filter((s) => !ids.has(s.id))));
+    setPdfSel([]);
+  }, [doc, selectedIds, entries, ctrlOf, setPageAnnotations, annotations]);
   const clear = useCallback(() => {
     if (doc === "memo") doodlRef.current?.clear();
     else {
@@ -548,36 +628,42 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [flashId, setFlashId] = useState<string | null>(null);
   const [flash, setFlash] = useState<FlashRect | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const computeFlash = useCallback((): FlashRect | null => {
-    if (!flashId) return null;
-    const e = entryOf(flashId);
+  // the outline rect of a shape in `.card` coordinates, from the latest state (callers run in timers)
+  const latest = useRef({ entries, view, page, scale });
+  useEffect(() => {
+    latest.current = { entries, view, page, scale };
+  });
+  const computeFlashFor = useCallback((id: string | null): FlashRect | null => {
     const card = cardRef.current;
-    if (!e || !card) return null;
+    if (!id || !card) return null;
+    const { entries: es, view: v, page: pg, scale: sc } = latest.current;
+    const e = es.find((x) => x.shape.id === id);
+    if (!e) return null;
     let origin: HTMLElement | null;
     let z = 1;
     if (e.page === undefined) origin = card.querySelector<HTMLElement>("#memo");
     else {
-      if (view === "single" && e.page !== page) return null;
+      if (v === "single" && e.page !== pg) return null;
       origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${e.page}"] .react-pdf__Page`);
-      z = scale;
+      z = sc;
     }
     if (!origin) return null;
     const b = getShapeBounds(e.shape);
     const or = origin.getBoundingClientRect();
     const cr = card.getBoundingClientRect();
     return { x: or.left - cr.left + b.x * z - 4, y: or.top - cr.top + b.y * z - 4, w: b.width * z + 8, h: b.height * z + 8 };
-  }, [flashId, entryOf, view, page, scale]);
+  }, []);
   useEffect(() => {
-    setFlash(computeFlash()); // eslint-disable-line react-hooks/set-state-in-effect
+    setFlash(computeFlashFor(flashId)); // eslint-disable-line react-hooks/set-state-in-effect
     const desk = deskRef.current;
     if (!flashId || !desk) return;
     let raf = 0;
     const h = () => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; setFlash(computeFlash()); });
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; setFlash(computeFlashFor(flashId)); });
     };
     desk.addEventListener("scroll", h, { passive: true });
     return () => desk.removeEventListener("scroll", h);
-  }, [flashId, computeFlash]);
+  }, [flashId, computeFlashFor, entries, view, page, scale]);
   const hover = useCallback((id: string | null) => {
     if (flashTimer.current) clearTimeout(flashTimer.current);
     setFlashId(id);
@@ -592,7 +678,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         const desk = deskRef.current;
         const card = cardRef.current;
         if (!desk || !card) return;
-        const r = computeFlash();
+        const r = computeFlashFor(id);
         if (!r && tries < 15) return void setTimeout(() => go(tries + 1), 100);
         if (r) {
           const dr = desk.getBoundingClientRect();
@@ -605,7 +691,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       if (flashTimer.current) clearTimeout(flashTimer.current);
       flashTimer.current = setTimeout(() => setFlashId(null), 1800);
     },
-    [entryOf, select, computeFlash],
+    [entryOf, select, computeFlashFor],
   );
 
   // ── marker FX ───────────────────────────────────────────────────────────
@@ -634,8 +720,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   // ── data / export / save ────────────────────────────────────────────────
   const json = useMemo(() => {
     if (doc === "memo") return JSON.stringify({ shapes: memoShapes }, null, 2);
-    return JSON.stringify(JSON.parse(exportAnnotations()), null, 2);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- exportAnnotations reads a ref; `annotations` is the trigger
+    const pages = [...annotations.entries()]
+      .filter(([, shapes]) => shapes.length > 0)
+      .sort(([a], [b]) => a - b)
+      .map(([pageNumber, shapes]) => ({ pageNumber, shapes }));
+    return JSON.stringify({ version: 1, pages }, null, 2);
   }, [doc, memoShapes, annotations]);
   const importJson = useCallback(
     (text: string): boolean => {
@@ -670,9 +759,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const saveDrawing = useCallback(
     (name: string) => {
       persistDrawing(name, flatShapes);
+      autosave.current.doc = doc; // later edits of this document keep the saved drawing current
       toast(`Saved “${name}”`);
     },
-    [persistDrawing, flatShapes, toast],
+    [persistDrawing, flatShapes, toast, doc],
   );
 
   // ── doc switching / opening a PDF ───────────────────────────────────────
@@ -766,6 +856,31 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setTool]);
+
+  // Every Doodl instance (the hidden memo, each mounted PDF page) listens for Undo / Redo / Delete on the window, so a
+  // key press would act on all of them. The studio takes these keys first, in the capture phase, and runs them on the
+  // open document only.
+  const actions = useRef({ undo, redo, deleteSelected });
+  useEffect(() => {
+    actions.current = { undo, redo, deleteSelected };
+  });
+  useEffect(() => {
+    const onCapture = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || isEditableKeyboardTarget(e.composedPath?.()[0] ?? e.target)) return;
+      const key = e.key.toLowerCase();
+      const mod = e.metaKey || e.ctrlKey;
+      let run: (() => void) | null = null;
+      if (mod && !e.altKey && key === "z") run = e.shiftKey ? actions.current.redo : actions.current.undo;
+      else if (mod && !e.altKey && key === "y") run = actions.current.redo;
+      else if (!mod && (e.key === "Delete" || e.key === "Backspace")) run = actions.current.deleteSelected;
+      if (!run) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run();
+    };
+    window.addEventListener("keydown", onCapture, true);
+    return () => window.removeEventListener("keydown", onCapture, true);
+  }, []);
 
   // Outside clicks close the Data / FX / Shortcuts panel.
   useEffect(() => {

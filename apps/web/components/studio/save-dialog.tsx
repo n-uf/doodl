@@ -39,7 +39,12 @@ function SaveDialogBody({ api }: { api: StudioApi }) {
         if (e.target === e.currentTarget) setSaveOpen(false);
       }}
     >
-      <form className="modal" role="dialog" aria-label="Save drawing" onSubmit={submit} onKeyDown={(e) => e.stopPropagation()}>
+      <form className="modal" role="dialog" aria-label="Save drawing" onSubmit={submit}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setSaveOpen(false);
+          e.stopPropagation();
+        }}
+      >
         <h4>Save drawing</h4>
         <input
           ref={inputRef}

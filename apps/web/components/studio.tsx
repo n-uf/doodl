@@ -7,7 +7,7 @@
  * Built on @n-uf/doodl (engine), @n-uf/doodl-react (memo canvas, page layers) and @n-uf/doodl-react-pdf.
  */
 
-import React, { useCallback, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
 import { DocHeader, MobileTop } from "./studio/doc-header";
 import { MemoDoc } from "./studio/memo-doc";
@@ -18,26 +18,55 @@ import { Sidebar } from "./studio/sidebar";
 import { StatusChip } from "./studio/status-chip";
 import { StudioPanel } from "./studio/studio-panel";
 import { Toast } from "./studio/toast";
-import { useStudioController } from "./studio/use-studio";
+import type { StudioApi } from "./studio/types";
+import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
+
+/** The status chip with the pointer position in page units. It owns the pointer state, so a mouse move re-renders only the chip. */
+function PointerChip({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  const scaleRef = useRef(internal.pdfScale);
+  useEffect(() => {
+    scaleRef.current = internal.pdfScale;
+  });
+  useEffect(() => {
+    const desk = internal.deskRef.current;
+    if (!desk) return;
+    let raf = 0;
+    let last: PointerEvent | null = null;
+    const update = () => {
+      raf = 0;
+      const e = last;
+      if (!e) return;
+      const t = e.target as Element | null;
+      const pdfPage = t?.closest?.<HTMLElement>(".pcont");
+      const origin = pdfPage ?? t?.closest?.<HTMLElement>("#memo");
+      if (!origin) return setPointer(null);
+      const r = origin.getBoundingClientRect();
+      const z = pdfPage ? scaleRef.current : 1;
+      setPointer({ x: Math.round((e.clientX - r.left) / z), y: Math.round((e.clientY - r.top) / z) });
+    };
+    const move = (e: PointerEvent) => {
+      last = e;
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    const leave = () => {
+      last = null;
+      setPointer(null);
+    };
+    desk.addEventListener("pointermove", move, { passive: true });
+    desk.addEventListener("pointerleave", leave);
+    return () => {
+      desk.removeEventListener("pointermove", move);
+      desk.removeEventListener("pointerleave", leave);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [internal.deskRef]);
+  return <StatusChip api={api} pointer={pointer} />;
+}
 
 export function Studio(): React.ReactElement {
   const { api, internal } = useStudioController();
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
-
-  // pointer position in page units, for the status chip
-  const onPointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      const t = e.target as Element;
-      const pdfPage = t.closest?.<HTMLElement>(".pcont");
-      const origin = pdfPage ?? t.closest?.<HTMLElement>("#memo");
-      if (!origin) return setPointer(null);
-      const r = origin.getBoundingClientRect();
-      const z = pdfPage ? internal.pdfScale : 1;
-      setPointer({ x: Math.round((e.clientX - r.left) / z), y: Math.round((e.clientY - r.top) / z) });
-    },
-    [internal.pdfScale],
-  );
 
   const bar = <BottomPanel api={api} />;
 
@@ -60,13 +89,7 @@ export function Studio(): React.ReactElement {
             <DocHeader api={api} />
             <PdfBar api={api} />
           </div>
-          <div
-            className="desk"
-            id="desk"
-            ref={internal.deskRef}
-            onPointerMove={onPointerMove}
-            onPointerLeave={() => setPointer(null)}
-          >
+          <div className="desk" id="desk" ref={internal.deskRef}>
             <div className="stage" id="stage">
               <MemoDoc api={api} internal={internal} />
               <PdfDoc api={api} internal={internal} />
@@ -77,7 +100,7 @@ export function Studio(): React.ReactElement {
             hidden={!api.flash}
             style={api.flash ? { left: api.flash.x, top: api.flash.y, width: api.flash.w, height: api.flash.h } : undefined}
           />
-          <StatusChip api={api} pointer={pointer} />
+          <PointerChip api={api} internal={internal} />
           {!internal.isPhone && bar}
         </div>
         <div className="tray" id="tray">

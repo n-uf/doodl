@@ -76,7 +76,10 @@ export function StudioPanel({ api }: { api: StudioApi }) {
             aria-label="State JSON"
             value={text}
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") api.setPanel(null);
+              e.stopPropagation();
+            }}
           />
           <div className="drow">
             <button type="button" id="copy" onClick={copy}>
