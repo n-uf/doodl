@@ -52,3 +52,44 @@ describe("the core is imported by name only", () => {
     expect(await script.findNamespaceImports()).toEqual([]);
   });
 });
+
+describe("the core is reached by its package name only", () => {
+  // The statements are built from parts, so this file does not match its own rule.
+  const core = ["@n-uf", "doodl"].join("/");
+  const up = (levels: number, ...rest: string[]) => [...Array<string>(levels).fill(".."), ...rest].join("/");
+  const inPackage = join(__dirname, "..", "anchor.ts");
+
+  it("finds a deep path into the core and a relative path out of the package", () => {
+    expect(script.strayCoreImports(`import { x } from "${core}/dist/index.js";`)).toHaveLength(1);
+    expect(script.strayCoreImports(`const m = await import("${core}/src/index");`)).toHaveLength(1);
+    expect(script.strayCoreImports(`import { x } from "${up(3, "doodl", "src", "index")}";`, inPackage)).toHaveLength(1);
+    expect(script.strayCoreImports(`export { x } from '${up(2, "doodl", "index")}'`, join(__dirname, "..", "..", "index.ts"))).toHaveLength(1);
+  });
+
+  it("leaves the package name, other packages and paths inside the package alone", () => {
+    expect(script.strayCoreImports(`import { x } from "${core}";`, inPackage)).toEqual([]);
+    expect(script.strayCoreImports(`import type { Shape } from "${core}";`, inPackage)).toEqual([]);
+    expect(script.strayCoreImports(`import { x } from "${core}-react";`, inPackage)).toEqual([]);
+    expect(script.strayCoreImports(`import { x } from "./notes";`, inPackage)).toEqual([]);
+    expect(script.strayCoreImports(`import { x } from "${up(2, "index")}";`, join(__dirname, "..", "__browser__", "overlay-fixture", "entry.ts"))).toEqual([]);
+  });
+
+  it("finds the imports of a built module, and flags a namespace import or an import it does not allow", () => {
+    const code = `import{a as b}from"${core}";import*as n from"${core}";import"x/side-effect";const s="copied from \\"here\\"";export{b};`;
+    expect(script.bundleImports(code).map((i: { specifier: string }) => i.specifier)).toEqual([core, core, "x/side-effect"]);
+    expect(script.strayBundleImports(code, [core])).toEqual([`import * from "${core}"`, 'import from "x/side-effect"']);
+    expect(script.strayBundleImports(`import{a}from"${core}";`, [core])).toEqual([]);
+    expect(script.strayBundleImports(`import{a}from"${core}";`, [])).toEqual([`import from "${core}"`]);
+    // tsup writes single quotes.
+    expect(script.strayBundleImports(`import {a}from'${core}';var x;import('y/z')`, [core])).toEqual(['import from "y/z"']);
+  });
+
+  it("has none in the package source, and the built package code and /format entry import only what they may", async () => {
+    expect(await script.findStrayCoreImports()).toEqual([]);
+    const sizes = await script.measure();
+    expect(script.strayBundleImports(sizes.lib.code, [core])).toEqual([]);
+    expect(script.strayBundleImports(sizes.format.code, [])).toEqual([]);
+    // The check sees the core's named imports at all (so it would see a stray one).
+    expect(script.bundleImports(sizes.lib.code).length).toBeGreaterThan(0);
+  }, 120_000);
+});
