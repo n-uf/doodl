@@ -603,4 +603,33 @@
 .dl[data-theme=dark] #memo.doc.site{background:transparent}
 .dl .site .memo-in{padding:0;font-size:inherit}
 .dl #memo[data-over-link] canvas{cursor:pointer!important}
+
+/* ---- stage 2: floating toolbars stand up near a side edge (use-floating-layout.ts sets data-vert) ----
+   Same 30px width as the horizontal pill is high; icon-only columns, the chip as stacked label/value rows, the find bar as a column. */
+@media (min-width:641px){
+.dl .chip[data-vert]{flex-direction:column;align-items:stretch;height:auto;width:98px;padding:4px 0;border-radius:15px;gap:0}
+.dl .chip[data-vert]>span{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 12px;border-left:0}
+.dl .chip[data-vert]>span+span{border-top:1px solid var(--line)}
+.dl .chip[data-vert] u{font-size:9px}
+.dl .addr[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:9px 0;gap:7px;border-radius:15px;justify-content:center}
+.dl .addr[data-vert] .an{display:none}
+.dl .addr[data-vert] i{font-size:11px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.dl .dact[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:3px 0;border-radius:15px}
+.dl .dact[data-vert] .ab{width:24px;min-width:24px;padding:0;font-size:0;gap:0}
+.dl .dact[data-vert] .ab.wide{padding:0}
+.dl .dact[data-vert] .vs{width:14px;height:1px;margin:3px 0}
+.dl .pdfbar[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:3px 0;border-radius:15px;max-width:none;overflow:visible;gap:1px}
+.dl .pdfbar[data-vert] .tt,.dl .pdfbar[data-vert] .fl{display:none}
+.dl .pdfbar[data-vert] .pc{display:flex;flex-direction:column;align-items:center}
+.dl .pdfbar[data-vert] .ib{width:24px;height:24px}
+.dl .pdfbar[data-vert] .pg,.dl .pdfbar[data-vert] .zp{min-width:0;width:100%;height:auto;padding:3px 0;font-size:9.5px;line-height:1.15;text-align:center;border-radius:8px;white-space:normal}
+.dl .pdfbar[data-vert] .pg{font-size:8.5px;word-spacing:-2px}
+.dl .pdfbar[data-vert] .tx,.dl .pdfbar[data-vert] .fit{width:24px;min-width:24px;height:24px;padding:0;margin:0;justify-content:center;font-size:0;gap:0}
+.dl .pdfbar[data-vert] .fit .led{margin:0}
+.dl .pdfbar[data-vert] .sep{width:14px;height:1px;margin:3px 0}
+.dl #findhost[data-vert] .fb{flex-direction:column;align-items:stretch;height:auto;width:164px;padding:8px;border-radius:15px;gap:6px}
+.dl #findhost[data-vert] .fb .fin,.dl #findhost[data-vert] .fb input{width:100%}
+.dl #findhost[data-vert] .fb .aa{align-self:flex-start}
+.dl #findhost[data-vert] .fb .fc{text-align:left}
+}
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
