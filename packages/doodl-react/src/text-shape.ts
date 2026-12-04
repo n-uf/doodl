@@ -8,8 +8,8 @@
  */
 
 import {
-  createTextShape,
   DEFAULT_TEXT_STYLE,
+  generateShapeId,
   type ShapeStyle,
   type TextShape,
   type TextStyle,
@@ -43,14 +43,23 @@ export function createStyledTextShape(
   textStyle: TextStyle,
   drawingStyle: ShapeStyle
 ): TextShape {
-  return createTextShape(text, x, y, {
+  // The same literal as the core's text controller (so no `maxWidth` key, which
+  // `createTextShape` would add as undefined): the shapes are `toStrictEqual`
+  return {
+    id: generateShapeId(),
+    type: "text",
+    text,
+    x,
+    y,
     fontSize: textStyle.fontSize,
     fontFamily: textStyle.fontFamily,
     // "normal" is the shape's default, so it is left out, as the core does
-    fontWeight: textStyle.fontWeight === "normal" ? undefined : textStyle.fontWeight,
-    fontStyle: textStyle.fontStyle === "normal" ? undefined : textStyle.fontStyle,
+    fontWeight:
+      textStyle.fontWeight === "normal" ? undefined : textStyle.fontWeight,
+    fontStyle:
+      textStyle.fontStyle === "normal" ? undefined : textStyle.fontStyle,
     textAlign: textStyle.textAlign,
     textBaseline: "top",
     style: newTextShapeStyle(textStyle, drawingStyle),
-  });
+  };
 }

@@ -12,6 +12,7 @@
 
 import { userEvent } from "@vitest/browser/context";
 import {
+  createDoodl,
   getShapeBounds,
   registerBuiltinShapes,
   type ShapeStyle,
@@ -298,4 +299,85 @@ describe("double-click to edit", () => {
     });
     expect(texts()[0]!.style.fill).toBe("#c00");
   });
+});
+
+describe("new text from the inline editor and from the core's text tool", () => {
+  const styles: Array<{
+    name: string;
+    textStyle: Partial<TextStyle> | undefined;
+    initialStyle?: ShapeStyle;
+  }> = [
+    { name: "the default text style", textStyle: undefined },
+    {
+      name: "a full text style",
+      textStyle: {
+        fontFamily: "serif",
+        fontSize: 26,
+        fontWeight: "bold",
+        fontStyle: "italic",
+        textAlign: "center",
+        color: "#c00",
+        opacity: 0.5,
+      },
+    },
+    {
+      name: "a numeric weight and a drawing style",
+      textStyle: { fontWeight: 600, textAlign: "right" },
+      initialStyle: {
+        fill: "#0a0",
+        fillOpacity: 0.4,
+        stroke: "#f00",
+        strokeWidth: 3,
+      } as ShapeStyle,
+    },
+  ];
+
+  for (const { name, textStyle, initialStyle } of styles) {
+    it(`with ${name} they are the same shape, bar id and position`, async () => {
+      // The core's tool, driven by a real click; it asks `prompt` for the text
+      const realPrompt = window.prompt;
+      window.prompt = () => "hello";
+      let fromCore: TextShape | undefined;
+      const coreCanvas = document.createElement("canvas");
+      coreCanvas.width = W;
+      coreCanvas.height = H;
+      host.appendChild(coreCanvas);
+      const instance = createDoodl(coreCanvas, {
+        initialTool: "text",
+        ...(initialStyle ? { initialStyle } : {}),
+        initialTextStyle: textStyle,
+      });
+      try {
+        await userEvent.click(coreCanvas, { position: { x: 40, y: 50 } });
+        await nextFrames();
+        fromCore = instance
+          .getShapes()
+          .find((s): s is TextShape => s.type === "text");
+      } finally {
+        window.prompt = realPrompt;
+        instance.destroy();
+        coreCanvas.remove();
+      }
+      expect(fromCore).toBeDefined();
+
+      // The inline editor of <Doodl>
+      render(textStyle, initialStyle ? { initialStyle } : {});
+      await nextFrames();
+      clickOverlay(40, 50);
+      await typeAndCommit("hello");
+      const [fromReact] = texts();
+      expect(fromReact).toBeDefined();
+
+      const strip = ({ id, x, y, ...rest }: TextShape) => {
+        expect(typeof id).toBe("string");
+        expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+        return rest;
+      };
+      expect(strip(fromReact!)).toStrictEqual(strip(fromCore!));
+      expect(Object.keys(fromReact!).sort()).toStrictEqual(
+        Object.keys(fromCore!).sort()
+      );
+      expect("maxWidth" in fromReact!).toBe(false);
+    });
+  }
 });
