@@ -9,6 +9,13 @@
 // dependent before its dependency. Ties are broken by name, so the order is
 // stable.
 //
+// First publishes: npm can't set up a trusted publisher for a name it has no
+// record of, so CI can't publish a new name; the owner bootstraps it once by
+// hand (a placeholder version, then `npm trust`). Given an npmjs registry,
+// the list puts names with no record there last, so a package that is not
+// ready can't stop the established ones from publishing first, and refuses a
+// package that is already on npmjs but depends on such a name.
+//
 // FROZEN means "left at its last published version": a frozen package stays in
 // the workspace but drops out of the list, so it is no longer bumped, packed
 // or published, and the lockstep check ignores it. Use it when a release would
@@ -18,24 +25,28 @@
 // (doodl-notes until its first release) need no entry: they are left out
 // because they are private.
 //
-// Usage (from the repo root; `--root <dir>` points at another checkout):
-//   node scripts/release-packages.mjs [list]       one package directory name
-//                                                  per line, dependency order;
-//                                                  `--json` for objects. Also
-//                                                  checks lockstep versions,
-//                                                  names, burned versions and
-//                                                  that every LICENSE copy is
-//                                                  identical to the root one.
+// Usage (from the repo root; `--root <dir>` points at another checkout). Every
+// command first checks lockstep versions, that each package is named
+// @n-uf/<directory> with a plain directory name, and burned versions.
+//   node scripts/release-packages.mjs [list] [--registry <npmjs url>] [--json]
+//                                                  one package directory name
+//                                                  per line (or objects),
+//                                                  dependency order; with a
+//                                                  registry, first publishes
+//                                                  last (read-only `npm view`).
+//   node scripts/release-packages.mjs first-publish --registry <npmjs url>
+//                                                  the listed packages the
+//                                                  registry has no record of.
 //   node scripts/release-packages.mjs unpublished --registry <url> [--registry <url> ...]
 //                                                  the listed packages whose
 //                                                  manifest version is missing
-//                                                  on at least one registry
-//                                                  (read-only `npm view`).
+//                                                  on at least one registry.
 //   node scripts/release-packages.mjs check-pack <tarball>...
 //                                                  each tarball holds
 //                                                  package.json, README.md,
-//                                                  LICENSE (same as the root
-//                                                  one), CHANGELOG.md and
+//                                                  LICENSE (the same as the
+//                                                  root one: pnpm copies it
+//                                                  in), CHANGELOG.md and
 //                                                  dist/, and nothing from src/
 //                                                  or tests.
 
@@ -62,6 +73,7 @@ export const BURNED_VERSIONS = new Set([]);
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const DEPENDENCY_FIELDS = ["dependencies", "optionalDependencies", "peerDependencies"];
+const DIRECTORY_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 
 /** Every `packages/*` directory with a manifest: { dir, path, manifest }. */
 export function readWorkspacePackages(root = repoRoot) {
@@ -80,19 +92,19 @@ export function selectReleasePackages(all, frozen = FROZEN) {
   return all.filter(({ manifest }) => !manifest.private && !frozen.has(manifest.name));
 }
 
+/** The packages of `byName` that `pkg` depends on. */
+function dependenciesWithin(pkg, byName) {
+  return new Set(
+    DEPENDENCY_FIELDS.flatMap((field) => Object.keys(pkg.manifest[field] ?? {}))
+      .filter((name) => byName.has(name) && name !== pkg.manifest.name)
+      .map((name) => byName.get(name)),
+  );
+}
+
 /** Dependencies first; ties by directory name. Throws on a cycle. */
 export function sortByDependencies(packages) {
   const byName = new Map(packages.map((pkg) => [pkg.manifest.name, pkg]));
-  const waitingFor = new Map(
-    packages.map((pkg) => [
-      pkg,
-      new Set(
-        DEPENDENCY_FIELDS.flatMap((field) => Object.keys(pkg.manifest[field] ?? {}))
-          .filter((name) => byName.has(name) && name !== pkg.manifest.name)
-          .map((name) => byName.get(name)),
-      ),
-    ]),
-  );
+  const waitingFor = new Map(packages.map((pkg) => [pkg, dependenciesWithin(pkg, byName)]));
   const ordered = [];
   const remaining = new Set(packages);
   while (remaining.size > 0) {
@@ -127,11 +139,39 @@ export function listReleasePackages({ root = repoRoot, frozen = FROZEN } = {}) {
   return sortByDependencies(released);
 }
 
+/**
+ * Names with no record on the registry (`hasRecord(name)` false) go last, in
+ * their dependency order. Throws when a package that has a record depends on
+ * one that has none: the first could not be installed until the second is
+ * bootstrapped. `packages` must already be in dependency order. Returns
+ * { ordered, first }.
+ */
+export function orderByPublication(packages, hasRecord) {
+  const first = packages.filter(({ manifest }) => !hasRecord(manifest.name));
+  const firstSet = new Set(first);
+  const established = packages.filter((pkg) => !firstSet.has(pkg));
+  const byName = new Map(packages.map((pkg) => [pkg.manifest.name, pkg]));
+  for (const pkg of established) {
+    for (const dep of dependenciesWithin(pkg, byName)) {
+      if (firstSet.has(dep)) {
+        throw new Error(
+          `${pkg.manifest.name} is already on npmjs but depends on ${dep.manifest.name}, which has never been published there. ` +
+            `Publish ${dep.manifest.name} first (the owner's bootstrap steps) or drop the dependency.`,
+        );
+      }
+    }
+  }
+  return { ordered: [...established, ...first], first };
+}
+
 /** Problems with the released packages, as strings (empty when fine). */
 export function checkPackages(packages, burned = BURNED_VERSIONS) {
   const problems = [];
   if (packages.length === 0) problems.push("No public, non-frozen package found under packages/.");
   for (const { dir, manifest } of packages) {
+    if (!DIRECTORY_NAME.test(dir)) {
+      problems.push(`packages/${dir}: the directory name must match ${DIRECTORY_NAME} (the release puts it in shell loops and file names).`);
+    }
     if (manifest.name !== `@n-uf/${dir}`) {
       problems.push(`packages/${dir} is named ${manifest.name}, expected @n-uf/${dir} (the release uses the directory name).`);
     }
@@ -149,18 +189,6 @@ export function checkLockstep(packages) {
   return `All ${packages.length} packages must share one version: ${packages
     .map(({ manifest }) => `${manifest.name}@${manifest.version}`)
     .join(", ")}`;
-}
-
-/** Packages whose LICENSE is missing or differs from the root one. */
-export function checkLicenses(packages, root = repoRoot) {
-  const rootLicense = readFileSync(join(root, "LICENSE"));
-  const problems = [];
-  for (const { dir, path } of packages) {
-    const file = join(path, "LICENSE");
-    if (!existsSync(file)) problems.push(`packages/${dir}/LICENSE is missing (copy the root LICENSE).`);
-    else if (!readFileSync(file).equals(rootLicense)) problems.push(`packages/${dir}/LICENSE differs from the root LICENSE.`);
-  }
-  return problems;
 }
 
 const REQUIRED_IN_TARBALL = ["package/package.json", "package/README.md", "package/LICENSE", "package/CHANGELOG.md"];
@@ -192,21 +220,37 @@ export function checkTarball(file, root = repoRoot) {
 
 const NOT_FOUND = /E404|No match found|is not in this registry/;
 
-/** Is `name@version` on the registry? Read-only; anything but "not found" throws. */
-export function npmHasVersion(name, version, registry) {
-  let out;
+/** Does npm's stderr say the package or version isn't on the registry? */
+export function isNotFound(stderr) {
+  return NOT_FOUND.test(String(stderr ?? ""));
+}
+
+/** stdout of a read-only `npm view <spec> <field>`, or null when the registry says not found. */
+function npmView(spec, field, registry) {
   try {
-    out = execFileSync(
-      "npm",
-      ["view", `${name}@${version}`, "version", "--registry", registry, `--@n-uf:registry=${registry}`],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    ).trim();
+    return execFileSync("npm", ["view", spec, field, "--registry", registry, `--@n-uf:registry=${registry}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
   } catch (error) {
-    if (NOT_FOUND.test(String(error.stderr ?? ""))) return false;
-    throw new Error(`Could not check ${registry} for ${name}@${version}: ${String(error.stderr ?? error.message).trim()}`);
+    if (isNotFound(error.stderr)) return null;
+    throw new Error(`Could not check ${registry} for ${spec}: ${String(error.stderr || error.message).trim()}`);
   }
-  if (out === "") return false;
+}
+
+/** Is `name@version` on the registry? Anything but "not found" that isn't the version throws. */
+export function npmHasVersion(name, version, registry) {
+  const out = npmView(`${name}@${version}`, "version", registry);
+  if (out === null || out === "") return false;
   if (out !== version) throw new Error(`Unexpected answer from ${registry} for ${name}@${version}: ${out}`);
+  return true;
+}
+
+/** Does the registry have any record of the package name? */
+export function npmHasPackage(name, registry) {
+  const out = npmView(name, "name", registry);
+  if (out === null || out === "") return false;
+  if (out !== name) throw new Error(`Unexpected answer from ${registry} for ${name}: ${out}`);
   return true;
 }
 
@@ -225,9 +269,21 @@ function option(args, flag) {
   return values;
 }
 
+/** The checked release list; exits with the problems printed when it isn't fit to release. */
+function loadChecked(root) {
+  const packages = listReleasePackages({ root });
+  const problems = checkPackages(packages);
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(problem);
+    process.exit(1);
+  }
+  return packages;
+}
+
 function main(argv) {
   const rootOption = option(argv, "--root")[0];
   const root = rootOption ? resolve(rootOption) : repoRoot;
+  const registries = option(argv, "--registry");
   const positional = argv.filter((arg, i) => !arg.startsWith("--") && argv[i - 1] !== "--root" && argv[i - 1] !== "--registry");
   const command = positional[0] ?? "list";
 
@@ -244,24 +300,24 @@ function main(argv) {
       process.exit(failed ? 1 : 0);
     }
 
-    const packages = listReleasePackages({ root });
     if (command === "list") {
-      const problems = [...checkPackages(packages), ...checkLicenses(packages, root)];
-      if (problems.length > 0) {
-        for (const problem of problems) console.error(problem);
-        process.exit(1);
-      }
+      let packages = loadChecked(root);
+      if (registries.length > 1) throw new Error("list takes at most one --registry (npmjs).");
+      if (registries.length === 1) packages = orderByPublication(packages, (name) => npmHasPackage(name, registries[0])).ordered;
       if (argv.includes("--json")) {
         console.log(JSON.stringify(packages.map(({ dir, manifest }) => ({ dir, name: manifest.name, version: manifest.version }))));
       } else {
         for (const { dir } of packages) console.log(dir);
       }
+    } else if (command === "first-publish") {
+      if (registries.length !== 1) throw new Error("first-publish needs exactly one --registry <npmjs url>.");
+      const { first } = orderByPublication(loadChecked(root), (name) => npmHasPackage(name, registries[0]));
+      for (const { dir } of first) console.log(dir);
     } else if (command === "unpublished") {
-      const registries = option(argv, "--registry");
       if (registries.length === 0) throw new Error("unpublished needs at least one --registry <url>.");
-      for (const { dir } of unpublishedPackages(packages, registries)) console.log(dir);
+      for (const { dir } of unpublishedPackages(loadChecked(root), registries)) console.log(dir);
     } else {
-      throw new Error(`Unknown command "${command}". Expected list, unpublished or check-pack.`);
+      throw new Error(`Unknown command "${command}". Expected list, first-publish, unpublished or check-pack.`);
     }
   } catch (error) {
     console.error(error.message);
