@@ -19,7 +19,7 @@
   --foreground: #fafafa;
 }
 
-/* The studio's ABOUT link scrolls to the text below it. */
+/* The studio sidebar's "About doodl" link scrolls to the home body below the studio. */
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;

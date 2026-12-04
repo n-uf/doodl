@@ -28,7 +28,9 @@ export default function HomePage(): React.ReactElement {
       <meta property="og:url" content={canonicalUrl("/")} />
       {faq ? <JsonLd data={[faq]} /> : null}
       <Studio />
-      <PageBody page={page} variant="home" />
+      <main id="main" tabIndex={-1}>
+        <PageBody page={page} variant="home" />
+      </main>
     </>
   );
 }
