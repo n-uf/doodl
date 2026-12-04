@@ -48,25 +48,26 @@ function MemoText(): React.ReactElement {
 export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
   const { memoSize, setMemoSize } = internal;
   const pageRef = useRef<HTMLElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const [box, setBox] = useState({ w: 816, contentH: 560 });
+  // The page lays itself out in CSS (see studio.css: the text is in flow, the canvas covers it), so the first paint
+  // already has its final size. This only reads the box back, to size the canvas buffer.
+  const [box, setBox] = useState({ w: 816, h: 560 });
   const [resizing, setResizing] = useState(false);
 
-  // The page's width follows its CSS box; its height follows the text unless the visitor dragged a corner.
   useEffect(() => {
-    const page = pageRef.current;
-    const content = contentRef.current;
-    if (!page || !content) return;
-    const measure = () => setBox({ w: page.offsetWidth || 816, contentH: content.offsetHeight });
+    const frame = pageRef.current?.firstElementChild as HTMLElement | null | undefined;
+    if (!frame) return;
+    const measure = () => {
+      const w = frame.offsetWidth;
+      const h = frame.offsetHeight;
+      if (w > 0 && h > 0) setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(page);
-    ro.observe(content);
+    ro.observe(frame);
     return () => ro.disconnect();
   }, []);
 
-  const h = Math.max(MIN_H, memoSize?.h ?? 0, box.contentH);
-  const w = memoSize?.w ?? box.w;
+  const { w, h } = box;
 
   // The Doodl component sizes its canvas buffer once, from the canvas element's own default (300x150), so
   // the buffer is sized here whenever the page box changes. The instance shows up on the ref after the
@@ -127,7 +128,7 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
-      style={{ width: memoSize ? memoSize.w : undefined, height: h, padding: 0, minHeight: 0 }}
+      style={{ width: memoSize ? memoSize.w : undefined, minHeight: Math.max(MIN_H, memoSize?.h ?? 0), padding: 0 }}
     >
       <Doodl
         ref={internal.doodlRef}
@@ -139,7 +140,7 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
         className="dlcv"
         withTextLayer
         textLayerContent={
-          <div className="memo-in" data-text-layer="text-mode" ref={contentRef}>
+          <div className="memo-in" data-text-layer="text-mode">
             <MemoText />
           </div>
         }
