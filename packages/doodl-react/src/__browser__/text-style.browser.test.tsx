@@ -195,10 +195,16 @@ describe("textStyle on <Doodl>", () => {
     expect(second!.style.fill).toBe("#00c");
   });
 
-  it("dropping the colour from the prop makes new text follow the drawing fill again", async () => {
+  it("an undefined colour in the prop makes new text follow the drawing fill again; a colour left out does not", async () => {
     render({ color: "#c00" }, { initialStyle: { fill: "#0a0" } as ShapeStyle });
     await nextFrames();
     render({ fontSize: 18 }, { initialStyle: { fill: "#0a0" } as ShapeStyle });
+    await nextFrames();
+    expect(ref.current?.getTextStyle()?.color).toBe("#c00");
+    render(
+      { fontSize: 18, color: undefined },
+      { initialStyle: { fill: "#0a0" } as ShapeStyle }
+    );
     await nextFrames();
     expect(ref.current?.getTextStyle()?.color).toBeUndefined();
   });
