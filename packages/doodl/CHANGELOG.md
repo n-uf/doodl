@@ -4,6 +4,10 @@
 
 Behaviour changes first.
 
+- Change: a drag with the Select tool that is cancelled puts the shapes back where they were, and adds no undo step. Escape, `setTool` and `setReadOnly` cancel a drag; each fires `shapesChange` and `stateChange` once. Before, the shapes stayed where the pointer last was.
+  - While the pointer is down, `undo()` and `redo()` do nothing and `canUndo()` and `canRedo()` are false; Ctrl+Z is left to the page then.
+  - `setShapes`, `importJSON` and `setState` end a drag in progress without putting anything back.
+  - A mouse button other than the primary one no longer starts a draw, select or drag gesture.
 - Change: saved drawings are converted automatically. Every release opens files saved by earlier releases and refuses a file made by a newer release with a `StateError` ("made by a newer doodl").
 - Change: `importJSON`, `setState` and `initialState` read through one reader: they validate, convert, and leave out invalid shapes.
   - `importJSON` returns `{ version, dropped }` and warns when it drops shapes.
@@ -24,8 +28,10 @@ Behaviour changes first.
   - The instance remembers each text shape's measured width until the shape is replaced (`updateShape` makes a new object) or `remeasureText()` is called.
 - Fix: `updateShape` keeps the hit-test index and the repaint region in step with the shape's new extent. A shape that grew (a text with a larger `fontSize`, a bigger rect) could not be clicked in the area it newly covered.
 - Fix: moving or resizing shapes with the Select tool (and dragging a polygon vertex) is one undo step per drag, so Ctrl+Z, `undo()` and `redo()` work on it. It was not an undo step at all.
-  - The step is made when the pointer is released, only if the drag changed something: a click, or a drag that never moved, adds none. `shapesChange` fires as before.
-  - Escape during a drag puts the shapes back and adds no step. `undo()` and `redo()` do nothing while the pointer is down; Ctrl+Z is left to the page then.
+  - The step is made when the pointer is released, only if the drag changed a tracked shape: a click, or a drag that never moved, adds none, and a click that never moved no longer fires `shapesChange`. During a drag `shapesChange` fires as before, once per move.
+  - Deleting a polygon vertex, and adding one by clicking an edge, are undo steps too.
+  - Dragging an untracked shape (the `transient` preset) adds no step and leaves the redo stack alone.
+  - A mousedown after a lost mouseup ends the earlier drag as its own step.
 - Text style for new text, so a host can offer a font family, size and colour for the Text tool:
   - New: `TextStyle`, `DEFAULT_TEXT_TOOL_STYLE`, `GENERIC_FONT_FAMILIES`.
   - `Doodl` gains the option `initialTextStyle`, the methods `getTextStyle()` and `setTextStyle(partial)`, and the event `textStyleChange` (fired only when the style changed; a `fontWeight` outside 1-1000 is ignored). Like `setStyle`, `setTextStyle` affects new text only; change placed text with `updateShape`.
