@@ -28,6 +28,15 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.embed.gzip, `embed.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(55_000);
     expect(sizes.embed.code).toContain("doodl-notes");
   }, 120_000);
+
+  // A production build of an app that uses `<DoodlNotes />` keeps only the wrapper: the `import()` of the overlay is
+  // dead code behind `process.env.NODE_ENV`, so no overlay code (and no chunk for it) is left.
+  it("keeps the React wrapper in a production build to a few hundred bytes, with none of the overlay in it", async () => {
+    expect(script.BUDGETS.reactWrapperInProduction).toBe(300);
+    const sizes = await script.measure();
+    expect(sizes.react.gzip, `./react in production: ${sizes.react.gzip} bytes gzip`).toBeLessThanOrEqual(300);
+    expect(sizes.react.code).not.toMatch(/import\(|doodl-notes|attachShadow|localStorage/);
+  }, 120_000);
 });
 
 describe("the core is imported by name only", () => {
