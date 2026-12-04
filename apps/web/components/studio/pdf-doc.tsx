@@ -6,7 +6,7 @@
  */
 
 import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
@@ -69,7 +69,7 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
   const h = (pdfDims?.height ?? 792) * pdfScale;
 
   return (
-    <div className="pcont" data-n={n} data-pn={n} ref={ref} style={{ width: w, minHeight: h }}>
+    <div className="pcont" data-n={n} data-of={api.pdf.pageCount} data-pn={n} ref={ref} style={{ width: w, minHeight: h }}>
       {vis && (
         <Suspense fallback={null}>
           <PdfAnnotationPage
@@ -105,7 +105,7 @@ export function PdfDoc({ api, internal }: { api: StudioApi; internal: StudioInte
             loading={<Note>Loading PDF…</Note>}
             error={<Note>Could not open this PDF.</Note>}
           >
-            <div className="pages">
+            <div className="pages" style={{ "--z": pdf.scale } as CSSProperties}>
               {pdf.view === "single" ? (
                 <PdfPage key={pdf.page} n={pdf.page} api={api} internal={internal} eager />
               ) : (
