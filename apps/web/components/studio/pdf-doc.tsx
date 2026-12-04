@@ -67,10 +67,12 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
   // The PDF page layer has no note editor of its own (the Text tool does nothing on a page), so with the Text tool the
   // studio puts a plain layer over the page: a click opens the library's inline editor there, Enter adds the note in
   // the page's coordinates, Esc drops it. STOPGAP until PdfAnnotationPage takes the editor over.
+  // The editor stays until it commits or cancels itself (Enter, Esc, or blur, which commits what was typed): picking
+  // another tool with a note half typed must keep the words, so the tool does not close it.
   const [note, setNote] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (api.tool !== "text") setNote(null); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [api.tool]);
+  // where the press began: the editor opens when it ends in about the same place, so a swipe that scrolls the page
+  // (touch) never opens one
+  const press = useRef<{ x: number; y: number; id: number } | null>(null);
   const commitNote = (text: string) => {
     const at = note;
     setNote(null);
@@ -117,7 +119,15 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
           onMouseDown={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
-            e.preventDefault();
+            press.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+          }}
+          onPointerCancel={() => {
+            press.current = null; // the browser took the gesture (a touch scroll)
+          }}
+          onPointerUp={(e) => {
+            const p = press.current;
+            press.current = null;
+            if (!p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) return;
             const r = e.currentTarget.getBoundingClientRect();
             setNote({ x: (e.clientX - r.left) / pdfScale, y: (e.clientY - r.top) / pdfScale });
           }}
