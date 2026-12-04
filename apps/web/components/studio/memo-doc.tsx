@@ -6,6 +6,7 @@
  * Internally still called the memo (doc kind "memo", element id "memo"): it is the studio's text document.
  */
 
+import { getShapeBounds } from "@n-uf/doodl";
 import { Doodl } from "@n-uf/doodl-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudioApi } from "./types";
@@ -84,12 +85,38 @@ export function MemoDoc({
       style={{ padding: 0 }}
       onPointerDownCapture={(e) => {
         press.current = { x: e.clientX, y: e.clientY, sel: selection() };
+        // the canvas lets the pointer through where no mark lies, so a press there must still deselect (as a click on
+        // an empty canvas does)
+        if (pageRef.current?.hasAttribute("data-pass") && (doodlRef.current?.selectedIds.length ?? 0) > 0) {
+          doodlRef.current?.doodl?.select([]);
+        }
       }}
+      data-tool={api.tool}
       onPointerMove={(e) => {
+        const page = pageRef.current;
+        if (!page) return;
+        const select = api.tool === "select";
+        // With the Select tool the page's text is selectable and its links work wherever no mark lies: the canvas lets
+        // the pointer through there (it keeps it over a mark, so marks still select, move and resize).
+        const cv = page.querySelector("canvas");
+        let overMark = false;
+        if (select && cv) {
+          const r = cv.getBoundingClientRect();
+          const x = e.clientX - r.left;
+          const y = e.clientY - r.top;
+          overMark = (doodlRef.current?.shapes ?? []).some((sh) => {
+            const b = getShapeBounds(sh);
+            return x >= b.x - 10 && x <= b.x + b.width + 10 && y >= b.y - 10 && y <= b.y + b.height + 10;
+          });
+        }
+        page.toggleAttribute("data-pass", select && !overMark);
         // the canvas covers the text, so links and buttons under it get a pointer cursor with the select tool
-        pageRef.current?.toggleAttribute("data-over-link", api.tool === "select" && !!controlUnder(e.clientX, e.clientY));
+        page.toggleAttribute("data-over-link", select && !!controlUnder(e.clientX, e.clientY));
       }}
-      onPointerLeave={() => pageRef.current?.removeAttribute("data-over-link")}
+      onPointerLeave={() => {
+        pageRef.current?.removeAttribute("data-over-link");
+        pageRef.current?.removeAttribute("data-pass");
+      }}
       onClickCapture={(e) => {
         const p = press.current;
         press.current = null;
