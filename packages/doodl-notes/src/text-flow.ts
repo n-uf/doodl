@@ -165,10 +165,10 @@ export function buildFlow(root: Node, ignored?: IgnorePredicate, limit?: number)
   if (!doc) return { text: "", segments: [] };
   if (rootIsSkipped(root, ignored)) return { text: "", segments: [] };
 
-  const builder = new FlowBuilder();
+  const builder = flowBuilder();
   const walker = textWalker(doc, root, ignored);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (limit !== undefined && builder.length >= limit) break;
+    if (limit !== undefined && builder.length() >= limit) break;
     builder.add(node as Text);
   }
   return builder.result();
@@ -186,62 +186,57 @@ function textWalker(doc: Document, root: Node, ignored?: IgnorePredicate): TreeW
 }
 
 /** Adds text nodes, in document order, and keeps the flow's normalisation rules in one place. */
-class FlowBuilder {
-  length = 0;
-  private pieces: string[] = [];
-  private segments: FlowSegment[] = [];
-  private blockCache = new Map<Element, Element | null>();
-  private endsWithSpace = true; // no leading space at the very start
-  private lastBlock: Element | null | undefined;
+function flowBuilder(): { length: () => number; add: (textNode: Text) => void; result: () => TextFlow } {
+  let length = 0;
+  const pieces: string[] = [];
+  const segments: FlowSegment[] = [];
+  const blockCache = new Map<Element, Element | null>();
+  let endsWithSpace = true; // no leading space at the very start
+  let lastBlock: Element | null | undefined;
 
-  add(textNode: Text): void {
-    const data = textNode.data;
-    if (!data) return;
+  return {
+    length: () => length,
+    add(textNode) {
+      const data = textNode.data;
+      if (!data) return;
 
-    let collapsed = "";
-    const offsets: number[] = [];
-    let prevSpace = false;
-    for (let i = 0; i < data.length; i++) {
-      const space = isSpace(data.charAt(i));
-      if (space) {
-        if (prevSpace) continue;
-        collapsed += " ";
-        prevSpace = true;
-      } else {
-        collapsed += data.charAt(i);
-        prevSpace = false;
+      let collapsed = "";
+      const offsets: number[] = [];
+      let prevSpace = false;
+      for (let i = 0; i < data.length; i++) {
+        const space = isSpace(data.charAt(i));
+        if (space) {
+          if (prevSpace) continue;
+          collapsed += " ";
+          prevSpace = true;
+        } else {
+          collapsed += data.charAt(i);
+          prevSpace = false;
+        }
+        offsets.push(i);
       }
-      offsets.push(i);
-    }
-    // No two spaces in a row across node boundaries either.
-    if (this.endsWithSpace && collapsed.startsWith(" ")) {
-      collapsed = collapsed.slice(1);
-      offsets.shift();
-    }
-    if (!collapsed) return;
+      // No two spaces in a row across node boundaries either.
+      if (endsWithSpace && collapsed.startsWith(" ")) {
+        collapsed = collapsed.slice(1);
+        offsets.shift();
+      }
+      if (!collapsed) return;
 
-    const block = blockOf(textNode.parentElement, this.blockCache);
-    if (
-      this.lastBlock !== undefined &&
-      block !== this.lastBlock &&
-      !this.endsWithSpace &&
-      !collapsed.startsWith(" ")
-    ) {
-      this.pieces.push(" ");
-      this.length += 1;
-      this.endsWithSpace = true;
-    }
-    this.lastBlock = block;
+      const block = blockOf(textNode.parentElement, blockCache);
+      if (lastBlock !== undefined && block !== lastBlock && !endsWithSpace && !collapsed.startsWith(" ")) {
+        pieces.push(" ");
+        length += 1;
+        endsWithSpace = true;
+      }
+      lastBlock = block;
 
-    this.segments.push({ node: textNode, start: this.length, end: this.length + collapsed.length, offsets });
-    this.pieces.push(collapsed);
-    this.length += collapsed.length;
-    this.endsWithSpace = collapsed.endsWith(" ");
-  }
-
-  result(): TextFlow {
-    return { text: this.pieces.join(""), segments: this.segments };
-  }
+      segments.push({ node: textNode, start: length, end: length + collapsed.length, offsets });
+      pieces.push(collapsed);
+      length += collapsed.length;
+      endsWithSpace = collapsed.endsWith(" ");
+    },
+    result: () => ({ text: pieces.join(""), segments }),
+  };
 }
 
 /** Characters that count as text (not white space) in a node's data. */
@@ -297,7 +292,7 @@ export function localFlow(
     }
   }
 
-  const builder = new FlowBuilder();
+  const builder = flowBuilder();
   for (let i = before.length - 1; i >= 0; i--) builder.add(before[i] as Text);
   for (const node of inner) builder.add(node);
   for (const node of after) builder.add(node);
