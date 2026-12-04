@@ -3,6 +3,7 @@
 import { memo, useMemo } from "react";
 import { Icon, Logo } from "./icons";
 import { ShapesExplorer } from "./shapes-explorer";
+import { SidebarGrip } from "./sidebar-grip";
 import { SPACES, type PanelTab, type StudioApi } from "./types";
 
 interface PageRailProps {
@@ -285,6 +286,7 @@ export function Sidebar({ api }: { api: StudioApi }) {
           <Icon name="keys" />
         </button>
       </div>
+      <SidebarGrip />
     </aside>
   );
 }
