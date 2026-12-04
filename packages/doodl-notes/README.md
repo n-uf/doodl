@@ -48,6 +48,28 @@ const notes = mount({ toggleKey: "Alt+Shift+D", theme: "auto" }); // notes.unmou
    `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file.
 4. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
+To note a piece of text instead of drawing, press "Highlight text" (the button stays pressed while the mode is on),
+select the words on the page as you always do, and let go of the mouse: the selection becomes a **highlight note**
+(Escape, or the button again, leaves the mode). Nothing on the page changes while you do it: no cursor, no inline
+style, no cover over the text. A selection that starts or ends in a field or an editable region, or is made while
+one has the focus, is never read, and the text of one in the middle of a selection is left out of it.
+
+### Notes in scrolling panels and on fixed bars
+
+Each note gets a placement mode when it is saved, from the ancestors of the element it is on:
+
+- `document` (the default): the note scrolls with the page, and scrolling costs nothing.
+- `scroller`: the element is inside a panel with `overflow: auto` or `scroll`. The note follows the panel's own
+  scrolling and is cut off at the panel's visible edge (the innermost panel's).
+- `fixed`: the element is, or is inside, a fixed or sticky element (a header). The note is `position: fixed` and is
+  placed again when the page, or a scroller around the element, scrolls. Its box is recorded in viewport px.
+
+A scroll listener is added to a panel only while a note lives in it, and removed with the last one.
+
+In draw mode the drawing canvas covers the page, so the wheel is handed on: over a panel that can still scroll that
+way, the panel scrolls, otherwise the page does. The wheel does nothing during a stroke. A mark records the panel it
+was drawn in and follows it between strokes, so a mark drawn, then a panel scrolled, still lands on the right element.
+
 Nothing is ever sent anywhere. The brief and the file are copied or saved when you press the button, and then it is up
 to you what you paste them into.
 
@@ -106,9 +128,11 @@ The notes JSON is attached under it.
 
 - Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `launcher` (`false` hides the buttons), `theme`,
   `onChange`.
-- Handle: `toggle()`, `startDrawing()`, `stopDrawing()`, `getDocument()` (the notes of the current path),
-  `getBrief()`, `copyForAgent()`, `downloadBrief()`, `downloadNotes()`, `importNotes(text)`, `save()`, `unmount()`.
-  `state` is `idle`, `drawing`, `commenting` or `importing` (the import panel is open).
+- Handle: `toggle()`, `startDrawing()`, `startHighlighting()` (again, or `stopDrawing()`, leaves it),
+  `stopDrawing()`, `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,
+  `downloadBrief()`, `downloadNotes()`, `importNotes(text)`, `save()`, `unmount()`.
+  `state` is `idle`, `drawing`, `highlighting` (waiting for a selection), `commenting` or `importing` (the import panel
+  is open).
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
   `history` is patched, the only key listener on the window is the toggle key's `keydown` (none with
   `toggleKey: false`), and nothing runs per frame. The path check is one timer every 500 ms.
@@ -137,8 +161,8 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 22.5 kB | 22.5 kB (guards against growth; the size-trim stage brings it toward 18 kB, the 15 kB design figure is deferred) |
-| `embed.js`, with the drawing engine | 50.9 kB | 55 kB |
+| The package code, without the drawing engine | 24.0 kB | 24 kB (guards against growth; the size-trim stages bring it toward 18 kB, the 15 kB design figure is deferred) |
+| `embed.js`, with the drawing engine | 52.4 kB | 55 kB |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
@@ -154,7 +178,9 @@ pnpm --filter @n-uf/doodl-notes try        # builds the fixture bundles, serves 
 
 It prints the URL (for example `http://127.0.0.1:5320/`): a pricing page with the script tag at the end and a global
 "/" shortcut. `/spa/pricing` is a single-page app routed with `history.pushState`, `/animated.html` animates inline
-styles every 16 ms, and `/?late=800` adds the Pro plan's button by script 800 ms after the page loads (a late anchor). The checks that drive them with real mouse, wheel and keyboard input run with
+styles every 16 ms, and `/?late=800` adds the Pro plan's button by script 800 ms after the page loads (a late anchor), and `/panel.html` has
+a scrolling panel, a sticky header and sub-navigation, a field and an editable region, and a paragraph that reflows
+(for panels, fixed bars and highlights). The checks that drive them with real mouse, wheel and keyboard input run with
 `pnpm --filter @n-uf/doodl-notes test:e2e` (they use Playwright's own Chromium; set `DOODL_CHROMIUM` to use another).
 
 ## Anchoring
@@ -165,6 +191,10 @@ styles every 16 ms, and `/?late=800` adds the Pro plan's button by script 800 ms
   instead, when that is one element (a loose oval around a button anchors to the button, not to its card): pass the
   marks as `shapes` (viewport px). An underline, a note of several marks, a circle around empty space and a circle
   around two buttons keep the 80 % rule;
+- for a **highlight**, pass the selection's `range` instead: the anchor is the range's nearest element and the quote
+  is the range's own text, read from the page's text (which holds nothing of a field or an editable region, so a
+  selection that runs across one never takes its text). `resolveTargets` with `ranges: [true, …]` returns the quote's
+  range too, also when the element matched;
 - `resolveTargets` (and `resolveTarget` for one note) finds those anchors again after the page changes, as `exact`,
   `text`, `moved` or `lost`. Resolve every note of a page in one call: the page's text is read once and shared.
 
@@ -207,6 +237,15 @@ covered by tests:
   with 20 notes under a page that animates a marquee, headless Chromium spent tens of milliseconds more main-thread
   time over 3 seconds (it varies, and a GPU-backed browser should do better). A note on an element that the page
   itself moves by an inline style follows it within about 250 ms.
+- **Panels and fixed bars.** A scroller is an element whose `overflow` is `auto` or `scroll`: one that is `hidden`
+  (a carousel) is not, and `html` and `body` never are. A note is cut off at the innermost panel's edge only (a panel
+  inside a panel clips to the inner one). A mark in draw mode follows the panel it was drawn in and the page, but not
+  a fixed element: a mark over a fixed header drifts if the page is scrolled between strokes. The wheel forwarded to a
+  panel scrolls it at once, so a panel with `scroll-behavior: smooth` is scrolled and the page may scroll too.
+- **Highlights.** A highlight is found again by its words, the way a text note is, with its element as the anchor (the
+  nearest element of the selection). It is up to 2000 characters, and it needs at least three that are not spaces.
+  The rectangles are drawn again at every placement, so they follow a reflow; a highlight whose text is gone is listed
+  as not found. A selection inside a web component's shadow tree, or in an iframe, is not seen.
 - **Desktop browsers only.** Drawing needs a mouse or trackpad.
 - **One document.** The overlay reads the light DOM of the page it is on. It does not look inside shadow roots, and it
   never enters iframes. A note on something inside a web component anchors to the component's host; a note on framed
