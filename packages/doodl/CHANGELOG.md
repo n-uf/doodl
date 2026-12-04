@@ -33,8 +33,12 @@ Behaviour changes first.
   - Dragging an untracked shape (the `transient` preset) adds no step and leaves the redo stack alone.
   - A mousedown after a lost mouseup ends the earlier drag as its own step.
 - Fix: a text highlight partly erased with the eraser (`text-unhighlight`) keeps whole words. Each piece left reads the words its rects still cover, by the word rule of the area marks (a word is kept when at least half of it is left). Before, the captured text was cut by a width ratio, so pieces read mid-word and overlapped ("mo" and "ostly a ma" after erasing "mostly a"), and a piece trimmed at one edge kept the whole text.
-  - A piece that no longer covers a whole word is removed. A piece loses its `anchor`, as its rects changed. Still one undo step per erase.
-  - `SubtractOptions` gains `textOf`, and `ExtractTextOptions` gains `whole` (with `snap: "word"`: words under the half rule only, no fallback to the words a small area touches).
+  - A piece that no longer covers a whole word is removed. Still one undo step per erase.
+  - A word that lies in two rects of one piece (a selection across two spans) counts its share in both and is read once.
+  - A piece loses its `anchor`, as its rects changed (dragging a highlight already does the same).
+  - A highlight that began or ended inside a word grows to that whole word once it is partly erased: the word rule applies to the whole text of the piece.
+  - Han and kana characters count as words of their own and are joined without spaces, so Chinese and Japanese text is cut by character. This also holds for `extractTextFromBounds` with `snap: "word"` (area marks). Hangul still splits at spaces.
+  - `ExtractTextOptions` gains `whole`: with `snap: "word"`, only words with at least half inside the area, and no fallback to the words a small area touches.
 - Text style for new text, so a host can offer a font family, size and colour for the Text tool:
   - New: `TextStyle`, `DEFAULT_TEXT_TOOL_STYLE`, `GENERIC_FONT_FAMILIES`.
   - `Doodl` gains the option `initialTextStyle`, the methods `getTextStyle()` and `setTextStyle(partial)`, and the event `textStyleChange` (fired only when the style changed; a `fontWeight` outside 1-1000 is ignored). Like `setStyle`, `setTextStyle` affects new text only; change placed text with `updateShape`.
