@@ -46,7 +46,7 @@
     "check": "pnpm typecheck",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "node ../../scripts/api-report.mjs && vitest run --passWithNoTests"
   },
   "dependencies": {
     "@n-uf/doodl": "workspace:*",
