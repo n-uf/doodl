@@ -106,6 +106,7 @@ interface LayerProps {
   textStyle?: Partial<TextStyle>;
   onTextStyleChange?: (s: TextStyle) => void;
   show?: boolean;
+  enabled?: boolean;
   initial?: DrawShape[];
 }
 
@@ -123,6 +124,7 @@ function LayerHarness(props: LayerProps): React.ReactElement {
         <PageAnnotationLayer
           pageWidth={props.pageWidth ?? 300}
           pageHeight={200}
+          enabled={props.enabled}
           scale={1}
           tool={props.tool ?? "select"}
           textStyle={props.textStyle}
@@ -196,6 +198,56 @@ describe("PageAnnotationLayer: the controller goes while an editor is open", () 
     updateLayer({ show: false, initial: [shape] });
     await nextFrames(4);
     expect(layerTexts()).toStrictEqual([{ ...shape, text: "last words" }]);
+  });
+});
+
+describe("PageAnnotationLayer: the layer is disabled while an editor is open", () => {
+  it("placed text: the typed words are kept", async () => {
+    const shape = placed();
+    await mountLayer({ initial: [shape] });
+    await userEvent.dblClick(canvas(), { position: { x: 72, y: 88 } });
+    await nextFrames(2);
+    await userEvent.keyboard("typed before");
+    updateLayer({ enabled: false, initial: [shape] });
+    await nextFrames(4);
+    expect(editor()).toBeNull();
+    expect(layerTexts()).toStrictEqual([{ ...shape, text: "typed before" }]);
+  });
+
+  it("new text: it is kept", async () => {
+    await mountLayer({ tool: "text", textStyle: { fontFamily: "monospace" } });
+    const overlay = host.querySelector<HTMLElement>("div[style*='z-index: 15']")!;
+    await userEvent.click(overlay, { position: { x: 100, y: 60 } });
+    await nextFrames(2);
+    await userEvent.keyboard("new and typed");
+    updateLayer({ enabled: false, tool: "text", textStyle: { fontFamily: "monospace" } });
+    await nextFrames(4);
+    expect(layerTexts().map((s) => s.text)).toStrictEqual(["new and typed"]);
+  });
+});
+
+describe("PageAnnotationLayer: a lengthened edit of placed text", () => {
+  it("is held to the page, as new text is (the unchanged text is not moved)", async () => {
+    // "abcd" at x = 330 fits a 400 wide page; 12 letters (144 wide) do not
+    const short: TextShape = {
+      ...createTextShape("abcd", 330, 80, {
+        fontSize: 20,
+        fontFamily: "monospace",
+        style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+      }),
+      id: "grow",
+    };
+    await mountLayer({ pageWidth: 400, initial: [short] });
+    dblclickEvent(canvas(), 340, 90);
+    await nextFrames(2);
+    await userEvent.keyboard("abcdefghijkl");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+    const [edited] = layerTexts();
+    expect(edited!.text).toBe("abcdefghijkl");
+    expect(edited!.id).toBe("grow");
+    expect(edited!.x).toBeLessThan(330);
+    expect(edited!.x + 144).toBeLessThanOrEqual(400.5);
   });
 });
 
@@ -285,6 +337,30 @@ describe("<Doodl>: placed text and the double-click", () => {
     expect(texts()).toStrictEqual([shape]);
     // the policy is back where it was
     expect(d.getBoundsPolicy()).toBe("constrain");
+  });
+
+  it("a lengthened edit is held to the canvas, as on develop", async () => {
+    const short: TextShape = {
+      ...createTextShape("abcd", 330, 80, {
+        fontSize: 20,
+        fontFamily: "monospace",
+        style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+      }),
+      id: "grow",
+    };
+    renderDoodl({ width: 400, height: 200, initialTool: "select", initialShapes: [short] });
+    await nextFrames(4);
+    dblclickEvent(canvas(), 340, 90);
+    await nextFrames(2);
+    await userEvent.keyboard("abcdefghijkl");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+    const [edited] = doodlRef
+      .current!.doodl!.getShapes()
+      .filter((s): s is TextShape => s.type === "text");
+    expect(edited!.text).toBe("abcdefghijkl");
+    expect(edited!.x).toBeLessThan(330);
+    expect(edited!.x + 144).toBeLessThanOrEqual(400.5);
   });
 
   it("a text that is not editable is not opened", async () => {
