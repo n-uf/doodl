@@ -329,7 +329,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (notes.length === 0 && !document_.unsupported?.length) return;
     if (saveNotes(win, path, overlay.getDocument()) || storageWarned) return;
     storageWarned = true;
-    notify("Notes could not be saved (storage is full or blocked). Use Download notes to keep them.");
+    notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.");
   };
   /** Write now if a save is waiting (the page is closing, the path changed, or the overlay is unmounted). */
   const flushSave = (): void => {
