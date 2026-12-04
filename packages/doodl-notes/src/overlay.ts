@@ -275,12 +275,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // The comment is cut short by the style sheet (`.missing li`), whatever its length.
     const items = [
       ...notes.flatMap((note, index) => (lostIds.has(note.id) ? [`${index + 1}: ${note.comment} (not found)`] : [])),
-      ...(document_.unsupported ?? []).map((raw) => `${String(raw.comment ?? "")} (made by a newer doodl, can't show)`),
+      // A note of a newer kind comes from a file: its `comment` can be anything, and only a string is shown.
+      ...(document_.unsupported ?? []).map(
+        (raw) => `${typeof raw.comment === "string" ? raw.comment : ""} (made by a newer doodl, can't show)`,
+      ),
     ];
     missingTitle.textContent = `Not shown here (${items.length})`;
-    missingList.replaceChildren(
-      ...items.map((textContent) => el(doc, "li", { textContent })),
-    );
+    missingList.replaceChildren(...items.map((textContent) => el(doc, "li", { textContent })));
     missing.hidden = items.length === 0 || state !== "idle";
   }
 

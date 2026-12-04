@@ -7,9 +7,13 @@
  * - an id the page does not have yet is added (after the notes already there);
  * - the same id with the same comment and time is the same note: left as it is;
  * - the same id with another comment or time is a conflict: the note already on the page is kept, and the
- *   message names it. (Nothing in the overlay edits a note, so a different one with a known id is another
+ *   message counts them. (Nothing in the overlay edits a note, so a different one with a known id is another
  *   note that got the same id, or a note changed in the file by hand.)
- * - notes of a `kind` or `mode` this version cannot show (`unsupported`) are kept the same way, by id.
+ * - notes of a `kind` or `mode` this version cannot show (`unsupported`) are kept the same way, by id, and
+ *   the ids of both lists are checked together, so an id is never on the page twice;
+ * - the ids are looked up in a Map, so the merge is linear in the size of the file;
+ * - text over 2 MB, or a merge that would leave more than 1,000 notes, is refused with a message;
+ * - a file made on another page (another path) is still merged, and the message says where it is from.
  */
 
 import { el } from "./dom";
@@ -27,39 +31,58 @@ export interface MergeResult {
   message: string;
 }
 
+/** An import reads at most this much text (2 MB), and leaves a page with at most this many notes. */
+export const MAX_IMPORT_CHARS = 2_000_000;
+export const MAX_NOTES = 1000;
+
 const count = (n: number): string => `${n} note${n === 1 ? "" : "s"}`;
+const pathOf = (url: string): string => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+};
 
 export function mergeNotes(current: NotesDocument, text: string): MergeResult {
+  const refuse = (reason: string): MergeResult => ({ document: current, ok: false, added: 0, message: `Could not import: ${reason}` });
+  if (text.length > MAX_IMPORT_CHARS) return refuse("the text is over 2 MB.");
   let file: NotesDocument;
   try {
     file = parseNotes(text);
   } catch (error) {
-    return { document: current, ok: false, added: 0, message: `Could not import: ${(error as Error).message}` };
+    return refuse((error as Error).message);
   }
   const notes = [...current.notes];
   const unsupported = [...(current.unsupported ?? [])];
-  const kept: number[] = [];
+  // Every id on the page, known notes and notes of a newer kind alike, so one id never appears twice.
+  const ids = new Map<string, number>([...notes.map((note, i): [string, number] => [note.id, i]), ...unsupported.map((raw): [string, number] => [raw.id as string, -1])]);
+  let kept = 0;
   let added = 0;
   let hidden = 0;
   for (const note of withoutStatus(file.notes)) {
-    const at = notes.findIndex((mine) => mine.id === note.id);
-    const mine = notes[at];
-    if (!mine) {
-      notes.push(note);
+    const at = ids.get(note.id);
+    if (at === undefined) {
+      ids.set(note.id, notes.push(note) - 1);
       added++;
-    } else if (mine.comment !== note.comment || mine.createdAt !== note.createdAt) {
-      kept.push(at + 1);
+    } else if (at < 0 || notes[at]!.comment !== note.comment || notes[at]!.createdAt !== note.createdAt) {
+      kept++;
     }
   }
   for (const raw of file.unsupported ?? []) {
-    if (!unsupported.some((mine) => mine.id === raw.id)) {
+    if (!ids.has(raw.id as string)) {
+      ids.set(raw.id as string, -1);
       unsupported.push(raw);
       hidden++;
     }
   }
+  if (added + hidden && notes.length + unsupported.length > MAX_NOTES) {
+    return refuse(`the page would have ${notes.length + unsupported.length} notes (the limit is ${MAX_NOTES}).`);
+  }
   let message = added + hidden ? `Imported ${count(added + hidden)}.` : "Nothing new to import.";
-  if (kept.length) message += ` Kept your note ${kept.join(", ")}: the file has another note with that id.`;
+  if (kept) message += ` Kept your version of ${count(kept)}: the file has others with the same id.`;
   if (hidden) message += ` ${count(hidden)} made by a newer doodl can't be shown.`;
+  if (pathOf(file.page.url) !== pathOf(current.page.url)) message += ` The file is from another page (${pathOf(file.page.url).slice(0, 60)}).`;
   return { document: { ...current, notes, ...(unsupported.length ? { unsupported } : {}) }, ok: true, added: added + hidden, message };
 }
 
@@ -100,8 +123,12 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
     if (result.ok) onClose();
     else message.textContent = result.message;
   };
+  // A file read finishing after the panel was closed (or the overlay removed) is ignored.
+  let open = true;
   file.onchange = () => {
-    file.files?.[0]?.text().then(run, () => (message.textContent = "Could not read the file."));
+    const picked = file.files?.[0];
+    if (picked && picked.size > MAX_IMPORT_CHARS) message.textContent = "Could not import: the file is over 2 MB.";
+    else picked?.text().then((text) => open && run(text), () => open && (message.textContent = "Could not read the file."));
   };
   form.onsubmit = (event) => {
     event.preventDefault();
@@ -110,5 +137,10 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
   };
   root.append(form);
   field.focus({ preventScroll: true });
-  return { destroy: () => form.remove() };
+  return {
+    destroy() {
+      open = false;
+      form.remove();
+    },
+  };
 }

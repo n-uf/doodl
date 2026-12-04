@@ -211,16 +211,21 @@ for (const dpr of [1, 2]) {
       await page.evaluate(() => {
         const doc = JSON.parse(localStorage.getItem("doodl-notes:notes:/")!);
         doc.notes.push({ ...doc.notes[0], id: "from-newer", kind: "sticker", comment: "Made by a newer doodl" });
+        // A hostile file: the comment of a note of a newer kind is not checked, so it can be any value.
+        doc.notes.push({ ...doc.notes[0], id: "hostile", kind: "sticker", comment: { toString: 1 } });
         localStorage.setItem("doodl-notes:notes:/", JSON.stringify(doc));
       });
       await page.reload();
       await page.waitForFunction(() => window.overlay !== undefined);
-      await waitCount(page, ".missing li", 1);
-      expect(await page.locator(".missing li").textContent()).toContain("made by a newer doodl, can't show");
+      await waitCount(page, ".missing li", 2);
+      expect(await page.locator(".missing li").first().textContent()).toContain("made by a newer doodl, can't show");
+      expect(await page.locator(".missing li").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
+      // The overlay still works: it takes another note, and its dock and state are intact.
+      expect(await state(page)).toBe("idle");
       const [download] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
       const raw = JSON.parse(await readFile((await download.path())!, "utf8"));
-      expect(raw.notes.map((note: { id: string }) => note.id)).toContain("from-newer");
+      expect(raw.notes.map((note: { id: string }) => note.id)).toEqual(expect.arrayContaining(["from-newer", "hostile"]));
       expect(errors).toEqual([]);
     });
 
@@ -340,7 +345,7 @@ for (const dpr of [1, 2]) {
       await page.locator(".import textarea").fill(JSON.stringify(edited));
       await page.locator('.import button[type="submit"]').click();
       await page.waitForFunction(() => window.overlay?.state === "idle");
-      expect(await page.locator(".toast").textContent()).toBe("Nothing new to import. Kept your note 2: the file has another note with that id.");
+      expect(await page.locator(".toast").textContent()).toBe("Nothing new to import. Kept your version of 1 note: the file has others with the same id.");
       expect((await notes(page))[1]!.comment).toBe("Rename to Contact sales");
       expect(errors).toEqual([]);
     });

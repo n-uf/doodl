@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mergeNotes } from "../import";
+import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes } from "../import";
 import { createNotesDocument, parseNotes, serializeNotes } from "../notes";
 import type { NotesDocument } from "../notes";
 
@@ -36,14 +36,14 @@ describe("mergeNotes", () => {
     expect(ids(again.document)).toEqual(ids(full));
   });
 
-  it("keeps your note when the same id has a different comment, and says which one", () => {
+  it("keeps your note when the same id has a different comment, and says how many", () => {
     const mine = { ...full.notes[1]!, comment: "Changed on this page" };
     const current = { ...empty(), notes: [full.notes[0]!, mine] };
     const result = mergeNotes(current, text);
     expect(result.ok).toBe(true);
     expect(result.added).toBe(1);
     expect(result.document.notes[1]!.comment).toBe("Changed on this page");
-    expect(result.message).toBe("Imported 1 note. Kept your note 2: the file has another note with that id.");
+    expect(result.message).toBe("Imported 1 note. Kept your version of 1 note: the file has others with the same id.");
   });
 
   it("changes nothing and says why when the text is not a notes file", () => {
@@ -74,5 +74,80 @@ describe("mergeNotes", () => {
     expect(result.message).toBe("Imported 4 notes. 1 note made by a newer doodl can't be shown.");
     expect(result.document.unsupported?.map((note) => note.id)).toEqual(["later-1"]);
     expect(mergeNotes(result.document, file).document.unsupported).toHaveLength(1);
+  });
+
+  it("never puts one id on the page twice, across notes it can show and notes it cannot", () => {
+    // A note of a newer kind on the page has the id of a note in the file, and the other way round.
+    const raw = JSON.parse(text);
+    const current = { ...empty(), unsupported: [{ id: full.notes[0]!.id, kind: "sticker", mode: "document", comment: "newer" }] };
+    const first = mergeNotes(current, text);
+    expect(first.added).toBe(2);
+    expect(first.message).toBe("Imported 2 notes. Kept your version of 1 note: the file has others with the same id.");
+    const everyId = (doc: NotesDocument) => [...doc.notes.map((note) => note.id), ...(doc.unsupported ?? []).map((note) => note.id as string)];
+    expect(new Set(everyId(first.document)).size).toBe(everyId(first.document).length);
+    // A file that has the same id as a known note and as a note of a newer kind.
+    raw.notes.push({ ...raw.notes[1], id: raw.notes[0].id, kind: "sticker", comment: "twin" });
+    const second = mergeNotes(empty(), JSON.stringify(raw));
+    expect(second.ok).toBe(true);
+    expect(new Set(everyId(second.document)).size).toBe(everyId(second.document).length);
+    expect(second.document.unsupported ?? []).toHaveLength(0);
+  });
+
+  it("does not let a note of a newer kind with a hostile comment break the merge", () => {
+    const raw = JSON.parse(text);
+    raw.notes.push({ id: "x", kind: "sticker", mode: "document", comment: { toString: 1 }, extra: [[[1]]] });
+    const result = mergeNotes(empty(), JSON.stringify(raw));
+    expect(result.ok).toBe(true);
+    expect(result.document.unsupported?.[0]?.comment).toEqual({ toString: 1 });
+  });
+
+  it("says where a file from another page is from, and still merges it", () => {
+    const raw = JSON.parse(text);
+    raw.page.url = "https://example.com/about?x=1#y";
+    const result = mergeNotes(empty(), JSON.stringify(raw));
+    expect(result.ok).toBe(true);
+    expect(result.added).toBe(3);
+    expect(result.message).toBe("Imported 3 notes. The file is from another page (/about).");
+    // The same path on another host is the same page.
+    raw.page.url = "https://staging.example.com/pricing";
+    expect(mergeNotes(empty(), JSON.stringify(raw)).message).toBe("Imported 3 notes.");
+  });
+
+  describe("limits", () => {
+    const many = (n: number) => {
+      const raw = JSON.parse(text);
+      const note = raw.notes[0];
+      raw.notes = Array.from({ length: n }, (_, i) => ({ ...note, id: `n${i}` }));
+      return JSON.stringify(raw);
+    };
+
+    it("refuses text over 2 MB, before reading it", () => {
+      const result = mergeNotes(empty(), "x".repeat(MAX_IMPORT_CHARS + 1));
+      expect(result.ok).toBe(false);
+      expect(result.message).toBe("Could not import: the text is over 2 MB.");
+    });
+
+    it("refuses a merge that would leave more than 1,000 notes, and changes nothing", () => {
+      const current = empty();
+      const result = mergeNotes(current, many(MAX_NOTES + 1));
+      expect(result.ok).toBe(false);
+      expect(result.document).toBe(current);
+      expect(result.message).toBe(`Could not import: the page would have ${MAX_NOTES + 1} notes (the limit is ${MAX_NOTES}).`);
+      expect(mergeNotes(current, many(MAX_NOTES)).added).toBe(MAX_NOTES);
+      // Notes already on the page count too.
+      const full1000 = mergeNotes(current, many(MAX_NOTES)).document;
+      expect(mergeNotes(full1000, text).ok).toBe(false);
+      // Importing the same file again adds nothing and is not refused.
+      expect(mergeNotes(full1000, many(MAX_NOTES)).ok).toBe(true);
+    });
+
+    it("merges a file of 1,000 notes in well under a second (the ids are looked up in a Map)", () => {
+      const file = many(MAX_NOTES);
+      const started = performance.now();
+      const first = mergeNotes(empty(), file);
+      const again = mergeNotes(first.document, file);
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(again.message).toBe("Nothing new to import.");
+    });
   });
 });
