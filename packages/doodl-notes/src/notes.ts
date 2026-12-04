@@ -134,21 +134,37 @@ export class NotesFormatError extends Error {
 /**
  * Strip the query string, the fragment and any credentials from a page URL, so
  * a saved or shared notes file never carries tokens or personal data.
- * Input that is not an absolute URL is cut at the first `?` or `#`.
+ * - Absolute URLs are parsed; `file:` URLs keep only the file name
+ *   (`file:///…/name.html`), so local paths and user names never land in a file.
+ * - Scheme-relative URLs (`//user:pw@host/p`) lose their user info too.
+ * - Anything else is cut at the first `?` or `#`.
  */
 export function cleanPageUrl(url: string): string {
   const trimmed = url.trim();
   try {
     const parsed = new URL(trimmed);
+    if (parsed.protocol === "file:") {
+      const name = parsed.pathname.split("/").pop() ?? "";
+      return `file:///…/${name}`;
+    }
     parsed.search = "";
     parsed.hash = "";
     parsed.username = "";
     parsed.password = "";
     return parsed.href;
   } catch {
-    const cut = trimmed.search(/[?#]/);
-    return cut === -1 ? trimmed : trimmed.slice(0, cut);
+    // Not absolute.
   }
+  if (trimmed.startsWith("//")) {
+    try {
+      const parsed = new URL(`https:${trimmed}`);
+      return `//${parsed.host}${parsed.pathname}`;
+    } catch {
+      // Not a parseable host: fall through to the plain cut.
+    }
+  }
+  const cut = trimmed.search(/[?#]/);
+  return cut === -1 ? trimmed : trimmed.slice(0, cut);
 }
 
 /**
