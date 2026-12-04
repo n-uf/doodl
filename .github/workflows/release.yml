@@ -33,7 +33,8 @@ name: Release
 #   plan     no secrets, a read-only token (contents and packages), no install
 #            and no third-party code: node and npm only. Prints the derived
 #            package list, runs the script's own tests and decides whether
-#            anything is new (see above). Names npmjs has no record of come
+#            anything is new (see above). Names with no published version on
+#            npmjs (no record, or only the 0.0.0-bootstrap placeholder) come
 #            last in the list, and the run warns about each (a pull request
 #            dry run shows it too, before anything merges). Only the step that
 #            looks at GitHub Packages, on pushes to main, gets the token. Its
@@ -65,7 +66,10 @@ name: Release
 #            publisher for a name that doesn't exist yet), so the run fails
 #            before publishing anything and names the owner's steps: publish a
 #            placeholder 0.0.0-bootstrap by hand, `npm trust` the workflow for
-#            it, re-run, unpublish the placeholder the same day.
+#            it, release within 2 days (npm expires an unused setup), and
+#            unpublish the placeholder only after the run published the real
+#            version. A name that only has the placeholder is allowed, but must
+#            come last, since its trusted publisher is untested until then.
 # All jobs check out the commit the run started on (github.sha), the commit
 # the npm provenance names.
 #
@@ -143,10 +147,12 @@ jobs:
         run: |
           # Exits 1 on packages that don't share a version, a burned version, a
           # name that isn't @n-uf/<directory>, or an established package that
-          # depends on one npmjs has never seen. Names npmjs has no record of
-          # come last. No token: npmjs reads are public.
+          # depends on one npmjs has no published version of. Names with no
+          # published version (no record, or only the 0.0.0-bootstrap
+          # placeholder) come last. No token: npmjs reads are public.
           list=$(node scripts/release-packages.mjs list --registry "$NPMJS")
-          first=$(node scripts/release-packages.mjs first-publish --registry "$NPMJS" | xargs)
+          first=$(node scripts/release-packages.mjs first-publish --registry "$NPMJS" --only none | xargs)
+          bootstrapped=$(node scripts/release-packages.mjs first-publish --registry "$NPMJS" --only bootstrap | xargs)
           packages=$(xargs <<< "$list")
           count=$(wc -w <<< "$packages" | tr -d ' ')
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
@@ -159,9 +165,18 @@ jobs:
           if [ -n "$first" ]; then
             # The publish job refuses to start while any of these has no record
             # on npmjs, so the owner's steps come before the release PR merges.
-            msg="First publish to npmjs of: $first. npm can't set up a trusted publisher for a name it has no record of, so the owner must bootstrap each one first: (1) publish a placeholder 0.0.0-bootstrap by hand, (2) npm trust the GitHub workflow for it (n-uf/doodl, release.yml, environment npm), (3) re-run, (4) unpublish the placeholder the same day."
+            steps=$(cat <<'EOF'
+          Owner steps, in order: (1) from an empty scratch folder that holds only a minimal package.json (for example {"name":"@n-uf/<name>","version":"0.0.0-bootstrap","license":"LicenseRef-PolyForm-Perimeter-1.0.1"}), not from packages/<name> (there prepublishOnly would run and workspace:* would be published as is), run npm publish --access public --tag bootstrap (npm 11 requires --tag for a prerelease), then check where latest points with npm dist-tag ls @n-uf/<name>; (2) npm trust the GitHub workflow for it (GitHub Actions, n-uf/doodl, release.yml, environment npm); (3) run the release no more than 2 days after steps 1 and 2, because npm expires an unused trusted-publisher setup after 2 days; (4) unpublish the placeholder only after the run has published the real version: unpublishing it earlier leaves no versions and deletes the name.
+          EOF
+            )
+            msg="First publish to npmjs of: $first. npm can't set up a trusted publisher for a name it has no record of, so the owner must bootstrap each one before the release PR merges. $steps"
             echo "::warning::$msg"
             echo "**$msg**" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$bootstrapped" ]; then
+            msg="Bootstrapped, published last: $bootstrapped (npmjs has only the 0.0.0-bootstrap placeholder). The run itself is the first test of its trusted publisher: npm expires an unused setup after 2 days, so if npm trust was set up longer ago, set it up again before the release. Unpublish the placeholder only after the run has published the real version."
+            echo "::notice::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           fi
 
           if [ "$EVENT" != push ]; then
@@ -378,6 +393,7 @@ jobs:
           npm_list=""
           github_list=""
           first_list=""
+          bootstrapped_list=""
           for name in $PACKAGES; do
             PKG="@n-uf/$name"
             packed=$(tar -xOzf "$dir/n-uf-$name-$version.tgz" package/package.json | jq -r '.name + "@" + .version')
@@ -388,6 +404,22 @@ jobs:
             wanted "$NPMJS"
             if [ "$want" = true ]; then npm_list="$npm_list $name"; fi
             if [ "$unknown" = true ]; then first_list="$first_list $PKG"; fi
+            if [ "$want" = true ] && [ "$unknown" = false ]; then
+              # Does npmjs have a version other than the bootstrap placeholder?
+              if ! out=$(npm view "$PKG" versions --json --registry "$NPMJS" --@n-uf:registry="$NPMJS" 2>"$err"); then
+                echo "::error::Could not check $NPMJS: $(cat "$err")"
+                exit 1
+              fi
+              real=$(jq -r 'if type == "array" then . else [.] end | map(select(. != "0.0.0-bootstrap")) | length' <<< "${out:-[]}")
+              if [ "$real" = 0 ]; then
+                bootstrapped_list="$bootstrapped_list $PKG"
+              elif [ -n "$bootstrapped_list" ]; then
+                # A bootstrapped name goes last: its trusted publisher is
+                # untested until it is published here.
+                echo "::error::$PKG is published after$bootstrapped_list, which npmjs knows only by the bootstrap placeholder. A bootstrapped name must come last in the list, so a refused trusted publisher can't leave a half-finished release. Nothing was published."
+                exit 1
+              fi
+            fi
             wanted "$GHPKG"
             if [ "$want" = true ]; then github_list="$github_list $name"; fi
           done
@@ -395,8 +427,15 @@ jobs:
             # npm can't set up a trusted publisher for a name it has no record
             # of, so publishing it here would fail with ENEEDAUTH after the
             # packages before it were published. Stop with nothing published.
-            echo "::error::No record on npmjs of:$first_list. npm can't set up a trusted publisher for a name that doesn't exist yet, so CI can't publish it, and publishing the others first would leave a half-finished release. Owner steps, in order: (1) publish a placeholder 0.0.0-bootstrap of each by hand (npm publish --access public --tag bootstrap); (2) npm trust the GitHub workflow for it (GitHub Actions, n-uf/doodl, release.yml, environment npm); (3) re-run this run's jobs; (4) unpublish the placeholder the same day. Nothing was published."
+            steps=$(cat <<'EOF'
+          Owner steps, in order: (1) from an empty scratch folder that holds only a minimal package.json (for example {"name":"@n-uf/<name>","version":"0.0.0-bootstrap","license":"LicenseRef-PolyForm-Perimeter-1.0.1"}), not from packages/<name> (there prepublishOnly would run and workspace:* would be published as is), run npm publish --access public --tag bootstrap (npm 11 requires --tag for a prerelease), then check where latest points with npm dist-tag ls @n-uf/<name>; (2) npm trust the GitHub workflow for it (GitHub Actions, n-uf/doodl, release.yml, environment npm); (3) re-run this run's jobs no more than 2 days after steps 1 and 2, because npm expires an unused trusted-publisher setup after 2 days; (4) unpublish the placeholder only after the run has published the real version: unpublishing it earlier leaves no versions and deletes the name.
+          EOF
+            )
+            echo "::error::No record on npmjs of:$first_list. npm can't set up a trusted publisher for a name that doesn't exist yet, so CI can't publish it, and publishing the others first would leave a half-finished release. $steps Nothing was published."
             exit 1
+          fi
+          if [ -n "$bootstrapped_list" ]; then
+            echo "::notice::Bootstrapped, published last:$bootstrapped_list. This run is the first test of their trusted publisher."
           fi
           echo "npm=$(xargs <<< "$npm_list")" >> "$GITHUB_OUTPUT"
           echo "github=$(xargs <<< "$github_list")" >> "$GITHUB_OUTPUT"
