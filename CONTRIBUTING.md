@@ -86,10 +86,27 @@ published).
 **A new package name.** npm can't set up a trusted publisher for a name it has no record
 of, so CI can't publish a first version. The dry run warns "First publish to npmjs of
 …" and the release's `publish` job stops before publishing anything. Before the release
-PR merges, the owner bootstraps each new name: publish a placeholder `0.0.0-bootstrap`
-by hand, `npm trust` the GitHub workflow for it (GitHub Actions, `n-uf/doodl`,
-`release.yml`, environment `npm`), re-run, and unpublish the placeholder the same day.
-New names are published last, and an established package may not depend on one.
+PR merges, the owner bootstraps each new name:
+
+1. Publish a placeholder by hand from an empty scratch folder that holds only a minimal
+   `package.json`, for example
+   `{"name":"@n-uf/<name>","version":"0.0.0-bootstrap","license":"LicenseRef-PolyForm-Perimeter-1.0.1"}`,
+   with `npm publish --access public --tag bootstrap`. Not from `packages/<name>`: its
+   `prepublishOnly` would run and `workspace:*` would be published as is. npm 11
+   requires `--tag` for a prerelease. Then check where `latest` points with
+   `npm dist-tag ls @n-uf/<name>`; don't assume.
+2. `npm trust` the GitHub workflow for it (GitHub Actions, `n-uf/doodl`, `release.yml`,
+   environment `npm`).
+3. Run the release (merge the release PR, or re-run its jobs) **no more than 2 days
+   after steps 1 and 2**: npm expires an unused trusted-publisher setup after 2 days.
+4. Unpublish the placeholder **only after** the run has published the real version.
+   Unpublishing it earlier leaves the name with no versions and deletes it.
+
+A name that only has the placeholder is accepted, but it is still a first publish: it
+goes last in the publish order (the run is the first test of its trusted publisher, so
+a wrong or expired setup can't leave the established packages half-released), and the
+`publish` job refuses a list that puts an established package after it. An established
+package may not depend on such a name.
 
 The workflow has three jobs. `plan` (read-only token, no install) derives the package
 list, runs the release scripts' tests, warns about new names and, on pushes to `main`,
