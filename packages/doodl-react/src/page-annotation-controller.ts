@@ -15,7 +15,9 @@ import {
   type DrawTool,
   type PingOptions,
   type ShapeStyle,
+  type TextStyle,
 } from "@n-uf/doodl";
+import { initialTextStyle, mergeTextStyleOver } from "./text-style";
 import type {
   PageAnnotationControllerOptions,
   PageAnnotationEventName,
@@ -44,6 +46,9 @@ export class PageAnnotationController {
   private _tool: DrawTool;
   private _style: ShapeStyle;
 
+  // Text style for new text, kept across attach/detach (a zoom re-attaches)
+  private _textStyle: TextStyle;
+
   // Options
   private _mergeHighlights: boolean;
   private _readOnly: boolean;
@@ -66,6 +71,7 @@ export class PageAnnotationController {
     this._pageShapes = options.initialShapes ?? [];
     this._tool = options.initialTool ?? "select";
     this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
+    this._textStyle = initialTextStyle(options.initialTextStyle);
     this._mergeHighlights = options.mergeHighlights ?? true;
     this._readOnly = options.readOnly ?? false;
     this._enablePing = options.enablePing ?? true;
@@ -102,6 +108,7 @@ export class PageAnnotationController {
       textLayer: textLayer,
       initialTool: this._tool,
       initialStyle: this._style,
+      initialTextStyle: this._textStyle,
       scale: this._scale, // CRITICAL: Pass scale for correct coordinate handling
       mergeHighlights: this._mergeHighlights,
       readOnly: this._readOnly,
@@ -116,6 +123,10 @@ export class PageAnnotationController {
     this._doodl.on("shapesChange", this._handleShapesChange.bind(this));
     this._doodl.on("toolChange", (tool) => this._emit("toolChange", tool));
     this._doodl.on("styleChange", (style) => this._emit("styleChange", style));
+    this._doodl.on("textStyleChange", (textStyle) => {
+      this._textStyle = textStyle;
+      this._emit("textStyleChange", textStyle);
+    });
     this._doodl.on("historyChange", (state) =>
       this._emit("historyChange", state)
     );
@@ -250,6 +261,48 @@ export class PageAnnotationController {
   setStyle(style: Partial<ShapeStyle>): void {
     this._style = { ...this._style, ...style };
     this._doodl?.setStyle(style);
+  }
+
+  /**
+   * Get the text style for new text (the instance's while attached)
+   */
+  getTextStyle(): TextStyle {
+    return this._doodl?.getTextStyle() ?? { ...this._textStyle };
+  }
+
+  /**
+   * Change the text style for new text (font family, size, weight, style,
+   * alignment, colour, opacity). Placed text keeps what it has. A field left
+   * out keeps its value; `{ color: undefined }` makes new text follow the
+   * drawing fill again. Fires `textStyleChange` when the style changed.
+   */
+  setTextStyle(style: Partial<TextStyle>): void {
+    if (this._doodl) {
+      // The instance merges (and validates) it and fires `textStyleChange`
+      this._doodl.setTextStyle(style);
+      return;
+    }
+    // No instance to merge it: the same rules, over what the controller holds
+    const prev = this._textStyle;
+    const next = mergeTextStyleOver(prev, style);
+    this._textStyle = next;
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+    if (
+      [...keys].some(
+        (k) => prev[k as keyof TextStyle] !== next[k as keyof TextStyle]
+      )
+    ) {
+      this._emit("textStyleChange", { ...next });
+    }
+  }
+
+  /**
+   * Add a shape the way drawing does (expects page coordinates): the bounds
+   * policy applies to it and it is one undo step. `addShape` loads a shape
+   * without either. Needs an attached canvas: nothing is added otherwise.
+   */
+  insertShape(shape: DrawShape): void {
+    this._doodl?.addShape(shape);
   }
 
   // ═══════════════════════════════════════════════════════════════
