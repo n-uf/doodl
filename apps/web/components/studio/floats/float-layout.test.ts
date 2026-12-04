@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import {
+  ABOVE_CENTRE,
+  FLOAT_IDS,
+  FLOAT_PRIORITY,
+  fromAnchor,
+  parseStore,
+  popupRect,
+  resolveFloats,
+  serializeStore,
+  toAnchor,
+  type Anchor,
+  type FloatId,
+  type FloatInput,
+  type Rect,
+} from "./float-layout";
+
+const MARGIN = 8;
+const card = (w: number, h = 900): Rect => ({ x: 240, y: 60, w, h });
+const inside = (r: Rect, c: Rect, m = MARGIN) =>
+  r.x >= c.x + m - 1e-6 && r.y >= c.y + m - 1e-6 && r.x + r.w <= c.x + c.w - m + 1e-6 && r.y + r.h <= c.y + c.h - m + 1e-6;
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const moved = (f: FloatInput, o: { dx: number; dy: number }): Rect => ({ ...f.home, x: f.home.x + o.dx, y: f.home.y + o.dy });
+const input = (id: FloatId, home: Rect, anchor?: Anchor): FloatInput => ({ id, home, anchor, priority: FLOAT_PRIORITY[id] });
+
+describe("anchors", () => {
+  const c = card(1440);
+  const size = { w: 120, h: 40 };
+
+  it("round-trips in every corner", () => {
+    const spots: Rect[] = [
+      { x: c.x + 20, y: c.y + 30, ...size },
+      { x: c.x + c.w - 20 - size.w, y: c.y + 30, ...size },
+      { x: c.x + 20, y: c.y + c.h - 30 - size.h, ...size },
+      { x: c.x + c.w - 20 - size.w, y: c.y + c.h - 30 - size.h, ...size },
+    ];
+    const corners = spots.map((r) => toAnchor(r, c).corner);
+    expect(corners).toEqual(["tl", "tr", "bl", "br"]);
+    for (const r of spots) expect(fromAnchor(toAnchor(r, c), size, c)).toEqual(r);
+    expect(toAnchor(spots[3]!, c)).toEqual({ corner: "br", x: 20, y: 30 });
+  });
+
+  it("holds the corner when the card narrows from 1440 to 1000", () => {
+    const home: Rect = { x: 0, y: 0, ...size };
+    const dropped: Rect = { x: c.x + c.w - 24 - size.w, y: c.y + c.h - 16 - size.h, ...size };
+    const anchor = toAnchor(dropped, c);
+    expect(anchor.corner).toBe("br");
+    const narrow = card(1000);
+    const out = resolveFloats({ card: narrow, margin: MARGIN, floats: [input("tools", home, anchor)] });
+    const r = moved(input("tools", home), out.get("tools")!);
+    expect(r).toEqual({ x: narrow.x + narrow.w - 24 - size.w, y: narrow.y + narrow.h - 16 - size.h, ...size });
+  });
+});
+
+describe("resolveFloats", () => {
+  it("keeps every float inside the card, 8 px from its edges, after the card shrinks", () => {
+    const wide = card(1440);
+    const homes: [FloatId, Rect][] = [
+      ["addr", { x: wide.x + 12, y: wide.y + 12, w: 260, h: 40 }],
+      ["actions", { x: wide.x + wide.w - 300, y: wide.y + 12, w: 280, h: 40 }],
+      ["tools", { x: wide.x + 520, y: wide.y + wide.h - 90, w: 400, h: 70 }],
+      ["status", { x: wide.x + wide.w - 180, y: wide.y + wide.h - 60, w: 160, h: 32 }],
+    ];
+    const small = card(700, 500);
+    const floats = homes.map(([id, h]) => input(id, h));
+    const out = resolveFloats({ card: small, margin: MARGIN, floats });
+    expect(out.size).toBe(4);
+    for (const f of floats) expect(inside(moved(f, out.get(f.id)!), small)).toBe(true);
+  });
+
+  it("is a no-op for a float already inside and clear", () => {
+    const c = card(1440);
+    const f = input("addr", { x: c.x + 20, y: c.y + 20, w: 200, h: 40 });
+    expect(resolveFloats({ card: c, margin: MARGIN, floats: [f] }).get("addr")).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it("moves the status chip off a tools panel that grew, and the panel stays put", () => {
+    const c = card(1440);
+    const chip = input("status", { x: c.x + 560, y: c.y + c.h - 120, w: 180, h: 32 });
+    const tallPanel = input("tools", { x: c.x + 520, y: c.y + c.h - 190, w: 400, h: 170 });
+    const out = resolveFloats({ card: c, margin: MARGIN, floats: [chip, tallPanel] });
+    expect(out.get("tools")).toEqual({ dx: 0, dy: 0 });
+    const panel = moved(tallPanel, out.get("tools")!);
+    const chipNow = moved(chip, out.get("status")!);
+    expect(out.get("status")).not.toEqual({ dx: 0, dy: 0 });
+    expect(overlaps(chipNow, panel)).toBe(false);
+    expect(inside(chipNow, c)).toBe(true);
+    // the margin is kept between them, not just touching
+    const gap = Math.max(chipNow.x - (panel.x + panel.w), panel.x - (chipNow.x + chipNow.w), chipNow.y - (panel.y + panel.h), panel.y - (chipNow.y + chipNow.h));
+    expect(gap).toBeGreaterThanOrEqual(MARGIN - 1e-6);
+  });
+
+  it("gives the higher priority the place regardless of input order", () => {
+    const c = card(1440);
+    const a = input("status", { x: c.x + 500, y: c.y + 500, w: 100, h: 40 });
+    const b = input("tools", { x: c.x + 500, y: c.y + 500, w: 100, h: 40 });
+    const out = resolveFloats({ card: c, margin: MARGIN, floats: [a, b] });
+    expect(out.get("tools")).toEqual({ dx: 0, dy: 0 });
+    expect(out.get("status")).not.toEqual({ dx: 0, dy: 0 });
+  });
+
+  it("returns the least-covering place, without throwing, when no clear place exists", () => {
+    const c = card(300, 200);
+    const wall = input("tools", { x: c.x + 10, y: c.y + 10, w: 280, h: 180 });
+    const chip = input("status", { x: c.x + 100, y: c.y + 80, w: 100, h: 30 });
+    let out: ReturnType<typeof resolveFloats> | undefined;
+    expect(() => (out = resolveFloats({ card: c, margin: MARGIN, floats: [wall, chip] }))).not.toThrow();
+    const chipNow = moved(chip, out!.get("status")!);
+    expect(inside(chipNow, c)).toBe(true);
+    expect(out!.get("tools")).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it("keeps the top-left of a float larger than the card on the card's (inset by the margin)", () => {
+    const c = card(300, 200);
+    const big = input("panel", { x: c.x + 50, y: c.y + 50, w: 500, h: 400 });
+    const out = resolveFloats({ card: c, margin: MARGIN, floats: [big] });
+    const r = moved(big, out.get("panel")!);
+    expect(r.x).toBe(c.x + MARGIN);
+    expect(r.y).toBe(c.y + MARGIN);
+    expect(r.w).toBe(500);
+  });
+
+  it("does not push a user-anchored float clear of another one, only clamps it", () => {
+    const c = card(1440);
+    const panel = input("tools", { x: c.x + 520, y: c.y + c.h - 90, w: 400, h: 70 });
+    const home = { x: c.x + 10, y: c.y + 10, w: 160, h: 32 };
+    // dropped right on top of the panel
+    const dropped = toAnchor({ x: c.x + 600, y: c.y + c.h - 80, w: 160, h: 32 }, c);
+    const chip = input("status", home, dropped);
+    const out = resolveFloats({ card: c, margin: MARGIN, floats: [panel, chip] });
+    const chipNow = moved(chip, out.get("status")!);
+    expect(chipNow).toEqual(fromAnchor(dropped, { w: 160, h: 32 }, c));
+    expect(overlaps(chipNow, moved(panel, out.get("tools")!))).toBe(true);
+    // an anchor outside the card is clamped in
+    const out2 = resolveFloats({ card: c, margin: MARGIN, floats: [input("status", home, { corner: "br", x: -50, y: -50 })] });
+    expect(inside(moved(input("status", home), out2.get("status")!), c)).toBe(true);
+  });
+});
+
+describe("popupRect (ABOVE_CENTRE)", () => {
+  const viewport: Rect = { x: 0, y: 0, w: 1440, h: 900 };
+  const size = { w: 200, h: 120 };
+
+  it("sits centred above the swatch, 6 px clear of it", () => {
+    expect(ABOVE_CENTRE.flip && ABOVE_CENTRE.slide && ABOVE_CENTRE.resize).toBe(true);
+    const sw: Rect = { x: 700, y: 600, w: 30, h: 30 };
+    expect(popupRect(sw, size, viewport)).toEqual({ x: 715 - 100, y: 600 - 6 - 120, ...size });
+  });
+
+  it("flips below when there is no room above", () => {
+    const sw: Rect = { x: 700, y: 40, w: 30, h: 30 };
+    expect(popupRect(sw, size, viewport)).toEqual({ x: 615, y: 70 + 6, ...size });
+  });
+
+  it("slides to stay on screen at the left and right edges", () => {
+    const left = popupRect({ x: 4, y: 600, w: 30, h: 30 }, size, viewport);
+    expect(left.x).toBe(0);
+    expect(left.y).toBe(474);
+    const right = popupRect({ x: 1410, y: 600, w: 30, h: 30 }, size, viewport);
+    expect(right.x + right.w).toBe(1440);
+    expect(right.y).toBe(474);
+  });
+
+  it("shrinks to the viewport when bigger than it", () => {
+    const r = popupRect({ x: 100, y: 300, w: 30, h: 30 }, { w: 2000, h: 1500 }, { x: 0, y: 0, w: 390, h: 800 });
+    expect(r.w).toBeLessThanOrEqual(390);
+    expect(r.h).toBeLessThanOrEqual(800);
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("store", () => {
+  const good: Anchor = { corner: "br", x: 24, y: 16 };
+
+  it("keeps well-formed anchors", () => {
+    expect(parseStore({ v: 1, anchors: { tools: good, status: { corner: "tl", x: 0, y: 8 } } })).toEqual({
+      v: 1,
+      anchors: { tools: good, status: { corner: "tl", x: 0, y: 8 } },
+    });
+  });
+
+  it("drops bad data: unknown ids, bad shapes, non-finite numbers, other versions", () => {
+    const parsed = parseStore({
+      v: 1,
+      anchors: {
+        tools: good,
+        nope: good,
+        addr: { corner: "middle", x: 1, y: 2 },
+        actions: { corner: "tl", x: Number.NaN, y: 2 },
+        pdfbar: { corner: "tl", x: 1, y: Infinity },
+        find: { corner: "tl", x: "1", y: 2 },
+        status: null,
+        panel: [1, 2],
+      },
+    });
+    expect(parsed).toEqual({ v: 1, anchors: { tools: good } });
+    for (const junk of [null, undefined, 7, "x", [], { v: 2, anchors: { tools: good } }, { v: 1 }, { v: 1, anchors: [good] }]) {
+      expect(parseStore(junk)).toEqual({ v: 1, anchors: {} });
+    }
+  });
+
+  it("drops the old { key: [dx, dy] } shape, so those floats fall back to home", () => {
+    expect(parseStore({ addr: [10, 20], tools: [-4, 0], status: [1, 1] })).toEqual({ v: 1, anchors: {} });
+  });
+
+  it("serialises and parses back", () => {
+    const anchors = { tools: good };
+    expect(parseStore(JSON.parse(JSON.stringify(serializeStore(anchors))))).toEqual({ v: 1, anchors });
+    expect(FLOAT_IDS.every((id) => typeof FLOAT_PRIORITY[id] === "number")).toBe(true);
+  });
+});
