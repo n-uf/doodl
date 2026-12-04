@@ -1,0 +1,138 @@
+"use client";
+
+/** The memo: a white page with the sample text, the Doodl canvas on top, and four resizable corners. */
+
+import { Doodl } from "@n-uf/doodl-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { StudioApi } from "./types";
+import type { StudioInternal } from "./use-studio";
+
+const MIN_W = 360;
+const MAX_W = 1100;
+const MIN_H = 420;
+
+/** The sample text (plain, server-rendered): a short office-move memo to mark up. */
+function MemoText(): React.ReactElement {
+  return (
+    <>
+      <h2>Office move: second floor</h2>
+      <p className="meta">
+        <span>To: Facilities team</span>
+        <span>From: Operations</span>
+        <span>Subject: Office move</span>
+      </p>
+      <p>
+        This is a sample text layer for trying text markup. Select the marker tool and drag across any words to highlight
+        them. Draw shapes to emphasise, and add notes beside anything unclear.
+      </p>
+      <p>
+        The move to the second floor starts on Monday. Please label every box with your name and desk number, and unplug
+        your own equipment the evening before.
+      </p>
+      <p>
+        Meeting rooms stay open until Wednesday noon. After that, book rooms from the new floor plan. Tell Operations if
+        your new desk is missing a monitor or a chair. Mark the dates you need to confirm, circle the desk numbers and add
+        a note beside anything unclear.
+      </p>
+      <hr />
+      <ul className="feat">
+        <li>Highlight important passages</li>
+        <li>Add annotations and notes</li>
+        <li>Draw shapes to emphasise</li>
+        <li>Export your marks as JSON</li>
+      </ul>
+    </>
+  );
+}
+
+export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
+  const { memoSize, setMemoSize } = internal;
+  const pageRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ w: 816, contentH: 560 });
+  const [resizing, setResizing] = useState(false);
+
+  // The page's width follows its CSS box; its height follows the text unless the visitor dragged a corner.
+  useEffect(() => {
+    const page = pageRef.current;
+    const content = contentRef.current;
+    if (!page || !content) return;
+    const measure = () => setBox({ w: page.offsetWidth || 816, contentH: content.offsetHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(page);
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, []);
+
+  const h = Math.max(MIN_H, memoSize?.h ?? 0, box.contentH);
+  const w = memoSize?.w ?? box.w;
+
+  const onHandleDown = useCallback(
+    (corner: string) => (e: React.PointerEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = e.currentTarget;
+      el.setPointerCapture(e.pointerId);
+      setResizing(true);
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const w0 = pageRef.current?.offsetWidth ?? w;
+      const h0 = h;
+      const sgx = corner.includes("w") ? -1 : 1;
+      const sgy = corner.includes("n") ? -1 : 1;
+      const move = (ev: PointerEvent) => {
+        setMemoSize({
+          w: Math.max(MIN_W, Math.min(MAX_W, w0 + 2 * sgx * (ev.clientX - sx))),
+          h: Math.max(MIN_H, h0 + 2 * sgy * (ev.clientY - sy)),
+        });
+      };
+      const up = () => {
+        setResizing(false);
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+    },
+    [w, h, setMemoSize],
+  );
+
+  return (
+    <article
+      className={"doc" + (resizing ? " rsz" : "")}
+      id="memo"
+      ref={pageRef}
+      hidden={api.doc !== "memo"}
+      style={{ width: memoSize ? memoSize.w : undefined, height: h, padding: 0, minHeight: 0 }}
+    >
+      <Doodl
+        ref={internal.doodlRef}
+        width={w}
+        height={h}
+        initialTool="select"
+        initialStyle={api.style}
+        backgroundColor="transparent"
+        className="dlcv"
+        withTextLayer
+        textLayerContent={
+          <div className="memo-in" data-text-layer="text-mode" ref={contentRef}>
+            <MemoText />
+          </div>
+        }
+        onShapesChange={internal.onMemoShapes}
+        onSelectionChange={internal.onMemoSelection}
+        onToolChange={internal.onMemoTool}
+        onStyleChange={internal.onMemoStyle}
+        onHistoryChange={internal.onMemoHistory}
+      />
+      {(["nw", "ne", "sw", "se"] as const).map((c) => (
+        <i key={c} className={`rh rh-${c}${resizing ? " act" : ""}`} style={{ zIndex: 20 }} onPointerDown={onHandleDown(c)} />
+      ))}
+      <span className="rdim w">{Math.round(w)}px</span>
+      <span className="rdim h">{Math.round(h)}px</span>
+    </article>
+  );
+}

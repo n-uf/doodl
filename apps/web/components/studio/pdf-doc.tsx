@@ -1,0 +1,119 @@
+"use client";
+
+/**
+ * The PDF surface: real pages through react-pdf, one annotation layer per page. Single view shows one
+ * page; scroll view lists every page but only mounts the ones near the viewport (a 122-page file stays light).
+ */
+
+import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { StudioApi } from "./types";
+import type { StudioInternal } from "./use-studio";
+
+const PdfDocument = lazy(() => import("@n-uf/doodl-react-pdf/components").then((m) => ({ default: m.PdfDocument })));
+const PdfAnnotationPage = lazy(() =>
+  import("@n-uf/doodl-react-pdf/components").then((m) => ({ default: m.PdfAnnotationPage })),
+) as React.LazyExoticComponent<React.ComponentType<PdfAnnotationPageProps>>;
+
+if (typeof window !== "undefined") {
+  // pdf.js worker from the version-pinned CDN, set once (shared helper of doodl-react-pdf)
+  void import("@n-uf/doodl-react-pdf/components").then((m) => m.configureDefaultPdfWorker());
+}
+
+function Note({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <div className="pdfnote">{children}</div>;
+}
+
+interface PageProps {
+  n: number;
+  api: StudioApi;
+  internal: StudioInternal;
+  /** Mount immediately (single view, first pages); otherwise when near the viewport */
+  eager: boolean;
+}
+
+function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
+  const { pdfDims, pdfScale, annotations, getOverlayShapes, getPageRef, deskRef } = internal;
+  const [near, setNear] = useState(eager);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const vis = eager || near;
+
+  useEffect(() => {
+    if (eager) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setNear(true); // eslint-disable-line react-hooks/set-state-in-effect
+      return;
+    }
+    const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
+      root: deskRef.current,
+      rootMargin: "1800px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [eager, deskRef]);
+
+  // a page that unmounts must not leave its (destroyed) controller in the registry
+  useEffect(() => {
+    const r = getPageRef(n);
+    return () => {
+      r.current = null;
+    };
+  }, [n, getPageRef]);
+
+  const own = annotations.get(n);
+  const overlay = getOverlayShapes(n);
+  const shapes = useMemo(() => [...(own ?? []), ...overlay], [own, overlay]);
+  const w = (pdfDims?.width ?? 612) * pdfScale;
+  const h = (pdfDims?.height ?? 792) * pdfScale;
+
+  return (
+    <div className="pcont" data-n={n} data-pn={n} ref={ref} style={{ width: w, minHeight: vis ? undefined : h }}>
+      {vis && (
+        <Suspense fallback={null}>
+          <PdfAnnotationPage
+            pageNumber={n}
+            scale={pdfScale}
+            tool={api.tool}
+            style={api.style}
+            shapes={shapes}
+            mergeHighlights={internal.mergeHighlights}
+            onShapesChange={(s) => internal.onPageShapes(n, s)}
+            onHistoryChange={(hh) => internal.onPageHistory(n, hh)}
+            onDimensionsChange={n === 1 || !pdfDims ? internal.onPdfDims : undefined}
+            onTextLayerChange={internal.onTextLayer}
+            controllerRef={getPageRef(n)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+export function PdfDoc({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
+  const { pdf } = api;
+  const pages = useMemo(() => Array.from({ length: pdf.pageCount }, (_, i) => i + 1), [pdf.pageCount]);
+  return (
+    <article className="doc" id="pdf" hidden={api.doc !== "pdf"}>
+      {internal.pdfMounted && (
+        <Suspense fallback={<Note>Loading PDF…</Note>}>
+          <PdfDocument
+            key={internal.pdfFileKey}
+            file={internal.pdfSource}
+            onLoadSuccess={({ numPages }: { numPages: number }) => internal.onPdfLoad(numPages)}
+            loading={<Note>Loading PDF…</Note>}
+            error={<Note>Could not open this PDF.</Note>}
+          >
+            <div className="pages">
+              {pdf.view === "single" ? (
+                <PdfPage key={pdf.page} n={pdf.page} api={api} internal={internal} eager />
+              ) : (
+                pages.map((n) => <PdfPage key={n} n={n} api={api} internal={internal} eager={n <= 2} />)
+              )}
+            </div>
+          </PdfDocument>
+        </Suspense>
+      )}
+    </article>
+  );
+}
