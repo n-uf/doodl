@@ -8,6 +8,17 @@ export {
   parseNotes,
   serializeNotes,
 } from "./notes";
+export {
+  MAX_SCALE,
+  MIN_SCALE,
+  VIEWPORT_BREAKPOINT,
+  anchorScale,
+  anchorToViewport,
+  clampScale,
+  crossesBreakpoint,
+  viewportToAnchor,
+} from "./project";
+export type { AnchorRect, Point } from "./project";
 export type {
   CssSelector,
   Note,
