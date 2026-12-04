@@ -8,7 +8,7 @@ import { ThemeSync } from "./theme-controls";
 
 export interface ArticleProps {
   /** "docs": inside SiteShell, with the On-this-page column. "home": the body below the studio, a band of its own. */
-  variant: "docs" | "home";
+  variant: "docs" | "home" | "doc";
   /** the page's one and only h1 */
   h1: string;
   /** ISO yyyy-mm-dd; shown as "Updated 4 December 2026" */
@@ -50,7 +50,7 @@ function TocList({ toc }: { toc: TocItem[] }): React.ReactElement {
 function ArticleBody(p: ArticleProps): React.ReactElement {
   const hasToc = p.variant === "docs" && p.toc.length > 0;
   return (
-    <div className="ds-sheet" data-variant={p.variant}>
+    <div className="ds-sheet" data-variant={p.variant === "doc" ? "home" : p.variant}>
       <article className="ds-art">
         <header className="ds-head">
           <h1 className="ds-h1" id="ds-h1">
@@ -102,6 +102,16 @@ export function Sheet({ children }: { children: ReactNode }): React.ReactElement
  * studio, outside SiteShell): same gradient and surface, no navigation, no contents list, and it carries the notice.
  */
 export function Article(props: ArticleProps): React.ReactElement {
+  if (props.variant === "doc") {
+    // The studio's default document: the same body inside the studio's card (the studio supplies the window, the
+    // theme and the gradient), the notice at its foot. `.ds` only scopes the site's own selectors.
+    return (
+      <div className="ds sdoc">
+        <ArticleBody {...props} />
+        <SiteNotice />
+      </div>
+    );
+  }
   if (props.variant === "home") {
     return (
       <section id="about" className="dl app ds ds-band" data-theme="light" data-space="dusk" aria-labelledby="ds-h1" suppressHydrationWarning>

@@ -17,11 +17,13 @@
   overflow-x: clip;
   background-attachment: fixed;
 }
-.dl.ds {
+.dl.ds,
+.dl.app {
   --ds-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --ds-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.dl.ds[data-theme="light"] {
+.dl.ds[data-theme="light"],
+.dl.app[data-theme="light"] {
   --ds-solid: color-mix(in srgb, var(--pick) 6%, #fff);
   --ds-soft: color-mix(in srgb, var(--ink) 66%, var(--ds-solid));
   --ds-link: color-mix(in srgb, var(--pick) 80%, #000);
@@ -35,7 +37,8 @@
   --ds-nav-on: rgba(255, 255, 255, 0.18);
   --ds-nav-hover: rgba(255, 255, 255, 0.12);
 }
-.dl.ds[data-theme="dark"] {
+.dl.ds[data-theme="dark"],
+.dl.app[data-theme="dark"] {
   --ds-solid: #1e162c;
   --ds-soft: color-mix(in srgb, var(--ink) 70%, var(--ds-solid));
   --ds-link: color-mix(in srgb, var(--pick) 60%, #fff);
