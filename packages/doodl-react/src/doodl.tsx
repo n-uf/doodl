@@ -90,8 +90,12 @@ export interface DoodlRef {
   deleteSelected: () => void;
   /** Export state as JSON string */
   exportJSON: () => string;
-  /** Import state from JSON string */
-  importJSON: (json: string) => void;
+  /**
+   * Import state from a JSON string. Returns the file's `version` and how many
+   * invalid shapes were `dropped`; throws, and changes nothing, for a file the
+   * core refuses (not JSON, not a drawing, made by a newer doodl).
+   */
+  importJSON: (json: string) => { version: number; dropped: number } | undefined;
 }
 
 /**

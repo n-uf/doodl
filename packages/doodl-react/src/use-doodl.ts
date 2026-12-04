@@ -38,6 +38,9 @@ function measureContentBox(
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** What the core's `importJSON` reports: the file's version and the shapes left out. */
+type ImportJSONResult = ReturnType<DoodlInstance["importJSON"]>;
+
 export interface UseDoodlOptions
   extends Omit<DoodlOptions, "initialState" | "textLayer"> {
   /**
@@ -50,12 +53,13 @@ export interface UseDoodlOptions
   height?: number;
   /**
    * The element whose content box the canvas buffer follows when `width` or
-   * `height` is not given (default: the canvas's parent element, which a
-   * CSS-sized parent makes responsive; the canvas is made `display: block`
-   * so the parent's own height does not grow with it). A `ResizeObserver` keeps
-   * the buffer at that box times the device pixel ratio, and a change of the
-   * device pixel ratio re-sizes it too. Calling `doodl.setDimensions(...)`
-   * yourself stops the auto-sizing.
+   * `height` is not given. Default: the canvas itself, so a bare `useDoodl`
+   * keeps the canvas's own size (its CSS size, else its `width` / `height`
+   * attributes). Pass an element to follow it instead, for example a CSS-sized
+   * wrapper (the canvas must not decide that element's size, or it can grow
+   * with it). A `ResizeObserver` keeps the buffer at that box times the device
+   * pixel ratio, and a change of the device pixel ratio re-sizes it too.
+   * Calling `doodl.setDimensions(...)` yourself stops the auto-sizing.
    */
   sizeRef?: React.RefObject<HTMLElement | null>;
   /** Initial shapes */
@@ -113,7 +117,13 @@ export interface UseDoodlReturn {
   /** Export state as JSON string */
   exportJSON: () => string;
   /** Import state from JSON string */
-  importJSON: (json: string) => void;
+  /**
+   * Import state from a JSON string, read as the core's `importJSON` does.
+   * Returns the file's `version` and how many invalid shapes were `dropped`
+   * (`undefined` before the instance exists); throws what the core throws for a
+   * file it refuses, and then changes nothing.
+   */
+  importJSON: (json: string) => ImportJSONResult | undefined;
 }
 
 export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
@@ -202,19 +212,12 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       height: canvas.height,
       cssWidth: canvas.style.width,
       cssHeight: canvas.style.height,
-      display: canvas.style.display,
     };
 
-    // Without a `sizeRef` the buffer follows the canvas's parent. A block canvas
-    // leaves no line-box gap under it, so a parent that is as tall as its
-    // content does not grow after every resize (gap -> taller -> bigger buffer).
-    if (!sizeInputRef.current.sizeRef && canvas.parentElement) {
-      if (getComputedStyle(canvas).display === "inline") {
-        canvas.style.display = "block";
-      }
-    }
+    // The box the buffer follows: the `sizeRef` element when one is passed,
+    // else the canvas itself (its own CSS size, or its width/height attributes).
     const sizeTarget = (): HTMLElement =>
-      sizeInputRef.current.sizeRef?.current ?? canvas.parentElement ?? canvas;
+      sizeInputRef.current.sizeRef?.current ?? canvas;
 
     const doodl = createDoodl(canvas, {
       initialTool,
@@ -280,10 +283,15 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       const pending = pendingShapesRef.current;
       if (!pending) return;
       pendingShapesRef.current = null;
-      // Shapes added while the box had no size come after the initial ones
-      const merged = changedWhilePending
-        ? [...pending, ...doodl.getShapes()]
-        : pending;
+      // Shapes added while the box had no size come after the initial ones. One
+      // that is already on the instance under the same id (an `importJSON` of
+      // the same drawing) is not loaded twice.
+      let merged = pending;
+      if (changedWhilePending) {
+        const current = doodl.getShapes();
+        const present = new Set(current.map((s) => s.id));
+        merged = [...pending.filter((s) => !present.has(s.id)), ...current];
+      }
       loading = true;
       try {
         doodl.setShapes(merged);
@@ -383,7 +391,6 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       canvas.height = original.height;
       canvas.style.width = original.cssWidth;
       canvas.style.height = original.cssHeight;
-      canvas.style.display = original.display;
       doodlRef.current = null;
       setDoodlState(null);
     };
@@ -470,9 +477,12 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     return doodlRef.current?.exportJSON() ?? "{}";
   }, []);
 
-  const importJSON = useCallback((json: string) => {
-    pendingShapesRef.current = null;
-    doodlRef.current?.importJSON(json);
+  const importJSON = useCallback((json: string): ImportJSONResult | undefined => {
+    // A file that is refused (a StateError) leaves the pending initial shapes
+    // alone: they are cleared only once the core has loaded the file.
+    const result = doodlRef.current?.importJSON(json);
+    if (result) pendingShapesRef.current = null;
+    return result;
   }, []);
 
   return {
