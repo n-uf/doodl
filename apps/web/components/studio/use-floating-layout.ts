@@ -1,162 +1,244 @@
 "use client";
 
 /**
- * Every floating element of the card (header pill, action pill, PDF bar, find bar, status chip, tools panel and the
- * Data / Marker FX / Shortcuts panel) can be dragged by its own background. It stays inside the card; a double click
- * on the background puts it back; positions are remembered in localStorage. Off at 640 px and below, where the layout
- * is fixed. One delegated listener serves all of them: the elements are found by id (see studio.css, which turns
- * `--dx`/`--dy` into a CSS `translate`).
+ * The DOM side of the floating elements (header pill, action pill, PDF bar, find bar, status chip, tools panel and the
+ * Data / Marker FX / Shortcuts sheet). Every one can be dragged by its own background and stays inside the card.
+ *
+ * The geometry (anchors, clamping, keep-clear) lives in floats/float-layout.ts, a pure module. This hook measures,
+ * listens to pointers and resize observers, and writes the result as CSS custom properties `--dx`/`--dy`, which
+ * studio.css turns into a `translate`. No React state changes while dragging.
+ *
+ * - A float's home is where the CSS puts it; its offset is only ever "final minus home".
+ * - Where the user drops a float is stored as an anchor to the nearest card corner (`{ v: 1, anchors }` in
+ *   localStorage `doodl-studio-layout`), so it keeps its corner when the card is resized.
+ * - Floats left at home are kept clear of each other by priority; a dropped float stays where it was dropped.
+ * - The card is observed, so a sidebar collapse, a drawer or a document switch re-fits every float (a window `resize`
+ *   alone would miss those). Double click on a float's background resets it; `resetLayout()` resets all.
+ * - At 640 px and below (PHONE_QUERY) the layout is fixed: the hook does nothing and CSS forces `translate:none`.
+ * - On the server and in the first paint every float is at home; stored anchors apply in a layout effect right after
+ *   hydration, before the browser paints that frame.
  */
 
-import { useEffect, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
+import {
+  FLOAT_IDS,
+  FLOAT_PRIORITY,
+  parseStore,
+  resolveFloats,
+  serializeStore,
+  toAnchor,
+  type Anchor,
+  type FloatId,
+  type Rect,
+} from "./floats/float-layout";
+import { PHONE_QUERY } from "./use-media-query";
 
 const KEY = "doodl-studio-layout";
+/** Dispatched on `window` by `api.resetLayout()`. */
+export const RESET_LAYOUT_EVENT = "doodl-studio-reset-layout";
+/** Space kept between a float and the card edge, and between floats at home. */
 const MARGIN = 8;
-/** id of the element, key it is stored under, and the part that grabs it (default: the whole element) */
-const TARGETS: Record<string, { key: string; handle?: string }> = {
-  addrD: { key: "addr" },
-  dact: { key: "actions" },
-  pdfbar: { key: "pdfbar" },
-  findhost: { key: "find" },
-  chip: { key: "status" },
-  bar: { key: "tools" },
-  panel: { key: "panel", handle: ".ptabs" },
+/** Pointer travel that turns a press into a drag. */
+const DRAG_THRESHOLD = 4;
+/** id of the element and the part of it that grabs it (default: the whole element) */
+const HANDLES: Record<FloatId, { id: string; handle?: string }> = {
+  addr: { id: "addrD" },
+  actions: { id: "dact" },
+  pdfbar: { id: "pdfbar" },
+  find: { id: "findhost" },
+  status: { id: "chip" },
+  tools: { id: "bar" },
+  panel: { id: "panel", handle: ".ptabs" },
 };
-const SELECTOR = Object.keys(TARGETS)
-  .map((id) => `#${id}`)
-  .join(",");
+const SELECTOR = FLOAT_IDS.map((f) => `#${HANDLES[f].id}`).join(",");
 const SKIP = "button,input,textarea,a,label,select,output,[role=slider],.xr,.pgc,.json,.drow";
 
-type Pos = [number, number];
-
-function readStore(): Record<string, Pos> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
-    const out: Record<string, Pos> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number") out[k] = [v[0], v[1]];
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
+const idOf = (el: Element): FloatId | undefined => FLOAT_IDS.find((f) => HANDLES[f].id === el.id);
+const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
 export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRef: RefObject<HTMLElement | null>): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const store = readStore();
-    const live: Record<string, Pos> = { ...store };
+    const phone = window.matchMedia(PHONE_QUERY);
+
+    let anchors: Partial<Record<FloatId, Anchor>> = {};
+    try {
+      anchors = parseStore(JSON.parse(localStorage.getItem(KEY) ?? "null")).anchors;
+    } catch {
+      /* no or unreadable store: every float starts at home */
+    }
     const persist = () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify(store));
+        if (Object.keys(anchors).length) localStorage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
+        else localStorage.removeItem(KEY);
       } catch {
         /* private mode: positions simply do not stick */
       }
     };
-    const el = (id: string) => root.querySelector<HTMLElement>(`#${id}`);
-    const paint = (id: string) => {
-      const e = el(id);
-      const p = live[TARGETS[id]!.key] ?? [0, 0];
-      if (e) {
-        e.style.setProperty("--dx", `${p[0]}px`);
-        e.style.setProperty("--dy", `${p[1]}px`);
-      }
-    };
-    /** Keep an element inside the card: the extra shift (dx, dy) it needs, given where it is drawn now. */
-    const fit = (e: HTMLElement, dx: number, dy: number): Pos => {
-      const card = cardRef.current;
-      if (!card) return [dx, dy];
-      const r = e.getBoundingClientRect();
-      const c = card.getBoundingClientRect();
-      const clamp = (d: number, lo: number, hi: number) => Math.max(Math.min(lo, 0), Math.min(d, Math.max(hi, lo)));
-      return [
-        clamp(dx, c.left + MARGIN - r.left, c.right - MARGIN - r.right),
-        clamp(dy, c.top + MARGIN - r.top, c.bottom - MARGIN - r.bottom),
-      ];
-    };
-    const wide = () => window.innerWidth > 640;
 
-    // Elements mount and unmount (the tools panel moves into the phone tray), so positions are painted after every
-    // DOM change that matters, and kept inside the card on resize.
-    const paintAll = () => {
-      if (!wide()) return;
-      for (const id of Object.keys(TARGETS)) {
-        paint(id);
-        const e = el(id);
-        const k = TARGETS[id]!.key;
-        if (e && e.offsetWidth > 0 && live[k]) {
-          const [sx, sy] = fit(e, 0, 0);
-          if (sx || sy) {
-            live[k] = [live[k]![0] + sx, live[k]![1] + sy];
-            paint(id);
-          }
-        }
+    /** the offset each float has now (the same numbers written to --dx / --dy) */
+    const applied: Partial<Record<FloatId, { dx: number; dy: number }>> = {};
+    const elOf = (f: FloatId) => root.querySelector<HTMLElement>(`#${HANDLES[f].id}`);
+    const write = (f: FloatId, dx: number, dy: number) => {
+      const e = elOf(f);
+      applied[f] = { dx, dy };
+      if (e) {
+        e.style.setProperty("--dx", `${dx}px`);
+        e.style.setProperty("--dy", `${dy}px`);
       }
     };
+    /** the float's rect at home: where it is drawn now, minus the translate it has right now (mid-glide too) */
+    const homeOf = (e: HTMLElement): Rect => {
+      const r = toRect(e.getBoundingClientRect());
+      const t = getComputedStyle(e).translate;
+      const [dx = 0, dy = 0] = t && t !== "none" ? t.split(" ").map((v) => parseFloat(v) || 0) : [];
+      return { x: r.x - dx, y: r.y - dy, w: r.w, h: r.h };
+    };
+
+    /** Resolve every visible float: anchored ones where they were dropped (clamped), the rest clear of each other. */
+    let dragging = false;
+    const relayout = () => {
+      const card = cardRef.current;
+      if (!card || phone.matches || dragging) return;
+      const cardRect = toRect(card.getBoundingClientRect());
+      const floats: { id: FloatId; home: Rect; anchor?: Anchor; priority: number }[] = [];
+      for (const f of FLOAT_IDS) {
+        const e = elOf(f);
+        if (!e || e.offsetWidth === 0 || e.offsetHeight === 0) continue;
+        floats.push({ id: f, home: homeOf(e), anchor: anchors[f], priority: FLOAT_PRIORITY[f] });
+      }
+      for (const [f, o] of resolveFloats({ card: cardRect, margin: MARGIN, floats })) write(f, o.dx, o.dy);
+    };
+    const clearAll = () => {
+      for (const f of FLOAT_IDS) {
+        const e = elOf(f);
+        if (e) {
+          e.style.removeProperty("--dx");
+          e.style.removeProperty("--dy");
+        }
+        delete applied[f];
+      }
+    };
+
     let raf = 0;
     const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(() => ((raf = 0), paintAll()));
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          relayout();
+        });
+      }
     };
-    schedule();
-    const mo = new MutationObserver(schedule);
+
+    // First fit right now, before the browser paints the hydrated frame; the glide transition (studio.css) is
+    // switched on one frame later so stored positions are not animated in.
+    relayout();
+    const ready = requestAnimationFrame(() => root.setAttribute("data-floats-ready", ""));
+
+    const ro = new ResizeObserver(schedule);
+    const watch = () => {
+      if (cardRef.current) ro.observe(cardRef.current);
+      for (const f of FLOAT_IDS) {
+        const e = elOf(f);
+        if (e) ro.observe(e);
+      }
+    };
+    watch();
+    // floats mount and unmount (the tools panel moves into the phone tray, the find bar opens), so watch them too
+    const mo = new MutationObserver(() => {
+      watch();
+      schedule();
+    });
     mo.observe(root, { childList: true, subtree: true });
     window.addEventListener("resize", schedule);
+    const onPhone = () => {
+      if (phone.matches) clearAll();
+      else schedule();
+    };
+    phone.addEventListener("change", onPhone);
 
+    // ── dragging ───────────────────────────────────────────────────────────
     let justDragged = false;
-    const down = (ev: PointerEvent) => {
-      if (ev.button !== 0 || !wide()) return;
+    const target = (ev: Event): { f: FloatId; e: HTMLElement } | null => {
       const t = ev.target as Element | null;
       const e = t?.closest?.<HTMLElement>(SELECTOR);
-      if (!e || !root.contains(e)) return;
-      const cfg = TARGETS[e.id];
-      if (!cfg || (cfg.handle && !t!.closest(cfg.handle)) || t!.closest(SKIP)) return;
+      if (!e || !root.contains(e)) return null;
+      const f = idOf(e);
+      if (!f) return null;
+      const h = HANDLES[f].handle;
+      if ((h && !t!.closest(h)) || t!.closest(SKIP)) return null;
+      return { f, e };
+    };
+    const down = (ev: PointerEvent) => {
+      if (ev.button !== 0 || phone.matches) return;
+      const hit = target(ev);
+      const card = cardRef.current;
+      if (!hit || !card) return;
+      const { f, e } = hit;
       const sx = ev.clientX;
       const sy = ev.clientY;
-      const o: Pos = live[cfg.key] ?? [0, 0];
+      const start = toRect(e.getBoundingClientRect());
+      const home = homeOf(e);
       let moved = false;
+      let rafMove = 0;
+      let last: PointerEvent | null = null;
+      const frame = () => {
+        rafMove = 0;
+        if (!last) return;
+        const want: Rect = { ...start, x: start.x + (last.clientX - sx), y: start.y + (last.clientY - sy) };
+        // the dragged float alone, clamped into the card: the others re-flow on release
+        const a = toAnchor(want, toRect(card.getBoundingClientRect()));
+        const o = resolveFloats({
+          card: toRect(card.getBoundingClientRect()),
+          margin: MARGIN,
+          floats: [{ id: f, home, anchor: a, priority: FLOAT_PRIORITY[f] }],
+        }).get(f)!;
+        write(f, o.dx, o.dy);
+      };
       const move = (m: PointerEvent) => {
-        const dx = m.clientX - sx;
-        const dy = m.clientY - sy;
-        if (!moved && Math.hypot(dx, dy) < 4) return;
+        if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < DRAG_THRESHOLD) return;
         if (!moved) {
           moved = true;
+          dragging = true;
           e.setAttribute("data-dragging", "");
         }
-        // measure from where it sits at the start of this drag, so the clamp is on the card, not on the last move
-        e.style.setProperty("--dx", `${o[0]}px`);
-        e.style.setProperty("--dy", `${o[1]}px`);
-        const [fx, fy] = fit(e, dx, dy);
-        live[cfg.key] = [o[0] + fx, o[1] + fy];
-        paint(e.id);
+        last = m;
+        if (!rafMove) rafMove = requestAnimationFrame(frame);
       };
       const up = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        if (rafMove) cancelAnimationFrame(rafMove);
         e.removeAttribute("data-dragging");
-        if (moved) {
-          store[cfg.key] = live[cfg.key]!;
+        if (!moved) return;
+        if (last) frame();
+        const a = applied[f];
+        if (a) {
+          // store where it ended up, as an anchor to the nearest card corner
+          const r = toRect(e.getBoundingClientRect());
+          anchors = { ...anchors, [f]: toAnchor(r, toRect(card.getBoundingClientRect())) };
           persist();
-          justDragged = true;
-          setTimeout(() => (justDragged = false), 0);
         }
+        dragging = false;
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 0);
+        relayout();
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", up);
     };
     const dbl = (ev: MouseEvent) => {
-      if (!wide()) return;
-      const t = ev.target as Element | null;
-      const e = t?.closest?.<HTMLElement>(SELECTOR);
-      const cfg = e ? TARGETS[e.id] : undefined;
-      if (!e || !cfg || (cfg.handle && !t!.closest(cfg.handle)) || t!.closest(SKIP)) return;
-      delete live[cfg.key];
-      delete store[cfg.key];
+      if (phone.matches) return;
+      const hit = target(ev);
+      if (!hit || !anchors[hit.f]) return;
+      const { [hit.f]: _gone, ...rest } = anchors;
+      void _gone;
+      anchors = rest;
       persist();
-      paint(e.id);
+      relayout();
     };
     // a drag that ends on a pill that is also a button (the header pill opens the drawer) must not click it
     const click = (ev: MouseEvent) => {
@@ -165,16 +247,28 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         ev.preventDefault();
       }
     };
+    const reset = () => {
+      anchors = {};
+      persist();
+      relayout();
+    };
     root.addEventListener("pointerdown", down);
     root.addEventListener("dblclick", dbl);
     root.addEventListener("click", click, true);
+    window.addEventListener(RESET_LAYOUT_EVENT, reset);
+
     return () => {
-      mo.disconnect();
+      cancelAnimationFrame(ready);
       if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
       window.removeEventListener("resize", schedule);
+      phone.removeEventListener("change", onPhone);
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("dblclick", dbl);
       root.removeEventListener("click", click, true);
+      window.removeEventListener(RESET_LAYOUT_EVENT, reset);
+      root.removeAttribute("data-floats-ready");
     };
   }, [rootRef, cardRef]);
 }
