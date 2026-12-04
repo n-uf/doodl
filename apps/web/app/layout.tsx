@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { JetBrains_Mono } from "next/font/google";
 import { StudioProvider } from "@/components/providers";
 import { WebAnalytics } from "@/components/web-analytics";
+import { loadPage } from "@/lib/content";
 import { OPEN_GRAPH, SHARE_IMAGE, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "./site";
 import "./globals.css";
 
@@ -38,18 +39,23 @@ export const metadata: Metadata = {
   },
 };
 
-/** n-uf, who makes DOODL; the same node id on every n-uf site */
+/** The home page's description (the reviewed copy), also the library's description in the structured data. */
+const HOME_DESCRIPTION = loadPage("home.md").description;
+
+/** n-uf, who makes doodl; the same node id on every n-uf site */
 const ORG = { "@type": "Organization", "@id": "https://n-uf.com/#org", name: "n-uf", url: "https://n-uf.com", sameAs: ["https://github.com/n-uf"] };
 
 /** Structured data (JSON-LD) for search engines and AI tools: this site, the library it shows, and n-uf. */
 const STRUCTURED_DATA = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: "DOODL", url: `${SITE_URL}/`, description: SITE_DESCRIPTION, publisher: { "@id": ORG["@id"] } },
+    { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: "doodl", alternateName: ["DOODL", "doodl.n-uf.com"], url: `${SITE_URL}/`, description: SITE_DESCRIPTION, publisher: { "@id": ORG["@id"] } },
     {
       "@type": "SoftwareSourceCode",
-      name: "DOODL",
-      description: "Canvas drawing and annotation library for the web: freehand, shapes, text markup, PDF pages, JSON export.",
+      name: "doodl",
+      description: HOME_DESCRIPTION,
+      license: "https://github.com/n-uf/doodl/blob/main/LICENSE",
+      version: "26.11.1",
       url: SITE_URL,
       codeRepository: "https://github.com/n-uf/doodl",
       programmingLanguage: "TypeScript",
