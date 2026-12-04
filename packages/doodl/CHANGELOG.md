@@ -6,7 +6,7 @@ Behaviour changes first.
 
 - Change: a drag with the Select tool that is cancelled puts the shapes back where they were, and adds no undo step. Escape, `setTool` and `setReadOnly` cancel a drag; each fires `shapesChange` and `stateChange` once. Before, the shapes stayed where the pointer last was.
   - While the pointer is down, `undo()` and `redo()` do nothing and `canUndo()` and `canRedo()` are false; Ctrl+Z is left to the page then.
-  - `setShapes`, `importJSON` and `setState` end a drag in progress without putting anything back.
+  - `setShapes`, `importJSON` and `setState` during a drag do not end it (a host may call `setShapes` to keep in step, on zoom for example): the changes so far become their own undo step and the drag goes on.
   - A mouse button other than the primary one no longer starts a draw, select or drag gesture.
 - Change: saved drawings are converted automatically. Every release opens files saved by earlier releases and refuses a file made by a newer release with a `StateError` ("made by a newer doodl").
 - Change: `importJSON`, `setState` and `initialState` read through one reader: they validate, convert, and leave out invalid shapes.
