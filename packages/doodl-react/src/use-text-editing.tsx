@@ -213,9 +213,14 @@ export function useTextEditing(
       // Edited text keeps its own font and style (only the words change); new
       // text is made as the core's text tool makes it, from the text style the
       // editor was opened with.
-      if (textEditState.shape) {
-        // Placed text goes back where it was, so the bounds policy is off for it
-        optionsRef.current.restoreShape({ ...textEditState.shape, text });
+      if (textEditState.shape && text === textEditState.shape.text) {
+        // Unchanged placed text goes back where it was: the bounds policy is
+        // off for it (it may sit past the edge)
+        optionsRef.current.restoreShape(textEditState.shape);
+      } else if (textEditState.shape) {
+        // New words: the text is added as an edit, so the bounds policy holds a
+        // lengthened text to the canvas as it does on develop
+        optionsRef.current.addShape({ ...textEditState.shape, text });
       } else {
         optionsRef.current.addShape(
           createStyledTextShape(
