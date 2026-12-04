@@ -44,6 +44,8 @@ const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "sta
  * homes and the markup carries data-vert for these four, so the first paint is already this layout.
  */
 const DEFAULT_VERT: Partial<Record<FloatId, boolean>> = { addr: true, actions: true, status: true, tools: true };
+/** Below this window height the old arrangement applies (pills in a top row, the tools bar flat at the bottom): studio.css matches. */
+const TALL_QUERY = "(min-height:621px)";
 /** A dragged float stands up when the pointer is within ENTER px of a side edge of the card, and lies down again beyond LEAVE px. */
 const ROT_ENTER = 70;
 const ROT_LEAVE = 200;
@@ -76,6 +78,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     const root = rootRef.current;
     if (!root) return;
     const phone = window.matchMedia(PHONE_QUERY);
+    const tall = window.matchMedia(TALL_QUERY);
 
     let anchors: Partial<Record<FloatId, Anchor>> = {};
     try {
@@ -87,6 +90,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     try {
       const raw = JSON.parse(localStorage.getItem(ROT_KEY) ?? "null") as Record<string, unknown> | null;
       for (const f of ROTATABLE) if (raw && (raw[f] === 1 || raw[f] === 0)) rot[f] = raw[f] as 0 | 1;
+      // a visitor who placed floats before orientation existed placed horizontal ones: keep them lying
+      if (raw === null) for (const f of ROTATABLE) if (anchors[f]) rot[f] = 0;
     } catch {
       /* no or unreadable store: every float lies flat */
     }
@@ -137,7 +142,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         const e = elOf(f);
         if (!e || e.offsetParent === null) continue;
         // the user's choice first, then the room: no room across stands it up, no room down lays it down
-        const wanted = rot[f] === undefined ? !!DEFAULT_VERT[f] : rot[f] === 1;
+        // (the default arrangement needs a card tall enough for the dock and the right-hand columns: not on a landscape phone)
+        const wanted = rot[f] === undefined ? !!DEFAULT_VERT[f] && tall.matches : rot[f] === 1;
         setVert(e, wanted);
         let vert = wanted;
         if (!wanted && e.offsetWidth > roomW) vert = true;
@@ -214,6 +220,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       else schedule();
     };
     phone.addEventListener("change", onPhone);
+    tall.addEventListener("change", schedule);
 
     // ── dragging ───────────────────────────────────────────────────────────
     let justDragged = false;
@@ -367,6 +374,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       mo.disconnect();
       window.removeEventListener("resize", schedule);
       phone.removeEventListener("change", onPhone);
+      tall.removeEventListener("change", schedule);
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("dblclick", dbl);
       root.removeEventListener("click", click, true);
