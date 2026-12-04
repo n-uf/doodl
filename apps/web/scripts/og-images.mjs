@@ -78,7 +78,7 @@ function h1Of(file) {
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const KIND_LABEL = { hub: "Documentation", guide: "Documentation", compare: "Comparison" };
+const KIND_LABEL = { hub: "Documentation", guide: "Documentation", compare: "Comparison", blog: "Blog" };
 
 /** Tokens: components/studio/studio.css, [data-space=dusk] and the .app background (light theme, no shade). */
 function html(h1, kind) {
@@ -123,7 +123,9 @@ let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
   for (const p of pages()) {
-    const slug = p.href.split("/").filter(Boolean).pop();
+    // blog pages keep their folder in the name (blog-<article>.png) so they cannot clash with a docs page
+    const parts = p.href.split("/").filter(Boolean);
+    const slug = parts[0] === "blog" ? parts.join("-") : parts.pop();
     const h1 = h1Of(p.file);
     await page.setContent(html(h1, KIND_LABEL[p.kind] ?? "Documentation"));
     await page.evaluate(() => document.fonts.ready);

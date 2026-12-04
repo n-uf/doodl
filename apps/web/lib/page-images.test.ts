@@ -6,7 +6,10 @@ import { SITE_PAGES } from "./site-types";
 // Every inner page's share image is public/og/<last route segment>.png (lib/page-metadata.ts, scripts/og-images.mjs).
 // A page added to SITE_PAGES without `npm run og` would ship an og:image that answers 404.
 const inner = SITE_PAGES.filter((p) => p.href !== "/");
-const slugOf = (href: string) => href.split("/").filter(Boolean).pop()!;
+const slugOf = (href: string) => {
+  const parts = href.split("/").filter(Boolean);
+  return parts[0] === "blog" ? parts.join("-") : parts.pop()!; // blog pages: blog.png, blog-<article>.png
+};
 
 describe("per-page share images", () => {
   it("each inner page has a distinct slug", () => {
