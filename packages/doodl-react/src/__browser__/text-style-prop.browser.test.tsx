@@ -2,18 +2,26 @@
  * How the `textStyle` prop of `<Doodl>` / `useDoodl` meets the instance's text
  * style, in real Chromium.
  *
+ * - the first render's `textStyle` already matches the prop;
  * - a prop change sends only the fields that changed, so a value the host set
  *   with `setTextStyle` survives a change of another field;
  * - a field left out is left alone, `color` included; only the key with an
  *   undefined value clears the colour.
  */
 
-import { registerBuiltinShapes, type TextStyle } from "@n-uf/doodl";
+import {
+  createDoodl,
+  DEFAULT_TEXT_TOOL_STYLE,
+  registerBuiltinShapes,
+  type TextStyle,
+} from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Doodl, type DoodlRef } from "../doodl";
+import { initialTextStyle } from "../text-style";
+import { useDoodl } from "../use-doodl";
 
 registerBuiltinShapes();
 
@@ -56,6 +64,125 @@ function render(
     )
   );
 }
+
+/** `useDoodl` on a canvas, recording the `textStyle` of every render */
+function Recorder({
+  textStyle,
+  seen,
+}: {
+  textStyle?: Partial<TextStyle>;
+  seen: TextStyle[];
+}): React.ReactElement {
+  const d = useDoodl({ width: 600, height: 300, textStyle });
+  seen.push(d.textStyle);
+  return <canvas ref={d.canvasRef} />;
+}
+
+describe("the first render", () => {
+  it("useDoodl's textStyle matches the prop from the first render on", () => {
+    const seen: TextStyle[] = [];
+    flushSync(() =>
+      root.render(
+        <Recorder
+          seen={seen}
+          textStyle={{
+            fontFamily: "serif",
+            fontSize: 28,
+            fontWeight: "bold",
+            textAlign: "center",
+            color: "#c00",
+            opacity: 0.5,
+          }}
+        />
+      )
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    for (const s of seen) {
+      expect(s).toStrictEqual({
+        fontFamily: "serif",
+        fontSize: 28,
+        fontWeight: "bold",
+        fontStyle: "normal",
+        textAlign: "center",
+        color: "#c00",
+        opacity: 0.5,
+      });
+    }
+  });
+
+  it("an invalid field of the prop is left at its default on the first render", () => {
+    const seen: TextStyle[] = [];
+    flushSync(() =>
+      root.render(
+        <Recorder
+          seen={seen}
+          textStyle={{ fontSize: -4, fontFamily: "  ", opacity: 7 }}
+        />
+      )
+    );
+    expect(seen[0]).toStrictEqual({ ...DEFAULT_TEXT_TOOL_STYLE, opacity: 1 });
+  });
+
+  it("<Doodl>'s ref.textStyle matches the prop at the parent's first effect", () => {
+    let atFirstEffect: TextStyle | undefined;
+    function Parent(): React.ReactElement {
+      React.useEffect(() => {
+        atFirstEffect = ref.current?.textStyle;
+      }, []);
+      return (
+        <Doodl
+          ref={ref}
+          width={600}
+          height={300}
+          textStyle={{ fontFamily: "monospace", textAlign: "right" }}
+        />
+      );
+    }
+    flushSync(() => root.render(<Parent />));
+    expect(atFirstEffect).toMatchObject({
+      fontFamily: "monospace",
+      textAlign: "right",
+    });
+  });
+
+  it("the first-render style is what the instance makes of the same prop, valid or not", () => {
+    const props: Array<Partial<TextStyle> | undefined> = [
+      undefined,
+      {},
+      { fontFamily: "serif", fontSize: 30, fontWeight: 600, fontStyle: "italic" },
+      { fontFamily: "", fontSize: 0 },
+      { fontSize: Number.NaN },
+      { fontSize: Infinity },
+      { fontWeight: 0 },
+      { fontWeight: 1001 },
+      { fontWeight: "bold" },
+      { fontStyle: "oblique" as unknown as "italic" },
+      { textAlign: "justify" as unknown as "left" },
+      { opacity: -1 },
+      { opacity: 3 },
+      { opacity: Number.NaN },
+      { color: "" },
+      { color: "  " },
+      { color: undefined },
+      { color: "#123456", opacity: 0.25, textAlign: "center" },
+    ];
+    for (const prop of props) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 100;
+      canvas.height = 100;
+      host.appendChild(canvas);
+      const instance = createDoodl(canvas, { initialTextStyle: prop });
+      try {
+        expect(initialTextStyle(prop), JSON.stringify(prop)).toStrictEqual(
+          instance.getTextStyle()
+        );
+      } finally {
+        instance.destroy();
+        canvas.remove();
+      }
+    }
+  });
+});
 
 describe("a change of the textStyle prop sends only what changed", () => {
   it("a colour set through ref.setTextStyle survives a font change from the prop", async () => {
