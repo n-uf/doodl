@@ -15,13 +15,16 @@
  *      read from the sources through the "@n-uf/source" export condition, so no build
  *      is needed.)
  *   2. Every name a `New:` (or `New type:` ...) announcement of the newest CHANGELOG
- *      section puts in backticks is exported.
+ *      section puts in backticks is exported (see announcedNames for the forms).
  *   3. A name exported by two packages is the same declaration re-exported, or it is
- *      on COLLISION_ALLOWLIST below with a reason.
+ *      on COLLISION_ALLOWLIST below with a reason; an allowlist entry that lists this
+ *      package but no longer collides is a failure (remove it).
  *   4. The core's size budgets (gzip of a minified esbuild bundle of named imports).
  *
  * A published package is one under packages/ whose package.json is not private.
  * Private packages (today @n-uf/doodl-notes) are left out of the report.
+ *
+ * The pure parts are exported and tested by scripts/api-report.test.mjs.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +43,7 @@ const SOURCE_CONDITION = "@n-uf/source";
  * `<- @n-uf/other`). Every entry needs a reason; `packages` must list every package
  * that exports the name. Source: round-1 council design Q1b.
  */
-const COLLISION_ALLOWLIST = [
+export const COLLISION_ALLOWLIST = [
   {
     name: "Doodl",
     packages: ["@n-uf/doodl", "@n-uf/doodl-react"],
@@ -115,25 +118,37 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-function publishedPackages() {
+export function publishedPackages(packagesDir = PACKAGES_DIR) {
   const found = [];
-  for (const dir of fs.readdirSync(PACKAGES_DIR).sort()) {
-    const file = path.join(PACKAGES_DIR, dir, "package.json");
+  for (const dir of fs.readdirSync(packagesDir).sort()) {
+    const file = path.join(packagesDir, dir, "package.json");
     if (!fs.existsSync(file)) continue;
     const json = readJson(file);
     if (json.private === true) continue;
-    found.push({ dir, root: path.join(PACKAGES_DIR, dir), name: json.name, json });
+    found.push({ dir, root: path.join(packagesDir, dir), name: json.name, json });
   }
   return found;
 }
 
-/** Subpath entries (source files) of a package: exports that carry the source condition. */
-function entriesOf(pkg) {
+/**
+ * Subpath entries (source files) of a package: the exports that carry the source
+ * condition. An export without it is a failure, not a skip: the report would
+ * silently leave that entry out. CSS files are not API; "./package.json" is data.
+ */
+export function entriesOf(pkg) {
   const entries = [];
   for (const [subpath, target] of Object.entries(pkg.json.exports ?? {})) {
     const source = target && typeof target === "object" ? target[SOURCE_CONDITION] : undefined;
-    if (typeof source !== "string" || !/\.(ts|tsx)$/.test(source)) continue;
-    entries.push({ subpath, file: path.resolve(pkg.root, source) });
+    if (typeof source === "string" && /\.(ts|tsx)$/.test(source)) {
+      entries.push({ subpath, file: path.resolve(pkg.root, source) });
+      continue;
+    }
+    const files = [source, ...(target && typeof target === "object" ? Object.values(target) : [target])];
+    const isCss = files.some((f) => typeof f === "string" && f.endsWith(".css"));
+    if (isCss || subpath === "./package.json") continue;
+    throw new Error(
+      `${pkg.name}: the export "${subpath}" has no "${SOURCE_CONDITION}" condition pointing at a .ts/.tsx source, so the API report cannot read it. Add the condition (the other exports show how).`
+    );
   }
   return entries;
 }
@@ -152,7 +167,23 @@ function loadTypeScript(pkg) {
   throw new Error(`typescript is not installed for ${pkg.name} (run pnpm install)`);
 }
 
-function publicNames(pkg, published) {
+/** The workspace package directory a file belongs to, or null (outside packages/ or in node_modules). */
+export function packageDirOf(fileName, packagesDir = PACKAGES_DIR) {
+  const rel = path.relative(packagesDir, fileName);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  const parts = rel.split(path.sep);
+  if (parts.includes("node_modules")) return null;
+  return parts[0];
+}
+
+/**
+ * Public names per subpath: [{ subpath, names: [{ name, kind, origin }] }].
+ * `origin` is the workspace package that declares the name, when it is another one and
+ * the declaration has the same name as the export. A renamed re-export
+ * (`export { A as B } from "@n-uf/other"`) has no origin, so it counts as its own
+ * declaration; the worst that can do is ask for an allowlist entry.
+ */
+export function publicNames(pkg, published, packagesDir = PACKAGES_DIR) {
   const ts = loadTypeScript(pkg);
   const entries = entriesOf(pkg);
   if (entries.length === 0) throw new Error(`${pkg.name}: no export carries "${SOURCE_CONDITION}"`);
@@ -175,10 +206,29 @@ function publicNames(pkg, published) {
   const checker = program.getTypeChecker();
   const byDir = new Map(published.map((p) => [p.dir, p]));
 
+  // `export type *` and `export * as ns` hide what an entry exports (the first one
+  // loses the type-only mark, the second turns a module into one name): reject them.
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || packageDirOf(sf.fileName, packagesDir) === null) continue;
+    for (const st of sf.statements) {
+      if (!ts.isExportDeclaration(st) || !st.moduleSpecifier) continue;
+      const where = `${path.relative(ROOT, sf.fileName)}:${sf.getLineAndCharacterOfPosition(st.getStart()).line + 1}`;
+      if (!st.exportClause && st.isTypeOnly) {
+        throw new Error(`${where}: \`export type * from\` is not supported by the API report. List the names (\`export type { A, B } from ...\`).`);
+      }
+      if (st.exportClause && ts.isNamespaceExport(st.exportClause)) {
+        throw new Error(`${where}: \`export * as ${st.exportClause.name.text} from\` is not supported by the API report. Export the names, or a plain object.`);
+      }
+    }
+  }
+
+  // Does this alias hop mark the export as type-only?
   const isTypeOnlyHop = (decl) =>
     (ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly)) ||
     (ts.isImportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly)) ||
-    (ts.isNamespaceExport(decl) && decl.parent.isTypeOnly);
+    (ts.isImportClause(decl) && decl.isTypeOnly) ||
+    (ts.isNamespaceImport(decl) && decl.parent.isTypeOnly) ||
+    (ts.isImportEqualsDeclaration(decl) && decl.isTypeOnly);
 
   const sections = [];
   for (const entry of entries) {
@@ -201,8 +251,8 @@ function publicNames(pkg, published) {
       }
       const kind = !typeOnly && cur.flags & ts.SymbolFlags.Value ? "value" : "type";
       // Which workspace package declares it (a re-export of another package's own name)?
-      const m = /[\\/]packages[\\/]([^\\/]+)[\\/]/.exec(decl.getSourceFile().fileName);
-      const origin = m && m[1] !== pkg.dir && byDir.has(m[1]) ? byDir.get(m[1]).name : null;
+      const dir = packageDirOf(decl.getSourceFile().fileName, packagesDir);
+      const origin = dir && dir !== pkg.dir && byDir.has(dir) && cur.getName() === sym.getName() ? byDir.get(dir).name : null;
       names.push({ name: sym.getName(), kind, origin });
     }
     sections.push({ subpath: entry.subpath, names });
@@ -220,7 +270,7 @@ const HEADER = [
   "# `<- @n-uf/x` marks a re-export of another workspace package's own declaration.",
 ];
 
-function renderReport(pkg, sections) {
+export function renderReport(pkg, sections) {
   const out = [`# ${pkg.name}`, ...HEADER];
   for (const { subpath, names } of sections) {
     out.push("", `## ${subpath}`);
@@ -233,7 +283,7 @@ function renderReport(pkg, sections) {
 }
 
 /** Parse an api.txt into [{ subpath, kind, name, origin }]. */
-function parseReport(text) {
+export function parseReport(text) {
   const rows = [];
   let subpath = null;
   for (const line of text.split("\n")) {
@@ -251,6 +301,7 @@ function reportFile(pkg) {
   return path.join(pkg.root, "api.txt");
 }
 
+/** name -> origin of a package, from its api.txt (null if there is none). */
 function namesInReportFile(pkg) {
   const file = reportFile(pkg);
   if (!fs.existsSync(file)) return null;
@@ -280,62 +331,87 @@ function checkDrift(pkg, expected) {
   return problems;
 }
 
-/** Names a CHANGELOG announcement ("New: `a`, `b`" / "New type `X`") puts in backticks. */
-function announcedNames(changelogText) {
+const KIND_WORDS = "types?|functions?|hooks?|exports?|constants?|classes|class|components?";
+// "New" that announces an export: `New:`, `**New:**`, `_New_:`, `New type(s)[:]` followed by
+// a backticked name, or `New` directly followed by a backtick. Not "New option `x`" or
+// "New method `m()`": those name members of something else, not exports.
+const ANNOUNCE = new RegExp(
+  "(?<![\\w`])[*_]*New(?:[*_]*:[*_]*|\\s+(?:" + KIND_WORDS + ")\\b[*_]*(?::[*_]*|(?=\\s+`))|(?=\\s+`))",
+  "g"
+);
+const SPAN = /`([^`]+)`/g;
+const LIST_GAP = /^\s*(?:,|\band\b|\bor\b|&)?\s*(?:,|\band\b|\bor\b|&)?\s*$/;
+const IDENT = /^([A-Za-z_$][\w$]*)((?:\.[A-Za-z_$][\w$]*)*)(?:<.*>)?(?:\(.*\))?$/;
+
+/**
+ * Names the newest CHANGELOG section announces: [{ name, line }].
+ *
+ * An announcement runs from the `New` phrase to the next one (or the end of the line).
+ * Its first backticked span is the announced name and is always checked, and so is
+ * every span joined to the previous one by commas, "and" or "or" (a list of names).
+ * Later spans in prose are checked only when they look like exports (start with an
+ * uppercase letter), not when they are members and parameters ("returns
+ * `{ matches, truncated }`, where `truncated` says whether `maxMatches` ...").
+ * A dotted name `Owner.member` is checked by its `Owner`.
+ */
+export function announcedNames(changelogText) {
   const lines = changelogText.split("\n");
   const start = lines.findIndex((l) => l.startsWith("## "));
   if (start === -1) return { heading: null, names: [] };
   let end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
   if (end === -1) end = lines.length;
   const names = [];
-  const announce = /\bNew(?::| (?:types?|functions?|hooks?|exports?|constants?|classes|class|components?|options?|methods?)\b:?)/g;
   for (let i = start + 1; i < end; i++) {
     const line = lines[i];
-    announce.lastIndex = 0;
-    let m;
-    while ((m = announce.exec(line))) {
-      // The run of backticked spans right after the announcement, joined by commas, "and", "or".
-      const run = /\s*(?:,|\band\b|\bor\b|&)?\s*(?:,|\band\b|\bor\b|&)?\s*`([^`]+)`/y;
-      run.lastIndex = m.index + m[0].length;
-      let r;
-      while ((r = run.exec(line))) {
-        const id = /^([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*(?:\(.*\))?$/.exec(r[1].trim());
-        if (id) names.push({ name: id[1], line: i + 1 });
-        run.lastIndex = r.index + r[0].length;
+    const starts = [...line.matchAll(ANNOUNCE)];
+    starts.forEach((m, k) => {
+      const from = m.index + m[0].length;
+      const to = k + 1 < starts.length ? starts[k + 1].index : line.length;
+      const rest = line.slice(from, to);
+      let first = true;
+      let inList = true;
+      let prevEnd = 0;
+      for (const span of rest.matchAll(SPAN)) {
+        const gap = rest.slice(prevEnd, span.index);
+        // The first span, and spans joined to the previous one by commas / "and" / "or".
+        if (!first && !LIST_GAP.test(gap)) inList = false;
+        const id = IDENT.exec(span[1].trim());
+        const head = id?.[1];
+        if (head && (first || inList || /^[A-Z]/.test(head))) names.push({ name: head, line: i + 1 });
+        first = false;
+        prevEnd = span.index + span[0].length;
       }
-    }
+    });
   }
   return { heading: lines[start], names };
 }
 
-function checkChangelog(pkg, exported) {
-  const file = path.join(pkg.root, "CHANGELOG.md");
-  if (!fs.existsSync(file)) return [];
-  const { heading, names } = announcedNames(fs.readFileSync(file, "utf8"));
+export function checkChangelogText(text, exported, pkgName) {
+  const { heading, names } = announcedNames(text);
   const problems = [];
   for (const { name, line } of names) {
     if (!exported.has(name)) {
-      problems.push(`CHANGELOG.md:${line} (${heading}) announces \`${name}\`, which ${pkg.name} does not export.`);
+      problems.push(`CHANGELOG.md:${line} (${heading}) announces \`${name}\`, which ${pkgName} does not export.`);
     }
   }
   return problems;
 }
 
-function checkCollisions(pkg, published, ownOrigins) {
+function checkChangelog(pkg, exported) {
+  const file = path.join(pkg.root, "CHANGELOG.md");
+  if (!fs.existsSync(file)) return [];
+  return checkChangelogText(fs.readFileSync(file, "utf8"), exported, pkg.name);
+}
+
+/**
+ * Names `pkgName` exports that another package exports as a different declaration and
+ * that are not allowlisted. `ownOrigins` and each value of `others` map name -> origin.
+ */
+export function findCollisions(pkgName, ownOrigins, others, allowlist = COLLISION_ALLOWLIST) {
   const problems = [];
   const info = [];
-  const others = new Map();
-  for (const other of published) {
-    if (other.name === pkg.name) continue;
-    const names = namesInReportFile(other);
-    if (!names) {
-      problems.push(`${other.name} has no api.txt to compare names with. Run \`pnpm api:update\` at the repo root.`);
-      continue;
-    }
-    others.set(other.name, names);
-  }
   for (const [name, ownOrigin] of ownOrigins) {
-    const owners = [{ pkg: pkg.name, origin: ownOrigin }];
+    const owners = [{ pkg: pkgName, origin: ownOrigin }];
     for (const [otherName, names] of others) {
       if (names.has(name)) owners.push({ pkg: otherName, origin: names.get(name) });
     }
@@ -343,7 +419,7 @@ function checkCollisions(pkg, published, ownOrigins) {
     // The same declaration re-exported: every owner's declaration lives in one package.
     const identities = new Set(owners.map((o) => o.origin ?? o.pkg));
     if (identities.size === 1) continue;
-    const entry = COLLISION_ALLOWLIST.find((e) => e.name === name);
+    const entry = allowlist.find((e) => e.name === name);
     const listed = entry && owners.every((o) => entry.packages.includes(o.pkg));
     const where = owners.map((o) => o.pkg).join(", ");
     if (listed) info.push(`${name} (${where}): ${entry.reason}`);
@@ -354,6 +430,17 @@ function checkCollisions(pkg, published, ownOrigins) {
     }
   }
   return { problems, info };
+}
+
+/**
+ * Allowlist entries that list `pkgName` but are not exported by two of their packages
+ * any more. `namesByPackage` maps package name -> Map or Set of its exported names.
+ */
+export function staleAllowlistEntries(pkgName, namesByPackage, allowlist = COLLISION_ALLOWLIST) {
+  return allowlist
+    .filter((e) => e.packages.includes(pkgName))
+    .filter((e) => e.packages.filter((p) => namesByPackage.get(p)?.has(e.name)).length < 2)
+    .map((e) => `COLLISION_ALLOWLIST entry \`${e.name}\` no longer collides between ${e.packages.join(", ")}. Remove it from scripts/api-report.mjs.`);
 }
 
 async function checkBudgets(pkg, exported) {
@@ -398,16 +485,6 @@ async function checkBudgets(pkg, exported) {
 
 // ---------------------------------------------------------------------------
 
-function staleAllowlist(published) {
-  const reports = new Map(published.map((p) => [p.name, namesInReportFile(p)]));
-  const warnings = [];
-  for (const entry of COLLISION_ALLOWLIST) {
-    const owners = entry.packages.filter((p) => reports.get(p)?.has(entry.name));
-    if (owners.length < 2) warnings.push(`allowlist entry \`${entry.name}\` no longer collides; remove it.`);
-  }
-  return warnings;
-}
-
 async function main() {
   const args = new Set(process.argv.slice(2));
   const write = args.has("--write");
@@ -426,7 +503,6 @@ async function main() {
     targets = [own];
   }
 
-  const failures = [];
   const reports = [];
   for (const pkg of targets) {
     const sections = publicNames(pkg, published);
@@ -440,17 +516,35 @@ async function main() {
     reports.push({ pkg, sections, text });
   }
 
+  // Each package's exported names: the generated ones for the packages checked now,
+  // the committed api.txt for the others.
+  const namesByPackage = new Map();
+  for (const p of published) namesByPackage.set(p.name, namesInReportFile(p));
+  for (const { pkg, sections } of reports) {
+    const names = new Map();
+    for (const { names: list } of sections) for (const n of list) if (!names.has(n.name)) names.set(n.name, n.origin);
+    namesByPackage.set(pkg.name, names);
+  }
+
+  const failures = [];
   for (const { pkg, sections, text } of reports) {
     const problems = [];
     const info = [];
     problems.push(...checkDrift(pkg, text));
     // Names come from the generated report, so a drifted api.txt cannot hide a problem.
-    const ownOrigins = new Map();
-    for (const { names } of sections) for (const n of names) if (!ownOrigins.has(n.name)) ownOrigins.set(n.name, n.origin);
+    const ownOrigins = namesByPackage.get(pkg.name);
     problems.push(...checkChangelog(pkg, ownOrigins));
-    const collisions = checkCollisions(pkg, published, ownOrigins);
+    const others = new Map();
+    for (const other of published) {
+      if (other.name === pkg.name) continue;
+      const names = namesByPackage.get(other.name);
+      if (names) others.set(other.name, names);
+      else problems.push(`${other.name} has no api.txt to compare names with. Run \`pnpm api:update\` at the repo root.`);
+    }
+    const collisions = findCollisions(pkg.name, ownOrigins, others);
     problems.push(...collisions.problems);
     info.push(...collisions.info.map((l) => `allowed collision: ${l}`));
+    problems.push(...staleAllowlistEntries(pkg.name, namesByPackage));
     const budgets = await checkBudgets(pkg, ownOrigins);
     problems.push(...budgets.problems);
     info.push(...budgets.info);
@@ -465,11 +559,13 @@ async function main() {
       for (const p of problems) console.error(`  - ${p}`);
     }
   }
-  if (all) for (const w of staleAllowlist(published)) console.warn(`api-report warning: ${w}`);
   if (failures.length) process.exit(1);
 }
 
-main().catch((err) => {
-  console.error(`api-report: ${err.stack ?? err}`);
-  process.exit(2);
-});
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+if (isMain) {
+  main().catch((err) => {
+    console.error(`api-report: ${err.message ?? err}`);
+    process.exit(2);
+  });
+}
