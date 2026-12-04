@@ -67,12 +67,22 @@ export function looksGenerated(name: string): boolean {
   if (/^(?=.*\d)[0-9a-f]{8,}$/i.test(name)) return true;
   // Four digits in a row: `css-123456`, `item-20240101`, `:r1234`.
   if (/\d{4,}/.test(name)) return true;
-  if (/^jss\d+$/i.test(name)) return true;
+  // JSS and MUI's `makeStyles-root-12`, `jss12`, `MuiButton-root-12`: a counter, not a name.
+  if (/^jss[-_]?\d+/i.test(name)) return true;
+  if (/^(makeStyles|withStyles)/i.test(name)) return true;
+  if (/^Mui[A-Za-z]*-[A-Za-z]+-\d+$/.test(name)) return true;
   // Angular's per-component attributes leak into class names.
   if (/^(ng-tns-c|ng-c\d|_ngcontent|_nghost)/i.test(name)) return true;
 
   const segments = name.split(/[-_]+/).filter(Boolean);
   const last = segments[segments.length - 1] ?? name;
+
+  // `r-1udh08x`, `c-9fz1qa`: a one-letter prefix and a hash (react-native-web and the like).
+  const short = /^[rc][-_]([A-Za-z0-9]{4,12})$/.exec(name);
+  if (short) {
+    const s = hashSignals(short[1] as string);
+    if (s.hasDigit || (s.hasUpper && s.hasLower)) return true;
+  }
 
   // `sc-bdfBwQ`, `css-1a2b3c`, `svelte-xyz123`: a known prefix and a hash tail.
   const prefix = CSS_IN_JS_PREFIX.exec(name);
@@ -87,13 +97,15 @@ export function looksGenerated(name: string): boolean {
   for (const segment of segments) {
     if (!/^[A-Za-z0-9]{5,24}$/.test(segment)) continue;
     const s = hashSignals(segment);
-    if (s.hasDigit && s.hasLetter && (s.digitLetter >= 2 || segment.length >= 8)) return true;
+    // Two or more letter/digit changes (`x3F2a`, `1a2b3c`). One change is a
+    // plain word with a number (`address1`, `heading2`).
+    if (s.hasDigit && s.hasLetter && s.digitLetter >= 2) return true;
   }
 
-  // CSS-modules tail without digits: `Button_root__abXkQ`.
-  if (segments.length >= 2 && /^[A-Za-z]{5,8}$/.test(last)) {
-    if (hashSignals(last).lowerToUpper >= 2) return true;
-  }
+  // A short token of letters with two or more lower-to-upper changes: the
+  // CSS-modules tail `Button_root__abXkQ` and styled-components' second class
+  // `kLqJgf`. (`tabBar` has one change and stays.)
+  if (/^[A-Za-z]{5,8}$/.test(last) && hashSignals(last).lowerToUpper >= 2) return true;
   return false;
 }
 
