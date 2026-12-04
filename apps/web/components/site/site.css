@@ -628,6 +628,12 @@
 .ds .ds-cta > :last-child {
   margin-bottom: 0;
 }
+.ds .ds-cta .ds-cta-lead {
+  color: var(--ink);
+  font-size: 1.12em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+}
 .ds .ds-cta :is(h2, h3) {
   margin: 0 0 0.4em;
   font: 650 21px/1.25 var(--ui);
