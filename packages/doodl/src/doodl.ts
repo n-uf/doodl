@@ -1306,39 +1306,23 @@ export class Doodl {
   undo(): boolean {
     if (this._readOnly) return false;
     const previous = this._historyDriver.undo(this._createSnapshot());
-    if (!previous) return false;
-
-    // Preserve non-tracked shapes (e.g., backdrop shapes like search highlights)
-    const nonTrackedShapes = this._shapes.filter(
-      (s) => !filterTrackedShapes([s]).length
-    );
-    this._shapes = [...nonTrackedShapes, ...previous];
-    this._selectedIds.clear();
-
-    // Rebuild spatial index
-    this._spatialIndex.rebuild(this._shapes);
-
-    this._forceFullRedraw(); // History change - force full redraw
-
-    this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", []);
-    this._emitStateChange();
-    this._requestRender();
-
-    return true;
+    return previous !== null && this._restore(previous);
   }
 
   /** Redo last undone action */
   redo(): boolean {
     if (this._readOnly) return false;
     const next = this._historyDriver.redo(this._createSnapshot());
-    if (!next) return false;
+    return next !== null && this._restore(next);
+  }
 
+  /** Put a history snapshot back as the tracked shapes (undo and redo) */
+  private _restore(snapshot: DrawShape[]): true {
     // Preserve non-tracked shapes (e.g., backdrop shapes like search highlights)
     const nonTrackedShapes = this._shapes.filter(
       (s) => !filterTrackedShapes([s]).length
     );
-    this._shapes = [...nonTrackedShapes, ...next];
+    this._shapes = [...nonTrackedShapes, ...snapshot];
     this._selectedIds.clear();
 
     // Rebuild spatial index
