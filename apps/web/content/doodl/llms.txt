@@ -6,13 +6,17 @@
 
 - [doodl documentation](https://doodl.n-uf.com/docs): quickstart in three steps, the four packages, versions and stability.
 - [React PDF highlight text](https://doodl.n-uf.com/docs/react-pdf-highlight-text): highlight selected text in a PDF or on an HTML page, read the covered words back, erase, save as JSON.
-- [Annotate a PDF in React](https://doodl.n-uf.com/docs/react-pdf-annotation): shapes, text and highlights over PDF pages, tool and style props, load and save per-page JSON.
+- [Annotate a PDF in React](https://doodl.n-uf.com/docs/react-pdf-annotation): shapes and highlights over PDF pages, tool and style props, load and save per-page JSON.
 - [React drawing canvas](https://doodl.n-uf.com/docs/react-drawing-canvas): the Doodl component, tools, undo and redo, and a dated comparison with react-sketch-canvas and react-canvas-draw.
 - [Save a canvas drawing as JSON](https://doodl.n-uf.com/docs/drawing-json-format): the DrawingState document field by field, serializeState, deserializeState and a round trip.
 
 ## Compare
 
 - [React PDF annotation libraries compared](https://doodl.n-uf.com/compare/react-pdf-annotation-libraries): doodl next to react-pdf-highlighter, EmbedPDF and commercial SDKs, with licence, downloads and check dates, and when not to choose doodl.
+
+## Blog
+
+- [Annotate a web page with JavaScript](https://doodl.n-uf.com/blog/annotate-a-web-page-with-javascript): pixel, CSS-selector and W3C text-quote anchors, a canvas overlay that follows scroll, the CSS Custom Highlight API, saving annotations as JSON, and where doodl stops.
 
 ## Optional
 
