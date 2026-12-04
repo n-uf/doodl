@@ -76,16 +76,22 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
   useEffect(() => {
     let tries = 0;
     let raf = 0;
+    let timer = 0;
     const apply = () => {
       const d = doodlRef.current?.doodl;
       if (d) d.setDimensions(w, h);
       else {
         doodlRef.current?.setStyle({});
+        // never give up while mounted: an unsized buffer would clamp input to the 300x150 default
         if (tries++ < 60) raf = requestAnimationFrame(apply);
+        else timer = window.setTimeout(apply, 250);
       }
     };
     apply();
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
   }, [w, h, doodlRef]);
 
   const onHandleDown = useCallback(
