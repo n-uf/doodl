@@ -124,6 +124,9 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
           onPointerCancel={() => {
             press.current = null; // the browser took the gesture (a touch scroll)
           }}
+          onPointerLeave={() => {
+            press.current = null; // released outside the page: not a tap
+          }}
           onPointerUp={(e) => {
             const p = press.current;
             press.current = null;
