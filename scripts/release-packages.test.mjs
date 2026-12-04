@@ -1,36 +1,100 @@
-// Run with `node --test scripts/` (no dependencies). The release workflow runs
-// it in its first job.
+// Run with `node --test "scripts/*.test.mjs"` (no dependencies). The release
+// workflow runs it in its first job.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import { dirname, join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
-  checkLicenses,
   checkLockstep,
   checkPackEntries,
   checkPackages,
+  checkTarball,
+  isNotFound,
   listReleasePackages,
+  npmHasPackage,
+  npmHasVersion,
+  orderByPublication,
   sortByDependencies,
   unpublishedPackages,
 } from "./release-packages.mjs";
 
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "release-packages.mjs");
 const LICENSE = "root licence\n";
+const NPMJS = "https://registry.npmjs.org";
 
-/** A scratch repo root: { dir: manifest } under packages/, root LICENSE, copies as given. */
-function scratchRoot(packages, { licenses = {} } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "release-packages-"));
+const cleanup = [];
+after(() => {
+  for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
+});
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "release-packages-"));
+  cleanup.push(dir);
+  return dir;
+};
+
+/** A scratch repo root: { dir: manifest } under packages/ and the root LICENSE. */
+function scratchRoot(packages) {
+  const root = tempDir();
   writeFileSync(join(root, "LICENSE"), LICENSE);
   for (const [dir, manifest] of Object.entries(packages)) {
     mkdirSync(join(root, "packages", dir), { recursive: true });
     writeFileSync(join(root, "packages", dir, "package.json"), JSON.stringify(manifest));
-    const license = dir in licenses ? licenses[dir] : LICENSE;
-    if (license !== null) writeFileSync(join(root, "packages", dir, "LICENSE"), license);
   }
   return root;
 }
+
+// A stand-in `npm` first on PATH: `npm view <spec> <field>` answers from
+// FAKE_NPM_KNOWN (space-separated `name@version` entries), prints a 404 for
+// anything else, prints FAKE_NPM_ANSWER when set, and fails like a network
+// error when FAKE_NPM_BROKEN is set.
+let fakeBin;
+before(() => {
+  fakeBin = tempDir();
+  const fake = join(fakeBin, "npm");
+  writeFileSync(
+    fake,
+    `#!/usr/bin/env node
+const [, , , spec, field] = process.argv;
+if (process.env.FAKE_NPM_BROKEN) { console.error("npm error code ENOTFOUND: network is down"); process.exit(1); }
+const known = (process.env.FAKE_NPM_KNOWN ?? "").split(" ").filter(Boolean);
+const at = spec.lastIndexOf("@");
+const name = at > 0 ? spec.slice(0, at) : spec;
+const found = at > 0 ? known.includes(spec) : known.some((entry) => entry.startsWith(name + "@"));
+if (!found) { console.error("npm error code E404\\nnpm error 404 No match found for " + spec); process.exit(1); }
+console.log(process.env.FAKE_NPM_ANSWER ?? (field === "version" ? spec.slice(at + 1) : name));
+`,
+  );
+  chmodSync(fake, 0o755);
+});
+
+const fakeEnv = (known, extra = {}) => ({
+  ...process.env,
+  PATH: `${fakeBin}:${process.env.PATH}`,
+  FAKE_NPM_KNOWN: known.join(" "),
+  ...extra,
+});
+
+/** Runs `fn` with the fake npm on this process's PATH. */
+function withFakeNpm(known, extra, fn) {
+  const saved = { ...process.env };
+  Object.assign(process.env, fakeEnv(known, extra));
+  try {
+    return fn();
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+}
+
+const cli = (args, env = process.env) => {
+  const run = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env });
+  return { code: run.status, out: run.stdout.trim().split("\n").filter(Boolean), err: run.stderr.trim() };
+};
 
 const pkg = (name, extra = {}) => ({ name: `@n-uf/${name}`, version: "26.11.1", ...extra });
 const FAMILY = {
@@ -44,47 +108,32 @@ const FAMILY = {
   "doodl-react": pkg("doodl-react", { dependencies: { "@n-uf/doodl": "workspace:*" } }),
   doodl: pkg("doodl"),
 };
+const NOTES_PUBLIC = { ...FAMILY, "doodl-notes": { ...FAMILY["doodl-notes"], private: false } };
 const names = (packages) => packages.map(({ dir }) => dir);
+const ON_NPMJS = ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go"].map((name) => `@n-uf/${name}@26.11.1`);
 
 test("lists the public packages, dependencies first, without private ones", () => {
   const root = scratchRoot(FAMILY);
-  try {
-    assert.deepEqual(names(listReleasePackages({ root, frozen: new Set() })), [
-      "doodl",
-      "doodl-react",
-      "doodl-react-pdf",
-      "doodl-go",
-    ]);
-  } finally {
-    rmSync(root, { recursive: true });
-  }
+  assert.deepEqual(names(listReleasePackages({ root, frozen: new Set() })), ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go"]);
 });
 
 test("a private package that goes public joins the list in dependency order", () => {
-  const root = scratchRoot({ ...FAMILY, "doodl-notes": { ...FAMILY["doodl-notes"], private: false } });
-  try {
-    assert.deepEqual(names(listReleasePackages({ root, frozen: new Set() })), [
-      "doodl",
-      "doodl-notes",
-      "doodl-react",
-      "doodl-react-pdf",
-      "doodl-go",
-    ]);
-  } finally {
-    rmSync(root, { recursive: true });
-  }
+  const root = scratchRoot(NOTES_PUBLIC);
+  assert.deepEqual(names(listReleasePackages({ root, frozen: new Set() })), [
+    "doodl",
+    "doodl-notes",
+    "doodl-react",
+    "doodl-react-pdf",
+    "doodl-go",
+  ]);
 });
 
 test("a frozen package drops out of the list and out of the lockstep", () => {
   const root = scratchRoot({ ...FAMILY, "doodl-go": { ...FAMILY["doodl-go"], version: "26.10.3" } });
-  try {
-    const packages = listReleasePackages({ root, frozen: new Set(["@n-uf/doodl-go"]) });
-    assert.deepEqual(names(packages), ["doodl", "doodl-react", "doodl-react-pdf"]);
-    assert.equal(checkLockstep(packages), null);
-    assert.match(checkLockstep(listReleasePackages({ root, frozen: new Set() })), /must share one version/);
-  } finally {
-    rmSync(root, { recursive: true });
-  }
+  const packages = listReleasePackages({ root, frozen: new Set(["@n-uf/doodl-go"]) });
+  assert.deepEqual(names(packages), ["doodl", "doodl-react", "doodl-react-pdf"]);
+  assert.equal(checkLockstep(packages), null);
+  assert.match(checkLockstep(listReleasePackages({ root, frozen: new Set() })), /must share one version/);
 });
 
 test("a dependency cycle and a public-on-private dependency are refused", () => {
@@ -98,11 +147,7 @@ test("a dependency cycle and a public-on-private dependency are refused", () => 
     "doodl-notes": pkg("doodl-notes", { private: true }),
     doodl: pkg("doodl", { dependencies: { "@n-uf/doodl-notes": "workspace:*" } }),
   });
-  try {
-    assert.throws(() => listReleasePackages({ root, frozen: new Set() }), /which is private/);
-  } finally {
-    rmSync(root, { recursive: true });
-  }
+  assert.throws(() => listReleasePackages({ root, frozen: new Set() }), /which is private/);
 });
 
 test("names, burned versions and lockstep are checked", () => {
@@ -117,31 +162,48 @@ test("names, burned versions and lockstep are checked", () => {
   assert.match(problems.join("\n"), /All 2 packages must share one version/);
 });
 
-test("a LICENSE copy must exist and equal the root one", () => {
-  const root = scratchRoot(
-    { doodl: pkg("doodl"), "doodl-react": pkg("doodl-react"), "doodl-go": pkg("doodl-go") },
-    { licenses: { "doodl-react": "edited\n", "doodl-go": null } },
-  );
-  try {
-    const problems = checkLicenses(listReleasePackages({ root, frozen: new Set() }), root);
-    assert.deepEqual(problems, [
-      "packages/doodl-go/LICENSE is missing (copy the root LICENSE).",
-      "packages/doodl-react/LICENSE differs from the root LICENSE.",
-    ]);
-  } finally {
-    rmSync(root, { recursive: true });
+test("a package directory must be a plain lower-case name", () => {
+  for (const dir of ["Doodl", "doodl react", "doodl;rm", "-doodl", "doodl$x", "doo/dl"]) {
+    const problems = checkPackages([{ dir, manifest: pkg(dir) }]);
+    assert.match(problems.join("\n"), /directory name must match/, dir);
+  }
+  for (const dir of ["doodl", "doodl-react-pdf", "a1", "doodl.x_y"]) {
+    assert.deepEqual(checkPackages([{ dir, manifest: pkg(dir) }]), [], dir);
   }
 });
 
+test("first publishes go last, keeping dependency order; established packages may not depend on them", () => {
+  const packages = listReleasePackages({ root: scratchRoot(NOTES_PUBLIC), frozen: new Set() });
+  // doodl-notes is new, so it moves behind doodl-go
+  const known = new Set(["@n-uf/doodl", "@n-uf/doodl-react", "@n-uf/doodl-react-pdf", "@n-uf/doodl-go"]);
+  const { ordered, first } = orderByPublication(packages, (name) => known.has(name));
+  assert.deepEqual(names(ordered), ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go", "doodl-notes"]);
+  assert.deepEqual(names(first), ["doodl-notes"]);
+
+  // nothing new: the order is left as it was
+  assert.deepEqual(names(orderByPublication(packages, () => true).ordered), names(packages));
+
+  // two new names that depend on each other stay in dependency order
+  const chain = sortByDependencies([
+    { dir: "b", manifest: pkg("b", { dependencies: { "@n-uf/a": "1" } }) },
+    { dir: "a", manifest: pkg("a") },
+    { dir: "c", manifest: pkg("c") },
+  ]);
+  assert.deepEqual(names(orderByPublication(chain, (name) => name === "@n-uf/c").ordered), ["c", "a", "b"]);
+
+  // an established package that depends on a new one is refused at plan time
+  const dependsOnNew = listReleasePackages({
+    root: scratchRoot({ ...NOTES_PUBLIC, "doodl-react": { ...NOTES_PUBLIC["doodl-react"], dependencies: { "@n-uf/doodl-notes": "workspace:*" } } }),
+    frozen: new Set(),
+  });
+  assert.throws(
+    () => orderByPublication(dependsOnNew, (name) => name !== "@n-uf/doodl-notes"),
+    /@n-uf\/doodl-react is already on npmjs but depends on @n-uf\/doodl-notes, which has never been published/,
+  );
+});
+
 test("a tarball needs its files and nothing from src or tests", () => {
-  const good = [
-    "package/package.json",
-    "package/README.md",
-    "package/LICENSE",
-    "package/CHANGELOG.md",
-    "package/dist/",
-    "package/dist/index.js",
-  ];
+  const good = ["package/package.json", "package/README.md", "package/LICENSE", "package/CHANGELOG.md", "package/dist/", "package/dist/index.js"];
   assert.deepEqual(checkPackEntries(good), []);
   const bad = checkPackEntries(["package/package.json", "package/src/a.ts", "package/dist/a.test.js", "package/dist/x/"]);
   assert.deepEqual(bad, [
@@ -152,6 +214,55 @@ test("a tarball needs its files and nothing from src or tests", () => {
     "must not ship dist/a.test.js",
   ]);
   assert.ok(checkPackEntries(["package/dist/"]).includes("no files under dist/"));
+});
+
+/** A real small tarball: { path: content } under package/. */
+function makeTarball(files) {
+  const dir = tempDir();
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, "package", path)), { recursive: true });
+    writeFileSync(join(dir, "package", path), content);
+  }
+  const file = join(dir, "pkg.tgz");
+  execFileSync("tar", ["-czf", file, "-C", dir, "package"]);
+  return file;
+}
+const GOOD_FILES = { "package.json": "{}", "README.md": "r", LICENSE, "CHANGELOG.md": "c", "dist/index.js": "x" };
+
+test("checkTarball reads a real tarball: contents and LICENSE against the root one", () => {
+  const root = scratchRoot({});
+  assert.deepEqual(checkTarball(makeTarball(GOOD_FILES), root), []);
+  assert.deepEqual(checkTarball(makeTarball({ ...GOOD_FILES, LICENSE: "edited\n" }), root), ["LICENSE differs from the root LICENSE"]);
+  const { LICENSE: _license, ...withoutLicense } = GOOD_FILES;
+  assert.deepEqual(checkTarball(makeTarball({ ...withoutLicense, "src/a.ts": "x" }), root), [
+    "missing LICENSE",
+    "must not ship src/", // tar lists the directory entry too
+    "must not ship src/a.ts",
+  ]);
+});
+
+test("npm lookups: found, not found, and the not-found parsing", () => {
+  assert.equal(isNotFound("npm error code E404\nnpm error 404 Not Found"), true);
+  assert.equal(isNotFound("npm error No match found for version 1.0.0"), true);
+  assert.equal(isNotFound("npm error 'x' is not in this registry."), true);
+  assert.equal(isNotFound("npm error code ENOTFOUND network is down"), false);
+  assert.equal(isNotFound(undefined), false);
+
+  withFakeNpm(["@n-uf/doodl@26.11.1"], {}, () => {
+    assert.equal(npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), true);
+    assert.equal(npmHasVersion("@n-uf/doodl", "26.12.0", NPMJS), false);
+    assert.equal(npmHasVersion("@n-uf/other", "26.11.1", NPMJS), false);
+    assert.equal(npmHasPackage("@n-uf/doodl", NPMJS), true);
+    assert.equal(npmHasPackage("@n-uf/other", NPMJS), false);
+  });
+  // A network failure is an error, never "not found" (which would mean "new")
+  withFakeNpm([], { FAKE_NPM_BROKEN: "1" }, () => {
+    assert.throws(() => npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), /Could not check .* ENOTFOUND/);
+    assert.throws(() => npmHasPackage("@n-uf/doodl", NPMJS), /Could not check/);
+  });
+  withFakeNpm(["@n-uf/doodl@26.11.1"], { FAKE_NPM_ANSWER: "something else" }, () => {
+    assert.throws(() => npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), /Unexpected answer/);
+  });
 });
 
 test("early exit: a manifest-only change publishes nothing, a new version does", () => {
@@ -173,4 +284,73 @@ test("early exit: a manifest-only change publishes nothing, a new version does",
   // Published to npmjs but not to GitHub Packages: a re-run still has work
   published.delete("https://gh.example @n-uf/doodl-react@26.11.1");
   assert.deepEqual(names(unpublishedPackages(packages, registries, has)), ["doodl-react"]);
+});
+
+test("CLI: list, --root and --json", () => {
+  const root = scratchRoot(FAMILY);
+  assert.deepEqual(cli(["--root", root]), { code: 0, out: ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go"], err: "" });
+  assert.deepEqual(cli(["list", "--root", root]).out, ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go"]);
+  const json = JSON.parse(cli(["list", "--json", "--root", root]).out[0]);
+  assert.deepEqual(json[0], { dir: "doodl", name: "@n-uf/doodl", version: "26.11.1" });
+  assert.equal(json.length, 4);
+
+  // an unfit list exits 1 with the problem on stderr
+  const skewed = scratchRoot({ ...FAMILY, doodl: pkg("doodl", { version: "26.11.2" }) });
+  const run = cli(["list", "--root", skewed]);
+  assert.equal(run.code, 1);
+  assert.match(run.err, /All 4 packages must share one version/);
+
+  assert.equal(cli(["bogus", "--root", root]).code, 1);
+  assert.match(cli(["bogus", "--root", root]).err, /Unknown command/);
+});
+
+test("CLI: list --registry puts first publishes last; first-publish names them", () => {
+  const root = scratchRoot(NOTES_PUBLIC);
+  const env = fakeEnv(ON_NPMJS);
+  const listed = cli(["list", "--root", root, "--registry", NPMJS], env);
+  assert.deepEqual(listed.out, ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go", "doodl-notes"]);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS], env).out, ["doodl-notes"]);
+
+  // all four already on npmjs and notes private: no first publish
+  assert.deepEqual(cli(["first-publish", "--root", scratchRoot(FAMILY), "--registry", NPMJS], env), { code: 0, out: [], err: "" });
+
+  // an established package depending on a new one fails at plan time
+  const broken = scratchRoot({
+    ...NOTES_PUBLIC,
+    "doodl-react": { ...NOTES_PUBLIC["doodl-react"], dependencies: { "@n-uf/doodl-notes": "workspace:*" } },
+  });
+  const failed = cli(["list", "--root", broken, "--registry", NPMJS], env);
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /already on npmjs but depends on @n-uf\/doodl-notes/);
+
+  // usage errors
+  assert.equal(cli(["first-publish", "--root", root], env).code, 1);
+  assert.match(cli(["list", "--root", root, "--registry", NPMJS, "--registry", NPMJS], env).err, /at most one --registry/);
+  // a registry that can't be reached is an error, not "everything is new"
+  assert.equal(cli(["first-publish", "--root", root, "--registry", NPMJS], fakeEnv([], { FAKE_NPM_BROKEN: "1" })).code, 1);
+});
+
+test("CLI: unpublished with --registry; a manifest-only change exits early", () => {
+  const root = scratchRoot(FAMILY);
+  const registries = ["--registry", NPMJS, "--registry", "https://npm.pkg.github.com"];
+  // every version is on every registry: nothing to publish
+  assert.deepEqual(cli(["unpublished", "--root", root, ...registries], fakeEnv(ON_NPMJS)), { code: 0, out: [], err: "" });
+  // a bump: nothing has the new version
+  const bumped = scratchRoot(Object.fromEntries(Object.entries(FAMILY).map(([dir, m]) => [dir, { ...m, version: "26.12.0" }])));
+  assert.deepEqual(cli(["unpublished", "--root", bumped, ...registries], fakeEnv(ON_NPMJS)).out, [
+    "doodl",
+    "doodl-react",
+    "doodl-react-pdf",
+    "doodl-go",
+  ]);
+  assert.match(cli(["unpublished", "--root", root], fakeEnv(ON_NPMJS)).err, /needs at least one --registry/);
+});
+
+test("CLI: check-pack exits 1 on a bad tarball", () => {
+  const root = scratchRoot({});
+  assert.equal(cli(["check-pack", makeTarball(GOOD_FILES), "--root", root]).code, 0);
+  const bad = cli(["check-pack", makeTarball({ ...GOOD_FILES, LICENSE: "edited\n" }), "--root", root]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /pkg\.tgz: LICENSE differs from the root LICENSE/);
+  assert.equal(cli(["check-pack"]).code, 1);
 });
