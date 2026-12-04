@@ -435,7 +435,27 @@ describe("a drag that is interrupted", () => {
     expect(doodl.canUndo()).toBe(false);
   });
 
-  test("setShapes mid-drag ends the drag: no step, the new shapes stay", () => {
+  test("setShapes mid-drag (a host keeping the core in step): the drag goes on, the moves before it are their own step", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
+
+    doodl.setShapes(doodl.getAllShapes()); // same content, as a zoom or a find update does
+    move(160, 150);
+    expect(rect(doodl, "a")).toMatchObject({ x: 110, y: 110 });
+    up(160, 150);
+    expect(rect(doodl, "a")).toMatchObject({ x: 110, y: 110 });
+
+    doodl.undo(); // the moves after the setShapes
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
+    doodl.undo(); // the moves before it
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("setShapes that drops the dragged shape mid-drag: the drag moves nothing more", () => {
     const { doodl, canvas } = setup();
     doodl.select(["a"]);
     down(canvas, 100, 90);
@@ -449,7 +469,20 @@ describe("a drag that is interrupted", () => {
 
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["n"]);
     expect(rect(doodl, "n")).toMatchObject({ x: 10, y: 10 });
-    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a rect stroke survives a setShapes with the same content", () => {
+    const { doodl, canvas } = setup();
+    doodl.setTool("rect");
+    down(canvas, 20, 200);
+    move(60, 230);
+    doodl.setShapes(doodl.getAllShapes());
+    move(100, 260);
+    up(100, 260);
+
+    expect(doodl.getShapes()).toHaveLength(3);
+    const drawn = doodl.getShapes()[2] as unknown as Rect;
+    expect(drawn).toMatchObject({ x: 20, y: 200, width: 80, height: 60 });
   });
 
   test("a drag with the right button does nothing", () => {
