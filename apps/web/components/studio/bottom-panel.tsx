@@ -85,12 +85,17 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   useEffect(() => {
     if (noStyle) setStyleOpen(false); // eslint-disable-line react-hooks/set-state-in-effect
   }, [noStyle]);
+  // another tool shows other groups (or none): a palette left open would hang on a swatch that is no longer there
+  useEffect(() => {
+    setPalFor(null); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [api.tool]);
 
   // Placed from where the bar is: above the chip of a horizontal bar, beside the chip of a vertical dock (flipped,
   // slid and cut to the card by @n-uf/placement). Re-placed every frame while open, so it follows a dragged bar.
   useEffect(() => {
     if (!open) return;
     let raf = 0;
+    let lastKey = "";
     const place = () => {
       raf = requestAnimationFrame(place);
       const bar = barRef.current;
@@ -102,6 +107,10 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       const cr = card.getBoundingClientRect();
       const a = chip.getBoundingClientRect();
       const br = bar.getBoundingClientRect();
+      // nothing moved, nothing to measure or write (the controls shown depend on the tool, so it is part of the key)
+      const key = [vert, bar.dataset.t, cr.left, cr.top, cr.width, cr.height, a.left, a.top, a.width, a.height, br.left, br.top, pop.offsetWidth, pop.offsetHeight].join();
+      if (key === lastKey) return;
+      lastKey = key;
       pop.style.maxHeight = "";
       pop.toggleAttribute("data-stack", vert);
       if (!vert && pop.offsetWidth > cr.width - 2 * POPUP_MARGIN) pop.setAttribute("data-stack", "");
@@ -121,7 +130,10 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       if (!(e.target as Element | null)?.closest?.("#bar,#pal")) setStyleOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.getElementById("pal")) setStyleOpen(false);
+      if (e.key !== "Escape" || document.getElementById("pal")) return;
+      // the popover is about to disappear: keep the keyboard user on the chip that opened it
+      if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
+      setStyleOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -212,6 +224,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
         aria-label="Style: colour, fill, width, opacity"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls="stylepop"
         onClick={() => setStyleOpen((o) => !o)}
       >
         <i className={lined ? "d" : "d none"} style={{ "--c": lined ? stroke : "transparent" } as CSSProperties} />
@@ -219,7 +232,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
         <span className="w">{width} px</span>
         <Icon name="chevup" />
       </button>
-      <div className="brow" ref={popRef}>
+      <div className="brow" id="stylepop" role="group" aria-label="Style" ref={popRef}>
         <div className="bg">
           <label>
             <span className="lt">Line</span>
