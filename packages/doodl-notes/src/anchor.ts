@@ -25,7 +25,8 @@ import {
   normalizeTrim,
   quoteAttributeValue,
 } from "./generated";
-import type { CssSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector } from "./notes";
+import { knownSelectors, statusFromSelectors } from "./notes";
+import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";
 import {
   buildFlow,
   elementText,
@@ -694,12 +695,12 @@ function buildQuote(
  * Make the `target` of a note from the note's bounding box in document px.
  * Needs a laid-out page. See the module comment for what it never reads.
  */
-export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {}): NoteTarget {
+export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {}): WriterNote["target"] {
   const doc = pageDocument(options);
   const ignorer = makeIgnorer(options.ignore);
   const anchor = findAnchorElement(noteBoxDocPx, options);
 
-  const selectors: (CssSelector | TextQuoteSelector)[] = [];
+  const selectors: KnownSelector[] = [];
   const css = cssSelectorFor(anchor, options);
   if (css) selectors.push({ type: "CssSelector", value: css });
 
@@ -807,9 +808,12 @@ function resolveMoved(_element: Element, _target: NoteTarget): ResolvedTarget | 
 export function resolveTarget(target: NoteTarget, options: ResolveOptions = {}): ResolvedTarget {
   const doc = pageDocument(options);
   const ignorer = makeIgnorer(options.ignore);
+  // No selector this library knows (none, or only types from a later doodl): lost, without a page walk.
+  if (statusFromSelectors(target) === "lost") return { status: "lost" };
+  const known = knownSelectors(target);
 
   let selected: Element | null = null;
-  for (const selector of target.selectors) {
+  for (const selector of known) {
     if (selector.type !== "CssSelector") continue;
     selected = uniqueMatch(doc, selector.value, ignorer);
     if (selected) break;
@@ -818,7 +822,7 @@ export function resolveTarget(target: NoteTarget, options: ResolveOptions = {}):
     return { status: "exact", element: selected };
   }
 
-  for (const selector of target.selectors) {
+  for (const selector of known) {
     if (selector.type !== "TextQuoteSelector") continue;
     const range = findQuote(doc, selector, ignorer);
     if (range) return { status: "text", element: nearestElement(range), range };
