@@ -8,42 +8,62 @@
 
 import { extractShapeText, type ExtractedText } from "@n-uf/doodl";
 import { getAnnotationDisplayInfo, getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doodl-react-pdf";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./icons";
-import type { StudioApi } from "./types";
+import type { ShapeEntry, StudioApi } from "./types";
 
 export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | null {
-  const { selected, doc, textVersion, textScale, textLayerSelector } = api;
+  const { selected, entries, doc, textVersion, textScale, textLayerSelector } = api;
   // closed for this shape; selecting another shape (or this one again later, after another) shows the card again
   const [closedId, setClosedId] = useState<string | null>(null);
 
+  // The shape just drawn (a highlight, a rectangle...) is not selected by its own tool, so the card also follows the
+  // newest shape until the user selects something else or it is deleted.
+  const [recent, setRecent] = useState<ShapeEntry | null>(null);
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const ids = new Set(entries.map((e) => e.shape.id));
+    const before = seen.current;
+    seen.current = ids;
+    if (before === null) return; // first render: nothing was just drawn
+    const added = entries.find((e) => !before.has(e.shape.id));
+    if (added && ids.size > before.size) setRecent(added); // eslint-disable-line react-hooks/set-state-in-effect
+    else setRecent((r) => (r && ids.has(r.shape.id) ? (entries.find((e) => e.shape.id === r.shape.id) ?? null) : null));
+  }, [entries]);
+  const selectedId = selected?.shape.id ?? null;
+  useEffect(() => {
+    if (selectedId !== null) setRecent(null); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [selectedId]);
+
+  const target = selected ?? recent;
+
   const text = useMemo<ExtractedText | null>(() => {
     void textVersion;
-    if (!selected || typeof document === "undefined") return null;
+    if (!target || typeof document === "undefined") return null;
     const textLayer =
       doc === "pdf"
-        ? selected.page !== undefined
-          ? (getAnnotationTextLayersByPage(textLayerSelector).get(selected.page) ?? null)
+        ? target.page !== undefined
+          ? (getAnnotationTextLayersByPage(textLayerSelector).get(target.page) ?? null)
           : null
         : getAnnotationTextLayer(textLayerSelector);
     try {
-      return extractShapeText(selected.shape, { textLayer, scale: textScale });
+      return extractShapeText(target.shape, { textLayer, scale: textScale });
     } catch {
       return null;
     }
-  }, [selected, doc, textVersion, textScale, textLayerSelector]);
+  }, [target, doc, textVersion, textScale, textLayerSelector]);
 
-  // a closed card stays closed only while that shape is the selection
-  const selectedId = selected?.shape.id ?? null;
+  // a closed card stays closed only while that shape is the one shown
+  const targetId = target?.shape.id ?? null;
   useEffect(() => {
-    if (closedId !== null && selectedId !== closedId) setClosedId(null); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [selectedId, closedId]);
+    if (closedId !== null && targetId !== closedId) setClosedId(null); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [targetId, closedId]);
 
   const content = text?.content.replace(/\s+/g, " ").trim() ?? "";
-  if (!selected || !content || closedId === selected.shape.id) return null;
+  if (!target || !content || closedId === target.shape.id) return null;
 
-  const label = getAnnotationDisplayInfo(selected.shape.type).label;
-  const where = selected.page !== undefined ? ` · page ${selected.page}` : "";
+  const label = getAnnotationDisplayInfo(target.shape.type).label;
+  const where = target.page !== undefined ? ` · page ${target.page}` : "";
   const copy = () => {
     const done = () => api.toast("Copied the selected text");
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(content).then(done, () => api.toast("Could not copy"));
@@ -54,14 +74,14 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
     <aside className="seltext" id="seltext" aria-label="Text under the selection">
       <div className="sth">
         <span>
-          Text under the selection <i>{label + where}</i>
+          {selected ? "Text under the selection" : "Text under the new mark"} <i>{label + where}</i>
         </span>
         <span className="stb">
           <button type="button" onClick={copy} title="Copy this text">
             <Icon name="copy" />
             Copy
           </button>
-          <button type="button" className="stx" aria-label="Close" title="Close" onClick={() => setClosedId(selected.shape.id)}>
+          <button type="button" className="stx" aria-label="Close" title="Close" onClick={() => setClosedId(target.shape.id)}>
             <Icon name="close" />
           </button>
         </span>
