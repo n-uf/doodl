@@ -167,7 +167,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<PageAnnotationController | null>(null);
-  const initialShapesRef = useRef(shapes);
+  // The `shapes` prop as of the last render: a controller made later (the page
+  // size changed, or the layer was disabled and is enabled again) starts from
+  // it, not from the shapes of the first render
+  const shapesRef = useRef(shapes);
 
   // Refs to store latest callbacks (avoids stale closure issues)
   const onShapesChangeRef = useRef(onShapesChange);
@@ -228,6 +231,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     textStyleRef.current = textStyle;
   }, [textStyle]);
+
+  useEffect(() => {
+    shapesRef.current = shapes;
+  }, [shapes]);
 
   // The `textStyle` prop reaches the controller field by field after it is
   // made. After the callback refs above, so a render that changes both the
@@ -300,7 +307,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       pageWidth,
       pageHeight,
       scale,
-      initialShapes: initialShapesRef.current,
+      initialShapes: shapesRef.current,
       initialTool: tool,
       initialStyle: style,
       initialTextStyle: textStyleRef.current,
