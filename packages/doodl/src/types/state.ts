@@ -26,6 +26,12 @@ export const DRAWING_STATE_FORMAT = "doodl.state";
  *
  * Bump it on any change to a built-in shape's stored fields beyond adding an
  * optional one, and add the migration to `migrateShapes` in the same change.
+ * That includes **a new built-in shape type and a new value of any stored
+ * enum** (`pathMode`, `fontStyle`, `textAlign`, `strokeAlign`, a line cap, an
+ * outline style, a blend mode, a behavior preset ...). An older release drops
+ * a shape it does not know without a word; the bump is what makes it refuse the
+ * whole file as "made by a newer doodl" instead. `shape-schema.test.ts` pins the
+ * version 1 lists and fails until the bump and the pin are updated together.
  */
 export const SHAPE_VERSION = 1;
 
