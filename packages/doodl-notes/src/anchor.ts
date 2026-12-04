@@ -28,7 +28,6 @@
  */
 
 import {
-  cssEscape,
   fingerprintOf,
   isStableClass,
   looksGenerated,
@@ -37,6 +36,10 @@ import {
   quoteAttributeValue,
 } from "./generated";
 import type { DrawShape } from "@n-uf/doodl";
+
+/** An identifier made safe for a selector: the browser's own `CSS.escape` (anchoring needs a DOM anyway). */
+const cssEscape = (value: string): string => CSS.escape(value);
+
 import { enclosedElement } from "./enclose";
 import { knownSelectors, statusFromSelectors } from "./notes";
 import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";

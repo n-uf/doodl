@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  cssEscape,
   countSelectorSteps,
   fingerprintOf,
   isStableClass,
@@ -115,16 +114,6 @@ describe("fingerprintOf", () => {
 describe("normalizeText", () => {
   it("collapses runs of white space, non-breaking spaces included", () => {
     expect(normalizeText("a \n\t b  c")).toBe("a b c");
-  });
-});
-
-describe("cssEscape", () => {
-  it("escapes what an identifier cannot hold", () => {
-    expect(cssEscape("plain-id_1")).toBe("plain-id_1");
-    expect(cssEscape("1st")).toBe("\\31 st");
-    expect(cssEscape("a.b")).toBe("a\\.b");
-    expect(cssEscape("a:b")).toBe("a\\:b");
-    expect(cssEscape("-")).toBe("\\-");
   });
 });
 

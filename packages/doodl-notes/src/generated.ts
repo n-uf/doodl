@@ -1,6 +1,7 @@
 /**
  * Pure helpers for anchoring: spotting generated names, normalising text,
- * hashing the fingerprint and escaping CSS. No DOM here, so they run in Node.
+ * hashing the fingerprint and quoting attribute values. No DOM here, so they run in Node.
+ * (Identifiers are escaped with the browser's `CSS.escape`, in anchor.ts.)
  */
 
 /** Collapse every run of white space (non-breaking spaces included) to one space. */
@@ -111,39 +112,6 @@ export function isStateClass(name: string): boolean {
 /** A class name fit to put in a selector or a fact: not generated, not a state. */
 export function isStableClass(name: string): boolean {
   return !looksGenerated(name) && !isStateClass(name);
-}
-
-/** `CSS.escape` for an identifier, without needing a window (CSSOM spec). */
-export function cssEscape(value: string): string {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    const ch = value.charAt(i);
-    const code = value.charCodeAt(i);
-    if (code === 0) {
-      out += "\uFFFD";
-    } else if (
-      (code >= 0x1 && code <= 0x1f) ||
-      code === 0x7f ||
-      (i === 0 && code >= 0x30 && code <= 0x39) ||
-      (i === 1 && code >= 0x30 && code <= 0x39 && value.charCodeAt(0) === 0x2d)
-    ) {
-      out += `\\${code.toString(16)} `;
-    } else if (i === 0 && value.length === 1 && code === 0x2d) {
-      out += `\\${ch}`;
-    } else if (
-      code >= 0x80 ||
-      code === 0x2d ||
-      code === 0x5f ||
-      (code >= 0x30 && code <= 0x39) ||
-      (code >= 0x41 && code <= 0x5a) ||
-      (code >= 0x61 && code <= 0x7a)
-    ) {
-      out += ch;
-    } else {
-      out += `\\${ch}`;
-    }
-  }
-  return out;
 }
 
 /** A value for a `[attr="…"]` selector. */

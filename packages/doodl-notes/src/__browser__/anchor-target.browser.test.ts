@@ -415,6 +415,23 @@ describe("selectors: unique, at most 5 steps, no generated names", () => {
   });
 });
 
+describe("identifiers in selectors", () => {
+  it("escapes an id that holds characters a selector cannot (the browser's CSS.escape), and the selector finds the element", async () => {
+    page = await loadPage(
+      `<!doctype html><html><body><main><div id="plan.pro" style="padding:20px">Pro</div><div id="1st" style="padding:20px">One</div></main></body></html>`,
+    );
+    for (const [id, selector] of [
+      ["plan.pro", "#plan\\.pro"],
+      ["1st", "#\\31 st"],
+    ] as const) {
+      const element = page.doc.getElementById(id) as HTMLElement;
+      const target = createTarget(boxOf(element), { document: page.doc });
+      expect(css(target)?.value).toBe(selector);
+      expect(page.doc.querySelector(selector)).toBe(element);
+    }
+  });
+});
+
 /** Undo `cssEscape` for the plain cases that appear in the fixtures' selectors. */
 function unescapeIdent(value: string): string {
   return value.replace(/\\([0-9a-f]{1,6}) ?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16))).replace(/\\(.)/g, "$1");
