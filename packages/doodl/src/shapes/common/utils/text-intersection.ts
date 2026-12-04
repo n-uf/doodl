@@ -677,13 +677,18 @@ function trimEdges(text: string): string {
  *    That line counts only if the mark covers at least half of its height or
  *    its vertical centre lies on it, so a graze returns nothing. A small mark
  *    inside one word still returns that word.
+ *    With `whole`, rule 3 is off: an area that holds no word by rule 2 gives "".
  * 4. The result reads top to bottom, left to right, with edge spaces and edge
  *    punctuation (`: ; , . ! ?`, dashes, bullets) trimmed. Brackets, quotes,
  *    currency signs and inner punctuation stay.
  *
  * Pure: takes measured characters and the area in the same coordinate space.
  */
-function snapToWords(chars: MeasuredChar[], area: Bounds): string {
+function snapToWords(
+  chars: MeasuredChar[],
+  area: Bounds,
+  whole = false
+): string {
   const usable = chars.filter((c) => c.rect.width > 0 || c.rect.height > 0);
 
   // Rotated spans (vertical, diagonal) keep their text order as one run each;
@@ -733,7 +738,8 @@ function snapToWords(chars: MeasuredChar[], area: Bounds): string {
     return inside / width >= WORD_TAKE_RATIO - 1e-9;
   });
 
-  const chosen = taken.length > 0 ? taken : touchedWordsOnBestLine(lineWords, area);
+  const chosen =
+    taken.length > 0 || whole ? taken : touchedWordsOnBestLine(lineWords, area);
 
   return trimEdges(chosen.map((w) => w.text).join(" "));
 }
@@ -894,6 +900,11 @@ export type TextSnapMode = "char" | "word";
 export interface ExtractTextOptions {
   /** How the text is cut at the edge of the bounds. Default `"char"`. */
   snap?: TextSnapMode;
+  /**
+   * With `snap: "word"`: only words that pass the half-width rule; an area
+   * that holds none gives "" instead of the words it touches. Default false.
+   */
+  whole?: boolean;
 }
 
 /**
@@ -940,7 +951,8 @@ export function extractTextFromBounds(
     }
     return snapToWords(
       measureChars(picked.map((node) => node.textNode)),
-      toScreenBounds(bounds, layerRect, scale, offset)
+      toScreenBounds(bounds, layerRect, scale, offset),
+      options.whole
     );
   }
 
