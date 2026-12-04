@@ -1,0 +1,55 @@
+{
+  "name": "@n-uf/doodl-notes",
+  "version": "26.11.1",
+  "private": true,
+  "description": "Draw notes on live web pages and hand them to AI coding agents: the notes format and the agent brief (foundation, not yet published).",
+  "keywords": [
+    "annotation",
+    "notes",
+    "web-page",
+    "coding-agent",
+    "doodl"
+  ],
+  "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n-uf/doodl.git",
+    "directory": "packages/doodl-notes"
+  },
+  "homepage": "https://doodl.n-uf.com/",
+  "bugs": {
+    "url": "https://github.com/n-uf/doodl/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@n-uf/source": "./index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "check": "pnpm typecheck && pnpm test",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@n-uf/doodl": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
