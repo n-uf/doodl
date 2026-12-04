@@ -553,6 +553,18 @@
 /* first paint before any script: on a card too narrow to keep the chip beside the centred tools panel, start it above
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
+/* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
+.dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:var(--sheet);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
+@keyframes seltext-in{from{opacity:0;transform:translateX(-50%) translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.dl .seltext{animation:none}}
+.dl .seltext .sth{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 10.5px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--soft2)}
+.dl .seltext .sth i{font-style:normal;letter-spacing:.04em;text-transform:none;font-weight:500;margin-left:6px;color:var(--mute)}
+.dl .seltext .sth button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font:600 11.5px var(--ui);letter-spacing:0;text-transform:none;color:var(--ink);background:var(--hover2)}
+.dl .seltext .sth button:hover{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .seltext .sth button svg{width:13px;height:13px}
+.dl .seltext p{margin:0;overflow:auto;font:400 13.5px/1.5 var(--ui);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+@media (min-width:641px) and (max-height:620px){.dl .seltext{bottom:88px}}
+@media (max-width:640px){.dl .seltext{width:calc(100% - 20px);bottom:10px;max-height:34%}}
 /* the sidebar's right edge is a drag handle on a wide screen (sidebar-grip.tsx sets --sbw on the studio root) */
 .dl .sbgrip{display:none}
 @media (min-width:901px){
@@ -661,6 +673,10 @@
 .dl .pdfbar[data-vert] .fit{box-shadow:inset 0 0 0 1px var(--line2)}
 .dl .pdfbar[data-vert] .fit svg{display:none}
 .dl .pdfbar[data-vert] .fit .led{width:8px;height:8px;margin:0}
+/* the active fit button (Width / Height / Page) is a tinted outline with a lit LED, not the solid pill of an active tool
+   (that rule painted pick text on a pick fill, so the label vanished) */
+.dl .pdfbar .tx.fit.on{background:color-mix(in srgb,var(--pick) 14%,transparent);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pick) 55%,transparent)}
+.dl .pdfbar .tx.fit.on .fl{color:var(--ink)}
 .dl .pdfbar[data-vert] .sep{width:26px;height:1px;margin:4px 0;background:var(--line)}
 .dl #findhost[data-vert] .fb{flex-direction:column;align-items:stretch;height:auto;width:164px;padding:8px;border-radius:15px;gap:6px}
 .dl #findhost[data-vert] .fb .fin,.dl #findhost[data-vert] .fb input{width:100%}
