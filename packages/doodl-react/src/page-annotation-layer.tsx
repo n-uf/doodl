@@ -204,7 +204,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // controller still there, or the typed text (and, with a double-click, the
   // text that was taken off the page to edit it) is lost. A layout cleanup, as
   // those of a parent run before its children's DOM and refs are detached.
-  useLayoutEffect(() => flushText, [flushText]);
+  // Also when `enabled` turns off: the layer then renders nothing and the
+  // editor's DOM is gone before this cleanup, so the editor falls back to what
+  // was last typed.
+  useLayoutEffect(() => flushText, [flushText, enabled]);
 
   // Flag to prevent feedback loop when syncing shapes from props
   const isSyncingFromPropsRef = useRef(false);

@@ -98,6 +98,8 @@ export function TextEditor({
   const editorRef = useRef<HTMLDivElement>(null);
   const [isComposing, setIsComposing] = useState(false);
   const committedRef = useRef(false);
+  // The text as last typed (see `handleCommit`)
+  const lastTextRef = useRef(initialText);
 
   // Focus and select all on mount
   useLayoutEffect(() => {
@@ -130,7 +132,10 @@ export function TextEditor({
   const handleCommit = useCallback(() => {
     if (committedRef.current) return;
 
-    const text = editorRef.current?.innerText?.trim() ?? "";
+    // From the DOM; when it is already gone (the surface was removed in the
+    // same commit that flushes this) what was last typed
+    const live = editorRef.current;
+    const text = (live ? live.innerText : lastTextRef.current)?.trim() ?? "";
     // Either way this is the end of the session: a later blur commit must not
     // run it again (it would restore edited text twice)
     committedRef.current = true;
@@ -144,10 +149,10 @@ export function TextEditor({
   // Let the host commit it from outside (see `commitRef`)
   useLayoutEffect(() => {
     if (!commitRef) return;
+    // Left set when the editor goes: a host that flushes in the same commit
+    // that removes the editor (its own cleanup runs after the editor's) still
+    // reaches it, and a finished editor ignores the call
     commitRef.current = handleCommit;
-    return () => {
-      if (commitRef.current === handleCommit) commitRef.current = null;
-    };
   }, [commitRef, handleCommit]);
 
   // Cancel handler
@@ -222,6 +227,9 @@ export function TextEditor({
       contentEditable
       suppressContentEditableWarning
       onBlur={handleBlur}
+      onInput={(e) => {
+        lastTextRef.current = e.currentTarget.innerText;
+      }}
       onKeyDown={handleKeyDown}
       onCompositionStart={handleCompositionStart}
       onCompositionEnd={handleCompositionEnd}
