@@ -1,0 +1,29 @@
+import { defineConfig } from "vitest/config";
+
+/**
+ * Browser-mode checks (real Chromium via Playwright, headless).
+ *
+ * Run with `pnpm --filter @n-uf/doodl-notes test:browser`. The default `test`
+ * script stays on Node and never picks up `src/__browser__`.
+ *
+ * Anchoring needs real layout (element boxes, text ranges, reflow), so these
+ * tests load each fixture page into an iframe whose width they control.
+ */
+export default defineConfig({
+  resolve: {
+    conditions: ["@n-uf/source", "module", "browser", "development|production"],
+  },
+  test: {
+    name: "doodl-notes-browser",
+    include: ["src/__browser__/**/*.browser.test.ts"],
+    exclude: ["node_modules", "dist", "coverage"],
+    browser: {
+      enabled: true,
+      headless: true,
+      provider: "playwright",
+      instances: [{ browser: "chromium" }],
+      viewport: { width: 800, height: 900 },
+      screenshotFailures: false,
+    },
+  },
+});
