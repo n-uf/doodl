@@ -5,8 +5,9 @@
  * tolerant, writers are strict. `parseNotes` validates by itself (the core's
  * `importJSON` does not). It rejects only a document of another format, a
  * `version` or `shapeVersion` newer than this library knows (with a message
- * that says why), or a structurally impossible file. Writers write only the
- * latest version and only the values this format defines.
+ * that says why), or a structurally impossible file. It ignores fields it does
+ * not know and keeps them, so a file read and written again loses nothing.
+ * Writers write only the latest version and only the values this format defines.
  *
  * Pure data and pure functions: no DOM, no storage, no network.
  */
@@ -372,6 +373,16 @@ function requireArray(value: unknown, path: string): unknown[] {
   return value;
 }
 
+/**
+ * The fields of `raw` that this library does not define, to be written back
+ * with the ones it does, so a file read and written again loses nothing (the
+ * convention's "readers keep unknown fields"). Spreading the result is safe
+ * for a `__proto__` key: a spread defines an own property.
+ */
+function extras(raw: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => !known.includes(key)));
+}
+
 function validateBox(value: unknown, path: string): NoteBox {
   const raw = requireRecord(value, path);
   const box = {
@@ -382,7 +393,7 @@ function validateBox(value: unknown, path: string): NoteBox {
   };
   if (box.width < 0) fail(`${path}.width`, "must not be negative");
   if (box.height < 0) fail(`${path}.height`, "must not be negative");
-  return box;
+  return { ...box, ...extras(raw, ["x", "y", "width", "height"]) };
 }
 
 function validateViewport(value: unknown, path: string): NoteViewport {
@@ -396,7 +407,7 @@ function validateViewport(value: unknown, path: string): NoteViewport {
   if (viewport.width <= 0) fail(`${path}.width`, "must be above 0");
   if (viewport.height <= 0) fail(`${path}.height`, "must be above 0");
   if (viewport.dpr <= 0) fail(`${path}.dpr`, "must be above 0");
-  return viewport;
+  return { ...viewport, ...extras(raw, ["width", "height", "dpr", "scrollY"]) };
 }
 
 function validateSelector(value: unknown, path: string): NoteSelector {
@@ -405,7 +416,7 @@ function validateSelector(value: unknown, path: string): NoteSelector {
   // The known types are still strict about their own fields: a `CssSelector`
   // without a string `value` is rejected.
   if (type === "CssSelector") {
-    return { type, value: requireString(raw.value, `${path}.value`) };
+    return { type, value: requireString(raw.value, `${path}.value`), ...extras(raw, ["type", "value"]) };
   }
   if (type === "TextQuoteSelector") {
     const selector: TextQuoteSelector = { type, exact: requireString(raw.exact, `${path}.exact`) };
@@ -413,7 +424,7 @@ function validateSelector(value: unknown, path: string): NoteSelector {
     const suffix = optionalString(raw.suffix, `${path}.suffix`);
     if (prefix !== undefined) selector.prefix = prefix;
     if (suffix !== undefined) selector.suffix = suffix;
-    return selector;
+    return { ...selector, ...extras(raw, ["type", "exact", "prefix", "suffix"]) };
   }
   // Tolerant on purpose: a selector type this library does not know is kept as
   // read and ignored in resolution (`knownSelectors`). A later doodl or another
@@ -446,7 +457,10 @@ function validateElementFacts(value: unknown, path: string): NoteElementFacts {
       requireString(c, `${path}.classes[${i}]`),
     );
   }
-  return facts;
+  return {
+    ...facts,
+    ...extras(raw, ["tag", "role", "name", "path", "attributes", "classes", "nearbyText"]),
+  };
 }
 
 function validateTarget(value: unknown, path: string): NoteTarget {
@@ -459,7 +473,7 @@ function validateTarget(value: unknown, path: string): NoteTarget {
     box: validateBox(raw.box, `${path}.box`),
   };
   if (raw.element !== undefined) target.element = validateElementFacts(raw.element, `${path}.element`);
-  return target;
+  return { ...target, ...extras(raw, ["selectors", "fingerprint", "box", "element"]) };
 }
 
 function validateShape(value: unknown, path: string): DrawShape {
@@ -492,7 +506,12 @@ function validateNote(value: unknown, path: string): Note {
   if (status !== undefined && (NOTE_STATUSES as readonly string[]).includes(status)) {
     note.status = status as NoteStatus;
   }
-  return note;
+  return {
+    ...note,
+    ...extras(raw, [
+      "id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status",
+    ]),
+  };
 }
 
 function validateDocument(raw: Record<string, unknown>): NotesDocument {
@@ -507,8 +526,10 @@ function validateDocument(raw: Record<string, unknown>): NotesDocument {
       url: cleanPageUrl(requireString(page.url, "page.url")),
       ...(title !== undefined ? { title } : {}),
       exportedAt: requireString(page.exportedAt, "page.exportedAt"),
+      ...extras(page, ["url", "title", "exportedAt"]),
     },
     notes: requireArray(raw.notes, "notes").map((n, i) => validateNote(n, `notes[${i}]`)),
+    ...extras(raw, ["format", "version", "shapeVersion", "page", "notes"]),
   };
 
   const seen = new Set<string>();
