@@ -24,9 +24,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
-  // The home sets its own canonical, with the trailing slash (see app/page.tsx); the other pages inherit this one.
-  alternates: { canonical: "/" },
-  openGraph: { ...OPEN_GRAPH, url: "/" },
+  // No canonical or og:url here: every page sets its own (home, docs, compare), and the 404 carries none.
+  openGraph: OPEN_GRAPH,
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: [SHARE_IMAGE.url] },
   // Google wants a square SVG or a PNG whose side is a multiple of 48; /favicon.ico is the root fallback.
   icons: {
