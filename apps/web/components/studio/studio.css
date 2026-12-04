@@ -495,7 +495,7 @@
    paint, and the card's copy of the tools panel is hidden by CSS (the tray gets the live copy after hydration). */
 .dl #memo{display:flex;flex-direction:column}
 .dl #memo>div:first-child{flex:1 1 auto;position:relative;width:100%!important;height:auto!important}
-.dl #memo>div:first-child>div:first-child{position:relative;inset:auto;overflow:visible}
+.dl #memo>div:first-child>div:first-child{position:relative!important;inset:auto!important;overflow:visible!important}
 .dl #memo canvas{width:100%!important;height:100%!important}
 @media (max-width:640px){
   .dl .card>.bar{display:none}
