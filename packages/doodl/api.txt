@@ -22,10 +22,12 @@ value DEFAULT_SIMPLIFICATION_EPSILON
 value DEFAULT_STROKE_TOLERANCE
 value DEFAULT_TEXT_HIGHLIGHT_STYLE
 value DEFAULT_TEXT_STYLE
+value DEFAULT_TEXT_TOOL_STYLE
 value DRAWING_STATE_VERSION
 value Doodl
 value EllipseController
 value FreehandController
+value GENERIC_FONT_FAMILIES
 value HANDLE_BORDER_COLOR
 value HANDLE_BORDER_WIDTH
 value HANDLE_FILL_COLOR
@@ -302,6 +304,7 @@ type TextHighlightShape
 type TextMatch
 type TextShape
 type TextSnapMode
+type TextStyle
 type Transform
 type TransformOrigin
 type TransformState
