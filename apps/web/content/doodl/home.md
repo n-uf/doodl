@@ -15,8 +15,9 @@ doodl is a React annotation library with a vanilla TypeScript core. You draw sha
 
 ## Key takeaways
 
-- Tools: rectangle, ellipse, polygon, freehand, text, and text highlighting over PDF.js text layers or plain HTML.
+- Tools: rectangle, ellipse, polygon, freehand and text notes on the canvas, and text highlighting over PDF.js text layers or plain HTML.
 - Marks are saved as JSON. doodl never writes them into the PDF file.
+- Highlight or box any part of a page, and doodl reads the text underneath, ready to copy. It needs a text layer, so a scanned page gives no text.
 - The core (`@n-uf/doodl`) has no dependencies. The React packages need React 19, and the PDF ones also need `react-pdf` and `pdfjs-dist`.
 - doodl is young. Its README says so up front and points to Excalidraw if you need a stable canvas.
 
@@ -30,14 +31,14 @@ The ready-made studio has eight tools, one key each:
 - Text marker (M): select text to highlight it.
 - Text eraser (U): drag over highlighted text to remove all or part of the highlight.
 
-The core has one more, a freehand highlighter on H. Undo history holds 50 steps by default, and the style bar sets fill, stroke, width, opacity and dash. Each mark you draw becomes a shape in a list. That list is what you export.
+The core has one more, a freehand highlighter on H. Undo history holds 50 steps by default, and the style bar sets fill, stroke, width, opacity and dash. Each mark you draw becomes a shape in a list. That list is what you export. The studio also shows the text under a mark you draw or select, with its page number, and a Copy button puts that text on the clipboard.
 
 ## Annotate PDFs in React
 
 `@n-uf/doodl-react-pdf` renders a PDF with `react-pdf` and puts a doodl canvas over each page. Marks are stored per page in the page's own units, so zooming doesn't change the saved data.
 
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text): selection, the words under a mark, saving highlights.
-- [Annotate a PDF in React](/docs/react-pdf-annotation): shapes, text, tool and style props, loading saved marks.
+- [Annotate a PDF in React](/docs/react-pdf-annotation): shapes, highlights, tool and style props, loading saved marks.
 
 ## Draw on a canvas in React
 

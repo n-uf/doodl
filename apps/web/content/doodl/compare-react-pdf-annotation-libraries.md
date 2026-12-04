@@ -24,7 +24,7 @@ Every row comes from the project's own pages, `checked: 2026-12-04`. Weekly down
 
 | Library | Licence | Writes marks into the PDF file | Shapes | Text highlight | Weekly downloads | Maintenance and API signals | checked |
 |---|---|---|---|---|---|---|---|
-| doodl (`@n-uf/doodl-react-pdf`) | PolyForm Perimeter 1.0.1 (source-available) | No, marks are JSON | rectangle, ellipse, polygon, freehand, text | Yes, on PDF.js text layers and plain HTML | 35 | 26.11.1 on 13 Nov 2026; README: API and JSON not final | 2026-12-04 |
+| doodl (`@n-uf/doodl-react-pdf`) | PolyForm Perimeter 1.0.1 (source-available) | No, marks are JSON | rectangle, ellipse, polygon, freehand (text notes only on the canvas in 26.11.1) | Yes, on PDF.js text layers and plain HTML | 35 | 26.11.1 on 13 Nov 2026; README: API and JSON not final | 2026-12-04 |
 | react-pdf-highlighter | MIT | Not stated | Area (rectangle) highlights and image highlights | Yes | 89,204 | npm `latest` 8.0.0-rc.0 (14 Sep 2024); last GitHub push 22 Nov 2024 | 2026-12-04 |
 | react-pdf-highlighter-extended | MIT | Not stated | Rectangular highlights | Yes | 15,339 | 8.1.0 (5 Jul 2024); last GitHub push 22 Nov 2024 | 2026-12-04 |
 | react-pdf-highlighter-plus | MIT | Yes: README says "Export your annotated PDF with all highlights embedded" | Rectangles, circles, arrows, freehand, freetext notes, images and signatures | Yes | 3,762 | 1.3.1 (5 Jul 2026); first release Dec 2025 | 2026-12-04 |
@@ -39,7 +39,7 @@ If you're looking for a react-pdf-highlighter alternative, start with why you're
 
 - Same design, newer code: `react-pdf-highlighter-extended` (15,339 weekly) and `react-pdf-highlighter-plus` (3,762 weekly) are forks. The extended one says its highlight data is viewport-independent. The plus one adds shapes, freehand and PDF export, and is the only MIT library in this table that says it exports an annotated PDF.
 - A viewer with annotations built in: EmbedPDF is Apache-2.0 and active, with a long list of annotation types.
-- Marks over a react-pdf page, saved as JSON per page: doodl. It adds rectangles, ellipses, polygons, freehand and text, and stores the words under each mark. It's a much smaller project, and there is no migration tool from react-pdf-highlighter's data format, so plan to convert highlights yourself.
+- Marks over a react-pdf page, saved as JSON per page: doodl. It adds rectangles, ellipses, polygons and freehand lines, and stores the words under each mark. It's a much smaller project, and there is no migration tool from react-pdf-highlighter's data format, so plan to convert highlights yourself.
 
 ## javascript annotation library
 
