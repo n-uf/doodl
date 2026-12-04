@@ -1052,6 +1052,9 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
     // The element must also still say what the note quoted (see `quoteAgreement`). A quote that is not inside
     // the element at all (the marks reached past the anchor, so the quote lies in the text beside it) is
     // accepted as long as it is still somewhere on the page: it is the words that were rewritten that matter.
+    // This is a deliberate deviation from the council's ruling Q3.1 (which asks for the quote inside the matched
+    // element), accepted by the hub: `createTarget` may store a quote that lies beside its anchor, and the literal
+    // rule would turn such a note into `text` on an untouched page.
     const agrees = quoteAgreement(ctx, selected, quoteSelector);
     if (agrees === "holds" || (agrees === "absent" && quoteSelector && findQuote(ctx, quoteSelector, target.box))) {
       return { status: "exact", element: selected };
