@@ -11,7 +11,11 @@
  * and editing).
  */
 
-import { getShapeModuleByType } from "../shapes/common/registry";
+import {
+  generateShapeId,
+  getShapeModuleByType,
+} from "../shapes/common/registry";
+import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE } from "../shapes/text/types";
 import type { DrawShape } from "../shapes";
 import type { DrawingMetadata, DrawingState } from "../types/state";
 import {
@@ -92,11 +96,65 @@ function isVersionNumber(value: unknown): value is number {
 }
 
 /**
+ * Refuse a document or shape version above what this release reads.
+ *
+ * This is the one rule behind every entry point (`readState`, `repairState`,
+ * `serializeState`, `isValidState`): a release must never read, repair or write
+ * as its own a file that a newer release made.
+ *
+ * @throws StateError ("made by a newer doodl") when either is a whole number
+ * above the known version; anything else (a fraction, a string) can come from
+ * no release, and is left for the caller to judge
+ */
+export function assertNotNewer(version: unknown, shapeVersion: unknown): void {
+  if (isVersionNumber(version) && version > DRAWING_STATE_VERSION) {
+    throw newerDoodlError("version", version, DRAWING_STATE_VERSION);
+  }
+  if (isVersionNumber(shapeVersion) && shapeVersion > SHAPE_VERSION) {
+    throw newerDoodlError("shapeVersion", shapeVersion, SHAPE_VERSION);
+  }
+}
+
+/**
+ * Fill what hand-built shapes leave out, without touching geometry.
+ *
+ * Before this format was checked, `importJSON` drew shapes a person wrote by
+ * hand with fields the factories always set. They stay loadable at version 1:
+ * a freehand without `closed` is open, a text without `fontSize` or
+ * `fontFamily` gets the factory defaults, a text highlight without `text` has
+ * an empty one, and a shape without an `id` gets a generated one. A missing
+ * coordinate, point or rect is never invented: such a shape is invalid.
+ *
+ * Returns the same object when nothing needs filling.
+ */
+function fillV1Defaults(shape: unknown): unknown {
+  if (typeof shape !== "object" || shape === null) return shape;
+  const s = shape as Record<string, unknown>;
+  const fill: Record<string, unknown> = {};
+  if (s.id === undefined || s.id === "") fill.id = generateShapeId();
+  switch (s.type) {
+    case "freehand":
+      if (s.closed === undefined) fill.closed = false;
+      break;
+    case "text":
+      if (s.fontSize === undefined) fill.fontSize = DEFAULT_FONT_SIZE;
+      if (s.fontFamily === undefined) fill.fontFamily = DEFAULT_FONT_FAMILY;
+      break;
+    case "text-highlight":
+      if (s.text === undefined) fill.text = "";
+      break;
+  }
+  return Object.keys(fill).length > 0 ? { ...s, ...fill } : shape;
+}
+
+/**
  * Keep the valid shapes of a list and count the rest.
  *
- * A shape is invalid when its type is not registered or its module's validator
- * rejects it. Valid shapes are returned as they are (unknown fields kept) and
- * in their original order.
+ * First fills the fields hand-built shapes leave out (see `fillV1Defaults`:
+ * never geometry). A shape is then invalid when its type is not registered or
+ * its module's validator rejects it. Valid shapes are returned as they are
+ * (unknown fields kept, the same object when nothing was filled) and in their
+ * original order.
  *
  * @throws StateError when `shapes` is not an array
  */
@@ -108,7 +166,8 @@ export function validateShapes(shapes: unknown): {
     throw new StateError("Invalid shapes: expected an array", shapes);
   }
   const valid: DrawShape[] = [];
-  for (const shape of shapes as unknown[]) {
+  for (const entry of shapes as unknown[]) {
+    const shape = fillV1Defaults(entry);
     if (isKnownValidShape(shape)) valid.push(shape);
   }
   return { shapes: valid, dropped: shapes.length - valid.length };
@@ -159,6 +218,17 @@ export function migrateShapes(
 // READER
 // =============================================================================
 
+/** A version field of a file: 1 when missing (or, if lenient, unusable). */
+function versionOf(value: unknown, name: string, lenient: boolean): number {
+  if (value === undefined) return 1;
+  if (isVersionNumber(value)) return value;
+  if (lenient) return 1;
+  throw new StateError(
+    `Invalid drawing state: ${name} ${String(value)}`,
+    value
+  );
+}
+
 /**
  * What the reader returns.
  */
@@ -174,31 +244,51 @@ export interface ReadStateResult {
 /**
  * Read a saved drawing from an already parsed value.
  *
- * - `format` present: must be `"doodl.state"`.
- * - `format` absent: any object with a `shapes` array is `doodl.state` version 1
- *   when `version` is missing or 1 (`{ "shapes": [...] }`, or a file saved before
- *   the envelope). A larger `version` is refused as newer.
- * - `version` or `shapeVersion` above what this release knows: `StateError`
- *   ("made by a newer doodl").
- * - Shapes are migrated from `shapeVersion` (1 when absent), then invalid ones
- *   are dropped (counted in `dropped`).
- * - Unknown top-level fields are kept.
+ * Order of the checks, so a file from a newer doodl is always recognised as
+ * one, whatever else changed in it:
+ *
+ * 1. `format`, when present, must be `"doodl.state"`. Without one, the file must
+ *    have a `shapes` array to be read as `doodl.state` version 1 (a file saved
+ *    before the envelope, or just `{ "shapes": [...] }`); any other object is
+ *    not a drawing.
+ * 2. `version` and `shapeVersion` above what this release knows: `StateError`
+ *    ("made by a newer doodl"), before anything else about the file is judged.
+ *    A missing one is 1; one that is not a whole number of at least 1 is an error.
+ * 3. A `shapes` array is required.
+ * 4. Shapes are migrated from `shapeVersion`, then invalid ones are dropped
+ *    (counted in `dropped`).
+ *
+ * Unknown top-level fields are kept.
+ *
+ * `lenient` is for `initialState`, which never rejected anything: a state that
+ * is not an object, has no `shapes` array, an unknown `format`, or a `version`
+ * or `shapeVersion` that is not a whole number reads as an empty or version 1
+ * state. Only a newer `version` or `shapeVersion` still throws.
  *
  * @throws StateError for a file that is not a drawing, or one from a newer doodl
  */
-export function readState(input: unknown): ReadStateResult {
+export function readState(
+  input: unknown,
+  options: { lenient?: boolean } = {}
+): ReadStateResult {
+  const lenient = options.lenient === true;
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new StateError("Invalid drawing state: expected an object", input);
+    if (!lenient) {
+      throw new StateError("Invalid drawing state: expected an object", input);
+    }
+    return readState({}, options);
   }
   const raw = input as Record<string, unknown>;
 
-  if (raw.format !== undefined && raw.format !== DRAWING_STATE_FORMAT) {
-    throw new StateError(
-      `Unknown format ${JSON.stringify(raw.format)}; expected "${DRAWING_STATE_FORMAT}"`,
-      raw.format
-    );
-  }
-  if (!Array.isArray(raw.shapes)) {
+  if (raw.format !== undefined) {
+    if (raw.format !== DRAWING_STATE_FORMAT && !lenient) {
+      throw new StateError(
+        `Unknown format ${JSON.stringify(raw.format)}; expected "${DRAWING_STATE_FORMAT}"`,
+        raw.format
+      );
+    }
+  } else if (!Array.isArray(raw.shapes) && !lenient) {
+    // Without a format, `shapes` is how a doodl.state is recognised.
     throw new StateError(
       "Invalid drawing state: expected a shapes array",
       input
@@ -207,21 +297,22 @@ export function readState(input: unknown): ReadStateResult {
 
   // A missing version is version 1: the two shapes-only forms (a bare
   // `{ shapes }` and the unversioned legacy file) predate the envelope.
-  const version = raw.version === undefined ? 1 : raw.version;
-  if (!isVersionNumber(version)) {
-    throw new StateError(
-      `Invalid drawing state: version ${String(raw.version)}`,
-      raw.version
-    );
-  }
-  if (version > DRAWING_STATE_VERSION) {
-    throw newerDoodlError("version", version, DRAWING_STATE_VERSION);
-  }
+  assertNotNewer(raw.version, raw.shapeVersion);
+  const version = versionOf(raw.version, "version", lenient);
+  const shapeVersion = versionOf(raw.shapeVersion, "shapeVersion", lenient);
   // Envelope migrations would run here, one per version below the current
   // one. There are none: version 1 is the only one ever written.
 
-  const shapeVersion = raw.shapeVersion === undefined ? 1 : raw.shapeVersion;
-  const migrated = migrateShapes(raw.shapes, shapeVersion as number);
+  let rawShapes: unknown[] = [];
+  if (Array.isArray(raw.shapes)) {
+    rawShapes = raw.shapes;
+  } else if (!lenient) {
+    throw new StateError(
+      "Invalid drawing state: expected a shapes array",
+      input
+    );
+  }
+  const migrated = migrateShapes(rawShapes, shapeVersion);
   const { shapes, dropped } = validateShapes(migrated);
 
   const state: DrawingState = {
