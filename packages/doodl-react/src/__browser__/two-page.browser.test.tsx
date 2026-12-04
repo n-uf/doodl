@@ -3,14 +3,14 @@
  *
  * Every PDF page builds its own complete drawing engine, so with two pages
  * mounted selection, history and the keyboard are per page, not per document.
- * A1-A5 state what a document-level engine must do. Today's code does the
- * opposite, so each one wraps only its target assertions in
- * `expect(() => { ... }).toThrow(/expected/)` (only an assertion failure
- * counts, and only assertions the named bug breaks sit inside): setup and
- * preconditions run normally, and
- * a harness error (missing canvas, timeout, a precondition that does not hold)
- * turns the test red instead of passing as an expected failure. When the
- * rework lands (S3/S4) each wrapper comes off and the assertions stand alone.
+ * A1-A5 state what a document-level engine must do. A1-A4 fail today, so each
+ * wraps only its target assertions in `expect(() => { ... }).toThrow(/expected/)`
+ * (only an assertion failure counts, and only assertions the named bug breaks
+ * sit inside): setup and preconditions run normally, and a harness error
+ * (missing canvas, timeout, a precondition that does not hold) turns the test
+ * red instead of passing as an expected failure. When the rework lands (S3/S4)
+ * each wrapper comes off and the assertions stand alone. A5 passes already: the
+ * core made a drag one undo step, so its assertions stand alone.
  *
  * Input is real pointer and keyboard input through Vitest browser's
  * `userEvent` (Playwright). Assertions go through the public API: the
@@ -283,7 +283,8 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     }).toThrow(/expected/);
   });
 
-  // A5: a move is not a history step, so undo pops the draw step instead.
+  // A5: a move is one history step, so undo moves the mark back (it used to
+  // pop the draw step instead, until the core made a drag an undo step).
   it("A5: a move then Ctrl+Z moves the mark back instead of removing it", async () => {
     await drawRect(1, RECT_1.from, RECT_1.to);
     await fx().update({ tool: "select" });
@@ -300,11 +301,8 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     expect(shapesOf(1).length === 0 || rectOf(1).x !== original.x + 50).toBe(
       true,
     );
-    // S3/S4: remove the wrapper; the assertions stay.
-    expect(() => {
-      expect(shapesOf(1)).toHaveLength(1);
-      expect(rectOf(1).x).toBeCloseTo(original.x, 0);
-      expect(rectOf(1).y).toBeCloseTo(original.y, 0);
-    }).toThrow(/expected/);
+    expect(shapesOf(1)).toHaveLength(1);
+    expect(rectOf(1).x).toBeCloseTo(original.x, 0);
+    expect(rectOf(1).y).toBeCloseTo(original.y, 0);
   });
 });
