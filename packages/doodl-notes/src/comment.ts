@@ -10,9 +10,14 @@
  * capture phase) has already handled by the time it could reach the field.
  *
  * That is the second line. The first is the overlay's own window capture
- * listeners, which stop these events while the comment field is open, so even
- * a page's capture-phase shortcut (on `document`, or on the window if it was
- * added after the overlay was mounted) never sees them.
+ * listeners, which call `stopImmediatePropagation` on these events while the
+ * comment field is open. So a capture-phase shortcut on `document`, and a
+ * window `keydown` listener the page added after the overlay was mounted,
+ * never see them. A listener on the window runs first when it was registered
+ * before the overlay's own: before `mount()` for `keydown`, before the field
+ * opened for `keyup` and `keypress` (those two are attached only while the
+ * field is open, so that an idle overlay has just the one `keydown` listener).
+ * No code can run ahead of a listener that was there earlier.
  */
 
 export const MAX_COMMENT_CHARS = 2000;
