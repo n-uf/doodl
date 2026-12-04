@@ -140,11 +140,33 @@ function newId(win: Window): string {
 
 // ── mount ───────────────────────────────────────────────────────────────
 
-let current: NotesOverlay | undefined;
+/**
+ * The mounted overlay is kept on the window, under a registered symbol, not in a module variable: a page that
+ * loads `embed.js` twice, or `embed.js` and the library from a bundler, has several copies of this module, and
+ * they must all see the one overlay (two would autosave over each other).
+ */
+const CURRENT = Symbol.for("doodl-notes.current");
+type WindowWithCurrent = Window & { [CURRENT]?: NotesOverlay };
+
+function currentOverlay(): NotesOverlay | undefined {
+  if (typeof window === "undefined") return undefined;
+  const found = (window as WindowWithCurrent)[CURRENT];
+  if (found && !found.host.isConnected) {
+    // The host was removed by something other than `unmount()` (a page that cleared <html>): let go of what it holds.
+    found.unmount();
+    return undefined;
+  }
+  return found;
+}
+
+function setCurrent(overlay: NotesOverlay | undefined): void {
+  (window as WindowWithCurrent)[CURRENT] = overlay;
+}
 
 /** Put the overlay on the page. Mounting twice returns the overlay already there. */
 export function mount(options: MountOptions = {}): NotesOverlay {
-  if (current) return current;
+  const existing = currentOverlay();
+  if (existing) return existing;
   const doc = options.document ?? document;
   if (doc.defaultView !== window) {
     throw new Error(
@@ -169,7 +191,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     root.append(style);
   }
 
-  if (options.theme === "light" || options.theme === "dark") host.dataset.theme = options.theme;
+  // A namespaced attribute: a page's own [data-theme] rules and scripts must not meet the overlay's.
+  if (options.theme === "light" || options.theme === "dark") host.setAttribute("data-doodl-theme", options.theme);
 
   // ── The notes of the current path, restored from storage ──
   let path = pagePath(win.location);
@@ -177,18 +200,30 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let notes: Note[] = document_.notes;
   /** What to tell the person once the UI exists (a problem found while restoring). */
   let restoreProblem: string | undefined;
+  /** The URL and title of the path, recorded when it is opened. */
+  let recorded = { url: cleanPageUrl(win.location.href), title: doc.title };
   function openPath(next: string): void {
     path = next;
+    recorded = { url: cleanPageUrl(win.location.href), title: doc.title };
     const loaded = loadNotes(win, next);
     if (loaded.kind === "ok") {
       document_ = loaded.document;
     } else {
-      document_ = createNotesDocument({ url: win.location.href, title: doc.title });
+      document_ = createNotesDocument(recorded);
       if (loaded.kind === "unreadable") {
         restoreProblem = "The notes saved for this page could not be read, so they were not loaded. They are still in this browser's storage.";
       }
     }
     notes = document_.notes;
+  }
+  /**
+   * The page the notes are of. While the page is still on `path` the live URL and title are used (an app sets its
+   * title after the route changes). Once the page has moved on (a route change deferred while a comment is typed)
+   * the URL and title recorded for `path` are used, so notes are never written with another path's address.
+   */
+  function pageInfo(): { url: string; title?: string } {
+    if (pagePath(win.location) === path) recorded = { url: cleanPageUrl(win.location.href), title: doc.title };
+    return recorded.title ? { url: recorded.url, title: recorded.title } : { url: recorded.url };
   }
   openPath(path);
   let pending: Note | undefined;
@@ -286,7 +321,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Single-page apps: each path has its own notes ──
   /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
   function changePath(next: string): void {
-    if (unmounted || next === path) return;
+    if (unmounted) return;
+    if (state === "commenting") {
+      // A comment is being typed on a note of this path: leave it alone. The swap happens when the field closes
+      // (the note is saved under this path first), or is dropped if the page came back to this path.
+      deferredPath = next === path ? undefined : next;
+      return;
+    }
+    deferredPath = undefined;
+    if (next === path) return;
     stop();
     flushSave();
     openPath(next);
@@ -294,6 +337,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (restoreProblem) notify(restoreProblem);
     restoreProblem = undefined;
   }
+  /** A path change seen while the comment field was open. */
+  let deferredPath: string | undefined;
+  /** After the comment field closed: do the swap that waited, if the page is still elsewhere. */
+  const applyDeferredPath = (): void => {
+    if (deferredPath === undefined) return;
+    const next = deferredPath;
+    deferredPath = undefined;
+    changePath(next);
+  };
   const stopWatching = watchPath(win, changePath);
 
   /** The agent brief, with each note's status computed now. */
@@ -318,6 +370,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     closeComment();
     showNotes();
     setState("idle");
+    applyDeferredPath();
   }
 
   function startDrawing(): void {
@@ -390,6 +443,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         setState("idle");
         scheduleSave();
         options.onChange?.(overlay.getDocument());
+        applyDeferredPath();
       },
       onCancel: stop,
     });
@@ -474,7 +528,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     stopDrawing: stop,
     getDocument: () => ({
       ...document_,
-      page: { ...document_.page, url: cleanPageUrl(win.location.href), title: doc.title, exportedAt: new Date().toISOString() },
+      page: { ...pageInfo(), exportedAt: new Date().toISOString() },
       notes: [...notes],
     }),
     getBrief,
@@ -510,7 +564,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (unmounted) return;
       flushSave();
       unmounted = true;
-      if (current === overlay) current = undefined;
+      if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
       if (toastTimer !== undefined) win.clearTimeout(toastTimer);
       win.removeEventListener("keydown", onKey, true);
@@ -525,11 +579,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       state = "idle";
     },
   };
-  current = overlay;
+  setCurrent(overlay);
   return overlay;
 }
 
 /** Take the overlay off the page and remove everything it added. A no-op when nothing is mounted. */
 export function unmount(): void {
-  current?.unmount();
+  currentOverlay()?.unmount();
 }

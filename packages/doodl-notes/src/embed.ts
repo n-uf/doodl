@@ -22,6 +22,8 @@ declare global {
 
 function start(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
+  // The script was included twice: the first one's overlay stays, and `window.doodlNotes` is left alone.
+  if (window.doodlNotes?.host?.isConnected) return;
   const script = document.currentScript;
   const data = script instanceof HTMLElement ? script.dataset : {};
   const key = data.key?.trim();
