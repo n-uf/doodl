@@ -63,6 +63,8 @@
   ],
   "sideEffects": [
     "**/*.css",
+    "**/components.mjs",
+    "**/components.cjs",
     "**/pdf-annotation-page.tsx",
     "**/pdf-annotation-page.js",
     "**/pdf-annotation-page.mjs",
