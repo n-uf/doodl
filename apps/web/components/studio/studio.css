@@ -51,10 +51,13 @@
 .dl .dlcv{mix-blend-mode:var(--blend,normal)}
 /* PDF documents: real pages (react-pdf), one .pcont per page */
 .dl #pdf.doc{max-width:none;padding:0;margin:0}
-.dl #pdf .pages{display:flex;flex-direction:column;gap:16px;align-items:center;width:max-content;min-width:100%}
+.dl #pdf .pages{display:flex;flex-direction:column;gap:calc(14px*var(--z,1) + 40px);padding-top:14px;align-items:center;width:max-content;min-width:100%}
 .dl .pcont{position:relative;flex:none}
-.dl .pcont::after{content:attr(data-n);position:absolute;left:50%;top:0;transform:translate(-50%,-50%);font:600 10px/1 ui-sans-serif,"Helvetica Neue",Arial,sans-serif;padding:4px 9px;border-radius:9px;background:var(--ink);color:var(--paper);z-index:3;pointer-events:none;box-shadow:0 0 0 2px var(--bg)}
-.dl .pcont .react-pdf__Page{background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.18),0 8px 24px rgba(0,0,0,.1)}
+/* the page number is a frosted pill centred in the gap above its page, not touching the page edge */
+.dl .pcont::after{content:attr(data-n) " / " attr(data-of);position:absolute;left:50%;top:-29px;transform:translateX(-50%);font:600 10.5px/1 var(--ui);letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap;padding:6px 12px;border-radius:999px;background:var(--glass);color:var(--ink);backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);box-shadow:0 4px 12px rgba(30,10,50,.14),inset 0 0 0 1px var(--glassline);z-index:3;pointer-events:none}
+/* the page frame: a hairline, a 7px translucent matte ring and a soft two-layer shadow */
+.dl .pcont .react-pdf__Page{background:#fff;border-radius:2px;box-shadow:0 0 0 1px rgba(25,20,40,.14),0 0 0 7px rgba(255,255,255,.2),0 2px 5px rgba(30,20,50,.1),0 20px 44px rgba(30,10,50,.2)}
+.dl[data-theme=dark] .pcont .react-pdf__Page{box-shadow:0 0 0 1px rgba(0,0,0,.4),0 0 0 7px rgba(255,255,255,.07),0 2px 5px rgba(0,0,0,.3),0 20px 44px rgba(0,0,0,.45)}
 .dl[data-theme=dark] .pcont .react-pdf__Page__canvas{filter:brightness(.9)}
 .dl[data-doc=pdf] .stage{width:max-content;min-width:100%}
 .dl .pdfnote{padding:40px;text-align:center;color:rgba(255,255,255,.88);font-size:14px;line-height:1.5}
@@ -604,6 +607,10 @@
 .dl:not([data-floats-ready]) #memo canvas{pointer-events:none!important}
 /* a touch screen reads the document (no canvas over it: scrolling and links work); marking is for the PDF there */
 .dl #memo[data-readonly] canvas{display:none!important}
+/* backstop: nothing the library mounts over the document (the text tool's layer) may catch a finger */
+.dl #memo[data-readonly]>div:first-child>:not(:first-child){display:none!important}
+/* touch-capable devices whose main pointer is a mouse (2-in-1s): a finger scrolls the document instead of drawing */
+@media (any-pointer:coarse){.dl #memo canvas{touch-action:pan-x pan-y!important}}
 /* anchors from the contents row land below the floating pills */
 .dl .sdoc :is(h2,h3){scroll-margin-top:64px}
 /* the hairlines of the page follow the theme (the memo's own light --line would reach the site content) */
@@ -612,11 +619,22 @@
 /* ---- stage 2: floating toolbars stand up near a side edge (use-floating-layout.ts sets data-vert) ----
    Same 30px width as the horizontal pill is high; icon-only columns, the chip as stacked label/value rows, the find bar as a column. */
 @media (min-width:641px){
-.dl .chip[data-vert]{flex-direction:column;align-items:stretch;height:auto;width:98px;padding:4px 0;border-radius:15px;gap:0}
-.dl .chip[data-vert]>span{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 12px;border-left:0}
+/* the vertical chip is the tools dock's width (54px): the tool's icon, the shape count, the zoom, x and y */
+.dl .chip .ti{display:none}
+.dl .chip .ti svg{width:18px;height:18px}
+.dl .chip[data-vert]{flex-direction:column;align-items:center;height:auto;width:54px;padding:6px 0;border-radius:27px;gap:0}
+.dl .chip[data-vert]>span{width:100%;flex-direction:column;align-items:center;gap:0;padding:6px 0;border-left:0;text-align:center}
 .dl .chip[data-vert]>span+span{border-top:1px solid var(--line)}
-.dl .chip[data-vert] u{font-size:9px}
-.dl .chip[data-vert]>span:last-child{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:2px 6px}
+.dl .chip[data-vert] .st-tool u,.dl .chip[data-vert] .st-tool b{display:none}
+.dl .chip[data-vert] .st-tool .ti{display:grid;place-items:center;color:var(--tint,var(--ink))}
+.dl .chip[data-vert] b{font-size:12px}
+.dl .chip[data-vert] #stObjL,.dl .chip[data-vert] u{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--soft2)}
+.dl .chip[data-vert] #stObj,.dl .chip[data-vert] #stZ{min-width:0;text-align:center}
+.dl .chip[data-vert]>span:last-child{font-size:0;gap:2px}
+.dl .chip[data-vert] #stTool{display:none}
+.dl .chip[data-vert] #stX,.dl .chip[data-vert] #stY{display:block;min-width:0;font-size:10.5px;white-space:nowrap;text-align:center}
+.dl .chip[data-vert] #stX::before{content:"x ";color:var(--soft2);font-weight:500}
+.dl .chip[data-vert] #stY::before{content:"y ";color:var(--soft2);font-weight:500}
 .dl .addr[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:9px 0;gap:7px;border-radius:15px;justify-content:center}
 .dl .addr[data-vert] .an{display:none}
 .dl .addr[data-vert] i{font-size:11px;writing-mode:vertical-rl;transform:rotate(180deg)}
@@ -624,15 +642,18 @@
 .dl .dact[data-vert] .ab{width:24px;min-width:24px;padding:0;font-size:0;gap:0}
 .dl .dact[data-vert] .ab.wide{padding:0}
 .dl .dact[data-vert] .vs{width:14px;height:1px;margin:3px 0}
-.dl .pdfbar[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:3px 0;border-radius:15px;max-width:none;overflow:visible;gap:1px}
+/* the vertical PDF bar: exactly the tools dock's width (54px), 42x34 hit areas, readouts that fit */
+.dl .pdfbar[data-vert]{flex-direction:column;align-items:center;height:auto;width:54px;padding:6px;gap:2px;border-radius:27px;max-width:none;overflow:visible}
 .dl .pdfbar[data-vert] .tt,.dl .pdfbar[data-vert] .fl{display:none}
-.dl .pdfbar[data-vert] .pc{display:flex;flex-direction:column;align-items:center}
-.dl .pdfbar[data-vert] .ib{width:24px;height:24px}
-.dl .pdfbar[data-vert] .pg,.dl .pdfbar[data-vert] .zp{min-width:0;width:100%;height:auto;padding:3px 0;font-size:9.5px;line-height:1.15;text-align:center;border-radius:8px;white-space:normal}
-.dl .pdfbar[data-vert] .pg{font-size:8.5px;word-spacing:-2px}
-.dl .pdfbar[data-vert] .tx,.dl .pdfbar[data-vert] .fit{width:24px;min-width:24px;height:24px;padding:0;margin:0;justify-content:center;font-size:0;gap:0}
-.dl .pdfbar[data-vert] .fit .led{margin:0}
-.dl .pdfbar[data-vert] .sep{width:14px;height:1px;margin:3px 0}
+.dl .pdfbar[data-vert] .pc{display:flex;flex-direction:column;align-items:center;width:100%}
+.dl .pdfbar[data-vert] .ib,.dl .pdfbar[data-vert] .tx,.dl .pdfbar[data-vert] .fit{width:42px;min-width:42px;height:34px;border-radius:12px;padding:0;margin:0;display:grid;place-items:center;font-size:0;gap:0}
+.dl .pdfbar[data-vert] .ib svg,.dl .pdfbar[data-vert] .tx svg{width:18px;height:18px}
+.dl .pdfbar[data-vert] .pg,.dl .pdfbar[data-vert] .zp{width:42px;min-width:0;height:auto;padding:5px 0;font:600 11px/1.15 var(--ui);letter-spacing:0;text-align:center;border-radius:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dl .pdfbar[data-vert] .pg.ro{color:var(--soft2)}
+.dl .pdfbar[data-vert] .fit{box-shadow:inset 0 0 0 1px var(--line2)}
+.dl .pdfbar[data-vert] .fit svg{display:none}
+.dl .pdfbar[data-vert] .fit .led{width:8px;height:8px;margin:0}
+.dl .pdfbar[data-vert] .sep{width:26px;height:1px;margin:4px 0;background:var(--line)}
 .dl #findhost[data-vert] .fb{flex-direction:column;align-items:stretch;height:auto;width:164px;padding:8px;border-radius:15px;gap:6px}
 .dl #findhost[data-vert] .fb .fin,.dl #findhost[data-vert] .fb input{width:100%}
 .dl #findhost[data-vert] .fb .aa{align-self:flex-start}
@@ -665,11 +686,12 @@
 .dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w{display:none}
 /* a finger needs something to grab: a strip with a grip above the tools (the compact bar has only 7 px of padding) */
 @media (pointer:coarse){
-.dl .bar{padding-top:17px}
-.dl .bar::before{display:block;top:6px}
+.dl .bar{padding-top:26px}
+.dl .bar::before{display:block;top:10px}
 }
 /* the dock */
 .dl .bar[data-vert]{flex-direction:column;width:54px;padding:7px 6px;border-radius:27px}
+@media (pointer:coarse){.dl .bar[data-vert]{padding-top:26px}}
 .dl .bar[data-vert] .pins{flex-direction:column}
 .dl .bar[data-vert] .schip{margin:6px 0 0;height:auto;flex-direction:column;gap:5px;padding:8px 0;border-radius:21px;justify-content:center;width:42px}
 .dl .bar[data-vert] .schip .d{margin:0!important}
@@ -686,7 +708,7 @@
 .dl .bar .brow[data-stack]>.seld::before{left:0;right:0;top:0;bottom:auto;width:auto;height:1px}
 }
 /* ---- stage 2: the site as a datasheet (the document of the studio): contents row, numbered hairline sections ---- */
-.dl .sdoc .ds-contents{display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;margin:6px 0 4px;padding:14px 0;border-block:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+.dl .sdoc .ds-contents{display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;margin:6px auto 4px;padding:14px 0;border-block:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
 .dl .sdoc .ds-contents-h{font:600 11px/1 var(--ds-mono);letter-spacing:.1em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 55%,transparent);margin-right:6px}
 .dl .sdoc .ds-contents ol{display:contents;list-style:none;margin:0;padding:0;counter-reset:ct}
 .dl .sdoc .ds-contents li{display:contents}
@@ -708,6 +730,14 @@
 .dl .ovl{order:2;margin-left:auto;flex-direction:column;align-items:flex-end;gap:8px}
 .dl .bar{left:14px;right:auto;bottom:auto;top:50%;transform:translateY(-50%)}
 .dl .chip{left:auto;right:14px;bottom:14px}
+.dl .sbtab{display:none}
+/* the sidebar is hidden: a tab in the card's top-left corner brings it back (the PDF bar makes room beside it) */
+@media (min-width:901px){
+.dl.app.col .sbtab{display:grid;place-items:center;position:absolute;z-index:9;left:14px;top:12px;width:var(--pill);height:var(--pill);border-radius:calc(var(--pill)/2);color:var(--ink);background:var(--glass);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline)}
+.dl.app.col .sbtab:hover{background:var(--card)}
+.dl.app.col .sbtab svg{width:15px;height:15px}
+.dl.app.col .ovr{margin-left:38px}
+}
 /* the dock on the left and the pills on the right leave the document its own centred column */
 .dl .stage{padding-left:76px;padding-right:76px}
 }
