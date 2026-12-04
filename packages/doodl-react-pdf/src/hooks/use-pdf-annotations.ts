@@ -11,7 +11,7 @@
  */
 
 import type { DrawShape } from "@n-uf/doodl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   PageAnnotations,
   SerializedPageAnnotations,
@@ -83,12 +83,6 @@ export function usePdfAnnotations(
     initialAnnotations ?? new Map()
   );
 
-  // REF: Keep annotations in ref for stable callback access
-  const annotationsRef = useRef(annotations);
-  useEffect(() => {
-    annotationsRef.current = annotations;
-  }, [annotations]);
-
   // Track if we've already synced initial annotations to avoid re-syncing
   const hasSyncedRef = useRef(false);
 
@@ -117,27 +111,35 @@ export function usePdfAnnotations(
     []
   );
 
+  // The readers derive from the state of this render, not from a ref that an
+  // effect updates after it: a component that adds a mark sees it in the same
+  // render. They change identity with `annotations` (and are stable between).
   const getPageAnnotations = useCallback(
-    (page: number): DrawShape[] => annotationsRef.current.get(page) ?? [],
-    []
+    (page: number): DrawShape[] => annotations.get(page) ?? [],
+    [annotations]
   );
 
   const clearAllAnnotations = useCallback(() => {
     setAnnotations(new Map());
   }, []);
 
-  const getAllShapesFlat = useCallback((): DrawShape[] => {
+  const allShapesFlat = useMemo((): DrawShape[] => {
     const all: DrawShape[] = [];
-    for (const shapes of annotationsRef.current.values()) {
+    for (const shapes of annotations.values()) {
       all.push(...shapes);
     }
     return all;
-  }, []);
+  }, [annotations]);
+
+  const getAllShapesFlat = useCallback(
+    (): DrawShape[] => allShapesFlat,
+    [allShapesFlat]
+  );
 
   const exportAnnotations = useCallback((): string => {
-    const serialized = serializeAnnotations(annotationsRef.current);
+    const serialized = serializeAnnotations(annotations);
     return JSON.stringify(serialized);
-  }, []);
+  }, [annotations]);
 
   const importAnnotations = useCallback((json: string): boolean => {
     try {
