@@ -2,7 +2,6 @@
 const nextConfig = {
   transpilePackages: [
     "@n-uf/doodl",
-    "@n-uf/doodl-go",
     "@n-uf/doodl-react",
     "@n-uf/doodl-react-pdf",
   ],

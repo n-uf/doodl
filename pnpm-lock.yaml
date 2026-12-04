@@ -20,9 +20,6 @@ importers:
       '@n-uf/doodl':
         specifier: workspace:*
         version: link:../../packages/doodl
-      '@n-uf/doodl-go':
-        specifier: workspace:*
-        version: link:../../packages/doodl-go
       '@n-uf/doodl-react':
         specifier: workspace:*
         version: link:../../packages/doodl-react
