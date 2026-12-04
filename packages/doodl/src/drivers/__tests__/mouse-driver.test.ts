@@ -2,31 +2,32 @@
 /**
  * Tests for MouseDriver input clamping on high-DPI canvases.
  *
- * After high-DPI setup `canvas.width` is the PHYSICAL size (logical * dpr),
- * so the clamp must divide by the device pixel ratio to stay in logical
- * units.
+ * After high-DPI setup `canvas.width` is the PHYSICAL size, rounded from
+ * logical * dpr. The clamp takes the logical size from a provider (the render
+ * driver's recorded size in Doodl) instead of dividing the buffer by the ratio.
  */
 
 import { afterEach, describe, expect, test } from "vitest";
 import type { Point } from "../../types";
 import { MouseDriver } from "../mouse-driver";
 
-const LOGICAL_W = 400;
-const LOGICAL_H = 300;
-
-/** A canvas laid out at the origin, sized like RenderDriver does at `dpr`. */
-function createCanvas(dpr: number): HTMLCanvasElement {
+/** A canvas laid out at the origin, its buffer sized like RenderDriver does at `dpr`. */
+function createCanvas(
+  logicalW: number,
+  logicalH: number,
+  dpr: number
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(LOGICAL_W * dpr);
-  canvas.height = Math.round(LOGICAL_H * dpr);
+  canvas.width = Math.round(logicalW * dpr);
+  canvas.height = Math.round(logicalH * dpr);
   canvas.getBoundingClientRect = () =>
     ({
       left: 0,
       top: 0,
-      right: LOGICAL_W,
-      bottom: LOGICAL_H,
-      width: LOGICAL_W,
-      height: LOGICAL_H,
+      right: logicalW,
+      bottom: logicalH,
+      width: logicalW,
+      height: logicalH,
       x: 0,
       y: 0,
       toJSON: () => ({}),
@@ -35,12 +36,11 @@ function createCanvas(dpr: number): HTMLCanvasElement {
   return canvas;
 }
 
-/** Press inside, drag far outside the canvas, release; returns the end point. */
-function dragOutside(canvas: HTMLCanvasElement): {
-  start: Point;
-  move: Point;
-  end: Point;
-} {
+/** Press inside, drag far past every edge, release; returns the points seen. */
+function dragOutside(
+  canvas: HTMLCanvasElement,
+  options: ConstructorParameters<typeof MouseDriver>[2]
+): { start: Point; move: Point; end: Point } {
   const seen = {} as { start: Point; move: Point; end: Point };
   const driver = new MouseDriver(
     canvas,
@@ -50,7 +50,7 @@ function dragOutside(canvas: HTMLCanvasElement): {
       onEnd: (p) => (seen.end = p),
       onDblClick: () => {},
     },
-    { getDevicePixelRatio: () => dprOf(canvas) }
+    options
   );
   canvas.dispatchEvent(
     new MouseEvent("mousedown", { clientX: 10, clientY: 10, bubbles: true })
@@ -65,30 +65,41 @@ function dragOutside(canvas: HTMLCanvasElement): {
   return seen;
 }
 
-function dprOf(canvas: HTMLCanvasElement): number {
-  return canvas.width / LOGICAL_W;
-}
-
 afterEach(() => {
   document.body.innerHTML = "";
 });
 
 describe("MouseDriver clamp at high DPR", () => {
   for (const dpr of [1, 2, 3]) {
-    test(`a drag past the edge clamps to ${LOGICAL_W}x${LOGICAL_H} at DPR ${dpr}`, () => {
-      const canvas = createCanvas(dpr);
-      expect(canvas.width).toBe(LOGICAL_W * dpr);
+    test(`a drag past the edge clamps to 400x300 at DPR ${dpr}`, () => {
+      const canvas = createCanvas(400, 300, dpr);
+      expect(canvas.width).toBe(400 * dpr);
 
-      const { start, move, end } = dragOutside(canvas);
+      const { start, move, end } = dragOutside(canvas, {
+        getLogicalSize: () => ({ width: 400, height: 300 }),
+      });
 
       expect(start).toEqual({ x: 10, y: 10 });
-      expect(move).toEqual({ x: LOGICAL_W, y: LOGICAL_H });
-      expect(end).toEqual({ x: LOGICAL_W, y: LOGICAL_H });
+      expect(move).toEqual({ x: 400, y: 300 });
+      expect(end).toEqual({ x: 400, y: 300 });
     });
   }
 
+  test("a fractional DPR clamps to the recorded logical size, not buffer / dpr", () => {
+    // 401x301 at DPR 1.25: the buffer is 501x376, and 501 / 1.25 = 400.8.
+    const canvas = createCanvas(401, 301, 1.25);
+    expect(canvas.width).toBe(501);
+    expect(canvas.height).toBe(376);
+
+    const { end } = dragOutside(canvas, {
+      getLogicalSize: () => ({ width: 401, height: 301 }),
+    });
+
+    expect(end).toEqual({ x: 401, y: 301 });
+  });
+
   test("a drag past the top-left edge clamps to 0,0 at DPR 2", () => {
-    const canvas = createCanvas(2);
+    const canvas = createCanvas(400, 300, 2);
     const seen: Point[] = [];
     const driver = new MouseDriver(
       canvas,
@@ -98,7 +109,7 @@ describe("MouseDriver clamp at high DPR", () => {
         onEnd: () => {},
         onDblClick: () => {},
       },
-      { getDevicePixelRatio: () => 2 }
+      { getLogicalSize: () => ({ width: 400, height: 300 }) }
     );
     canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10 }));
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: -50, clientY: -50 }));
@@ -109,7 +120,18 @@ describe("MouseDriver clamp at high DPR", () => {
   });
 
   test("the user scale still divides the logical size", () => {
-    const canvas = createCanvas(2);
+    const canvas = createCanvas(400, 300, 2);
+    const { end } = dragOutside(canvas, {
+      scale: 2,
+      getLogicalSize: () => ({ width: 400, height: 300 }),
+    });
+
+    expect(end).toEqual({ x: 200, y: 150 });
+  });
+
+  test("the provider is read on every event, so a new size applies at once", () => {
+    const canvas = createCanvas(400, 300, 2);
+    let size = { width: 400, height: 300 };
     const ends: Point[] = [];
     const driver = new MouseDriver(
       canvas,
@@ -119,28 +141,25 @@ describe("MouseDriver clamp at high DPR", () => {
         onEnd: (p) => ends.push(p),
         onDblClick: () => {},
       },
-      { scale: 2, getDevicePixelRatio: () => 2 }
+      { getLogicalSize: () => size }
     );
-    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10 }));
-    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
+    for (const next of [size, { width: 200, height: 100 }]) {
+      size = next;
+      canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10 }));
+      window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
+    }
     driver.destroy();
 
-    expect(ends).toEqual([{ x: LOGICAL_W / 2, y: LOGICAL_H / 2 }]);
+    expect(ends).toEqual([
+      { x: 400, y: 300 },
+      { x: 200, y: 100 },
+    ]);
   });
 
   test("without a provider the buffer size is taken as logical (DPR 1)", () => {
-    const canvas = createCanvas(1);
-    const ends: Point[] = [];
-    const driver = new MouseDriver(canvas, {
-      onStart: () => {},
-      onMove: () => {},
-      onEnd: (p) => ends.push(p),
-      onDblClick: () => {},
-    });
-    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10 }));
-    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
-    driver.destroy();
+    const canvas = createCanvas(400, 300, 1);
+    const { end } = dragOutside(canvas, undefined);
 
-    expect(ends).toEqual([{ x: LOGICAL_W, y: LOGICAL_H }]);
+    expect(end).toEqual({ x: 400, y: 300 });
   });
 });

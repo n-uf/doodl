@@ -293,7 +293,9 @@ export class Doodl {
         scale,
         disabled: false,
         clamp: options.clampInput ?? true,
-        getDevicePixelRatio: () => this._renderDriver.getDevicePixelRatio(),
+        // The size the render driver recorded, not canvas.width / dpr: the
+        // buffer is Math.round(logical * dpr), inexact at fractional ratios.
+        getLogicalSize: () => this._renderDriver.getDimensions(),
       }
     );
 

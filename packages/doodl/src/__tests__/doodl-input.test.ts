@@ -28,13 +28,14 @@ function fakeContext(): CanvasRenderingContext2D {
   ) as unknown as CanvasRenderingContext2D;
 }
 
-function createCanvas(): HTMLCanvasElement {
+function createCanvas(width = W, height = H): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = width;
+  canvas.height = height;
   canvas.getContext = (() => fakeContext()) as unknown as typeof canvas.getContext;
+  // Pointer coordinates are relative to the canvas origin; its size does not matter here.
   canvas.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, right: W, bottom: H, width: W, height: H, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    ({ left: 0, top: 0, right: width, bottom: height, width, height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
   document.body.appendChild(canvas);
   return canvas;
 }
@@ -73,14 +74,30 @@ afterEach(() => {
   setDpr(1);
 });
 
-function create(options: ConstructorParameters<typeof Doodl>[1] = {}): {
+function create(
+  options: ConstructorParameters<typeof Doodl>[1] = {},
+  size: { width: number; height: number } = { width: W, height: H }
+): {
   doodl: Doodl;
   canvas: HTMLCanvasElement;
 } {
-  const canvas = createCanvas();
+  const canvas = createCanvas(size.width, size.height);
   const doodl = new Doodl(canvas, options);
   instances.push(doodl);
   return { doodl, canvas };
+}
+
+/** Draw a rect from (50,50) to far outside the canvas; returns its bottom-right corner. */
+function dragRectOutside(doodl: Doodl, canvas: HTMLCanvasElement): { x: number; y: number } {
+  const before = doodl.getShapes().length;
+  canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 50, clientY: 50, bubbles: true }));
+  window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5000, clientY: 4000 }));
+  window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
+
+  const shapes = doodl.getShapes();
+  expect(shapes).toHaveLength(before + 1);
+  const r = shapes[shapes.length - 1] as unknown as { x: number; y: number; width: number; height: number };
+  return { x: r.x + r.width, y: r.y + r.height };
 }
 
 describe("Doodl input clamp at high DPR", () => {
@@ -91,17 +108,32 @@ describe("Doodl input clamp at high DPR", () => {
       // RenderDriver sized the buffer physically
       expect(canvas.width).toBe(W * dpr);
 
-      canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 100, bubbles: true }));
-      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5000, clientY: 4000 }));
-      window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
-
-      const [rect] = doodl.getShapes();
-      expect(rect).toBeDefined();
-      const r = rect as unknown as { x: number; y: number; width: number; height: number };
-      expect(r.x + r.width).toBe(W);
-      expect(r.y + r.height).toBe(H);
+      expect(dragRectOutside(doodl, canvas)).toEqual({ x: W, y: H });
     });
   }
+
+  test("a fractional DPR clamps to the recorded logical size (401x301 at 1.25)", () => {
+    setDpr(1.25);
+    const { doodl, canvas } = create({ initialTool: "rect" }, { width: 401, height: 301 });
+    // Math.round(401 * 1.25) = 501, and 501 / 1.25 = 400.8
+    expect(canvas.width).toBe(501);
+
+    expect(dragRectOutside(doodl, canvas)).toEqual({ x: 401, y: 301 });
+  });
+
+  test("setDimensions(200, 100) at DPR 2 clamps to 200x100, and a later DPR change does not move it", () => {
+    setDpr(2);
+    const { doodl, canvas } = create({ initialTool: "rect" });
+
+    doodl.setDimensions(200, 100);
+    expect(canvas.width).toBe(400);
+    expect(dragRectOutside(doodl, canvas)).toEqual({ x: 200, y: 100 });
+
+    // The window's ratio changes (zoom, another monitor) but the canvas was not
+    // resized: the recorded logical size still rules.
+    setDpr(1);
+    expect(dragRectOutside(doodl, canvas)).toEqual({ x: 200, y: 100 });
+  });
 });
 
 describe("Doodl keyboard: preventDefault only when acted", () => {
