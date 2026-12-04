@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: Lumen</title>
+<!--
+  The page the overlay is tried on: a long article, a pricing grid whose
+  buttons are the circling targets, and a global "/" shortcut that the comment
+  field must never trigger. Reflows at 640 px (3 columns to 1).
+  Served by `pnpm --filter @n-uf/doodl-notes try`; the overlay bundle is
+  /overlay.js. Add ?nomount to load the page without the overlay.
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  header.site{background:#fff;border-bottom:1px solid #ddd;padding:14px 24px;display:flex;gap:24px;align-items:center}
+  header.site b{font-size:18px}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  article p{margin:0 0 16px;max-width:68ch}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0}
+  .plan{background:#fff;border:1px solid #ddd;border-radius:10px;padding:20px}
+  .plan h3{margin:0 0 4px}
+  button.cta{display:inline-block;margin-top:12px;padding:10px 18px;background:#2b5cff;color:#fff;border:0;font:inherit;border-radius:8px;font-weight:600;cursor:pointer}
+  .shortcut-log{position:static;margin:24px 0;padding:8px 12px;background:#eef;border-radius:6px}
+  @media (max-width:640px){.grid{grid-template-columns:1fr}}
+</style></head><body>
+<header class="site"><b>Lumen</b><nav><a href="#intro">Intro</a> · <a href="#pricing">Pricing</a></nav></header>
+<main>
+<article id="intro"><h1>Lumen, a calm reading app</h1>
+<script>
+ var P=["Lumen keeps long articles readable on every screen. It remembers where you stopped and never asks you to sign in.",
+ "Highlights stay on the words you chose, even when the page reflows between a laptop and a phone.",
+ "Every note is stored in your browser. Nothing leaves your machine unless you decide to export it.",
+ "The reading view removes sidebars and banners, leaving type that is sized for the line length it sits in."];
+ var h="";for(var i=0;i<14;i++){h+='<p>'+P[i%P.length]+' Paragraph '+(i+1)+'.</p>'}
+ document.write(h);
+</script></article>
+<h2 id="pricing">Pricing</h2>
+<div class="grid">
+ <div class="plan"><h3>Free</h3><p>$0 a month</p><button class="cta" data-testid="free-cta">Start reading</button></div>
+ <div class="plan"><h3>Pro</h3><p>Pro plan, $12 a month</p><button class="cta" data-testid="pricing-cta">Start free trial</button></div>
+ <div class="plan"><h3>Team</h3><p>$40 a month for five seats</p><button class="cta" data-testid="team-cta">Talk to us</button></div>
+</div>
+<p class="shortcut-log">Page shortcut "/" pressed: <b id="slash-count">0</b> times</p>
+<article><script>
+ var r="";for(var j=0;j<14;j++){r+='<p>Closing paragraph '+(j+1)+'. '+P[(j+2)%P.length]+'</p>'}document.write(r);
+</script></article>
+</main>
+<script>
+ // A page with its own global shortcut: "/" must not fire while a comment is typed.
+ window.__slash = 0;
+ window.addEventListener("keydown", function (e) {
+   if (e.key === "/") { window.__slash++; document.getElementById("slash-count").textContent = String(window.__slash); }
+ });
+</script>
+<script src="/overlay.js"></script>
+<script>
+ if (!/[?&]nomount\b/.test(location.search)) window.overlay = window.doodlNotes.mount();
+</script>
+</body></html>
