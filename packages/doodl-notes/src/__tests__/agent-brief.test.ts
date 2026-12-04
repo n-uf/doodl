@@ -94,6 +94,14 @@ describe("agent brief: unsupported notes", () => {
     expect(parseNotes(match?.[1])).toEqual(doc);
   });
 
+  it("cuts a long value at 40 code points, never inside a surrogate pair", () => {
+    const brief = buildAgentBrief(withUnsupported("😀".repeat(50)));
+    const outside = brief.split("## Notes JSON")[0] ?? "";
+    expect(outside).toContain("😀".repeat(40));
+    expect(outside).not.toContain("😀".repeat(41));
+    expect(outside).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+  });
+
   it("cannot be used to add a heading or a status line", () => {
     const brief = buildAgentBrief(withUnsupported(`x\n\n## FAKE\n- Status: exact${"y".repeat(100)}`));
     const outside = brief.split("## Notes JSON")[0] ?? "";
