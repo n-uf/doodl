@@ -9,9 +9,12 @@
  *    with the core's `isPointInShape`). The climb passes a button's inner `span` and stops below the card, which
  *    lies mostly outside the mark;
  * 2. it is taken only if it holds at most one control, no other control lies inside the mark, and it fills at
- *    least a tenth of the mark's inside and at least twice as much as any other content (a 9 x 9 grid over the
- *    mark: what is under each point inside it). A circle around empty space, or around two buttons (with or
- *    without a row around them), is left to the 80 % rule.
+ *    least a tenth of the mark's inside and at least twice as much as **the sum of all other content** (a 9 x 9
+ *    grid over the mark: what is under each point inside it; the text of an element around it, such as the
+ *    sentence a link is in, counts as other content, and an inline element such as a link that sits among the
+ *    text of its parent is refused). That is stricter than the council's rule, which asks only that the element
+ *    fill 10 % of the mark's inside. A circle around empty space, or around two buttons (with or without a row
+ *    around them), is left to the 80 % rule.
  * Open marks (underlines, strike-throughs, brackets) and notes of several marks never come here.
  */
 
@@ -71,20 +74,39 @@ export function enclosedElement(
   // A container of several controls (two buttons side by side) is "several elements": the 80 % rule decides.
   if (!best || best.querySelectorAll(CONTROLS).length > 1) return undefined;
 
+  const target = best;
+  const range = doc.createRange();
+  // The element's own text that lies under the point (not text of its children, nor blank space beside it).
+  const textAt = (element: Element, x: number, y: number): Text | undefined => {
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3 || !node.textContent?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return node as Text;
+    }
+  };
+  const inline = doc.defaultView?.getComputedStyle(target).display === "inline";
   let total = 0;
   let mine = 0;
   let others = 0;
   let control = false;
+  let crowded = false;
   grid(9, b, (x, y) => {
     if (!inside(x, y)) return;
     total++;
     const top = topAt(x, y);
     if (!top) return;
-    if (best!.contains(top)) mine++;
-    else if (!top.contains(best!)) {
-      others++;
-      control ||= top.closest(CONTROLS) !== null;
+    if (target.contains(top)) {
+      mine++;
+      return;
     }
+    // Text of an element around the target (the sentence a link is in) is other content, though that element
+    // contains the target; so is any element that does not.
+    const text = textAt(top, x, y);
+    if (!text && top.contains(target)) return;
+    others++;
+    if (!top.contains(target)) control ||= top.closest(CONTROLS) !== null;
+    // An inline element (a link) with text of its own parent inside the mark is a word in a sentence.
+    crowded ||= inline && text?.parentNode === target.parentNode;
   });
-  return !control && mine >= total / 10 && others * 2 < mine ? best : undefined;
+  return !control && !crowded && mine >= total / 10 && others * 2 < mine ? target : undefined;
 }

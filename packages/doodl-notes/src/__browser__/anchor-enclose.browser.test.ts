@@ -134,4 +134,42 @@ describe("closed shapes anchor to what they enclose", () => {
     const box = { x: card.right + 40, y: card.top + 30, width: 80, height: 60 };
     expect(findAnchorElement(box, { document: page.doc, shapes: [empty] })).toBe(findAnchorElement(box, { document: page.doc }));
   });
+
+  const MIXED_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box} body{margin:0;font:16px/1.6 system-ui,sans-serif}
+    main{padding:40px;width:560px}
+    .card{padding:20px;border:1px solid #ccc;margin-bottom:60px}
+    button{display:inline-flex;gap:8px;align-items:center;padding:10px 18px;font:inherit}
+  </style></head><body><main>
+    <p id="para">Before you begin the trial today, read the <a href="#docs" id="link">documentation</a> and then come back to start.</p>
+    <div class="card" id="card"><h3 id="title">Pro</h3><button id="buy"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/></svg><span>Buy now</span></button></div>
+  </main></body></html>`;
+
+  it("keeps today's anchor for a loose mark around a link inside a sentence: the words around it count", async () => {
+    page = await loadPage(MIXED_HTML);
+    const link = page.get("#link");
+    const docMarks = grown(boxOf(link), 2);
+    const today = findAnchorElement(docMarks, { document: page.doc });
+    expect(today).not.toBe(link);
+    for (const shape of Object.values(around(viewportBox(link), 2))) {
+      expect(findAnchorElement(docMarks, { document: page.doc, shapes: [shape] })).toBe(today);
+    }
+    // Even a mark only a little larger than the link takes in the words beside it.
+    const snugMarks = grown(boxOf(link), 1.25);
+    for (const shape of Object.values(around(viewportBox(link), 1.25))) {
+      expect(findAnchorElement(snugMarks, { document: page.doc, shapes: [shape] })).toBe(findAnchorElement(snugMarks, { document: page.doc }));
+    }
+  });
+
+  it("anchors a loose mark around a button with an icon to the button (its svg and span are parts of it), and one around a card to the card", async () => {
+    page = await loadPage(MIXED_HTML);
+    const buy = page.get("#buy");
+    for (const shape of Object.values(around(viewportBox(buy), 1.8))) {
+      expect(findAnchorElement(grown(boxOf(buy), 1.8), { document: page.doc, shapes: [shape] })).toBe(buy);
+    }
+    const card = page.get("#card");
+    for (const shape of Object.values(around(viewportBox(card), 1.1))) {
+      expect(findAnchorElement(grown(boxOf(card), 1.1), { document: page.doc, shapes: [shape] })).toBe(card);
+    }
+  });
 });
