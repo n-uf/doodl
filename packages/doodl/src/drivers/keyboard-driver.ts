@@ -51,12 +51,31 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   const el = target as {
     tagName?: string;
     isContentEditable?: boolean;
+    getAttribute?: (name: string) => string | null;
   };
   const tag = el.tagName?.toUpperCase();
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
     return true;
   }
-  return el.isContentEditable === true;
+  if (el.isContentEditable === true) return true;
+  // Engines without isContentEditable (jsdom): read the attribute. "" and
+  // "true" and "plaintext-only" make the element editable, "false" does not.
+  const attr = el.getAttribute?.("contenteditable");
+  return attr === "" || attr === "true" || attr === "plaintext-only";
+}
+
+/**
+ * The element a key event really came from.
+ *
+ * `event.target` is retargeted to the shadow host when the listener sits
+ * outside a shadow root, so a textarea inside a component would look like
+ * its host `<div>`. `composedPath()[0]` is the original target (for open
+ * shadow roots).
+ */
+export function getKeyboardEventTarget(event: Event): EventTarget | null {
+  const path =
+    typeof event.composedPath === "function" ? event.composedPath() : [];
+  return path[0] ?? event.target;
 }
 
 // =============================================================================
@@ -150,7 +169,7 @@ export class KeyboardDriver {
 
     // Leave text editing alone — preventDefault on Backspace/Esc/Ctrl+Z here
     // would break find bars and every other input while a canvas is mounted.
-    if (isEditableKeyboardTarget(event.target)) {
+    if (isEditableKeyboardTarget(getKeyboardEventTarget(event))) {
       return;
     }
 
