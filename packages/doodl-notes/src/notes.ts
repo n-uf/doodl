@@ -182,6 +182,13 @@ export interface NotesPage {
   exportedAt: string;
 }
 
+/**
+ * A note this library cannot show: its `kind` or `mode` is a string it does not
+ * know (a later doodl may add one). It is kept as read, so the file round-trips,
+ * and is not drawn, resolved or listed in `notes`.
+ */
+export type UnsupportedNote = Record<string, unknown>;
+
 export interface NotesDocument {
   format: typeof NOTES_FORMAT;
   version: number;
@@ -189,6 +196,12 @@ export interface NotesDocument {
   shapeVersion: number;
   page: NotesPage;
   notes: Note[];
+  /**
+   * Notes of an unknown `kind` or `mode`, in file order, set only when there are
+   * any. `serializeNotes` writes them back into the file's `notes` array, after
+   * the others. Never written by a writer of this library.
+   */
+  unsupported?: UnsupportedNote[];
 }
 
 /**
@@ -279,16 +292,18 @@ export function createNotesDocument(
 /**
  * Write a notes document as JSON. The page URL is cleaned on the way out, and
  * the envelope is always the latest: `format`, `version` and `shapeVersion`
- * come first, whatever the document object held.
+ * come first, whatever the document object held. Notes this library cannot
+ * show (`unsupported`) go back into `notes`, after the others.
  */
 export function serializeNotes(doc: NotesDocument, space: number | undefined = 2): string {
-  const { format: _format, version: _version, shapeVersion: _shapeVersion, ...rest } = doc;
+  const { format: _format, version: _version, shapeVersion: _shapeVersion, unsupported, ...rest } = doc;
   const clean = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
     shapeVersion: SHAPE_VERSION,
     ...rest,
     page: { ...doc.page, url: cleanPageUrl(doc.page.url) },
+    notes: [...doc.notes, ...(unsupported ?? [])],
   };
   return JSON.stringify(clean, null, space);
 }
@@ -428,7 +443,7 @@ function requireArray(value: unknown, path: string): unknown[] {
  * @internal Not part of the public API (not exported from the package index).
  */
 export const FORMAT_KEYS = {
-  document: ["format", "version", "shapeVersion", "page", "notes"],
+  document: ["format", "version", "shapeVersion", "page", "notes", "unsupported"],
   page: ["url", "title", "exportedAt"],
   note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status"],
   viewport: ["width", "height", "dpr", "scrollY"],
@@ -557,11 +572,11 @@ function validateNote(value: unknown, path: string): Note {
   const raw = requireRecord(value, path);
   const note: Note = {
     id: requireString(raw.id, `${path}.id`),
-    kind: requireOneOf(raw.kind, ["drawing", "highlight"] as const, `${path}.kind`),
+    kind: requireOneOf(raw.kind, NOTE_KINDS, `${path}.kind`),
     comment: requireString(raw.comment, `${path}.comment`),
     createdAt: requireString(raw.createdAt, `${path}.createdAt`),
     viewport: validateViewport(raw.viewport, `${path}.viewport`),
-    mode: requireOneOf(raw.mode, ["document", "scroller", "fixed"] as const, `${path}.mode`),
+    mode: requireOneOf(raw.mode, NOTE_MODES, `${path}.mode`),
     target: validateTarget(raw.target, `${path}.target`),
     shapes: requireArray(raw.shapes, `${path}.shapes`).map((s, i) => validateShape(s, `${path}.shapes[${i}]`)),
   };
@@ -577,9 +592,40 @@ function validateNote(value: unknown, path: string): Note {
   return { ...note, ...extras(raw, FORMAT_KEYS.note) };
 }
 
+const NOTE_KINDS = ["drawing", "highlight"] as const;
+const NOTE_MODES = ["document", "scroller", "fixed"] as const;
+
+/**
+ * True when the note's `kind` or `mode` is a string this library does not know.
+ * A value that is not a string at all is still a structural error, left for
+ * `validateNote` to reject.
+ */
+function isUnsupportedNote(raw: Record<string, unknown>): boolean {
+  const unknownString = (value: unknown, allowed: readonly string[]): boolean =>
+    typeof value === "string" && !allowed.includes(value);
+  return unknownString(raw.kind, NOTE_KINDS) || unknownString(raw.mode, NOTE_MODES);
+}
+
 function validateDocument(raw: Record<string, unknown>, shapeVersion: number): NotesDocument {
   const page = requireRecord(raw.page, "page");
   const title = optionalString(page.title, "page.title");
+
+  const notes: Note[] = [];
+  const unsupported: UnsupportedNote[] = [];
+  requireArray(raw.notes, "notes").forEach((value, i) => {
+    const path = `notes[${i}]`;
+    const note = requireRecord(value, path);
+    if (isUnsupportedNote(note)) {
+      // Kept as read, not drawn: a later doodl may add a kind or a mode.
+      // It still needs an id and a string kind and mode, to be listed and counted.
+      requireString(note.id, `${path}.id`);
+      requireString(note.kind, `${path}.kind`);
+      requireString(note.mode, `${path}.mode`);
+      unsupported.push(extras(note, []));
+    } else {
+      notes.push(validateNote(note, path));
+    }
+  });
 
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
@@ -592,7 +638,8 @@ function validateDocument(raw: Record<string, unknown>, shapeVersion: number): N
       exportedAt: requireString(page.exportedAt, "page.exportedAt"),
       ...extras(page, FORMAT_KEYS.page),
     },
-    notes: requireArray(raw.notes, "notes").map((n, i) => validateNote(n, `notes[${i}]`)),
+    notes,
+    ...(unsupported.length > 0 ? { unsupported } : {}),
     ...extras(raw, FORMAT_KEYS.document),
   };
 
