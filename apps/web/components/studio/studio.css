@@ -328,7 +328,9 @@
 
 @media (max-width:900px){
   .dl.app{grid-template-columns:minmax(0,1fr)}
-  .dl .sb{position:absolute;left:0;top:0;bottom:0;width:min(310px,88%);z-index:30;background:linear-gradient(rgba(30,16,40,.46),rgba(30,16,40,.58));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(-105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:8px 0 40px rgba(20,8,30,.35);border-radius:0 22px 22px 0;padding-top:max(12px,env(safe-area-inset-top))}
+  /* the drawer is a floating panel on the same 8px inset as the card behind it, rounded on every corner, so the two
+     rounded shapes never meet in a seam */
+  .dl .sb{position:absolute;left:8px;top:max(8px,env(safe-area-inset-top));bottom:max(8px,env(safe-area-inset-bottom));width:min(310px,calc(88% - 8px));z-index:30;background:linear-gradient(rgba(30,16,40,.5),rgba(30,16,40,.62));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(calc(-100% - 24px));transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 1px rgba(255,255,255,.16),0 18px 50px rgba(20,8,30,.34);border-radius:20px;padding-top:12px}
   .dl.app.dr .sb{transform:none}
   .dl .scrim{display:block;position:absolute;inset:0;z-index:25;background:rgba(20,8,30,.3);opacity:0;pointer-events:none;transition:.25s}
   .dl.app.dr .scrim{opacity:1;pointer-events:auto}
@@ -427,7 +429,7 @@
 @keyframes dl-fl{from{opacity:.55}to{opacity:1}}
 .dl .card{background:var(--pdfbg)}.dl .stage{padding:84px 20px 200px}.dl[data-theme=light]{--pdfbg:rgba(255,255,255,.4)}.dl[data-theme=dark]{--pdfbg:rgba(14,9,22,.34)}
 /* the canvas is the same window gradient seen through a veil, so frame and background are one pattern */
-.dl .card{box-shadow:0 0 0 1px rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.1),0 18px 50px rgba(30,10,40,.26)}
+.dl .card{box-shadow:0 0 0 1px rgba(255,255,255,.2),0 18px 50px rgba(30,10,40,.26)}
 @media (max-width:640px){.dl .stage{padding:14px 8px 24px}.dl .stage:has(#pdf:not([hidden])){padding:60px 8px 24px}}
 
 /* round 4: the real studio controls, in the Space look */
