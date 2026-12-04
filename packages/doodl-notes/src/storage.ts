@@ -16,6 +16,12 @@ import type { Note, NotesDocument } from "./notes";
 
 export const STORAGE_PREFIX = "doodl-notes:notes:";
 
+/**
+ * Text that could not be read as notes is copied here before anything overwrites it. Not under
+ * `STORAGE_PREFIX`, so no path's notes key can be this key.
+ */
+export const UNREADABLE_PREFIX = "doodl-notes:unreadable:";
+
 /** Autosave waits this long after the last change. */
 export const AUTOSAVE_DELAY_MS = 500;
 
@@ -72,7 +78,7 @@ export function loadNotes(win: Window, path: string): LoadResult {
   } catch {
     // Keep what was there: the next save would overwrite it.
     try {
-      storage.setItem(`${storageKey(path)}:unreadable`, raw);
+      storage.setItem(`${UNREADABLE_PREFIX}${path}`, raw);
     } catch {
       // Nothing more to do.
     }

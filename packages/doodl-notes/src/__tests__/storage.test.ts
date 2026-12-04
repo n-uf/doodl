@@ -78,7 +78,9 @@ describe("loading and saving notes", () => {
     const { win, data } = fakeWindow();
     data.set("doodl-notes:notes:/a", "{not json");
     expect(loadNotes(win, "/a").kind).toBe("unreadable");
-    expect(data.get("doodl-notes:notes:/a:unreadable")).toBe("{not json");
+    expect(data.get("doodl-notes:unreadable:/a")).toBe("{not json");
+    // A path that happens to end in ":unreadable" cannot collide with a saved copy.
+    expect(data.has("doodl-notes:notes:/a:unreadable")).toBe(false);
     expect(data.get("doodl-notes:notes:/a")).toBe("{not json");
   });
 });
