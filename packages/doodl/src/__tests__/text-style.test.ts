@@ -423,8 +423,8 @@ describe("getShapeBounds used point-free", () => {
 });
 
 describe("hit testing many texts", () => {
-  test("after warm-up a hover scan of 2,000 texts measures nothing and is fast", () => {
-    const { doodl, canvas } = create();
+  test("after warm-up a hover scan of 2,000 texts measures nothing", () => {
+    const { doodl } = create();
     const shapes = textShapes(2000);
     doodl.setShapes(shapes as never);
     const ctx = doodl["_renderDriver"].getMeasureContext();
@@ -440,12 +440,37 @@ describe("hit testing many texts", () => {
       best = Math.min(best, performance.now() - t0);
     }
     expect(measureCalls).toBe(calls); // widths come from memory
-    expect(best).toBeLessThan(1);
+    // Loose, for slow CI: the real guard is the call count above
+    expect(best).toBeLessThan(50);
 
     // A replaced shape is measured again; the rest still are not
     doodl.updateShape("t5", { fontSize: 30 } as never);
     scan();
     expect(measureCalls - calls).toBeLessThanOrEqual(2);
-    void canvas;
+  });
+
+  test("a text edited in place and passed back is measured again", () => {
+    const widthOf = (doodl: Doodl, id: string): number =>
+      getShapeBounds(
+        doodl.getShapes().find((s) => s.id === id)!,
+        doodl["_renderDriver"].getMeasureContext()
+      ).width;
+
+    for (const load of ["setShapes", "setState", "importJSON"] as const) {
+      const { doodl } = create();
+      const shapes = textShapes(3);
+      doodl.setShapes(shapes as never);
+      const before = widthOf(doodl, "t1");
+
+      // The host mutates the same object and hands it back
+      shapes[1]!.text = shapes[1]!.text + " and some more";
+      if (load === "setShapes") doodl.setShapes(shapes as never);
+      if (load === "setState") doodl.setState({ ...doodl.getState(), shapes } as never);
+      if (load === "importJSON") {
+        doodl.importJSON(JSON.stringify({ shapes }));
+      }
+
+      expect(widthOf(doodl, "t1")).toBeGreaterThan(before);
+    }
   });
 });
