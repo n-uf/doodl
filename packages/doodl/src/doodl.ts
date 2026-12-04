@@ -1509,15 +1509,21 @@ export class Doodl {
    * alignment, colour, opacity). Like `setStyle`, it never touches shapes
    * that are already placed or selected: change those with `updateShape`.
    * Invalid values are ignored; `color: undefined` makes new text follow the
-   * drawing fill again. Fires `textStyleChange`.
+   * drawing fill again. Fires `textStyleChange` when the style changed.
    *
    * The library loads no fonts. With a web font, load it first
-   * (`await document.fonts.load(...)`) and call `remeasureText()` if text
-   * that uses it was already placed.
+   * (`await document.fonts.load(...)`) and call `remeasureText()` after it
+   * loads if text that uses it was already placed.
    */
   setTextStyle(style: Partial<TextStyle>): void {
-    this._textStyle = mergeTextStyle(this._textStyle, style);
-    this._emit("textStyleChange", this.getTextStyle());
+    const prev = this._textStyle;
+    const next = mergeTextStyle(prev, style);
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+    const changed = [...keys].some(
+      (k) => prev[k as keyof TextStyle] !== next[k as keyof TextStyle]
+    );
+    this._textStyle = next;
+    if (changed) this._emit("textStyleChange", this.getTextStyle());
   }
 
   /**
