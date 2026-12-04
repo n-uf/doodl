@@ -1,19 +1,27 @@
 name: Release
 
 # Calendar versions (YY.M.R, _agent/versioning-policy.md), one version for all
-# four packages: @n-uf/doodl, doodl-react, doodl-react-pdf and doodl-go. A
-# release PR bumps every packages/*/package.json with `pnpm version:bump` and
-# adds CHANGELOG entries; merging it to main (usually the develop -> main
-# promotion) publishes that version to npmjs (public, with provenance) and to
-# GitHub Packages, tags it v<version> and notifies finfactory/pdf-n-uf.
+# released packages: every public, non-frozen package under packages/ (today
+# @n-uf/doodl, doodl-react, doodl-react-pdf and doodl-go). The list is derived
+# from the manifests by scripts/release-packages.mjs, in dependency order;
+# nothing here names a package. A release PR bumps every listed
+# packages/*/package.json with `pnpm version:bump` and adds CHANGELOG entries;
+# merging it to main (usually the develop -> main promotion) publishes that
+# version to npmjs (public, with provenance) and to GitHub Packages, tags it
+# v<version> and notifies finfactory/pdf-n-uf.
 #
 # When it runs:
 # - a push to main that changes a packages/*/package.json;
 # - "Run workflow" on main (workflow_dispatch). To retry a failed release,
 #   prefer "Re-run all jobs" on its run: that rebuilds the bump commit, where
 #   "Run workflow" builds main's head (maybe a later promotion);
-# - a pull request that touches the release machinery: a dry run, the build
-#   job only (check, build, pack), nothing published.
+# - a pull request that touches the release machinery: a dry run (plan, check,
+#   build, pack), nothing published.
+#
+# A push to main stops after the first job when no listed package has a new
+# version: a devDependency bump costs seconds, not a build. "New" means missing
+# on npmjs or on GitHub Packages, so a re-run after a half-finished release
+# still goes on. Pull requests and "Run workflow" always build.
 #
 # What a run publishes is the manifests' version, wherever it is new: per
 # package and registry, only if it's missing there and not older than that
@@ -21,11 +29,18 @@ name: Release
 # re-runs are safe, and a manifest change that leaves the version at a
 # published one (a dependency, a script) publishes nothing.
 #
-# Two jobs, so npm's publish identity never meets third-party code:
+# Three jobs, so npm's publish identity never meets third-party code:
+#   plan     no secrets, a read-only token (contents and packages), no install
+#            and no third-party code: node and npm only. Prints the derived
+#            package list, checks the LICENSE copies, runs the script's own
+#            tests and decides whether anything is new (see above). Its list
+#            is what build and publish loop over.
 #   build    no secrets, read-only token, no dependency cache (main's cache is
 #            written by every CI run). Installs, checks, builds and packs the
-#            four packages with pnpm (which turns `workspace:*` into the
-#            version), then uploads the tarballs as the artifact `packages`
+#            listed packages with pnpm (which turns `workspace:*` into the
+#            version), checks each tarball's contents (package.json, README,
+#            LICENSE, CHANGELOG, dist/, nothing from src/ or tests), then
+#            uploads the tarballs as the artifact `packages`
 #            (kept 1 day). Their checksum is a job output, computed before the
 #            upload: a later step (an action's post step, a leftover process)
 #            can replace the artifact, but it can't change an earlier step's
@@ -35,18 +50,22 @@ name: Release
 #            job with id-token: write, packages: write and contents: write, and
 #            it runs no install, no build and no package scripts: first-party
 #            actions, jq, git and npm. It checks the downloaded tarballs against
-#            build's checksum and publishes those same files to both
+#            build's checksum, then checks every package on both registries
+#            (version not there yet, not older than `latest`) before it
+#            publishes anything, and publishes those same files to both
 #            registries, dependencies first: npmjs first, so a refusal there (a
 #            trusted publisher missing, an OIDC hiccup) leaves GitHub Packages
 #            untouched and a re-run carries on where it stopped; then GitHub
-#            Packages, the tag and the pdf-n-uf notice.
+#            Packages, the tag and the pdf-n-uf notice. A package that isn't on
+#            npmjs at all is a first publish: its trusted publisher can't be
+#            checked from here, so the run warns (set it up first, see below).
 # Both jobs check out the commit the run started on (github.sha), the commit
 # the npm provenance names.
 #
 # Credentials:
 # - npmjs: trusted publishing, no stored token. npm swaps the publish job's
 #   GitHub OIDC token for a one-time publish token, as set up on npmjs.com for
-#   each of the four packages (Trusted Publisher: GitHub Actions, n-uf/doodl,
+#   each released package (Trusted Publisher: GitHub Actions, n-uf/doodl,
 #   release.yml, environment `npm`; `npm trust github`). The `npm` environment
 #   lets only main deploy (a deployment branch rule), so an edited copy of this
 #   file on another branch, a pull request run, or an older commit's workflow
@@ -65,7 +84,11 @@ on:
     paths:
       - .github/workflows/release.yml
       - packages/*/package.json
+      - packages/*/LICENSE
+      - LICENSE
       - scripts/calendar-version-bump.mjs
+      - scripts/release-packages.mjs
+      - scripts/release-packages.test.mjs
   workflow_dispatch:
 
 concurrency:
@@ -81,16 +104,82 @@ defaults:
   run:
     shell: bash
 
-env:
-  # Dependencies first
-  PACKAGES: doodl doodl-react doodl-react-pdf doodl-go
-
 jobs:
-  build:
-    name: Check, build and pack
+  plan:
+    name: Plan the release
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read # GitHub Packages version lookups (pushes to main only)
+    outputs:
+      # Space-separated directory names, dependencies first; `count` of them
+      packages: ${{ steps.plan.outputs.packages }}
+      count: ${{ steps.plan.outputs.count }}
+      # false: a push to main where no listed package has a new version
+      new: ${{ steps.plan.outputs.new }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Test the release scripts
+        run: node --test "scripts/*.test.mjs"
+
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Fails on a LICENSE copy that differs from the root one, packages
+          # that don't share a version, a burned version or a name that isn't
+          # @n-uf/<directory>
+          list=$(node scripts/release-packages.mjs list)
+          packages=$(xargs <<< "$list")
+          count=$(wc -w <<< "$packages" | tr -d ' ')
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release list ($count packages, dependencies first)"
+            for name in $packages; do echo "- $name"; done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$EVENT" != push ]; then
+            # Pull requests are dry runs and "Run workflow" is a deliberate
+            # retry: both always build.
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Read-only lookups. The npmrc only carries the token for GitHub
+          # Packages; npm expands ${NODE_AUTH_TOKEN} itself.
+          npmrc="$RUNNER_TEMP/npmrc"
+          # shellcheck disable=SC2016
+          printf '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > "$npmrc"
+          new=$(NPM_CONFIG_USERCONFIG="$npmrc" node scripts/release-packages.mjs unpublished \
+            --registry https://registry.npmjs.org --registry https://npm.pkg.github.com | xargs)
+          if [ -z "$new" ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No package has a new version: nothing to build or publish."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::New version to publish for: $new"
+          fi
+
+  build:
+    name: Check, build and pack
+    needs: plan
+    if: needs.plan.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PACKAGES: ${{ needs.plan.outputs.packages }}
+      COUNT: ${{ needs.plan.outputs.count }}
     outputs:
       sum: ${{ steps.pack.outputs.sum }}
     steps:
@@ -117,13 +206,14 @@ jobs:
       - name: Pack
         id: pack
         run: |
-          version=$(jq -r .version packages/doodl/package.json)
+          first=${PACKAGES%% *}
+          version=$(jq -r .version "packages/$first/package.json")
           dest="$RUNNER_TEMP/packages"
           mkdir -p "$dest"
           for name in $PACKAGES; do
             got=$(jq -r '.name + "@" + .version' "packages/$name/package.json")
             if [ "$got" != "@n-uf/$name@$version" ]; then
-              echo "::error::packages/$name is $got; all four packages must be at $version."
+              echo "::error::packages/$name is $got; all $COUNT packages must be at $version."
               exit 1
             fi
             # pnpm pack, not npm pack: it writes the version over `workspace:*`
@@ -134,11 +224,14 @@ jobs:
               echo "::error::$tarball still has a workspace: dependency."
               exit 1
             fi
+            # package.json, README, LICENSE (as the root one), CHANGELOG, dist/,
+            # nothing from src/ or tests
+            node scripts/release-packages.mjs check-pack "$tarball"
             tar -tzf "$tarball"
           done
-          # The four tarballs above and nothing else
-          if [ "$(find "$dest" -mindepth 1 | wc -l)" -ne 4 ]; then
-            echo "::error::Expected 4 files in $dest, found: $(find "$dest" -mindepth 1)"
+          # One tarball per listed package and nothing else
+          if [ "$(find "$dest" -mindepth 1 | wc -l)" -ne "$COUNT" ]; then
+            echo "::error::Expected $COUNT files in $dest, found: $(find "$dest" -mindepth 1)"
             exit 1
           fi
           cd "$dest"
@@ -153,7 +246,7 @@ jobs:
 
   publish:
     name: Publish the version where it's new
-    needs: build
+    needs: [plan, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     # The npm trusted publishers name this environment; only main may use it
     environment: npm
@@ -166,6 +259,9 @@ jobs:
       NPMJS: https://registry.npmjs.org
       GHPKG: https://npm.pkg.github.com
       HAS_DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN != '' }}
+      # Dependencies first, as plan derived them
+      PACKAGES: ${{ needs.plan.outputs.packages }}
+      COUNT: ${{ needs.plan.outputs.count }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -192,7 +288,8 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_SUM: ${{ needs.build.outputs.sum }}
         run: |
-          version=$(jq -r .version packages/doodl/package.json)
+          first=${PACKAGES%% *}
+          version=$(jq -r .version "packages/$first/package.json")
           # Here-strings, not `echo | grep -q`: with pipefail, grep quitting
           # early can fail the pipeline through echo's SIGPIPE.
           if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+$' <<< "$version"; then
@@ -211,14 +308,16 @@ jobs:
           fi
 
           # wanted <registry>: sets want=true when $PKG@$version isn't on the
-          # registry yet and isn't older than the registry's latest. Answers
-          # come from stdout only: npm warns on stderr (setup-node's npmrc has
-          # `always-auth`, which npm 11 calls unknown), and errors are read
-          # from the stderr file only when npm failed.
+          # registry yet and isn't older than the registry's latest, and
+          # unknown=true when the registry has no package of that name at all.
+          # Answers come from stdout only: npm warns on stderr (setup-node's
+          # npmrc has `always-auth`, which npm 11 calls unknown), and errors
+          # are read from the stderr file only when npm failed.
           err="$RUNNER_TEMP/npm-view.err"
           wanted() {
             local out latest
             want=false
+            unknown=false
             if out=$(npm view "$PKG@$version" version --registry "$1" --@n-uf:registry="$1" 2>"$err"); then
               if [ "$out" = "$version" ]; then
                 echo "::notice::$PKG@$version is already on $1."
@@ -244,12 +343,18 @@ jobs:
             elif ! grep -qE 'E404|is not in this registry' "$err"; then
               echo "::error::Could not check $1: $(cat "$err")"
               exit 1
+            else
+              unknown=true
             fi
             want=true
           }
 
+          # Readiness: every package is checked, on both registries, before
+          # anything is published. A refusal found here stops the whole run
+          # with nothing published.
           npm_list=""
           github_list=""
+          first_list=""
           for name in $PACKAGES; do
             PKG="@n-uf/$name"
             packed=$(tar -xOzf "$dir/n-uf-$name-$version.tgz" package/package.json | jq -r '.name + "@" + .version')
@@ -259,11 +364,19 @@ jobs:
             fi
             wanted "$NPMJS"
             if [ "$want" = true ]; then npm_list="$npm_list $name"; fi
+            if [ "$unknown" = true ]; then first_list="$first_list $name"; fi
             wanted "$GHPKG"
             if [ "$want" = true ]; then github_list="$github_list $name"; fi
           done
           echo "npm=$(xargs <<< "$npm_list")" >> "$GITHUB_OUTPUT"
           echo "github=$(xargs <<< "$github_list")" >> "$GITHUB_OUTPUT"
+          echo "::notice::Ready: all $COUNT packages checked at $version. To npmjs:${npm_list:- nothing}. To GitHub Packages:${github_list:- nothing}."
+          if [ -n "$first_list" ]; then
+            # npm can't tell us before the first publish whether the trusted
+            # publisher exists. Packages are published in list order, so a
+            # missing one fails the run after the ones before it.
+            echo "::warning::First publish to npmjs of:$first_list. Their trusted publisher (GitHub Actions, n-uf/doodl, release.yml, environment npm) can't be checked from here: if one is missing, the packages listed before it are already published when the run fails."
+          fi
 
           # The tag and the notice belong to a run that publishes: a run that
           # publishes nothing must not tag an older version at this commit.
