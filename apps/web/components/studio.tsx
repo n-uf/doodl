@@ -19,6 +19,7 @@ import { StatusChip } from "./studio/status-chip";
 import { StudioPanel } from "./studio/studio-panel";
 import { Toast } from "./studio/toast";
 import type { StudioApi } from "./studio/types";
+import { useFloatingLayout } from "./studio/use-floating-layout";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
 
@@ -67,11 +68,14 @@ function PointerChip({ api, internal }: { api: StudioApi; internal: StudioIntern
 
 export function Studio(): React.ReactElement {
   const { api, internal } = useStudioController();
+  const rootRef = useRef<HTMLElement | null>(null);
+  useFloatingLayout(rootRef, internal.cardRef);
 
   const bar = <BottomPanel api={api} />;
 
   return (
     <section
+      ref={rootRef}
       className={"dl app" + (api.collapsed ? " col" : "") + (api.drawer ? " dr" : "")}
       id="studio"
       data-theme={api.theme}
