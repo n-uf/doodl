@@ -329,6 +329,74 @@ for (const dpr of [1, 2]) {
       expect(errors).toEqual([]);
     });
 
+    /** Bring an element to the middle of the window, in the page's own scrolling. */
+    const reveal = async (page: Page, selector: string) => {
+      await page.evaluate((s) => document.querySelector(s)!.scrollIntoView({ block: "center" }), selector);
+      await page.waitForTimeout(80);
+    };
+    const over = async (page: Page, selector: string) => {
+      const box = (await page.locator(selector).boundingBox())!;
+      await page.mouse.move(box.x + 300, box.y + box.height / 2);
+    };
+    const scrollPanelBy = (page: Page, selector: string, by: number) =>
+      page.evaluate(([s, n]) => (document.querySelector(s as string)!.scrollTop += n as number), [selector, by] as const);
+    const scrollOf = (page: Page, selector: string) =>
+      page.evaluate((s) => ({ top: document.querySelector(s)!.scrollTop, left: document.querySelector(s)!.scrollLeft }), selector);
+
+    it("takes only the axes that scroll: a carousel with overflow-y hidden leaves a vertical wheel to the page", async () => {
+      const { page } = await open();
+      await reveal(page, "#carousel");
+      await startDrawing(page);
+      await over(page, "#carousel");
+      const was = await pageScroll(page);
+      await page.mouse.wheel(0, 100);
+      await expect.poll(() => pageScroll(page)).toBeGreaterThan(was);
+      expect((await scrollOf(page, "#carousel")).top).toBe(0);
+      // Its own axis is taken.
+      const now = await pageScroll(page);
+      await over(page, "#carousel");
+      await page.mouse.wheel(100, 0);
+      await expect.poll(async () => (await scrollOf(page, "#carousel")).left).toBeGreaterThan(0);
+      expect(await pageScroll(page)).toBe(now);
+    });
+
+    it("scrolls a smooth-scrolling panel at once, without the page scrolling too", async () => {
+      const { page } = await open();
+      await reveal(page, "#smooth");
+      await startDrawing(page);
+      await over(page, "#smooth");
+      const was = await pageScroll(page);
+      await page.mouse.wheel(0, 100);
+      await expect.poll(async () => (await scrollOf(page, "#smooth")).top).toBeGreaterThan(0);
+      await page.waitForTimeout(300);
+      expect(await pageScroll(page)).toBe(was);
+    });
+
+    it("leaves a wheel with the Ctrl key (zoom, pinch) to the browser", async () => {
+      const { page } = await open();
+      await startDrawing(page);
+      await overPanel(page);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, 100);
+      await page.keyboard.up("Control");
+      await page.waitForTimeout(150);
+      expect(await panelScroll(page)).toBe(0);
+    });
+
+    it("listens to the page's scroll for a note on a sticky element only, and keeps a note on a fixed one", async () => {
+      const { page } = await open({ width: 1440, height: 900 });
+      await startDrawing(page);
+      await circle(page, page.locator("#fixedtag"), 6);
+      await save(page, "Beta tag");
+      expect((await notes(page))[0]).toMatchObject({ mode: "fixed" });
+      await page.waitForTimeout(200);
+      expect(await page.evaluate(() => window.__scrollTargets!())).toEqual([]);
+      await page.mouse.move(100, 450);
+      await page.mouse.wheel(0, 300);
+      await expect.poll(() => pageScroll(page)).toBeGreaterThan(0);
+      await expectOn(page, page.locator("#fixedtag"));
+    });
+
     describe("highlights", () => {
       /** Where to press and release the mouse to select characters `from` to `to` of an element's first text node. */
       async function across(page: Page, selector: string, from: number, to: number) {
@@ -435,6 +503,65 @@ for (const dpr of [1, 2]) {
         // Nothing of the host page changed: markup, inline styles, cursors.
         expect(await pageLook(page)).toEqual(before);
         expect(errors).toEqual([]);
+      });
+
+      /** How many pixels of a note's canvas are drawn on. */
+      const ink = (page: Page, index = 0) =>
+        page
+          .locator(".note canvas")
+          .nth(index)
+          .evaluate((canvas) => {
+            const c = canvas as HTMLCanvasElement;
+            const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+            let on = 0;
+            for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) on++;
+            return on;
+          });
+
+      it("follows a panel, and is cut at its edge, when the selection runs across the panel's paragraphs", async () => {
+        const { page, errors } = await open({ width: 1440, height: 1000 });
+        await reveal(page, "#docpanel");
+        await startHighlighting(page);
+        const start = await across(page, "#docpanel p:nth-child(1)", 0, 5);
+        const end = await across(page, "#docpanel p:nth-child(2)", 0, 22);
+        await select(page, { x: start.x1, y: start.y1 }, { x: end.x2, y: end.y2 });
+        await page.waitForFunction(() => window.overlay?.state === "commenting");
+        await save(page, "Both of these");
+
+        const [made] = await notes(page);
+        expect(made).toMatchObject({ kind: "highlight", mode: "scroller" });
+        expect(JSON.stringify(made!.target.selectors)).toContain("First release note");
+        expect(JSON.stringify(made!.target.selectors)).toContain("Second release note");
+        await page.waitForTimeout(200);
+        const before = await noteBox(page);
+        expect((await visible(page)).clipped).toBe(true);
+
+        await scrollPanelBy(page, "#docpanel", 60);
+        await page.waitForTimeout(150);
+        const after = await noteBox(page);
+        expect(Math.abs(before.y - 60 - after.y)).toBeLessThan(3);
+        const panel = (await page.locator("#docpanel").boundingBox())!;
+        const shown = await visible(page);
+        expect(shown.top).toBeGreaterThanOrEqual(panel.y + 2 - 0.6);
+        expect(shown.bottom).toBeLessThanOrEqual(panel.y + panel.height - 2 + 0.6);
+        expect(errors).toEqual([]);
+      });
+
+      it("draws nothing but its badge once its text is gone", async () => {
+        const { page } = await open({ width: 1440, height: 1500 });
+        await startHighlighting(page);
+        const where = await across(page, "#quote", 0, 41);
+        await select(page, { x: where.x1, y: where.y1 }, { x: where.x2, y: where.y2 });
+        await page.waitForFunction(() => window.overlay?.state === "commenting");
+        await save(page, "Say this in fewer words");
+        await page.waitForTimeout(250);
+        expect(await ink(page)).toBeGreaterThan(100);
+
+        await page.evaluate(() => (document.getElementById("quote")!.textContent = "Something else entirely now."));
+        await page.waitForTimeout(500);
+        expect(await ink(page)).toBe(0);
+        expect(await page.locator(".note .badge").first().isVisible()).toBe(true);
+        expect(await page.locator(".missing").textContent()).toContain("not found");
       });
 
       it("never reads a selection inside a field or an editable region, nor their text in one that passes by", async () => {
