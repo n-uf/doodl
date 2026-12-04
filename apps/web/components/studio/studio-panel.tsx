@@ -58,7 +58,14 @@ export function StudioPanel({ api }: { api: StudioApi }) {
     <div className={open ? "panel on" : "panel"} id="panel" role="dialog" aria-label="Data and shortcuts">
       <div className="ptabs">
         {TABS.map((t) => (
-          <button key={t.id} type="button" className={tab === t.id ? "on" : undefined} data-t={t.id} onClick={() => api.setPanel(t.id)}>
+          <button
+            key={t.id}
+            type="button"
+            className={tab === t.id ? "on" : undefined}
+            aria-pressed={tab === t.id}
+            data-t={t.id}
+            onClick={() => api.setPanel(t.id)}
+          >
             {t.label}
           </button>
         ))}
@@ -133,7 +140,7 @@ export function StudioPanel({ api }: { api: StudioApi }) {
           <p className="dnote lnote">
             The floating panels move by their background. Double-click one to put it back, or put them all back here.
           </p>
-          <div className="drow">
+          <div className="drow lreset">
             <button type="button" id="resetLayout" onClick={api.resetLayout}>
               Reset panel positions
             </button>

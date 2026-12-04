@@ -89,13 +89,27 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     const anchor = anchors.current[palFor];
     if (!pal || !anchor) return;
     const a = anchor.getBoundingClientRect();
+    // measure at its natural height: a cap left over from the other swatch would hide that it needs one
+    const capped = pal.style.maxHeight;
+    pal.style.maxHeight = "";
+    const natural = { w: pal.offsetWidth, h: pal.offsetHeight };
+    pal.style.maxHeight = capped;
     // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
     const r = popupRect(
       { x: a.left, y: a.top, w: a.width, h: a.height },
-      { w: pal.offsetWidth, h: pal.offsetHeight },
+      natural,
       { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN },
     );
-    setPos({ left: r.x, top: r.y, maxHeight: r.h < pal.offsetHeight ? r.h : undefined });
+    setPos({ left: r.x, top: r.y, maxHeight: r.h < natural.h ? r.h : undefined });
+    // keyboard users land on the current colour; the popover is visible by the next frame
+    requestAnimationFrame(() => palRef.current?.querySelector<HTMLElement>(".grid button.on, .grid button")?.focus({ preventScroll: true }));
+  }, [palFor]);
+
+  // closing returns focus to the swatch that opened it
+  const wasOpen = useRef<PalFor | null>(null);
+  useEffect(() => {
+    if (!palFor && wasOpen.current) anchors.current[wasOpen.current]?.focus({ preventScroll: true });
+    wasOpen.current = palFor;
   }, [palFor]);
 
   useEffect(() => {
