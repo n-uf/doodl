@@ -35,9 +35,9 @@ function Sections({ sections }: { sections: PageSection[] }) {
 /**
  * A page of the site from its parsed copy, laid out through Article's slots. Every word comes from the copy:
  * intro, takeaways, demo (from DEMOS), sections, FAQ, CTA, sections after the CTA (the compare page's Sources) and
- * Related. The "home" variant is the body below the studio.
+ * Related. The "doc" variant is the studio's default document (the home page's body).
  */
-export function PageBody({ page, variant }: { page: PageContent; variant: "docs" | "home" | "doc" }) {
+export function PageBody({ page, variant }: { page: PageContent; variant: "docs" | "doc" }) {
   const demo = DEMOS[page.url];
   const toc: TocItem[] = [...page.sections, ...page.trailing].map((s) => ({ id: s.id, title: s.title }));
   if (page.faq.length > 0) toc.splice(page.sections.length, 0, { id: "faq", title: "FAQ" });

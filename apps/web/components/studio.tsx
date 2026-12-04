@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * DOODL studio: the interactive part of the home page (app/page.tsx, which also renders the home body
- * from content/doodl/home.md as server HTML below it). Direction "Space": a workspace on a living gradient, a hideable sidebar
+ * DOODL studio: the home page (app/page.tsx). Its default document is the home body from content/doodl/home.md,
+ * server HTML handed in as `siteDoc`, markable in place. Direction "Space": a workspace on a living gradient, a hideable sidebar
  * (documents, PDF pages, shapes), a floating document card and one frosted panel for tools and style.
  * Built on @n-uf/doodl (engine), @n-uf/doodl-react (memo canvas, page layers) and @n-uf/doodl-react-pdf.
  */

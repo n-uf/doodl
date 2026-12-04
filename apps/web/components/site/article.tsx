@@ -2,13 +2,11 @@ import type { ReactNode } from "react";
 import type { TocItem } from "@/lib/site-types";
 import "@/components/studio/studio.css";
 import "./site.css";
-import { SITE_PREFS_SCRIPT } from "./prefs-script";
 import { SiteNotice } from "./site-notice";
-import { ThemeSync } from "./theme-controls";
 
 export interface ArticleProps {
-  /** "docs": inside SiteShell, with the On-this-page column. "home": the body below the studio, a band of its own. */
-  variant: "docs" | "home" | "doc";
+  /** "docs": inside SiteShell, with the On-this-page column. "doc": the studio's default document (the home body inside its card), with a Contents row and the notice at its foot. */
+  variant: "docs" | "doc";
   /** the page's one and only h1 */
   h1: string;
   /** ISO yyyy-mm-dd; shown as "Updated 4 December 2026" */
@@ -50,7 +48,7 @@ function TocList({ toc }: { toc: TocItem[] }): React.ReactElement {
 function ArticleBody(p: ArticleProps): React.ReactElement {
   const hasToc = p.variant === "docs" && p.toc.length > 0;
   return (
-    <div className="ds-sheet" data-variant={p.variant === "doc" ? "home" : p.variant}>
+    <div className="ds-sheet" data-variant={p.variant}>
       <article className="ds-art">
         <header className="ds-head">
           <h1 className="ds-h1" id="ds-h1">
@@ -103,9 +101,9 @@ export function Sheet({ children }: { children: ReactNode }): React.ReactElement
 }
 
 /**
- * A docs page body, or (variant "home") the body below the studio. Order: h1, updated, intro, demo, takeaways,
- * contents, sections, FAQ, call to action, related pages. The "home" variant is a band of its own (it sits under the
- * studio, outside SiteShell): same gradient and surface, no navigation, no contents list, and it carries the notice.
+ * A docs page body, or (variant "doc") the studio's default document. Order: h1, updated, intro, demo, takeaways,
+ * contents, sections, FAQ, call to action, related pages. The "doc" variant sits inside the studio's card (the studio
+ * supplies the window, theme and gradient), has a Contents row instead of the side column, and carries the notice.
  */
 export function Article(props: ArticleProps): React.ReactElement {
   if (props.variant === "doc") {
@@ -116,18 +114,6 @@ export function Article(props: ArticleProps): React.ReactElement {
         <ArticleBody {...props} />
         <SiteNotice />
       </div>
-    );
-  }
-  if (props.variant === "home") {
-    return (
-      <section id="about" className="dl app ds ds-band" data-theme="light" data-space="dusk" aria-labelledby="ds-h1" suppressHydrationWarning>
-        <script dangerouslySetInnerHTML={{ __html: SITE_PREFS_SCRIPT }} />
-        <ThemeSync />
-        <div className="ds-band-in">
-          <ArticleBody {...props} />
-          <SiteNotice />
-        </div>
-      </section>
     );
   }
   return <ArticleBody {...props} />;
