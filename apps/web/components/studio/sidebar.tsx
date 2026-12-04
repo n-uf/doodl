@@ -172,7 +172,7 @@ export function Sidebar({ api }: { api: StudioApi }) {
                 <button
                   type="button"
                   className={isPdf && d.id === api.activePdfId ? "on" : undefined}
-                  title={d.name}
+                  title={d.label ? `${d.name} · ${d.label}` : d.name}
                   onClick={() => {
                     api.openPdf(d.id);
                     setDrawer(false);
