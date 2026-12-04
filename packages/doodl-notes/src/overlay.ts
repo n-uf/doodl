@@ -306,7 +306,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Notes from a share link: shown read-only (never saved or exported) until they are imported or closed ──
   let shared: { text: string; notes: Note[] } | undefined;
   const sharedNotes = (): Note[] => shared?.notes ?? [];
-  const sharedText = el<HTMLSpanElement>(doc, "span", { className: "status" });
+  // (Not `.status`: that is the draw bar's message line.)
+  const sharedText = el<HTMLSpanElement>(doc, "span", { className: "shared" });
   const sharedBar = el<HTMLDivElement>(
     doc,
     "div",
