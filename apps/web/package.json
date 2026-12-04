@@ -9,13 +9,15 @@
     "dev": "next dev --turbopack --port 3001",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@n-uf/doodl": "workspace:*",
     "@n-uf/doodl-go": "workspace:*",
     "@n-uf/doodl-react": "workspace:*",
     "@n-uf/doodl-react-pdf": "workspace:*",
+    "@n-uf/placement": "26.12.4",
     "@vercel/analytics": "2.0.1",
     "lucide-react": "^0.577.0",
     "next": "^16.2.0",
@@ -31,6 +33,7 @@
     "@types/react-dom": "^19.2.3",
     "postcss": "^8.5.8",
     "tailwindcss": "^4.2.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
   }
 }

@@ -29,6 +29,9 @@ importers:
       '@n-uf/doodl-react-pdf':
         specifier: workspace:*
         version: link:../../packages/doodl-react-pdf
+      '@n-uf/placement':
+        specifier: 26.12.4
+        version: 26.12.4
       '@vercel/analytics':
         specifier: 2.0.1
         version: 2.0.1(next@16.2.12(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
@@ -72,6 +75,9 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.1)(@vitest/browser@3.2.7)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)
 
   packages/doodl:
     devDependencies:
@@ -758,6 +764,9 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@n-uf/placement@26.12.4':
+    resolution: {integrity: sha512-SUMz/zjWJ9aqr2jIOEKoCmPh6btV+hn2baEYQld559ENnTCnny3NYEUBMiTlftvTwIIgUV/s+G99XiTstzNbSw==}
 
   '@napi-rs/canvas-android-arm64@0.1.100':
     resolution: {integrity: sha512-hjhCKhntPv9+t4ckHymdx0phYNcVW+GKQR6Lzw2zE+pOVjOplSmtx9nNNknTjbEDLcuLZqA1y8ufKg1XfgftzQ==}
@@ -2321,6 +2330,8 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@n-uf/placement@26.12.4': {}
 
   '@napi-rs/canvas-android-arm64@0.1.100':
     optional: true
