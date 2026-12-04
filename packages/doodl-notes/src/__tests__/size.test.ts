@@ -10,12 +10,13 @@ import { describe, expect, it } from "vitest";
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
 describe("size budgets (gzip, minified)", () => {
-  // 22.5 kB guards against growth (22.26 kB measured with pako after stage 4); the size-trim stage (N7b) brings it
-  // down toward 18 kB, and the 15 kB design figure waits for it.
-  it("keeps the package code without the core within 22.5 kB", async () => {
-    expect(script.BUDGETS.packageWithoutCore).toBe(22_500);
+  // 24 kB guards against growth (23.99 kB measured with pako after stage 5: the placement modes, the wheel in draw
+  // mode and highlight notes); the size-trim stages (N5b, N7b) bring it down toward 18 kB, and the 15 kB design
+  // figure waits for them.
+  it("keeps the package code without the core within 24 kB", async () => {
+    expect(script.BUDGETS.packageWithoutCore).toBe(24_000);
     const sizes = await script.measure();
-    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(22_500);
+    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(24_000);
     // The format entry is a part of the package, and far smaller.
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
