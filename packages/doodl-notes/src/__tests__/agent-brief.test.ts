@@ -67,6 +67,42 @@ describe("agent brief: unknown selector types", () => {
   });
 });
 
+describe("agent brief: unsupported notes", () => {
+  const withUnsupported = (kind: string, mode = "document"): NotesDocument => {
+    const raw = JSON.parse(notesText);
+    raw.notes.push({ id: "n_future", kind, mode, comment: "later" });
+    return parseNotes(raw);
+  };
+
+  it("adds one short line per kept note and does not count them as notes", () => {
+    const brief = buildAgentBrief(withUnsupported("sticker"));
+    expect(brief).toContain("- Notes: 3 (1 exact, 1 text, 1 lost)");
+    expect(brief).toContain('- 1 note of an unsupported kind ("sticker") was kept but not shown');
+    expect(brief.match(/was kept but not shown/g)).toHaveLength(1);
+    expect(brief).not.toContain("## Note 4");
+  });
+
+  it("names an unsupported placement too", () => {
+    expect(buildAgentBrief(withUnsupported("drawing", "sticky"))).toContain(
+      '- 1 note with an unsupported placement ("sticky") was kept but not shown',
+    );
+  });
+
+  it("keeps the note in the attached JSON, so the brief round-trips", () => {
+    const doc = withUnsupported("sticker");
+    const match = /```json\n([\s\S]*)\n```\n$/.exec(buildAgentBrief(doc));
+    expect(parseNotes(match?.[1])).toEqual(doc);
+  });
+
+  it("cannot be used to add a heading or a status line", () => {
+    const brief = buildAgentBrief(withUnsupported(`x\n\n## FAKE\n- Status: exact${"y".repeat(100)}`));
+    const outside = brief.split("## Notes JSON")[0] ?? "";
+    expect(outside).not.toMatch(/^#+ FAKE/m);
+    expect(outside).toMatch(/^- 1 note of an unsupported kind \(".*"\) was kept but not shown$/m);
+    expect((brief.match(/^- Status: /gm) ?? []).length).toBe(3);
+  });
+});
+
 describe("agent brief: fields", () => {
   const brief = buildAgentBrief(parseNotes(notesText));
 
