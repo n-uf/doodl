@@ -16,7 +16,7 @@ import { JsonView, persistedOnly, styleForTool, TOOLS, Toolbar, useBox } from ".
 // pdf.js worker from the version-pinned CDN, set once (the shared helper of doodl-react-pdf, as in the studio)
 if (typeof window !== "undefined") configureDefaultPdfWorker();
 
-const FILE = "/sample.pdf";
+const FILE = "/try-doodl-guide.pdf";
 const PAD = 10;
 const EMPTY_JSON = '{\n  "version": 1,\n  "pages": []\n}';
 const NO_SHAPES: DrawShape[] = [];

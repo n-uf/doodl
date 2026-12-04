@@ -1,10 +1,8 @@
-/** Sample PDFs in public/ (the list is components/studio/samples.ts; the older ones go away with the handbook). */
+/** Sample PDFs in public/ (the list is components/studio/samples.ts). */
 const SAMPLE_PDF_FILES = [
   "try-doodl-guide.pdf",
   "lumen-q3-2026-product-review.pdf",
-  "sample.pdf",
-  "AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf",
-  "AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XS.pdf",
+  "n-uf-studio-operations-handbook.pdf",
 ];
 
 /** @type {import('next').NextConfig} */
