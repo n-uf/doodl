@@ -20,6 +20,8 @@
  * No code can run ahead of a listener that was there earlier.
  */
 
+import { el } from "./dom";
+
 export const MAX_COMMENT_CHARS = 2000;
 
 /** Stop an editable element's key events from reaching the page (Escape excepted). */
@@ -58,40 +60,37 @@ export function openCommentField(options: CommentOptions): CommentField {
   const vw = doc.documentElement.clientWidth || win.innerWidth;
   const vh = doc.documentElement.clientHeight || win.innerHeight;
 
-  const form = doc.createElement("form");
-  form.className = "comment";
-  form.setAttribute("aria-label", "Comment on this note");
   const left = Math.max(GAP, Math.min(vw - WIDTH - GAP, box.x));
   const below = box.y + box.height + GAP;
   const top = below + HEIGHT <= vh ? below : Math.max(GAP, box.y - GAP - HEIGHT);
-  form.style.left = `${left}px`;
-  form.style.top = `${top}px`;
-  form.style.width = `${WIDTH}px`;
 
-  const field = doc.createElement("textarea");
-  field.rows = 3;
-  field.maxLength = MAX_COMMENT_CHARS;
-  field.placeholder = "What should change here?";
+  const field = el<HTMLTextAreaElement>(doc, "textarea", {
+    rows: 3,
+    maxLength: MAX_COMMENT_CHARS,
+    placeholder: "What should change here?",
+  });
   field.setAttribute("aria-label", "Comment");
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
 
-  const actions = doc.createElement("div");
-  actions.className = "actions";
-  const save = doc.createElement("button");
-  save.type = "submit";
-  save.textContent = "Add note";
-  const cancel = doc.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "Discard";
+  const save = el<HTMLButtonElement>(doc, "button", { type: "submit", textContent: "Add note" });
+  const cancel = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Discard", onclick: () => options.onCancel() });
   for (const button of [save, cancel]) guardKeys(button);
-  cancel.addEventListener("click", () => options.onCancel());
-  actions.append(save, cancel);
-  form.append(field, actions);
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    options.onSave(field.value.trim());
-  });
+  const form = el<HTMLFormElement>(
+    doc,
+    "form",
+    {
+      className: "comment",
+      onsubmit: (event) => {
+        event.preventDefault();
+        options.onSave(field.value.trim());
+      },
+    },
+    field,
+    el(doc, "div", { className: "actions" }, save, cancel),
+  );
+  form.setAttribute("aria-label", "Comment on this note");
+  form.style.cssText = `left:${left}px;top:${top}px;width:${WIDTH}px`;
 
   root.append(form);
   field.focus({ preventScroll: true });
