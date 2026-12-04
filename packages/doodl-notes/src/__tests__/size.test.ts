@@ -10,9 +10,10 @@ import { describe, expect, it } from "vitest";
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
 describe("size budgets (gzip, minified)", () => {
-  // 24.5 kB guards against growth (24.11 kB measured with pako after the stage 5 review fixes: the placement modes,
-  // the wheel in draw mode and highlight notes); the size-trim stages (N5b, N7b) bring it down toward 18 kB, and the
-  // 15 kB design figure waits for them.
+  // 24.5 kB guards against growth (24.06 kB measured with pako after the anchoring trim N5b; it was 24.11 kB after
+  // the stage 5 review fixes: the placement modes, the wheel in draw mode and highlight notes). The budget stays at
+  // 24.5 kB until the overlay and CSS cuts of the later size-trim stage (N7b) land; that stage brings it down toward
+  // 18 kB, and the 15 kB design figure waits for it.
   it("keeps the package code without the core within 24.5 kB", async () => {
     expect(script.BUDGETS.packageWithoutCore).toBe(24_500);
     const sizes = await script.measure();
