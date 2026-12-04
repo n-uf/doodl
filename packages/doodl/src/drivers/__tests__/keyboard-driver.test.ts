@@ -87,7 +87,12 @@ describe("KeyboardDriver", () => {
     const host = createHost();
 
     const driver = new KeyboardDriver(
-      { onCommand: (command) => commands.push(command) },
+      {
+        onCommand: (command) => {
+          commands.push(command);
+          return true;
+        },
+      },
       { target: host as unknown as EventTarget },
     );
 
@@ -99,8 +104,35 @@ describe("KeyboardDriver", () => {
     driver.destroy();
   });
 
+  test("does not preventDefault when onCommand reports it did not act", () => {
+    const commands: KeyboardCommand[] = [];
+    const host = createHost();
+
+    const driver = new KeyboardDriver(
+      {
+        onCommand: (command) => {
+          commands.push(command);
+          return false;
+        },
+      },
+      { target: host as unknown as EventTarget },
+    );
+
+    for (const event of [
+      createKeyEvent("Backspace", { tagName: "CANVAS" }),
+      createKeyEvent("z", { tagName: "CANVAS" }, { ctrlKey: true }),
+    ]) {
+      host.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+
+    // the command was still reported, only the default was left alone
+    expect(commands).toEqual(["delete", "undo"]);
+    driver.destroy();
+  });
+
   test("does not steal Backspace / Escape / Ctrl+Z from inputs", () => {
-    const onCommand = vi.fn();
+    const onCommand = vi.fn(() => true);
     const host = createHost();
 
     const driver = new KeyboardDriver(

@@ -773,37 +773,37 @@ export class Doodl {
   // KEYBOARD HANDLER (called by KeyboardDriver)
   // ===========================================================================
 
-  private _handleKeyboardCommand(command: KeyboardCommand): void {
+  /**
+   * Returns true when the command acted, so the KeyboardDriver cancels the
+   * browser's default for the key. False leaves the key to the page.
+   */
+  private _handleKeyboardCommand(command: KeyboardCommand): boolean {
     switch (command) {
       case "undo":
-        if (!this._readOnly) {
-          this.undo();
-        }
-        break;
+        // undo() is false when readOnly or there is nothing to undo
+        return this.undo();
       case "redo":
-        if (!this._readOnly) {
-          this.redo();
-        }
-        break;
+        return this.redo();
       case "delete":
-        if (this._readOnly) return;
+        if (this._readOnly) return false;
         // First try controller's onKeyDown (e.g., vertex deletion)
         if (this._delegateKeyToController("Delete")) {
-          return;
+          return true;
         }
         // Fallback: delete selected shapes
         if (this._selectedIds.size > 0) {
           this.deleteSelected();
+          return true;
         }
-        break;
+        return false;
       case "escape":
         // First try controller's onKeyDown
         if (this._delegateKeyToController("Escape")) {
-          return;
+          return true;
         }
-        // Fallback: cancel current operation
+        // Fallback: cancel current operation (also in readOnly)
         this._cancelCurrentOperation();
-        break;
+        return true;
     }
   }
 
