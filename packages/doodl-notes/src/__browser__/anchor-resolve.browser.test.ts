@@ -440,6 +440,28 @@ describe("moved", () => {
     cta.textContent = "Start free trial today";
     expect(resolveTarget(target, { document: page.doc }).status).toBe("text");
   });
+
+  it("is moved, not exact, when the quoted second sentence was rewritten and the first 64 characters (the fingerprint) are the same", async () => {
+    page = await loadPage(baseHtml);
+    const intro = page.get("#intro");
+    const target = createTarget(boxOf(intro), { document: page.doc });
+    const quoted = (target.selectors.find((s) => s.type === "TextQuoteSelector") as { exact: string }).exact;
+    expect(quoted).toContain("It remembers where you stopped and never asks you to sign in.");
+    expect(resolveTarget(target, { document: page.doc }).status).toBe("exact");
+
+    const first = page.get('#intro p[data-i="0"]');
+    first.textContent = (first.textContent as string).replace("It remembers where you stopped and never asks you to sign in.", "Your place is saved for you.");
+    // The rewrite lies beyond the first 64 characters: the selector and the fingerprint alone would still say exact.
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("moved");
+    expect(result.status === "moved" && result.element).toBe(intro);
+  });
+
+  it("applies the quote check to every selector: this note is selected by an id, not by position", async () => {
+    page = await loadPage(baseHtml);
+    const target = createTarget(boxOf(page.get("#intro")), { document: page.doc });
+    expect(cssOf(target)).toBe("#intro");
+  });
 });
 
 describe("duplicate class names", () => {
