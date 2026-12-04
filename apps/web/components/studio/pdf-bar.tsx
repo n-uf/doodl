@@ -66,6 +66,8 @@ export function PdfBar({ api }: { api: StudioApi }) {
           data-a="fit"
           title={fit.title}
           disabled={!fit.canFit}
+          // enabled once the PDF page size is known (after load); a dev-time state restore can make the first client render differ from the server HTML
+          suppressHydrationWarning
           onClick={fit.cycle}
         >
           <Icon name="fit" />
