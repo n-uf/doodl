@@ -9,11 +9,13 @@
 import {
   createDoodl,
   DEFAULT_SHAPE_STYLE,
+  DEFAULT_TEXT_TOOL_STYLE,
   type Doodl as DoodlInstance,
   type DoodlOptions,
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
+  type TextStyle,
 } from "@n-uf/doodl";
 import {
   useCallback,
@@ -42,7 +44,7 @@ function measureContentBox(
 type ImportJSONResult = ReturnType<DoodlInstance["importJSON"]>;
 
 export interface UseDoodlOptions
-  extends Omit<DoodlOptions, "initialState" | "textLayer"> {
+  extends Omit<DoodlOptions, "initialState" | "textLayer" | "initialTextStyle"> {
   /**
    * Canvas width in CSS pixels. With `height`, the buffer is sized to it at
    * mount and whenever it changes, and no auto-sizing runs. Alone, it fixes the
@@ -64,6 +66,15 @@ export interface UseDoodlOptions
   sizeRef?: React.RefObject<HTMLElement | null>;
   /** Initial shapes */
   initialShapes?: DrawShape[];
+  /**
+   * The text style for new text (font family, size, weight, style, alignment,
+   * colour, opacity). It is applied with the instance's `setTextStyle` at mount
+   * and whenever one of its fields changes, and only new text takes it: placed
+   * text keeps what it has (change it with `updateShape`). A field left out
+   * keeps its current value, except `color`: left out, new text follows the
+   * drawing fill. The library loads no fonts.
+   */
+  textStyle?: Partial<TextStyle>;
   /** Callback when shapes change */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when selection changes */
@@ -72,6 +83,8 @@ export interface UseDoodlOptions
   onToolChange?: (tool: DrawTool) => void;
   /** Callback when style changes */
   onStyleChange?: (style: ShapeStyle) => void;
+  /** Callback when the text style for new text changes */
+  onTextStyleChange?: (style: TextStyle) => void;
   /** Callback when history state changes */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
 }
@@ -94,6 +107,8 @@ export interface UseDoodlReturn {
   tool: DrawTool;
   /** Current style */
   style: ShapeStyle;
+  /** The text style for new text (the instance's, kept in step by its `textStyleChange`) */
+  textStyle: TextStyle;
   /** Selected shape IDs */
   selectedIds: string[];
   /** Can undo */
@@ -104,6 +119,8 @@ export interface UseDoodlReturn {
   setTool: (tool: DrawTool) => void;
   /** Set current style */
   setStyle: (style: Partial<ShapeStyle>) => void;
+  /** Change the text style for new text; placed text is untouched */
+  setTextStyle: (style: Partial<TextStyle>) => void;
   /** Set shapes */
   setShapes: (shapes: DrawShape[]) => void;
   /** Undo last action */
@@ -134,6 +151,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     initialShapes,
     initialTool = "select",
     initialStyle = DEFAULT_SHAPE_STYLE,
+    textStyle: textStyleProp,
     backgroundColor,
     scale,
     readOnly,
@@ -146,6 +164,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     onSelectionChange,
     onToolChange,
     onStyleChange,
+    onTextStyleChange,
     onHistoryChange,
   } = options;
 
@@ -166,7 +185,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onToolChangeRef = useRef(onToolChange);
   const onStyleChangeRef = useRef(onStyleChange);
+  const onTextStyleChangeRef = useRef(onTextStyleChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  // The text style the instance starts with (the prop at mount)
+  const initialTextStyleRef = useRef(textStyleProp);
 
   // Keep callback refs updated
   useEffect(() => {
@@ -186,6 +208,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, [onStyleChange]);
 
   useEffect(() => {
+    onTextStyleChangeRef.current = onTextStyleChange;
+  }, [onTextStyleChange]);
+
+  useEffect(() => {
     onHistoryChangeRef.current = onHistoryChange;
   }, [onHistoryChange]);
 
@@ -193,6 +219,9 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const [shapes, setShapesState] = useState<DrawShape[]>(initialShapes ?? []);
   const [tool, setToolState] = useState<DrawTool>(initialTool);
   const [style, setStyleState] = useState<ShapeStyle>(initialStyle);
+  const [textStyle, setTextStyleState] = useState<TextStyle>({
+    ...DEFAULT_TEXT_TOOL_STYLE,
+  });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -222,6 +251,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     const doodl = createDoodl(canvas, {
       initialTool,
       initialStyle,
+      initialTextStyle: initialTextStyleRef.current,
       backgroundColor,
       scale,
       readOnly,
@@ -372,11 +402,19 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       onStyleChangeRef.current?.(newStyle);
     });
 
+    doodl.on("textStyleChange", (next) => {
+      setTextStyleState(next);
+      onTextStyleChangeRef.current?.(next);
+    });
+
     doodl.on("historyChange", (state) => {
       setCanUndo(state.canUndo);
       setCanRedo(state.canRedo);
       onHistoryChangeRef.current?.(state);
     });
+
+    // The instance starts with the prop's text style: take it as the state
+    setTextStyleState(doodl.getTextStyle());
 
     doodlRef.current = doodl;
     setDoodlState(doodl);
@@ -434,6 +472,42 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     }
   }, [defaultActivationAnimation]);
 
+  // Sync the text style for new text. Keyed by field, so a new object with the
+  // same values (an inline literal) does nothing. `color` is always passed, even
+  // when left out: an explicit `undefined` makes new text follow the drawing
+  // fill again, so dropping the colour from the prop drops it from the style.
+  const hasTextStyle = textStyleProp !== undefined;
+  const {
+    fontFamily: tsFontFamily,
+    fontSize: tsFontSize,
+    fontWeight: tsFontWeight,
+    fontStyle: tsFontStyle,
+    textAlign: tsTextAlign,
+    color: tsColor,
+    opacity: tsOpacity,
+  } = textStyleProp ?? {};
+  useEffect(() => {
+    if (!hasTextStyle) return;
+    doodlRef.current?.setTextStyle({
+      fontFamily: tsFontFamily,
+      fontSize: tsFontSize,
+      fontWeight: tsFontWeight,
+      fontStyle: tsFontStyle,
+      textAlign: tsTextAlign,
+      color: tsColor,
+      opacity: tsOpacity,
+    });
+  }, [
+    hasTextStyle,
+    tsFontFamily,
+    tsFontSize,
+    tsFontWeight,
+    tsFontStyle,
+    tsTextAlign,
+    tsColor,
+    tsOpacity,
+  ]);
+
   // Sync text layer
   useEffect(() => {
     const textLayer = textLayerRef.current;
@@ -449,6 +523,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
 
   const setStyle = useCallback((s: Partial<ShapeStyle>) => {
     doodlRef.current?.setStyle(s);
+  }, []);
+
+  const setTextStyle = useCallback((s: Partial<TextStyle>) => {
+    doodlRef.current?.setTextStyle(s);
   }, []);
 
   const setShapes = useCallback((s: DrawShape[]) => {
@@ -493,11 +571,13 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     shapes,
     tool,
     style,
+    textStyle,
     selectedIds,
     canUndo,
     canRedo,
     setTool,
     setStyle,
+    setTextStyle,
     setShapes,
     undo,
     redo,
