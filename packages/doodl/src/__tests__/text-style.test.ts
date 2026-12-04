@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Doodl } from "../doodl";
-import { getShapeBounds } from "../shapes";
+import { findTopmostShapeAtPoint, getShapeBounds, hitTestShape } from "../shapes";
 import { registerBuiltinShapes } from "../shapes/register-builtins";
 import {
   DEFAULT_TEXT_STYLE,
@@ -28,6 +28,7 @@ const EM: Record<string, number> = {
   cursive: 0.42,
 };
 let emOverride: Record<string, number> = {};
+let measureCalls = 0;
 
 function fakeContext(): CanvasRenderingContext2D {
   const state: Record<string, unknown> = { font: "10px sans-serif" };
@@ -37,6 +38,7 @@ function fakeContext(): CanvasRenderingContext2D {
       if (prop === "getTransform") return () => ({ a: 1, d: 1 });
       if (prop === "measureText") {
         return (text: string) => {
+          measureCalls++;
           const font = String(t.font);
           const size = Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 10);
           const family = font.split("px ")[1] ?? "sans-serif";
@@ -72,6 +74,7 @@ const instances: Doodl[] = [];
 beforeEach(() => {
   registerBuiltinShapes();
   emOverride = {};
+  measureCalls = 0;
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
 });
@@ -214,6 +217,34 @@ describe("text style for new text", () => {
     expect(doodl.getTextStyle().fontWeight).toBe(600);
   });
 
+  test("fontWeight takes 1 to 1000 or normal/bold, nothing else", () => {
+    const { doodl } = create();
+    for (const bad of [0, -100, 1001, Number.NaN, Number.POSITIVE_INFINITY]) {
+      doodl.setTextStyle({ fontWeight: bad });
+      expect(doodl.getTextStyle().fontWeight).toBe("normal");
+    }
+    doodl.setTextStyle({ fontWeight: 1000 });
+    expect(doodl.getTextStyle().fontWeight).toBe(1000);
+    doodl.setTextStyle({ fontWeight: "bold" });
+    expect(doodl.getTextStyle().fontWeight).toBe("bold");
+  });
+
+  test("textStyleChange fires only when the style changed", () => {
+    const { doodl } = create();
+    const seen: unknown[] = [];
+    doodl.on("textStyleChange", (s) => seen.push(s));
+    doodl.setTextStyle({});
+    doodl.setTextStyle({ fontSize: 16 }); // already 16
+    doodl.setTextStyle({ fontSize: -1 }); // ignored
+    doodl.setTextStyle({ color: undefined }); // already unset
+    expect(seen).toEqual([]);
+    doodl.setTextStyle({ fontSize: 20 });
+    doodl.setTextStyle({ fontSize: 20 });
+    doodl.setTextStyle({ color: "#123" });
+    doodl.setTextStyle({ color: undefined });
+    expect(seen).toHaveLength(3);
+  });
+
   test("getTextStyle returns a copy", () => {
     const { doodl } = create();
     doodl.getTextStyle().fontSize = 99;
@@ -342,5 +373,79 @@ describe("text extent follows the font", () => {
     doodl.select([]);
     click(canvas, shape.x + 150, shape.y + 5);
     expect(doodl.getSelectedIds()).toEqual([shape.id]);
+  });
+});
+
+function textShapes(n: number, fontFamily = "serif"): TextShape[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `t${i}`,
+    type: "text",
+    text: `text number ${i}`,
+    x: 10 + (i % 20) * 15,
+    y: 10 + Math.floor(i / 20) * 2,
+    fontSize: 14,
+    fontFamily,
+    style: { ...DEFAULT_TEXT_STYLE },
+  })) as unknown as TextShape[];
+}
+
+describe("getShapeBounds used point-free", () => {
+  test("shapes.map(getShapeBounds) works with text at index 1 and later", () => {
+    const shapes = textShapes(4);
+    // `map` passes (shape, index, array): the index must not be taken for a context
+    const bounds = shapes.map(getShapeBounds);
+    expect(bounds).toHaveLength(4);
+    expect(bounds[3]).toEqual(getShapeBounds(shapes[3]!));
+    expect(shapes.filter((s) => hitTestShape({ x: 12, y: 12 }, s)).length).toBeGreaterThan(0);
+  });
+
+  test("types: a context is accepted, a number is not", () => {
+    const shape = textShapes(1)[0]!;
+    const ctx = createCanvas().getContext("2d")!;
+    getShapeBounds(shape);
+    getShapeBounds(shape, ctx);
+    getShapeBounds(shape, undefined);
+    // @ts-expect-error an index is not a canvas context
+    getShapeBounds(shape, 1);
+    expect(textShapes(2).map(getShapeBounds)).toHaveLength(2);
+  });
+
+  test("maxWidth caps the measured width", () => {
+    const { canvas } = create();
+    const ctx = canvas.getContext("2d")!;
+    const [shape] = textShapes(1);
+    const wide = getShapeBounds(shape!, ctx).width;
+    const capped = { ...shape!, id: "c", maxWidth: wide / 2 } as TextShape;
+    expect(getShapeBounds(capped, ctx).width).toBeCloseTo(wide / 2);
+    const loose = { ...shape!, id: "l", maxWidth: wide * 2 } as TextShape;
+    expect(getShapeBounds(loose, ctx).width).toBeCloseTo(wide);
+  });
+});
+
+describe("hit testing many texts", () => {
+  test("after warm-up a hover scan of 2,000 texts measures nothing and is fast", () => {
+    const { doodl, canvas } = create();
+    const shapes = textShapes(2000);
+    doodl.setShapes(shapes as never);
+    const ctx = doodl["_renderDriver"].getMeasureContext();
+    const scan = () =>
+      findTopmostShapeAtPoint({ x: 390, y: 290 }, doodl.getShapes(), undefined, ctx);
+
+    scan(); // warm-up
+    const calls = measureCalls;
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      scan();
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(measureCalls).toBe(calls); // widths come from memory
+    expect(best).toBeLessThan(1);
+
+    // A replaced shape is measured again; the rest still are not
+    doodl.updateShape("t5", { fontSize: 30 } as never);
+    scan();
+    expect(measureCalls - calls).toBeLessThanOrEqual(2);
+    void canvas;
   });
 });
