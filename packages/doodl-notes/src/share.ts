@@ -7,7 +7,9 @@
  * `simplifyPath`); the result still reads as v1 through `parseNotes`.
  *
  * The overlay reads the fragment when it mounts and takes it off the address at once (`takeFragment`), so a router
- * that starts after it never sees it.
+ * that starts after it does not see it. Anything that ran before it has: a script ahead of `embed.js` (a router,
+ * analytics, session replay) read the full address, and with the React entry the whole app has, because the overlay
+ * mounts after it. `embed.js` first in `<head>` is the way to keep the fragment from scripts you control.
  */
 
 import { simplifyPath } from "@n-uf/doodl";

@@ -59,7 +59,7 @@ export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 
 /** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
 const SHARE_NOTE =
-  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history.";
+  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history, and scripts on the page may record the address.";
 
 export interface MountOptions {
   /**
