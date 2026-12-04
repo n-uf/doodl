@@ -9,6 +9,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
+import { Icon } from "./studio/icons";
 import { DocHeader, MobileTop } from "./studio/doc-header";
 import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
@@ -24,7 +25,7 @@ import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
 
 /** Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`). */
-const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===false)s.classList.remove("col")}catch(e){}})()`;
+const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col")}catch(e){}})()`;
 
 /** The status chip with the pointer position in page units. It owns the pointer state, so a mouse move re-renders only the chip. */
 function PointerChip({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
@@ -97,6 +98,10 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       <div className="main">
         <MobileTop api={api} />
         <div className="card" id="card" ref={internal.cardRef}>
+          {/* with the sidebar hidden (the default on a wide screen) a tab at the card's top-left corner brings it back */}
+          <button type="button" className="sbtab" aria-label="Show sidebar" title="Show sidebar ( \ )" onClick={() => api.setCollapsed(false)}>
+            <Icon name="sidebar" />
+          </button>
           <div className="ov">
             <DocHeader api={api} />
             <PdfBar api={api} />
