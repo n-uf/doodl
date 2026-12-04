@@ -174,7 +174,8 @@ export class MouseDriver {
   // ===========================================================================
 
   private _handleMouseDown(e: MouseEvent): void {
-    if (this._disabled) return;
+    // Only the primary button draws, selects and drags
+    if (this._disabled || e.button !== 0) return;
 
     this._updateModifiers(e);
     const point = this._getCanvasPoint(e.clientX, e.clientY);
