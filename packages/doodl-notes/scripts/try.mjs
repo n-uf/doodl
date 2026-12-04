@@ -12,7 +12,8 @@
 //
 // Pages: `/` (the pricing page; `?nomount` serves it without the script tag), `/animated.html` (a marquee and a
 // carousel animating inline styles), `/spa/`, `/spa/pricing`, `/spa/about` (one document, routed with
-// history.pushState), `/hostile.html` (hostile page CSS).
+// history.pushState), `/hostile.html` (hostile page CSS), `/panel.html` (a scrolling panel, sticky bars, fields, a
+// paragraph that reflows).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -58,6 +59,7 @@ const PAGES = {
   "/index.html": "index.html",
   "/hostile.html": "hostile.html",
   "/animated.html": "animated.html",
+  "/panel.html": "panel.html",
 };
 
 /** Build, then serve on the first free port (or `port`). Resolves `{ url, close }`. */
