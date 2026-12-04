@@ -681,6 +681,25 @@ export class Doodl {
     };
   }
 
+  /**
+   * The shape under the bounds policy, or null (with a warning) when rejected.
+   * Uses LOGICAL bounds (not pixel bounds): shapes are stored in logical
+   * coordinates, so the bounds must match.
+   */
+  private _enforce(shape: DrawShape, rejected: string): DrawShape | null {
+    const result = enforceShapeBounds(
+      shape,
+      this._getLogicalBounds(),
+      this._boundsPolicy,
+      this._renderDriver.getMeasureContext()
+    );
+    if (result.status === "rejected") {
+      console.warn(`[Doodl] ${rejected}`, result.reason);
+      return null;
+    }
+    return result.shape;
+  }
+
   private _applyAction(action: ControllerAction<DrawShape>): void {
     // Selection-only: allow selection changes, ignore draw/transform mutations
     if (this._readOnly) {
@@ -690,41 +709,16 @@ export class Doodl {
       return;
     }
 
-    // Use LOGICAL bounds (not pixel bounds) for shape enforcement
-    // Shapes are stored in logical coordinates, so bounds must match
-    const canvasBounds = this._getLogicalBounds();
-
     if (action.addShape) {
-      const result = enforceShapeBounds(
-        action.addShape,
-        canvasBounds,
-        this._boundsPolicy,
-        this._renderDriver.getMeasureContext()
-      );
-      if (result.status === "rejected") {
-        console.warn("[Doodl] Shape rejected:", result.reason);
-      } else {
-        this._addShape(result.shape);
-      }
+      const shape = this._enforce(action.addShape, "Shape rejected:");
+      if (shape) this._addShape(shape);
     }
     if (action.setSelection) {
       this._setSelection(action.setSelection);
     }
     if (action.updateShapes) {
       const enforcedShapes = action.updateShapes
-        .map((shape) => {
-          const result = enforceShapeBounds(
-            shape,
-            canvasBounds,
-            this._boundsPolicy,
-            this._renderDriver.getMeasureContext()
-          );
-          if (result.status === "rejected") {
-            console.warn("[Doodl] Shape update rejected:", result.reason);
-            return null;
-          }
-          return result.shape;
-        })
+        .map((shape) => this._enforce(shape, "Shape update rejected:"))
         .filter((s): s is DrawShape => s !== null);
 
       if (enforcedShapes.length > 0) {
@@ -801,7 +795,7 @@ export class Doodl {
     const context = this._getControllerContext();
 
     // A mouseup that never came leaves its drag open: it ends here
-    this._commitDrag();
+    this._endDrag(true);
     this._dragging = true;
     const action = controller.onStart(point, style, modifiers, context);
     this._applyAction(action);
@@ -825,7 +819,7 @@ export class Doodl {
 
     const action = controller.onEnd();
     this._applyAction(action);
-    this._commitDrag();
+    this._endDrag(true);
     this._requestRender();
   }
 
@@ -964,18 +958,25 @@ export class Doodl {
       this._emit("shapesChange", this._shapes);
       this._emitStateChange();
     }
-    this._dragging = false;
-    this._dragBase = null;
-    orig.clear();
+    this._endDrag(false);
     this._requestRender();
   }
 
-  /** End the drag: its changes become one undo step */
-  private _commitDrag(): void {
-    if (this._dragBase) this._historyDriver.push(this._dragBase);
+  /** End the drag; its changes become one undo step when `commit` */
+  private _endDrag(commit: boolean): void {
+    if (commit) this._flushDrag();
     this._dragging = false;
     this._dragBase = null;
     this._dragOrig.clear();
+  }
+
+  /** Settle the changes a drag made so far as an undo step */
+  private _flushDrag(): void {
+    if (this._dragBase) {
+      this._historyDriver.push(this._dragBase);
+      this._dragBase = null;
+      this._dragOrig.clear();
+    }
   }
 
   // ===========================================================================
@@ -984,15 +985,8 @@ export class Doodl {
 
   private _pushUndo(): void {
     // A drag's step comes first: its snapshot is older than this one
-    if (this._dragBase) {
-      this._historyDriver.push(this._dragBase);
-      this._dragBase = null;
-      this._dragOrig.clear();
-    }
-    // Only track shapes with tracked: true behavior
-    const trackedShapes = filterTrackedShapes(this._shapes);
-    const snapshot = trackedShapes.map((s) => ({ ...s }));
-    this._historyDriver.push(snapshot);
+    this._flushDrag();
+    this._historyDriver.push(this._createSnapshot());
   }
 
   private _createSnapshot(): DrawShape[] {
@@ -1136,22 +1130,8 @@ export class Doodl {
   setShapes(shapes: DrawShape[]): void {
     // Forget remembered text widths before the bounds policy measures them
     this._renderDriver.clearMeasureCache();
-    // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = this._getLogicalBounds();
     const enforcedShapes = shapes
-      .map((shape) => {
-        const result = enforceShapeBounds(
-          shape,
-          canvasBounds,
-          this._boundsPolicy,
-          this._renderDriver.getMeasureContext()
-        );
-        if (result.status === "rejected") {
-          console.warn("[Doodl] setShapes - shape rejected:", result.reason);
-          return null;
-        }
-        return result.shape;
-      })
+      .map((shape) => this._enforce(shape, "setShapes - shape rejected:"))
       .filter((s): s is DrawShape => s !== null);
 
     this._replaceShapes(enforcedShapes);
@@ -1180,8 +1160,7 @@ export class Doodl {
   private _replaceShapes(shapes: DrawShape[]): void {
     // A host (doodl-react-pdf on zoom or a find update) keeps the core in step
     // mid-gesture: the gesture goes on, the changes so far settle as a step.
-    if (this._dragBase) this._historyDriver.push(this._dragBase);
-    this._dragBase = null;
+    this._flushDrag();
     this._dragOrig.clear();
     this._shapes = shapes;
     this._selectedIds.clear();
@@ -1250,21 +1229,10 @@ export class Doodl {
   /** Add a shape */
   addShape(shape: DrawShape): void {
     const newShape = { ...shape, id: shape.id || generateShapeId() };
-    // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = this._getLogicalBounds();
-    const result = enforceShapeBounds(
-      newShape,
-      canvasBounds,
-      this._boundsPolicy,
-      this._renderDriver.getMeasureContext()
-    );
+    const result = this._enforce(newShape, "addShape rejected:");
+    if (!result) return;
 
-    if (result.status === "rejected") {
-      console.warn("[Doodl] addShape rejected:", result.reason);
-      return;
-    }
-
-    this._addShape(result.shape);
+    this._addShape(result);
     this._requestRender();
   }
 
@@ -1383,19 +1351,8 @@ export class Doodl {
     const nonTrackedShapes = this._shapes.filter(
       (s) => !filterTrackedShapes([s]).length
     );
-    this._shapes = [...nonTrackedShapes, ...snapshot];
-    this._selectedIds.clear();
-
-    // Rebuild spatial index
-    this._spatialIndex.rebuild(this._shapes);
-
-    this._forceFullRedraw(); // History change - force full redraw
-
-    this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", []);
-    this._emitStateChange();
-    this._requestRender();
-
+    // Same steps as any bulk replace: selection cleared, index rebuilt, full redraw
+    this._replaceShapes([...nonTrackedShapes, ...snapshot]);
     return true;
   }
 
