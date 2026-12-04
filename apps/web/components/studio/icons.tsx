@@ -232,7 +232,6 @@ export function Icon(props: { name: IconName; className?: string }): ReactElemen
   return ICONS[props.name](props.className);
 }
 
-/** The wordmark glyph: a rounded square with a marker squiggle (`.wm svg` in the sidebar header). */
 /** The little sketch of the empty shapes list: a few text lines, a marker stroke and a wave. */
 export function EmptyArt(): ReactElement {
   return (
@@ -252,6 +251,7 @@ export function EmptyArt(): ReactElement {
   );
 }
 
+/** The wordmark glyph: a rounded square with a marker squiggle (`.wm svg` in the sidebar header). */
 export function Logo(props: { className?: string }): ReactElement {
   return (
     <svg className={props.className} viewBox="0 0 22 22" aria-hidden="true" focusable="false">

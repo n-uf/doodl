@@ -29,7 +29,7 @@ import {
   usePdfViewportScale,
   type PdfSource,
 } from "@n-uf/doodl-react-pdf";
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useStudio } from "@/components/providers";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
@@ -150,8 +150,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     toastTimer.current = setTimeout(() => setToastMessage(null), 2400);
   }, []);
 
-  // Saved preferences load after hydration so the server HTML and the first client render agree.
-  useEffect(() => {
+  // Saved preferences load after hydration so the server HTML and the first client render agree. A layout effect, so
+  // they apply before the browser paints: on a client-side navigation back to the home the inline script in
+  // studio.tsx does not run again, and this is what keeps a dark-theme visitor from seeing a light frame.
+  useLayoutEffect(() => {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (!raw) return;
