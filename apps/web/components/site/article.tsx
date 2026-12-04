@@ -66,6 +66,12 @@ function ArticleBody(p: ArticleProps): React.ReactElement {
           <h2 id="ds-takeaways-h">Key takeaways</h2>
           {p.takeaways}
         </aside>
+        {p.variant === "doc" && p.toc.length > 0 ? (
+          <nav className="ds-contents" aria-label="Contents">
+            <span className="ds-contents-h">Contents</span>
+            <TocList toc={p.toc} />
+          </nav>
+        ) : null}
         {hasToc ? (
           <details className="ds-toc-inline">
             <summary>On this page</summary>

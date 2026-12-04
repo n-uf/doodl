@@ -674,6 +674,18 @@
 .dl .bar .brow[data-stack]>.seld{height:46px;padding:0}
 .dl .bar .brow[data-stack]>.seld::before{left:0;right:0;top:0;bottom:auto;width:auto;height:1px}
 }
+/* ---- stage 2: the site as a datasheet (the document of the studio): contents row, numbered hairline sections ---- */
+.dl .sdoc .ds-contents{display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;margin:6px 0 4px;padding:14px 0;border-block:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+.dl .sdoc .ds-contents-h{font:600 11px/1 var(--ds-mono);letter-spacing:.1em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 55%,transparent);margin-right:6px}
+.dl .sdoc .ds-contents ol{display:contents;list-style:none;margin:0;padding:0;counter-reset:ct}
+.dl .sdoc .ds-contents li{display:contents}
+.dl .sdoc .ds-contents a{counter-increment:ct;display:inline-flex;gap:9px;padding:5px 10px;border-radius:8px;font:500 11px/1.2 var(--ds-mono);letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 70%,transparent);background:color-mix(in srgb,var(--ink) 5%,transparent);text-decoration:none}
+.dl .sdoc .ds-contents a::before{content:counter(ct,decimal-leading-zero);color:var(--ds-link)}
+.dl .sdoc .ds-contents a:hover{background:color-mix(in srgb,var(--pick) 14%,transparent);color:var(--ink)}
+.dl .sdoc .ds-art{counter-reset:dsec}
+.dl .sdoc :is(.ds-section,.ds-faq)>h2{counter-increment:dsec;position:relative}
+.dl .sdoc :is(.ds-section,.ds-faq)>h2::before{content:counter(dsec,decimal-leading-zero);display:block;font:600 11.5px/1 var(--ds-mono);letter-spacing:.1em;color:var(--ds-link);margin-bottom:10px}
+.dl .sdoc .ds-section{padding-top:6px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
 /* the status chip starts above the bar when the card is too narrow for both side by side (the bar is about 450 px wide) */
 @container dlcard (max-width:1160px){.dl .chip{bottom:78px}}
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
