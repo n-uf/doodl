@@ -105,7 +105,11 @@ export interface Note {
   shapes: DrawShape[];
   /** The words under the marks, or the highlighted text. */
   words?: string;
-  /** Status at export time. Absent when unknown. */
+  /**
+   * A snapshot taken at export, so the brief can show how well the anchor was
+   * found. It is not a stored truth: the overlay recomputes it on import and
+   * overwrites it on export. Absent when unknown.
+   */
   status?: NoteStatus;
 }
 
@@ -167,6 +171,12 @@ export function cleanPageUrl(url: string): string {
   return cut === -1 ? trimmed : trimmed.slice(0, cut);
 }
 
+/** A file string made safe to put in an error message: quoted and cut short. */
+function clip(text: string, max = 60): string {
+  const quoted = JSON.stringify(text);
+  return quoted.length <= max ? quoted : `${quoted.slice(0, max)}…"`;
+}
+
 /**
  * Bring an older notes document up to `NOTES_VERSION`. Version 1 is the only
  * version, so this passes the document through; it exists so the parser has
@@ -217,7 +227,7 @@ export function parseNotes(input: unknown): NotesDocument {
   }
 
   if (value.format !== NOTES_FORMAT) {
-    const found = typeof value.format === "string" ? `"${value.format}"` : "none";
+    const found = typeof value.format === "string" ? clip(value.format) : "none";
     throw new NotesFormatError(`Not a doodl notes file: expected format "${NOTES_FORMAT}", found ${found}.`);
   }
 
@@ -317,6 +327,9 @@ function validateSelector(value: unknown, path: string): NoteSelector {
     if (suffix !== undefined) selector.suffix = suffix;
     return selector;
   }
+  // Strict on purpose: an unknown selector type is rejected, not skipped. A new
+  // selector type is a format change, so it means version 2 and goes through
+  // `migrate()`.
   return fail(`${path}.type`, 'must be "CssSelector" or "TextQuoteSelector"');
 }
 
@@ -335,7 +348,7 @@ function validateElementFacts(value: unknown, path: string): NoteElementFacts {
     const attrs = requireRecord(raw.attributes, `${path}.attributes`);
     facts.attributes = {};
     for (const [key, attr] of Object.entries(attrs)) {
-      facts.attributes[key] = requireString(attr, `${path}.attributes.${key}`);
+      facts.attributes[key] = requireString(attr, `${path}.attributes[${clip(key)}]`);
     }
   }
   if (raw.classes !== undefined) {
@@ -404,7 +417,7 @@ function validateDocument(raw: Record<string, unknown>): NotesDocument {
 
   const seen = new Set<string>();
   doc.notes.forEach((note, i) => {
-    if (seen.has(note.id)) fail(`notes[${i}].id`, `"${note.id}" is used by more than one note`);
+    if (seen.has(note.id)) fail(`notes[${i}].id`, `${clip(note.id)} is used by more than one note`);
     seen.add(note.id);
   });
   return doc;
