@@ -8,6 +8,8 @@
   - a scrolling panel (#panel, overflow:auto) of rows, each with a button;
   - a field and an editable region (#draft, #editor), whose text must never be read;
   - a paragraph (#quote) that reflows between 1440 and 390 px, for highlights.
+  Below the long block (so the layout above does not move): a panel of two paragraphs (#docpanel), a panel with
+  smooth scrolling (#smooth), a carousel that scrolls sideways only (#carousel), and a fixed tag (#fixedtag).
   The overlay is added by the script tag at the end (as on the other fixtures).
 -->
 <style>
@@ -24,6 +26,14 @@
   textarea,#editor{display:block;width:100%;max-width:520px;margin:12px 0;padding:8px;border:1px solid #99a;font:inherit}
   #quote{font-size:18px;max-width:680px}
   .filler{height:1600px;background:repeating-linear-gradient(#f3f3ee,#f3f3ee 100px,#e7e7df 100px,#e7e7df 200px)}
+  #docpanel,#smooth,#carousel{overflow:auto;border:2px solid #99a;border-radius:8px;background:#fff;margin:24px 0}
+  #docpanel{height:120px}
+  #docpanel p{margin:0;padding:12px 16px;height:70px;overflow:hidden}
+  #smooth{height:80px;scroll-behavior:smooth}
+  #smooth div{height:400px}
+  #carousel{height:80px;overflow-y:hidden}
+  #carousel div{width:2400px;height:300px}
+  #fixedtag{position:fixed;left:16px;bottom:70px;z-index:5;padding:6px 14px;font:inherit}
   @media (max-width:640px){#quote{font-size:22px}}
 </style></head><body>
 <header id="site-head"><b>Lumen</b><button data-testid="head-cta">Sign in</button></header>
@@ -44,6 +54,15 @@
 <textarea id="draft" rows="3">Private draft: the access code is 4417.</textarea>
 <div id="editor" contenteditable="true">Typed secret words: blue heron.</div>
 <div class="filler">A long block, so the page scrolls.</div>
+<section id="docpanel" aria-label="Release notes">
+<p>First release note: the reader remembers where you stopped, on every device you use.</p>
+<p>Second release note: highlights stay on the words you chose when the layout changes.</p>
+<p>Third release note: nothing leaves your machine unless you decide to export it.</p>
+</section>
+<div id="smooth" aria-label="Smooth list"><div>A list that scrolls smoothly.</div></div>
+<div id="carousel" aria-label="Carousel"><div>A carousel that scrolls sideways only.</div></div>
+<div style="height:1200px">Room to scroll below the panels.</div>
+<button id="fixedtag" data-testid="fixed-tag">Beta</button>
 </main>
 <script src="/embed.js" data-key="Alt+Shift+D"></script>
 <script>
