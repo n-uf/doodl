@@ -486,6 +486,8 @@
 .dl .modalw{backdrop-filter:blur(6px)}
 .dl .toast{backdrop-filter:blur(14px)}
 @media (max-width:900px){.dl .sb{backdrop-filter:blur(28px) saturate(1.5)}.dl .bar .seld #selname{display:none}.dl .bar .bg{padding:0 9px}}
+/* a closed drawer is out of the tab order, and still slides out */
+@media (max-width:900px){.dl .sb{visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}.dl.app.dr .sb{visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s}}
 .dl .rot-cw{transform:rotate(90deg)}.dl .rot-ccw{transform:rotate(-90deg)}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}

@@ -33,7 +33,7 @@ interface PageProps {
 }
 
 function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
-  const { pdfDims, pdfScale, annotations, getOverlayShapes, getPageRef, deskRef } = internal;
+  const { pdfDims, pdfScale, annotations, getOverlayShapes, getPageRef, deskRef, onPageHistory } = internal;
   const [near, setNear] = useState(eager);
   const ref = useRef<HTMLDivElement | null>(null);
   const vis = eager || near;
@@ -58,8 +58,9 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
     const r = getPageRef(n);
     return () => {
       r.current = null;
+      onPageHistory(n, { canUndo: false, canRedo: false });
     };
-  }, [n, getPageRef]);
+  }, [n, getPageRef, onPageHistory]);
 
   const own = annotations.get(n);
   const overlay = getOverlayShapes(n);
@@ -68,7 +69,7 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
   const h = (pdfDims?.height ?? 792) * pdfScale;
 
   return (
-    <div className="pcont" data-n={n} data-pn={n} ref={ref} style={{ width: w, minHeight: vis ? undefined : h }}>
+    <div className="pcont" data-n={n} data-pn={n} ref={ref} style={{ width: w, minHeight: h }}>
       {vis && (
         <Suspense fallback={null}>
           <PdfAnnotationPage
