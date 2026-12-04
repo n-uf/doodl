@@ -708,9 +708,12 @@
 .dl[data-theme=dark] .bar .brow{background:rgba(30,22,44,.97)}
 .dl .bar.open .brow{display:flex;align-items:center;z-index:30}
 /* only what the active tool needs: marker and text take a colour, freehand a colour and a width, the eraser nothing */
-.dl .bar[data-t=text-highlight] .brow>.bg:nth-child(n+2),.dl .bar[data-t=text] .brow>.bg:nth-child(n+2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(4){display:none}
+.dl .bar[data-t=text-highlight] .brow>.bg:nth-child(n+2),.dl .bar[data-t=text] .brow>.bg:nth-child(1),.dl .bar[data-t=text] .brow>.bg:nth-child(3),.dl .bar[data-t=text] .brow>.bg:nth-child(4),.dl .bar[data-t=freehand] .brow>.bg:nth-child(2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(4){display:none}
 .dl .bar[data-t=text-unhighlight] .schip{display:none}
-.dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w{display:none}
+.dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w,.dl .bar[data-t=text] .schip .d:not(.df){display:none}
+.dl .bar[data-t=text] .schip .df{margin-left:0}
+.dl .bar .fnt select{height:30px;padding:0 8px;border-radius:9px;border:0;background:var(--hover2);color:var(--ink);font:500 12.5px var(--ui);min-width:112px}
+.dl .bar .brow[data-stack]>.fnt select{flex:1}
 /* a finger needs something to grab: a strip with a grip above the tools (the compact bar has only 7 px of padding) */
 @media (pointer:coarse){
 .dl .bar{padding-top:26px}

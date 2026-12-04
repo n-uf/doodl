@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float-layout";
 import { Icon } from "./icons";
-import { INKS, TOOLS, type StudioApi } from "./types";
+import { FONT_FAMILIES, INKS, TOOLS, type StudioApi } from "./types";
 
 /** Space kept between the colour popover and the screen edge. */
 const POPUP_MARGIN = 8;
@@ -82,6 +82,8 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   // the eraser has no style, so its popover cannot stay open
   const noStyle = api.tool === "text-unhighlight";
   const open = styleOpen && !noStyle;
+  // the Text tool, or a selected note, shows the font controls
+  const isNote = api.tool === "text" || api.selected?.shape.type === "text";
   useEffect(() => {
     if (noStyle) setStyleOpen(false); // eslint-disable-line react-hooks/set-state-in-effect
   }, [noStyle]);
@@ -254,7 +256,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
         </div>
         <div className="bg">
           <label>
-            <span className="lt">Fill</span>
+            <span className="lt">{api.tool === "text" ? "Text colour" : "Fill"}</span>
           </label>
           <button
             className={palFor === "fill" ? "swb on" : "swb"}
@@ -310,6 +312,43 @@ export function BottomPanel({ api }: { api: StudioApi }) {
           />
           <output id="oo">{opacity}%</output>
         </div>
+        {isNote && (
+          <>
+            <div className="bg fnt">
+              <label htmlFor="rf">
+                <span className="lt">Font</span>
+              </label>
+              <select
+                id="rf"
+                value={FONT_FAMILIES.some((f) => f.family === api.textStyle.family) ? api.textStyle.family : ""}
+                onChange={(e) => api.setTextStyle({ family: e.target.value })}
+                aria-label="Font"
+              >
+                {!FONT_FAMILIES.some((f) => f.family === api.textStyle.family) && <option value="">{api.textStyle.family.split(",")[0]}</option>}
+                {FONT_FAMILIES.map((f) => (
+                  <option key={f.label} value={f.family} style={{ fontFamily: f.family }}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="bg fsz">
+              <label htmlFor="rs">
+                <span className="lt">Size</span>
+              </label>
+              <input
+                id="rs"
+                type="range"
+                min={10}
+                max={72}
+                value={api.textStyle.size}
+                style={track(api.textStyle.size, 10, 72)}
+                onChange={(e) => api.setTextStyle({ size: Number(e.target.value) })}
+              />
+              <output id="os">{Math.round(api.textStyle.size)} px</output>
+            </div>
+          </>
+        )}
         <div className="seld" id="selinfo" hidden={!api.selected}>
           <span id="selname">{api.selected ? api.shapeLabel(api.selected.shape) : ""}</span>
           <button id="seldel" onClick={api.deleteSelected}>
