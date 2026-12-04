@@ -30,12 +30,13 @@ export function CodeBlock({ lang, code, children }: { lang?: string; code: strin
 
   return (
     <div className="ds-code" data-lang={lang || undefined}>
-      <div className="ds-code-bar">
-        {lang ? <span className="ds-code-lang">{lang}</span> : <span />}
-        <button type="button" className="ds-code-copy" aria-label="Copy code" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
+      {lang ? <span className="ds-code-lang">{lang}</span> : null}
+      <button type="button" className="ds-copy" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <span className="ds-sr" role="status">
+        {copied ? "Copied" : ""}
+      </span>
       {children}
     </div>
   );

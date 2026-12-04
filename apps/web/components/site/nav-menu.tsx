@@ -23,15 +23,20 @@ export function MenuButton(): React.ReactElement {
     if (!root) return;
     const body = root.querySelector<HTMLElement>("#ds-body");
     const nav = root.querySelector<HTMLElement>("#ds-nav");
+    // behind the panel: the page, the skip link and the top bar's wordmark (the menu button stays reachable)
+    const behind = [body, root.querySelector<HTMLElement>(".ds-skip"), root.querySelector<HTMLElement>(".ds-top .ds-wm")];
+    const setInert = (on: boolean): void => {
+      for (const el of behind) if (el) el.inert = on;
+    };
     const mql = window.matchMedia(PHONE);
     if (!open || !mql.matches) {
       root.removeAttribute("data-nav");
-      if (body) body.inert = false;
+      setInert(false);
       return;
     }
     root.setAttribute("data-nav", "open");
-    if (body) body.inert = true;
-    const first = nav?.querySelector<HTMLElement>("a[aria-current=page], a");
+    setInert(true);
+    const first = nav?.querySelector<HTMLElement>("a[aria-current=page]") ?? nav?.querySelector<HTMLElement>("a");
     const raf = requestAnimationFrame(() => first?.focus());
     const close = (): void => setOpenAt(null);
     const onKey = (e: KeyboardEvent): void => {
@@ -42,7 +47,10 @@ export function MenuButton(): React.ReactElement {
     };
     const onClick = (e: MouseEvent): void => {
       const t = e.target as Element | null;
-      if (t?.closest("[data-ds-close], #ds-nav a")) close();
+      if (t?.closest("[data-ds-close]")) {
+        close();
+        btn.current?.focus(); // the scrim and the close button give the focus back to the menu button
+      } else if (t?.closest("#ds-nav a")) close(); // a link navigates; the new page takes the focus
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("click", onClick);
@@ -53,7 +61,7 @@ export function MenuButton(): React.ReactElement {
       document.removeEventListener("click", onClick);
       mql.removeEventListener("change", close);
       root.removeAttribute("data-nav");
-      if (body) body.inert = false;
+      setInert(false);
     };
   }, [open]);
 
