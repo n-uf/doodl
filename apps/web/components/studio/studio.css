@@ -196,7 +196,7 @@
 .dl .docs .add{color:rgba(255,255,255,.7)}
 .dl .docs .tag{margin-left:auto;font:600 9.5px var(--ui);letter-spacing:.04em;opacity:.6;flex:none}
 /* the list of open documents: about four rows, then it scrolls; a long name is cut, the full name is the tooltip */
-.dl .docs .dlist{max-height:178px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;margin-right:-6px;padding-right:6px}
+.dl .docs .dlist{max-height:228px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;margin-right:-6px;padding-right:6px}
 .dl .docs .dn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dl .docs .dprow{position:relative}
 .dl .docs .dx{position:absolute;right:6px;top:8px;width:24px;height:24px;padding:0;gap:0;justify-content:center;border-radius:12px;opacity:0;color:#fff}
