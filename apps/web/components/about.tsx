@@ -13,7 +13,7 @@ const PACKAGES: { name: string; text: string }[] = [
   { name: "@n-uf/doodl", text: "the framework-agnostic core: rendering, hit-testing, transforms and JSON serialization." },
   { name: "@n-uf/doodl-react", text: "React bindings and a page annotation layer." },
   { name: "@n-uf/doodl-react-pdf", text: "PDF annotation components and hooks for React, using react-pdf and pdfjs-dist." },
-  { name: "@n-uf/doodl-go", text: "a ready-made drawing UI shell, the one used in the studio above." },
+  { name: "@n-uf/doodl-go", text: "a ready-to-use UI shell for canvas drawing and PDF annotation, if you want a complete editor without building your own." },
 ];
 
 const INSTALL = `pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom`;
