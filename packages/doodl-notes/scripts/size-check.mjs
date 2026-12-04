@@ -8,7 +8,8 @@
 // - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 55 kB gzip;
 // and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking).
 // `src/__tests__/size.test.ts` runs the same checks. Exits 1 when a rule fails.
-import { readFile, readdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -23,7 +24,7 @@ export const BUDGETS = {
   embedWithCore: 55_000,
 };
 
-async function bundle(name, entry, { format, external }) {
+async function bundle(outDir, name, entry, { format, external }) {
   await build({
     entry: { [name]: join(root, entry) },
     outDir,
@@ -50,10 +51,16 @@ async function bundle(name, entry, { format, external }) {
 
 /** Sizes of the three bundles, and the code of the `/format` one (for the "no core, no DOM" check). */
 export async function measure() {
-  const lib = await bundle("lib", "index.ts", { format: "esm", external: true });
-  const format = await bundle("format", "src/format.ts", { format: "esm", external: true });
-  const embed = await bundle("embed", "src/embed.ts", { format: "iife", external: false });
-  return { lib, format, embed };
+  // Each call builds into a folder of its own and removes it: tests (and `pnpm size`) may run side by side.
+  const dir = join(outDir, `run-${randomUUID()}`);
+  try {
+    const lib = await bundle(dir, "lib", "index.ts", { format: "esm", external: true });
+    const format = await bundle(dir, "format", "src/format.ts", { format: "esm", external: true });
+    const embed = await bundle(dir, "embed", "src/embed.ts", { format: "iife", external: false });
+    return { lib, format, embed };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 async function* walk(dir) {

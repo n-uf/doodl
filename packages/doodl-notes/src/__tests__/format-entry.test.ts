@@ -5,7 +5,7 @@
  * and runs it in a separate Node process.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -97,17 +97,21 @@ describe("the bundled /format entry", () => {
     expect(bundle.code).not.toMatch(/@n-uf\/doodl/);
 
     const dir = mkdtempSync(join(tmpdir(), "doodl-format-"));
-    const file = join(dir, "format.mjs");
-    writeFileSync(file, bundle.code);
-    const script = `
-      const f = await import(${JSON.stringify(pathToFileURL(file).href)});
-      const doc = f.parseNotes(${JSON.stringify(notesText)});
-      if (typeof document !== "undefined" || typeof window !== "undefined") throw new Error("DOM globals exist");
-      process.stdout.write(f.buildAgentBrief(doc));
-    `;
-    const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-    expect(run.stderr).toBe("");
-    expect(run.status).toBe(0);
-    expect(run.stdout).toBe(golden);
+    try {
+      const file = join(dir, "format.mjs");
+      writeFileSync(file, bundle.code);
+      const script = `
+        const f = await import(${JSON.stringify(pathToFileURL(file).href)});
+        const doc = f.parseNotes(${JSON.stringify(notesText)});
+        if (typeof document !== "undefined" || typeof window !== "undefined") throw new Error("DOM globals exist");
+        process.stdout.write(f.buildAgentBrief(doc));
+      `;
+      const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+      expect(run.stderr).toBe("");
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(golden);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 60_000);
 });
