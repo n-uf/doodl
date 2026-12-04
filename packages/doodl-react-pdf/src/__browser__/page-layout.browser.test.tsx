@@ -18,41 +18,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PdfAnnotationPage } from "../components/pdf-annotation-page";
 import { usePdfAnnotations } from "../hooks/use-pdf-annotations";
-
-/** A one-page PDF (300x200 pt) with a line of text, built byte-exact. */
-function makePdf(): Uint8Array {
-  const content = "BT /F1 24 Tf 30 100 Td (Hello text layer) Tj ET";
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let body = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objects.forEach((object, i) => {
-    offsets.push(body.length);
-    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
-  });
-  const xref = body.length;
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) {
-    body += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  }
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(body);
-}
-
-async function until<T>(read: () => T | null | undefined | false): Promise<T> {
-  const deadline = Date.now() + 15000;
-  for (;;) {
-    const value = read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  }
-}
+import { makePdf, until } from "./pdf-fixture";
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
