@@ -28,7 +28,9 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   the overlay listens for no key while idle.
 - `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference).
 
-`embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`).
+`embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`). One overlay at most is
+mounted on a page: including the script twice, or the script and the library, leaves the first one (and the first
+`window.doodlNotes`) in place.
 
 With a bundler, the same thing in code:
 
@@ -159,10 +161,12 @@ covered by tests:
 - **A stale width.** The container the notes sit in is clipped to the page's scroll width, measured at each placement.
   When the page narrows through CSS alone (no window resize, no size change of any anchor or of the page), that width
   can be stale until the next placement.
-- **Moved by style alone.** A note follows its anchor when the anchor or the page changes size, when the window
-  resizes, and when nodes, classes or a few attributes change. An anchor moved only by an inline `style` (a carousel's
-  transform, a marquee's `left`) is not followed until the next placement: `style` is not watched, so a page that
-  animates it costs nothing.
+- **A page that animates while notes are shown.** The overlay's own code costs next to nothing (no animation frame
+  while idle, and a few rectangle reads four times a second on a page that changes inline styles all the time). The
+  notes are canvases, though, and a page that repaints every frame makes the browser paint and composite them too:
+  with 20 notes under a page that animates a marquee, headless Chromium spent tens of milliseconds more main-thread
+  time over 3 seconds (it varies, and a GPU-backed browser should do better). A note on an element that the page
+  itself moves by an inline style follows it within about 250 ms.
 - **Desktop browsers only.** Drawing needs a mouse or trackpad.
 - **One document.** The overlay reads the light DOM of the page it is on. It does not look inside shadow roots, and it
   never enters iframes. A note on something inside a web component anchors to the component's host; a note on framed

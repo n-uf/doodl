@@ -24,7 +24,11 @@
   #tall{height:3000px;background:repeating-linear-gradient(#f3f3ee,#f3f3ee 100px,#e7e7df 100px,#e7e7df 200px)}
   p:has(#hide-tall:checked) ~ #tall{display:none}
   @media (max-width:640px){.grid{grid-template-columns:1fr}}
-</style></head><body>
+</style>
+<script>
+  // ?fill: the page's root is exactly as tall as the window, as in many apps, so its size says nothing about its content.
+  if (/[?&]fill\b/.test(location.search)) document.write("<style>html,body{height:100%}</style>");
+</script></head><body>
 <header class="site"><b>Lumen</b><nav><a href="#intro">Intro</a> · <a href="#pricing">Pricing</a></nav></header>
 <main>
 <article id="intro"><h1>Lumen, a calm reading app</h1>
