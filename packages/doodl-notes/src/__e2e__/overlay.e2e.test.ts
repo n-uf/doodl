@@ -256,7 +256,31 @@ for (const dpr of [1, 2]) {
         await bare.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
       );
       expect(narrowWith.rows).toEqual(narrowWithout.rows);
-      await mounted.page.setViewportSize({ width: 1440, height: 900 });
+      for (const p of [mounted.page, bare.page]) await p.setViewportSize({ width: 1440, height: 900 });
+
+      // The page gets shorter through CSS alone (a checkbox hides a 3000 px block) while scrolled to the
+      // bottom: no stale height from the notes keeps it tall, and a placement pass does not move the scroll.
+      const bothPages = [mounted.page, bare.page];
+      const height = (p: Page) => p.evaluate(() => ({ height: document.documentElement.scrollHeight, y: scrollY }));
+      for (const p of bothPages) await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await mounted.page.waitForTimeout(200);
+      const tall = await height(bare.page);
+      expect(await height(mounted.page)).toEqual(tall);
+      for (const p of bothPages) {
+        await p.evaluate(() => {
+          (document.getElementById("hide-tall") as HTMLInputElement).checked = true;
+        });
+      }
+      await mounted.page.waitForTimeout(200);
+      const shorter = await height(bare.page);
+      expect(await height(mounted.page)).toEqual(shorter);
+      // Force a placement pass with a one-pixel resize.
+      for (const p of bothPages) await p.setViewportSize({ width: 1439, height: 900 });
+      await mounted.page.waitForTimeout(300);
+      const afterPlacement = await height(bare.page);
+      expect(await height(mounted.page)).toEqual(afterPlacement);
+      expect(afterPlacement.height).toBeLessThan(tall.height - 2500);
+      for (const p of bothPages) await p.setViewportSize({ width: 1440, height: 900 });
 
       // With no toggle key there is no overlay key listener at all while idle.
       await mounted.page.evaluate(() => {
@@ -341,6 +365,16 @@ for (const dpr of [1, 2]) {
 
     it("does not let the page's own shortcuts see keys typed in the comment field", async () => {
       const { page, errors, close } = await open();
+      // A page listener added to the window, capture phase, after the overlay was mounted.
+      await page.evaluate(() => {
+        (window as any).__late = { keydown: 0, keyup: 0, keypress: 0 };
+        for (const type of ["keydown", "keyup", "keypress"]) {
+          window.addEventListener(type, (e) => {
+            if ((e as KeyboardEvent).key === "/") (window as any).__late[type]++;
+          }, true);
+        }
+      });
+      const late = () => page.evaluate(() => (window as any).__late as { keydown: number; keyup: number; keypress: number });
       await startDrawing(page);
       await page.locator('button[data-tool="rect"]').click();
       await page.mouse.move(300, 300);
@@ -352,8 +386,11 @@ for (const dpr of [1, 2]) {
       await page.locator(".comment textarea").type("a/b/c");
       expect(await page.locator(".comment textarea").inputValue()).toBe("a/b/c");
       expect(await page.evaluate(() => window.__slash)).toBe(0);
-      // Not even the page's capture-phase listener (keydown, keyup and keypress) saw the "/" typed in the field.
+      // Not even the page's capture-phase listener (keydown, keyup and keypress) saw the "/" typed in the field,
+      // nor a window keydown listener added after mount. (The window's keyup and keypress listeners of the
+      // overlay exist only while the field is open, so one the page added earlier still runs first: not asserted.)
       expect(await page.evaluate(() => window.__slashCapture)).toBe(0);
+      expect((await late()).keydown).toBe(0);
 
       // Ctrl+Enter saves, and the overlay's own listener reads it before the field does.
       await page.keyboard.press("Control+Enter");
@@ -364,6 +401,7 @@ for (const dpr of [1, 2]) {
       await page.keyboard.press("/");
       expect(await page.evaluate(() => window.__slash)).toBe(1);
       expect(await page.evaluate(() => window.__slashCapture)).toBeGreaterThan(0);
+      expect((await late()).keydown).toBeGreaterThan(0);
       expect(errors).toEqual([]);
       await close();
     });
