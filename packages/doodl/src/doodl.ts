@@ -90,6 +90,7 @@ import {
   TOOL_CONFIGS,
 } from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
+import { isPersisted } from "./types/behavior";
 
 /** Say so when loading a saved state left shapes out (`importJSON` reports it instead). */
 function warnDroppedShapes(dropped: number): void {
@@ -242,10 +243,14 @@ export class Doodl {
     this._canvas = canvas;
 
     // Apply options
-    // Opening a saved state validates and migrates it (a state from a newer
-    // doodl throws StateError) but never applies the bounds policy.
+    // Opening a saved state validates and migrates it but never applies the
+    // bounds policy. The option stays lenient, as it always was: a missing or
+    // unusable `shapes` is an empty canvas. Only a state from a newer doodl
+    // throws StateError.
     if (options.initialState) {
-      const { state, dropped } = readState(options.initialState);
+      const { state, dropped } = readState(options.initialState, {
+        lenient: true,
+      });
       this._shapes = state.shapes;
       warnDroppedShapes(dropped);
     } else {
@@ -1044,6 +1049,20 @@ export class Doodl {
   }
 
   /**
+   * Load a saved state's shapes: they replace the persisted shapes only, and
+   * the temporary ones (search matches, backdrops: `persisted: false`) stay,
+   * so `importJSON(exportJSON())` changes nothing on the canvas. A loaded shape
+   * wins over a temporary one with the same id. No bounds policy.
+   */
+  private _loadShapes(loaded: DrawShape[]): void {
+    const ids = new Set(loaded.map((s) => s.id));
+    const kept = this._shapes.filter(
+      (s) => !isPersisted(s.behavior) && !ids.has(s.id)
+    );
+    this._replaceShapes([...loaded, ...kept]);
+  }
+
+  /**
    * Replace all shapes as they are (no bounds policy) and tell everyone.
    * `setShapes` enforces the policy first; loading a saved state does not.
    */
@@ -1463,11 +1482,12 @@ export class Doodl {
    * invalid shapes are dropped, and a state from a newer doodl throws a
    * `StateError`. Shapes load exactly as stored; the bounds policy is not
    * applied (it is for drawing and editing). `setShapes` still applies it.
+   * Temporary (non-persisted) shapes already on the canvas stay.
    */
   setState(state: DrawingState): void {
     const { state: read, dropped } = readState(state);
     warnDroppedShapes(dropped);
-    this._replaceShapes(read.shapes);
+    this._loadShapes(read.shapes);
   }
 
   /** Export state as JSON string (a `doodl.state` document, persisted shapes only) */
@@ -1481,7 +1501,11 @@ export class Doodl {
    * Accepts a `doodl.state` document, a file saved by an earlier release (with
    * or without `format` and `version`), or just `{ "shapes": [...] }`. Earlier
    * versions are converted, shapes that are not valid are dropped, and shapes
-   * load exactly as stored (the bounds policy is not applied).
+   * load exactly as stored (the bounds policy is not applied). Fields that
+   * hand-written shapes may leave out (`closed`, `fontSize`, `fontFamily`, a
+   * highlight's `text`, `id`) are filled; geometry never is. Dropped shapes are
+   * also logged with `console.warn`. Temporary (non-persisted) shapes already
+   * on the canvas stay.
    *
    * @returns `version`, the version the file was written in, and `dropped`, how
    * many invalid shapes were left out
@@ -1490,7 +1514,8 @@ export class Doodl {
    */
   importJSON(json: string): { version: number; dropped: number } {
     const { state, version, dropped } = readStateJSON(json);
-    this._replaceShapes(state.shapes);
+    warnDroppedShapes(dropped);
+    this._loadShapes(state.shapes);
     return { version, dropped };
   }
 
