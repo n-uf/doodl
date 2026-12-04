@@ -6,15 +6,29 @@
  * page's own (a body with `overflow: auto` hands it to the viewport).
  */
 
-import type { PlacementMode } from "./notes";
+import type { Note, NoteTarget, PlacementMode } from "./notes";
+
+/**
+ * A note's target as `resolveTargets` wants it. A `fixed` note records its anchor's box in viewport px, and resolving
+ * compares document px (the distance of a quote to the box): the box is moved by the page's scroll, here, now.
+ */
+export function resolvable(note: Note, win: Window): NoteTarget {
+  const { target } = note;
+  return note.mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + win.scrollX, y: target.box.y + win.scrollY } } : target;
+}
 
 const SCROLLS = /auto|scroll/;
+
+/** Can a user scroll along an axis whose `overflow` is this? (`hidden` can be scrolled by a script only.) */
+export const scrolls = (overflow: string): boolean => SCROLLS.test(overflow);
 
 /** What holds an anchor: its placement mode, and the scrollers around it (they move and clip it). */
 export interface Pin {
   mode: PlacementMode;
   /** The scrollers the anchor sits in, innermost first, up to a fixed ancestor. */
   scrollers: Element[];
+  /** Sticky and not fixed: the page's own scroll moves the anchor until it sticks. */
+  sticky: boolean;
 }
 
 /**
@@ -25,16 +39,16 @@ export interface Pin {
 export function pinOf(anchor: Element, self = false): Pin {
   const win = anchor.ownerDocument.defaultView as Window;
   const scrollers: Element[] = [];
-  let pinned = false;
+  let sticky = false;
   let fixed = false;
   // An element with a grandparent is below `body` (`html` and `body` never count).
   for (let n: Element | null = anchor; n?.parentElement?.parentElement && !fixed; n = n.parentElement) {
     const { overflowX, overflowY, position } = win.getComputedStyle(n);
     if ((n !== anchor || self) && SCROLLS.test(overflowX + overflowY)) scrollers.push(n);
     fixed = position === "fixed";
-    pinned ||= fixed || position === "sticky";
+    sticky ||= position === "sticky";
   }
-  return { mode: pinned ? "fixed" : scrollers.length ? "scroller" : "document", scrollers };
+  return { mode: fixed || sticky ? "fixed" : scrollers.length ? "scroller" : "document", scrollers, sticky: sticky && !fixed };
 }
 
 /**
