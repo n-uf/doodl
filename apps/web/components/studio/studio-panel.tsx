@@ -44,11 +44,12 @@ export function StudioPanel({ api }: { api: StudioApi }) {
   };
 
   const doImport = () => {
-    if (api.importJson(text)) {
-      api.toast("Imported");
+    const r = api.importJson(text);
+    if (r.ok) {
+      api.toast(r.dropped > 0 ? `Imported, ${r.dropped} shape${r.dropped === 1 ? "" : "s"} skipped` : "Imported");
       setDraft(null);
     } else {
-      api.toast("That is not valid doodl JSON");
+      api.toast(r.message);
     }
   };
 
