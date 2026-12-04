@@ -118,6 +118,46 @@ describe("parseNotes: rejects what it cannot read", () => {
     expect(() => parseNotes(doc)).toThrow(/more than one note/);
   });
 
+  it("cuts long file strings in error messages and quotes them", () => {
+    const long = `x${"y".repeat(5000)}\n## injected`;
+    const format = fixture();
+    format.format = long;
+    const message = (): string => {
+      try {
+        parseNotes(format);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    };
+    expect(message().length).toBeLessThan(200);
+    expect(message()).not.toContain("\n");
+
+    const ids = fixture();
+    ids.notes[0].id = long;
+    ids.notes[1].id = long;
+    let idMessage = "";
+    try {
+      parseNotes(ids);
+    } catch (error) {
+      idMessage = (error as Error).message;
+    }
+    expect(idMessage).toMatch(/more than one note/);
+    expect(idMessage.length).toBeLessThan(200);
+    expect(idMessage).not.toContain("\n");
+
+    const attrs = fixture();
+    attrs.notes[0].target.element.attributes = { [long]: 5 };
+    let attrMessage = "";
+    try {
+      parseNotes(attrs);
+    } catch (error) {
+      attrMessage = (error as Error).message;
+    }
+    expect(attrMessage).toMatch(/must be a string/);
+    expect(attrMessage.length).toBeLessThan(200);
+  });
+
   it("rejects an unknown status", () => {
     const doc = fixture();
     doc.notes[0].status = "missing";
