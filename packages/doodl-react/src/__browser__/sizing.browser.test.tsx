@@ -386,14 +386,52 @@ describe("StrictMode", () => {
 });
 
 describe("a bare useDoodl", () => {
-  function Bare(): React.ReactElement {
-    const { canvasRef } = useDoodl();
-    return <canvas ref={canvasRef} />;
-  }
+  it("keeps a canvas next to a toolbar in a content-height parent stable", async () => {
+    const { host } = mountBox(500, 100);
+    host.style.height = "auto";
+    function WithToolbar(): React.ReactElement {
+      const { canvasRef } = useDoodl();
+      return (
+        <div>
+          <div style={{ height: 40 }}>toolbar</div>
+          <canvas ref={canvasRef} />
+        </div>
+      );
+    }
+    render(<WithToolbar />);
+    await nextFrames(3);
+    const first = { w: canvasOf().width, h: canvasOf().height };
+    await nextFrames(20);
+    expect({ w: canvasOf().width, h: canvasOf().height }).toEqual(first);
+    // and it is the canvas's own size, not the parent's
+    expect(first).toEqual({ w: 300, h: 150 });
+  });
 
-  it("follows a CSS-sized parent", async () => {
+  it("respects the canvas's own width and height attributes", async () => {
+    mountBox(1000, 700);
+    function Attributed(): React.ReactElement {
+      const { canvasRef } = useDoodl();
+      return <canvas ref={canvasRef} width={800} height={600} />;
+    }
+    render(<Attributed />);
+    await nextFrames();
+    expect(canvasOf().width).toBe(800);
+    expect(canvasOf().height).toBe(600);
+    expect(canvasOf().style.width).toBe("800px");
+  });
+
+  it("follows a CSS-sized element when it is given as sizeRef", async () => {
     const { host } = mountBox(640, 480);
-    render(<Bare />);
+    function Followed(): React.ReactElement {
+      const boxRef = useRef<HTMLDivElement>(null);
+      const { canvasRef } = useDoodl({ sizeRef: boxRef });
+      return (
+        <div ref={boxRef} style={{ width: "100%", height: "100%" }}>
+          <canvas ref={canvasRef} />
+        </div>
+      );
+    }
+    render(<Followed />);
     await nextFrames();
     expect(canvasOf().width).toBe(640);
     expect(canvasOf().height).toBe(480);
@@ -403,18 +441,65 @@ describe("a bare useDoodl", () => {
     expect(canvasOf().width).toBe(320);
     expect(canvasOf().height).toBe(200);
   });
+});
 
-  it("does not grow a parent that is as tall as its content", async () => {
-    const { host } = mountBox(500, 100);
-    host.style.height = "auto";
-    host.style.width = "400px";
-    render(<Bare />);
-    // an unsized canvas in an auto-height parent: nothing to follow but itself
-    await nextFrames(10);
-    const first = canvasOf().height;
-    await nextFrames(10);
-    expect(canvasOf().height).toBe(first);
-    expect(canvasOf().width).toBe(400);
+describe("importJSON", () => {
+  const farRect = (): DrawShape =>
+    createRectShape(500, 300, 100, 50) as DrawShape;
+
+  it("returns the core's version and dropped count", async () => {
+    mountBox(800, 500);
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} />);
+    await nextFrames();
+    const a = farRect();
+    const result = ref.current!.importJSON(JSON.stringify({ shapes: [a] }));
+    expect(result).toEqual({ version: 1, dropped: 0 });
+    expect(ref.current!.doodl!.getShapes()).toHaveLength(1);
+  });
+
+  it("does not load the pending initial shapes twice when the same drawing is imported while hidden", async () => {
+    const { host } = mountBox(800, 500);
+    host.style.display = "none";
+    const a = farRect();
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} initialShapes={[a]} />);
+    await nextFrames();
+    // straight on the instance, so the hook does not know it replaced them
+    ref.current!.doodl!.importJSON(JSON.stringify({ shapes: [a] }));
+    host.style.display = "block";
+    await nextFrames();
+    await until(() => canvasOf().width === 800);
+    expect(ref.current!.doodl!.getShapes().map((s) => s.id)).toEqual([a.id]);
+  });
+
+  it("a refused file leaves the pending initial shapes to load", async () => {
+    const { host } = mountBox(800, 500);
+    host.style.display = "none";
+    const a = farRect();
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} initialShapes={[a]} />);
+    await nextFrames();
+    expect(() =>
+      ref.current!.importJSON(JSON.stringify({ version: 99, shapes: [] })),
+    ).toThrow(/newer doodl/);
+    host.style.display = "block";
+    await until(() => ref.current!.doodl!.getShapes().length === 1);
+    expect(ref.current!.doodl!.getShapes()[0]!.id).toBe(a.id);
+  });
+
+  it("a file that loads while hidden supersedes the pending initial shapes", async () => {
+    const { host } = mountBox(800, 500);
+    host.style.display = "none";
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} initialShapes={[farRect()]} />);
+    await nextFrames();
+    const other = createRectShape(20, 20, 40, 30) as DrawShape;
+    ref.current!.importJSON(JSON.stringify({ shapes: [other] }));
+    host.style.display = "block";
+    await nextFrames();
+    await until(() => canvasOf().width === 800);
+    expect(ref.current!.doodl!.getShapes().map((s) => s.id)).toEqual([other.id]);
   });
 });
 
