@@ -27,6 +27,13 @@
   <label for="msg">Message</label>
   <textarea id="msg" name="msg" rows="3">Default message text</textarea>
   <label>Draft <span contenteditable="true" id="draft">Editable draft text</span></label>
+  <label for="extra">Reference</label>
+  <input id="extra" name="extra" type="text" data-value="jane.typed@example.test" data-note-text="sticky default" data-track="extra-field" title="typed title echo">
+  <!-- A rich editor: what is typed lands in nested elements, with hooks of their own. -->
+  <div id="rich" contenteditable="true" aria-label="Rich draft" data-doc="rich-doc">
+    <p class="draft-line" data-line="first" aria-label="First line">Rich typed paragraph words <a href="#rich-link" data-ref="ref-1" aria-label="Typed link label">rich typed link text</a></p>
+  </div>
+  <button type="button" id="peek" aria-labelledby="rich">Peek</button>
   <button type="submit" data-testid="send-button">Send note</button>
 </form>
 </main></body></html>

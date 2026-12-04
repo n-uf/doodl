@@ -14,6 +14,8 @@ import baseHtml from "./fixtures/fixture.html?raw";
 import duplicateHtml from "./fixtures/duplicate-classes.html?raw";
 import generatedHtml from "./fixtures/generated-ids.html?raw";
 import typedHtml from "./fixtures/typed-input.html?raw";
+import bodyHtml from "./fixtures/body-children.html?raw";
+import repeatedHtml from "./fixtures/repeated-cards.html?raw";
 
 let page: LoadedPage | undefined;
 afterEach(() => {
@@ -94,6 +96,48 @@ describe("findAnchorElement: the smallest element that holds 80 % of the note", 
     expect(
       findAnchorElement(viewportBox, { document: page.doc, ignore: (el) => el.id === "doodl-notes-host" }),
     ).toBe(page.doc.body);
+  });
+
+  it("agrees with a brute-force scan of every element, for boxes of many sizes", async () => {
+    page = await loadPage(baseHtml);
+    const doc = page.doc;
+    const brute = (box: ReturnType<typeof boxOf>): Element => {
+      let best: Element = doc.body;
+      let bestArea = Infinity;
+      doc.body.querySelectorAll("*").forEach((el) => {
+        if (["SCRIPT", "STYLE"].includes(el.tagName)) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const x = r.left + page!.win.scrollX;
+        const y = r.top + page!.win.scrollY;
+        const shared =
+          Math.max(0, Math.min(x + r.width, box.x + box.width) - Math.max(x, box.x)) *
+          Math.max(0, Math.min(y + r.height, box.y + box.height) - Math.max(y, box.y));
+        if (shared / (box.width * box.height) >= 0.8 && r.width * r.height <= bestArea) {
+          best = el;
+          bestArea = r.width * r.height;
+        }
+      });
+      return best;
+    };
+    const subjects = [
+      '[data-testid="pricing-cta"]',
+      ".plan",
+      ".grid",
+      'p[data-i="5"]',
+      "#panel p:nth-of-type(3)",
+      "img.pic",
+      "h2#pricing",
+      "#faq",
+    ];
+    for (const selector of subjects) {
+      const el = page.get(selector);
+      await page.scrollTo(Math.max(0, boxOf(el).y - 200)); // on screen, so the shortcut is the path taken
+      for (const pad of [-3, 0, 8, 24]) {
+        const box = boxOf(el, pad);
+        expect(findAnchorElement(box, { document: doc }), `${selector} pad ${pad}`).toBe(brute(box));
+      }
+    }
   });
 
   it("does not anchor to a hidden element", async () => {
@@ -250,6 +294,8 @@ describe("selectors: unique, at most 5 steps, no generated names", () => {
     ["duplicate class names", duplicateHtml],
     ["generated ids and classes", generatedHtml],
     ["a form", typedHtml],
+    ["blocks straight under body", bodyHtml],
+    ["look-alike buttons", repeatedHtml],
   ];
 
   for (const [label, html] of fixtures) {
@@ -288,6 +334,24 @@ describe("selectors: unique, at most 5 steps, no generated names", () => {
       expect(without / all.length).toBeLessThan(0.05);
     });
   }
+
+  it("starts a path at body for blocks directly under it", async () => {
+    page = await loadPage(bodyHtml);
+    const tops = Array.from(page.doc.body.children).filter((el) => el.localName === "div");
+    expect(tops).toHaveLength(3);
+    tops.forEach((el, i) => {
+      const selector = cssSelectorFor(el);
+      expect(selector, `block ${i}`).toBe(`body > div:nth-of-type(${i + 1})`);
+      expect(page!.doc.querySelector(selector!)).toBe(el);
+    });
+    // Deeper elements get a path too, still within 5 steps.
+    for (const p of Array.from(page.doc.querySelectorAll("p"))) {
+      const selector = cssSelectorFor(p) as string;
+      expect(selector).toBeDefined();
+      expect(countSelectorSteps(selector)).toBeLessThanOrEqual(5);
+      expect(page.doc.querySelector(selector)).toBe(p);
+    }
+  });
 
   it("uses the id, then the test attribute, then another data-* hook, then aria-label", async () => {
     page = await loadPage(baseHtml);
