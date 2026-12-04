@@ -302,6 +302,26 @@ describe("lost", () => {
     expect(resolveTarget(target, { document: page.doc })).toEqual({ status: "lost" });
   });
 
+  it("is lost for a target whose selectors are all of a type this library does not know", async () => {
+    page = await loadPage(baseHtml);
+    const target: NoteTarget = {
+      selectors: [{ type: "XPathSelector", value: "//a" }, { type: "TextPositionSelector", start: 3, end: 9 }],
+      fingerprint: "t:000000",
+      box: { x: 0, y: 0, width: 1, height: 1 },
+    };
+    expect(resolveTarget(target, { document: page.doc })).toEqual({ status: "lost" });
+  });
+
+  it("uses the known selectors of a target and leaves the unknown ones alone", async () => {
+    page = await loadPage(baseHtml);
+    const cta = page.get('[data-testid="pricing-cta"]');
+    const made = createTarget(boxOf(cta), { document: page.doc });
+    const mixed: NoteTarget = { ...made, selectors: [{ type: "XPathSelector", value: "//a" }, ...made.selectors] };
+    const result = resolveTarget(mixed, { document: page.doc });
+    expect(result.status).toBe("exact");
+    expect(result.status === "exact" && result.element).toBe(cta);
+  });
+
   it("is lost for a target with no selectors", async () => {
     page = await loadPage(baseHtml);
     const target: NoteTarget = { selectors: [], fingerprint: "t:000000", box: { x: 0, y: 0, width: 1, height: 1 } };
