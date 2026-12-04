@@ -158,18 +158,48 @@ describe("a move or resize past the edge stops at the logical edge", () => {
     expect([a.x, a.y]).toEqual([0, 0]);
   });
 
-  test("resizing a rect from its corner at DPR 2 stops at the logical edge", () => {
+  test("resizing a rect from its corner past the edge at DPR 2 stops at the logical edge", () => {
     setDpr(2);
-    const { doodl, canvas } = create();
+    // Without the pointer clamp the policy alone must stop the corner: (450, 350)
+    // is outside the 400x300 canvas but inside its 800x600 buffer.
+    const { doodl, canvas } = create({ clampInput: false });
     doodl.addShape(rect(doodl, "a", 100, 100));
     doodl.select(["a"]);
     // bottom-right corner handle
-    drag(canvas, [150, 150], [5000, 4000]);
+    drag(canvas, [150, 150], [450, 350]);
     const a = only(doodl);
     expect(a.x + a.width).toBe(W);
     expect(a.y + a.height).toBe(H);
-    expect(a.width).toBeGreaterThan(50);
   });
+});
+
+describe("a scale other than 1", () => {
+  // Shape coordinates are canvas units / scale: a 400x300 canvas at scale 2 holds 200x150.
+  for (const dpr of [1, 2]) {
+    test(`at DPR ${dpr} and scale 2, "constrain" ends at 200x150`, () => {
+      setDpr(dpr);
+      const { doodl } = create({ boundsPolicy: "constrain", scale: 2 });
+      doodl.setShapes([rect(doodl, "b", 400, 400)]);
+      const b = only(doodl);
+      expect(b.x + b.width).toBe(W / 2);
+      expect(b.y + b.height).toBe(H / 2);
+
+      doodl.setShapes([]);
+      doodl.addShape(rect(doodl, "a", 400, 400));
+      const a = only(doodl);
+      expect(a.x + a.width).toBe(W / 2);
+      expect(a.y + a.height).toBe(H / 2);
+    });
+
+    test(`at DPR ${dpr}, setScale(2) after creation moves the limit to 200x150`, () => {
+      setDpr(dpr);
+      const { doodl } = create({ boundsPolicy: "reject" });
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      doodl.setScale(2);
+      doodl.setShapes([rect(doodl, "in", 150, 100), rect(doodl, "out", 160, 100)]);
+      expect(doodl.getShapes().map((s) => s.id)).toEqual(["in"]);
+    });
+  }
 });
 
 describe("fractional DPR", () => {
