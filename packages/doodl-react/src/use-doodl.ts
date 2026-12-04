@@ -192,10 +192,6 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onHistoryChangeRef = useRef(onHistoryChange);
   // The text style the instance starts with (the prop at mount)
   const initialTextStyleRef = useRef(textStyleProp);
-  // What the `textStyle` prop last asked for (the prop at mount at first), so
-  // a change sends only the fields that changed; the effect that sends it is
-  // in the hook
-  const syncedTextStyleRef = useTextStyleSync(textStyleProp, doodlRef);
 
   // Keep callback refs updated
   useEffect(() => {
@@ -483,8 +479,12 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     }
   }, [defaultActivationAnimation]);
 
-  // The text style for new text follows the `textStyle` prop: see
-  // `useTextStyleSync` above (field by field, a value the host set stays).
+  // Sync the text style for new text with the `textStyle` prop, field by field
+  // (a value the host set stays: see `useTextStyleSync`). Here, after the
+  // callback refs are updated, so a render that changes the style and
+  // `onTextStyleChange` together reports to the new callback. The ref holds what
+  // the prop was last synced to (the instance creation sets it).
+  const syncedTextStyleRef = useTextStyleSync(textStyleProp, doodlRef);
 
   // Sync text layer
   useEffect(() => {
