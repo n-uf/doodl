@@ -114,7 +114,7 @@ pnpm add @n-uf/doodl@26.11.1
 ## Related
 
 - [doodl documentation](/docs)
-- [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
+- [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [React drawing canvas](/docs/react-drawing-canvas)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
