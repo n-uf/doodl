@@ -10,7 +10,13 @@
       "dependsOn": ["^build"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/api-report.mjs",
+        "$TURBO_ROOT$/packages/*/api.txt",
+        "$TURBO_ROOT$/packages/*/CHANGELOG.md"
+      ]
     },
     "check": {
       "dependsOn": ["^build"]
