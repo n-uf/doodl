@@ -54,7 +54,7 @@
     "check": "pnpm typecheck && pnpm test",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "node ../../scripts/api-report.mjs && vitest run"
+    "test": "node ../../scripts/api-report.mjs && node --test ../../scripts/api-report.test.mjs && vitest run"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
