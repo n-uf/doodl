@@ -83,7 +83,27 @@ export interface TextQuoteSelector {
   suffix?: string;
 }
 
-export type NoteSelector = CssSelector | TextQuoteSelector;
+/** The selector types this library writes and resolves. */
+export type KnownSelector = CssSelector | TextQuoteSelector;
+
+/**
+ * A selector of a type this library does not know, for example a W3C
+ * `XPathSelector` or `TextPositionSelector` written by a later doodl or another
+ * tool. It is kept as read (so the file round-trips) and ignored in resolution.
+ * Only `type` is required. Check `isKnownSelector` before reading anything else.
+ */
+export interface UnknownSelector {
+  type: string;
+  [field: string]: unknown;
+}
+
+/** What a note's target may hold when read: the known selectors and any others. Writers write only `KnownSelector`. */
+export type NoteSelector = KnownSelector | UnknownSelector;
+
+/** True for a selector this library can resolve. */
+export function isKnownSelector(selector: NoteSelector): selector is KnownSelector {
+  return selector.type === "CssSelector" || selector.type === "TextQuoteSelector";
+}
 
 /** Facts about the anchor element, kept for the agent brief. Never input values. */
 export interface NoteElementFacts {
@@ -100,12 +120,28 @@ export interface NoteElementFacts {
 }
 
 export interface NoteTarget {
+  /** In file order. Resolution uses `knownSelectors(target)`; unknown types stay for the round trip. */
   selectors: NoteSelector[];
   /** A short hash of the anchor's first 64 characters of normalised text. */
   fingerprint: string;
   /** The anchor's rectangle in document px when the note was made. */
   box: NoteBox;
   element?: NoteElementFacts;
+}
+
+/** The selectors of a target that resolution may use, in file order. */
+export function knownSelectors(target: Pick<NoteTarget, "selectors">): KnownSelector[] {
+  return target.selectors.filter(isKnownSelector);
+}
+
+/**
+ * The status a target gets from its selectors alone: `lost` when it has no
+ * selector this library knows (none at all, or only unknown types), otherwise
+ * `undefined`, meaning "try to resolve it". The anchor resolver calls this
+ * first, then tries only `knownSelectors(target)`.
+ */
+export function statusFromSelectors(target: Pick<NoteTarget, "selectors">): "lost" | undefined {
+  return knownSelectors(target).length === 0 ? "lost" : undefined;
 }
 
 export interface Note {
@@ -356,6 +392,8 @@ function validateViewport(value: unknown, path: string): NoteViewport {
 function validateSelector(value: unknown, path: string): NoteSelector {
   const raw = requireRecord(value, path);
   const type = raw.type;
+  // The known types are still strict about their own fields: a `CssSelector`
+  // without a string `value` is rejected.
   if (type === "CssSelector") {
     return { type, value: requireString(raw.value, `${path}.value`) };
   }
@@ -367,10 +405,12 @@ function validateSelector(value: unknown, path: string): NoteSelector {
     if (suffix !== undefined) selector.suffix = suffix;
     return selector;
   }
-  // Strict on purpose: an unknown selector type is rejected, not skipped. A new
-  // selector type is a format change, so it means version 2 and goes through
-  // `migrate()`.
-  return fail(`${path}.type`, 'must be "CssSelector" or "TextQuoteSelector"');
+  // Tolerant on purpose: a selector type this library does not know is kept as
+  // read and ignored in resolution (`knownSelectors`). A later doodl or another
+  // tool may write a W3C selector type, and an additive change must not make
+  // older readers reject the whole file. Only `type` is required.
+  requireString(type, `${path}.type`);
+  return { ...raw } as UnknownSelector;
 }
 
 function validateElementFacts(value: unknown, path: string): NoteElementFacts {
