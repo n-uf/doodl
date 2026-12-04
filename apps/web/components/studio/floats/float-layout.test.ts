@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ABOVE_CENTRE,
+  ABOVE_CHIP,
   FLOAT_IDS,
   FLOAT_PRIORITY,
+  LEFT_CENTRE,
   fromAnchor,
   parseStore,
   popupRect,
@@ -167,6 +169,33 @@ describe("popupRect (ABOVE_CENTRE)", () => {
     expect(r.h).toBeLessThanOrEqual(800);
     expect(r.x).toBeGreaterThanOrEqual(0);
     expect(r.y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("popupRect (LEFT_CENTRE, the popover of a vertical dock)", () => {
+  const viewport: Rect = { x: 0, y: 0, w: 1440, h: 900 };
+  const size = { w: 250, h: 200 };
+
+  it("sits centred beside the chip on its left, 10 px clear of it", () => {
+    const chip: Rect = { x: 1300, y: 400, w: 42, h: 60 };
+    expect(popupRect(chip, size, viewport, LEFT_CENTRE)).toEqual({ x: 1300 - 10 - 250, y: 430 - 100, ...size });
+  });
+
+  it("flips to the right of a dock that stands at the left edge", () => {
+    const chip: Rect = { x: 20, y: 400, w: 42, h: 60 };
+    expect(popupRect(chip, size, viewport, LEFT_CENTRE)).toEqual({ x: 62 + 10, y: 430 - 100, ...size });
+  });
+
+  it("slides down into the viewport near the top and bottom", () => {
+    const top = popupRect({ x: 1300, y: 20, w: 42, h: 60 }, size, viewport, LEFT_CENTRE);
+    expect(top.y).toBe(0);
+    const bottom = popupRect({ x: 1300, y: 840, w: 42, h: 60 }, size, viewport, LEFT_CENTRE);
+    expect(bottom.y + bottom.h).toBe(900);
+  });
+
+  it("ABOVE_CHIP keeps 10 px above a horizontal bar's chip", () => {
+    const chip: Rect = { x: 900, y: 800, w: 100, h: 40 };
+    expect(popupRect(chip, { w: 300, h: 56 }, viewport, ABOVE_CHIP)).toEqual({ x: 950 - 150, y: 800 - 10 - 56, w: 300, h: 56 });
   });
 });
 

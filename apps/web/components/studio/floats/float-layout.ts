@@ -170,7 +170,24 @@ export const ABOVE_CENTRE: PositionerRule = {
   resize: true,
 };
 
+/**
+ * The popover of a vertical dock: centred beside its anchor, 10 px apart, on the left (the dock stands near the right
+ * edge more often than not); it flips to the right when there is no room on the left, slides inside, and is cut to
+ * the viewport if bigger.
+ */
+export const LEFT_CENTRE: PositionerRule = {
+  anchor: { x: -1, y: 0 },
+  gravity: { x: -1, y: 0 },
+  offset: { x: -10, y: 0 },
+  flip: true,
+  slide: true,
+  resize: true,
+};
+
+/** The same above a horizontal bar's style chip (10 px apart). */
+export const ABOVE_CHIP: PositionerRule = { ...ABOVE_CENTRE, offset: { x: 0, y: -10 } };
+
 /** Where a popup of `size` goes for `anchor` (the swatch's rect), kept inside `viewport`. Same coordinate space. */
-export function popupRect(anchor: Rect, size: Size, viewport: Rect): Rect {
-  return fromPkg(positionPopup(toPkg(anchor), { width: size.w, height: size.h }, toPkg(viewport), ABOVE_CENTRE).rect);
+export function popupRect(anchor: Rect, size: Size, viewport: Rect, rule: PositionerRule = ABOVE_CENTRE): Rect {
+  return fromPkg(positionPopup(toPkg(anchor), { width: size.w, height: size.h }, toPkg(viewport), rule).rect);
 }
