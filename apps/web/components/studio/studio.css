@@ -477,6 +477,15 @@
 @media (max-width:640px){.dl .memo-in{padding:30px 22px 40px}}
 .dl #memo.doc{overflow:visible}
 .dl #flash{border-radius:6px}
+/* Frosted glass, unprefixed only: Next's CSS optimiser keeps just the -webkit- spelling when both are written,
+   and current Chrome has no -webkit-backdrop-filter, so the blur vanished. It adds the prefix for Safari itself. */
+.dl .addr,.dl .pdfbar,.dl .fb,.dl .bar,.dl .chip,.dl .pal,.dl .panel,.dl .dact{backdrop-filter:blur(24px) saturate(1.6)}
+.dl .tray{backdrop-filter:blur(22px) saturate(1.4)}
+.dl .tray .bar,.dl .mtop .addr{backdrop-filter:none}
+.dl .modal{backdrop-filter:blur(26px) saturate(1.4);background:color-mix(in srgb,var(--card) 88%,transparent)}
+.dl .modalw{backdrop-filter:blur(6px)}
+.dl .toast{backdrop-filter:blur(14px)}
+@media (max-width:900px){.dl .sb{backdrop-filter:blur(28px) saturate(1.5)}.dl .bar .seld #selname{display:none}.dl .bar .bg{padding:0 9px}}
 .dl .rot-cw{transform:rotate(90deg)}.dl .rot-ccw{transform:rotate(-90deg)}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}
