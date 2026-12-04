@@ -30,14 +30,10 @@ export function PdfBar({ api }: { api: StudioApi }) {
               <Icon name="chev" className="rot-cw" />
             </button>
           )}
-          <button
-            type="button"
-            className={single ? "pg" : "pg ro"}
-            data-a="page"
-            title="Current page"
-          >
+          {/* a readout, not a control: it has no action, so it is not a focusable button */}
+          <span className="pg ro" data-a="page" role="status" title="Current page" aria-label={`Page ${pdf.page} of ${pdf.pageCount}`}>
             {pdf.page} / {pdf.pageCount}
-          </button>
+          </span>
           {single && (
             <button
               type="button"
