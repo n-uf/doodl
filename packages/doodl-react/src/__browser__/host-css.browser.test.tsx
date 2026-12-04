@@ -25,11 +25,11 @@ const BASE_CSS = `
 #memo > div:first-child { flex: 1 1 auto; position: relative; width: 100% !important; height: auto !important; }
 #memo canvas { width: 100% !important; height: 100% !important; }
 `;
-/** The studio's rule as it is written today: it loses to the inline layout. */
+/** An ordinary rule (the studio's before PR #47): it loses to the inline layout. */
 const TEXT_LAYER_RULE = `
 #memo > div:first-child > div:first-child { position: relative; inset: auto; overflow: visible; }
 `;
-/** The same rule that wins over the inline layout. */
+/** The studio's rule now (apps/web studio.css:498): `!important` wins over the inline layout. */
 const TEXT_LAYER_RULE_IMPORTANT = `
 #memo > div:first-child > div:first-child { position: relative !important; inset: auto !important; overflow: visible !important; }
 `;
@@ -110,7 +110,7 @@ function expectSettledAtContent(el: HTMLElement): void {
 }
 
 describe("a host that sizes Doodl through its own CSS", () => {
-  it("with its text-layer rule marked !important, settles at the content size and the canvas covers it", async () => {
+  it("with the studio's rule as it is now (!important), settles at the content size and the canvas covers it", async () => {
     const el = mount(BASE_CSS + TEXT_LAYER_RULE_IMPORTANT, <MemoLike />);
     await settle();
     expectSettledAtContent(el);
