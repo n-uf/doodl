@@ -123,5 +123,6 @@ pnpm add @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react react-dom
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
 - [React drawing canvas](/docs/react-drawing-canvas)
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
+- Further reading: [Annotate a web page with JavaScript](/blog/annotate-a-web-page-with-javascript)
 
 updated: 2026-12-04
