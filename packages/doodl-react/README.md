@@ -19,6 +19,18 @@ React bindings for `@n-uf/doodl`.
 pnpm add @n-uf/doodl-react @n-uf/doodl react react-dom
 ```
 
+## Sizing
+
+`<Doodl width={800} height={500} />` sizes the canvas buffer to 800×500 CSS pixels
+times the device pixel ratio, at mount and whenever the props change. Leave them
+out and the component fills its parent (give the parent a size): a
+`ResizeObserver` keeps the buffer at the parent's size. Calling
+`ref.current.doodl.setDimensions(w, h)` yourself wins and stops the auto-sizing.
+
+The component positions everything with inline styles, so it needs no Tailwind
+and no stylesheet. `ref.current.doodl` is the live instance from the parent's
+first `useEffect` on.
+
 ## Toolbar items
 
 `toToolItems()` maps doodl's annotation tool definitions to generic toolbar items

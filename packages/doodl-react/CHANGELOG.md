@@ -1,5 +1,13 @@
 # @n-uf/doodl-react
 
+## Unreleased
+
+- Fix: `<Doodl width height>` never sized its canvas buffer, which stayed 300×150. The props now size it (times the device pixel ratio) at mount and whenever they change. Without them the component fills its parent and a `ResizeObserver` keeps the buffer at the parent's size. A `setDimensions` call on the instance wins over the auto-sizing and stops it. `width` and `height` are optional on `Doodl`; `useDoodl` takes the same two options plus `sizeRef` (the element to follow, default the canvas).
+- Fix: the buffer is sized before the initial shapes are set, so `initialShapes` past 300×150 are no longer clamped by the bounds policy and saved back that way. When the box has no size yet (hidden), the initial shapes load on the first real size, and loading them does not call `onShapesChange`.
+- Fix: `ref.current.doodl` was `null` after mount until some state changed. The instance is created in a layout effect and the handle reads it through a getter (as `canvas` and `textLayer` now do), so it is live in the parent's first `useEffect`. `useDoodl` also returns `doodlRef`, and its `doodl` is no longer stale after the first commit.
+- Fix: `Doodl` and `PageAnnotationLayer` position their boxes with inline styles instead of Tailwind classes (`relative`, `absolute`, `inset-0`), so they work without Tailwind. The `className` and `textLayerClassName` props still apply, for looks only.
+- Change: `PageAnnotationLayer` no longer imports `text-layer.css`, which restyled every `.textLayer` on the page. The stylesheet moved to `@n-uf/doodl-react-pdf/styles/text-layer.css`, scoped to `[data-doodl-page]`. `@n-uf/doodl-react/styles/text-layer.css` stays for this release as a deprecated, unchanged global copy for page-layer use without react-pdf, and is removed in the next release.
+
 ## 26.11.1 — 2026-11-13
 
 - No changes of its own; follows `@n-uf/doodl` 26.11.1 (whole-word text under marks, better text search).
