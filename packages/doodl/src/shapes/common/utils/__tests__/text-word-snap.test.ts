@@ -163,6 +163,13 @@ describe("snapToWords: a small mark inside one word", () => {
     expect(snapToWords(chars, { x: 47, y: 5, width: 16, height: 10 })).toBe("abcde fghij");
   });
 
+  it("whole: a mark with no word over half inside gives nothing, a whole word still counts", () => {
+    const chars = line(["abcde fghij"]);
+
+    expect(snapToWords(chars, { x: 47, y: 5, width: 16, height: 10 }, true)).toBe("");
+    expect(snapToWords(chars, { x: 0, y: 0, width: 55, height: 20 }, true)).toBe("abcde");
+  });
+
   it("a thin mark between two lines takes words only from the line it overlaps more", () => {
     // Line 1 is y 0..20, line 2 is y 20..40; neither centre (10, 30) is inside the mark.
     const rows = [...line(["alpha beta"], 0), ...line(["gamma delta"], 20)];
