@@ -9,7 +9,6 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
-import { Icon } from "./studio/icons";
 import { DocHeader, MobileTop } from "./studio/doc-header";
 import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
@@ -98,10 +97,6 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       <div className="main">
         <MobileTop api={api} />
         <div className="card" id="card" ref={internal.cardRef}>
-          {/* with the sidebar hidden (the default on a wide screen) a tab at the card's top-left corner brings it back */}
-          <button type="button" className="sbtab" aria-label="Show sidebar" title="Show sidebar ( \ )" onClick={() => api.setCollapsed(false)}>
-            <Icon name="sidebar" />
-          </button>
           <div className="ov">
             <DocHeader api={api} />
             <PdfBar api={api} />

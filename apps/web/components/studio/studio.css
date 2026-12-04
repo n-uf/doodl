@@ -610,7 +610,7 @@
 /* backstop: nothing the library mounts over the document (the text tool's layer) may catch a finger */
 .dl #memo[data-readonly]>div:first-child>:not(:first-child){display:none!important}
 /* touch-capable devices whose main pointer is a mouse (2-in-1s): a finger scrolls the document instead of drawing */
-@media (any-pointer:coarse){.dl #memo canvas{touch-action:pan-x pan-y!important}}
+@media (any-pointer:coarse){.dl #memo canvas{touch-action:pan-x pan-y pinch-zoom!important}}
 /* anchors from the contents row land below the floating pills */
 .dl .sdoc :is(h2,h3){scroll-margin-top:64px}
 /* the hairlines of the page follow the theme (the memo's own light --line would reach the site content) */
@@ -631,7 +631,7 @@
 .dl .chip[data-vert] #stObjL,.dl .chip[data-vert] u{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--soft2)}
 .dl .chip[data-vert] #stObj,.dl .chip[data-vert] #stZ{min-width:0;text-align:center}
 .dl .chip[data-vert]>span:last-child{font-size:0;gap:2px}
-.dl .chip[data-vert] #stTool{display:none}
+.dl .chip[data-vert] #stTool{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .dl .chip[data-vert] #stX,.dl .chip[data-vert] #stY{display:block;min-width:0;font-size:10.5px;white-space:nowrap;text-align:center}
 .dl .chip[data-vert] #stX::before{content:"x ";color:var(--soft2);font-weight:500}
 .dl .chip[data-vert] #stY::before{content:"y ";color:var(--soft2);font-weight:500}
@@ -720,7 +720,6 @@
 .dl .sdoc :is(.ds-section,.ds-faq)>h2::before{content:counter(dsec,decimal-leading-zero);display:block;font:600 11.5px/1 var(--ds-mono);letter-spacing:.1em;color:var(--ds-link);margin-bottom:10px}
 .dl .sdoc .ds-section{padding-top:6px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
 .dl .sdoc .ds-sections>.ds-section:first-child{border-top:0}
-.dl .sbtab{display:none}
 /* ---- the default arrangement (owner's), desktop and tablet; the markup carries data-vert for these four, so the first
    paint already stands this way and nothing jumps after hydration ----
    tools: a dock at the left edge, centred; document and action pills: a column at the top right; status chip: bottom
@@ -731,15 +730,16 @@
 .dl .ovl{order:2;margin-left:auto;flex-direction:column;align-items:flex-end;gap:8px}
 .dl .bar{left:14px;right:auto;bottom:auto;top:50%;transform:translateY(-50%)}
 .dl .chip{left:auto;right:14px;bottom:14px}
-.dl .sbtab{display:none}
-/* the sidebar is hidden: a tab in the card's top-left corner brings it back (the PDF bar makes room beside it) */
-@media (min-width:901px){
-.dl.app.col .sbtab{display:grid;place-items:center;position:absolute;z-index:9;left:14px;top:12px;width:var(--pill);height:var(--pill);border-radius:calc(var(--pill)/2);color:var(--ink);background:var(--glass);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline)}
-.dl.app.col .sbtab:hover{background:var(--card)}
-.dl.app.col .sbtab svg{width:15px;height:15px}
-.dl.app.col .ovr{margin-left:38px}
-}
 /* the dock on the left and the pills on the right leave the document its own centred column */
 .dl .stage{padding-left:76px;padding-right:76px}
+}
+/* a short window (a phone on its side): the old arrangement, pills in a top row and the tools bar flat at the bottom */
+@media (min-width:641px) and (max-height:620px){
+.dl .ov{flex-wrap:wrap}
+.dl .ovr{order:0;align-items:flex-end;margin-left:auto}
+.dl .ovl{order:0;margin-left:0;flex-direction:row;align-items:flex-start}
+.dl .bar{left:50%;right:auto;top:auto;bottom:16px;transform:translateX(-50%)}
+.dl .chip{left:14px;right:auto}
+.dl .stage{padding-left:20px;padding-right:20px}
 }
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
