@@ -11,6 +11,12 @@
  *   for keys; the launcher button works with no key listener at all, with
  *   `toggleKey: false`.)
  * - no core instance, no animation frame, no observers until a note exists.
+ * - the path watcher (`popstate`, `hashchange`, one 500 ms timer) runs while
+ *   mounted; autosave adds a `pagehide` listener only while a save is waiting.
+ *   Neither is a key listener, and `history` is never patched.
+ *
+ * Notes are kept per path (see `storage.ts`): restored from `localStorage` on
+ * mount, written 500 ms after a change, swapped when the path changes.
  *
  * States: `idle` -> `drawing` (a draw session, with a core instance) ->
  * `commenting` (the instance is destroyed, the comment field is open) -> `idle`.
