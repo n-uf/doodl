@@ -13,6 +13,7 @@
     "test": "turbo run test --filter=./packages/*",
     "check": "turbo run typecheck test",
     "lint": "turbo run lint",
+    "api:update": "node ./scripts/api-report.mjs --write --all",
     "release:next-version": "node ./scripts/calendar-version-bump.mjs --dry-run",
     "version:bump": "node ./scripts/calendar-version-bump.mjs --apply"
   },
