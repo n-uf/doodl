@@ -20,11 +20,15 @@
  *
  * States: `idle` -> `drawing` (a draw session, with a core instance) ->
  * `commenting` (the instance is destroyed, the comment field is open) -> `idle`.
+ * A highlight goes `idle` -> `highlighting` -> `commenting` -> `idle`: while it is on, one `mouseup` listener
+ * (capture) reads the selection the person made on the page, in the page's own way; the page is not covered, and
+ * nothing of it (cursor, styles, the selection's look) is touched. A selection in a field or an editable region is
+ * never read.
  */
 
 import { transformShape } from "@n-uf/doodl";
 import type { DrawShape } from "@n-uf/doodl";
-import { createTarget, findAnchorElement } from "./anchor";
+import { createTarget, findAnchorElement, nearestElement } from "./anchor";
 import { openCommentField } from "./comment";
 import type { CommentField } from "./comment";
 import { startDrawSession } from "./draw-session";
@@ -35,9 +39,10 @@ import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus }
 import { el } from "./dom";
 import { mergeNotes, openImportPanel } from "./import";
 import { cleanPageUrl, createNotesDocument } from "./notes";
-import type { Note, NoteBox, NotesDocument } from "./notes";
+import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
 import { watchPath } from "./path-watch";
+import { pinOf } from "./scroll";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes } from "./storage";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
@@ -68,8 +73,11 @@ export interface MountOptions {
   onChange?(doc: NotesDocument): void;
 }
 
-/** `importing`: the import panel is open (a file picker and a field for pasted notes JSON). */
-export type OverlayState = "idle" | "drawing" | "commenting" | "importing";
+/**
+ * `highlighting`: waiting for the person to select text on the page. `importing`: the import panel is open (a file
+ * picker and a field for pasted notes JSON).
+ */
+export type OverlayState = "idle" | "drawing" | "highlighting" | "commenting" | "importing";
 
 /** What `importNotes` did: `ok` is false when the text was not a notes file (nothing changed), and `message` says why or what. */
 export interface ImportResult {
@@ -85,7 +93,12 @@ export interface NotesOverlay {
   /** Start draw mode, or leave it (discarding the marks). */
   toggle(): void;
   startDrawing(): void;
-  /** Leave draw mode or the comment field, discarding what is not saved. */
+  /**
+   * Start highlight mode: the person selects text on the page as usual, and when the mouse is released the selection
+   * becomes a highlight note (a quote, found again by its words). Escape or Cancel leaves it.
+   */
+  startHighlighting(): void;
+  /** Leave draw mode, highlight mode or the comment field, discarding what is not saved. */
   stopDrawing(): void;
   /** The notes of the current path, as a notes document (no `status`: that is added when exporting). */
   getDocument(): NotesDocument;
@@ -142,9 +155,10 @@ function matches(event: KeyboardEvent, combo: KeyCombo): boolean {
 
 /** An element a person types into, where the toggle key should be left to the page. */
 const NON_TEXT_INPUTS = new Set(["button", "checkbox", "radio", "submit", "reset", "image", "file", "range", "color"]);
-function isTypingTarget(target: EventTarget | undefined): boolean {
-  if (!target || typeof (target as Element).localName !== "string") return false;
-  const element = target as Element;
+function isTypingTarget(target: unknown): boolean {
+  // A text node is judged by the element it sits in.
+  const element = target instanceof Element ? target : (target as Node | null | undefined)?.parentElement;
+  if (!element) return false;
   if (element.localName === "input") return !NON_TEXT_INPUTS.has(((element as HTMLInputElement).type || "text").toLowerCase());
   return isFormControl(element) || isEditableRegion(element);
 }
@@ -259,11 +273,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const button = (className: string, textContent: string, onclick: () => void): HTMLButtonElement =>
     el<HTMLButtonElement>(doc, "button", { type: "button", className, textContent, onclick });
   const launcher = button("launcher", "Add a note", () => overlay.startDrawing());
+  const highlightButton = button("highlight", "Highlight text", () => startHighlighting());
   const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
   const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
   const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
   const importButton = button("import-notes", "Import notes", () => openImport());
-  dock.append(launcher, copyButton, briefButton, fileButton, importButton);
+  dock.append(launcher, highlightButton, copyButton, briefButton, fileButton, importButton);
   if (options.launcher !== false) root.append(dock);
 
   // ── The notes that are not on the page: listed, never dropped (they are drawn dashed, and still exported) ──
@@ -302,7 +317,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   const syncDock = (): void => {
-    dock.hidden = state !== "idle";
+    // Highlight mode keeps the dock, with its button pressed: pressing it again leaves the mode.
+    dock.hidden = state !== "idle" && state !== "highlighting";
+    highlightButton.ariaPressed = String(state === "highlighting");
     for (const element of [copyButton, briefButton, fileButton]) element.hidden = notes.length === 0;
     syncMissing();
   };
@@ -448,6 +465,78 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     setState("drawing");
   }
 
+  /** Start highlight mode, or leave it (the dock's button is pressed while it is on). */
+  function startHighlighting(): void {
+    if (state === "highlighting") return stop();
+    if (unmounted || state !== "idle") return;
+    setState("highlighting");
+  }
+
+  /**
+   * Mouse released in highlight mode: if the page has a selection, it becomes a note. Nothing is read from a field or
+   * an editable region (a selection that starts or ends in one, or is made while one has the focus), and a selection
+   * with too little text for a quote is not a note: the mode stays on.
+   */
+  function onSelect(event: MouseEvent): void {
+    // The overlay's own buttons are not a selection (to the window, an event from the shadow root is the host's).
+    if (event.target === host) return;
+    const selection = win.getSelection();
+    // (A selection that is not collapsed has a range.)
+    const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
+    if (!range || [doc.activeElement, range.startContainer, range.endContainer].some(isTypingTarget)) return;
+
+    const rect = range.getBoundingClientRect();
+    // (For a range, `createTarget` does not read the box: the anchor and the quote come from the range.)
+    const target = createTarget(rect, { document: doc, ignore: host, range });
+    // No quote (a selection of fewer than three characters, or of nothing the page's text holds): not a note, and the
+    // mode stays on.
+    const quote = target.selectors.find((s) => s.type === "TextQuoteSelector") as TextQuoteSelector | undefined;
+    if (quote) review(newNote(nearestElement(range), target, [], quote.exact), rect);
+  }
+
+  /** A note on `anchor`, in the placement mode its ancestors give it. A `fixed` note records its anchor's box in viewport px. */
+  function newNote(anchor: Element, target: Note["target"], shapes: DrawShape[], words?: string): Note {
+    const { mode } = pinOf(anchor);
+    if (mode === "fixed") [target.box.x, target.box.y] = [target.box.x - win.scrollX, target.box.y - win.scrollY];
+    return {
+      id: newId(win),
+      kind: shapes.length ? "drawing" : "highlight",
+      comment: "",
+      createdAt: new Date().toISOString(),
+      viewport: { width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio || 1, scrollY: win.scrollY },
+      mode,
+      target,
+      shapes,
+      ...(words ? { words } : {}),
+    };
+  }
+
+  /** The note is made: show it, and ask for its comment beside `box` (viewport px). */
+  function review(note: Note, box: NoteBox): void {
+    closeSession();
+    pending = note;
+    showNotes();
+    setState("commenting");
+    commentField = openCommentField({
+      doc,
+      root,
+      box,
+      onSave(comment) {
+        note.comment = comment;
+        notes.push(note);
+        commentField?.destroy();
+        commentField = undefined;
+        pending = undefined;
+        showNotes();
+        setState("idle");
+        scheduleSave();
+        options.onChange?.(overlay.getDocument());
+        applyDeferredPath();
+      },
+      onCancel: stop,
+    });
+  }
+
   function commit(): void {
     if (unmounted || state !== "drawing" || !session) return;
     const { width, height } = session.size();
@@ -476,39 +565,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const shift = viewportToAnchor({ x: sx, y: sy }, { x: target.box.x, y: target.box.y, width: target.box.width }, 1);
     const shapes = clamped.map((shape) => transformShape(shape, shift));
 
-    closeSession();
-    const note: Note = {
-      id: newId(win),
-      kind: "drawing",
-      comment: "",
-      createdAt: new Date().toISOString(),
-      viewport: { width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio || 1, scrollY: sy },
-      mode: "document",
-      target,
-      shapes,
-      ...(words ? { words } : {}),
-    };
-    pending = note;
-    showNotes();
-    setState("commenting");
-    commentField = openCommentField({
-      doc,
-      root,
-      box,
-      onSave(comment) {
-        note.comment = comment;
-        notes.push(note);
-        commentField?.destroy();
-        commentField = undefined;
-        pending = undefined;
-        showNotes();
-        setState("idle");
-        scheduleSave();
-        options.onChange?.(overlay.getDocument());
-        applyDeferredPath();
-      },
-      onCancel: stop,
-    });
+    review(newNote(anchor, target, shapes, words), box);
   }
 
   // ── The one window key listener ──
@@ -553,23 +610,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const origin = event.composedPath()[0];
     if (origin instanceof Node && origin.getRootNode() === root) event.stopImmediatePropagation();
   };
-  let listening = false;
-  let listeningOther = false;
+  /** The window listeners that are on now, by event type. */
+  const listening = new Set<string>();
   syncKeys = (): void => {
-    if (unmounted) return;
-    const want = combo !== undefined || state !== "idle";
-    if (want !== listening) {
-      listening = want;
-      if (want) win.addEventListener("keydown", onKey, true);
-      else win.removeEventListener("keydown", onKey, true);
-    }
-    const wantOther = state === "commenting" || state === "importing";
-    if (wantOther !== listeningOther) {
-      listeningOther = wantOther;
-      for (const type of ["keyup", "keypress"] as const) {
-        if (wantOther) win.addEventListener(type, onKeyOther, true);
-        else win.removeEventListener(type, onKeyOther, true);
-      }
+    const field = state === "commenting" || state === "importing";
+    // An unmounted overlay wants none.
+    const wanted: [string, (event: never) => void, boolean][] = [
+      ["keydown", onKey, !unmounted && (combo !== undefined || state !== "idle")],
+      ["mouseup", onSelect, !unmounted && state === "highlighting"],
+      ["keyup", onKeyOther, !unmounted && field],
+      ["keypress", onKeyOther, !unmounted && field],
+    ];
+    for (const [type, handler, want] of wanted) {
+      if (want === listening.has(type)) continue;
+      if (want) listening.add(type);
+      else listening.delete(type);
+      win[want ? "addEventListener" : "removeEventListener"](type, handler as EventListener, true);
     }
   };
   syncKeys();
@@ -587,6 +643,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       else stop();
     },
     startDrawing,
+    startHighlighting,
     stopDrawing: stop,
     getDocument: () => ({
       ...document_,
@@ -630,17 +687,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
       if (toastTimer !== undefined) win.clearTimeout(toastTimer);
-      win.removeEventListener("keydown", onKey, true);
-      win.removeEventListener("keyup", onKeyOther, true);
-      win.removeEventListener("keypress", onKeyOther, true);
-      listening = false;
-      listeningOther = false;
+      state = "idle";
+      syncKeys();
       closeSession();
       closeComment();
       closeImport();
       layer.destroy();
       host.remove();
-      state = "idle";
     },
   };
   setCurrent(overlay);
