@@ -15,10 +15,10 @@ export interface SamplePdf {
 }
 
 export const SAMPLE_PDFS: readonly SamplePdf[] = [
-  { id: "guide", name: "Guide.pdf", path: "/try-doodl-guide.pdf", label: "6 pages", default: true },
-  { id: "review", name: "Product review.pdf", path: "/lumen-q3-2026-product-review.pdf", label: "13 pages" },
-  // the large-file check; goes away when the handbook sample replaces it
-  { id: "agreement", name: "Agreement.pdf", path: "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf", label: "122 pages" },
+  { id: "guide", name: "doodl guide.pdf", path: "/try-doodl-guide.pdf", label: "6 pages", default: true },
+  { id: "review", name: "Sample: product review.pdf", path: "/lumen-q3-2026-product-review.pdf", label: "13 pages" },
+  // the large-file sample: 120 pages
+  { id: "handbook", name: "Sample: operations handbook.pdf", path: "/n-uf-studio-operations-handbook.pdf", label: "120 pages" },
 ];
 
 export const DEFAULT_SAMPLE: SamplePdf = SAMPLE_PDFS.find((s) => s.default) ?? SAMPLE_PDFS[0]!;
