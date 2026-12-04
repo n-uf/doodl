@@ -165,6 +165,47 @@ describe("parseNotes: rejects what it cannot read", () => {
   });
 });
 
+describe("shapeVersion", () => {
+  it("is written by createNotesDocument and serializeNotes, right after format and version", () => {
+    const doc = createNotesDocument({ url: "https://example.com/", exportedAt: "2026-12-04T10:00:00Z" });
+    expect(doc.shapeVersion).toBe(1);
+    expect(Object.keys(JSON.parse(serializeNotes(doc))).slice(0, 3)).toEqual(["format", "version", "shapeVersion"]);
+  });
+
+  it("is written by serializeNotes even when the document object lacks it", () => {
+    const doc = parseNotes(fixtureText) as Record<string, any>;
+    delete doc.shapeVersion;
+    const written = JSON.parse(serializeNotes(doc as any));
+    expect(written.shapeVersion).toBe(1);
+    expect(Object.keys(written).slice(0, 3)).toEqual(["format", "version", "shapeVersion"]);
+  });
+
+  it("is read from the file", () => {
+    expect(parseNotes(fixtureText).shapeVersion).toBe(1);
+  });
+
+  it("reads a file without it as shape version 1, and writes it back", () => {
+    const doc = fixture();
+    delete doc.shapeVersion;
+    const parsed = parseNotes(doc);
+    expect(parsed.shapeVersion).toBe(1);
+    expect(JSON.parse(serializeNotes(parsed)).shapeVersion).toBe(1);
+  });
+
+  it("rejects a shapeVersion above what the library knows, and says to update", () => {
+    const doc = fixture();
+    doc.shapeVersion = 2;
+    expect(() => parseNotes(doc)).toThrow(NotesFormatError);
+    expect(() => parseNotes(doc)).toThrow(/newer doodl.*shape version 2.*up to 1.*Update the library/);
+  });
+
+  it.each([0, -1, 1.5, "1", null])("rejects the shapeVersion %j", (shapeVersion) => {
+    const doc = fixture();
+    doc.shapeVersion = shapeVersion;
+    expect(() => parseNotes(doc)).toThrow(/shapeVersion must be a whole number/);
+  });
+});
+
 describe("page URL clean-up", () => {
   it.each([
     ["https://example.com/pricing?token=abc#top", "https://example.com/pricing"],

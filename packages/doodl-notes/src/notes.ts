@@ -1,9 +1,12 @@
 /**
  * The notes format: one JSON document that holds the notes drawn on one page.
  *
- * Versioned from day one. `parseNotes` validates by itself (the core's
- * `importJSON` does not) and rejects a document of another format, or of a
- * newer version than this library knows, with a message that says why.
+ * Versioned from day one, by the family convention for saved JSON: readers are
+ * tolerant, writers are strict. `parseNotes` validates by itself (the core's
+ * `importJSON` does not). It rejects only a document of another format, a
+ * `version` or `shapeVersion` newer than this library knows (with a message
+ * that says why), or a structurally impossible file. Writers write only the
+ * latest version and only the values this format defines.
  *
  * Pure data and pure functions: no DOM, no storage, no network.
  */
@@ -18,6 +21,18 @@ export const NOTES_FORMAT = "doodl.notes";
 
 /** The format version this library writes, and the newest one it reads. */
 export const NOTES_VERSION = 1;
+
+/**
+ * The version of the core's shape fields that `shapes` hold, written once at
+ * the top level as `shapeVersion`.
+ *
+ * Local copy: the core does not export `SHAPE_VERSION` yet (the core format
+ * stage adds it, with `validateShapes` and `migrateShapes`). When it does,
+ * delete this constant, import the core's, and run each note's `shapes`
+ * through `migrateShapes(shapes, doc.shapeVersion)` in `parseNotes`, after
+ * `migrate`.
+ */
+const SHAPE_VERSION = 1;
 
 /** What a note is: marks drawn over the page, or highlighted text. */
 export type NoteKind = "drawing" | "highlight";
@@ -123,6 +138,8 @@ export interface NotesPage {
 export interface NotesDocument {
   format: typeof NOTES_FORMAT;
   version: number;
+  /** The version of the core shapes in every note's `shapes`. A file without one reads as 1. */
+  shapeVersion: number;
   page: NotesPage;
   notes: Note[];
 }
@@ -194,6 +211,7 @@ export function createNotesDocument(
   return {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
+    shapeVersion: SHAPE_VERSION,
     page: {
       url: cleanPageUrl(page.url),
       ...(page.title !== undefined ? { title: page.title } : {}),
@@ -203,9 +221,20 @@ export function createNotesDocument(
   };
 }
 
-/** Write a notes document as JSON. The page URL is cleaned on the way out. */
+/**
+ * Write a notes document as JSON. The page URL is cleaned on the way out, and
+ * the envelope is always the latest: `format`, `version` and `shapeVersion`
+ * come first, whatever the document object held.
+ */
 export function serializeNotes(doc: NotesDocument, space: number | undefined = 2): string {
-  const clean: NotesDocument = { ...doc, page: { ...doc.page, url: cleanPageUrl(doc.page.url) } };
+  const { format: _format, version: _version, shapeVersion: _shapeVersion, ...rest } = doc;
+  const clean = {
+    format: NOTES_FORMAT,
+    version: NOTES_VERSION,
+    shapeVersion: SHAPE_VERSION,
+    ...rest,
+    page: { ...doc.page, url: cleanPageUrl(doc.page.url) },
+  };
   return JSON.stringify(clean, null, space);
 }
 
@@ -238,6 +267,17 @@ export function parseNotes(input: unknown): NotesDocument {
   if (version > NOTES_VERSION) {
     throw new NotesFormatError(
       `This notes file is version ${version}, but this library reads versions up to ${NOTES_VERSION}. Update the library to open it.`,
+    );
+  }
+
+  // A file without `shapeVersion` reads as 1 (the convention's `shapeVersion ?? 1`); a null is not "without".
+  const shapeVersion = value.shapeVersion === undefined ? 1 : value.shapeVersion;
+  if (typeof shapeVersion !== "number" || !Number.isInteger(shapeVersion) || shapeVersion < 1) {
+    throw new NotesFormatError("Invalid notes file: shapeVersion must be a whole number of 1 or more.");
+  }
+  if (shapeVersion > SHAPE_VERSION) {
+    throw new NotesFormatError(
+      `This notes file was made by a newer doodl: its drawings are shape version ${shapeVersion}, but this library reads shape versions up to ${SHAPE_VERSION}. Update the library to open it.`,
     );
   }
 
@@ -407,6 +447,8 @@ function validateDocument(raw: Record<string, unknown>): NotesDocument {
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
+    // Checked in `parseNotes`; version 1 is the only shape version, so there is nothing to migrate yet.
+    shapeVersion: SHAPE_VERSION,
     page: {
       url: cleanPageUrl(requireString(page.url, "page.url")),
       ...(title !== undefined ? { title } : {}),
