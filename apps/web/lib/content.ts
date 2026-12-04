@@ -33,7 +33,6 @@ export interface PageSection {
 }
 
 export interface PageContent {
-  file: string;
   /** route from the copy's `- url:` line ("/", "/docs", …); "" for the 404 */
   url: string;
   /** `<title>` from the copy, the `[N]` char count removed */
@@ -71,18 +70,7 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** Marked escapes some characters in text tokens; this undoes it so React can escape once. */
-export function decodeEntities(s: string): string {
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&amp;/g, "&");
-}
-
-/** Plain text of inline tokens: markup and backticks dropped, words kept. */
+/** Plain text of inline tokens: markup and backticks dropped, words kept. (marked leaves text and codespan tokens raw, never entity-encoded.) */
 export function inlineText(tokens: Token[] | undefined): string {
   if (!tokens) return "";
   let out = "";
@@ -90,13 +78,29 @@ export function inlineText(tokens: Token[] | undefined): string {
     const sub = (t as { tokens?: Token[] }).tokens;
     if (sub && t.type !== "codespan") out += inlineText(sub);
     else if (t.type === "br") out += " ";
-    else out += decodeEntities((t as { text?: string }).text ?? t.raw);
+    else out += (t as { text?: string }).text ?? t.raw;
   }
   return out;
 }
 
-function blockTokens(src: string): Token[] {
-  return new Lexer().lex(src).filter((t) => t.type !== "space");
+/** The block token types components/site/md.tsx renders; anything else in the copy would be dropped silently, so loadPage throws instead. */
+const RENDERED_BLOCKS = new Set(["space", "heading", "paragraph", "text", "list", "table", "blockquote", "hr", "code"]);
+
+function assertRendered(tokens: Token[], file: string): void {
+  for (const t of tokens) {
+    if (!RENDERED_BLOCKS.has(t.type)) {
+      throw new Error(`content/doodl/${file}: "${t.type}" block is not rendered (raw HTML and other blocks are not supported): ${t.raw.trim().slice(0, 60)}`);
+    }
+    if (t.type === "list") for (const item of (t as Tokens.List).items) assertRendered(item.tokens, file);
+    else if (t.type === "blockquote") assertRendered((t as Tokens.Blockquote).tokens, file);
+  }
+}
+
+/** Block tokens of a piece of copy (blank-line tokens dropped); throws on a block the page code cannot render. */
+function blockTokens(src: string, file: string): Token[] {
+  const tokens = new Lexer().lex(src).filter((t) => t.type !== "space");
+  assertRendered(tokens, file);
+  return tokens;
 }
 
 /** Split lines into `## ` sections, skipping anything inside a fenced code block. */
@@ -135,10 +139,17 @@ function parseFaq(body: string[]): FaqItem[] {
   });
 }
 
-function toSection(s: { title: string; body: string[] }): PageSection {
+/** The one list a section is made of ("Key takeaways", "Related"); anything else in it would be dropped, so it throws. */
+function listOnly(tokens: Token[], title: string, file: string): Token | null {
+  const other = tokens.find((t, i) => t.type !== "list" || i > 0);
+  if (other) throw new Error(`content/doodl/${file}: section "${title}" holds more than its list (${other.type}): ${other.raw.trim().slice(0, 60)}`);
+  return tokens[0] ?? null;
+}
+
+function toSection(s: { title: string; body: string[] }, file: string): PageSection {
   const title = s.title.replace(/`/g, "");
-  const heading = blockTokens(`## ${s.title}`)[0]!;
-  return { id: slugify(title), title, tokens: [heading, ...blockTokens(s.body.join("\n"))] };
+  const heading = blockTokens(`## ${s.title}`, file)[0]!;
+  return { id: slugify(title), title, tokens: [heading, ...blockTokens(s.body.join("\n"), file)] };
 }
 
 /** Parse one copy file. Cached per file for the life of the build. */
@@ -182,13 +193,12 @@ export function loadPage(file: string): PageContent {
   const { lead, sections: raws } = splitSections(body);
 
   const page: PageContent = {
-    file,
     url: (meta["url"] ?? "").replace(/`/g, "").startsWith("/") ? (meta["url"] ?? "").replace(/`/g, "") : "",
     title: stripCount(meta["title"]),
     description: stripCount(meta["description"]),
     h1: meta["h1"] ?? "",
     updated,
-    lead: blockTokens(lead.join("\n")),
+    lead: blockTokens(lead.join("\n"), file),
     intro: [],
     takeaways: null,
     sections: [],
@@ -201,14 +211,14 @@ export function loadPage(file: string): PageContent {
   let seenCta = false;
   for (const s of raws) {
     const key = s.title.trim().toLowerCase();
-    if (key === "intro") page.intro = blockTokens(s.body.join("\n"));
-    else if (key === "key takeaways") page.takeaways = blockTokens(s.body.join("\n")).find((t) => t.type === "list") ?? null;
+    if (key === "intro") page.intro = blockTokens(s.body.join("\n"), file);
+    else if (key === "key takeaways") page.takeaways = listOnly(blockTokens(s.body.join("\n"), file), s.title, file);
     else if (key === "faq") page.faq = parseFaq(s.body);
     else if (key === "cta") {
-      page.cta = blockTokens(s.body.join("\n"));
+      page.cta = blockTokens(s.body.join("\n"), file);
       seenCta = true;
-    } else if (key === "related") page.related = blockTokens(s.body.join("\n")).find((t) => t.type === "list") ?? null;
-    else (seenCta ? page.trailing : page.sections).push(toSection(s));
+    } else if (key === "related") page.related = listOnly(blockTokens(s.body.join("\n"), file), s.title, file);
+    else (seenCta ? page.trailing : page.sections).push(toSection(s, file));
   }
 
   const ids = [...page.sections, ...page.trailing].map((s) => s.id);
@@ -221,5 +231,3 @@ export function loadPage(file: string): PageContent {
   cache.set(file, page);
   return page;
 }
-
-export type { Token, Tokens };
