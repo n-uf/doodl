@@ -50,6 +50,7 @@ value SELECTION_OUTLINE_COLOR
 value SELECTION_OUTLINE_DASH
 value SELECTION_OUTLINE_WIDTH
 value SHAPE_BEHAVIORS
+value SHAPE_VERSION
 value SelectController
 value SelectionDriver
 value StateError
@@ -183,6 +184,7 @@ value measureTextWidth
 value mergeBounds
 value mergeHighlightRects
 value mergeStates
+value migrateShapes
 value registerActivationAnimation
 value registerBuiltinShapes
 value registerShape
@@ -218,6 +220,7 @@ value transformPolygon
 value transformRect
 value transformShape
 value underlineBelowRect
+value validateShapes
 type ActivationAnimationFrame
 type ActivationAnimationRenderer
 type ActivationAnimationType

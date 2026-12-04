@@ -16,6 +16,20 @@ import type { ShapeStyle } from "./style";
 export const DRAWING_STATE_VERSION = 1;
 
 /**
+ * Format id of a saved drawing (`"format"` in the JSON envelope).
+ */
+export const DRAWING_STATE_FORMAT = "doodl.state";
+
+/**
+ * Version of the stored shape fields, written as `"shapeVersion"` beside every
+ * list of shapes in a saved file.
+ *
+ * Bump it on any change to a built-in shape's stored fields beyond adding an
+ * optional one, and add the migration to `migrateShapes` in the same change.
+ */
+export const SHAPE_VERSION = 1;
+
+/**
  * Metadata for a drawing state
  */
 export interface DrawingMetadata {
@@ -35,8 +49,15 @@ export interface DrawingMetadata {
  * Complete drawing state (serializable)
  */
 export interface DrawingState {
+  /**
+   * Format id, always `"doodl.state"` when written. Files saved by releases
+   * before the envelope have none and are read as `doodl.state` version 1.
+   */
+  format?: typeof DRAWING_STATE_FORMAT;
   /** State format version */
   version: number;
+  /** Version of the stored shape fields (`SHAPE_VERSION` when written; 1 when absent) */
+  shapeVersion?: number;
   /** All shapes in the drawing */
   shapes: DrawShape[];
   /** Optional metadata */
@@ -51,7 +72,9 @@ export function createEmptyState(
 ): DrawingState {
   const now = new Date().toISOString();
   return {
+    format: DRAWING_STATE_FORMAT,
     version: DRAWING_STATE_VERSION,
+    shapeVersion: SHAPE_VERSION,
     shapes: [],
     metadata: {
       createdAt: now,
