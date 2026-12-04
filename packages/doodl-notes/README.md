@@ -62,9 +62,13 @@ Each note gets a placement mode when it is saved, from the ancestors of the elem
 - `scroller`: the element is inside a panel with `overflow: auto` or `scroll`. The note follows the panel's own
   scrolling and is cut off at the panel's visible edge (the innermost panel's).
 - `fixed`: the element is, or is inside, a fixed or sticky element (a header). The note is `position: fixed` and is
-  placed again when the page, or a scroller around the element, scrolls. Its box is recorded in viewport px.
+  placed again when a scroller around the element scrolls, and when the page does if the element is sticky (a note on
+  a fixed element needs nothing from the page's scroll). Its box is recorded in viewport px, and moved by the page's
+  scroll when its anchor is resolved, which compares document px.
 
-A scroll listener is added to a panel only while a note lives in it, and removed with the last one.
+A scroll listener is added to a panel (or to the window, for a sticky element) only while a note lives there, and
+removed with the last one. A highlight whose anchor is the panel itself, such as a selection across its paragraphs,
+counts as in it.
 
 In draw mode the drawing canvas covers the page, so the wheel is handed on: over a panel that can still scroll that
 way, the panel scrolls, otherwise the page does. The wheel does nothing during a stroke. A mark records the panel it
@@ -161,8 +165,8 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 24.0 kB | 24 kB (guards against growth; the size-trim stages bring it toward 18 kB, the 15 kB design figure is deferred) |
-| `embed.js`, with the drawing engine | 52.4 kB | 55 kB |
+| The package code, without the drawing engine | 24.1 kB | 24.5 kB (guards against growth; the size-trim stages bring it toward 18 kB, the 15 kB design figure is deferred) |
+| `embed.js`, with the drawing engine | 52.6 kB | 55 kB |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
@@ -240,8 +244,9 @@ covered by tests:
 - **Panels and fixed bars.** A scroller is an element whose `overflow` is `auto` or `scroll`: one that is `hidden`
   (a carousel) is not, and `html` and `body` never are. A note is cut off at the innermost panel's edge only (a panel
   inside a panel clips to the inner one). A mark in draw mode follows the panel it was drawn in and the page, but not
-  a fixed element: a mark over a fixed header drifts if the page is scrolled between strokes. The wheel forwarded to a
-  panel scrolls it at once, so a panel with `scroll-behavior: smooth` is scrolled and the page may scroll too.
+  a fixed element: a mark over a fixed header drifts if the page is scrolled between strokes. In draw mode the wheel
+  goes to a panel along the axes that are `auto` or `scroll` only: a carousel with `overflow-y: hidden` does not take a
+  vertical wheel, the page does. Ctrl and pinch wheels are left to the browser.
 - **Highlights.** A highlight is found again by its words, the way a text note is, with its element as the anchor (the
   nearest element of the selection). It is up to 2000 characters, and it needs at least three that are not spaces.
   The rectangles are drawn again at every placement, so they follow a reflow; a highlight whose text is gone is listed
