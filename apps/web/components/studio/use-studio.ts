@@ -260,9 +260,17 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       // the remembered shape style is the one of the drawing tools, not of the marker or the text note
       if (toolRef.current !== "text-highlight" && toolRef.current !== "text") shapeStyleRef.current = next;
       applyStyle(next);
+      styleSelectedRef.current(patch);
     },
     [applyStyle],
   );
+  // The style bar also restyles what is selected ("the shape follows at once"; the library's setStyle only sets the style
+  // of the next shape). The edits are gathered for a moment so dragging a slider is one history step, not fifty.
+  const styleSelectedRef = useRef<(patch: Partial<ShapeStyle>) => void>(() => {});
+  const selIdsRef = useRef<string[]>([]);
+  const entriesRef = useRef<ShapeEntry[]>([]);
+  const docKindRef = useRef<DocKind>("memo");
+  const stylePatchRef = useRef<{ patch: Partial<ShapeStyle>; timer: ReturnType<typeof setTimeout> | null }>({ patch: {}, timer: null });
 
   // ── text notes' font ────────────────────────────────────────────────────
   // INTERIM: the library cannot yet be told which font a new note gets (the libraries hub has been asked for a generic
@@ -294,6 +302,39 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     },
     [restyleText],
   );
+
+  styleSelectedRef.current = (patch) => {
+    const st = stylePatchRef.current;
+    st.patch = { ...st.patch, ...patch };
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(() => {
+      const merged = st.patch;
+      st.patch = {};
+      st.timer = null;
+      const ids = selIdsRef.current;
+      if (!ids.length) return;
+      // a note is plain filled text: the line colour is its colour, and it has no outline to widen
+      const styled = (sh: DrawShape): ShapeStyle => {
+        if (sh.type !== "text") return { ...sh.style, ...merged };
+        const { stroke, strokeWidth: _w, ...rest } = merged;
+        return { ...sh.style, ...rest, ...(stroke !== undefined && rest.fill === undefined ? { fill: stroke } : {}) };
+      };
+      if (docKindRef.current === "memo") {
+        const inst = doodlRef.current?.doodl;
+        for (const id of ids) {
+          const sh = doodlRef.current?.shapes.find((s) => s.id === id);
+          if (sh) inst?.updateShape(id, { style: styled(sh) } as Partial<DrawShape>);
+        }
+      } else {
+        const pages = new Map<number, Set<string>>();
+        for (const e of entriesRef.current) if (e.page !== undefined && ids.includes(e.shape.id)) (pages.get(e.page) ?? pages.set(e.page, new Set()).get(e.page)!).add(e.shape.id);
+        for (const [page, set] of pages) {
+          const c = ctrlOf(page);
+          if (c) c.setShapes(c.getShapes().map((sh) => (set.has(sh.id) ? ({ ...sh, style: styled(sh) } as DrawShape) : sh)));
+        }
+      }
+    }, 120);
+  };
 
   // ── memo shapes ─────────────────────────────────────────────────────────
   const [memoShapes, setMemoShapes] = useState<DrawShape[]>([]);
@@ -474,6 +515,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     () => (selectedIds.length === 1 ? (entries.find((e) => e.shape.id === selectedIds[0]) ?? null) : null),
     [entries, selectedIds],
   );
+  useEffect(() => {
+    selIdsRef.current = selectedIds;
+    entriesRef.current = entries;
+    docKindRef.current = doc;
+  }, [selectedIds, entries, doc]);
   // choosing a font changes the selected note too; selecting a note shows its own font
   const setTextStyle = useCallback(
     (patch: Partial<TextStyleChoice>) => {
