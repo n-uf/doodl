@@ -1,0 +1,380 @@
+/**
+ * Stage 3a acceptance, in real Chromium with real input, at DPR 1 and 2.
+ * See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+interface Tryout {
+  url: string;
+  close(): Promise<void>;
+}
+
+interface OverlayHandle {
+  state: string;
+  getDocument(): { notes: Array<Record<string, any>> };
+  unmount(): void;
+}
+declare global {
+  interface Window {
+    overlay?: OverlayHandle;
+    __slash?: number;
+    __keyListeners?: () => Record<string, number>;
+  }
+}
+
+let tryout: Tryout;
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+/** Wraps window key listeners, so a test can count them. Runs before the page's own scripts. */
+const COUNT_KEY_LISTENERS = () => {
+  const live = new Set<string>();
+  const ids = new WeakMap<object, number>();
+  let next = 1;
+  const key = (type: string, fn: unknown, capture: unknown): string => {
+    const target = fn as object;
+    if (!ids.has(target)) ids.set(target, next++);
+    const useCapture = typeof capture === "boolean" ? capture : Boolean((capture as { capture?: boolean } | undefined)?.capture);
+    return `${type}:${ids.get(target)}:${useCapture}`;
+  };
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  const isKey = (type: string) => type === "keydown" || type === "keyup" || type === "keypress";
+  window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+    if (isKey(type) && fn) live.add(key(type, fn, opts));
+    return add(type, fn, opts as AddEventListenerOptions);
+  }) as typeof window.addEventListener;
+  window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+    if (isKey(type) && fn) live.delete(key(type, fn, opts));
+    return remove(type, fn, opts as EventListenerOptions);
+  }) as typeof window.removeEventListener;
+  window.__keyListeners = () => {
+    const counts: Record<string, number> = {};
+    for (const entry of live) {
+      const type = entry.split(":")[0] as string;
+      counts[type] = (counts[type] ?? 0) + 1;
+    }
+    return counts;
+  };
+};
+
+for (const dpr of [1, 2]) {
+  describe(`overlay at DPR ${dpr}`, () => {
+    async function open(
+      query = "",
+      size = { width: 1440, height: 900 },
+    ): Promise<{ page: Page; errors: string[]; close(): Promise<void> }> {
+      const context = await browser.newContext({ viewport: size, deviceScaleFactor: dpr });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      await page.addInitScript(COUNT_KEY_LISTENERS);
+      await page.goto(tryout.url + query);
+      await page.waitForFunction(() => window.overlay !== undefined || /nomount/.test(location.search));
+      return { page, errors, close: () => context.close() };
+    }
+
+    const state = (page: Page) => page.evaluate(() => window.overlay?.state);
+    const notes = (page: Page) => page.evaluate(() => window.overlay!.getDocument().notes);
+    const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
+
+    /** Draw a loop around an element with the mouse (real events). */
+    async function circle(page: Page, target: Locator, pad = 14): Promise<void> {
+      const box = (await target.boundingBox())!;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      const rx = box.width / 2 + pad;
+      const ry = box.height / 2 + pad;
+      await page.mouse.move(cx + rx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 40; i++) {
+        const angle = (i / 40) * Math.PI * 2;
+        await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+      }
+      await page.mouse.up();
+      await page.waitForTimeout(50);
+    }
+
+    async function startDrawing(page: Page): Promise<void> {
+      await page.keyboard.press("Alt+Shift+D");
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+    }
+
+    async function save(page: Page, comment: string): Promise<void> {
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.locator(".comment textarea").type(comment);
+      await page.locator('.comment button[type="submit"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+    }
+
+    const noteCanvas = (page: Page) => page.locator(".note canvas").first();
+
+    it("circles the pricing button, takes a comment with Backspace edits, and keeps the note on the button after a reflow", async () => {
+      const { page, errors, close } = await open();
+      await cta(page).scrollIntoViewIfNeeded();
+      await startDrawing(page);
+      await circle(page, cta(page));
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+
+      const field = page.locator(".comment textarea");
+      await field.type("Make this bluee");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("!");
+      await page.keyboard.press("Backspace");
+      expect(await field.inputValue()).toBe("Make this blue");
+      await page.locator('.comment button[type="submit"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+
+      const saved = await notes(page);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]!.comment).toBe("Make this blue");
+      expect(saved[0]!.words).toContain("Start free trial");
+      expect(saved[0]!.mode).toBe("document");
+
+      const covers = async () => {
+        await page.waitForTimeout(150);
+        const note = (await noteCanvas(page).boundingBox())!;
+        const button = (await cta(page).boundingBox())!;
+        const cx = button.x + button.width / 2;
+        const cy = button.y + button.height / 2;
+        return cx > note.x && cx < note.x + note.width && cy > note.y && cy < note.y + note.height;
+      };
+      expect(await covers()).toBe(true);
+
+      // Reflow from 1440 to 390: the note follows its anchor.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await cta(page).scrollIntoViewIfNeeded();
+      expect(await covers()).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await cta(page).scrollIntoViewIfNeeded();
+      expect(await covers()).toBe(true);
+
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("changes nothing on the page while idle, and adds exactly one window key listener", async () => {
+      const snapshot = (page: Page) =>
+        page.evaluate(() => {
+          const rows: string[] = [];
+          for (const element of Array.from(document.querySelectorAll("*"))) {
+            if (element.localName === "doodl-notes") continue;
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            let css = "";
+            for (let i = 0; i < style.length; i++) css += `${style[i]}:${style.getPropertyValue(style[i]!)};`;
+            rows.push(`${element.localName}|${rect.x},${rect.y},${rect.width},${rect.height}|${css}`);
+          }
+          const root = document.documentElement;
+          return {
+            rows,
+            scroll: [root.scrollWidth, root.scrollHeight],
+            keys: window.__keyListeners!(),
+            htmlChildren: Array.from(root.children).filter((c) => c.localName !== "doodl-notes").length,
+            htmlAttributes: root.getAttributeNames().sort().join(","),
+            bodyAttributes: document.body.getAttributeNames().sort().join(","),
+            bodyStyle: document.body.getAttribute("style"),
+            historyLength: history.length,
+            pushState: String(history.pushState).includes("[native code]"),
+          };
+        });
+
+      const bare = await open("?nomount");
+      const without = await snapshot(bare.page);
+      await bare.close();
+
+      const mounted = await open();
+      expect(await mounted.page.locator("doodl-notes").count()).toBe(1);
+      const withOverlay = await snapshot(mounted.page);
+
+      expect(withOverlay.rows).toEqual(without.rows);
+      expect(withOverlay.scroll).toEqual(without.scroll);
+      expect(withOverlay.htmlChildren).toBe(without.htmlChildren);
+      expect(withOverlay.htmlAttributes).toBe(without.htmlAttributes);
+      expect(withOverlay.bodyAttributes).toBe(without.bodyAttributes);
+      expect(withOverlay.bodyStyle).toBe(without.bodyStyle);
+      expect(withOverlay.pushState).toBe(true);
+      expect(withOverlay.historyLength).toBe(without.historyLength);
+
+      // The page's own "/" listener is the baseline; the overlay adds the toggle and nothing else.
+      expect(without.keys).toEqual({ keydown: 1 });
+      expect(withOverlay.keys).toEqual({ keydown: 2 });
+
+      // A draw session adds the core's listeners; leaving it removes every one.
+      await startDrawing(mounted.page);
+      const during = await mounted.page.evaluate(() => window.__keyListeners!());
+      expect(during.keydown).toBeGreaterThan(2);
+      await mounted.page.keyboard.press("Escape");
+      expect(await state(mounted.page)).toBe("idle");
+      expect(await mounted.page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 2 });
+      expect(await snapshot(mounted.page).then((s) => s.rows)).toEqual(without.rows);
+
+      // With no toggle key there is no overlay key listener at all while idle.
+      await mounted.page.evaluate(() => {
+        window.overlay!.unmount();
+        window.overlay = (window as any).doodlNotes.mount({ toggleKey: false });
+      });
+      expect(await mounted.page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 1 });
+
+      // Unmounting removes the host and the listener.
+      await mounted.page.evaluate(() => (window as any).doodlNotes.unmount());
+      expect(await mounted.page.locator("doodl-notes").count()).toBe(0);
+      expect(await mounted.errors).toEqual([]);
+      await mounted.close();
+    });
+
+    it("does not scroll on the wheel during a stroke, and scrolls on it between strokes", async () => {
+      const { page, errors, close } = await open();
+      await startDrawing(page);
+      await page.mouse.move(300, 300);
+      await page.mouse.down();
+      await page.mouse.move(400, 360);
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(250);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      await page.mouse.move(500, 380);
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+      // No cancel line: nothing scrolled.
+      expect(await page.locator(".status").textContent()).toBe("");
+
+      await page.mouse.wheel(0, 300);
+      await page.waitForFunction(() => scrollY > 0);
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("cancels a stroke when the page scrolled in the middle of it", async () => {
+      const { page, errors, close } = await open();
+      await startDrawing(page);
+      await page.mouse.move(300, 300);
+      await page.mouse.down();
+      await page.mouse.move(400, 360);
+      await page.evaluate(() => window.scrollBy(0, 200));
+      await page.mouse.move(500, 380);
+      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".status")!.textContent !== "");
+      expect(await page.locator(".status").textContent()).toBe("Stroke cancelled: the page scrolled");
+
+      // Nothing was kept: saving finds no marks.
+      await page.locator('button[data-action="done"]').click();
+      expect(await page.locator(".status").textContent()).toBe("Draw something first");
+      expect(await state(page)).toBe("drawing");
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("keeps marks over their content when the page scrolls between strokes, so a commit lands on the right element", async () => {
+      const { page, errors, close } = await open();
+      await cta(page).evaluate((el) => el.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(100);
+      await startDrawing(page);
+      await circle(page, cta(page));
+      const before = await page.evaluate(() => scrollY);
+      await page.mouse.move(700, 400);
+      await page.mouse.wheel(0, 180);
+      await page.waitForFunction((y) => scrollY > y, before);
+      await page.waitForTimeout(150);
+      await save(page, "after a scroll");
+
+      const [note] = await notes(page);
+      expect(note!.words).toContain("Start free trial");
+      expect(note!.target.element.name ?? note!.target.element.tag).toBeTruthy();
+      await page.waitForTimeout(150);
+      const canvas = (await noteCanvas(page).boundingBox())!;
+      const button = (await cta(page).boundingBox())!;
+      const cx = button.x + button.width / 2;
+      const cy = button.y + button.height / 2;
+      expect(cx > canvas.x && cx < canvas.x + canvas.width && cy > canvas.y && cy < canvas.y + canvas.height).toBe(true);
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("does not let the page's own shortcuts see keys typed in the comment field", async () => {
+      const { page, errors, close } = await open();
+      await startDrawing(page);
+      await page.locator('button[data-tool="rect"]').click();
+      await page.mouse.move(300, 300);
+      await page.mouse.down();
+      await page.mouse.move(380, 340, { steps: 5 });
+      await page.mouse.up();
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.locator(".comment textarea").type("a/b/c");
+      expect(await page.locator(".comment textarea").inputValue()).toBe("a/b/c");
+      expect(await page.evaluate(() => window.__slash)).toBe(0);
+      await page.locator('.comment button[type="submit"]').click();
+
+      // The page's shortcut still works once the field is gone.
+      await page.keyboard.press("/");
+      expect(await page.evaluate(() => window.__slash)).toBe(1);
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("clamps a drag past the viewport edge to the viewport", async () => {
+      const { page, errors, close } = await open();
+      await startDrawing(page);
+      await page.locator('button[data-tool="rect"]').click();
+      const size = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight }));
+      await page.mouse.move(size.w - 120, size.h - 120);
+      await page.mouse.down();
+      await page.mouse.move(size.w + 200, size.h + 200, { steps: 5 });
+      await page.mouse.up();
+      await save(page, "edge");
+
+      const [note] = await notes(page);
+      const shape = note!.shapes[0];
+      const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+      // Anchor px back to viewport px.
+      const right = shape.x + shape.width + note!.target.box.x - scroll.x;
+      const bottom = shape.y + shape.height + note!.target.box.y - scroll.y;
+      expect(right).toBeLessThanOrEqual(size.w + 0.5);
+      expect(bottom).toBeLessThanOrEqual(size.h + 0.5);
+      expect(right).toBeGreaterThan(size.w - 5);
+      await page.waitForTimeout(150);
+      const canvas = (await noteCanvas(page).boundingBox())!;
+      // The canvas adds the stroke's own half width (4 px with its margin) and no more.
+      expect(canvas.x + canvas.width).toBeLessThanOrEqual(size.w + 5);
+      expect(canvas.y + canvas.height).toBeLessThanOrEqual(size.h + 5);
+      expect(errors).toEqual([]);
+      await close();
+    });
+
+    it("leaves draw mode on Escape, discarding the marks and removing the canvas", async () => {
+      const { page, errors, close } = await open();
+      await startDrawing(page);
+      await page.mouse.move(300, 300);
+      await page.mouse.down();
+      await page.mouse.move(380, 340);
+      await page.mouse.up();
+      expect(await page.locator("canvas.draw").count()).toBe(1);
+      await page.keyboard.press("Escape");
+      expect(await state(page)).toBe("idle");
+      expect(await page.locator("canvas.draw").count()).toBe(0);
+      expect(await notes(page)).toHaveLength(0);
+      expect(errors).toEqual([]);
+      await close();
+    });
+  });
+}

@@ -24,7 +24,29 @@ and the anchoring, which needs a browser DOM (`anchor.ts`):
 - `resolveTargets` (and `resolveTarget` for one note) finds those anchors again after the page changes, as `exact`,
   `text` or `lost`. Resolve every note of a page in one call: the page's text is read once and shared.
 
-The overlay that draws on a page comes in a later stage.
+The overlay that draws on a page is being built in stages. Stage 3a, the overlay and the draw session, is in:
+
+- `mount(options?)` puts a shadow-DOM host on the page and returns a handle; `unmount()` removes everything it added.
+  Press Alt+Shift+D (set `toggleKey`, or `false` for none) or the "Add a note" button, draw with the pen, oval or box,
+  press "Save note" (or Enter), type a comment and "Add note". Escape leaves draw mode.
+- While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is touched, the
+  only window listener is the toggle key's `keydown` (none with `toggleKey: false`), and nothing runs per frame.
+- Notes live in memory in a `NotesDocument` (`overlay.getDocument()`). Saving, "Copy for agent", SPA routes and the
+  `embed.js` script come in stage 3b.
+- Marks can't leave the window: they are clamped to the viewport on save. The wheel doesn't scroll during a stroke,
+  a stroke the page scrolled under is cancelled, and marks follow the page between strokes (undo works within one
+  scroll position).
+- Mouse input only for now (the core's pointer driver is not wired in); no touch or pen.
+
+## Try the overlay
+
+```sh
+pnpm --filter @n-uf/doodl-notes try        # builds the fixture bundle, serves it on a free port in 5320-5329
+```
+
+It prints the URL (for example `http://127.0.0.1:5320/`), a pricing page with a global "/" shortcut. The checks that
+drive it with real mouse, wheel and keyboard input run with `pnpm --filter @n-uf/doodl-notes test:e2e` (set
+`DOODL_CHROMIUM` to use a Chromium other than Playwright's default).
 
 ## One document at a time
 
