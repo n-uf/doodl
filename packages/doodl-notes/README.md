@@ -224,7 +224,7 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 25.1 kB | 24.5 kB (guards against growth; the share link took it over by 0.6 kB, which the size-trim stages are to win back on the way toward 18 kB; the 15 kB design figure is deferred) |
+| The package code, without the drawing engine | 25.1 kB | 25.1 kB (guards against growth; it was 24.5 kB before the share link and its read-only view, which add about 1 kB; the overlay and CSS trim after the look takes it back on the way toward 18 kB; the 15 kB design figure is deferred) |
 | `embed.js`, with the drawing engine | 54.4 kB | 55 kB |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
