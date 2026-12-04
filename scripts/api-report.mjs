@@ -19,7 +19,7 @@
  *   3. A name exported by two packages is the same declaration re-exported, or it is
  *      on COLLISION_ALLOWLIST below with a reason; an allowlist entry that lists this
  *      package but no longer collides is a failure (remove it).
- *   4. The core's size budgets (gzip of a minified esbuild bundle of named imports).
+ *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports).
  *
  * A published package is one under packages/ whose package.json is not private.
  * Private packages (today @n-uf/doodl-notes) are left out of the report.
@@ -28,9 +28,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { gzip as pakoGzip } from "pako";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGES_DIR = path.join(ROOT, "packages");
@@ -443,6 +443,17 @@ export function staleAllowlistEntries(pkgName, namesByPackage, allowlist = COLLI
     .map((e) => `COLLISION_ALLOWLIST entry \`${e.name}\` no longer collides between ${e.packages.join(", ")}. Remove it from scripts/api-report.mjs.`);
 }
 
+/**
+ * The gzip size of a bundle, in bytes, computed with pako (a JavaScript port of
+ * zlib) at level 9, not with `node:zlib`: Node builds link different zlibs
+ * (Homebrew's on a Mac, Chromium's in the official binaries) that differ by
+ * 60 to 130 bytes on these bundles, so the same code measured differently on a
+ * laptop and in CI. pako gives every machine the same number.
+ */
+export function gzipBytes(bytes) {
+  return pakoGzip(bytes, { level: 9 }).length;
+}
+
 async function checkBudgets(pkg, exported) {
   if (pkg.name !== CORE) return { problems: [], info: [] };
   const problems = [];
@@ -475,7 +486,7 @@ async function checkBudgets(pkg, exported) {
       write: false,
       logLevel: "silent",
     });
-    const gzip = zlib.gzipSync(result.outputFiles[0].contents, { level: 9 }).length;
+    const gzip = gzipBytes(result.outputFiles[0].contents);
     const line = `size "${budget.label}" (${budget.names.join(", ")}): ${(gzip / 1000).toFixed(1)} kB gzip, budget ${(budget.maxGzipBytes / 1000).toFixed(1)} kB`;
     if (gzip > budget.maxGzipBytes) problems.push(`${line}: over budget.`);
     else info.push(line);

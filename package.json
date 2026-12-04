@@ -18,6 +18,7 @@
     "version:bump": "node ./scripts/calendar-version-bump.mjs --apply"
   },
   "devDependencies": {
+    "pako": "^3.0.3",
     "turbo": "^2.8.19"
   },
   "pnpm": {

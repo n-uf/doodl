@@ -11,6 +11,9 @@ importers:
 
   .:
     devDependencies:
+      pako:
+        specifier: ^3.0.3
+        version: 3.0.3
       turbo:
         specifier: ^2.8.19
         version: 2.10.7
