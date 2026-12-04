@@ -46,6 +46,7 @@ const notes = mount({ toggleKey: "Alt+Shift+D", theme: "auto" }); // notes.unmou
 2. Press "Save note" (or Enter), type a comment, press "Add note" (or Ctrl/Cmd+Enter).
 3. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
    `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file.
+4. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 Nothing is ever sent anywhere. The brief and the file are copied or saved when you press the button, and then it is up
 to you what you paste them into.
@@ -62,11 +63,42 @@ to you what you paste them into.
   the new path are shown, and their anchors are found again. A hash route (`#/pricing`) counts as part of the path; a
   plain anchor (`#pricing`) does not.
 
+### When the page has changed
+
+Each note is found on the page again when it loads and after every reflow. What the overlay shows depends on how:
+
+- `exact`: the element is where it was and says the same. The note is drawn on it.
+- `text`: found again by its words (the element moved or was re-rendered). Drawn on the nearest element of the
+  recorded kind and size.
+- `moved`: the element is where it was, but what it says has changed. Drawn on it, with a "page changed here" tag.
+- `lost`: not found. The note is **never dropped**: it is drawn dashed where it was recorded (its place in the
+  document, scaled by the window width over the width it was drawn at), listed in the "Not shown here" panel with its
+  comment, and still exported (with `status: "lost"`). Notes made by a newer doodl that this version cannot show
+  (an unknown `kind` or `mode`) are listed there too, and written back unchanged on export.
+- A note with a late anchor (an element that only exists after the page's script ran) is looked for again every
+  250 ms for about 2 s before it counts as lost. After that, any change to the page that brings the element back finds
+  it again by itself.
+- When the window is on the other side of 640 px from the one the note was drawn in (1440 px, viewed at 390 px), the
+  note carries a "drawn at 1440 px" tag, because its marks are scaled by the anchor's width, clamped to 0.5 to 2.
+
+### Files
+
+"Download notes" writes the notes (with each note's status at that moment); "Import notes" reads one back, from a file
+or pasted JSON, through `parseNotes`, and merges it into the notes of the current path **by note id**:
+
+- an id that is not on the page yet is added;
+- the same note (same id, comment and time) is left alone, so importing a file twice changes nothing;
+- the same id with another comment or time is not imported: **your note is kept**, and the message says which;
+- a file that is not a notes file (not JSON, another format, a newer version, a broken note) changes nothing, and the
+  message says why. The same goes for `overlay.importNotes(text)`, which returns `{ ok, added, message }`.
+
+Imported notes are autosaved like any other.
+
 ### What the agent gets
 
 The brief is Markdown from `buildAgentBrief`, with each note's comment, element, selector, element path, selected
-text, nearby text, what was drawn, and its status as worked out at export time (`exact`, `text` or `lost`). The notes
-JSON is attached under it.
+text, nearby text, what was drawn, and its status as worked out at export time (`exact`, `text`, `moved` or `lost`).
+The notes JSON is attached under it.
 
 ## The overlay's API
 
@@ -75,7 +107,8 @@ JSON is attached under it.
 - Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `launcher` (`false` hides the buttons), `theme`,
   `onChange`.
 - Handle: `toggle()`, `startDrawing()`, `stopDrawing()`, `getDocument()` (the notes of the current path),
-  `getBrief()`, `copyForAgent()`, `downloadBrief()`, `downloadNotes()`, `save()`, `unmount()`.
+  `getBrief()`, `copyForAgent()`, `downloadBrief()`, `downloadNotes()`, `importNotes(text)`, `save()`, `unmount()`.
+  `state` is `idle`, `drawing`, `commenting` or `importing` (the import panel is open).
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
   `history` is patched, the only key listener on the window is the toggle key's `keydown` (none with
   `toggleKey: false`), and nothing runs per frame. The path check is one timer every 500 ms.
@@ -104,9 +137,9 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 20.3 kB | 22 kB (guards against growth; the 15 kB design figure is deferred to a trimming stage) |
-| `embed.js`, with the drawing engine | 47.5 kB | 55 kB |
-| `@n-uf/doodl-notes/format` | 4.6 kB | |
+| The package code, without the drawing engine | 21.9 kB | 22 kB (guards against growth; the 15 kB design figure is deferred to a trimming stage) |
+| `embed.js`, with the drawing engine | 49.1 kB | 55 kB |
+| `@n-uf/doodl-notes/format` | 4.5 kB | |
 
 The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `embed.js`.
 
@@ -118,15 +151,19 @@ pnpm --filter @n-uf/doodl-notes try        # builds the fixture bundles, serves 
 
 It prints the URL (for example `http://127.0.0.1:5320/`): a pricing page with the script tag at the end and a global
 "/" shortcut. `/spa/pricing` is a single-page app routed with `history.pushState`, `/animated.html` animates inline
-styles every 16 ms. The checks that drive them with real mouse, wheel and keyboard input run with
+styles every 16 ms, and `/?late=800` adds the Pro plan's button by script 800 ms after the page loads (a late anchor). The checks that drive them with real mouse, wheel and keyboard input run with
 `pnpm --filter @n-uf/doodl-notes test:e2e` (they use Playwright's own Chromium; set `DOODL_CHROMIUM` to use another).
 
 ## Anchoring
 
 - `createTarget` ties a note to the smallest element that holds 80 % of its box, with a CSS selector, a text quote,
   a fingerprint and facts for the brief;
+- a note that is one **closed** mark (an oval, a box, or a pen loop whose ends meet) is tied to what it **encloses**
+  instead, when that is one element (a loose oval around a button anchors to the button, not to its card): pass the
+  marks as `shapes` (viewport px). An underline, a note of several marks, a circle around empty space and a circle
+  around two buttons keep the 80 % rule;
 - `resolveTargets` (and `resolveTarget` for one note) finds those anchors again after the page changes, as `exact`,
-  `text` or `lost`. Resolve every note of a page in one call: the page's text is read once and shared.
+  `text`, `moved` or `lost`. Resolve every note of a page in one call: the page's text is read once and shared.
 
 ### What a target never holds
 
