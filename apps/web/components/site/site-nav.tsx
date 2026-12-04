@@ -42,6 +42,9 @@ export function SiteNav(): React.ReactElement {
           })}
         </nav>
         <div className="ds-nav-foot">
+          <p className="ds-nav-blog">
+            <NavLink href="/blog">Blog</NavLink>
+          </p>
           <ThemeControls />
         </div>
       </div>
