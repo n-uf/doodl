@@ -25,11 +25,12 @@ export type KeyboardCommand = "undo" | "redo" | "delete" | "escape";
  */
 export interface KeyboardDriverCallbacks {
   /**
-   * Called when a command is detected. Return true when the command acted
-   * (the driver then calls preventDefault); return false to leave the key to
-   * the page, e.g. a read-only instance or nothing to undo.
+   * Called when a command is detected. The driver calls preventDefault unless
+   * the handler returns exactly `false`: return false to leave the key to the
+   * page (e.g. a read-only instance or nothing to undo). A handler that
+   * returns nothing (void) keeps the earlier behaviour and prevents.
    */
-  onCommand?: (command: KeyboardCommand) => boolean;
+  onCommand?: (command: KeyboardCommand) => boolean | void;
   /** Called when modifiers change */
   onModifiersChange?: (modifiers: DrawModifiers) => void;
 }
@@ -180,10 +181,12 @@ export class KeyboardDriver {
     // Detect commands
     const command = this._detectCommand(event);
     if (command) {
-      // Cancel the browser's own handling only when the command acted, so a
-      // read-only instance does not eat Backspace or Ctrl+Z from the page.
-      const acted = this._callbacks.onCommand?.(command) ?? false;
-      if (acted) event.preventDefault();
+      // Cancel the browser's own handling unless the handler says it did not
+      // act, so a read-only instance does not eat Backspace or Ctrl+Z from the
+      // page. Only an explicit `false` opts out, so handlers that return
+      // nothing keep working as before.
+      const handler = this._callbacks.onCommand;
+      if (handler && handler(command) !== false) event.preventDefault();
     }
   }
 
