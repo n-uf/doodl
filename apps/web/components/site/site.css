@@ -754,28 +754,6 @@
   font-weight: 550;
 }
 
-/* ===================== home band (below the studio) ===================== */
-.dl.ds.ds-band {
-  display: block;
-  min-height: 0;
-  background-attachment: scroll;
-  scroll-margin-top: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
-}
-.ds .ds-band-in {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: clamp(10px, 2.4vw, 28px);
-}
-.ds-band .ds-sheet {
-  padding: clamp(24px, 4vw, 52px) clamp(20px, 5vw, 56px) clamp(28px, 4vw, 48px);
-}
-
 /* ===================== wide: contents column ===================== */
 /* the sheet itself must have room for the text and the column (container query: the navigation takes 288 px) */
 @container ds-sheet (min-width: 960px) {
@@ -938,9 +916,6 @@
   }
   .ds .ds-sheet {
     border-radius: 20px;
-  }
-  .ds .ds-band-in {
-    padding: 8px;
   }
 }
 @media (max-width: 640px) {
