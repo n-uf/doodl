@@ -1,0 +1,62 @@
+/**
+ * PDF.js text layer CSS for pdfjs-dist 5.x + react-pdf 10.x
+ *
+ * Scoped to `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders, so a
+ * `.textLayer` that is not a doodl PDF page (another viewer on the same page)
+ * keeps its own styles.
+ *
+ * pdfjs-dist 5.x sets CSS variables on each span:
+ * - --font-height: font size in base PDF units (72 DPI)
+ * - --scale-x: horizontal scale factor for character width
+ * - --rotate: rotation angle
+ *
+ * react-pdf 10.x sets on the Page container:
+ * - --scale-factor: 1 (base)
+ * - --user-unit: {scale} (zoom level)
+ * - --total-scale-factor: calc(var(--scale-factor) * var(--user-unit))
+ *
+ * Font size must be multiplied by --total-scale-factor to scale with zoom.
+ *
+ * `PdfAnnotationPage` also imports react-pdf's `TextLayer.css` (absolute
+ * overlay + `color: transparent`). This file adds the pdfjs-5 font scaling and
+ * keeps glyphs invisible but selectable as a safety net.
+ *
+ * Importing: `PdfAnnotationPage` imports this file itself when your bundler
+ * handles CSS imports from packages (Next.js, Vite). If it does not, import
+ * `@n-uf/doodl-react-pdf/styles/text-layer.css` once yourself.
+ */
+
+/* =============================================================================
+ * TEXT LAYER SPANS - Apply CSS variables from PDF.js
+ * ============================================================================= */
+
+[data-doodl-page] .textLayer :is(span, br) {
+  /* Invisible but selectable / hit-testable (find, text-highlight) */
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+[data-doodl-page] .textLayer span {
+  /* Font size scaled by total scale factor (base font-height * zoom) */
+  font-size: calc(var(--font-height) * var(--total-scale-factor, 1)) !important;
+
+  /* Transform from PDF.js inline styles (horizontal stretch + rotation) */
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1));
+  transform-origin: 0 0;
+}
+
+/* =============================================================================
+ * SELECTION STYLES
+ * ============================================================================= */
+
+[data-doodl-page] .textLayer ::selection {
+  color: blue !important;
+  -webkit-text-fill-color: blue !important;
+  background: rgba(255, 255, 0, 0.5) !important;
+}
+
+[data-doodl-page] .textLayer span::selection {
+  color: blue !important;
+  -webkit-text-fill-color: blue !important;
+  background: rgba(255, 255, 0, 0.5) !important;
+}

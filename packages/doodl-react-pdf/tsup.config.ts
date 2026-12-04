@@ -1,4 +1,9 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "tsup";
+
+const root = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   entry: {
@@ -26,5 +31,15 @@ export default defineConfig({
     options.banner = {
       js: '"use client";',
     };
+  },
+  // The text-layer stylesheet is a public subpath export
+  // (`@n-uf/doodl-react-pdf/styles/text-layer.css`).
+  async onSuccess() {
+    const destDir = join(root, "dist");
+    mkdirSync(destDir, { recursive: true });
+    copyFileSync(
+      join(root, "src/styles/text-layer.css"),
+      join(destDir, "text-layer.css")
+    );
   },
 });

@@ -1,4 +1,13 @@
 /**
+ * DEPRECATED: this file moved to `@n-uf/doodl-react-pdf/styles/text-layer.css`,
+ * where it is scoped to `[data-doodl-page]` so it no longer restyles every
+ * `.textLayer` on the page. `PageAnnotationLayer` stopped importing it, and
+ * `PdfAnnotationPage` imports the new one by itself.
+ *
+ * This path is kept for one release for consumers who used the page layer
+ * without react-pdf and imported it by hand; it is still the old global rule
+ * set, unchanged. It will be removed in the next release.
+ *
  * PDF.js Text Layer CSS for pdfjs-dist 5.x + react-pdf 10.x
  *
  * pdfjs-dist 5.x sets CSS variables on each span:

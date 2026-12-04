@@ -144,7 +144,7 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
   renderTextLayer,
 }) => {
   return (
-    <div className="relative shadow-lg">
+    <div className="shadow-lg" style={{ position: "relative" }}>
       <PdfAnnotationPage
         pageNumber={pageNumber}
         scale={scale}
@@ -407,8 +407,12 @@ export const PdfAnnotationViewer = React.forwardRef<
           {viewMode === "scroll" ? (
             // Scroll mode: all pages
             <div
-              className="flex flex-col items-center"
-              style={{ gap: pageGap }}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: pageGap,
+              }}
             >
               {pageNumbers.map((pageNum) => (
                 <ScrollModePage
