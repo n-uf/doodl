@@ -167,6 +167,23 @@ describe("takeFragment", () => {
     }
   });
 
+  it("hands Next a copy of its state without the __NA mark (so Next adopts the address), and leaves the state it was given alone", () => {
+    const state = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" };
+    const { win, calls } = windowAt(`https://example.com/a?x=1${LINK_KEY}abc`, state);
+    expect(takeFragment(win)).toBe("abc");
+    expect(calls).toEqual([[{ __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" }, "", "https://example.com/a?x=1"]]);
+    expect(calls[0]![0]).not.toBe(state);
+    expect(state).toEqual({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [1, 2], other: "kept" });
+    // Another state (and no state at all) goes through as it is.
+    const plain = windowAt(`https://example.com/a${LINK_KEY}abc`, null);
+    takeFragment(plain.win);
+    expect(plain.calls[0]![0]).toBeNull();
+    const pages = { _N: true, url: "/a" };
+    const other = windowAt(`https://example.com/a${LINK_KEY}abc`, pages);
+    takeFragment(other.win);
+    expect(other.calls[0]![0]).toBe(pages);
+  });
+
   it("still returns the payload when the page may not change its address", () => {
     const { win } = windowAt(`https://example.com/a${LINK_KEY}abc`);
     win.history.replaceState = () => {
