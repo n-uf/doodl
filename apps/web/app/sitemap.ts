@@ -4,7 +4,8 @@ import { canonicalUrl } from "@/lib/jsonld";
 import { SITE_PAGES } from "@/lib/site-types";
 
 /**
- * The pages that exist and answer 200: home, docs hub, four guides, comparison. `lastModified` is each page's own
+ * The pages that exist and answer 200: home, docs hub, four guides, comparison, the blog index and its article.
+ * `lastModified` is each page's own
  * `updated` date from its copy file, never the build date. The gallery, settings and button demo are private
  * (see PRIVATE_PATHS in site.ts) and the two reserved paths in site-types.ts are not built.
  */
