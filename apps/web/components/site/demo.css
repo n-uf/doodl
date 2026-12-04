@@ -1,0 +1,416 @@
+/*
+ * The live demos (loaded with the demo chunks only). Everything is scoped under `.ds-demo`, classes are prefixed
+ * `ds-demo`. Colours come from the root's tokens (--sheet, --glass, --ink, --mute, --line, --line2, --hover, --bg2,
+ * --paper, --sel), with light-theme fallbacks. The demo fills the fixed-size box of lazy-demo.css (height:100%), so
+ * the columns and rows below are sized from that box and nothing depends on the loaded content.
+ * Layout switches on the width of the `ds-lazy` container (two columns from 640px), not on the viewport.
+ */
+.ds-demo {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  color: var(--ink, #1c1a1e);
+  font: 13.5px/1.4 ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.ds-demo *,
+.ds-demo *::before,
+.ds-demo *::after {
+  box-sizing: border-box;
+}
+.ds-demo code {
+  font: 12px ui-monospace, "JetBrains Mono", Menlo, monospace;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+  color: var(--ink, #1c1a1e);
+}
+
+/* ── toolbar ── */
+.ds-demo .ds-demo-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  min-height: 44px;
+  border-radius: 14px;
+  background: var(--glass, rgba(255, 255, 255, 0.78));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ds-demo .ds-demo-bar::-webkit-scrollbar {
+  display: none;
+}
+.ds-demo .ds-demo-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink, #1c1a1e);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 0.14s, color 0.14s, opacity 0.14s;
+}
+.ds-demo .ds-demo-btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+.ds-demo .ds-demo-btn:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+.ds-demo .ds-demo-btn[aria-pressed="true"] {
+  background: var(--ink, #1c1a1e);
+  color: var(--paper, #fbfaf8);
+}
+.ds-demo .ds-demo-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.ds-demo button:focus-visible,
+.ds-demo pre:focus-visible {
+  outline: 2px solid var(--sel, #2f6df6);
+  outline-offset: 2px;
+}
+.ds-demo .ds-demo-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line2, rgba(28, 26, 30, 0.2));
+}
+@container ds-lazy (max-width: 420px) {
+  .ds-demo .ds-demo-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .ds-demo .ds-demo-sep {
+    margin: 0 2px;
+  }
+}
+
+/* ── the canvas board (text and json demos) ── */
+.ds-demo .ds-demo-board {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ds-demo .ds-demo-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+/* the sample page: always a light paper, like the studio's memo, so the ink multiplies over the text */
+.ds-demo .ds-demo-paper {
+  background: #fff;
+  color: #1a1a1e;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+[data-theme="dark"] .ds-demo .ds-demo-paper {
+  background: #e9e8e6;
+}
+.ds-demo .ds-demo-cv {
+  mix-blend-mode: multiply;
+  /* the drawing surface owns touch gestures (the rest of the page still scrolls); the library sets it too, but not reliably after a re-render */
+  touch-action: none;
+}
+.ds-demo .ds-demo-layer {
+  overflow: hidden;
+}
+.ds-demo .ds-demo-text {
+  padding: 22px 26px;
+  font: 15px/1.65 ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  color: #1a1a1e;
+}
+.ds-demo .ds-demo-text h3 {
+  margin: 0 0 0.45em;
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.ds-demo .ds-demo-text p {
+  margin: 0;
+}
+@container ds-lazy (max-width: 520px) {
+  .ds-demo .ds-demo-text {
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+}
+.ds-demo .ds-demo-cap {
+  flex: none;
+  margin: 0;
+  padding: 0 4px 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mute, #7a7580);
+}
+.ds-demo .ds-demo-note {
+  white-space: normal;
+}
+
+/* ── the json demo: canvas left, state right (stacked on a narrow container) ── */
+.ds-demo--json .ds-demo-board {
+  flex: 0 0 300px;
+}
+.ds-demo--json > .ds-demo-side {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+@container ds-lazy (min-width: 640px) {
+  .ds-demo--json {
+    flex-direction: row;
+  }
+  .ds-demo--json .ds-demo-board {
+    flex: 1.15 1 0;
+  }
+  .ds-demo--json > .ds-demo-side {
+    flex: 1 1 0;
+  }
+}
+.ds-demo .ds-demo-h {
+  margin: 0 0 8px;
+  font: 600 12px/1.3 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--mute, #7a7580);
+}
+.ds-demo .ds-demo-json {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.ds-demo .ds-demo-json pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--bg2, #efece9);
+  color: var(--ink, #1c1a1e);
+  font: 11.5px/1.5 ui-monospace, "JetBrains Mono", Menlo, monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+.ds-demo .ds-demo-copy {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sheet, var(--card, #fbfaf8));
+  color: var(--ink, #1c1a1e);
+  font: 500 12px/1 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  box-shadow: inset 0 0 0 1px var(--line2, rgba(28, 26, 30, 0.2));
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ds-demo .ds-demo-copy:hover {
+  background: var(--hover2, rgba(28, 26, 30, 0.1));
+}
+.ds-demo .ds-demo-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── the pdf demo: page left, lists right (stacked on a narrow container) ── */
+.ds-demo--pdf .ds-demo-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 470px minmax(0, 1fr);
+}
+@container ds-lazy (min-width: 640px) {
+  .ds-demo--pdf .ds-demo-body {
+    grid-template-columns: minmax(0, 1fr) 250px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+.ds-demo .ds-demo-pages {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bg2, #efece9);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
+}
+.ds-demo .ds-demo-pcont {
+  position: relative;
+}
+.ds-demo .react-pdf__Page {
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+[data-theme="dark"] .ds-demo .react-pdf__Page__canvas {
+  filter: brightness(0.9);
+}
+.ds-demo .ds-demo-msg {
+  padding: 24px;
+  text-align: center;
+  color: var(--mute, #7a7580);
+  font-size: 13.5px;
+}
+.ds-demo--pdf .ds-demo-side {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ds-demo .ds-demo-list {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 8px;
+  border-radius: 12px;
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+.ds-demo .ds-demo-count {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--hover2, rgba(28, 26, 30, 0.1));
+  color: var(--ink, #1c1a1e);
+  font-weight: 500;
+}
+.ds-demo .ds-demo-empty {
+  margin: 0;
+  color: var(--mute, #7a7580);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.ds-demo .ds-demo-list ol {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.ds-demo .ds-demo-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line, rgba(28, 26, 30, 0.09));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.ds-demo .ds-demo-list li:first-child {
+  border-top: 0;
+}
+.ds-demo .ds-demo-list q {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+  quotes: "\201C" "\201D";
+}
+.ds-demo .ds-demo-list li button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mute, #7a7580);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ds-demo .ds-demo-list li button:hover {
+  background: var(--hover2, rgba(28, 26, 30, 0.1));
+  color: var(--ink, #1c1a1e);
+}
+.ds-demo .ds-demo-jsec {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px 4px;
+  border-radius: 12px;
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+.ds-demo .ds-demo-jsec.open {
+  flex: 2 1 0;
+  min-height: 0;
+  padding: 4px 4px 8px;
+}
+.ds-demo .ds-demo-jsec .ds-demo-h {
+  margin: 0;
+}
+.ds-demo .ds-demo-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink, #1c1a1e);
+  font: 600 12px/1.3 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ds-demo .ds-demo-toggle:hover {
+  background: var(--hover, rgba(28, 26, 30, 0.06));
+}
+.ds-demo .ds-demo-toggle i {
+  font-style: normal;
+  font-size: 16px;
+  color: var(--mute, #7a7580);
+}
+.ds-demo .ds-demo-jsec .ds-demo-json {
+  margin: 0 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-demo * {
+    transition: none !important;
+  }
+}
