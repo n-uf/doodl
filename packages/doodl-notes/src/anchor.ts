@@ -253,7 +253,7 @@ export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {})
   const enclosed = options.shapes && enclosedElement(options.shapes, doc, ignorer.within);
   if (enclosed) return enclosed;
 
-  const pick =(elements: ArrayLike<Element>): Element | undefined => {
+  const pick = (elements: ArrayLike<Element>): Element | undefined => {
     const candidates: Candidate[] = [];
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i] as Element;
@@ -958,36 +958,38 @@ function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element
 }
 
 /**
- * A position-based selector (`:nth-of-type`) can land on a different element
- * with the same text after something is inserted above it, and the fingerprint
- * cannot tell. The quote's prefix and suffix can: the text around the quote
- * inside the element must still match, next to the quote, on both sides.
- * Without a quote, a prefix or a suffix there is nothing to check.
+ * Does the matched element still say what the note quoted? The fingerprint reads
+ * only the first 64 characters of an element, and a position-based selector
+ * (`:nth-of-type`) can land on a different element with the same text after
+ * something is inserted above it. The quote can tell, so for every selector
+ * (the council's ruling Q3.1) the quote, with its prefix and suffix, must be
+ * inside the element, next to each other:
+ * - `holds`: it is (or there is no quote to check);
+ * - `differs`: the quote is inside the element, but the text around it is not what it was;
+ * - `absent`: the quote is not inside the element (or the element has no text).
+ * Only the element's own text and about a quote's context on each side is read,
+ * never the page's flow.
  */
-function contextHolds(ctx: ResolveContext, element: Element, quote: TextQuoteSelector | undefined): boolean {
-  if (!quote) return true;
+function quoteAgreement(ctx: ResolveContext, element: Element, quote: TextQuoteSelector | undefined): "holds" | "differs" | "absent" {
+  const exact = quote && normalizeTrim(quote.exact);
+  if (!quote || !exact) return "holds";
   const prefix = normalizeText(quote.prefix ?? "");
   const suffix = normalizeText(quote.suffix ?? "");
-  if (!prefix && !suffix) return true;
-  const exact = normalizeTrim(quote.exact);
-  if (!exact) return true;
-
-  // Only the element's own text and about a quote's context on each side: never the page's flow.
   const local = localFlow(element, ctx.ignorer.self, QUOTE_CONTEXT_CHARS + 8);
-  if (!local) return true;
+  if (!local) return "absent";
   const flow = local.flow;
-  const span = local;
   const inside = findAll(flow.text, exact).filter((at) => {
     const index = segmentIndexAt(flow, at);
-    return index >= span.first && index <= span.last;
+    return index >= local.first && index <= local.last;
   });
-  if (inside.length === 0) return true; // the quote is not in this element: nothing to compare
+  if (inside.length === 0) return "absent";
   const needBefore = Math.min(prefix.length, CONTEXT_MATCH_CHARS);
   const needAfter = Math.min(suffix.length, CONTEXT_MATCH_CHARS);
-  return inside.some((at) => {
+  const agrees = inside.some((at) => {
     const m = contextMatch(flow, at, exact.length, prefix, suffix);
     return m.before >= needBefore && m.after >= needAfter;
   });
+  return agrees ? "holds" : "differs";
 }
 
 /**
@@ -1038,18 +1040,17 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
   const quoteSelector = known.find((s): s is TextQuoteSelector => s.type === "TextQuoteSelector");
 
   let selected: Element | null = null;
-  let selectedBy = "";
   for (const selector of known) {
     if (selector.type !== "CssSelector") continue;
     selected = uniqueMatch(doc, selector.value, ignorer);
-    if (selected) {
-      selectedBy = selector.value;
-      break;
-    }
+    if (selected) break;
   }
   if (selected && fingerprintOf(elementText(selected, ignorer.self, FINGERPRINT_READ)) === target.fingerprint) {
-    // A position-based selector must also agree with the text around the quote.
-    if (!selectedBy.includes(":nth-of-type(") || contextHolds(ctx, selected, quoteSelector)) {
+    // The element must also still say what the note quoted (see `quoteAgreement`). A quote that is not inside
+    // the element at all (the marks reached past the anchor, so the quote lies in the text beside it) is
+    // accepted as long as it is still somewhere on the page: it is the words that were rewritten that matter.
+    const agrees = quoteAgreement(ctx, selected, quoteSelector);
+    if (agrees === "holds" || (agrees === "absent" && quoteSelector && findQuote(ctx, quoteSelector, target.box))) {
       return { status: "exact", element: selected };
     }
   }
@@ -1069,8 +1070,8 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
  * every reflow; one note at a time costs a whole-page walk per text match.
  *
  * Each note is resolved in the design's order:
- * 1. the CSS selector matches one element and the fingerprint agrees: `exact`
- *    (for a position-based selector, the text around the quote must agree too);
+ * 1. the CSS selector matches one element, the fingerprint agrees and the quote
+ *    (with its prefix and suffix) is still in it: `exact`;
  * 2. the text quote is found: `text`, at the nearest element of the range, or
  *    the first ancestor of the recorded tag and size (an ambiguous quote takes
  *    the occurrence nearest the recorded box);
