@@ -32,6 +32,8 @@ import type { DrawSession } from "./draw-session";
 import { createNotesLayer } from "./layer";
 import type { NotesLayer } from "./layer";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
+import { el } from "./dom";
+import { mergeNotes, openImportPanel } from "./import";
 import { cleanPageUrl, createNotesDocument } from "./notes";
 import type { Note, NoteBox, NotesDocument } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
@@ -66,7 +68,15 @@ export interface MountOptions {
   onChange?(doc: NotesDocument): void;
 }
 
-export type OverlayState = "idle" | "drawing" | "commenting";
+/** `importing`: the import panel is open (a file picker and a field for pasted notes JSON). */
+export type OverlayState = "idle" | "drawing" | "commenting" | "importing";
+
+/** What `importNotes` did: `ok` is false when the text was not a notes file (nothing changed), and `message` says why or what. */
+export interface ImportResult {
+  ok: boolean;
+  added: number;
+  message: string;
+}
 
 export interface NotesOverlay {
   /** The shadow host. Its shadow root is open, for tests. */
@@ -87,6 +97,12 @@ export interface NotesOverlay {
   downloadBrief(): void;
   /** Download the notes as a `*.doodl-notes.json` file. */
   downloadNotes(): void;
+  /**
+   * Merge notes JSON (the text of a `*.doodl-notes.json` file) into the notes of the current path, by note id: new
+   * ids are added, the same note is left alone, and a different note with an id already here is not imported (yours
+   * is kept). The result's `message` is also shown in the overlay. A text that is not a notes file changes nothing.
+   */
+  importNotes(text: string): ImportResult;
   /** Write the notes to storage now (autosave does this 500 ms after a change). */
   save(): void;
   unmount(): void;
@@ -169,9 +185,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   if (existing) return existing;
   const doc = options.document ?? document;
   if (doc.defaultView !== window) {
-    throw new Error(
-      "doodl-notes: mount({ document }) needs a document of the current window. The draw session listens on the global window, so a document of an iframe or another window cannot be used.",
-    );
+    throw new Error("doodl-notes: mount({ document }) needs a document of the current window (the draw session listens on it), not an iframe's.");
   }
   const win = window as Window & typeof globalThis;
   const toggleKey = options.toggleKey === undefined ? DEFAULT_TOGGLE_KEY : options.toggleKey;
@@ -233,35 +247,47 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Set by `unmount()`: after it, the handle does nothing and nothing is added back. */
   let unmounted = false;
 
-  const layer: NotesLayer = createNotesLayer(doc, root, host);
+  /** The ids of the notes the layer could not find on the page (see the "not found" panel). */
+  let lostIds: ReadonlySet<string> = new Set();
+  const layer: NotesLayer = createNotesLayer(doc, root, host, (ids) => {
+    lostIds = ids;
+    syncMissing();
+  });
 
   // ── The dock: the launcher and, once there are notes, the ways to hand them over ──
-  const dock = doc.createElement("div");
-  dock.className = "dock";
-  const button = (className: string, label: string, onClick: () => void): HTMLButtonElement => {
-    const element = doc.createElement("button");
-    element.type = "button";
-    element.className = className;
-    element.textContent = label;
-    element.addEventListener("click", onClick);
-    return element;
-  };
+  const dock = el<HTMLDivElement>(doc, "div", { className: "dock" });
+  const button = (className: string, textContent: string, onclick: () => void): HTMLButtonElement =>
+    el<HTMLButtonElement>(doc, "button", { type: "button", className, textContent, onclick });
   const launcher = button("launcher", "Add a note", () => overlay.startDrawing());
   const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
   const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
   const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
-  dock.append(launcher, copyButton, briefButton, fileButton);
+  const importButton = button("import-notes", "Import notes", () => openImport());
+  dock.append(launcher, copyButton, briefButton, fileButton, importButton);
   if (options.launcher !== false) root.append(dock);
 
+  // ── The notes that are not on the page: listed, never dropped (they are drawn dashed, and still exported) ──
+  const missingList = el<HTMLUListElement>(doc, "ul");
+  const missingTitle = el<HTMLElement>(doc, "b");
+  const missing = el<HTMLDivElement>(doc, "div", { className: "missing", hidden: true }, missingTitle, missingList);
+  root.append(missing);
+  function syncMissing(): void {
+    // The comment is cut short by the style sheet (`.missing li`), whatever its length.
+    const items = [
+      ...notes.flatMap((note, index) => (lostIds.has(note.id) ? [`${index + 1}: ${note.comment} (not found)`] : [])),
+      ...(document_.unsupported ?? []).map((raw) => `${String(raw.comment ?? "")} (made by a newer doodl, can't show)`),
+    ];
+    missingTitle.textContent = `Not shown here (${items.length})`;
+    missingList.replaceChildren(
+      ...items.map((textContent) => el(doc, "li", { textContent })),
+    );
+    missing.hidden = items.length === 0 || state !== "idle";
+  }
+
   /** A short message in the overlay (a restore problem, "storage is full", the result of a copy). */
-  const toast = doc.createElement("div");
-  toast.className = "toast";
+  const toast = el<HTMLDivElement>(doc, "div", { className: "toast", hidden: true, onclick: () => (toast.hidden = true) });
   toast.setAttribute("role", "status");
-  toast.hidden = true;
   let toastTimer: number | undefined;
-  toast.addEventListener("click", () => {
-    toast.hidden = true;
-  });
   root.append(toast);
   function notify(message: string): void {
     if (unmounted) return;
@@ -277,6 +303,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const syncDock = (): void => {
     dock.hidden = state !== "idle";
     for (const element of [copyButton, briefButton, fileButton]) element.hidden = notes.length === 0;
+    syncMissing();
   };
 
   /** Attach or detach the key listener: with no toggle key it exists only while a session is open. */
@@ -302,7 +329,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (notes.length === 0 && !document_.unsupported?.length) return;
     if (saveNotes(win, path, overlay.getDocument()) || storageWarned) return;
     storageWarned = true;
-    notify("Notes could not be saved in this browser (storage is full or blocked). Use Copy for agent or Download notes to keep them.");
+    notify("Notes could not be saved (storage is full or blocked). Use Download notes to keep them.");
   };
   /** Write now if a save is waiting (the page is closing, the path changed, or the overlay is unmounted). */
   const flushSave = (): void => {
@@ -364,10 +391,44 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     pending = undefined;
   }
 
+  // ── Import: a panel with a file picker and a field for pasted JSON ──
+  let importPanel: { destroy(): void } | undefined;
+  function closeImport(): void {
+    importPanel?.destroy();
+    importPanel = undefined;
+  }
+  function importNotes(text: string): ImportResult {
+    if (unmounted) return { ok: false, added: 0, message: "Unmounted." };
+    const merged = mergeNotes(overlay.getDocument(), text);
+    if (merged.ok && merged.added > 0) {
+      document_ = merged.document;
+      notes = document_.notes;
+      showNotes();
+      scheduleSave();
+      options.onChange?.(overlay.getDocument());
+    }
+    return { ok: merged.ok, added: merged.added, message: merged.message };
+  }
+  function openImport(): void {
+    if (unmounted || state !== "idle") return;
+    importPanel = openImportPanel({
+      doc,
+      root,
+      onText(text) {
+        const result = importNotes(text);
+        if (result.ok) notify(result.message);
+        return result;
+      },
+      onClose: stop,
+    });
+    setState("importing");
+  }
+
   function stop(): void {
     if (unmounted) return;
     closeSession();
     closeComment();
+    closeImport();
     showNotes();
     setState("idle");
     applyDeferredPath();
@@ -405,7 +466,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const sx = win.scrollX;
     const sy = win.scrollY;
     const docBox: NoteBox = atLeast({ x: box.x + sx, y: box.y + sy, width: box.width, height: box.height }, 8);
-    const anchorOptions = { document: doc, ignore: host };
+    const anchorOptions = { document: doc, ignore: host, shapes: clamped };
     const anchor = findAnchorElement(docBox, anchorOptions);
     const words = wordsUnder(doc, anchor, clamped, session.canvas);
     const target = createTarget(docBox, { ...anchorOptions, ...(words ? { words } : {}) });
@@ -459,8 +520,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       stop();
       return;
     }
-    if (state === "commenting") {
-      // Keys typed in the overlay's own comment field are not the page's: not even a capture-phase shortcut sees them.
+    if (state === "commenting" || state === "importing") {
+      // Keys typed in the overlay's own comment field (or import panel) are not the page's: not even a capture-phase shortcut sees them.
       if (origin instanceof Node && origin.getRootNode() === root) {
         // Immediate: also hides it from listeners the page added to the window after the overlay was mounted.
         event.stopImmediatePropagation();
@@ -501,7 +562,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (want) win.addEventListener("keydown", onKey, true);
       else win.removeEventListener("keydown", onKey, true);
     }
-    const wantOther = state === "commenting";
+    const wantOther = state === "commenting" || state === "importing";
     if (wantOther !== listeningOther) {
       listeningOther = wantOther;
       for (const type of ["keyup", "keypress"] as const) {
@@ -541,7 +602,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const copied = await copyText(win, doc, root, getBrief());
       notify(
         copied
-          ? `Copied the brief for ${notes.length === 1 ? "1 note" : `${notes.length} notes`}. Paste it to your coding agent.`
+          ? `Copied the brief for ${notes.length === 1 ? "1 note" : `${notes.length} notes`}.`
           : "Could not copy to the clipboard. Use Download brief instead.",
       );
       return copied;
@@ -555,6 +616,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const exported = withStatus(overlay.getDocument(), doc, host);
       downloadText(win, doc, root, `${fileStem(win)}.doodl-notes.json`, notesFileText(exported), "application/json;charset=utf-8");
     },
+    importNotes,
     save() {
       if (unmounted) return;
       if (saveTimer !== undefined) flushSave();
@@ -574,6 +636,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       listeningOther = false;
       closeSession();
       closeComment();
+      closeImport();
       layer.destroy();
       host.remove();
       state = "idle";
