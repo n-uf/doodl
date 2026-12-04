@@ -21,9 +21,10 @@
  * overlay + `color: transparent`). This file adds the pdfjs-5 font scaling and
  * keeps glyphs invisible but selectable as a safety net.
  *
- * Importing: `PdfAnnotationPage` imports this file itself when your bundler
- * handles CSS imports from packages (Next.js, Vite). If it does not, import
- * `@n-uf/doodl-react-pdf/styles/text-layer.css` once yourself.
+ * Importing: `PdfAnnotationPage` imports this file itself, and the published
+ * build keeps that as an import of `@n-uf/doodl-react-pdf/styles/text-layer.css`
+ * for your bundler to resolve. Only where CSS imports from packages are not
+ * handled (Node SSR with no CSS loader) import that path yourself.
  */
 
 /* =============================================================================

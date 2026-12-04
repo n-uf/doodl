@@ -32,6 +32,22 @@ export default defineConfig({
       js: '"use client";',
     };
   },
+  esbuildPlugins: [
+    {
+      // `PdfAnnotationPage` imports its stylesheet by a relative path. esbuild
+      // would fold that into a `dist/components.css` that nothing references, so
+      // the published build would never load it. Keep it as a side-effect import
+      // of the package's own public subpath instead (copied to dist below), which
+      // the consumer's bundler resolves through the `exports` map.
+      name: "keep-text-layer-css-import",
+      setup(build) {
+        build.onResolve({ filter: /styles\/text-layer\.css$/ }, () => ({
+          path: "@n-uf/doodl-react-pdf/styles/text-layer.css",
+          external: true,
+        }));
+      },
+    },
+  ],
   // The text-layer stylesheet is a public subpath export
   // (`@n-uf/doodl-react-pdf/styles/text-layer.css`).
   async onSuccess() {
