@@ -6,6 +6,7 @@ import type { Bounds, Point } from "../../types/geometry";
 import type { ShapeStyle } from "../../types/style";
 import type { DrawShape } from "../common/registry";
 import { generateShapeId } from "../common/registry";
+import { cachedTextWidth } from "./measure";
 
 /**
  * Text alignment options
@@ -83,7 +84,10 @@ export const GENERIC_FONT_FAMILIES = [
  * `style.fillOpacity`, so a saved drawing carries no extra data.
  */
 export interface TextStyle {
-  /** Any CSS font-family list. The library loads no fonts. */
+  /**
+   * Any CSS font-family list. The library loads no fonts: load a web font
+   * first, and call `remeasureText()` after it loads if text already uses it.
+   */
   fontFamily: string;
   /** Font size in shape units (CSS px at scale 1) */
   fontSize: number;
@@ -111,8 +115,9 @@ export const DEFAULT_TEXT_TOOL_STYLE: Readonly<TextStyle> = {
 
 /**
  * Merge a partial text style over a complete one. Values that are not valid
- * are ignored (a non-positive or non-finite `fontSize`, an unknown weight,
- * style or alignment, an empty family); `opacity` is clamped to 0..1. An
+ * are ignored (a non-positive or non-finite `fontSize`, a weight outside
+ * 1-1000 or not "normal"/"bold", an unknown style or alignment, an empty
+ * family); `opacity` is clamped to 0..1. An
  * explicit `color: undefined` clears the colour so new text follows the
  * drawing fill again.
  */
@@ -137,7 +142,7 @@ export function mergeTextStyle(
   if (
     weight === "normal" ||
     weight === "bold" ||
-    (typeof weight === "number" && Number.isFinite(weight))
+    (typeof weight === "number" && weight >= 1 && weight <= 1000)
   ) {
     next.fontWeight = weight;
   }
@@ -212,12 +217,19 @@ export function getTextBounds(
   text: TextShape,
   ctx?: CanvasRenderingContext2D
 ): Bounds {
-  const estimate = text.text.length * text.fontSize * 0.6;
-  let estimatedWidth = estimate;
-  if (ctx) {
-    const measured = measureTextWidth(text, ctx);
+  let estimatedWidth = text.text.length * text.fontSize * 0.6;
+  // `ctx` is checked by shape, not by truthiness: `shapes.map(getShapeBounds)`
+  // passes the array index in its place.
+  if (typeof ctx?.measureText === "function") {
+    const measured = cachedTextWidth(text, ctx, () =>
+      measureTextWidth(text, ctx)
+    );
     if (Number.isFinite(measured) && (measured > 0 || text.text === "")) {
-      estimatedWidth = measured;
+      // Drawn text is squeezed to `maxWidth`, so it never extends past it
+      estimatedWidth =
+        text.maxWidth && text.maxWidth > 0
+          ? Math.min(measured, text.maxWidth)
+          : measured;
     }
   }
   const height = text.fontSize * 1.2; // Line height approximation

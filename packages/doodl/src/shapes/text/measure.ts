@@ -1,49 +1,51 @@
 /**
- * Cached text measurement for one canvas.
+ * Remembered text widths for one canvas context.
  *
  * Hit tests, selection chrome and dirty rects all ask for a text shape's
- * width. Measuring on a canvas is cheap but not free, so one instance wraps
- * its context in a proxy whose `measureText` remembers the answer per font
- * and text. Everything else goes straight to the real context, so the proxy
- * can be passed wherever a `CanvasRenderingContext2D` is taken. `clear()`
- * forgets the answers (a web font finished loading).
+ * width. A Doodl instance registers its context here; from then on a width
+ * measured through that context is kept per shape object. Shapes are
+ * immutable (`updateShape` makes a new object), so an entry goes stale only
+ * when the shape is replaced, and a new object is measured afresh. The map
+ * holds shapes weakly, so it has no size limit to tune and frees itself.
+ * `clear()` starts a new map (a web font finished loading).
+ *
+ * A context that no instance registered is measured every time.
  */
 
-/** Entries kept before the cache starts over */
-const MAX_ENTRIES = 500;
+import type { TextShape } from "./types";
+
+type WidthMap = WeakMap<TextShape, number>;
+
+const widthMaps = new WeakMap<object, WidthMap>();
 
 export interface TextMeasureContext {
-  /** Pass this where a canvas context is taken for measuring */
+  /** The context to pass where text is measured (the one given) */
   ctx: CanvasRenderingContext2D;
   /** Forget every remembered width */
   clear(): void;
 }
 
+/** Start remembering text widths measured through `ctx` */
 export function createTextMeasureContext(
-  target: CanvasRenderingContext2D
+  ctx: CanvasRenderingContext2D
 ): TextMeasureContext {
-  const widths = new Map<string, TextMetrics>();
+  widthMaps.set(ctx, new WeakMap());
+  return { ctx, clear: () => widthMaps.set(ctx, new WeakMap()) };
+}
 
-  const measureText = (text: string): TextMetrics => {
-    const key = `${target.font}\u0000${text}`;
-    const hit = widths.get(key);
-    if (hit) return hit;
-    const metrics = target.measureText(text);
-    if (widths.size >= MAX_ENTRIES) widths.clear();
-    widths.set(key, metrics);
-    return metrics;
-  };
-
-  const ctx = new Proxy(target, {
-    get(obj, prop) {
-      if (prop === "measureText") return measureText;
-      const value = Reflect.get(obj, prop, obj);
-      return typeof value === "function" ? value.bind(obj) : value;
-    },
-    set(obj, prop, value) {
-      return Reflect.set(obj, prop, value, obj);
-    },
-  });
-
-  return { ctx, clear: () => widths.clear() };
+/**
+ * The remembered width of `text` on `ctx`, else `measure()`'s result, which is
+ * remembered when it is a usable width.
+ */
+export function cachedTextWidth(
+  text: TextShape,
+  ctx: object,
+  measure: () => number
+): number {
+  const widths = widthMaps.get(ctx);
+  const hit = widths?.get(text);
+  if (hit !== undefined) return hit;
+  const width = measure();
+  if (widths && Number.isFinite(width) && width > 0) widths.set(text, width);
+  return width;
 }
