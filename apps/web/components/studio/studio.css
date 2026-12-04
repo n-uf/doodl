@@ -288,7 +288,7 @@
 .dl .seld button{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;background:var(--hover2);font-size:12.5px}
 .dl .seld button:hover{background:rgba(229,72,77,.14);color:#c9302f}
 .dl .seld button svg{width:14px;height:14px}
-.dl .chip{position:absolute;z-index:7;left:14px;bottom:78px;display:flex;align-items:center;gap:10px;height:28px;padding:0 12px;border-radius:14px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:11.5px;color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
+.dl .chip{position:absolute;z-index:7;left:14px;bottom:14px;display:flex;align-items:center;gap:10px;height:28px;padding:0 12px;border-radius:14px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:11.5px;color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
 .dl .chip b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
 .dl .pal{position:absolute;z-index:40;display:none;width:222px;padding:12px;border-radius:16px;background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:var(--shadow),inset 0 0 0 1px var(--line);color:var(--ink)}
 .dl .pal.on{display:block}
@@ -357,7 +357,6 @@
 .dl .bar .pn.on{background:var(--ink);color:var(--card);box-shadow:0 3px 10px rgba(30,10,40,.25)}
 .dl .bar .pn kbd{display:none}
 .dl .bar .pn[data-tip]:hover::after{top:auto;bottom:calc(100% + 10px)}
-.dl .chip{bottom:140px}
 .dl .ovl{display:flex;gap:8px;align-items:flex-start;pointer-events:none}.dl .ovl>*{pointer-events:auto}
 .dl .dact{display:flex;align-items:center;gap:1px;height:38px;padding:0 5px;border-radius:19px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline);color:var(--ink)}
 .dl .dact .ab{display:flex;align-items:center;justify-content:center;gap:7px;min-width:32px;height:30px;padding:0 6px;border-radius:15px;font-size:12.5px;color:var(--ink)}
