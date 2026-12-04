@@ -112,7 +112,15 @@ try {
 }
 ```
 
-In React, skip `createDoodl`: the `<Doodl />` ref holds the instance as `ref.current.doodl`, and the same calls work on it.
+In React, skip `createDoodl`. The `<Doodl />` ref has `shapes` (all current shapes) and `setShapes()` from the first render, so save and load look like this:
+
+```tsx
+// ref is the <Doodl /> ref
+const json = serializeState(createFromShapes(ref.current?.shapes ?? [], "my-app"));
+ref.current?.setShapes(deserializeState(json).shapes);
+```
+
+`ref.current.doodl` is the instance itself, but it is `null` until the first state change (a tool, style, selection, history or shapes change), so check it before you use it.
 
 `exportJSON()` is handy for looking at the document, but it differs from `serializeState` in two ways:
 
@@ -166,7 +174,7 @@ The README for `@n-uf/doodl` says the `DrawingState` document and its `version` 
 ## FAQ
 
 **Q: How do I save a canvas drawing as JSON?**
-A (41 words): Build the string with `serializeState(createFromShapes(doodl.getShapes()))` and store it anywhere you like. Load it back with `setState(deserializeState(json))`, which validates the document first. In React, call the same functions on `ref.current.doodl`. To just look at the document, `exportJSON()` returns the same `DrawingState` shape.
+A (43 words): Build the string with `serializeState(createFromShapes(doodl.getShapes()))` and store it anywhere you like. Load it back with `setState(deserializeState(json))`, which validates the document first. In React, use `ref.current.shapes` to save and `ref.current.setShapes(deserializeState(json).shapes)` to load. To just look at the document, `exportJSON()` returns the same `DrawingState` shape.
 
 **Q: What is in the version field?**
 A (54 words): A number that names the format. It is `1` in 26.11.1, exported as `DRAWING_STATE_VERSION`. The loader only checks that it is a number, so it does not reject other values. Treat it as a hint for your own migrations, and remember that the format is not final, so it can change in any release.
