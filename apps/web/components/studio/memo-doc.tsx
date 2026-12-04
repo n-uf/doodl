@@ -7,7 +7,7 @@
  */
 
 import { Doodl } from "@n-uf/doodl-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
@@ -38,8 +38,12 @@ export function MemoDoc({
   // scrolling, so on a device whose main pointer is a finger the document is read-only: it is not covered by a canvas
   // (CSS, data-readonly) and the canvas is left at its default size. Marking on a touch screen works in the PDF.
   const [touch, setTouch] = useState(false);
-  useEffect(() => {
-    setTouch(window.matchMedia("(pointer: coarse)").matches); // eslint-disable-line react-hooks/set-state-in-effect
+  useLayoutEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse)");
+    const read = () => setTouch(mq.matches);
+    read();
+    mq.addEventListener("change", read); // a convertible switching to tablet mode
+    return () => mq.removeEventListener("change", read);
   }, []);
   // This only reads the page box back, to size the canvas buffer.
   const [box, setBox] = useState({ w: 1000, h: 1400 });
@@ -98,8 +102,7 @@ export function MemoDoc({
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
-      data-readonly={touch ? "" : undefined}
-      style={{ padding: 0 }}
+      data-readonly={touch ? "" : undefined}      style={{ padding: 0 }}
       onPointerDownCapture={(e) => {
         press.current = { x: e.clientX, y: e.clientY, sel: selection() };
       }}
@@ -126,6 +129,7 @@ export function MemoDoc({
         ref={internal.doodlRef}
         width={w}
         height={h}
+        readOnly={touch}
         initialTool="select"
         initialStyle={api.style}
         backgroundColor="transparent"
