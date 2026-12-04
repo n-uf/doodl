@@ -434,6 +434,14 @@ const WORD_TAKE_RATIO = 0.5;
  */
 const EDGE_CLASS =
   "[\\s:;,.!?\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
+/**
+ * Han, kana and CJK or full-width punctuation: written without spaces, so each
+ * character is a word. Hangul is not here: Korean puts spaces between words.
+ */
+const CJK_CLASS = "[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]";
+const CJK = new RegExp(CJK_CLASS);
+/** A space between two such characters (the join of two words). */
+const CJK_GAP = new RegExp(`(${CJK_CLASS}) (?=${CJK_CLASS})`, "g");
 const LEADING_EDGE = new RegExp(`^${EDGE_CLASS}+`);
 const TRAILING_EDGE = new RegExp(`${EDGE_CLASS}+$`);
 
@@ -609,6 +617,11 @@ function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
       flush();
       continue;
     }
+    if (CJK.test(c.char)) {
+      flush();
+      words.push(makeWord([c], false));
+      continue;
+    }
     const prev = current[current.length - 1];
     if (prev && prev.node !== c.node) {
       const gap = c.rect.x - (prev.rect.x + prev.rect.width);
@@ -686,9 +699,10 @@ function trimEdges(text: string): string {
  */
 function snapToWords(
   chars: MeasuredChar[],
-  area: Bounds,
+  area: Bounds | Bounds[],
   whole = false
 ): string {
+  const areas = [area].flat();
   const usable = chars.filter((c) => c.rect.width > 0 || c.rect.height > 0);
 
   // Rotated spans (vertical, diagonal) keep their text order as one run each;
@@ -713,35 +727,39 @@ function snapToWords(
     .sort((a, b) => centerOf(a) - centerOf(b));
   const words = lineWords.flat();
 
-  const areaRight = area.x + area.width;
-  const areaBottom = area.y + area.height;
-
-  const taken = words.filter((w) => {
-    // A punctuation-only word (a dash, a bullet) says nothing and must not block rule 3.
-    if (trimEdges(w.text) === "") return false;
+  // The share of a word inside one mark: 1 is all of it.
+  const shareIn = (w: TextWord, a: Bounds): number => {
+    const right = a.x + a.width;
+    const bottom = a.y + a.height;
     if (w.rotated) {
-      // A rotated word has no line: half of its box must be inside the mark.
-      const insideW = Math.min(w.right, areaRight) - Math.max(w.left, area.x);
-      const insideH = Math.min(w.bottom, areaBottom) - Math.max(w.top, area.y);
+      // A rotated word has no line: its share is the part of its box inside.
+      const insideW = Math.min(w.right, right) - Math.max(w.left, a.x);
+      const insideH = Math.min(w.bottom, bottom) - Math.max(w.top, a.y);
       const boxArea = (w.right - w.left) * (w.bottom - w.top);
-      return (
-        insideW > 0 &&
-        insideH > 0 &&
-        boxArea > 0 &&
-        (insideW * insideH) / boxArea >= WORD_TAKE_RATIO - 1e-9
-      );
+      return insideW > 0 && insideH > 0 && boxArea > 0
+        ? (insideW * insideH) / boxArea
+        : 0;
     }
-    if (w.centerY < area.y || w.centerY > areaBottom) return false;
+    if (w.centerY < a.y || w.centerY > bottom) return 0;
     const width = w.right - w.left;
-    if (width <= 0) return w.left >= area.x && w.left <= areaRight;
-    const inside = Math.min(w.right, areaRight) - Math.max(w.left, area.x);
-    return inside / width >= WORD_TAKE_RATIO - 1e-9;
-  });
+    if (width <= 0) return w.left >= a.x && w.left <= right ? 1 : 0;
+    return Math.max(0, Math.min(w.right, right) - Math.max(w.left, a.x)) / width;
+  };
+
+  const taken = words.filter(
+    (w) =>
+      // A punctuation-only word (a dash, a bullet) says nothing and must not block rule 3.
+      trimEdges(w.text) !== "" &&
+      areas.reduce((sum, a) => sum + shareIn(w, a), 0) >= WORD_TAKE_RATIO - 1e-9
+  );
 
   const chosen =
-    taken.length > 0 || whole ? taken : touchedWordsOnBestLine(lineWords, area);
+    taken.length > 0 || whole
+      ? taken
+      : touchedWordsOnBestLine(lineWords, areas[0] as Bounds);
 
-  return trimEdges(chosen.map((w) => w.text).join(" "));
+  // Han and kana characters are words of their own and run together.
+  return trimEdges(chosen.map((w) => w.text).join(" ").replace(CJK_GAP, "$1"));
 }
 
 /**
@@ -908,6 +926,31 @@ export interface ExtractTextOptions {
 }
 
 /**
+ * The whole words under several marks that together make one area (the rects
+ * of one text highlight), read in one pass: the text layer is walked once and a
+ * word cut by two marks counts its share in each, so every word appears once.
+ * `whole`: see `ExtractTextOptions`. Not part of the public API.
+ */
+export function extractWordsFromBounds(
+  textLayer: HTMLElement,
+  rects: Bounds[],
+  scale: number,
+  offset: { x: number; y: number } = { x: 0, y: 0 },
+  whole = false
+): string {
+  const layerRect = textLayer.getBoundingClientRect();
+  const nodes = getTextNodesWithDOMInfo(textLayer, scale, offset, true);
+  const picked = [
+    ...new Set(rects.flatMap((r) => selectWordCandidates(nodes, r))),
+  ].map((i) => (nodes[i] as TextNodeWithDOMInfo).textNode);
+  return snapToWords(
+    measureChars(picked),
+    rects.map((r) => toScreenBounds(r, layerRect, scale, offset)),
+    whole
+  );
+}
+
+/**
  * Extract text content from a DOM region
  *
  * Character-level precision by default (`options.snap` `"char"`); `"word"`
@@ -931,30 +974,20 @@ export function extractTextFromBounds(
   offset: { x: number; y: number } = { x: 0, y: 0 },
   options: ExtractTextOptions = {}
 ): string {
-  const layerRect = textLayer.getBoundingClientRect();
-
-  // Step 1: Get all text nodes with DOM references
-  const nodes = getTextNodesWithDOMInfo(
-    textLayer,
-    scale,
-    offset,
-    options.snap === "word"
-  );
-
   if (options.snap === "word") {
-    const picked = selectWordCandidates(nodes, bounds).flatMap((i) => {
-      const node = nodes[i];
-      return node ? [node] : [];
-    });
-    if (picked.length === 0) {
-      return "";
-    }
-    return snapToWords(
-      measureChars(picked.map((node) => node.textNode)),
-      toScreenBounds(bounds, layerRect, scale, offset),
+    return extractWordsFromBounds(
+      textLayer,
+      [bounds],
+      scale,
+      offset,
       options.whole
     );
   }
+
+  const layerRect = textLayer.getBoundingClientRect();
+
+  // Step 1: Get all text nodes with DOM references
+  const nodes = getTextNodesWithDOMInfo(textLayer, scale, offset);
 
   // Step 2: Fast shortlist - filter to nodes that have ANY intersection
   const candidates = nodes.filter((node) =>
