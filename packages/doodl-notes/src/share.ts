@@ -27,7 +27,8 @@ function compactShape(shape: DrawShape): DrawShape {
   for (const key of GEOMETRY) if (typeof out[key] === "number") out[key] = Math.round(out[key]);
   if (Array.isArray(out.points)) {
     const whole = (out.points as Point[]).map((p) => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }));
-    out.points = simplifyPath(whole, 1);
+    // Only a pen path is simplified: a polygon's points are its corners.
+    out.points = shape.type === "freehand" ? simplifyPath(whole, 1) : whole;
   }
   return out as unknown as DrawShape;
 }

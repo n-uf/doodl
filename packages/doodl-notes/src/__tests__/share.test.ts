@@ -54,6 +54,26 @@ describe("compactForLink", () => {
     expect(Math.max(...before.map(near))).toBeLessThanOrEqual(1.5 + 1e-9);
   });
 
+  it("rounds a polygon's corners but never drops one", () => {
+    const corners = [
+      { x: 10.4, y: 10.2 },
+      { x: 50.6, y: 10.4 },
+      { x: 50.5, y: 10.6 }, // within 1 px of the line from the one before: a pen path would lose it
+      { x: 90.2, y: 40.7 },
+    ];
+    const polygon = { id: "p1", type: "polygon", style: {}, points: corners, closed: true };
+    const base = pageWith(1);
+    const doc = { ...base, notes: [{ ...base.notes[0]!, shapes: [polygon as never] }] };
+    const out = compactForLink(doc).notes[0]!.shapes[0] as unknown as { points: Points; closed: boolean };
+    expect(out.points).toEqual([
+      { x: 10, y: 10 },
+      { x: 51, y: 10 },
+      { x: 51, y: 11 },
+      { x: 90, y: 41 },
+    ]);
+    expect(out.closed).toBe(true);
+  });
+
   it("is still the v1 document: it validates, with the same fields, ids, comments and anchors", () => {
     const read = parseNotes(serializeNotes(compact, 0));
     expect(read.format).toBe("doodl.notes");
