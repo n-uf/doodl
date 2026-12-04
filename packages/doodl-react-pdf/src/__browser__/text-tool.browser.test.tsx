@@ -339,20 +339,6 @@ describe("a click with the Text tool opens the editor on the PDF page", () => {
       expect(ink!.bottom).toBeLessThanOrEqual(typing.bottom + 1);
       // The page 1 layer stayed empty
       expect(canvasInk(1)).toBeNull();
-
-      console.info(
-        "ALIGN " +
-          JSON.stringify({
-            align,
-            zoom: scale,
-            editorLeft: +typing.left.toFixed(2),
-            drawnLeft: +drawn.left.toFixed(2),
-            editorRight: +typing.right.toFixed(2),
-            drawnRight: +drawn.right.toFixed(2),
-            inkLeft: +ink!.left.toFixed(2),
-            inkRight: +ink!.right.toFixed(2),
-          })
-      );
     });
   }
 
