@@ -4,8 +4,19 @@
  * Each note is drawn once into its own small canvas (its marks' box times the
  * device pixel ratio and the note's scale) with the core's `renderShapes`, and
  * placed in document coordinates, so scrolling costs nothing. There is no
- * core instance, no animation loop and no document-tall canvas. Only the
- * `document` placement mode exists in this stage.
+ * core instance, no animation loop and no document-tall canvas.
+ *
+ * Placement modes (stored on the note, chosen when it was made, see `scroll.ts`):
+ * - `document`: as above;
+ * - `scroller`: the anchor sits in an `overflow: auto/scroll` element. The note stays in document coordinates (so
+ *   the page's own scrolling still costs nothing) and is placed again when that scroller scrolls (a passive
+ *   `scroll` listener on it, at most once a frame, only while a note lives in it), clipped to the scroller's
+ *   visible box;
+ * - `fixed`: the anchor has a fixed or sticky ancestor. The note is `position: fixed`, in viewport px, and is
+ *   placed again on the scroll of the scrollers around the anchor, and of the page too when the ancestor is sticky.
+ *
+ * A highlight (`kind: "highlight"`) has no marks: its canvas fills the rectangles of the quote's range (one path, so
+ * rectangles that overlap do not darken), read again on every placement.
  *
  * A note is placed by resolving its target again (`resolveTargets`, one pass
  * for all notes) and projecting its shapes from anchor px onto the anchor's
@@ -33,7 +44,10 @@ import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import type { Note } from "./notes";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
+import { pinOf } from "./scroll";
+import type { Pin } from "./scroll";
 import { marksExtent } from "./shape-geometry";
+
 
 /** Browsers cap a canvas; stay well under the common 16k limit. */
 const MAX_BUFFER = 8192;
@@ -50,7 +64,7 @@ const SOFT_CHECK_MS = 250;
 
 /** An element's box in document px, to a tenth of a pixel. */
 function rectKey(rect: DOMRect, sx: number, sy: number): string {
-  return `${(rect.left + sx).toFixed(1)},${(rect.top + sy).toFixed(1)},${rect.width.toFixed(1)},${rect.height.toFixed(1)}`;
+  return [rect.left + sx, rect.top + sy, rect.width, rect.height].map((n) => n.toFixed(1)).join();
 }
 
 interface Entry {
@@ -60,8 +74,14 @@ interface Entry {
   badge: HTMLElement;
   /** "page changed here", "drawn at 1440 px", or nothing. */
   tag: HTMLElement;
-  /** The marks' box in anchor px, with room for the stroke. */
+  /** The marks' box in anchor px, with room for the stroke (a highlight: the range's box, at 0, 0). */
   bounds: { x: number; y: number; width: number; height: number };
+  /** A highlight's rectangles, relative to its box. */
+  rects?: [number, number, number, number][];
+  /** What holds the note in place, with how to find where its anchor is now (see `follow`). Not set for `document`. */
+  pin?: Pin;
+  /** What the note is on: its anchor element, or a highlight's range. Where it is now says where the note goes. */
+  subject?: Element | Range;
   /** When the note was first shown (see the grace period); minus infinity once its anchor was found. */
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
@@ -98,6 +118,12 @@ export function createNotesLayer(
   const placed = new Map<Element, string>();
   let softTimer: number | undefined;
   let retryTimer: number | undefined;
+  /** Where the host sits in the document, as of the last placement. */
+  let originX = 0;
+  let originY = 0;
+  /** What has a `scroll` listener of ours: the scrollers that hold a pinned note, and the window for a sticky one. */
+  let followed = new Set<EventTarget>();
+  let followFrame = 0;
 
   const schedule = (): void => {
     if (frame || destroyed) return;
@@ -167,12 +193,71 @@ export function createNotesLayer(
     placed.clear();
     win.removeEventListener("resize", schedule);
     win.removeEventListener("load", schedule);
+    syncFollowed(); // (there are no notes: it lets go of every scroller)
   };
+
+  // ── Pinned notes (`scroller`, `fixed`): placed again when what holds them scrolls ──
+  const onScroll = (): void => {
+    if (!followFrame) followFrame = win.requestAnimationFrame(follow);
+  };
+
+  /** The note's space is the document (px from its top-left) or, for `fixed`, the viewport: the offset between them. */
+  const offset = (entry: Entry): [number, number] => (entry.note.mode === "fixed" ? [0, 0] : [win.scrollX, win.scrollY]);
+
+  /** Where a note's top-left goes for an anchor rectangle (client px), in the space of the note's mode. */
+  function spot(entry: Entry, rect: DOMRect, scale: number): { x: number; y: number } {
+    const [dx, dy] = offset(entry);
+    return anchorToViewport(entry.bounds, { x: rect.left + dx, y: rect.top + dy, width: rect.width }, scale);
+  }
+
+  /** Put a note's box at (x, y), clipped to the innermost scroller's visible box if it sits in one. */
+  function put(entry: Entry, x: number, y: number): void {
+    const [dx, dy] = offset(entry);
+    const [ox, oy] = entry.note.mode === "fixed" ? [0, 0] : [originX, originY];
+    const { style } = entry.element;
+    style.left = `${x - ox}px`;
+    style.top = `${y - oy}px`;
+    // The innermost scroller's visible box (inside its borders and scrollbars), in the note's space, as `clip` wants
+    // it: top, right, bottom, left, counted from the note's own top-left. (`clip` is the old way, and the shorter.)
+    const s = entry.pin?.scrollers[0];
+    if (!s) {
+      style.clip = "";
+      return;
+    }
+    const r = s.getBoundingClientRect();
+    const [l, t] = [r.left + s.clientLeft + dx - x, r.top + s.clientTop + dy - y];
+    style.clip = `rect(${t}px ${l + s.clientWidth}px ${t + s.clientHeight}px ${l}px)`;
+  }
+
+  /** A scroller (or the page) that holds a pinned note scrolled: move those notes, without resolving anything. */
+  function follow(): void {
+    followFrame = 0;
+    for (const entry of entries.values()) {
+      if (!entry.pin) continue;
+      // (A pinned note has been placed: it has a subject, and was drawn.)
+      const at = spot(entry, entry.subject!.getBoundingClientRect(), entry.drawn!.scale);
+      put(entry, at.x, at.y);
+    }
+  }
+
+  /** Listen to the scrollers of the pinned notes that are placed, and to nothing else. */
+  function syncFollowed(): void {
+    const want = new Set<EventTarget>();
+    for (const { pin, note } of entries.values()) {
+      pin?.scrollers.forEach((scroller) => want.add(scroller));
+      // A fixed note: the page's own scroll moves its anchor if the anchor is sticky (and costs nothing if not).
+      if (pin && note.mode === "fixed") want.add(win);
+    }
+    for (const target of followed) if (!want.has(target)) target.removeEventListener("scroll", onScroll);
+    // Adding a listener that is already there does nothing.
+    (followed = want).forEach((target) => target.addEventListener("scroll", onScroll, { passive: true }));
+  }
 
   function draw(entry: Entry, scale: number, lost = false): void {
     const dpr = win.devicePixelRatio || 1;
     const last = entry.drawn;
-    if (last && last.scale === scale && last.dpr === dpr && last.lost === lost) return;
+    // A highlight's rectangles can change with the page's layout: it is drawn again at every placement.
+    if (!entry.rects && last && last.scale === scale && last.dpr === dpr && last.lost === lost) return;
     const cssWidth = entry.bounds.width * scale;
     const cssHeight = entry.bounds.height * scale;
     const k = Math.min(dpr * scale, MAX_BUFFER / Math.max(entry.bounds.width, entry.bounds.height, 1));
@@ -184,10 +269,15 @@ export function createNotesLayer(
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(k, 0, 0, k, -entry.bounds.x * k, -entry.bounds.y * k);
-    renderShapes(
-      ctx,
-      lost ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, strokeDash: LOST_DASH } })) : entry.note.shapes,
-    );
+    if (entry.rects) {
+      ctx.fillStyle = "rgba(255,200,0,.4)"; // translucent, so the text shows through
+      for (const rect of entry.rects) ctx.fillRect(...rect);
+    } else {
+      renderShapes(
+        ctx,
+        lost ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, strokeDash: LOST_DASH } })) : entry.note.shapes,
+      );
+    }
     entry.drawn = { scale, dpr, lost };
   }
 
@@ -207,23 +297,24 @@ export function createNotesLayer(
     container.hidden = false;
 
     // Read everything first, then write.
+    const highlights = list.map((entry) => entry.note.kind === "highlight");
     const resolved = resolveTargets(
       list.map((entry) => entry.note.target),
-      { document: doc, ignore: host, reach: list.map((entry) => entry.bounds) },
+      { document: doc, ignore: host, reach: list.map((entry) => entry.bounds), ranges: highlights },
     );
     const sx = win.scrollX;
     const sy = win.scrollY;
     // Where the host sits in the document, so placement holds even if <html> is positioned.
     const hostRect = host.getBoundingClientRect();
-    const originX = hostRect.left + sx;
-    const originY = hostRect.top + sy;
+    originX = hostRect.left + sx;
+    originY = hostRect.top + sy;
 
     const nowObserved = new Set<Element>();
     const lostIds = new Set<string>();
     const now = Date.now();
     let waiting = false;
     placed.clear();
-    /** Show a note with its top-left anchor (document px) and scale, and its tag. */
+    /** Show a note with its top-left anchor (document px, or viewport px for `fixed`) and scale, and its tag. */
     const show = (entry: Entry, x: number, y: number, scale: number, lost: boolean, moved: boolean): void => {
       const { note } = entry;
       const tag = [
@@ -236,14 +327,17 @@ export function createNotesLayer(
       entry.tag.hidden = !tag;
       entry.element.classList.toggle("lost", lost);
       entry.element.hidden = false;
-      entry.element.style.left = `${x - originX}px`;
-      entry.element.style.top = `${y - originY}px`;
       draw(entry, scale, lost);
+      put(entry, x, y);
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
       const { note } = entry;
-      if (!result || result.status === "lost") {
+      const highlight = highlights[index];
+      // A drawing resolved by its text has a range too: only a highlight is drawn from one.
+      const range = highlight && result && result.status !== "lost" ? result.range : undefined;
+      entry.pin = undefined;
+      if (!result || result.status === "lost" || (highlight && !range)) {
         if (now - entry.born < GRACE_MS) {
           entry.element.hidden = true;
           waiting = true;
@@ -252,10 +346,12 @@ export function createNotesLayer(
         // Lost: drawn dashed where it was recorded, scaled by the window width over the recorded one, and kept inside
         // the page (so it adds no scroll size). Nothing else to compare: only a node, class or attribute change can
         // bring a missing element back, and those schedule a placement by themselves.
+        // (A highlight has no marks to dash: its badge shows where its anchor was.)
         lostIds.add(note.id);
         const s = win.innerWidth / note.viewport.width;
         const { box } = note.target;
         const { bounds } = entry;
+        // (A `fixed` note was recorded in viewport px: the same arithmetic puts it back inside the page.)
         show(
           entry,
           Math.max(0, Math.min((box.x + bounds.x) * s, pageWidth - bounds.width * s)),
@@ -267,22 +363,29 @@ export function createNotesLayer(
         return;
       }
       entry.born = -Infinity;
-      const rect = result.element.getBoundingClientRect();
+      const subject = range ?? result.element;
+      const rect = subject.getBoundingClientRect();
       nowObserved.add(result.element);
       // Zero-size anchors too: the rectangle comparison of `softCheck` sees one that gets a size.
-      placed.set(result.element, rectKey(rect, sx, sy));
+      placed.set(result.element, rectKey(result.element.getBoundingClientRect(), sx, sy));
       if (rect.width === 0 && rect.height === 0) {
         entry.element.hidden = true;
         return;
       }
-      const scale = anchorScale(rect.width, note.target.box.width);
-      const at = anchorToViewport(
-        { x: entry.bounds.x, y: entry.bounds.y },
-        { x: rect.left + sx, y: rect.top + sy, width: rect.width },
-        scale,
-      );
+      let scale = 1;
+      if (range) {
+        entry.bounds.width = rect.width;
+        entry.bounds.height = rect.height;
+        entry.rects = [...range.getClientRects()].map((r): [number, number, number, number] => [r.left - rect.left, r.top - rect.top, r.width, r.height]);
+      } else {
+        scale = anchorScale(rect.width, note.target.box.width);
+      }
+      entry.subject = subject;
+      if (note.mode !== "document") entry.pin = pinOf(result.element);
+      const at = spot(entry, rect, scale);
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
+    syncFollowed();
 
     onLost(lostIds);
     if (waiting && retryTimer === undefined) {
@@ -312,15 +415,15 @@ export function createNotesLayer(
         }
       }
       notes.forEach((note, index) => {
-        if (note.kind !== "drawing" || note.mode !== "document") return;
         let entry = entries.get(note.id);
         if (!entry) {
-          const bounds = marksExtent(note.shapes);
+          // A highlight has no marks: its box is the range's, set at every placement.
+          const bounds = note.kind === "highlight" ? { x: 0, y: 0, width: 0, height: 0 } : marksExtent(note.shapes);
           if (!bounds) return;
           const canvas = el<HTMLCanvasElement>(doc, "canvas");
           const badge = el<HTMLElement>(doc, "span", { className: "badge" });
           const tag = el<HTMLElement>(doc, "span", { className: "tag", hidden: true });
-          const element = el<HTMLElement>(doc, "div", { className: "note", hidden: true }, canvas, badge, tag);
+          const element = el<HTMLElement>(doc, "div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
           element.dataset.noteId = note.id;
           container.append(element);
           entry = {
@@ -353,9 +456,9 @@ export function createNotesLayer(
     destroy() {
       destroyed = true;
       if (frame) win.cancelAnimationFrame(frame);
+      entries.clear();
       stopWatching();
       container.remove();
-      entries.clear();
     },
   };
 }

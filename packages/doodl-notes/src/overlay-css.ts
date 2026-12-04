@@ -16,6 +16,7 @@
  *   never add a horizontal scrollbar. The height stays 0 and is never clipped:
  *   notes add no scroll height of their own, and nothing can go stale when the
  *   page gets shorter;
+ * - `.fix` is a note of the `fixed` placement mode (viewport px, outside the page's flow);
  * - `.badge` numbers a note, `.tag` says "page changed here" or "drawn at 1440 px",
  *   `.note.lost` is a note whose anchor was not found (drawn dashed);
  * - `.comment`, `.import` and `.missing` are the comment field, the import panel
@@ -43,6 +44,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-
 .status{padding:0 6px;color:var(--doodl-notes-accent)}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
+.fix{position:fixed}
 .note canvas{display:block}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--doodl-notes-accent)}
 .badge{width:18px;background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);pointer-events:auto}
