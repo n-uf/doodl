@@ -36,7 +36,8 @@ function breadcrumbJsonLd(route: string) {
   const label = SITE_PAGES.find((p) => p.href === route)?.label ?? route;
   const crumbs: { name: string; url: string }[] = [{ name: "Home", url: canonicalUrl("/") }];
   if (route.startsWith("/docs")) crumbs.push({ name: "Documentation", url: canonicalUrl("/docs") });
-  if (route !== "/docs") crumbs.push({ name: label, url: canonicalUrl(route) });
+  if (route.startsWith("/blog")) crumbs.push({ name: "Blog", url: canonicalUrl("/blog") });
+  if (route !== "/docs" && route !== "/blog") crumbs.push({ name: label, url: canonicalUrl(route) });
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -44,12 +45,19 @@ function breadcrumbJsonLd(route: string) {
   };
 }
 
+/** The day a blog article went live (set when its page merges); `dateModified` is the copy's own `updated`. */
+const BLOG_PUBLISHED: Readonly<Record<string, string>> = {
+  "/blog/annotate-a-web-page-with-javascript": "2026-12-04",
+};
+
 function techArticleJsonLd(page: PageContent, route: string) {
+  const published = BLOG_PUBLISHED[route];
   return {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: page.h1,
     description: page.description,
+    ...(published ? { datePublished: published } : {}),
     dateModified: page.updated,
     author: { "@id": ORG_ID },
     publisher: { "@id": ORG_ID },
@@ -59,6 +67,12 @@ function techArticleJsonLd(page: PageContent, route: string) {
 
 /** The JSON-LD objects of an inner page, in order. */
 export function innerPageJsonLd(page: PageContent, route: string): object[] {
+  if (route === "/blog") {
+    return [
+      breadcrumbJsonLd(route),
+      { "@context": "https://schema.org", "@type": "CollectionPage", name: page.h1, description: page.description, url: canonicalUrl(route), publisher: { "@id": ORG_ID } },
+    ];
+  }
   const faq = faqJsonLd(page);
   return [breadcrumbJsonLd(route), techArticleJsonLd(page, route), ...(faq ? [faq] : [])];
 }
