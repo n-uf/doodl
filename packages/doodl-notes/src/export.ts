@@ -13,12 +13,13 @@ import { buildAgentBrief } from "./agent-brief";
 import { el } from "./dom";
 import { serializeNotes } from "./notes";
 import type { NotesDocument } from "./notes";
+import { resolvable } from "./scroll";
 import { marksExtent } from "./shape-geometry";
 
 /** The document with an export-time `status` on every note. */
 export function withStatus(document: NotesDocument, doc: Document, host: HTMLElement): NotesDocument {
   const resolved = resolveTargets(
-    document.notes.map((note) => note.target),
+    document.notes.map((note) => resolvable(note, doc.defaultView as Window)),
     { document: doc, ignore: host, reach: document.notes.map((note) => marksExtent(note.shapes)) },
   );
   return {
