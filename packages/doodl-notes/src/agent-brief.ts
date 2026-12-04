@@ -139,35 +139,34 @@ function describeMarks(note: Note): string {
   if (note.kind === "highlight") return "highlighted the selected text";
   if (note.shapes.length === 0) return "no marks";
 
-  const counts = new Map<string, number>();
-  for (const shape of note.shapes) {
-    const phrase = describeShape(shape, note.target.box.height);
-    counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
-  }
-  return [...counts].map(([phrase, count]) => (count > 1 ? `${phrase} x${count}` : phrase)).join("; ");
+  return [...tally(note.shapes.map((shape) => describeShape(shape, note.target.box.height)))]
+    .map(([phrase, count]) => (count > 1 ? `${phrase} x${count}` : phrase))
+    .join("; ");
 }
+
+/** How many times each word occurs, in order of first occurrence. */
+function tally(words: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
+}
+
+const SHAPE_WORDS: Record<string, string> = {
+  ellipse: "circled",
+  rect: "boxed",
+  polygon: "outlined with a polygon",
+  "text-highlight": "highlighted",
+  region: "highlighted",
+};
 
 function describeShape(shape: DrawShape, anchorHeight: number): string {
   const raw = shape as unknown as Record<string, unknown>;
-  switch (shape.type) {
-    case "ellipse":
-      return "circled";
-    case "rect":
-      return "boxed";
-    case "polygon":
-      return "outlined with a polygon";
-    case "text":
-      return typeof raw.text === "string" && raw.text.trim() !== ""
-        ? `labelled ${quoted(raw.text.trim())}`
-        : "text label";
-    case "text-highlight":
-    case "region":
-      return "highlighted";
-    case "freehand":
-      return describeFreehand(raw, anchorHeight);
-    default:
-      return `marked (${code(shape.type)})`;
+  if (shape.type === "freehand") return describeFreehand(raw, anchorHeight);
+  if (shape.type === "text") {
+    const text = typeof raw.text === "string" ? raw.text.trim() : "";
+    return text ? `labelled ${quoted(text)}` : "text label";
   }
+  return Object.hasOwn(SHAPE_WORDS, shape.type) ? (SHAPE_WORDS[shape.type] as string) : `marked (${code(shape.type)})`;
 }
 
 /**
@@ -181,41 +180,28 @@ function describeFreehand(raw: Record<string, unknown>, anchorHeight: number): s
   const style = typeof raw.style === "object" && raw.style !== null ? (raw.style as Record<string, unknown>) : {};
   if (style.stroke === "none" && typeof style.fill === "string" && style.fill !== "none") return "highlighted";
   if (raw.closed === true) return "freehand outline";
-  const points = Array.isArray(raw.points) ? raw.points : [];
-  let count = 0;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
+  const points = ((Array.isArray(raw.points) ? raw.points : []) as ({ x?: unknown; y?: unknown } | null)[]).filter(
+    (p) => typeof p?.x === "number" && typeof p?.y === "number",
+  ) as { x: number; y: number }[];
+  let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
   // A plain loop: spreading a big point array into Math.max overflows the stack.
-  for (const p of points) {
-    if (typeof p !== "object" || p === null) continue;
-    const { x, y } = p as { x?: unknown; y?: unknown };
-    if (typeof x !== "number" || typeof y !== "number") continue;
-    count += 1;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
   }
-  if (count < 2 || !(anchorHeight > 0)) return "freehand line";
   const width = maxX - minX;
-  const height = maxY - minY;
-  if (width < 24 || height > width * 0.2) return "freehand line";
-  const centre = (maxY + minY) / 2;
-  const relative = centre / anchorHeight;
-  if (relative >= 0.25 && relative <= 0.75) return "struck through";
-  if (relative > 0.75) return "underlined";
-  return "freehand line";
+  const relative = (maxY + minY) / 2 / anchorHeight;
+  if (points.length < 2 || !(anchorHeight > 0) || width < 24 || maxY - minY > width * 0.2) return "freehand line";
+  return relative >= 0.25 && relative <= 0.75 ? "struck through" : relative > 0.75 ? "underlined" : "freehand line";
 }
 
 // ── Small text helpers ──────────────────────────────────────────────────
 
 function statusSummary(notes: Note[]): string {
-  const counts = new Map<string, number>();
-  for (const note of notes) counts.set(note.status ?? "unchecked", (counts.get(note.status ?? "unchecked") ?? 0) + 1);
-  if (counts.size === 0) return "";
-  return ` (${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")})`;
+  const counts = tally(notes.map((note) => note.status ?? "unchecked"));
+  return counts.size === 0 ? "" : ` (${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")})`;
 }
 
 function describeElement(tag: string, role?: string, name?: string): string {

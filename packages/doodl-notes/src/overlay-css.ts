@@ -29,14 +29,15 @@ export const OVERLAY_CSS = `
 @media print{:host{display:none!important}}
 [hidden]{display:none!important}
 *{box-sizing:border-box}
-button{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:6px;padding:4px 10px;cursor:pointer;pointer-events:auto}
-button:hover{border-color:var(--doodl-notes-fg)}
+button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:6px}
+button{padding:4px 10px;cursor:pointer;pointer-events:auto}
+textarea{padding:6px;resize:vertical;width:100%}
 button[aria-pressed="true"]{background:var(--doodl-notes-fg);color:var(--doodl-notes-bg)}
 button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-accent);outline-offset:2px}
 .dock{position:fixed;right:16px;bottom:16px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100vw - 32px);pointer-events:none}
-.dock button{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .toast,.bar,.comment,.import,.missing{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:auto}
-.toast{right:16px;bottom:56px;max-width:min(360px,calc(100vw - 32px));padding:8px 12px;cursor:pointer}
+.toast,.import,.missing{max-width:min(340px,calc(100vw - 32px))}
+.toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;touch-action:none;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{min-height:1.4em;padding:0 6px;color:var(--doodl-notes-accent)}
@@ -48,11 +49,9 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-accent);border-style:dashed}
 .comment,.import{display:flex;flex-direction:column;gap:8px}
-.comment textarea,.import textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:6px;padding:6px;resize:vertical;width:100%}
 .actions{display:flex;gap:6px;justify-content:flex-end}
-.import{right:16px;bottom:56px;width:min(320px,calc(100vw - 32px))}
-.missing{left:16px;bottom:16px;max-width:min(320px,calc(100vw - 32px));max-height:40vh;overflow:auto}
+.import{right:16px;bottom:56px;width:100%}
+.missing{left:16px;bottom:16px;max-height:40vh;overflow:auto}
 .missing ul{margin:6px 0 0;padding:0;list-style:none}
 .missing li{max-height:2.8em;overflow:hidden;overflow-wrap:anywhere}
-@media (prefers-reduced-motion:no-preference){button{transition:border-color 120ms}}
 `;
