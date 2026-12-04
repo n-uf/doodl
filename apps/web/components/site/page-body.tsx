@@ -1,0 +1,73 @@
+import type { PageContent, PageSection } from "@/lib/content";
+import { DEMOS, type TocItem } from "@/lib/site-types";
+import { Article } from "./article";
+import { LazyDemo } from "./lazy-demo";
+import { Md, MdInline } from "./md";
+
+/** The FAQ block with its h2: each question an h3 and each answer a paragraph, all visible server HTML. */
+function Faq({ page }: { page: PageContent }) {
+  if (page.faq.length === 0) return null;
+  return (
+    <section className="ds-faq" aria-labelledby="faq">
+      <h2 id="faq">FAQ</h2>
+      {page.faq.map((item, i) => (
+        <div className="ds-faq-item" key={i}>
+          <h3 className="ds-faq-q">
+            <MdInline tokens={item.questionTokens} />
+          </h3>
+          <p className="ds-faq-a">
+            <MdInline tokens={item.answerTokens} />
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Sections({ sections }: { sections: PageSection[] }) {
+  return sections.map((s) => (
+    <section key={s.id} className="ds-section" aria-labelledby={s.id}>
+      <Md tokens={s.tokens} />
+    </section>
+  ));
+}
+
+/**
+ * A page of the site from its parsed copy, laid out through Article's slots. Every word comes from the copy:
+ * intro, takeaways, demo (from DEMOS), sections, FAQ, CTA, sections after the CTA (the compare page's Sources) and
+ * Related. The "home" variant is the body below the studio.
+ */
+export function PageBody({ page, variant }: { page: PageContent; variant: "docs" | "home" }) {
+  const demo = DEMOS[page.url];
+  const toc: TocItem[] = [...page.sections, ...page.trailing].map((s) => ({ id: s.id, title: s.title }));
+  if (page.faq.length > 0) toc.splice(page.sections.length, 0, { id: "faq", title: "FAQ" });
+
+  return (
+    <Article
+      variant={variant}
+      h1={page.h1}
+      updated={page.updated}
+      intro={<Md tokens={page.intro} />}
+      takeaways={<Md tokens={page.takeaways ? [page.takeaways] : []} />}
+      demo={demo && demo !== "none" ? <LazyDemo kind={demo} /> : undefined}
+      toc={toc}
+      faq={<Faq page={page} />}
+      cta={page.cta.length > 0 ? <Md tokens={page.cta} /> : undefined}
+      related={
+        page.related || page.trailing.length > 0 ? (
+          <>
+            <Sections sections={page.trailing} />
+            {page.related ? (
+              <>
+                <h2 id="related">Related</h2>
+                <Md tokens={[page.related]} />
+              </>
+            ) : null}
+          </>
+        ) : undefined
+      }
+    >
+      <Sections sections={page.sections} />
+    </Article>
+  );
+}
