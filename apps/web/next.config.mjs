@@ -3,6 +3,7 @@ const SAMPLE_PDF_FILES = [
   "try-doodl-guide.pdf",
   "lumen-q3-2026-product-review.pdf",
   "n-uf-studio-operations-handbook.pdf",
+  "sample-services-agreement.pdf",
 ];
 
 /** @type {import('next').NextConfig} */
