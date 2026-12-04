@@ -215,7 +215,8 @@ export function TextEditor({
         minHeight: fontSize * 1.2 * scale,
         padding: "2px 4px",
         margin: "-2px -4px", // Offset padding so text aligns with click point
-        // The canvas draws a line as 1.2 em high, so the editor does too
+        // The editor's own line height, 1.2 em. The canvas draws a text shape
+        // as a single `fillText` line, so this does not match anything there.
         lineHeight: 1.2,
         fontSize: fontSize * scale,
         fontFamily,
