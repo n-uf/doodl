@@ -11,12 +11,11 @@
  * for all notes) and projecting its shapes from anchor px onto the anchor's
  * current top-left, scaled by the anchor's current width. Placement runs only
  * on reflow: a `ResizeObserver` on the anchors and on the root element, a
- * `MutationObserver` on the page (not on `style`, which a page may animate
- * every frame; a style change that moves or resizes anything the notes depend
- * on shows as a size change), and the window's `resize`, each folded into at
- * most one pass a frame. With no notes there are no observers and no listeners.
- * Known limit: an anchor moved by an inline style alone (a transform, `left`)
- * without any size change is not followed until the next placement.
+ * `MutationObserver` on the page, and the window's `resize`, each folded into
+ * at most one pass a frame. A batch of `style`-only mutations (which a page may
+ * animate every frame) starts no frame: one trailing 250 ms check compares the
+ * anchors' document positions with the last placement and places only if one
+ * moved. With no notes there are no observers and no listeners.
  */
 
 import { renderShapes } from "@n-uf/doodl";
@@ -27,6 +26,15 @@ import { shapesBox, strokePad } from "./shape-geometry";
 
 /** Browsers cap a canvas; stay well under the common 16k limit. */
 const MAX_BUFFER = 8192;
+
+/** How long after a `style`-only mutation batch the anchors' positions are compared. */
+const SOFT_CHECK_MS = 250;
+
+/** An element's box in document px, to a tenth of a pixel. */
+function rectKey(element: Element, sx: number, sy: number): string {
+  const rect = element.getBoundingClientRect();
+  return `${(rect.left + sx).toFixed(1)},${(rect.top + sy).toFixed(1)},${rect.width.toFixed(1)},${rect.height.toFixed(1)}`;
+}
 
 interface Entry {
   note: Note;
@@ -60,6 +68,10 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
   let mutationObserver: MutationObserver | undefined;
   let watching = false;
   const observed = new Set<Element>();
+  /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
+  const placed = new Map<Element, string>();
+  let anyHidden = false;
+  let softTimer: number | undefined;
 
   const schedule = (): void => {
     if (frame || destroyed) return;
@@ -73,17 +85,22 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     if (watching) return;
     watching = true;
     resizeObserver = new win.ResizeObserver(schedule);
-    const mutations = new win.MutationObserver(schedule);
+    const mutations = new win.MutationObserver((records) => {
+      // A batch of nothing but `style` changes may be an animation (a carousel, a marquee) that changes the
+      // style every frame: it never starts a frame. It starts one trailing check instead (see `softCheck`).
+      if (records.every((record) => record.type === "attributes" && record.attributeName === "style")) {
+        if (softTimer === undefined) softTimer = win.setTimeout(softCheck, SOFT_CHECK_MS);
+        return;
+      }
+      schedule();
+    });
     mutationObserver = mutations;
     mutations.observe(doc.documentElement, {
       subtree: true,
       childList: true,
       characterData: true,
       attributes: true,
-      // Not `style`: a page that animates an inline style every frame (a carousel, a marquee) would
-      // place every note every frame. What a style change does to an anchor's size, or to the page's,
-      // is caught by the ResizeObserver below.
-      attributeFilter: ["class", "hidden", "open", "src"],
+      attributeFilter: ["class", "style", "hidden", "open", "src"],
     });
     // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
     resizeObserver.observe(doc.documentElement);
@@ -92,12 +109,37 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     void doc.fonts?.ready.then(schedule);
   };
 
+  /**
+   * After a batch of `style`-only mutations: at most once every 250 ms, compare where the anchors are in the
+   * document with where the notes were last placed, and place again only if one moved (or one note is waiting
+   * for its anchor). An animated page costs a few rect reads four times a second, and no animation frame.
+   */
+  function softCheck(): void {
+    softTimer = undefined;
+    if (destroyed || !watching) return;
+    if (anyHidden) {
+      schedule();
+      return;
+    }
+    const sx = win.scrollX;
+    const sy = win.scrollY;
+    for (const [element, last] of placed) {
+      if (!element.isConnected || rectKey(element, sx, sy) !== last) {
+        schedule();
+        return;
+      }
+    }
+  }
+
   const stopWatching = (): void => {
     if (!watching) return;
     watching = false;
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
+    if (softTimer !== undefined) win.clearTimeout(softTimer);
+    softTimer = undefined;
     observed.clear();
+    placed.clear();
     win.removeEventListener("resize", schedule);
     win.removeEventListener("load", schedule);
   };
@@ -147,18 +189,23 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     const originY = hostRect.top + sy;
 
     const nowObserved = new Set<Element>();
+    anyHidden = false;
+    placed.clear();
     list.forEach((entry, index) => {
       const result = resolved[index];
       if (!result || result.status === "lost") {
         entry.element.hidden = true;
+        anyHidden = true;
         return;
       }
       const rect = result.element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) {
         entry.element.hidden = true;
+        anyHidden = true;
         return;
       }
       nowObserved.add(result.element);
+      placed.set(result.element, `${(rect.left + sx).toFixed(1)},${(rect.top + sy).toFixed(1)},${rect.width.toFixed(1)},${rect.height.toFixed(1)}`);
       const scale = anchorScale(rect.width, entry.note.target.box.width);
       const at = anchorToViewport(
         { x: entry.bounds.x, y: entry.bounds.y },
