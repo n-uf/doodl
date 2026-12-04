@@ -10,8 +10,19 @@ import { OPEN_GRAPH, SHARE_IMAGE } from "@/app/site";
 import type { PageContent } from "@/lib/content";
 import { canonicalUrl } from "@/lib/jsonld";
 
+/** Bump when `npm run og` regenerates the per-page images, so social caches refetch them. */
+const PAGE_IMAGE_VERSION = 1;
+
+/** Share image of a page: the home keeps the studio capture, an inner page has public/og/<last route segment>.png (scripts/og-images.mjs). */
+function shareImage(page: PageContent, route: string): typeof SHARE_IMAGE {
+  if (route === "/") return SHARE_IMAGE;
+  const slug = route.split("/").filter(Boolean).pop();
+  return { url: `/og/${slug}.png?v=${PAGE_IMAGE_VERSION}`, width: 1200, height: 630, alt: `${page.h1} · doodl` };
+}
+
 export function pageMetadata(page: PageContent, route: string): Metadata {
   const home = route === "/";
+  const image = shareImage(page, route);
   return {
     title: { absolute: page.title },
     description: page.description,
@@ -23,8 +34,8 @@ export function pageMetadata(page: PageContent, route: string): Metadata {
       ...(home ? {} : { url: canonicalUrl(route) }),
       title: page.title,
       description: page.description,
-      images: [SHARE_IMAGE],
+      images: [image],
     },
-    twitter: { card: "summary_large_image", title: page.title, description: page.description, images: [SHARE_IMAGE.url] },
+    twitter: { card: "summary_large_image", title: page.title, description: page.description, images: [{ url: image.url, alt: image.alt }] },
   };
 }
