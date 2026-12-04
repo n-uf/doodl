@@ -135,8 +135,23 @@ describe("page URL clean-up", () => {
     ["https://example.com/pricing", "https://example.com/pricing"],
     ["/pricing?x=1#y", "/pricing"],
     ["pricing#top", "pricing"],
+    ["//user:pw@host.example/p?q#h", "//host.example/p"],
+    ["//host.example:8080/p/q?x=1", "//host.example:8080/p/q"],
+    ["file:///Users/someone/site/index.html?x=1#top", "file:///…/index.html"],
+    ["file:///C:/Users/someone/site/a.html", "file:///…/a.html"],
+    ["file://nas.local/share/someone/b.html", "file:///…/b.html"],
+    ["file:///…/index.html", "file:///…/index.html"],
   ])("cleanPageUrl(%s) = %s", (input, expected) => {
     expect(cleanPageUrl(input)).toBe(expected);
+  });
+
+  it("leaves no local path or user name from a file: URL in a notes file", () => {
+    const doc = fixture();
+    doc.page.url = "file:///Users/someone/secret-project/index.html?x=1";
+    const text = serializeNotes(parseNotes(doc));
+    expect(text).not.toContain("someone");
+    expect(text).not.toContain("secret-project");
+    expect(JSON.parse(text).page.url).toBe("file:///…/index.html");
   });
 
   it("strips query and fragment when a file is read", () => {
