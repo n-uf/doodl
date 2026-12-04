@@ -63,8 +63,14 @@ describe("share links", () => {
     const page = await context.newPage();
     if (init) await page.addInitScript(init);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(String(error)));
+    // Every console message of every type, to check that none of them holds a link's payload.
+    const messages: string[] = [];
+    page.on("pageerror", (error) => {
+      errors.push(String(error));
+      messages.push(String(error));
+    });
     page.on("console", (message) => {
+      messages.push(message.text());
       if (message.type() === "error") errors.push(message.text());
     });
     await page.goto(tryout.url + path.replace(/^\//, ""));
@@ -72,8 +78,18 @@ describe("share links", () => {
     await page.evaluate(() => {
       (window as unknown as { overlay: unknown }).overlay = (window as unknown as { doodlNotes: unknown }).doodlNotes;
     });
-    return { page, errors };
+    return { page, errors, messages };
   }
+
+  /** The page logged nothing that holds the link's payload (or the start of it). */
+  const logsNoPayload = (messages: string[], link: string) => {
+    const payload = link.slice(link.indexOf("#doodl=") + 7);
+    expect(payload.length).toBeGreaterThan(100);
+    for (const message of messages) {
+      expect(message).not.toContain(payload.slice(0, 40));
+      expect(message).not.toContain("#doodl=");
+    }
+  };
 
   const notes = (page: Page) => page.evaluate(() => (window as unknown as { overlay: LinkHandle }).overlay.getDocument().notes);
   const toast = (page: Page) => page.locator(".toast");
@@ -124,7 +140,8 @@ describe("share links", () => {
   }
 
   it('"Copy link" copies the page\'s own address plus #doodl= and the notes, and says what a link means', async () => {
-    const { page, link, errors } = await makeLink();
+    const { page, link, errors, messages } = await makeLink();
+    logsNoPayload(messages, link);
     expect(link.startsWith(`${tryout.url}?plan=pro#pricing#doodl=`)).toBe(true);
     expect(link.length).toBeLessThanOrEqual(8000);
     expect(await toast(page).textContent()).toContain(WORDING);
@@ -148,7 +165,7 @@ describe("share links", () => {
   it("opens a link: the notes show read-only, the fragment is gone, the rest of the address stays, and nothing is saved", async () => {
     const { link } = await makeLink();
     const fresh = await open(link.slice(tryout.url.length));
-    const { page, errors } = fresh;
+    const { page, errors, messages } = fresh;
     await bar(page).waitFor();
     expect(await bar(page).textContent()).toContain("Shared notes (1), read-only.");
     await page.locator(".note canvas").first().waitFor({ state: "attached" });
@@ -175,6 +192,8 @@ describe("share links", () => {
     expect(await bar(page).isHidden()).toBe(true);
     expect(await page.locator(".note").count()).toBe(1);
     expect(errors).toEqual([]);
+    // Neither the page that made the link nor the one that opened it logged the payload.
+    logsNoPayload(messages, link);
   });
 
   it('"Close" drops the read-only notes without importing them', async () => {
@@ -187,12 +206,17 @@ describe("share links", () => {
     expect(await notes(page)).toHaveLength(0);
   });
 
-  it("never lets the fragment reach the server: not in a request, not in a Referer", async () => {
+  // What this proves: the server's log of every request URL and Referer, over the page loads of this file (copying a
+  // link, opening it, reloading it), holds no fragment. Browsers do not send a fragment in either, so this is a check
+  // that the overlay and the fixture never put it in a request of their own (a fetch, a beacon, a link); it is not a
+  // test of the browser.
+  it("the requests and Referers of the page loads carry no fragment", async () => {
     const { link } = await makeLink();
-    const { page } = await open(link.slice(tryout.url.length));
+    const { page, messages } = await open(link.slice(tryout.url.length));
     await bar(page).waitFor();
     await page.reload();
     await page.waitForFunction(() => (window as unknown as { doodlNotes?: unknown }).doodlNotes !== undefined);
+    logsNoPayload(messages, link);
     expect(tryout.requests.length).toBeGreaterThan(5);
     const payload = link.slice(link.indexOf("#doodl=") + 7);
     for (const request of tryout.requests) {
