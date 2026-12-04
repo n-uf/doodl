@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @source "../**/*.{ts,tsx}";
 @source "../../../packages/doodl/**/*.{ts,tsx}";
-@source "../../../packages/doodl-go/**/*.{ts,tsx}";
 @source "../../../packages/doodl-react/**/*.{ts,tsx}";
 /* Class-token constants (w-[7ch], etc.) live only in this package’s TS. */
 @source "../../../packages/doodl-react-pdf/src/**/*.{ts,tsx}";
@@ -57,7 +56,7 @@ body {
   background: rgba(251, 191, 36, 0.3);
 }
 
-/* Suppress UA focus frames; doodl-go + host chrome use border/fill for state. */
+/* Suppress UA focus frames; the studio and the host chrome use border/fill for state. */
 :is(button, [role="tab"], a, summary):focus,
 :is(button, [role="tab"], a, summary):focus-visible {
   outline: none;

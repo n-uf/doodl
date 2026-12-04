@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@n-uf/doodl": "workspace:*",
-    "@n-uf/doodl-go": "workspace:*",
     "@n-uf/doodl-react": "workspace:*",
     "@n-uf/doodl-react-pdf": "workspace:*",
     "@n-uf/placement": "26.12.4",
