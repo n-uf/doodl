@@ -170,6 +170,29 @@ describe("snapToWords: a small mark inside one word", () => {
     expect(snapToWords(chars, { x: 0, y: 0, width: 55, height: 20 }, true)).toBe("abcde");
   });
 
+  it("several marks: a word's share in each counts, and a word comes out once", () => {
+    // "abcde" is x 0..50, "fghij" x 60..110; each mark holds 20 of the 50 of "fghij", 40 % alone.
+    const chars = line(["abcde fghij"]);
+    const left = { x: 0, y: 0, width: 80, height: 20 };
+    const right = { x: 80, y: 0, width: 20, height: 20 };
+
+    expect(snapToWords(chars, left, true)).toBe("abcde");
+    expect(snapToWords(chars, right, true)).toBe("");
+    expect(snapToWords(chars, [left, right], true)).toBe("abcde fghij");
+  });
+
+  it("Han and kana characters are words of their own, written without spaces", () => {
+    const chars = line(["这是中文句子"]);
+
+    // Characters x 0..60: 这 是 中 文 句 子.
+    expect(snapToWords(chars, { x: 20, y: 0, width: 20, height: 20 })).toBe("中文");
+    // Half of 中 is enough, less is not.
+    expect(snapToWords(chars, { x: 25, y: 0, width: 15, height: 20 })).toBe("中文");
+    expect(snapToWords(chars, { x: 26, y: 0, width: 14, height: 20 })).toBe("文");
+    // Latin words around them keep their spaces.
+    expect(snapToWords(line(["abc 中文 def"]), { x: 0, y: 0, width: 200, height: 20 })).toBe("abc 中文 def");
+  });
+
   it("a thin mark between two lines takes words only from the line it overlaps more", () => {
     // Line 1 is y 0..20, line 2 is y 20..40; neither centre (10, 30) is inside the mark.
     const rows = [...line(["alpha beta"], 0), ...line(["gamma delta"], 20)];

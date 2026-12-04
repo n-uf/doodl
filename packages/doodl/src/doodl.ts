@@ -48,7 +48,6 @@ import {
   EllipseController,
   enforceShapeBounds,
   extractShapeText,
-  extractTextFromBounds,
   filterPersistedShapes,
   filterSelectableShapes,
   filterTrackedShapes,
@@ -67,6 +66,7 @@ import type {
   ControllerContext,
   DrawingController,
 } from "./shapes/common/controllers";
+import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
 import type { TextHighlightShape } from "./shapes/text-highlight";
 import {
   createTextHighlightShape,
@@ -479,15 +479,7 @@ export class Doodl {
       {
         textOf: layer
           ? (rects) =>
-              rects
-                .map((r) =>
-                  extractTextFromBounds(layer, r, this._scale, undefined, {
-                    snap: "word",
-                    whole: true,
-                  })
-                )
-                .filter(Boolean)
-                .join(" ")
+              extractWordsFromBounds(layer, rects, this._scale, undefined, true)
           : undefined,
       }
     );
