@@ -31,8 +31,7 @@ const MAX_BUFFER = 8192;
 const SOFT_CHECK_MS = 250;
 
 /** An element's box in document px, to a tenth of a pixel. */
-function rectKey(element: Element, sx: number, sy: number): string {
-  const rect = element.getBoundingClientRect();
+function rectKey(rect: DOMRect, sx: number, sy: number): string {
   return `${(rect.left + sx).toFixed(1)},${(rect.top + sy).toFixed(1)},${rect.width.toFixed(1)},${rect.height.toFixed(1)}`;
 }
 
@@ -70,7 +69,6 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
   const observed = new Set<Element>();
   /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
   const placed = new Map<Element, string>();
-  let anyHidden = false;
   let softTimer: number | undefined;
 
   const schedule = (): void => {
@@ -111,20 +109,17 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
 
   /**
    * After a batch of `style`-only mutations: at most once every 250 ms, compare where the anchors are in the
-   * document with where the notes were last placed, and place again only if one moved (or one note is waiting
-   * for its anchor). An animated page costs a few rect reads four times a second, and no animation frame.
+   * document with where the notes were last placed, and place again only if one moved. Lost notes are left out
+   * (a style change cannot create a missing element). An animated page costs a few rect reads four times a
+   * second, and no animation frame.
    */
   function softCheck(): void {
     softTimer = undefined;
     if (destroyed || !watching) return;
-    if (anyHidden) {
-      schedule();
-      return;
-    }
     const sx = win.scrollX;
     const sy = win.scrollY;
     for (const [element, last] of placed) {
-      if (!element.isConnected || rectKey(element, sx, sy) !== last) {
+      if (!element.isConnected || rectKey(element.getBoundingClientRect(), sx, sy) !== last) {
         schedule();
         return;
       }
@@ -189,23 +184,23 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     const originY = hostRect.top + sy;
 
     const nowObserved = new Set<Element>();
-    anyHidden = false;
     placed.clear();
     list.forEach((entry, index) => {
       const result = resolved[index];
       if (!result || result.status === "lost") {
+        // Nothing to compare: only a node, class or attribute change can bring a missing element back, and those
+        // schedule a placement by themselves.
         entry.element.hidden = true;
-        anyHidden = true;
         return;
       }
       const rect = result.element.getBoundingClientRect();
+      nowObserved.add(result.element);
+      // Zero-size anchors too: the rectangle comparison of `softCheck` sees one that gets a size.
+      placed.set(result.element, rectKey(rect, sx, sy));
       if (rect.width === 0 && rect.height === 0) {
         entry.element.hidden = true;
-        anyHidden = true;
         return;
       }
-      nowObserved.add(result.element);
-      placed.set(result.element, `${(rect.left + sx).toFixed(1)},${(rect.top + sy).toFixed(1)},${rect.width.toFixed(1)},${rect.height.toFixed(1)}`);
       const scale = anchorScale(rect.width, entry.note.target.box.width);
       const at = anchorToViewport(
         { x: entry.bounds.x, y: entry.bounds.y },
