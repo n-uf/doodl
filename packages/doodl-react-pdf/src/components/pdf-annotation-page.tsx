@@ -26,6 +26,7 @@ import {
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
+  type TextStyle,
 } from "@n-uf/doodl";
 import {
   PageAnnotationLayer,
@@ -58,6 +59,17 @@ export interface PdfAnnotationPageProps {
   tool?: DrawTool;
   /** Current annotation style */
   style?: ShapeStyle;
+  /**
+   * The text style for new text (font family, size, weight, style, alignment,
+   * colour, opacity), as `textStyle` of `<Doodl>`. With the Text tool a click
+   * on the page opens the inline editor in this style, scaled with the page.
+   * Only new text takes it: placed text keeps what it has. A field left out is
+   * left alone; `{ color: undefined }` makes new text follow the drawing fill
+   * again. The library loads no fonts.
+   */
+  textStyle?: Partial<TextStyle>;
+  /** Callback when the text style for new text changes */
+  onTextStyleChange?: (style: TextStyle) => void;
   /** Whether annotations are enabled (default: true) */
   annotationsEnabled?: boolean;
   /**
@@ -125,12 +137,14 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   shapes,
   tool = "select",
   style,
+  textStyle,
   annotationsEnabled = true,
   readOnly = false,
   enablePing = true,
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
   onShapesChange,
+  onTextStyleChange,
   onHistoryChange,
   onDimensionsChange,
   onRenderSuccess,
@@ -218,6 +232,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           textLayerElement={textLayerElement}
           tool={tool}
           style={style}
+          textStyle={textStyle}
           shapes={shapes}
           enabled
           readOnly={readOnly}
@@ -225,6 +240,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           defaultActivationAnimation={defaultActivationAnimation}
           mergeHighlights={mergeHighlights}
           onShapesChange={onShapesChange}
+          onTextStyleChange={onTextStyleChange}
           onHistoryChange={onHistoryChange}
           controllerRef={controllerRef}
         />

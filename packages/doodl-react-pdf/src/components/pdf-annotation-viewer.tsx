@@ -15,6 +15,7 @@ import type {
   DrawShape,
   DrawTool,
   ShapeStyle,
+  TextStyle,
 } from "@n-uf/doodl";
 import type { PageAnnotationController } from "@n-uf/doodl-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -57,6 +58,10 @@ export interface PdfAnnotationViewerProps {
   tool?: DrawTool;
   /** Current annotation style */
   style?: ShapeStyle;
+  /** The text style for new text, on every page (see `PdfAnnotationPageProps`) */
+  textStyle?: Partial<TextStyle>;
+  /** Callback when the text style for new text changes (on any page) */
+  onTextStyleChange?: (style: TextStyle) => void;
   /** Whether annotations are enabled (default: true) */
   annotationsEnabled?: boolean;
   /** Selection-only mode (draw/edit disabled; select still works) */
@@ -115,6 +120,8 @@ interface ScrollModePageProps {
   scale: number;
   tool: DrawTool;
   style?: ShapeStyle;
+  textStyle?: Partial<TextStyle>;
+  onTextStyleChange?: (style: TextStyle) => void;
   shapes: DrawShape[];
   annotationsEnabled: boolean;
   readOnly: boolean;
@@ -132,6 +139,8 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
   scale,
   tool,
   style,
+  textStyle,
+  onTextStyleChange,
   shapes,
   annotationsEnabled,
   readOnly,
@@ -150,6 +159,8 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
         scale={scale}
         tool={tool}
         style={style}
+        textStyle={textStyle}
+        onTextStyleChange={onTextStyleChange}
         shapes={shapes}
         annotationsEnabled={annotationsEnabled}
         readOnly={readOnly}
@@ -201,6 +212,8 @@ export const PdfAnnotationViewer = React.forwardRef<
       onAnnotationsChange,
       tool = "select",
       style,
+      textStyle,
+      onTextStyleChange,
       annotationsEnabled = true,
       readOnly = false,
       enablePing = true,
@@ -421,6 +434,8 @@ export const PdfAnnotationViewer = React.forwardRef<
                   scale={scale}
                   tool={tool}
                   style={style}
+                  textStyle={textStyle}
+                  onTextStyleChange={onTextStyleChange}
                   shapes={effectiveAnnotations.get(pageNum) ?? []}
                   annotationsEnabled={annotationsEnabled}
                   readOnly={readOnly}
@@ -451,6 +466,8 @@ export const PdfAnnotationViewer = React.forwardRef<
               scale={scale}
               tool={tool}
               style={style}
+              textStyle={textStyle}
+              onTextStyleChange={onTextStyleChange}
               shapes={currentPageShapes}
               annotationsEnabled={annotationsEnabled}
               readOnly={readOnly}
