@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: Lumen hash app</title>
+<!--
+  A hash-routed app: /hash.html#/pricing and /hash.html#/about are one document, and the router reads
+  location.hash when its script runs and on hashchange.
+  The embed tag comes BEFORE the router script: a share link's fragment (#/pricing#doodl=...) is taken off the
+  address by the overlay first, so the router sees #/pricing. (?routerfirst puts the router script first: it reads
+  the fragment too, and does not find its route. That is the known limit the README names.)
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  header.site{background:#fff;border-bottom:1px solid #ddd;padding:14px 24px;display:flex;gap:24px;align-items:center}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  .plan{background:#fff;border:1px solid #ddd;border-radius:10px;padding:20px;max-width:360px}
+  button.cta{margin-top:12px;padding:10px 18px;background:#2b5cff;color:#fff;border:0;font:inherit;border-radius:8px;font-weight:600}
+</style></head><body>
+<header class="site"><b>Lumen hash app</b>
+ <nav><a href="#/pricing">Pricing</a> · <a href="#/about">About</a></nav></header>
+<main id="app"></main>
+<script>
+ if (/[?&]routerfirst\b/.test(location.search)) document.write('<script src="/router.js"><\/script><script src="/embed.js"><\/script>');
+ else document.write('<script src="/embed.js"><\/script><script src="/router.js"><\/script>');
+</script>
+<script>if (window.doodlNotes) window.overlay = window.doodlNotes;</script>
+</body></html>

@@ -18,6 +18,11 @@
  * Notes are kept per path (see `storage.ts`): restored from `localStorage` on
  * mount, written 500 ms after a change, swapped when the path changes.
  *
+ * A share link (`<page>#doodl=<payload>`, see `share.ts`) is read once, at mount: the fragment is taken off the
+ * address with one `history.replaceState` (the only time the overlay touches history, and only for its own
+ * fragment), and its notes are shown read-only until they are imported ("Import to edit") or closed. They are not
+ * saved, and not exported.
+ *
  * States: `idle` -> `drawing` (a draw session, with a core instance) ->
  * `commenting` (the instance is destroyed, the comment field is open) -> `idle`.
  * A highlight goes `idle` -> `highlighting` -> `commenting` -> `idle`: while it is on, one `mouseup` listener
@@ -37,19 +42,24 @@ import { createNotesLayer } from "./layer";
 import type { NotesLayer } from "./layer";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { el } from "./dom";
-import { mergeNotes, openImportPanel } from "./import";
-import { cleanPageUrl, createNotesDocument } from "./notes";
+import { MAX_IMPORT_CHARS, mergeNotes, openImportPanel } from "./import";
+import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
-import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes } from "./storage";
+import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, takeFragment } from "./share";
+import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
 import { isEditableRegion, isFormControl } from "./text-flow";
 import { wordsUnder } from "./words";
 
 export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
+
+/** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
+const SHARE_NOTE =
+  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history.";
 
 export interface MountOptions {
   /**
@@ -110,6 +120,13 @@ export interface NotesOverlay {
   downloadBrief(): void;
   /** Download the notes as a `*.doodl-notes.json` file. */
   downloadNotes(): void;
+  /**
+   * The share link: this page's address plus `#doodl=` and the notes, compressed (nothing is uploaded). Undefined when
+   * there are no notes, or when the link would be over 8,000 characters (use the file instead).
+   */
+  getLink(): Promise<string | undefined>;
+  /** "Copy link": copy the share link to the clipboard. Resolves to whether it was copied. */
+  copyLink(): Promise<boolean>;
   /**
    * Merge notes JSON (the text of a `*.doodl-notes.json` file) into the notes of the current path, by note id: new
    * ids are added, the same note is left alone, and a different note with an id already here is not imported (yours
@@ -222,6 +239,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // A namespaced attribute: a page's own [data-theme] rules and scripts must not meet the overlay's.
   if (options.theme === "light" || options.theme === "dark") host.setAttribute("data-doodl-theme", options.theme);
 
+  // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
+  const fragment = takeFragment(win);
+
   // ── The notes of the current path, restored from storage ──
   let path = pagePath(win.location);
   let document_: NotesDocument = createNotesDocument({ url: win.location.href, title: doc.title });
@@ -275,11 +295,35 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const launcher = button("launcher", "Add a note", () => overlay.startDrawing());
   const highlightButton = button("highlight", "Highlight text", () => startHighlighting());
   const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
+  const linkButton = button("copy-link", "Copy link", () => void overlay.copyLink());
+  linkButton.title = SHARE_NOTE;
   const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
   const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
   const importButton = button("import-notes", "Import notes", () => openImport());
-  dock.append(launcher, highlightButton, copyButton, briefButton, fileButton, importButton);
+  dock.append(launcher, highlightButton, copyButton, linkButton, briefButton, fileButton, importButton);
   if (options.launcher !== false) root.append(dock);
+
+  // ── Notes from a share link: shown read-only (never saved or exported) until they are imported or closed ──
+  let shared: { text: string; notes: Note[] } | undefined;
+  const sharedNotes = (): Note[] => shared?.notes ?? [];
+  const sharedText = el<HTMLSpanElement>(doc, "span", { className: "status" });
+  const sharedBar = el<HTMLDivElement>(
+    doc,
+    "div",
+    { className: "bar", hidden: true },
+    sharedText,
+    button("import-shared", "Import to edit", () => {
+      if (!shared) return;
+      notify(importNotes(shared.text).message);
+      closeShared();
+    }),
+    button("close-shared", "Close", () => closeShared()),
+  );
+  root.append(sharedBar);
+  function closeShared(): void {
+    shared = undefined;
+    showNotes();
+  }
 
   // ── The notes that are not on the page: listed, never dropped (they are drawn dashed, and still exported) ──
   const missingList = el<HTMLUListElement>(doc, "ul");
@@ -289,7 +333,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function syncMissing(): void {
     // The comment is cut short by the style sheet (`.missing li`), whatever its length.
     const items = [
-      ...notes.flatMap((note, index) => (lostIds.has(note.id) ? [`${index + 1}: ${note.comment} (not found)`] : [])),
+      ...[...notes, ...sharedNotes()].flatMap((note, index) => (lostIds.has(note.id) ? [`${index + 1}: ${note.comment} (not found)`] : [])),
       // A note of a newer kind comes from a file: its `comment` can be anything, and only a string is shown.
       ...(document_.unsupported ?? []).map(
         (raw) => `${typeof raw.comment === "string" ? raw.comment : ""} (made by a newer doodl, can't show)`,
@@ -320,7 +364,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Highlight mode keeps the dock, with its button pressed: pressing it again leaves the mode.
     dock.hidden = state !== "idle" && state !== "highlighting";
     highlightButton.ariaPressed = String(state === "highlighting");
-    for (const element of [copyButton, briefButton, fileButton]) element.hidden = notes.length === 0;
+    for (const element of [copyButton, linkButton, briefButton, fileButton]) element.hidden = notes.length === 0;
+    sharedBar.hidden = !shared || state !== "idle";
     syncMissing();
   };
 
@@ -333,7 +378,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
 
   const showNotes = (): void => {
-    layer.setNotes(pending ? [...notes, pending] : notes);
+    layer.setNotes([...notes, ...sharedNotes(), ...(pending ? [pending] : [])]);
     syncDock();
   };
   showNotes();
@@ -378,6 +423,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     stop();
     flushSave();
     openPath(next);
+    shared = undefined;
     showNotes();
     if (restoreProblem) notify(restoreProblem);
     restoreProblem = undefined;
@@ -426,6 +472,31 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       options.onChange?.(overlay.getDocument());
     }
     return { ok: merged.ok, added: merged.added, message: merged.message };
+  }
+  /** The share link's payload, read: its notes are shown read-only, with "Import to edit". A bad or oversized one says so once and changes nothing. */
+  async function openShared(payload: string): Promise<void> {
+    try {
+      if (payload.length > MAX_LINK_CHARS) throw new Error("over the limit");
+      const text = await decodeLink(payload);
+      if (unmounted) return;
+      if (text.length > MAX_IMPORT_CHARS) throw new Error("over the limit");
+      const mine = new Set(notes.map((note) => note.id));
+      const fresh = withoutStatus(parseNotes(text).notes).filter((note) => !mine.has(note.id));
+      // (Notes you have already, by id, are not shown twice.)
+      if (!fresh.length) return;
+      shared = { text, notes: fresh };
+      sharedText.textContent = `Shared notes (${fresh.length}), read-only.`;
+      showNotes();
+    } catch {
+      notify("The notes in this link could not be read.");
+    }
+  }
+  /** The share link: the page's address, `#doodl=` and the notes (with their status now) made smaller and deflated. Undefined when it is too long. */
+  async function makeLink(): Promise<string | undefined> {
+    const exported = compactForLink(withStatus(overlay.getDocument(), doc, host));
+    const link = `${win.location.href.split(LINK_KEY)[0]}${LINK_KEY}${await encodeLink(serializeNotes(exported, 0))}`;
+    if (link.length <= MAX_LINK_CHARS) return link;
+    notify(`This link would be ${link.length} characters, too long to share safely. Use Download notes to share a file instead.`);
   }
   function openImport(): void {
     if (unmounted || state !== "idle") return;
@@ -677,6 +748,21 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const exported = withStatus(overlay.getDocument(), doc, host);
       downloadText(win, doc, root, `${fileStem(win)}.doodl-notes.json`, notesFileText(exported), "application/json;charset=utf-8");
     },
+    async getLink() {
+      return unmounted || notes.length === 0 ? undefined : makeLink();
+    },
+    async copyLink() {
+      if (unmounted) return false;
+      if (notes.length === 0) {
+        notify("There are no notes to copy yet.");
+        return false;
+      }
+      const link = await makeLink();
+      if (!link) return false;
+      const copied = await copyText(win, doc, root, link);
+      notify(copied ? `Copied the link. ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.");
+      return copied;
+    },
     importNotes,
     save() {
       if (unmounted) return;
@@ -700,6 +786,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
   };
   setCurrent(overlay);
+  if (fragment !== undefined) void openShared(fragment);
   return overlay;
 }
 

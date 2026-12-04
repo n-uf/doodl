@@ -1,0 +1,326 @@
+/**
+ * Share links, in real Chromium with real input: "Copy link", a page opened with `#doodl=`, the read-only view and
+ * "Import to edit", bad and oversized fragments, that the fragment never reaches the server, and a hash-routed app.
+ * See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { parseNotes, serializeNotes } from "../format";
+import { pageWith } from "../__tests__/fixtures/link-notes";
+
+interface Tryout {
+  url: string;
+  requests: Array<{ url: string; referer: string }>;
+  close(): Promise<void>;
+}
+
+interface LinkHandle {
+  state: string;
+  getDocument(): { notes: Array<Record<string, any>> };
+  getLink(): Promise<string | undefined>;
+  importNotes(text: string): { ok: boolean; added: number; message: string };
+  startHighlighting(): void;
+}
+declare global {
+  interface Window {
+    __routed?: string;
+  }
+}
+const handle = (page: Page) => page.evaluateHandle(() => (window as unknown as { overlay: LinkHandle }).overlay);
+
+let tryout: Tryout;
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+const WORDING =
+  "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history.";
+
+describe("share links", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  /** A fresh context (its own storage, as another person's browser), with the page opened at `path`. */
+  async function open(path = "") {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
+    contexts.push(context);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.goto(tryout.url + path.replace(/^\//, ""));
+    await page.waitForFunction(() => (window as unknown as { doodlNotes?: unknown }).doodlNotes !== undefined || document.readyState === "complete");
+    await page.evaluate(() => {
+      (window as unknown as { overlay: unknown }).overlay = (window as unknown as { doodlNotes: unknown }).doodlNotes;
+    });
+    return { page, errors };
+  }
+
+  const notes = (page: Page) => page.evaluate(() => (window as unknown as { overlay: LinkHandle }).overlay.getDocument().notes);
+  const toast = (page: Page) => page.locator(".toast");
+  const bar = (page: Page) => page.locator(".bar");
+  const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
+
+  async function circle(page: Page, target: Locator, pad = 14): Promise<void> {
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const rx = box.width / 2 + pad;
+    const ry = box.height / 2 + pad;
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(40);
+  }
+
+  async function saveNote(page: Page, comment: string): Promise<void> {
+    await page.locator('button[data-action="done"]').click();
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
+    await page.locator(".comment textarea").fill(comment);
+    await page.locator('.comment button[type="submit"]').click();
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "idle");
+  }
+
+  async function startDrawing(page: Page, tool?: "ellipse" | "rect"): Promise<void> {
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
+    if (tool) await page.locator(`[data-tool="${tool}"]`).click();
+  }
+
+  /** One real note on the pricing button, and the link to it, copied with the "Copy link" button. */
+  async function makeLink(path = "?plan=pro#pricing") {
+    const made = await open(path);
+    await startDrawing(made.page);
+    await circle(made.page, cta(made.page));
+    await saveNote(made.page, "Make this button stand out");
+    await made.page.locator(".dock .copy-link").click();
+    await toast(made.page).filter({ hasText: "Copied the link" }).waitFor();
+    const link = await made.page.evaluate(() => navigator.clipboard.readText());
+    return { ...made, link };
+  }
+
+  it('"Copy link" copies the page\'s own address plus #doodl= and the notes, and says what a link means', async () => {
+    const { page, link, errors } = await makeLink();
+    expect(link.startsWith(`${tryout.url}?plan=pro#pricing#doodl=`)).toBe(true);
+    expect(link.length).toBeLessThanOrEqual(8000);
+    expect(await toast(page).textContent()).toContain(WORDING);
+    expect(await page.locator(".dock .copy-link").getAttribute("title")).toBe(WORDING);
+    // The payload is the notes JSON, as v1.
+    const payload = link.slice(link.indexOf("#doodl=") + 7);
+    const read = parseNotes(
+      await page.evaluate(async (p) => {
+        const bytes = Uint8Array.from(atob(p.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+        return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+      }, payload),
+    );
+    expect(read.notes).toHaveLength(1);
+    expect(read.notes[0]!.comment).toBe("Make this button stand out");
+    expect(read.notes[0]!.status).toBe("exact");
+    // `getLink` makes the same link (the export time inside it moves on, so only the address part is the same).
+    expect(await (await handle(page)).evaluate((h) => h.getLink())).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?plan=pro#pricing#doodl=[A-Za-z0-9_-]+$/);
+    expect(errors).toEqual([]);
+  });
+
+  it("opens a link: the notes show read-only, the fragment is gone, the rest of the address stays, and nothing is saved", async () => {
+    const { link } = await makeLink();
+    const fresh = await open(link.slice(tryout.url.length));
+    const { page, errors } = fresh;
+    await bar(page).waitFor();
+    expect(await bar(page).textContent()).toContain("Shared notes (1), read-only.");
+    await page.locator(".note canvas").first().waitFor({ state: "attached" });
+    expect(await page.locator(".note").count()).toBe(1);
+    expect(await page.locator(".note .badge").first().getAttribute("title")).toBe("Make this button stand out");
+    // The address: only our fragment is gone.
+    expect(await page.evaluate(() => location.href)).toBe(`${tryout.url}?plan=pro#pricing`);
+    // Read-only: not in the notes, not saved, not exported.
+    expect(await notes(page)).toHaveLength(0);
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("doodl-notes:notes:")))).toEqual([]);
+    expect(await page.locator(".dock .copy").isHidden()).toBe(true);
+
+    // "Import to edit" goes through the import path: now they are this page's own notes, saved.
+    await bar(page).locator(".import-shared").click();
+    expect(await bar(page).isHidden()).toBe(true);
+    expect(await toast(page).textContent()).toBe("Imported 1 note.");
+    expect(await notes(page)).toHaveLength(1);
+    expect(await page.locator(".note").count()).toBe(1);
+    await page.waitForTimeout(700);
+    await page.reload();
+    await page.waitForFunction(() => (window as unknown as { doodlNotes?: unknown }).doodlNotes !== undefined);
+    await page.locator(".note").waitFor({ state: "attached" });
+    expect(await bar(page).isHidden()).toBe(true);
+    expect(await page.locator(".note").count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('"Close" drops the read-only notes without importing them', async () => {
+    const { link } = await makeLink();
+    const { page } = await open(link.slice(tryout.url.length));
+    await bar(page).waitFor();
+    await bar(page).locator(".close-shared").click();
+    expect(await bar(page).isHidden()).toBe(true);
+    expect(await page.locator(".note").count()).toBe(0);
+    expect(await notes(page)).toHaveLength(0);
+  });
+
+  it("never lets the fragment reach the server: not in a request, not in a Referer", async () => {
+    const { link } = await makeLink();
+    const { page } = await open(link.slice(tryout.url.length));
+    await bar(page).waitFor();
+    await page.reload();
+    await page.waitForFunction(() => (window as unknown as { doodlNotes?: unknown }).doodlNotes !== undefined);
+    expect(tryout.requests.length).toBeGreaterThan(5);
+    const payload = link.slice(link.indexOf("#doodl=") + 7);
+    for (const request of tryout.requests) {
+      expect(request.url).not.toContain("doodl=");
+      expect(request.url).not.toContain(payload.slice(0, 40));
+      expect(request.referer).not.toContain("doodl=");
+      expect(request.referer).not.toContain(payload.slice(0, 40));
+    }
+  });
+
+  it("fails quietly on a bad or oversized fragment: one status line, the fragment gone, nothing thrown", async () => {
+    const bad = [
+      "!!!not-base64!!!",
+      "SGVsbG8gd29ybGQ", // base64 of text that is not deflate data
+      "", // nothing
+      "A".repeat(9000), // oversized
+    ];
+    for (const payload of bad) {
+      const { page, errors } = await open(`?keep=1#pricing#doodl=${payload}`);
+      await toast(page).waitFor();
+      expect(await toast(page).textContent(), payload.slice(0, 12)).toBe("The notes in this link could not be read.");
+      expect(await toast(page).count()).toBe(1);
+      expect(await page.evaluate(() => location.href)).toBe(`${tryout.url}?keep=1#pricing`);
+      expect(await bar(page).isHidden()).toBe(true);
+      expect(await notes(page)).toHaveLength(0);
+      expect(errors, payload.slice(0, 12)).toEqual([]);
+    }
+  });
+
+  it("refuses politely a link over 8,000 characters and points to the file", async () => {
+    const { page, errors } = await open("");
+    const many = serializeNotes(pageWith(80), 0);
+    const result = await page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), many);
+    expect(result).toMatchObject({ ok: true, added: 80 });
+    expect(await (await handle(page)).evaluate((h) => h.getLink())).toBeUndefined();
+    await page.evaluate(() => navigator.clipboard.writeText("nothing copied"));
+    await page.locator(".dock .copy-link").click();
+    await toast(page).filter({ hasText: "would be" }).waitFor();
+    const said = (await toast(page).textContent())!;
+    expect(said).toMatch(/^This link would be \d+ characters, too long to share safely\. Use Download notes to share a file instead\.$/);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("nothing copied");
+    expect(errors).toEqual([]);
+  });
+
+  it("a 20-note page of real notes (pens, ovals, boxes, highlights) fits in a link", async () => {
+    const { page, errors } = await open("");
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    const paragraphs = page.locator("article").first().locator("p");
+    for (let i = 0; i < 20; i++) {
+      const kind = i % 4;
+      if (kind === 3) {
+        const index = 1 + Math.floor(i / 4);
+        await paragraphs.nth(index).scrollIntoViewIfNeeded();
+        await page.evaluate(() => (window as unknown as { overlay: LinkHandle }).overlay.startHighlighting());
+        const where = await paragraphs.nth(index).evaluate((p) => {
+          const range = document.createRange();
+          const node = p.firstChild!;
+          range.setStart(node, 0);
+          range.setEnd(node, 44);
+          const rects = range.getClientRects();
+          const first = rects[0]!;
+          const last = rects[rects.length - 1]!;
+          return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 };
+        });
+        await page.mouse.move(where.x1, where.y1);
+        await page.mouse.down();
+        await page.mouse.move(where.x2, where.y2, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
+        await page.locator(".comment textarea").fill(`Note ${i + 1}: say this in fewer words, and link the source`);
+        await page.locator('.comment button[type="submit"]').click();
+      } else if (kind === 0) {
+        await startDrawing(page);
+        await circle(page, page.locator("button.cta").nth(i % 3));
+        await saveNote(page, `Note ${i + 1}: make this button stand out more, and say what the trial includes`);
+      } else {
+        const target = kind === 1 ? page.locator(".plan").nth(i % 3) : paragraphs.nth(2 + Math.floor(i / 4));
+        await target.scrollIntoViewIfNeeded();
+        const box = (await target.boundingBox())!;
+        await startDrawing(page, kind === 1 ? "ellipse" : "rect");
+        await page.mouse.move(box.x - 6, box.y - 6);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+        await page.mouse.move(box.x + box.width + 6, box.y + box.height + 6, { steps: 5 });
+        await page.mouse.up();
+        await page.waitForTimeout(40);
+        await saveNote(page, `Note ${i + 1}: this block needs another look, the copy is long and the spacing is tight`);
+      }
+      await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "idle");
+    }
+    const made = await notes(page);
+    expect(made).toHaveLength(20);
+    expect(new Set(made.map((note) => note.kind))).toEqual(new Set(["drawing", "highlight"]));
+    const link = (await (await handle(page)).evaluate((h) => h.getLink()))!;
+    const raw = JSON.stringify(await page.evaluate(() => (window as unknown as { overlay: LinkHandle }).overlay.getDocument())).length;
+    console.info(`20 real notes: ${raw} chars of JSON, ${link.length} chars in the link (limit 8000)`);
+    expect(link).toBeTruthy();
+    expect(link.length).toBeLessThanOrEqual(8000);
+    // And it reads back on another browser as 20 read-only notes.
+    const other = await open(link.slice(tryout.url.length));
+    await bar(other.page).waitFor();
+    expect(await bar(other.page).textContent()).toContain("Shared notes (20), read-only.");
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  describe("a hash-routed app", () => {
+    it("still routes right when embed.js comes first: the router sees #/pricing, and the notes show", async () => {
+      const { link } = await makeLink();
+      const payload = link.slice(link.indexOf("#doodl=") + 7);
+      const { page, errors } = await open(`hash.html#/pricing#doodl=${payload}`);
+      await bar(page).waitFor();
+      expect(await page.evaluate(() => window.__routed)).toBe("/pricing");
+      expect(await page.locator("h1").textContent()).toBe("Pricing");
+      expect(await page.evaluate(() => location.hash)).toBe("#/pricing");
+      expect(errors).toEqual([]);
+    });
+
+    it("mis-routes when the router script comes first: the limit the README names", async () => {
+      const { link } = await makeLink();
+      const payload = link.slice(link.indexOf("#doodl=") + 7);
+      const { page } = await open(`hash.html?routerfirst#/pricing#doodl=${payload}`);
+      // The router ran before the overlay could take the fragment off: it read "/pricing#doodl=…" and found no route.
+      expect(await page.evaluate(() => window.__routed)).toContain("#doodl=");
+      expect(await page.locator("h1").textContent()).toBe("Not found");
+    });
+
+    it("routes as before without a fragment", async () => {
+      const { page } = await open("hash.html#/about");
+      expect(await page.evaluate(() => window.__routed)).toBe("/about");
+    });
+  });
+});
