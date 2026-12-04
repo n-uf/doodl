@@ -10,14 +10,15 @@ import { describe, expect, it } from "vitest";
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
 describe("size budgets (gzip, minified)", () => {
-  // 24.5 kB guards against growth (24.06 kB measured with pako after the anchoring trim N5b; it was 24.11 kB after
-  // the stage 5 review fixes: the placement modes, the wheel in draw mode and highlight notes). The budget stays at
-  // 24.5 kB until the overlay and CSS cuts of the later size-trim stage (N7b) land; that stage brings it down toward
-  // 18 kB, and the 15 kB design figure waits for it.
-  it("keeps the package code without the core within 24.5 kB", async () => {
-    expect(script.BUDGETS.packageWithoutCore).toBe(24_500);
+  // 25.1 kB guards against growth. It was 24.5 kB (24.06 kB measured with pako after the anchoring trim N5b; 24.11 kB
+  // after the stage 5 review fixes: the placement modes, the wheel in draw mode and highlight notes). Stage 6 raised it
+  // by 0.6 kB, to 25,100 bytes (25,093 measured): the share link and its read-only view (the link code, the Copy link
+  // button, the bar with "Import to edit", and the wording) add about 1 kB. The overlay and CSS cuts of the later
+  // size-trim stage (N7b), after the look, take it back, toward 18 kB; the 15 kB design figure waits for it.
+  it("keeps the package code without the core within 25.1 kB", async () => {
+    expect(script.BUDGETS.packageWithoutCore).toBe(25_100);
     const sizes = await script.measure();
-    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(24_500);
+    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(25_100);
     // The format entry is a part of the package, and far smaller.
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
