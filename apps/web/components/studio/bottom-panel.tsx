@@ -156,12 +156,13 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
     // a vertical dock has its palette beside the swatch (left, flipped right), a horizontal bar above it (flipped below)
     const vert = !!anchor.closest("#bar")?.hasAttribute("data-vert");
-    const r = popupRect(
-      { x: a.left, y: a.top, w: a.width, h: a.height },
-      natural,
-      { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN },
-      vert ? LEFT_CENTRE : ABOVE_CENTRE,
-    );
+    // inside the card on a desktop (where the bar floats), inside the window on a phone (where it is the tray)
+    const card = window.matchMedia("(max-width:640px)").matches ? null : anchor.closest<HTMLElement>(".card");
+    const cb = card?.getBoundingClientRect();
+    const bounds = cb
+      ? { x: cb.left + POPUP_MARGIN, y: cb.top + POPUP_MARGIN, w: cb.width - 2 * POPUP_MARGIN, h: cb.height - 2 * POPUP_MARGIN }
+      : { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN };
+    const r = popupRect({ x: a.left, y: a.top, w: a.width, h: a.height }, natural, bounds, vert ? LEFT_CENTRE : ABOVE_CENTRE);
     setPos({ left: r.x, top: r.y, maxHeight: r.h < natural.h ? r.h : undefined });
     // keyboard users land on the current colour; the popover is visible by the next frame
     requestAnimationFrame(() => palRef.current?.querySelector<HTMLElement>(".grid button.on, .grid button")?.focus({ preventScroll: true }));
