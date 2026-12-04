@@ -10,15 +10,17 @@ import { describe, expect, it } from "vitest";
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
 describe("size budgets (gzip, minified)", () => {
-  // 25.1 kB guards against growth. It was 24.5 kB (24.06 kB measured with pako after the anchoring trim N5b; 24.11 kB
+  // 25.2 kB guards against growth. It was 24.5 kB (24.06 kB measured with pako after the anchoring trim N5b; 24.11 kB
   // after the stage 5 review fixes: the placement modes, the wheel in draw mode and highlight notes). Stage 6 raised it
-  // by 0.6 kB, to 25,100 bytes (25,093 measured): the share link and its read-only view (the link code, the Copy link
-  // button, the bar with "Import to edit", and the wording) add about 1 kB. The overlay and CSS cuts of the later
-  // size-trim stage (N7b), after the look, take it back, toward 18 kB; the 15 kB design figure waits for it.
-  it("keeps the package code without the core within 25.1 kB", async () => {
-    expect(script.BUDGETS.packageWithoutCore).toBe(25_100);
+  // to 25,100 bytes (25,093 measured): the share link and its read-only view (the link code, the Copy link button, the
+  // bar with "Import to edit", and the wording) add about 1 kB. The safety fixes after its review (the cap and the
+  // page check of the shared view, Next's history state, "Import to edit" closing the bar only when it worked) added
+  // 102 bytes more, to 25,195, and the budget to 25,200. The overlay and CSS cuts of the later size-trim stage
+  // (N7b), after the look, take it back, toward 18 kB; the 15 kB design figure waits for it.
+  it("keeps the package code without the core within 25.2 kB", async () => {
+    expect(script.BUDGETS.packageWithoutCore).toBe(25_200);
     const sizes = await script.measure();
-    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(25_100);
+    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(25_200);
     // The format entry is a part of the package, and far smaller.
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
