@@ -34,18 +34,18 @@ export const OVERLAY_CSS = `
   contain: none !important;
   content-visibility: visible !important;
   color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1b1b1f;
-  --line: #c9c9d1;
-  --accent: #e5484d;
-  --accent-fg: #ffffff;
+  --doodl-notes-bg: #ffffff;
+  --doodl-notes-fg: #1b1b1f;
+  --doodl-notes-line: #c9c9d1;
+  --doodl-notes-accent: #e5484d;
+  --doodl-notes-accent-fg: #ffffff;
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :host(:not([data-theme="light"])) { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; }
+  :host(:not([data-doodl-theme="light"])) { --doodl-notes-bg: #26262b; --doodl-notes-fg: #f1f1f4; --doodl-notes-line: #4a4a53; }
 }
-:host([data-theme="dark"]) { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; color-scheme: dark; }
-:host([data-theme="light"]) { color-scheme: light; }
+:host([data-doodl-theme="dark"]) { --doodl-notes-bg: #26262b; --doodl-notes-fg: #f1f1f4; --doodl-notes-line: #4a4a53; color-scheme: dark; }
+:host([data-doodl-theme="light"]) { color-scheme: light; }
 /* Not on paper: after the display rule above, so it wins at equal weight. */
 @media print {
   :host { display: none !important; }
@@ -54,17 +54,17 @@ export const OVERLAY_CSS = `
 * { box-sizing: border-box; }
 button {
   font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  color: var(--doodl-notes-fg);
+  background: var(--doodl-notes-bg);
+  border: 1px solid var(--doodl-notes-line);
   border-radius: 6px;
   padding: 4px 10px;
   cursor: pointer;
   pointer-events: auto;
 }
-button:hover { border-color: var(--fg); }
-button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:hover { border-color: var(--doodl-notes-fg); }
+button[aria-pressed="true"] { background: var(--doodl-notes-fg); color: var(--doodl-notes-bg); }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--doodl-notes-accent); outline-offset: 2px; }
 .dock { position: fixed; right: 16px; bottom: 16px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100vw - 32px); pointer-events: none; }
 .dock button { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
 .toast {
@@ -74,9 +74,9 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   z-index: 3;
   max-width: min(360px, calc(100vw - 32px));
   padding: 8px 12px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  color: var(--doodl-notes-fg);
+  background: var(--doodl-notes-bg);
+  border: 1px solid var(--doodl-notes-line);
   border-radius: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   cursor: pointer;
@@ -95,14 +95,14 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   align-items: center;
   max-width: calc(100vw - 24px);
   padding: 6px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  color: var(--doodl-notes-fg);
+  background: var(--doodl-notes-bg);
+  border: 1px solid var(--doodl-notes-line);
   border-radius: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   pointer-events: auto;
 }
-.status { min-height: 1.4em; padding: 0 6px; color: var(--accent); }
+.status { min-height: 1.4em; padding: 0 6px; color: var(--doodl-notes-accent); }
 /* The layer sets the width to the page's own scroll width, so notes never add a horizontal scrollbar.
    The height stays 0 and is never clipped: notes add no scroll height of their own, and nothing can go
    stale when the page gets shorter. */
@@ -116,8 +116,8 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--doodl-notes-accent);
+  color: var(--doodl-notes-accent-fg);
   font: 600 11px/18px system-ui, sans-serif;
   text-align: center;
   cursor: help;
@@ -130,18 +130,18 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   flex-direction: column;
   gap: 8px;
   padding: 8px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  color: var(--doodl-notes-fg);
+  background: var(--doodl-notes-bg);
+  border: 1px solid var(--doodl-notes-line);
   border-radius: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   pointer-events: auto;
 }
 .comment textarea {
   font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  color: var(--doodl-notes-fg);
+  background: var(--doodl-notes-bg);
+  border: 1px solid var(--doodl-notes-line);
   border-radius: 6px;
   padding: 6px;
   resize: vertical;
