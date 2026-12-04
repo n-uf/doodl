@@ -137,9 +137,12 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 21.9 kB | 22 kB (guards against growth; the 15 kB design figure is deferred to a trimming stage) |
-| `embed.js`, with the drawing engine | 49.1 kB | 55 kB |
+| The package code, without the drawing engine | 22.26 kB | 22 kB (guards against growth; the 15 kB design figure is deferred to a trimming stage) |
+| `embed.js`, with the drawing engine | 50.7 kB | 55 kB |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
+
+The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
+the same number; Node builds that link different zlibs differ by about 130 bytes on these bundles.
 
 The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `embed.js`.
 
