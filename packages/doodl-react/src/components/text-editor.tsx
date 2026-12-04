@@ -37,6 +37,13 @@ export interface TextEditorProps {
   fontWeight?: "normal" | "bold" | number;
   /** Font style */
   fontStyle?: "normal" | "italic";
+  /**
+   * Text alignment. The editor sits at `position`, which is the text's anchor:
+   * for "center" and "right" the box grows around it as the shape's text does.
+   */
+  textAlign?: "left" | "center" | "right";
+  /** Text opacity, 0 to 1 (default 1) */
+  opacity?: number;
   /** Initial text (for editing existing text shapes) */
   initialText?: string;
   /** Scale factor (for coordinate transformation) */
@@ -71,6 +78,8 @@ export function TextEditor({
   fontFamily,
   fontWeight = "normal",
   fontStyle = "normal",
+  textAlign = "left",
+  opacity = 1,
   initialText = "",
   scale = 1,
   onCommit,
@@ -203,14 +212,27 @@ export function TextEditor({
         left: scaledX,
         top: scaledY,
         minWidth: 20,
-        minHeight: fontSize * 1.2,
+        minHeight: fontSize * 1.2 * scale,
         padding: "2px 4px",
         margin: "-2px -4px", // Offset padding so text aligns with click point
+        // The canvas draws a line as 1.2 em high, so the editor does too
+        lineHeight: 1.2,
         fontSize: fontSize * scale,
         fontFamily,
         fontWeight: fontWeightValue,
         fontStyle,
-        color: textColor,
+        textAlign,
+        transform:
+          textAlign === "center"
+            ? "translateX(-50%)"
+            : textAlign === "right"
+              ? "translateX(-100%)"
+              : undefined,
+        // Opacity goes on the colour, not the box, so the edit outline stays visible
+        color:
+          opacity < 1
+            ? `color-mix(in srgb, ${textColor} ${Math.max(0, opacity) * 100}%, transparent)`
+            : textColor,
         background: "transparent",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
