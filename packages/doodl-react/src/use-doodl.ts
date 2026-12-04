@@ -188,6 +188,16 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    // The instance rewrites the buffer and the CSS size. Keep what the canvas
+    // had, so a re-run of this effect (StrictMode, Fast Refresh) starts from
+    // it and does not read a DPR-scaled buffer back as the logical size.
+    const original = {
+      width: canvas.width,
+      height: canvas.height,
+      cssWidth: canvas.style.width,
+      cssHeight: canvas.style.height,
+    };
+
     const doodl = createDoodl(canvas, {
       initialTool,
       initialStyle,
@@ -314,6 +324,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       observer?.disconnect();
       syncSizeRef.current = null;
       doodl.destroy();
+      canvas.width = original.width;
+      canvas.height = original.height;
+      canvas.style.width = original.cssWidth;
+      canvas.style.height = original.cssHeight;
       doodlRef.current = null;
       setDoodlState(null);
     };
