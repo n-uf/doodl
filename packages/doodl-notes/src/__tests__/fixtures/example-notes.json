@@ -1,0 +1,133 @@
+{
+  "format": "doodl.notes",
+  "version": 1,
+  "page": {
+    "url": "https://example.com/pricing",
+    "title": "Pricing",
+    "exportedAt": "2026-12-04T10:00:00Z"
+  },
+  "notes": [
+    {
+      "id": "n_8f2c",
+      "kind": "drawing",
+      "comment": "Make this button stand out",
+      "createdAt": "2026-12-04T09:58:12Z",
+      "viewport": { "width": 1440, "height": 900, "dpr": 2, "scrollY": 1240 },
+      "mode": "document",
+      "status": "exact",
+      "target": {
+        "selectors": [
+          { "type": "CssSelector", "value": "main section:nth-of-type(2) a.cta" },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Start free trial",
+            "prefix": "Pro plan · $12 a month ",
+            "suffix": " No card needed"
+          }
+        ],
+        "fingerprint": "t:3a91c0",
+        "box": { "x": 612, "y": 1480, "width": 216, "height": 48 },
+        "element": {
+          "tag": "a",
+          "role": "link",
+          "name": "Start free trial",
+          "path": "main > section:nth-of-type(2) > a.cta",
+          "attributes": { "data-testid": "pricing-cta" },
+          "classes": ["cta"],
+          "nearbyText": "Pro plan · $12 a month"
+        }
+      },
+      "shapes": [
+        {
+          "id": "s_1",
+          "type": "ellipse",
+          "style": { "fill": "none", "stroke": "#E5484D", "strokeWidth": 3 },
+          "cx": 108,
+          "cy": 24,
+          "rx": 120,
+          "ry": 34
+        }
+      ],
+      "words": "Start free trial"
+    },
+    {
+      "id": "n_41d7",
+      "kind": "highlight",
+      "comment": "This claim needs a source.\nLink the study or cut the sentence.",
+      "createdAt": "2026-12-04T09:59:40Z",
+      "viewport": { "width": 1440, "height": 900, "dpr": 2, "scrollY": 620 },
+      "mode": "document",
+      "status": "text",
+      "target": {
+        "selectors": [
+          { "type": "CssSelector", "value": "main > p.lead" },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Teams ship twice as fast",
+            "prefix": "Customers report that ",
+            "suffix": " after the first month."
+          }
+        ],
+        "fingerprint": "t:77be12",
+        "box": { "x": 240, "y": 700, "width": 960, "height": 72 },
+        "element": {
+          "tag": "p",
+          "path": "main > p.lead",
+          "classes": ["lead"],
+          "nearbyText": "Customers report that teams ship twice as fast after the first month."
+        }
+      },
+      "shapes": [],
+      "words": "Teams ship twice as fast"
+    },
+    {
+      "id": "n_c09a",
+      "kind": "drawing",
+      "comment": "Remove the old price here",
+      "createdAt": "2026-12-04T10:00:03Z",
+      "viewport": { "width": 1280, "height": 800, "dpr": 1, "scrollY": 2310 },
+      "mode": "scroller",
+      "status": "lost",
+      "target": {
+        "selectors": [
+          { "type": "CssSelector", "value": "#plans [data-testid=\"legacy-price\"]" },
+          { "type": "TextQuoteSelector", "exact": "$9 a month" }
+        ],
+        "fingerprint": "t:d4e0a8",
+        "box": { "x": 300, "y": 2480, "width": 400, "height": 120 },
+        "element": {
+          "tag": "div",
+          "role": "group",
+          "name": "Legacy plan",
+          "path": "#plans > div:nth-of-type(3)",
+          "attributes": { "data-testid": "legacy-price", "data-plan": "legacy" },
+          "classes": ["plan", "plan--legacy"],
+          "nearbyText": "Legacy plan · $9 a month"
+        }
+      },
+      "shapes": [
+        {
+          "id": "s_2",
+          "type": "rect",
+          "style": { "fill": "none", "stroke": "#E5484D", "strokeWidth": 2 },
+          "x": 4,
+          "y": 4,
+          "width": 392,
+          "height": 112
+        },
+        {
+          "id": "s_3",
+          "type": "freehand",
+          "style": { "fill": "none", "stroke": "#E5484D", "strokeWidth": 3 },
+          "points": [
+            { "x": 20, "y": 62 },
+            { "x": 200, "y": 58 },
+            { "x": 380, "y": 64 }
+          ],
+          "closed": false
+        }
+      ],
+      "words": "$9 a month"
+    }
+  ]
+}
