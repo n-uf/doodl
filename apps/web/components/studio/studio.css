@@ -595,3 +595,12 @@
   .dl .bar .bg input[type=range]{width:56px}
   .dl .bar .seld button{padding:0 10px}
 }
+
+/* ---- stage 2: the site is the studio's document ----
+   The page's own server HTML (the home body) is the text layer of the document, the Doodl canvas covers it. The
+   document is as wide as the site's sheet and as tall as the content; the desk scrolls it. */
+.dl #memo.doc.site{width:min(1040px,100%);max-width:none;margin:0 auto;min-height:0;padding:0;border-radius:16px;background:transparent;box-shadow:none;overflow:clip}
+.dl[data-theme=dark] #memo.doc.site{background:transparent}
+.dl .site .memo-in{padding:0;font-size:inherit}
+.dl #memo[data-over-link] canvas{cursor:pointer!important}
+.dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}

@@ -89,8 +89,6 @@ export interface StudioInternal {
   onMemoHistory: (h: { canUndo: boolean; canRedo: boolean }) => void;
   onMemoStyle: (s: ShapeStyle) => void;
   onMemoTool: (t: DrawTool) => void;
-  memoSize: { w: number; h: number } | null;
-  setMemoSize: (s: { w: number; h: number } | null) => void;
   // pdf
   pdfMounted: boolean;
   pdfSource: PdfSource;
@@ -240,7 +238,6 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [memoShapes, setMemoShapes] = useState<DrawShape[]>([]);
   const [memoSel, setMemoSel] = useState<string[]>([]);
   const [memoHist, setMemoHist] = useState({ canUndo: false, canRedo: false });
-  const [memoSize, setMemoSize] = useState<{ w: number; h: number } | null>(null);
 
   // ── PDF state ───────────────────────────────────────────────────────────
   const { annotations, setPageAnnotations, clearAllAnnotations, importAnnotations } = usePdfAnnotations();
@@ -936,7 +933,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     toast,
     toastMessage,
     doc,
-    docName: isPdf ? pdfName : "Sample memo",
+    docName: isPdf ? pdfName : "doodl.n-uf.com",
     openDoc,
     pdfIsOwn,
     pdfName,
@@ -1015,8 +1012,6 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     onMemoHistory,
     onMemoStyle,
     onMemoTool,
-    memoSize,
-    setMemoSize,
     pdfMounted,
     pdfSource,
     pdfFileKey,

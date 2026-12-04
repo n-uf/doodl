@@ -157,7 +157,7 @@ export function Sidebar({ api }: { api: StudioApi }) {
             <span className="ic">
               <Icon name="file" />
             </span>
-            Sample memo<span className="tag">TXT</span>
+            doodl.n-uf.com<span className="tag">WEB</span>
           </button>
           <button type="button" className={isPdf ? "on" : undefined} onClick={() => openDoc("pdf")}>
             <span className="ic">
@@ -180,12 +180,6 @@ export function Sidebar({ api }: { api: StudioApi }) {
             </span>
             Open PDF…
           </button>
-          <a className="add" id="aboutL" href="#about" onClick={() => setDrawer(false)}>
-            <span className="ic">
-              <Icon name="file" />
-            </span>
-            About doodl
-          </a>
         </div>
       </div>
 

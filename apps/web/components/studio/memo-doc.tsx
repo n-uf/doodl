@@ -1,57 +1,48 @@
 "use client";
 
-/** The memo: a white page with the sample text, the Doodl canvas on top, and four resizable corners. */
+/**
+ * The site document: the page's own server-rendered content (the home body, passed in as `siteDoc`) is the text layer,
+ * the Doodl canvas covers it. The page lays itself out in CSS, so the first paint already has its final size.
+ * Internally still called the memo (doc kind "memo", element id "memo"): it is the studio's text document.
+ */
 
 import { Doodl } from "@n-uf/doodl-react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
-const MIN_W = 360;
-const MAX_W = 1100;
-const MIN_H = 420;
-
-/** The sample text (plain, server-rendered): a short office-move memo to mark up. */
-function MemoText(): React.ReactElement {
-  return (
-    <>
-      <p className="memo-h">Office move: second floor</p>
-      <p className="meta">
-        <span>To: Facilities team</span>
-        <span>From: Operations</span>
-        <span>Subject: Office move</span>
-      </p>
-      <p>
-        This is a sample text layer for trying text markup. Select the marker tool and drag across any words to highlight
-        them. Draw shapes to emphasise, and add notes beside anything unclear.
-      </p>
-      <p>
-        The move to the second floor starts on Monday. Please label every box with your name and desk number, and unplug
-        your own equipment the evening before.
-      </p>
-      <p>
-        Meeting rooms stay open until Wednesday noon. After that, book rooms from the new floor plan. Tell Operations if
-        your new desk is missing a monitor or a chair. Mark the dates you need to confirm, circle the desk numbers and add
-        a note beside anything unclear.
-      </p>
-      <hr />
-      <ul className="feat">
-        <li>Highlight important passages</li>
-        <li>Add annotations and notes</li>
-        <li>Draw shapes to emphasise</li>
-        <li>Export your marks as JSON</li>
-      </ul>
-    </>
-  );
+/** The link, button or disclosure of the page's own text under a point (the canvas above it does not count). */
+function controlUnder(x: number, y: number): HTMLElement | null {
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (!(el instanceof HTMLElement)) continue;
+    if (el.tagName === "CANVAS") continue;
+    const c = el.closest<HTMLElement>("#memo .memo-in a[href], #memo .memo-in button:not(:disabled), #memo .memo-in summary");
+    if (c) return c;
+    if (el.closest("#memo .memo-in")) return null; // plain text: it is the page, not a control
+  }
+  return null;
 }
 
-export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
-  const { memoSize, setMemoSize } = internal;
+export function MemoDoc({
+  api,
+  internal,
+  siteDoc,
+}: {
+  api: StudioApi;
+  internal: StudioInternal;
+  siteDoc: React.ReactNode;
+}): React.ReactElement {
   const pageRef = useRef<HTMLElement | null>(null);
-  // The page lays itself out in CSS (see studio.css: the text is in flow, the canvas covers it), so the first paint
-  // already has its final size. This only reads the box back, to size the canvas buffer.
-  const [box, setBox] = useState({ w: 816, h: 560 });
-  const [resizing, setResizing] = useState(false);
+  // The site is a long document (about 5 000 px tall at desktop width, more on a phone) under one canvas. A touch
+  // device caps a canvas near 16.7 million pixels, so a high-density touch screen draws this one at 1x; desktop
+  // browsers (Retina included) keep the sharp 2x buffer. Read once: the option is applied when the canvas is created.
+  const [sharp] = useState(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return true;
+    return !(window.matchMedia("(pointer: coarse)").matches && (window.devicePixelRatio || 1) > 1.4);
+  });
+  const perf = useMemo(() => ({ rendering: { enableHighDPI: sharp } }), [sharp]);
+  // This only reads the page box back, to size the canvas buffer.
+  const [box, setBox] = useState({ w: 1000, h: 1400 });
 
   useEffect(() => {
     const frame = pageRef.current?.firstElementChild as HTMLElement | null | undefined;
@@ -94,52 +85,32 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
     };
   }, [w, h, doodlRef]);
 
-  const onHandleDown = useCallback(
-    (corner: string) => (e: React.PointerEvent<HTMLElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const el = e.currentTarget;
-      el.setPointerCapture(e.pointerId);
-      setResizing(true);
-      const sx = e.clientX;
-      const sy = e.clientY;
-      const w0 = pageRef.current?.offsetWidth ?? w;
-      const h0 = h;
-      const sgx = corner.includes("w") ? -1 : 1;
-      const sgy = corner.includes("n") ? -1 : 1;
-      // the page is centred, so its width changes by twice the pointer travel; it hangs from the top, so its height follows the pointer 1:1
-      const avail = Math.max(MIN_W, (internal.deskRef.current?.clientWidth ?? MAX_W) - 40);
-      const move = (ev: PointerEvent) => {
-        setMemoSize({
-          w: Math.max(MIN_W, Math.min(MAX_W, avail, w0 + 2 * sgx * (ev.clientX - sx))),
-          h: Math.max(MIN_H, h0 + sgy * (ev.clientY - sy)),
-        });
-      };
-      const up = () => {
-        setResizing(false);
-        el.removeEventListener("pointermove", move);
-        el.removeEventListener("pointerup", up);
-        el.removeEventListener("pointercancel", up);
-      };
-      el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", up);
-      el.addEventListener("pointercancel", up);
-    },
-    [w, h, setMemoSize, internal.deskRef],
-  );
-
   return (
     <article
-      className={"doc" + (resizing ? " rsz" : "")}
+      className="doc site"
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
-      style={{ width: memoSize ? memoSize.w : undefined, minHeight: Math.max(MIN_H, memoSize?.h ?? 0), padding: 0 }}
+      style={{ padding: 0 }}
+      onPointerMove={(e) => {
+        // the canvas covers the text, so links and buttons under it get a pointer cursor with the select tool
+        pageRef.current?.toggleAttribute("data-over-link", api.tool === "select" && !!controlUnder(e.clientX, e.clientY));
+      }}
+      onClickCapture={(e) => {
+        // with the select tool a click on a link or button of the page goes through the canvas to it
+        if (api.tool !== "select" || e.defaultPrevented || !e.isTrusted) return;
+        const control = controlUnder(e.clientX, e.clientY);
+        if (!control) return;
+        e.stopPropagation();
+        e.preventDefault();
+        control.click();
+      }}
     >
       <Doodl
         ref={internal.doodlRef}
         width={w}
         height={h}
+        performanceConfig={perf}
         initialTool="select"
         initialStyle={api.style}
         backgroundColor="transparent"
@@ -147,7 +118,7 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
         withTextLayer
         textLayerContent={
           <div className="memo-in" data-text-layer="text-mode">
-            <MemoText />
+            {siteDoc}
           </div>
         }
         onShapesChange={internal.onMemoShapes}
@@ -156,11 +127,6 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
         onStyleChange={internal.onMemoStyle}
         onHistoryChange={internal.onMemoHistory}
       />
-      {(["nw", "ne", "sw", "se"] as const).map((c) => (
-        <i key={c} className={`rh rh-${c}${resizing ? " act" : ""}`} style={{ zIndex: 20 }} onPointerDown={onHandleDown(c)} />
-      ))}
-      <span className="rdim w">{Math.round(w)}px</span>
-      <span className="rdim h">{Math.round(h)}px</span>
     </article>
   );
 }

@@ -15,10 +15,11 @@ const page = loadPage("home.md");
 export const metadata: Metadata = pageMetadata(page, "/");
 
 /**
- * Home: the studio (a client component, one screen tall) and, below it, the home body from content/doodl/home.md
- * as server HTML: the page's one <h1>, so search engines see what doodl is without running JavaScript. The body
- * (PageBody variant "home") sits in `#about`, which the studio sidebar's "About doodl" link scrolls to; it carries
- * the stability notice. The root layout already holds the WebSite, SoftwareSourceCode and Organization data.
+ * Home: the studio (a client component, one screen tall) whose default document is the home body from
+ * content/doodl/home.md, rendered here as server HTML (PageBody variant "doc") and handed to the studio as a prop. It
+ * holds the page's one <h1> and the stability notice, so search engines and readers see what doodl is without running
+ * JavaScript; once the studio loads, the same text is markable in place. The root layout already holds the WebSite,
+ * SoftwareSourceCode and Organization data.
  */
 export default function HomePage(): React.ReactElement {
   const faq = faqJsonLd(page);
@@ -27,9 +28,9 @@ export default function HomePage(): React.ReactElement {
       <link rel="canonical" href={canonicalUrl("/")} />
       <meta property="og:url" content={canonicalUrl("/")} />
       {faq ? <JsonLd data={[faq]} /> : null}
-      <Studio />
       <main id="main" tabIndex={-1}>
-        <PageBody page={page} variant="home" />
+        {/* the page's content is the studio's default document: server HTML inside the card, markable in place */}
+        <Studio siteDoc={<PageBody page={page} variant="doc" />} />
       </main>
     </>
   );
