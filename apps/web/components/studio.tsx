@@ -14,6 +14,7 @@ import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
 import { PdfDoc } from "./studio/pdf-doc";
 import { SaveDialog } from "./studio/save-dialog";
+import { SelectedText } from "./studio/selected-text";
 import { Sidebar } from "./studio/sidebar";
 import { StatusChip } from "./studio/status-chip";
 import { StudioPanel } from "./studio/studio-panel";
@@ -113,6 +114,7 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
             style={api.flash ? { left: api.flash.x, top: api.flash.y, width: api.flash.w, height: api.flash.h } : undefined}
           />
           <PointerChip api={api} internal={internal} />
+          <SelectedText api={api} />
           {!internal.isPhone && bar}
         </div>
         <div className="tray" id="tray">
