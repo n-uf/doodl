@@ -63,6 +63,7 @@ These notes were drawn on the live page by a person reviewing it. Each one is a 
 {
   "format": "doodl.notes",
   "version": 1,
+  "shapeVersion": 1,
   "page": {
     "url": "https://example.com/pricing",
     "title": "Pricing",
