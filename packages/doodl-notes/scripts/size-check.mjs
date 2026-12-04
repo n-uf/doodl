@@ -7,7 +7,9 @@
 // - the package code without the core (`index.ts`, the core left external): at most 24.5 kB gzip (the 15 kB design figure is deferred to a later trimming stage);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
 // - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 55 kB gzip;
-// and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking).
+// and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking),
+// and that the core is reached only by its package name (no deep path, no relative path out of the package; the built
+// package code imports nothing else, and the `/format` entry nothing at all).
 // `src/__tests__/size.test.ts` runs the same checks. Exits 1 when a rule fails.
 import { randomUUID } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
@@ -113,6 +115,58 @@ export async function findNamespaceImports() {
   return found;
 }
 
+// A module specifier as written in an import, an `export … from`, a dynamic `import()` or a `require()`.
+const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
+
+/**
+ * The specifiers in `text` (the source of `file`) that reach the core in any way but its package name, `@n-uf/doodl`:
+ * a deep path into it (`@n-uf/doodl/dist/…`), or a relative path that leaves the package (`../../doodl/src/…`, a copy
+ * of its source). Either one would bundle the core into the package code, or pull in a second copy of it.
+ */
+export function strayCoreImports(text, file = join(root, "index.ts")) {
+  const found = [];
+  for (const match of text.matchAll(SPECIFIER)) {
+    const specifier = match[1];
+    const leaves = specifier.startsWith(".") && relative(root, join(dirname(file), specifier)).startsWith("..");
+    if (leaves || specifier.startsWith("@n-uf/doodl/")) {
+      found.push({ line: text.slice(0, match.index).split("\n").length, text: match[0].replace(/\s+/g, " ") });
+    }
+  }
+  return found;
+}
+
+/** Every such place in the package's source, tests and scripts, as `path:line: text`. */
+export async function findStrayCoreImports() {
+  const found = [];
+  for await (const file of walk(root)) {
+    if (file === fileURLToPath(import.meta.url)) continue;
+    for (const hit of strayCoreImports(await readFile(file, "utf8"), file)) {
+      found.push(`${relative(root, file)}:${hit.line}: ${hit.text}`);
+    }
+  }
+  return found;
+}
+
+/**
+ * What a minified ES module imports: `{ specifier, namespace }` for each `from"…"`, bare `import"…"` and `import("…")`
+ * (single or double quotes)
+ * (`namespace` when it is `import*as x from`). The built package code may import only the core, by name; the
+ * `/format` entry nothing at all.
+ */
+export function bundleImports(code) {
+  return [...code.matchAll(/(\*\s*as\s+[\w$]+\s*|\}\s*)from\s*["']([\w@./:-]+)["']|\bimport\s*\(?\s*["']([\w@./:-]+)["']/g)].map((match) => ({
+    specifier: match[2] ?? match[3],
+    namespace: match[1]?.startsWith("*") ?? false,
+  }));
+}
+
+/** The imports of a built bundle that are not named imports of one of the `allowed` specifiers, as readable strings. */
+export function strayBundleImports(code, allowed) {
+  return bundleImports(code)
+    .filter(({ specifier, namespace }) => namespace || !allowed.includes(specifier))
+    .map(({ specifier, namespace }) => `${namespace ? "import * from" : "import from"} "${specifier}"`);
+}
+
 const kb = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -135,6 +189,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const line of namespaces) console.log(`  ${line}`);
   } else {
     console.log('ok   no `import * from "@n-uf/doodl"`');
+  }
+  const strays = [
+    ...(await findStrayCoreImports()),
+    ...strayBundleImports(sizes.lib.code, ["@n-uf/doodl"]).map((line) => `package code: ${line}`),
+    // The package code does import the core: a bundle read as importing nothing means the check cannot see its imports.
+    ...(bundleImports(sizes.lib.code).length > 0 ? [] : ["package code: no import of the core found in the bundle"]),
+    ...strayBundleImports(sizes.format.code, []).map((line) => `/format entry: ${line}`),
+  ];
+  if (strays.length > 0) {
+    failed = true;
+    console.log("FAIL stray core imports (the core is imported by its package name, by name, and only by the package code):");
+    for (const line of strays) console.log(`  ${line}`);
+  } else {
+    console.log("ok   no stray core imports (no deep path, no path out of the package; the /format entry imports nothing)");
   }
   process.exit(failed ? 1 : 0);
 }
