@@ -116,13 +116,13 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     const list = [...entries.values()];
     if (list.length === 0) return;
 
-    // Clip the notes to the page's own scroll size, measured without them: a note
-    // scaled up past the right edge after a reflow must not add a scrollbar.
+    // Clip the notes' width to the page's own scroll width, measured without them: a note
+    // scaled up past the right edge after a reflow must not add a scrollbar. Only the width:
+    // the container's height stays 0 (see overlay-css.ts), so the notes add no scroll height
+    // of their own and no stale height can outlive a page that got shorter.
     container.hidden = true;
     const pageWidth = doc.documentElement.scrollWidth;
-    const pageHeight = doc.documentElement.scrollHeight;
     container.style.width = `${pageWidth}px`;
-    container.style.height = `${pageHeight}px`;
     container.hidden = false;
 
     // Read everything first, then write.
@@ -216,7 +216,6 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
         stopWatching();
         // An empty container must not hold a stale size: it would count toward the page's scroll size.
         container.style.width = "0";
-        container.style.height = "0";
       }
     },
     refresh: schedule,

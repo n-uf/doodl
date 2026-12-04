@@ -44,6 +44,10 @@ export const OVERLAY_CSS = `
 @media (prefers-color-scheme: dark) {
   :host { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; }
 }
+/* Not on paper: after the display rule above, so it wins at equal weight. */
+@media print {
+  :host { display: none !important; }
+}
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 button {
@@ -81,8 +85,10 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   pointer-events: auto;
 }
 .status { min-height: 1.4em; padding: 0 6px; color: var(--accent); }
-/* Sized by the layer to the page's own scroll size, so notes never add a scrollbar. */
-.notes { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; overflow: clip; pointer-events: none; }
+/* The layer sets the width to the page's own scroll width, so notes never add a horizontal scrollbar.
+   The height stays 0 and is never clipped: notes add no scroll height of their own, and nothing can go
+   stale when the page gets shorter. */
+.notes { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow-x: clip; overflow-y: visible; pointer-events: none; }
 .note { position: absolute; pointer-events: none; }
 .note canvas { display: block; }
 .badge {
