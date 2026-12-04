@@ -76,8 +76,13 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "style", "hidden", "open", "src"],
+      // Not `style`: a page that animates an inline style every frame (a carousel, a marquee) would
+      // place every note every frame. What a style change does to an anchor's size, or to the page's,
+      // is caught by the ResizeObserver below.
+      attributeFilter: ["class", "hidden", "open", "src"],
     });
+    // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
+    resizeObserver.observe(doc.documentElement);
     win.addEventListener("resize", schedule, { passive: true });
     win.addEventListener("load", schedule);
     void doc.fonts?.ready.then(schedule);
@@ -163,7 +168,9 @@ export function createNotesLayer(doc: Document, root: ShadowRoot, host: HTMLElem
     });
 
     if (resizeObserver) {
-      for (const element of observed) if (!nowObserved.has(element)) resizeObserver.unobserve(element);
+      for (const element of observed) {
+        if (!nowObserved.has(element) && element !== doc.documentElement) resizeObserver.unobserve(element);
+      }
       for (const element of nowObserved) if (!observed.has(element)) resizeObserver.observe(element);
       observed.clear();
       for (const element of nowObserved) observed.add(element);
