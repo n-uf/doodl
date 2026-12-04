@@ -64,31 +64,9 @@ export function MemoDoc({
 
   const { w, h } = box;
 
-  // The Doodl component sizes its canvas buffer once, from the canvas element's own default (300x150), so
-  // the buffer is sized here whenever the page box changes. The instance shows up on the ref after the
-  // component's first re-render, hence the retry (the style nudge below triggers that re-render).
+  // <Doodl width height> sizes the canvas buffer (bindings-sizing), so the page box measured above is passed down. A
+  // touch screen gets the default size: the document is read-only there and its canvas is not shown.
   const doodlRef = internal.doodlRef;
-  useEffect(() => {
-    if (touch) return; // read-only on a touch screen: no big buffer
-    let tries = 0;
-    let raf = 0;
-    let timer = 0;
-    const apply = () => {
-      const d = doodlRef.current?.doodl;
-      if (d) d.setDimensions(w, h);
-      else {
-        doodlRef.current?.setStyle({});
-        // never give up while mounted: an unsized buffer would clamp input to the 300x150 default
-        if (tries++ < 60) raf = requestAnimationFrame(apply);
-        else timer = window.setTimeout(apply, 250);
-      }
-    };
-    apply();
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-    };
-  }, [w, h, doodlRef, touch]);
 
   // A click goes through the canvas to a link or button of the page only when it was a plain click: the pointer
   // stayed put and the selection did not change (a drag that moves a shape, a marquee, or a click that selects a
@@ -127,8 +105,8 @@ export function MemoDoc({
     >
       <Doodl
         ref={internal.doodlRef}
-        width={w}
-        height={h}
+        width={touch ? 300 : w}
+        height={touch ? 150 : h}
         readOnly={touch}
         initialTool="select"
         initialStyle={api.style}
