@@ -156,6 +156,11 @@ export type {
   DrawTool,
   Point,
   ShapeStyle,
+  TextStyle,
 } from "@n-uf/doodl";
 
-export { DEFAULT_SHAPE_STYLE, registerBuiltinShapes } from "@n-uf/doodl";
+export {
+  DEFAULT_SHAPE_STYLE,
+  GENERIC_FONT_FAMILIES,
+  registerBuiltinShapes,
+} from "@n-uf/doodl";
