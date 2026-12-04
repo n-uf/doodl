@@ -50,9 +50,12 @@ export interface UseDoodlOptions
   height?: number;
   /**
    * The element whose content box the canvas buffer follows when `width` or
-   * `height` is not given (default: the canvas element itself). A
-   * `ResizeObserver` keeps the buffer at that box times the device pixel ratio.
-   * Calling `doodl.setDimensions(...)` yourself stops the auto-sizing.
+   * `height` is not given (default: the canvas's parent element, which a
+   * CSS-sized parent makes responsive; the canvas is made `display: block`
+   * so the parent's own height does not grow with it). A `ResizeObserver` keeps
+   * the buffer at that box times the device pixel ratio, and a change of the
+   * device pixel ratio re-sizes it too. Calling `doodl.setDimensions(...)`
+   * yourself stops the auto-sizing.
    */
   sizeRef?: React.RefObject<HTMLElement | null>;
   /** Initial shapes */
@@ -144,6 +147,9 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const sizeInputRef = useRef({ width, height, sizeRef });
   // Re-runs the sizing from the creation effect (set while an instance lives)
   const syncSizeRef = useRef<(() => void) | null>(null);
+  // Initial shapes not loaded yet (the buffer has no real size); wholesale
+  // replacements by `setShapes`, `clear` and `importJSON` supersede them
+  const pendingShapesRef = useRef<DrawShape[] | null>(null);
 
   // Refs to hold latest callbacks (avoids stale closure issues)
   const onShapesChangeRef = useRef(onShapesChange);
@@ -196,7 +202,19 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       height: canvas.height,
       cssWidth: canvas.style.width,
       cssHeight: canvas.style.height,
+      display: canvas.style.display,
     };
+
+    // Without a `sizeRef` the buffer follows the canvas's parent. A block canvas
+    // leaves no line-box gap under it, so a parent that is as tall as its
+    // content does not grow after every resize (gap -> taller -> bigger buffer).
+    if (!sizeInputRef.current.sizeRef && canvas.parentElement) {
+      if (getComputedStyle(canvas).display === "inline") {
+        canvas.style.display = "block";
+      }
+    }
+    const sizeTarget = (): HTMLElement =>
+      sizeInputRef.current.sizeRef?.current ?? canvas.parentElement ?? canvas;
 
     const doodl = createDoodl(canvas, {
       initialTool,
@@ -220,13 +238,16 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     let applied = doodl.getDimensions();
     let consumerOwnsSize = false;
     let loading = false;
-    let pendingShapes: DrawShape[] | null = initialShapesRef.current?.length
+    // The initial shapes wait here until the buffer has a real size. A change
+    // that arrives meanwhile (an `addShape`) is merged in when they load.
+    let changedWhilePending = false;
+    pendingShapesRef.current = initialShapesRef.current?.length
       ? initialShapesRef.current
       : null;
 
     /** Bring the buffer to the explicit props, else to the measured box. True once it has a size. */
     const syncSize = (): boolean => {
-      const { width: w, height: h, sizeRef: target } = sizeInputRef.current;
+      const { width: w, height: h } = sizeInputRef.current;
       const current = doodl.getDimensions();
       if (current.width !== applied.width || current.height !== applied.height) {
         consumerOwnsSize = true;
@@ -236,7 +257,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       const measured =
         (explicitW && explicitH) || consumerOwnsSize
           ? null
-          : measureContentBox(target?.current ?? canvas);
+          : measureContentBox(sizeTarget());
       const nextW = explicitW
         ? w
         : consumerOwnsSize
@@ -256,14 +277,24 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     };
 
     const loadPendingShapes = (): void => {
-      if (!pendingShapes) return;
-      const shapesToLoad = pendingShapes;
-      pendingShapes = null;
+      const pending = pendingShapesRef.current;
+      if (!pending) return;
+      pendingShapesRef.current = null;
+      // Shapes added while the box had no size come after the initial ones
+      const merged = changedWhilePending
+        ? [...pending, ...doodl.getShapes()]
+        : pending;
       loading = true;
       try {
-        doodl.setShapes(shapesToLoad);
+        doodl.setShapes(merged);
       } finally {
         loading = false;
+      }
+      if (changedWhilePending) {
+        // One change for the merge (no flushSync: this can run inside a commit)
+        const now = doodl.getShapes();
+        setShapesState(now);
+        onShapesChangeRef.current?.(now);
       }
     };
 
@@ -281,8 +312,29 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     let observer: ResizeObserver | null = null;
     if (canObserve) {
       observer = new ResizeObserver(resync);
-      observer.observe(sizeInputRef.current.sizeRef?.current ?? canvas);
+      observer.observe(sizeTarget());
     }
+
+    // A changed device pixel ratio (the window moves to another screen, the page
+    // zooms) does not resize the box, so nothing above would notice. The buffer
+    // is DPR x CSS size: set the same CSS size again and the instance re-reads
+    // the ratio. A `(resolution: Ndppx)` query fires once when the ratio leaves N.
+    let dprQuery: MediaQueryList | null = null;
+    const onDprChange = (): void => {
+      watchDpr();
+      const size = doodl.getDimensions();
+      doodl.setDimensions(size.width, size.height);
+    };
+    const watchDpr = (): void => {
+      dprQuery?.removeEventListener("change", onDprChange);
+      dprQuery = null;
+      if (typeof window.matchMedia !== "function") return;
+      dprQuery = window.matchMedia(
+        `(resolution: ${window.devicePixelRatio}dppx)`,
+      );
+      dprQuery.addEventListener("change", onDprChange);
+    };
+    watchDpr();
 
     // Event listeners (use refs to avoid stale closures)
     // Use flushSync for shapesChange to ensure immediate DOM updates
@@ -290,6 +342,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     doodl.on("shapesChange", (newShapes) => {
       // The initial load is not a change (it never was, before it could wait)
       if (loading) return;
+      if (pendingShapesRef.current) changedWhilePending = true;
       flushSync(() => {
         setShapesState(newShapes);
       });
@@ -322,12 +375,15 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
 
     return () => {
       observer?.disconnect();
+      dprQuery?.removeEventListener("change", onDprChange);
       syncSizeRef.current = null;
+      pendingShapesRef.current = null;
       doodl.destroy();
       canvas.width = original.width;
       canvas.height = original.height;
       canvas.style.width = original.cssWidth;
       canvas.style.height = original.cssHeight;
+      canvas.style.display = original.display;
       doodlRef.current = null;
       setDoodlState(null);
     };
@@ -389,6 +445,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, []);
 
   const setShapes = useCallback((s: DrawShape[]) => {
+    pendingShapesRef.current = null; // replaces everything, initial shapes included
     doodlRef.current?.setShapes(s);
   }, []);
 
@@ -401,6 +458,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, []);
 
   const clear = useCallback(() => {
+    pendingShapesRef.current = null;
     doodlRef.current?.setShapes([]);
   }, []);
 
@@ -413,6 +471,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, []);
 
   const importJSON = useCallback((json: string) => {
+    pendingShapesRef.current = null;
     doodlRef.current?.importJSON(json);
   }, []);
 

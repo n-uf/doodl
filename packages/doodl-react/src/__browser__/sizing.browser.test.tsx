@@ -11,8 +11,9 @@
  *   should (every layout style is inline).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { page, userEvent } from "@vitest/browser/context";
 import {
+  createDoodl,
   createRectShape,
   registerBuiltinShapes,
   type DrawShape,
@@ -244,6 +245,105 @@ describe("initial shapes", () => {
     // loading the initial shapes is not a change
     expect(seen).toHaveLength(0);
   });
+
+  it("a shape added while the box is hidden is merged with the initial ones when they load", async () => {
+    const { host } = mountBox(800, 500);
+    host.style.display = "none";
+    const initial = [farRect()];
+    const added = createRectShape(20, 20, 40, 30) as DrawShape;
+    const ref = React.createRef<DoodlRef>();
+    const seen: DrawShape[][] = [];
+    render(
+      <Doodl
+        ref={ref}
+        initialShapes={initial}
+        onShapesChange={(s) => seen.push(s)}
+      />,
+    );
+    await nextFrames();
+    const doodl = ref.current!.doodl!;
+    doodl.addShape(added);
+    expect(doodl.getShapes()).toHaveLength(1);
+    expect(seen).toHaveLength(1); // the addShape itself
+
+    host.style.display = "block";
+    await until(() => doodl.getShapes().length === 2);
+    await nextFrames();
+    // the initial shape first, then the added one, both where they were put
+    expect(geometry(doodl.getShapes())).toEqual(
+      geometry([initial[0]!, added]),
+    );
+    // the consumer and React state hold the same two shapes as the instance
+    expect(seen).toHaveLength(2);
+    expect(geometry(seen[1]!)).toEqual(geometry([initial[0]!, added]));
+    expect(ref.current!.shapes).toHaveLength(2);
+  });
+
+  it("a wholesale setShapes while the box is hidden supersedes the initial shapes", async () => {
+    const { host } = mountBox(800, 500);
+    host.style.display = "none";
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} initialShapes={[farRect()]} />);
+    await nextFrames();
+    const only = createRectShape(20, 20, 40, 30) as DrawShape;
+    ref.current!.setShapes([only]);
+    host.style.display = "block";
+    await nextFrames();
+    expect(geometry(ref.current!.doodl!.getShapes())).toEqual(geometry([only]));
+  });
+
+  for (const dpr of [1, 2]) {
+    for (const mode of ["explicit size", "auto size"] as const) {
+      it(`the buffer already has its real size when the initial shapes are first set (DPR ${dpr}, ${mode})`, async () => {
+        setDpr(dpr);
+        // Record the size at the moment the instance's setShapes first runs
+        const probe = createDoodl(document.createElement("canvas"));
+        const proto = Object.getPrototypeOf(probe) as {
+          setShapes: (this: DoodlInstance, shapes: DrawShape[]) => void;
+        };
+        probe.destroy();
+        const original = proto.setShapes;
+        const calls: Array<{ css: { width: number; height: number }; buffer: number }> = [];
+        proto.setShapes = function (this: DoodlInstance, shapes: DrawShape[]) {
+          if (shapes.length > 0) {
+            calls.push({
+              css: this.getDimensions(),
+              buffer: (this as unknown as { _canvas: HTMLCanvasElement })._canvas.width,
+            });
+          }
+          return original.call(this, shapes);
+        };
+        try {
+          mountBox(800, 500);
+          const props: DoodlProps =
+            mode === "explicit size" ? { width: 800, height: 500 } : {};
+          render(<Doodl {...props} initialShapes={[farRect()]} />);
+          await nextFrames();
+        } finally {
+          proto.setShapes = original;
+        }
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.css).toEqual({ width: 800, height: 500 });
+        expect(calls[0]!.buffer).toBe(800 * dpr);
+      });
+    }
+  }
+
+  it("a shape outside the real canvas is still handled by the bounds policy", async () => {
+    mountBox(800, 500);
+    const outside = createRectShape(790, 480, 100, 50) as DrawShape;
+    const ref = React.createRef<DoodlRef>();
+    render(<Doodl ref={ref} width={800} height={500} initialShapes={[outside]} />);
+    await nextFrames();
+    const held = ref.current!.doodl!.getShapes();
+    // the default "constrain" policy pulls it inside 800x500 (or drops it), as before
+    expect(geometry(held)).not.toEqual(geometry([outside]));
+    for (const s of held) {
+      const r = s as unknown as { x: number; y: number; width: number; height: number };
+      expect(r.x + r.width).toBeLessThanOrEqual(800);
+      expect(r.y + r.height).toBeLessThanOrEqual(500);
+    }
+  });
 });
 
 describe("StrictMode", () => {
@@ -254,9 +354,14 @@ describe("StrictMode", () => {
       const { canvasRef } = useDoodl({ width: 250, height: 150 });
       return <canvas ref={canvasRef} />;
     }
+    // a parent with no height: the canvas has nothing to follow
     function Unsized(): React.ReactElement {
       const { canvasRef } = useDoodl();
-      return <canvas ref={canvasRef} />;
+      return (
+        <div style={{ height: 0 }}>
+          <canvas ref={canvasRef} />
+        </div>
+      );
     }
     render(
       <StrictMode>
@@ -280,6 +385,88 @@ describe("StrictMode", () => {
   });
 });
 
+describe("a bare useDoodl", () => {
+  function Bare(): React.ReactElement {
+    const { canvasRef } = useDoodl();
+    return <canvas ref={canvasRef} />;
+  }
+
+  it("follows a CSS-sized parent", async () => {
+    const { host } = mountBox(640, 480);
+    render(<Bare />);
+    await nextFrames();
+    expect(canvasOf().width).toBe(640);
+    expect(canvasOf().height).toBe(480);
+    host.style.width = "320px";
+    host.style.height = "200px";
+    await nextFrames();
+    expect(canvasOf().width).toBe(320);
+    expect(canvasOf().height).toBe(200);
+  });
+
+  it("does not grow a parent that is as tall as its content", async () => {
+    const { host } = mountBox(500, 100);
+    host.style.height = "auto";
+    host.style.width = "400px";
+    render(<Bare />);
+    // an unsized canvas in an auto-height parent: nothing to follow but itself
+    await nextFrames(10);
+    const first = canvasOf().height;
+    await nextFrames(10);
+    expect(canvasOf().height).toBe(first);
+    expect(canvasOf().width).toBe(400);
+  });
+});
+
+describe("device pixel ratio", () => {
+  // Chromium's device emulation moves `devicePixelRatio` without firing the
+  // media-query change event a real move to another screen or a page zoom fires,
+  // so the event is simulated: `matchMedia` is replaced by a recorder.
+  const realMatchMedia = window.matchMedia.bind(window);
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it("re-sizes the buffer when the ratio changes, at the same CSS size", async () => {
+    const queries: Array<{ query: string; listeners: Set<() => void> }> = [];
+    window.matchMedia = ((query: string) => {
+      const entry = { query, listeners: new Set<() => void>() };
+      queries.push(entry);
+      return {
+        media: query,
+        matches: true,
+        addEventListener: (_: string, fn: () => void) => entry.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => entry.listeners.delete(fn),
+      } as unknown as MediaQueryList;
+    }) as typeof window.matchMedia;
+
+    setDpr(2);
+    mountBox(400, 300);
+    render(<Doodl />);
+    await nextFrames();
+    expect(canvasOf().width).toBe(800);
+    // it asks to be told when the ratio leaves 2
+    const live = (): typeof queries[number] | undefined =>
+      queries.filter((q) => q.listeners.size > 0).pop();
+    expect(live()?.query).toBe("(resolution: 2dppx)");
+
+    // the page moves to a 3x screen
+    setDpr(3);
+    for (const fn of [...live()!.listeners]) fn();
+    expect(canvasOf().width).toBe(1200);
+    expect(canvasOf().height).toBe(900);
+    expect(canvasOf().style.width).toBe("400px");
+    // and it now watches for a change from 3
+    expect(live()?.query).toBe("(resolution: 3dppx)");
+    expect(queries.filter((q) => q.listeners.size > 0)).toHaveLength(1);
+
+    // unmounting stops the watching
+    mounted!.root.unmount();
+    expect(queries.filter((q) => q.listeners.size > 0)).toHaveLength(0);
+    mounted!.root = createRoot(mounted!.host);
+  });
+});
+
 describe("the ref is live after mount", () => {
   it("ref.current.doodl is a live instance in the parent's first useEffect", async () => {
     mountBox(300, 200);
@@ -300,8 +487,16 @@ describe("the ref is live after mount", () => {
 });
 
 describe("no stylesheet", () => {
-  it("the box, canvas and text layer stack at the same origin without any CSS or Tailwind", async () => {
-    mountBox(400, 300);
+  afterEach(async () => {
+    await page.viewport(800, 900);
+  });
+
+  for (const viewportWidth of [1440, 390]) {
+  it(`the box, canvas and text layer stack at the same origin without any CSS or Tailwind (${viewportWidth} wide)`, async () => {
+    await page.viewport(viewportWidth, 900);
+    // a box as wide as the page, so it is 1440 or 390 CSS px wide
+    const { host } = mountBox(400, 300);
+    host.style.width = "100%";
     render(
       <Doodl
         withTextLayer
@@ -323,5 +518,8 @@ describe("no stylesheet", () => {
     }
     expect(getComputedStyle(canvas).position).toBe("absolute");
     expect(getComputedStyle(textLayer).position).toBe("absolute");
+    // and the buffer is that wide, not the default 300
+    expect(canvas.width).toBe(Math.round(rect(box).width));
   });
+  }
 });
