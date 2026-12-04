@@ -82,6 +82,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     const elOf = (f: FloatId) => root.querySelector<HTMLElement>(`#${HANDLES[f].id}`);
     const write = (f: FloatId, dx: number, dy: number) => {
       const e = elOf(f);
+      const prev = applied[f];
+      if (prev && prev.dx === dx && prev.dy === dy && e?.style.getPropertyValue("--dx")) return;
       applied[f] = { dx, dy };
       if (e) {
         e.style.setProperty("--dx", `${dx}px`);
@@ -108,7 +110,11 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         if (!e || e.offsetWidth === 0 || e.offsetHeight === 0) continue;
         floats.push({ id: f, home: homeOf(e), anchor: anchors[f], priority: FLOAT_PRIORITY[f] });
       }
-      for (const [f, o] of resolveFloats({ card: cardRect, margin: MARGIN, floats })) write(f, o.dx, o.dy);
+      for (const [f, o] of resolveFloats({ card: cardRect, margin: MARGIN, floats })) {
+        write(f, o.dx, o.dy);
+        // a float the user placed is drawn above the others (studio.css), so a drop onto another float stays visible
+        elOf(f)?.toggleAttribute("data-moved", !!anchors[f]);
+      }
     };
     const clearAll = () => {
       for (const f of FLOAT_IDS) {
@@ -136,7 +142,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     relayout();
     const ready = requestAnimationFrame(() => root.setAttribute("data-floats-ready", ""));
 
-    const ro = new ResizeObserver(schedule);
+    // resolved right in the observer callback (after layout, before paint), so floats do not trail a resizing card
+    const ro = new ResizeObserver(() => relayout());
     const watch = () => {
       if (cardRef.current) ro.observe(cardRef.current);
       for (const f of FLOAT_IDS) {
@@ -170,12 +177,15 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       if ((h && !t!.closest(h)) || t!.closest(SKIP)) return null;
       return { f, e };
     };
+    let abortDrag: (() => void) | null = null;
     const down = (ev: PointerEvent) => {
-      if (ev.button !== 0 || phone.matches) return;
+      if (ev.button !== 0 || !ev.isPrimary || phone.matches || abortDrag) return;
       const hit = target(ev);
       const card = cardRef.current;
       if (!hit || !card) return;
       const { f, e } = hit;
+      // no native text selection from a drag that starts on a pill's text
+      if (ev.pointerType === "mouse") ev.preventDefault();
       const sx = ev.clientX;
       const sy = ev.clientY;
       const start = toRect(e.getBoundingClientRect());
@@ -198,34 +208,52 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         write(f, o.dx, o.dy);
       };
       const move = (m: PointerEvent) => {
+        if (m.pointerId !== ev.pointerId) return;
+        // the button was released where this page could not see it (outside an iframe, a menu): end the drag
+        if (m.pointerType === "mouse" && m.buttons === 0) return up();
         if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < threshold) return;
         if (!moved) {
           moved = true;
           dragging = true;
           e.setAttribute("data-dragging", "");
+          try {
+            e.setPointerCapture(ev.pointerId);
+          } catch {
+            /* the pointer is already gone */
+          }
         }
         last = m;
         if (!rafMove) rafMove = requestAnimationFrame(frame);
       };
-      const up = () => {
+      const end = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
         if (rafMove) cancelAnimationFrame(rafMove);
-        e.removeAttribute("data-dragging");
+        abortDrag = null;
+      };
+      function up() {
+        if (!abortDrag) return;
+        end();
         if (!moved) return;
         if (last) frame();
         const a = applied[f];
         if (a) {
-          // store where it ended up, as an anchor to the nearest card corner
-          const r = toRect(e.getBoundingClientRect());
-          anchors = { ...anchors, [f]: toAnchor(r, toRect(card.getBoundingClientRect())) };
+          // store where it ended up (from the numbers just written, not from a rect that is mid-glide)
+          const r: Rect = { x: home.x + a.dx, y: home.y + a.dy, w: home.w, h: home.h };
+          anchors = { ...anchors, [f]: toAnchor(r, toRect(card!.getBoundingClientRect())) };
           persist();
         }
         dragging = false;
         justDragged = true;
         setTimeout(() => (justDragged = false), 0);
         relayout();
+        e.removeAttribute("data-dragging");
+      }
+      abortDrag = () => {
+        end();
+        dragging = false;
+        e.removeAttribute("data-dragging");
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
@@ -235,6 +263,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       if (phone.matches) return;
       const hit = target(ev);
       if (!hit || !anchors[hit.f]) return;
+      // at tablet widths the header pill is a button that opens the drawer; a double click would only flash it
+      if (hit.e.getAttribute("role") === "button") return;
       const { [hit.f]: _gone, ...rest } = anchors;
       void _gone;
       anchors = rest;
@@ -259,6 +289,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     window.addEventListener(RESET_LAYOUT_EVENT, reset);
 
     return () => {
+      abortDrag?.();
       cancelAnimationFrame(ready);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
