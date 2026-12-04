@@ -41,6 +41,8 @@ const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "sta
 /** A dragged float stands up when the pointer is within ENTER px of a side edge of the card, and lies down again beyond LEAVE px. */
 const ROT_ENTER = 70;
 const ROT_LEAVE = 200;
+/** Pointer travel (px) before a drag may turn a float. */
+const ROT_TRAVEL = 40;
 /** Dispatched on `window` by `api.resetLayout()`. */
 export const RESET_LAYOUT_EVENT = "doodl-studio-reset-layout";
 /** Space kept between a float and the card edge, and between floats at home. */
@@ -58,7 +60,7 @@ const HANDLES: Record<FloatId, { id: string; handle?: string }> = {
   panel: { id: "panel", handle: ".ptabs" },
 };
 const SELECTOR = FLOAT_IDS.map((f) => `#${HANDLES[f].id}`).join(",");
-const SKIP = "button,input,textarea,a,label,select,output,[role=slider],.xr,.pgc,.json,.drow";
+const SKIP = "button,input,textarea,a,label,select,output,[role=slider],.xr,.pgc,.json,.drow,.brow";
 
 const idOf = (el: Element): FloatId | undefined => FLOAT_IDS.find((f) => HANDLES[f].id === el.id);
 const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -82,8 +84,6 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     } catch {
       /* no or unreadable store: every float lies flat */
     }
-    /** floats that stand up only because they do not fit across the card (they lie down again when they fit) */
-    const forced = new Set<FloatId>();
     const persist = () => {
       try {
         if (Object.keys(anchors).length) localStorage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
@@ -136,10 +136,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         let vert = wanted;
         if (!wanted && e.offsetWidth > roomW) vert = true;
         else if (wanted && e.offsetHeight > roomH) vert = false;
-        if (vert !== wanted) {
-          setVert(e, vert);
-          forced.add(f);
-        } else forced.delete(f);
+        if (vert !== wanted) setVert(e, vert);
       }
     };
 
@@ -245,16 +242,15 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         rafMove = 0;
         if (!last) return;
         // Near a side edge the float stands up, in the open it lies down again; its size (and home) change with it.
-        if ((ROTATABLE as readonly FloatId[]).includes(f)) {
+        // A nudge of a pill that already lies near an edge must not flip it: the turn needs a real drag (40 px of travel).
+        if ((ROTATABLE as readonly FloatId[]).includes(f) && Math.hypot(last.clientX - sx, last.clientY - sy) >= ROT_TRAVEL) {
           const cr = card.getBoundingClientRect();
           const near = Math.min(last.clientX - cr.left, cr.right - last.clientX);
           const up = e.hasAttribute("data-vert");
           if ((!up && near < ROT_ENTER) || (up && near > ROT_LEAVE)) {
             setVert(e, !up);
-            if (up) {
-              rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== f));
-              forced.delete(f);
-            } else rot = { ...rot, [f]: 1 };
+            if (up) rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== f));
+            else rot = { ...rot, [f]: 1 };
             home = homeOf(e);
             // the new shape is centred on the pointer (the old shape's grab point means nothing on a different shape)
             const nr = e.getBoundingClientRect();
@@ -337,7 +333,6 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       void _gone;
       anchors = rest;
       rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== hit.f));
-      forced.delete(hit.f);
       persist();
       relayout();
     };
@@ -351,7 +346,6 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     const reset = () => {
       anchors = {};
       rot = {};
-      forced.clear();
       persist();
       relayout();
     };
