@@ -25,9 +25,12 @@ import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { createNotesLayer } from "./layer";
 import type { NotesLayer } from "./layer";
+import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { cleanPageUrl, createNotesDocument } from "./notes";
 import type { Note, NoteBox, NotesDocument } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
+import { watchPath } from "./path-watch";
+import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes } from "./storage";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
 import { isEditableRegion, isFormControl } from "./text-flow";
@@ -42,8 +45,10 @@ export interface MountOptions {
    * the overlay listens for no key while idle.
    */
   toggleKey?: string | false;
-  /** Show the launcher button (default true). */
+  /** Show the launcher button and the export buttons (default true). */
   launcher?: boolean;
+  /** `"light"` or `"dark"` forces the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. */
+  theme?: "light" | "dark" | "auto";
   /**
    * The page's document (default: the global `document`). It must belong to
    * the current window: the draw session's core instance listens on the
@@ -66,8 +71,18 @@ export interface NotesOverlay {
   startDrawing(): void;
   /** Leave draw mode or the comment field, discarding what is not saved. */
   stopDrawing(): void;
-  /** The notes made so far, as a notes document. */
+  /** The notes of the current path, as a notes document (no `status`: that is added when exporting). */
   getDocument(): NotesDocument;
+  /** The agent brief for the current notes, with each note's status computed now. */
+  getBrief(): string;
+  /** "Copy for agent": copy the brief to the clipboard. Resolves to whether it was copied. */
+  copyForAgent(): Promise<boolean>;
+  /** Download the brief as a Markdown file. */
+  downloadBrief(): void;
+  /** Download the notes as a `*.doodl-notes.json` file. */
+  downloadNotes(): void;
+  /** Write the notes to storage now (autosave does this 500 ms after a change). */
+  save(): void;
   unmount(): void;
 }
 
@@ -148,8 +163,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     root.append(style);
   }
 
-  const document_ = createNotesDocument({ url: win.location.href, title: doc.title });
-  const notes: Note[] = document_.notes;
+  if (options.theme === "light" || options.theme === "dark") host.dataset.theme = options.theme;
+
+  // ── The notes of the current path, restored from storage ──
+  let path = pagePath(win.location);
+  let document_: NotesDocument = createNotesDocument({ url: win.location.href, title: doc.title });
+  let notes: Note[] = document_.notes;
+  /** What to tell the person once the UI exists (a problem found while restoring). */
+  let restoreProblem: string | undefined;
+  function openPath(next: string): void {
+    path = next;
+    const loaded = loadNotes(win, next);
+    if (loaded.kind === "ok") {
+      document_ = loaded.document;
+    } else {
+      document_ = createNotesDocument({ url: win.location.href, title: doc.title });
+      if (loaded.kind === "unreadable") {
+        restoreProblem = "The notes saved for this page could not be read, so they were not loaded. They are still in this browser's storage.";
+      }
+    }
+    notes = document_.notes;
+  }
+  openPath(path);
   let pending: Note | undefined;
   let state: OverlayState = "idle";
   let session: DrawSession | undefined;
@@ -159,22 +194,106 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   const layer: NotesLayer = createNotesLayer(doc, root, host);
 
-  const launcher = doc.createElement("button");
-  launcher.type = "button";
-  launcher.className = "launcher";
-  launcher.textContent = "Add a note";
-  launcher.addEventListener("click", () => overlay.startDrawing());
-  if (options.launcher !== false) root.append(launcher);
+  // ── The dock: the launcher and, once there are notes, the ways to hand them over ──
+  const dock = doc.createElement("div");
+  dock.className = "dock";
+  const button = (className: string, label: string, onClick: () => void): HTMLButtonElement => {
+    const element = doc.createElement("button");
+    element.type = "button";
+    element.className = className;
+    element.textContent = label;
+    element.addEventListener("click", onClick);
+    return element;
+  };
+  const launcher = button("launcher", "Add a note", () => overlay.startDrawing());
+  const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
+  const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
+  const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
+  dock.append(launcher, copyButton, briefButton, fileButton);
+  if (options.launcher !== false) root.append(dock);
+
+  /** A short message in the overlay (a restore problem, "storage is full", the result of a copy). */
+  const toast = doc.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  toast.hidden = true;
+  let toastTimer: number | undefined;
+  toast.addEventListener("click", () => {
+    toast.hidden = true;
+  });
+  root.append(toast);
+  function notify(message: string): void {
+    if (unmounted) return;
+    toast.textContent = message;
+    toast.hidden = false;
+    if (toastTimer !== undefined) win.clearTimeout(toastTimer);
+    toastTimer = win.setTimeout(() => {
+      toast.hidden = true;
+      toastTimer = undefined;
+    }, 8000);
+  }
+
+  const syncDock = (): void => {
+    dock.hidden = state !== "idle";
+    for (const element of [copyButton, briefButton, fileButton]) element.hidden = notes.length === 0;
+  };
 
   /** Attach or detach the key listener: with no toggle key it exists only while a session is open. */
   let syncKeys = (): void => {};
   const setState = (next: OverlayState): void => {
     state = next;
-    launcher.hidden = next !== "idle";
+    syncDock();
     syncKeys();
   };
 
-  const showNotes = (): void => layer.setNotes(pending ? [...notes, pending] : notes);
+  const showNotes = (): void => {
+    layer.setNotes(pending ? [...notes, pending] : notes);
+    syncDock();
+  };
+  showNotes();
+  if (restoreProblem) notify(restoreProblem);
+  restoreProblem = undefined;
+
+  // ── Autosave: the notes JSON, 500 ms after the last change, never with `status` ──
+  let saveTimer: number | undefined;
+  let storageWarned = false;
+  const writeNow = (): void => {
+    if (notes.length === 0 && !document_.unsupported?.length) return;
+    if (saveNotes(win, path, overlay.getDocument()) || storageWarned) return;
+    storageWarned = true;
+    notify("Notes could not be saved in this browser (storage is full or blocked). Use Copy for agent or Download notes to keep them.");
+  };
+  /** Write now if a save is waiting (the page is closing, the path changed, or the overlay is unmounted). */
+  const flushSave = (): void => {
+    if (saveTimer === undefined) return;
+    win.clearTimeout(saveTimer);
+    saveTimer = undefined;
+    win.removeEventListener("pagehide", flushSave);
+    writeNow();
+  };
+  const scheduleSave = (): void => {
+    if (saveTimer !== undefined) win.clearTimeout(saveTimer);
+    else win.addEventListener("pagehide", flushSave);
+    saveTimer = win.setTimeout(flushSave, AUTOSAVE_DELAY_MS);
+  };
+
+  // ── Single-page apps: each path has its own notes ──
+  /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
+  function changePath(next: string): void {
+    if (unmounted || next === path) return;
+    stop();
+    flushSave();
+    openPath(next);
+    showNotes();
+    if (restoreProblem) notify(restoreProblem);
+    restoreProblem = undefined;
+  }
+  const stopWatching = watchPath(win, changePath);
+
+  /** The agent brief, with each note's status computed now. */
+  function getBrief(): string {
+    return briefFor(withStatus(overlay.getDocument(), doc, host));
+  }
 
   function closeSession(): void {
     session?.destroy();
@@ -197,6 +316,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   function startDrawing(): void {
     if (unmounted || state !== "idle") return;
+    // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is drawn on.
+    changePath(pagePath(win.location));
     session = startDrawSession({
       doc,
       root,
@@ -261,6 +382,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         pending = undefined;
         showNotes();
         setState("idle");
+        scheduleSave();
         options.onChange?.(overlay.getDocument());
       },
       onCancel: stop,
@@ -349,10 +471,42 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       page: { ...document_.page, url: cleanPageUrl(win.location.href), title: doc.title, exportedAt: new Date().toISOString() },
       notes: [...notes],
     }),
+    getBrief,
+    async copyForAgent() {
+      if (unmounted) return false;
+      if (notes.length === 0) {
+        notify("There are no notes to copy yet.");
+        return false;
+      }
+      const copied = await copyText(win, doc, root, getBrief());
+      notify(
+        copied
+          ? `Copied the brief for ${notes.length === 1 ? "1 note" : `${notes.length} notes`}. Paste it to your coding agent.`
+          : "Could not copy to the clipboard. Use Download brief instead.",
+      );
+      return copied;
+    },
+    downloadBrief() {
+      if (unmounted || notes.length === 0) return;
+      downloadText(win, doc, root, `${fileStem(win)}.agent-brief.md`, getBrief(), "text/markdown;charset=utf-8");
+    },
+    downloadNotes() {
+      if (unmounted || notes.length === 0) return;
+      const exported = withStatus(overlay.getDocument(), doc, host);
+      downloadText(win, doc, root, `${fileStem(win)}.doodl-notes.json`, notesFileText(exported), "application/json;charset=utf-8");
+    },
+    save() {
+      if (unmounted) return;
+      if (saveTimer !== undefined) flushSave();
+      else writeNow();
+    },
     unmount() {
       if (unmounted) return;
+      flushSave();
       unmounted = true;
       if (current === overlay) current = undefined;
+      stopWatching();
+      if (toastTimer !== undefined) win.clearTimeout(toastTimer);
       win.removeEventListener("keydown", onKey, true);
       win.removeEventListener("keyup", onKeyOther, true);
       win.removeEventListener("keypress", onKeyOther, true);

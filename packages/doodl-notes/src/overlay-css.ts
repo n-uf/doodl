@@ -42,8 +42,10 @@ export const OVERLAY_CSS = `
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :host { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; }
+  :host(:not([data-theme="light"])) { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; }
 }
+:host([data-theme="dark"]) { --bg: #26262b; --fg: #f1f1f4; --line: #4a4a53; color-scheme: dark; }
+:host([data-theme="light"]) { color-scheme: light; }
 /* Not on paper: after the display rule above, so it wins at equal weight. */
 @media print {
   :host { display: none !important; }
@@ -63,7 +65,23 @@ button {
 button:hover { border-color: var(--fg); }
 button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.launcher { position: fixed; right: 16px; bottom: 16px; z-index: 3; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.dock { position: fixed; right: 16px; bottom: 16px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100vw - 32px); pointer-events: none; }
+.dock button { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 56px;
+  z-index: 3;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 8px 12px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  pointer-events: auto;
+}
 .draw { position: fixed; left: 0; top: 0; z-index: 1; cursor: crosshair; touch-action: none; pointer-events: auto; }
 .bar {
   position: fixed;
