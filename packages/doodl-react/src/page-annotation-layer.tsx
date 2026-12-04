@@ -27,7 +27,13 @@ import {
 
 // Annotation viewers always need first-party shape modules (rect, etc.).
 registerBuiltinShapes();
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { annotationCanvasPool } from "./canvas-pool";
 import {
   createPageAnnotationController,
@@ -53,6 +59,23 @@ function areShapeArraysEqual(a: DrawShape[], b: DrawShape[]): boolean {
     if (JSON.stringify(left) !== JSON.stringify(right)) return false;
   }
   return true;
+}
+
+/**
+ * What the canvas does with pointer events for a tool: the tool's own setting
+ * (the marker leaves them to the text layer below), and with the Text tool none,
+ * as the editor's overlay takes the click (not on a read-only layer).
+ */
+function canvasPointerEvents(
+  tool: DrawTool,
+  readOnly: boolean
+): "auto" | "none" {
+  if (tool === "text" && !readOnly) return "none";
+  const targetShape = getToolTargetShape(tool);
+  const creationBehavior = targetShape
+    ? getShapeCreationBehavior(targetShape)
+    : null;
+  return creationBehavior?.canvasPointerEvents ?? "auto";
 }
 
 export interface PageAnnotationLayerProps {
@@ -153,8 +176,35 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // The `textStyle` prop as of the last render: a controller made later starts from it
   const textStyleRef = useRef(textStyle);
 
-  // The `textStyle` prop reaches the controller field by field after it is made
-  const syncedTextStyleRef = useTextStyleSync(textStyle, controllerRef);
+  // The text tool's editor: a click places text, a double-click edits it
+  const {
+    flush: flushText,
+    onDoubleClick,
+    overlay,
+    editor,
+  } = useTextEditing({
+    tool,
+    scale,
+    getCanvas: () => controllerRef.current?.getCanvas() ?? null,
+    getShapes: () => controllerRef.current?.getShapes() ?? [],
+    getStyle: () =>
+      controllerRef.current?.getStyle() ?? style ?? DEFAULT_SHAPE_STYLE,
+    getTextStyle: () =>
+      controllerRef.current?.getTextStyle() ?? initialTextStyle(textStyle),
+    addShape: (shape) => controllerRef.current?.addShape(shape, { asEdit: true }),
+    restoreShape: (shape) => controllerRef.current?.restoreShape(shape),
+    removeShape: (id) => controllerRef.current?.removeShape(id),
+    // The layer's box does not take pointer events, its children opt in
+    overlayStyle: { pointerEvents: "auto" },
+    disabled: readOnly,
+  });
+
+  // The page goes away (a page change, scroll virtualisation) with an editor
+  // open: commit it now, while the editor is still in the DOM and the
+  // controller still there, or the typed text (and, with a double-click, the
+  // text that was taken off the page to edit it) is lost. A layout cleanup, as
+  // those of a parent run before its children's DOM and refs are detached.
+  useLayoutEffect(() => flushText, [flushText]);
 
   // Flag to prevent feedback loop when syncing shapes from props
   const isSyncingFromPropsRef = useRef(false);
@@ -175,6 +225,11 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     textStyleRef.current = textStyle;
   }, [textStyle]);
+
+  // The `textStyle` prop reaches the controller field by field after it is
+  // made. After the callback refs above, so a render that changes both the
+  // style and the callback reports to the new callback.
+  const syncedTextStyleRef = useTextStyleSync(textStyle, controllerRef);
 
   // Track text layer offset for canvas positioning
   const [textLayerOffset, setTextLayerOffset] = useState<{
@@ -265,6 +320,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     }
 
     return () => {
+      // An editor still open commits into this controller before it goes
+      flushText();
       controller.destroy();
       controllerRef.current = null;
       if (externalControllerRef) {
@@ -304,6 +361,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
     // Attach controller to canvas
     controller.attach(canvas, resolvedTextLayer ?? undefined);
+
+    // Pointer events by the current tool: a canvas made by a zoom or a size
+    // change is new (or a pooled one with another tool's value)
+    canvas.style.pointerEvents = canvasPointerEvents(tool, readOnly);
 
     return () => {
       // Detach controller
@@ -392,34 +453,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const targetShape = getToolTargetShape(tool);
-    const creationBehavior = targetShape
-      ? getShapeCreationBehavior(targetShape)
-      : null;
-    const pointerEvents = creationBehavior?.canvasPointerEvents ?? "auto";
-
-    // With the text tool the editor's overlay takes the click, not the canvas
-    canvas.style.pointerEvents =
-      tool === "text" && !readOnly ? "none" : pointerEvents;
+    canvas.style.pointerEvents = canvasPointerEvents(tool, readOnly);
   }, [tool, readOnly]);
-
-  // The text tool's editor: a click places text, a double-click edits it
-  const { onDoubleClick, overlay, editor } = useTextEditing({
-    tool,
-    scale,
-    getCanvas: () => controllerRef.current?.getCanvas() ?? null,
-    getShapes: () => controllerRef.current?.getShapes() ?? [],
-    getStyle: () =>
-      controllerRef.current?.getStyle() ?? style ?? DEFAULT_SHAPE_STYLE,
-    getTextStyle: () =>
-      controllerRef.current?.getTextStyle() ?? initialTextStyle(textStyle),
-    addShape: (shape) => controllerRef.current?.insertShape(shape),
-    removeShape: (id) => controllerRef.current?.removeShape(id),
-    // The layer's box does not take pointer events, its children opt in
-    overlayStyle: { pointerEvents: "auto" },
-    disabled: readOnly,
-  });
 
   if (!enabled) return null;
 

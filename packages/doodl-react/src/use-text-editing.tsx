@@ -17,6 +17,7 @@
 
 import {
   getShapeBounds,
+  isEditable,
   type DrawShape,
   type DrawTool,
   type Point,
@@ -72,6 +73,12 @@ export interface UseTextEditingOptions {
   getTextStyle: () => TextStyle;
   /** Add the committed shape (one undo step) */
   addShape: (shape: DrawShape) => void;
+  /**
+   * Put placed text back after it was edited (cancel, or a commit of the same
+   * shape with new words): exactly as it was, so the bounds policy must not
+   * move it (text may sit past the page edge). One undo step, as `addShape`.
+   */
+  restoreShape: (shape: DrawShape) => void;
   /** Take placed text off the canvas while it is edited */
   removeShape: (id: string) => void;
   /** Extra style of the text tool's overlay (for example `pointerEvents`) */
@@ -85,6 +92,12 @@ export interface UseTextEditingReturn {
   isTextTool: boolean;
   /** True while the editor is open */
   editing: boolean;
+  /**
+   * Commit what is typed now, as Enter does (an empty text cancels, and placed
+   * text goes back as it was). For a host that is about to tear the surface
+   * down, while the editor is still in the DOM; does nothing when none is open.
+   */
+  flush: () => void;
   /** For the canvas's `onDoubleClick`: opens the editor on the text under the pointer */
   onDoubleClick: (e: React.MouseEvent) => void;
   /** The text tool's click catcher (null unless the tool is "text" and no editor is open) */
@@ -162,6 +175,8 @@ export function useTextEditing(
         .getShapes()
         .find((s): s is TextShape => {
           if (s.type !== "text") return false;
+          // Text that cannot be edited (an anchored or backdrop shape) stays shut
+          if (!isEditable(s.behavior)) return false;
           const b = getShapeBounds(s, ctx);
           return (
             point.x >= b.x &&
@@ -198,17 +213,20 @@ export function useTextEditing(
       // Edited text keeps its own font and style (only the words change); new
       // text is made as the core's text tool makes it, from the text style the
       // editor was opened with.
-      const newShape: TextShape = textEditState.shape
-        ? { ...textEditState.shape, text }
-        : createStyledTextShape(
+      if (textEditState.shape) {
+        // Placed text goes back where it was, so the bounds policy is off for it
+        optionsRef.current.restoreShape({ ...textEditState.shape, text });
+      } else {
+        optionsRef.current.addShape(
+          createStyledTextShape(
             text,
             textEditState.position.x,
             textEditState.position.y,
             textEditState.textStyle,
             optionsRef.current.getStyle()
-          );
-
-      optionsRef.current.addShape(newShape);
+          )
+        );
+      }
       setTextEditState(null);
     },
     [textEditState]
@@ -218,10 +236,14 @@ export function useTextEditing(
   const handleTextCancel = useCallback(() => {
     // If we were editing an existing shape, put it back as it was
     if (textEditState?.shape) {
-      optionsRef.current.addShape(textEditState.shape);
+      optionsRef.current.restoreShape(textEditState.shape);
     }
     setTextEditState(null);
   }, [textEditState]);
+
+  // Commit what is typed now (what Enter does), from outside the editor
+  const commitRef = useRef<(() => void) | null>(null);
+  const flush = useCallback(() => commitRef.current?.(), []);
 
   const overlay =
     isTextTool && !textEditState ? (
@@ -255,12 +277,14 @@ export function useTextEditing(
       onCommit={handleTextCommit}
       onCancel={handleTextCancel}
       zIndex={20}
+      commitRef={commitRef}
     />
   ) : null;
 
   return {
     isTextTool,
     editing: textEditState !== null,
+    flush,
     onDoubleClick,
     overlay,
     editor,
