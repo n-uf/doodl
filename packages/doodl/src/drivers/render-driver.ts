@@ -103,7 +103,7 @@ export interface RenderDriverOptions {
 export class RenderDriver {
   private _canvas: HTMLCanvasElement;
   private _ctx: CanvasRenderingContext2D;
-  /** The context wrapped for cached text measuring (hit tests, bounds) */
+  /** Remembers text widths measured on the context (hit tests, bounds) */
   private _measure: TextMeasureContext;
   private _stateProvider: RenderStateProvider;
 
@@ -403,7 +403,8 @@ export class RenderDriver {
 
   /**
    * The 2D context to pass where text is measured (hit tests, bounds). It is
-   * the same context with a per-font width cache in front of `measureText`.
+   * the canvas's own context; widths measured through it are remembered per
+   * shape until `clearMeasureCache()`.
    */
   getMeasureContext(): CanvasRenderingContext2D {
     return this._measure.ctx;
