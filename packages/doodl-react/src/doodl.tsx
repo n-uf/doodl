@@ -8,52 +8,22 @@
  */
 
 import {
-  getShapeBounds,
   getShapeCreationBehavior,
   getToolTargetShape,
   type Doodl as DoodlInstance,
   type DrawShape,
   type DrawTool,
-  type Point,
   type ShapeStyle,
-  type TextShape,
   type TextStyle,
 } from "@n-uf/doodl";
 import React, {
   forwardRef,
-  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
 } from "react";
-import { TextEditor, type TextEditorState } from "./components";
-import { createStyledTextShape, newTextShapeStyle } from "./text-shape";
+import { useTextEditing } from "./use-text-editing";
 import { useDoodl, type UseDoodlOptions } from "./use-doodl";
-
-/**
- * What the inline editor is doing: the editor's own state, plus the text style
- * it was opened with (so what you type looks like what you get, even if the
- * `textStyle` prop changes meanwhile) and, when editing placed text, the
- * original shape, which a commit or a cancel puts back with its own font.
- */
-interface TextEditSession extends TextEditorState {
-  textStyle: TextStyle;
-  shape?: TextShape;
-}
-
-/** The text style a placed text shape has (what the editor renders it with) */
-function textStyleOfShape(shape: TextShape): TextStyle {
-  return {
-    fontFamily: shape.fontFamily,
-    fontSize: shape.fontSize,
-    fontWeight: shape.fontWeight ?? "normal",
-    fontStyle: shape.fontStyle ?? "normal",
-    textAlign: shape.textAlign ?? "left",
-    color: shape.style.fill,
-    opacity: shape.style.fillOpacity ?? 1,
-  };
-}
 
 export interface DoodlProps extends Omit<UseDoodlOptions, "sizeRef"> {
   /**
@@ -239,12 +209,24 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
   // TEXT EDITING STATE (Figma-like inline text)
   // =========================================================================
 
-  const [textEditState, setTextEditState] = useState<TextEditSession | null>(
-    null
-  );
-
-  // Check if text tool is active
-  const isTextTool = tool === "text";
+  // The click, the double-click, the editor and its commit and cancel are the
+  // shared hook's (`PageAnnotationLayer` uses it too)
+  const {
+    isTextTool,
+    onDoubleClick: handleDoubleClick,
+    overlay: textToolOverlay,
+    editor: textEditor,
+  } = useTextEditing({
+    tool,
+    scale,
+    getCanvas: () => canvasRef.current,
+    getShapes: () => shapes,
+    getStyle: () => style,
+    // New text takes the instance's text style, as of now
+    getTextStyle: () => doodl?.getTextStyle() ?? textStyle,
+    addShape: (shape) => doodl?.addShape(shape),
+    removeShape: (id) => doodl?.removeShape(id),
+  });
 
   // Determine if current tool requires text selection (shape-centric)
   const isTextSelectionMode = useMemo(() => {
@@ -253,115 +235,6 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     const behavior = getShapeCreationBehavior(targetShape);
     return behavior.mode === "text-selection";
   }, [tool]);
-
-  // Get canvas point from pointer event
-  const getCanvasPoint = useCallback(
-    (e: React.PointerEvent | React.MouseEvent): Point => {
-      const canvas = canvasRef.current;
-      if (!canvas) return { x: 0, y: 0 };
-
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: (e.clientX - rect.left) / scale,
-        y: (e.clientY - rect.top) / scale,
-      };
-    },
-    [canvasRef, scale]
-  );
-
-  // Handle pointer down - intercept BEFORE core doodl handles it for text tool
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      // Only intercept for text tool when not currently editing
-      if (!isTextTool || textEditState) return;
-
-      // Prevent the core doodl PointerDriver from handling this
-      e.stopPropagation();
-      e.preventDefault();
-
-      const point = getCanvasPoint(e);
-      // New text takes the instance's text style, as of now
-      setTextEditState({
-        position: point,
-        textStyle: doodl?.getTextStyle() ?? textStyle,
-      });
-    },
-    [isTextTool, textEditState, getCanvasPoint, doodl, textStyle]
-  );
-
-  // Handle double-click to edit existing text shape
-  const handleDoubleClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (textEditState) return;
-
-      const point = getCanvasPoint(e);
-
-      // Find text shape at this point. The bounds are the core's, measured on
-      // the canvas, so they follow the font (a serif or cursive text is not
-      // 0.6 em per character) and the alignment.
-      const ctx = canvasRef.current?.getContext("2d") ?? undefined;
-      const textShape = shapes.find((s): s is TextShape => {
-        if (s.type !== "text") return false;
-        const b = getShapeBounds(s, ctx);
-        return (
-          point.x >= b.x &&
-          point.x <= b.x + b.width &&
-          point.y >= b.y &&
-          point.y <= b.y + b.height
-        );
-      });
-
-      if (textShape) {
-        // Enter edit mode for this shape
-        e.stopPropagation();
-        e.preventDefault();
-        setTextEditState({
-          position: { x: textShape.x, y: textShape.y },
-          editingShapeId: textShape.id,
-          initialText: textShape.text,
-          // The text keeps its own font, size and colour while it is edited
-          textStyle: textStyleOfShape(textShape),
-          shape: textShape,
-        });
-        // Remove the shape while editing (will re-add on commit)
-        doodl?.removeShape(textShape.id);
-      }
-    },
-    [textEditState, getCanvasPoint, shapes, doodl, canvasRef]
-  );
-
-  // Handle text commit
-  const handleTextCommit = useCallback(
-    (text: string) => {
-      if (!textEditState) return;
-
-      // Edited text keeps its own font and style (only the words change); new
-      // text is made as the core's text tool makes it, from the text style the
-      // editor was opened with.
-      const newShape: TextShape = textEditState.shape
-        ? { ...textEditState.shape, text }
-        : createStyledTextShape(
-            text,
-            textEditState.position.x,
-            textEditState.position.y,
-            textEditState.textStyle,
-            style
-          );
-
-      doodl?.addShape(newShape);
-      setTextEditState(null);
-    },
-    [textEditState, style, doodl]
-  );
-
-  // Handle text cancel
-  const handleTextCancel = useCallback(() => {
-    // If we were editing an existing shape, put it back as it was
-    if (textEditState?.shape) {
-      doodl?.addShape(textEditState.shape);
-    }
-    setTextEditState(null);
-  }, [textEditState, doodl]);
 
   // =========================================================================
   // IMPERATIVE HANDLE
@@ -480,37 +353,10 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
       />
 
       {/* Text tool overlay - intercepts clicks before core doodl */}
-      {isTextTool && !textEditState && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            zIndex: 15,
-            cursor: "text",
-            background: "transparent",
-          }}
-          onPointerDown={handlePointerDown}
-        />
-      )}
+      {textToolOverlay}
 
       {/* Inline Text Editor (Figma-like) */}
-      {textEditState && (
-        <TextEditor
-          position={textEditState.position}
-          style={newTextShapeStyle(textEditState.textStyle, style)}
-          fontSize={textEditState.textStyle.fontSize}
-          fontFamily={textEditState.textStyle.fontFamily}
-          fontWeight={textEditState.textStyle.fontWeight}
-          fontStyle={textEditState.textStyle.fontStyle}
-          textAlign={textEditState.textStyle.textAlign}
-          opacity={textEditState.textStyle.opacity}
-          initialText={textEditState.initialText}
-          scale={scale}
-          onCommit={handleTextCommit}
-          onCancel={handleTextCancel}
-          zIndex={20}
-        />
-      )}
+      {textEditor}
     </div>
   );
 });
