@@ -1,7 +1,8 @@
 /**
  * A production build of the Vite fixture app with default settings (`<DoodlNotes />`) holds no overlay code: the
- * dynamic `import()` is dead code behind `process.env.NODE_ENV`, so the overlay's chunk is not even emitted.
- * (The same app in development, the Next app and the draw checks are in `__e2e__/react.e2e.test.ts`.)
+ * dynamic `import()` is dead code behind `process.env.NODE_ENV`, so the overlay's chunk is not even emitted. The app
+ * imports the package as tsup ships it (`react.mjs`, which loads `index.mjs`).
+ * (The same app in development, the Next app (and its `next build`) and the draw checks are in `__e2e__/react.e2e.test.ts`.)
  */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,8 +10,8 @@ import { describe, expect, it } from "vitest";
 
 const apps = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "react-apps.mjs")).href);
 
-/** Strings only the overlay (or the core it draws with) has. */
-const MARKERS = ["doodl-notes:notes:", "doodl-notes:unreadable:", "attachShadow", "Highlight text", "Copy for agent", "Import to edit"];
+/** Strings only the overlay has (not `attachShadow`: Next's route announcer uses it). */
+const MARKERS: string[] = apps.OVERLAY_MARKERS;
 
 describe("a production build of the Vite fixture", () => {
   it("contains the app and the wrapper, and no overlay code", async () => {
