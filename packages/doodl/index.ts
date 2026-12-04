@@ -221,6 +221,8 @@ export {
   DEFAULT_STROKE_TOLERANCE,
   distanceBetweenPoints,
   distanceToLineSegment,
+  // Text extraction (bounds → text), announced in the 26.11.1 CHANGELOG
+  extractTextFromBounds,
   // Text bounds finder (text → bounds)
   findTextInTextLayer,
   findTextInTextLayerDetailed,
@@ -233,9 +235,11 @@ export {
   resetStyle,
 } from "./src/shapes";
 export type {
+  ExtractTextOptions,
   FindTextOptions,
   FindTextResult,
   TextMatch,
+  TextSnapMode,
 } from "./src/shapes";
 
 // Rect
