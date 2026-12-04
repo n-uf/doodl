@@ -247,6 +247,68 @@ describe("a position-based selector on repeated content (the wrong exact)", () =
   });
 });
 
+describe("a quote stored beside the anchor (the marks reached past the button onto the price)", () => {
+  const priceCards = (cards: string[][]) =>
+    `<!doctype html><html><head><meta charset="utf-8"><style>
+      *{box-sizing:border-box} body{margin:0;font:16px/1.5 system-ui,sans-serif}
+      main{width:520px;padding:24px}
+      .card{border:1px solid #ddd;padding:12px 16px;margin-bottom:12px}
+      .card h3{margin:0}
+      .price{margin:0;line-height:24px}
+      a.buy{display:inline-block;padding:6px 12px;background:#2b5cff;color:#fff;text-decoration:none}
+    </style></head><body><main><div class="cards">${cards
+      .map(([name, price]) => `<div class="card"><h3>${name}</h3><p class="price">${price}</p><a class="buy" href="#">Buy</a></div>`)
+      .join("")}</div></main></body></html>`;
+  const CARDS = [["Plan A", "$10 a month"], ["Plan B", "$20 a month"], ["Plan C", "$30 a month"]];
+
+  /** A note on the third button: the box reaches a fifth of the button's height up onto the price, whose words are the quote. */
+  async function noteOnThirdButton() {
+    page = await loadPage(priceCards(CARDS));
+    const buttons = Array.from(page.doc.querySelectorAll("a.buy")) as HTMLElement[];
+    const box = boxOf(buttons[2]!);
+    const lift = box.height * 0.2;
+    const marks = { x: box.x, y: box.y - lift, width: box.width, height: box.height + lift };
+    const target = createTarget(marks, { document: page.doc, words: "$30 a month" });
+    const reach = { x: 0, y: -lift, width: box.width, height: box.height + lift };
+    return { buttons, target, reach };
+  }
+
+  it("is exact on a pristine page, because the quote is still where the marks are", async () => {
+    const { buttons, target, reach } = await noteOnThirdButton();
+    expect(cssOf(target)).toContain(":nth-of-type(");
+    expect(target.selectors.find((s) => s.type === "TextQuoteSelector")).toMatchObject({ exact: "$30 a month", prefix: expect.stringMatching(/Plan C $/) });
+    const result = resolveTarget(target, { document: page!.doc, reach: [reach] });
+    expect(result.status).toBe("exact");
+    expect(result.status === "exact" && result.element).toBe(buttons[2]);
+  });
+
+  it("never resolves exact on the wrong card after a card is inserted above (the positional selector now hits another button)", async () => {
+    const { buttons, target, reach } = await noteOnThirdButton();
+    const first = page!.doc.querySelector(".card") as HTMLElement;
+    const extra = first.cloneNode(true) as HTMLElement;
+    extra.querySelector("h3")!.textContent = "Plan Z";
+    extra.querySelector(".price")!.textContent = "$99 a month";
+    first.before(extra);
+    expect(page!.doc.querySelector(cssOf(target)!)).toBe(buttons[1]); // the stale selector: the second card's button, same text
+    for (const options of [{ reach: [reach] }, {}]) {
+      const result = resolveTarget(target, { document: page!.doc, ...options });
+      expect(result.status).toBe("text");
+      expect(result.status === "text" && (page!.doc.querySelectorAll(".card")[3] as HTMLElement).contains(result.element)).toBe(true);
+    }
+  });
+
+  it("never resolves exact on the wrong card after a copy of the same card is inserted above", async () => {
+    const { buttons, target, reach } = await noteOnThirdButton();
+    const first = page!.doc.querySelector(".card") as HTMLElement;
+    first.before(buttons[2]!.parentElement!.cloneNode(true)); // the same name, the same price
+    expect(page!.doc.querySelector(cssOf(target)!)).toBe(buttons[1]);
+    const result = resolveTarget(target, { document: page!.doc, reach: [reach] });
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element === buttons[1]).toBe(false);
+    expect(result.status === "text" && (page!.doc.querySelectorAll(".card")[3] as HTMLElement).contains(result.element)).toBe(true);
+  });
+});
+
 describe("climbing to the recorded element", () => {
   it("picks the card, not the slightly narrower element inside it", async () => {
     page = await loadPage(

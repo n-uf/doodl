@@ -78,7 +78,7 @@ export function mergeNotes(current: NotesDocument, text: string): MergeResult {
     return refuse(`the page would have ${notes.length + unsupported.length} notes (the limit is ${MAX_NOTES}).`);
   }
   let message = total ? `Imported ${count(total)}.` : "Nothing new to import.";
-  if (kept) message += ` Kept your version of ${count(kept)}: the file has others with the same id.`;
+  if (kept) message += ` Kept your ${count(kept)}: the file has others with the same id.`;
   if (hidden) message += ` ${count(hidden)} made by a newer doodl can't be shown.`;
   const from = pathOf(file.page.url);
   if (from !== pathOf(current.page.url)) message += ` The file is from another page (${from.slice(0, 60)}).`;
@@ -125,9 +125,8 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
   // A file read finishing after the panel was closed (or the overlay removed) is ignored.
   let open = true;
   file.onchange = () => {
-    const picked = file.files?.[0];
-    if (picked && picked.size > MAX_IMPORT_CHARS) message.textContent = "Could not import: the file is over 2 MB.";
-    else picked?.text().then((text) => open && run(text), () => open && (message.textContent = "Could not read the file."));
+    // (A file over 2 MB is read, then refused by `mergeNotes`.)
+    file.files?.[0]?.text().then((text) => open && run(text), () => open && (message.textContent = "Could not read the file."));
   };
   form.onsubmit = (event) => {
     event.preventDefault();
