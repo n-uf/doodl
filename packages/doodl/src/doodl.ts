@@ -15,6 +15,8 @@ import {
   HistoryDriver,
   KeyboardDriver,
   MouseDriver,
+  readState,
+  readStateJSON,
   RenderDriver,
   SelectionDriver,
   SpatialIndex,
@@ -81,14 +83,29 @@ import type {
 import {
   createPerformanceConfig,
   DEFAULT_SHAPE_STYLE,
+  DRAWING_STATE_FORMAT,
   DRAWING_STATE_VERSION,
   generateShapeId,
+  SHAPE_VERSION,
   TOOL_CONFIGS,
 } from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
 
+/** Say so when loading a saved state left shapes out (`importJSON` reports it instead). */
+function warnDroppedShapes(dropped: number): void {
+  if (dropped > 0) {
+    console.warn(
+      `[Doodl] ${dropped} invalid shape${dropped === 1 ? "" : "s"} dropped while loading the state`
+    );
+  }
+}
+
 export interface DoodlOptions {
-  /** Initial drawing state */
+  /**
+   * Initial drawing state. Read like `importJSON` (converted from an earlier
+   * version, invalid shapes dropped, a newer version throws `StateError`);
+   * shapes keep their stored geometry whatever the canvas size.
+   */
   initialState?: DrawingState;
   /** Initial tool */
   initialTool?: DrawTool;
@@ -225,7 +242,15 @@ export class Doodl {
     this._canvas = canvas;
 
     // Apply options
-    this._shapes = options.initialState?.shapes ?? [];
+    // Opening a saved state validates and migrates it (a state from a newer
+    // doodl throws StateError) but never applies the bounds policy.
+    if (options.initialState) {
+      const { state, dropped } = readState(options.initialState);
+      this._shapes = state.shapes;
+      warnDroppedShapes(dropped);
+    } else {
+      this._shapes = [];
+    }
     this._tool = options.initialTool ?? "select";
     this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
     this._readOnly = options.readOnly ?? false;
@@ -1015,7 +1040,15 @@ export class Doodl {
       })
       .filter((s): s is DrawShape => s !== null);
 
-    this._shapes = enforcedShapes;
+    this._replaceShapes(enforcedShapes);
+  }
+
+  /**
+   * Replace all shapes as they are (no bounds policy) and tell everyone.
+   * `setShapes` enforces the policy first; loading a saved state does not.
+   */
+  private _replaceShapes(shapes: DrawShape[]): void {
+    this._shapes = shapes;
     this._selectedIds.clear();
 
     // Rebuild spatial index
@@ -1402,32 +1435,63 @@ export class Doodl {
   // PUBLIC API - STATE
   // ===========================================================================
 
-  /** Get full drawing state */
+  /**
+   * Get the drawing as a `doodl.state` document.
+   *
+   * Holds the persisted shapes only (as `getShapes()`): ephemeral shapes such as
+   * search highlights are not part of a saved drawing. Use `getAllShapes()` for
+   * everything on the canvas.
+   */
   getState(): DrawingState {
+    const now = new Date().toISOString();
     return {
+      format: DRAWING_STATE_FORMAT,
       version: DRAWING_STATE_VERSION,
-      shapes: [...this._shapes],
+      shapeVersion: SHAPE_VERSION,
+      shapes: this.getShapes(),
       metadata: {
-        createdAt: new Date().toISOString(),
-        modifiedAt: new Date().toISOString(),
+        createdAt: now,
+        modifiedAt: now,
       },
     };
   }
 
-  /** Set full drawing state */
+  /**
+   * Set full drawing state.
+   *
+   * Reads it like `importJSON`: a state saved by an earlier doodl is converted,
+   * invalid shapes are dropped, and a state from a newer doodl throws a
+   * `StateError`. Shapes load exactly as stored; the bounds policy is not
+   * applied (it is for drawing and editing). `setShapes` still applies it.
+   */
   setState(state: DrawingState): void {
-    this.setShapes(state.shapes);
+    const { state: read, dropped } = readState(state);
+    warnDroppedShapes(dropped);
+    this._replaceShapes(read.shapes);
   }
 
-  /** Export state as JSON string */
+  /** Export state as JSON string (a `doodl.state` document, persisted shapes only) */
   exportJSON(): string {
     return JSON.stringify(this.getState(), null, 2);
   }
 
-  /** Import state from JSON string */
-  importJSON(json: string): void {
-    const state = JSON.parse(json) as DrawingState;
-    this.setState(state);
+  /**
+   * Import state from a JSON string.
+   *
+   * Accepts a `doodl.state` document, a file saved by an earlier release (with
+   * or without `format` and `version`), or just `{ "shapes": [...] }`. Earlier
+   * versions are converted, shapes that are not valid are dropped, and shapes
+   * load exactly as stored (the bounds policy is not applied).
+   *
+   * @returns `version`, the version the file was written in, and `dropped`, how
+   * many invalid shapes were left out
+   * @throws StateError for text that is not JSON or not a drawing, and for a
+   * file made by a newer doodl ("made by a newer doodl")
+   */
+  importJSON(json: string): { version: number; dropped: number } {
+    const { state, version, dropped } = readStateJSON(json);
+    this._replaceShapes(state.shapes);
+    return { version, dropped };
   }
 
   // ===========================================================================
