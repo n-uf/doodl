@@ -11,6 +11,8 @@ export {
   serializeNotes,
 } from "./notes";
 export { buildAgentBrief } from "./agent-brief";
+export { DEFAULT_TOGGLE_KEY, mount, unmount } from "./overlay";
+export type { MountOptions, NotesOverlay, OverlayState } from "./overlay";
 export { createTarget, cssSelectorFor, findAnchorElement, resolveTarget, resolveTargets } from "./anchor";
 export type { AnchorOptions, IgnoreOption, ResolveOptions, ResolvedTarget } from "./anchor";
 export {
