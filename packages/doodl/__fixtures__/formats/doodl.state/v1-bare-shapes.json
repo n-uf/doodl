@@ -1,0 +1,24 @@
+{
+  "shapes": [
+    {
+      "id": "shape-1764842410000-a1b2c3",
+      "type": "text-highlight",
+      "rects": [
+        { "x": 72, "y": 144, "width": 210, "height": 14 },
+        { "x": 72, "y": 160, "width": 96, "height": 14 }
+      ],
+      "text": "Sample sentence that wraps onto a second line.",
+      "style": { "fill": "#FFEB3B", "fillOpacity": 0.4, "stroke": "none", "strokeWidth": 0, "blendMode": "multiply" }
+    },
+    {
+      "id": "shape-1764842440000-d4e5f6",
+      "type": "rect",
+      "x": 320,
+      "y": 96,
+      "width": 120,
+      "height": 48,
+      "style": { "fill": "#2f6df6", "fillOpacity": 0.18, "stroke": "#2f6df6", "strokeWidth": 2, "strokeOpacity": 1, "blendMode": "normal" },
+      "text": "Sample word"
+    }
+  ]
+}
