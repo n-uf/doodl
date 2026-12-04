@@ -247,6 +247,98 @@ describe("a position-based selector on repeated content (the wrong exact)", () =
   });
 });
 
+describe("climbing to the recorded element", () => {
+  it("picks the card, not the slightly narrower element inside it", async () => {
+    page = await loadPage(
+      `<!doctype html><html><body style="margin:0"><div class="card" style="width:440px;padding:20px;box-sizing:border-box">` +
+        `<div class="inner" style="width:400px"><p>Words that live inside the inner box.</p></div></div></body></html>`,
+    );
+    const card = page.get(".card");
+    const inner = page.get(".inner");
+    expect(inner.getBoundingClientRect().width).toBeCloseTo(400, 0);
+    expect(card.getBoundingClientRect().width).toBeCloseTo(440, 0);
+
+    const target = createTarget(boxOf(card), { document: page.doc });
+    expect(target.element).toMatchObject({ tag: "div", classes: ["card"] });
+    target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#gone" } : s));
+
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element).toBe(card);
+  });
+
+  it("stops climbing once an ancestor is wider than twice the recorded box", async () => {
+    page = await loadPage(
+      `<!doctype html><html><body style="margin:0"><div class="wide" style="width:900px"><div class="card" style="width:200px">` +
+        `<p>Some words that stay put.</p></div></div></body></html>`,
+    );
+    const card = page.get(".card");
+    const target = createTarget(boxOf(card), { document: page.doc });
+    target.selectors = target.selectors.map((s) => (s.type === "CssSelector" ? { ...s, value: "#gone" } : s));
+    // The card shrinks out of the clamp; the 900 px ancestor is out of range the other way.
+    card.style.width = "20px";
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element.localName).toBe("p");
+  });
+});
+
+describe("known limits: a wrong exact the checks cannot see", () => {
+  it("identical cards with identical surroundings resolve exact on the wrong card after an insert above", async () => {
+    page = await loadPage(
+      `<!doctype html><html><body><div class="cards">` +
+        `<div class="card"><a class="buy" href="#a">Buy</a></div>`.repeat(4) +
+        `</div></body></html>`,
+    );
+    const buttons = Array.from(page.doc.querySelectorAll("a.buy")) as HTMLElement[];
+    const target = createTarget(boxOf(buttons[1]!), { document: page.doc });
+    expect(cssOf(target)).toContain(":nth-of-type(");
+    expect(resolveTarget(target, { document: page.doc }).status).toBe("exact");
+
+    const first = page.doc.querySelector(".card") as HTMLElement;
+    first.before(first.cloneNode(true));
+
+    // The fingerprint, the prefix and the suffix are the same for the card now in that place.
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("exact");
+    expect(result.status === "exact" && result.element).toBe(buttons[0]); // not buttons[1]: documented in the README
+  });
+
+  it("a text-less image gallery does the same with img:nth-of-type", async () => {
+    const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    page = await loadPage(
+      `<!doctype html><html><body><div class="gallery">` +
+        `<img class="photo" alt="" width="80" height="80" src="${pixel}">`.repeat(4) +
+        `</div></body></html>`,
+    );
+    const photos = Array.from(page.doc.querySelectorAll("img.photo")) as HTMLElement[];
+    const target = createTarget(boxOf(photos[2]!), { document: page.doc });
+    expect(cssOf(target)).toContain("nth-of-type");
+    expect(target.selectors.some((s) => s.type === "TextQuoteSelector")).toBe(false);
+    expect(resolveTarget(target, { document: page.doc }).status).toBe("exact");
+
+    photos[0]!.before(photos[0]!.cloneNode(true));
+
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("exact");
+    expect(result.status === "exact" && result.element).toBe(photos[1]); // not photos[2]
+  });
+
+  it("a removed link can resolve as text on a neighbour that has the same quote", async () => {
+    page = await loadPage(
+      `<!doctype html><html><body><p><a id="one" href="#1">Read more</a></p><p><a id="two" href="#2">Read more</a></p></body></html>`,
+    );
+    const one = page.get("#one");
+    const two = page.get("#two");
+    const target = createTarget(boxOf(two), { document: page.doc });
+    two.parentElement!.remove(); // the second link is gone
+    const result = resolveTarget(target, { document: page.doc });
+    // The quote "Read more" is still on the page, at the first link.
+    expect(result.status).toBe("text");
+    expect(result.status === "text" && result.element).toBe(one);
+  });
+});
+
 describe("resolveTargets: many notes in one pass", () => {
   it("gives what resolveTarget gives, in order, for every status", async () => {
     page = await loadPage(baseHtml);
