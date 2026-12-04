@@ -6,13 +6,33 @@
 export const OVERLAY_CSS = `
 :host {
   all: initial;
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  z-index: 2147483000;
+  /* The host is an element the page's own CSS can match (doodl-notes:not(:defined), a universal
+     selector, a reset): the isolation declarations are !important, so a shadow-tree rule wins even
+     against a page's !important one. */
+  display: block !important;
+  visibility: visible !important;
+  position: absolute !important;
+  inset: 0 auto auto 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+  opacity: 1 !important;
+  transform: none !important;
+  translate: none !important;
+  rotate: none !important;
+  scale: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  clip-path: none !important;
+  mask: none !important;
+  mix-blend-mode: normal !important;
+  contain: none !important;
+  content-visibility: visible !important;
   color-scheme: light dark;
   --bg: #ffffff;
   --fg: #1b1b1f;
@@ -61,7 +81,8 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   pointer-events: auto;
 }
 .status { min-height: 1.4em; padding: 0 6px; color: var(--accent); }
-.notes { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* Sized by the layer to the page's own scroll size, so notes never add a scrollbar. */
+.notes { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; overflow: clip; pointer-events: none; }
 .note { position: absolute; pointer-events: none; }
 .note canvas { display: block; }
 .badge {
