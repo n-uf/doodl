@@ -25,29 +25,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { initialTextStyle } from "./text-style";
-
-/** The `textStyle` fields but `color`, which is synced by key (see the effect) */
-const TEXT_STYLE_FIELDS = [
-  "fontFamily",
-  "fontSize",
-  "fontWeight",
-  "fontStyle",
-  "textAlign",
-  "opacity",
-] as const;
-
-/** A `textStyle` prop as last synced: its values, and whether it had a `color` key */
-interface SyncedTextStyle {
-  style: Partial<TextStyle>;
-  hasColor: boolean;
-}
-
-function syncedOf(prop: Partial<TextStyle> | undefined): SyncedTextStyle {
-  return {
-    style: { ...prop },
-    hasColor: prop !== undefined && "color" in prop,
-  };
-}
+import { syncedOf, useTextStyleSync } from "./use-text-style-sync";
 
 /**
  * Content box of an element in CSS pixels (what the canvas buffer should
@@ -215,10 +193,9 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   // The text style the instance starts with (the prop at mount)
   const initialTextStyleRef = useRef(textStyleProp);
   // What the `textStyle` prop last asked for (the prop at mount at first), so
-  // a change sends only the fields that changed
-  const syncedTextStyleRef = useRef<SyncedTextStyle>(
-    syncedOf(textStyleProp)
-  );
+  // a change sends only the fields that changed; the effect that sends it is
+  // in the hook
+  const syncedTextStyleRef = useTextStyleSync(textStyleProp, doodlRef);
 
   // Keep callback refs updated
   useEffect(() => {
@@ -506,57 +483,8 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     }
   }, [defaultActivationAnimation]);
 
-  // Sync the text style for new text. Keyed by field, so a new object with the
-  // same values (an inline literal) does nothing, and only the fields that
-  // changed since the last sync are sent: a value the host set through
-  // `setTextStyle` stays until the prop changes that field itself. A field left
-  // out is left alone, `color` too: only the key with an undefined value
-  // (`{ color: undefined }`) clears it, so new text follows the drawing fill.
-  const hasTsColor = textStyleProp !== undefined && "color" in textStyleProp;
-  const {
-    fontFamily: tsFontFamily,
-    fontSize: tsFontSize,
-    fontWeight: tsFontWeight,
-    fontStyle: tsFontStyle,
-    textAlign: tsTextAlign,
-    color: tsColor,
-    opacity: tsOpacity,
-  } = textStyleProp ?? {};
-  useEffect(() => {
-    const next: Partial<TextStyle> = {
-      fontFamily: tsFontFamily,
-      fontSize: tsFontSize,
-      fontWeight: tsFontWeight,
-      fontStyle: tsFontStyle,
-      textAlign: tsTextAlign,
-      opacity: tsOpacity,
-    };
-    const prev = syncedTextStyleRef.current;
-    const patch: Partial<TextStyle> = {};
-    for (const key of TEXT_STYLE_FIELDS) {
-      if (next[key] !== undefined && next[key] !== prev.style[key]) {
-        Object.assign(patch, { [key]: next[key] });
-      }
-    }
-    // A colour is sent when the key is new or its value changed, `undefined` included
-    if (hasTsColor && (!prev.hasColor || tsColor !== prev.style.color)) {
-      patch.color = tsColor;
-    }
-    syncedTextStyleRef.current = {
-      style: { ...next, color: tsColor },
-      hasColor: hasTsColor,
-    };
-    if (Object.keys(patch).length > 0) doodlRef.current?.setTextStyle(patch);
-  }, [
-    hasTsColor,
-    tsFontFamily,
-    tsFontSize,
-    tsFontWeight,
-    tsFontStyle,
-    tsTextAlign,
-    tsColor,
-    tsOpacity,
-  ]);
+  // The text style for new text follows the `textStyle` prop: see
+  // `useTextStyleSync` above (field by field, a value the host set stays).
 
   // Sync text layer
   useEffect(() => {
