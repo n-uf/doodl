@@ -46,14 +46,23 @@ export type NoteKind = "drawing" | "highlight";
 export type PlacementMode = "document" | "scroller" | "fixed";
 
 /**
- * How well a note's anchor was found again on the page. Resolved at run time;
- * an exporter may write it into the note (`status`) so the brief can show it.
+ * How well a note's anchor was found again on the page.
  * - `exact`: the selector matched and the fingerprint agrees
  * - `text`: found again by its quoted text
  * - `moved`: the selector matched but the content there has changed
- * - `lost`: not found
+ * - `lost`: not found (a note with no selector this library knows is `lost`)
+ *
+ * As the optional `status` of a note it is an export-time snapshot, "as
+ * resolved at export time", for the brief and for agents:
+ * - export paths (file, brief, link) write it; autosave does not;
+ * - the overlay ignores it on import and resolves the anchor again;
+ * - absent means "unchecked";
+ * - `parseNotes` keeps it, so a file round-trips, and drops a value it does
+ *   not know (the note then reads as "unchecked").
  */
 export type NoteStatus = "exact" | "text" | "moved" | "lost";
+
+const NOTE_STATUSES: readonly NoteStatus[] = ["exact", "text", "moved", "lost"];
 
 export interface NoteBox {
   x: number;
@@ -157,9 +166,10 @@ export interface Note {
   /** The words under the marks, or the highlighted text. */
   words?: string;
   /**
-   * A snapshot taken at export, so the brief can show how well the anchor was
-   * found. It is not a stored truth: the overlay recomputes it on import and
-   * overwrites it on export. Absent when unknown.
+   * An export-time snapshot of how well the anchor was found (see `NoteStatus`),
+   * so the brief can show it. Written by the export paths (file, brief, link),
+   * not by autosave. It is not a stored truth: the overlay ignores it on import
+   * and resolves again. "unchecked" when absent.
    */
   status?: NoteStatus;
 }
@@ -475,8 +485,12 @@ function validateNote(value: unknown, path: string): Note {
   };
   const words = optionalString(raw.words, `${path}.words`);
   if (words !== undefined) note.words = words;
-  if (raw.status !== undefined) {
-    note.status = requireOneOf(raw.status, ["exact", "text", "moved", "lost"] as const, `${path}.status`);
+  // `status` is only a snapshot from export time, so a value this library does
+  // not know (a later doodl may add one) reads as "unchecked" instead of
+  // making the file unreadable.
+  const status = optionalString(raw.status, `${path}.status`);
+  if (status !== undefined && (NOTE_STATUSES as readonly string[]).includes(status)) {
+    note.status = status as NoteStatus;
   }
   return note;
 }

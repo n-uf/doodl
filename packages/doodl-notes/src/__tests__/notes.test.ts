@@ -167,10 +167,34 @@ describe("parseNotes: rejects what it cannot read", () => {
     expect(attrMessage.length).toBeLessThan(200);
   });
 
-  it("rejects an unknown status", () => {
+  it("rejects a status that is not a string", () => {
     const doc = fixture();
-    doc.notes[0].status = "missing";
-    expect(() => parseNotes(doc)).toThrow(/status must be one of/);
+    doc.notes[0].status = 3;
+    expect(() => parseNotes(doc)).toThrow("notes[0].status must be a string");
+  });
+});
+
+describe("status: an export-time snapshot", () => {
+  it("is kept by parseNotes and round-trips (the overlay's import path ignores it and resolves again)", () => {
+    const doc = parseNotes(fixtureText);
+    expect(doc.notes.map((n) => n.status)).toEqual(["exact", "text", "lost"]);
+    expect(parseNotes(serializeNotes(doc)).notes.map((n) => n.status)).toEqual(["exact", "text", "lost"]);
+  });
+
+  it("is absent when the file has none, and stays absent when written", () => {
+    const raw = fixture();
+    delete raw.notes[0].status;
+    const doc = parseNotes(raw);
+    expect("status" in doc.notes[0]!).toBe(false);
+    expect(JSON.parse(serializeNotes(doc)).notes[0]).not.toHaveProperty("status");
+  });
+
+  it("reads a status it does not know as absent instead of rejecting the file", () => {
+    const raw = fixture();
+    raw.notes[0].status = "relocated";
+    const doc = parseNotes(raw);
+    expect(doc.notes).toHaveLength(3);
+    expect("status" in doc.notes[0]!).toBe(false);
   });
 });
 
