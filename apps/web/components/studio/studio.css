@@ -477,3 +477,13 @@
 @media (max-width:640px){.dl .memo-in{padding:30px 22px 40px}}
 .dl #memo.doc{overflow:visible}
 .dl #flash{border-radius:6px}
+.dl .rot-cw{transform:rotate(90deg)}.dl .rot-ccw{transform:rotate(-90deg)}
+/* the single grid column must not grow with the tray's content */
+.dl .main{grid-template-columns:minmax(0,1fr)}
+@media (max-width:640px){
+  .dl .tray .bar{overflow:hidden}
+  .dl .bar .seld{padding:0 4px 0 8px}
+  .dl .bar .seld #selname{display:none}
+  .dl .bar .bg input[type=range]{width:56px}
+  .dl .bar .seld button{padding:0 10px}
+}

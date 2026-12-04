@@ -50,6 +50,9 @@ const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const MEMO_SELECTOR = "[data-text-layer]";
 const PDF_SELECTOR = ".react-pdf__Page__textContent";
 
+/** The Space default look: blue ink with a light fill. */
+const BASE_STYLE: ShapeStyle = { ...DEFAULT_SHAPE_STYLE, stroke: "#2f6df6", fill: "#2f6df6", fillOpacity: 0.18, strokeWidth: 2 };
+
 const SHAPE_LABELS: Record<string, string> = {
   "text-highlight": "Highlight",
   rect: "Rectangle",
@@ -195,8 +198,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
 
   // ── tools & style ───────────────────────────────────────────────────────
   const [tool, setToolState] = useState<DrawTool>("select");
-  const [style, setStyleState] = useState<ShapeStyle>({ ...DEFAULT_SHAPE_STYLE });
-  const shapeStyleRef = useRef<ShapeStyle>({ ...DEFAULT_SHAPE_STYLE });
+  const [style, setStyleState] = useState<ShapeStyle>({ ...BASE_STYLE });
+  const shapeStyleRef = useRef<ShapeStyle>({ ...BASE_STYLE });
 
   const setTool = useCallback((t: DrawTool) => {
     setToolState(t);
@@ -204,6 +207,12 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     if (t === "text-highlight") {
       setStyleState({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
       doodlRef.current?.setStyle({ ...DEFAULT_TEXT_HIGHLIGHT_STYLE });
+    } else if (t === "text") {
+      // Notes are plain filled text (an outline would make them bold and squashed): the line colour becomes the text colour.
+      const base = shapeStyleRef.current;
+      const note = { ...base, fill: base.stroke && base.stroke !== "none" ? base.stroke : "#2f6df6", fillOpacity: 1, stroke: "none", strokeWidth: 0 };
+      setStyleState(note);
+      doodlRef.current?.setStyle(note);
     } else {
       setStyleState({ ...shapeStyleRef.current });
       doodlRef.current?.setStyle({ ...shapeStyleRef.current });
