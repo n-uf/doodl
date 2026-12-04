@@ -4,7 +4,7 @@
  * The design's table (section 3, "Resolving"):
  *   1. selector unique and fingerprint matches  -> exact
  *   2. text quote found                         -> text (nearest element of the range)
- *   3. selector unique, fingerprint differs     -> moved   (stage 4; a seam here)
+ *   3. selector unique, fingerprint differs     -> moved
  *   4. none of these                            -> lost
  */
 
@@ -421,15 +421,24 @@ describe("lost", () => {
   });
 });
 
-describe("the seam for stage 4 (moved)", () => {
-  it("is lost today when the selector matches but the content changed and the quote is gone", async () => {
+describe("moved", () => {
+  it("is moved when the selector matches but the content changed and the quote is gone", async () => {
     page = await loadPage(baseHtml);
     const cta = page.get('[data-testid="pricing-cta"]');
     const target = createTarget(boxOf(cta), { document: page.doc });
     cta.textContent = "Begin now";
     expect(fingerprintOf(cta.textContent)).not.toBe(target.fingerprint);
-    // Stage 4 turns this into `moved` by filling in `resolveMoved` (anchor.ts).
-    expect(resolveTarget(target, { document: page.doc }).status).toBe("lost");
+    const result = resolveTarget(target, { document: page.doc });
+    expect(result.status).toBe("moved");
+    expect(result.status === "moved" && result.element).toBe(cta);
+  });
+
+  it("is text, not moved, when the edited element still holds the quote elsewhere", async () => {
+    page = await loadPage(baseHtml);
+    const cta = page.get('[data-testid="pricing-cta"]');
+    const target = createTarget(boxOf(cta), { document: page.doc });
+    cta.textContent = "Start free trial today";
+    expect(resolveTarget(target, { document: page.doc }).status).toBe("text");
   });
 });
 
