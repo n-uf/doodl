@@ -7,7 +7,7 @@
  */
 
 import { Doodl } from "@n-uf/doodl-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
@@ -33,14 +33,14 @@ export function MemoDoc({
   siteDoc: React.ReactNode;
 }): React.ReactElement {
   const pageRef = useRef<HTMLElement | null>(null);
-  // The site is a long document (about 5 000 px tall at desktop width, more on a phone) under one canvas. A touch
-  // device caps a canvas near 16.7 million pixels, so a high-density touch screen draws this one at 1x; desktop
-  // browsers (Retina included) keep the sharp 2x buffer. Read once: the option is applied when the canvas is created.
-  const [sharp] = useState(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return true;
-    return !(window.matchMedia("(pointer: coarse)").matches && (window.devicePixelRatio || 1) > 1.4);
-  });
-  const perf = useMemo(() => ({ rendering: { enableHighDPI: sharp } }), [sharp]);
+  // The site is a long document (5 000 to 9 000 px tall) under one canvas. A touch screen caps a canvas near 16.7
+  // million pixels (a phone at 3x needs about 29 million) and the canvas would also take every touch away from
+  // scrolling, so on a device whose main pointer is a finger the document is read-only: it is not covered by a canvas
+  // (CSS, data-readonly) and the canvas is left at its default size. Marking on a touch screen works in the PDF.
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    setTouch(window.matchMedia("(pointer: coarse)").matches); // eslint-disable-line react-hooks/set-state-in-effect
+  }, []);
   // This only reads the page box back, to size the canvas buffer.
   const [box, setBox] = useState({ w: 1000, h: 1400 });
 
@@ -65,6 +65,7 @@ export function MemoDoc({
   // component's first re-render, hence the retry (the style nudge below triggers that re-render).
   const doodlRef = internal.doodlRef;
   useEffect(() => {
+    if (touch) return; // read-only on a touch screen: no big buffer
     let tries = 0;
     let raf = 0;
     let timer = 0;
@@ -83,7 +84,13 @@ export function MemoDoc({
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-  }, [w, h, doodlRef]);
+  }, [w, h, doodlRef, touch]);
+
+  // A click goes through the canvas to a link or button of the page only when it was a plain click: the pointer
+  // stayed put and the selection did not change (a drag that moves a shape, a marquee, or a click that selects a
+  // mark must not follow the link under the release point).
+  const press = useRef<{ x: number; y: number; sel: string } | null>(null);
+  const selection = () => (doodlRef.current?.selectedIds ?? []).join(",");
 
   return (
     <article
@@ -91,14 +98,23 @@ export function MemoDoc({
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
+      data-readonly={touch ? "" : undefined}
       style={{ padding: 0 }}
+      onPointerDownCapture={(e) => {
+        press.current = { x: e.clientX, y: e.clientY, sel: selection() };
+      }}
       onPointerMove={(e) => {
         // the canvas covers the text, so links and buttons under it get a pointer cursor with the select tool
         pageRef.current?.toggleAttribute("data-over-link", api.tool === "select" && !!controlUnder(e.clientX, e.clientY));
       }}
+      onPointerLeave={() => pageRef.current?.removeAttribute("data-over-link")}
       onClickCapture={(e) => {
-        // with the select tool a click on a link or button of the page goes through the canvas to it
-        if (api.tool !== "select" || e.defaultPrevented || !e.isTrusted) return;
+        const p = press.current;
+        press.current = null;
+        // trusted, real pointer clicks only (a keyboard-activated link reports a click at 0,0 and needs no help)
+        if (api.tool !== "select" || e.defaultPrevented || !e.isTrusted || e.detail === 0 || !p) return;
+        if ((e.target as Element).tagName !== "CANVAS") return;
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) >= 4 || selection() !== p.sel) return;
         const control = controlUnder(e.clientX, e.clientY);
         if (!control) return;
         e.stopPropagation();
@@ -110,7 +126,6 @@ export function MemoDoc({
         ref={internal.doodlRef}
         width={w}
         height={h}
-        performanceConfig={perf}
         initialTool="select"
         initialStyle={api.style}
         backgroundColor="transparent"
