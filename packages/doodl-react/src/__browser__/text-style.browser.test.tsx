@@ -7,12 +7,18 @@
  * - changing the prop affects the next text only;
  * - the double-click hit test uses the text's real width (a serif text is not
  *   0.6 em per character);
- * - editing placed text keeps its own font.
+ * - editing placed text keeps its own font, and a committed edit keeps its id,
+ *   maxWidth and rotation;
+ * - new text from the editor is the same shape the core's text tool makes;
+ * - the editor's min-height scales; `onTextStyleChange` ignores re-renders with
+ *   an inline literal.
  */
 
 import { userEvent } from "@vitest/browser/context";
 import {
   createDoodl,
+  createTextShape,
+  DEFAULT_TEXT_STYLE,
   getShapeBounds,
   registerBuiltinShapes,
   type ShapeStyle,
@@ -56,7 +62,11 @@ afterEach(() => {
 
 function render(
   textStyle: Partial<TextStyle> | undefined,
-  extra: { initialStyle?: ShapeStyle; scale?: number } = {}
+  extra: {
+    initialStyle?: ShapeStyle;
+    scale?: number;
+    onTextStyleChange?: (style: TextStyle) => void;
+  } = {}
 ): void {
   flushSync(() =>
     root.render(
@@ -380,4 +390,104 @@ describe("new text from the inline editor and from the core's text tool", () => 
       expect("maxWidth" in fromReact!).toBe(false);
     });
   }
+});
+
+describe("committing an edit of placed text", () => {
+  it("keeps the shape's id, maxWidth, rotation, font and position; only the words change", async () => {
+    render(undefined);
+    await nextFrames();
+    const original: TextShape = {
+      ...createTextShape("old words", 60, 80, {
+        fontSize: 22,
+        fontFamily: "serif",
+        fontWeight: "bold",
+        fontStyle: "italic",
+        maxWidth: 400,
+        style: { ...DEFAULT_TEXT_STYLE, fill: "#c00", fillOpacity: 0.8 },
+      }),
+      id: "keep-this-id",
+      rotation: 10,
+    };
+    ref.current!.doodl!.addShape(original);
+    ref.current!.setTool("select");
+    await nextFrames();
+    expect(texts()).toHaveLength(1);
+
+    const r = canvas().getBoundingClientRect();
+    canvas().dispatchEvent(
+      new MouseEvent("dblclick", {
+        bubbles: true,
+        clientX: r.left + original.x + 8,
+        clientY: r.top + original.y + 8,
+      })
+    );
+    await nextFrames(2);
+    expect(editor()).not.toBeNull();
+    expect(editor()!.textContent).toBe("old words");
+
+    // The editor selects the text on open: typing replaces it. Commit, not cancel.
+    await userEvent.keyboard("new words");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+
+    expect(editor()).toBeNull();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toStrictEqual({ ...original, text: "new words" });
+    expect(texts()[0]!.id).toBe("keep-this-id");
+    expect(texts()[0]!.maxWidth).toBe(400);
+    expect(texts()[0]!.rotation).toBe(10);
+  });
+});
+
+describe("the editor under a canvas scale", () => {
+  it("min-height is one 1.2 em line at the scaled size", async () => {
+    for (const scale of [1, 2]) {
+      render({ fontSize: 20, fontFamily: "monospace" }, { scale });
+      await nextFrames();
+      clickOverlay(40 / scale, 50 / scale, scale);
+      await nextFrames(2);
+      const cs = getComputedStyle(editor()!);
+      expect(cs.fontSize).toBe(`${20 * scale}px`);
+      expect(cs.minHeight).toBe(`${20 * 1.2 * scale}px`);
+      expect(editor()!.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+        20 * 1.2 * scale
+      );
+      await userEvent.keyboard("{Escape}");
+      await nextFrames();
+      expect(editor()).toBeNull();
+    }
+  });
+});
+
+describe("onTextStyleChange", () => {
+  it("does not fire when the parent re-renders with an inline literal of the same values", async () => {
+    const calls: TextStyle[] = [];
+    const onTextStyleChange = (s: TextStyle): void => {
+      calls.push(s);
+    };
+    const mount = (textStyle: Partial<TextStyle>): void =>
+      render(textStyle, { onTextStyleChange });
+
+    mount({ fontFamily: "serif", fontSize: 24, color: "#c00" });
+    await nextFrames();
+    expect(calls).toHaveLength(0);
+
+    // A new object with the same values, again and again
+    for (let i = 0; i < 3; i++) {
+      mount({ fontFamily: "serif", fontSize: 24, color: "#c00" });
+      await nextFrames();
+    }
+    expect(calls).toHaveLength(0);
+
+    // A real change fires once, with the new style
+    mount({ fontFamily: "serif", fontSize: 30, color: "#c00" });
+    await nextFrames();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ fontFamily: "serif", fontSize: 30, color: "#c00" });
+
+    // And the same literal again does nothing more
+    mount({ fontFamily: "serif", fontSize: 30, color: "#c00" });
+    await nextFrames();
+    expect(calls).toHaveLength(1);
+  });
 });
