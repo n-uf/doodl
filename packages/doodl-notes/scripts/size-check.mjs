@@ -4,7 +4,7 @@
 //
 // Builds, from source, into node_modules/.cache/doodl-notes-size (nothing is read from or written to `dist`,
 // and the core is bundled from its source, so no build has to run first), minified:
-// - the package code without the core (`index.ts`, the core left external): at most 25.1 kB gzip (24.5 kB before the share link of stage 6, which added about 1 kB; the trimming stages take it back, and the 15 kB design figure is deferred to them);
+// - the package code without the core (`index.ts`, the core left external): at most 25.2 kB gzip (24.5 kB before the share link of stage 6, which added about 1 kB, and its safety fixes; the trimming stages take it back, and the 15 kB design figure is deferred to them);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
 // - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 55 kB gzip;
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
@@ -38,7 +38,7 @@ export function gzipBytes(text) {
 
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
 export const BUDGETS = {
-  packageWithoutCore: 25_100,
+  packageWithoutCore: 25_200,
   embedWithCore: 55_000,
   reactWrapperInProduction: 300,
 };
