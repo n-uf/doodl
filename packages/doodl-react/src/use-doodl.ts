@@ -15,11 +15,46 @@ import {
   type DrawTool,
   type ShapeStyle,
 } from "@n-uf/doodl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
+
+/**
+ * Content box of an element in CSS pixels (what the canvas buffer should
+ * cover), or null when it has no size (hidden, detached, not laid out).
+ */
+function measureContentBox(
+  el: HTMLElement,
+): { width: number; height: number } | null {
+  const cs = getComputedStyle(el);
+  const px = (value: string): number => parseFloat(value) || 0;
+  const width = el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
+  const height = el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
 
 export interface UseDoodlOptions
   extends Omit<DoodlOptions, "initialState" | "textLayer"> {
+  /**
+   * Canvas width in CSS pixels. With `height`, the buffer is sized to it at
+   * mount and whenever it changes, and no auto-sizing runs. Alone, it fixes the
+   * width while the height follows the measured box.
+   */
+  width?: number;
+  /** Canvas height in CSS pixels (see `width`). */
+  height?: number;
+  /**
+   * The element whose content box the canvas buffer follows when `width` or
+   * `height` is not given (default: the canvas element itself). A
+   * `ResizeObserver` keeps the buffer at that box times the device pixel ratio.
+   * Calling `doodl.setDimensions(...)` yourself stops the auto-sizing.
+   */
+  sizeRef?: React.RefObject<HTMLElement | null>;
   /** Initial shapes */
   initialShapes?: DrawShape[];
   /** Callback when shapes change */
@@ -35,8 +70,13 @@ export interface UseDoodlOptions
 }
 
 export interface UseDoodlReturn {
-  /** Doodl instance (null before canvas is attached) */
+  /** Doodl instance (null until the canvas is attached, live from the first commit on) */
   doodl: DoodlInstance | null;
+  /**
+   * Ref to the instance, set in a layout effect: readable from the parent's
+   * first `useEffect` and from event handlers, never stale.
+   */
+  doodlRef: React.RefObject<DoodlInstance | null>;
   /** Ref to attach to canvas element */
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   /** Ref to attach to text layer element (for text-highlight) */
@@ -75,6 +115,9 @@ export interface UseDoodlReturn {
 
 export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const {
+    width,
+    height,
+    sizeRef,
     initialShapes,
     initialTool = "select",
     initialStyle = DEFAULT_SHAPE_STYLE,
@@ -97,6 +140,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const textLayerRef = useRef<HTMLElement | null>(null);
   const doodlRef = useRef<DoodlInstance | null>(null);
   const initialShapesRef = useRef(initialShapes);
+  // Latest sizing inputs, read by the observer and the sync effect below
+  const sizeInputRef = useRef({ width, height, sizeRef });
+  // Re-runs the sizing from the creation effect (set while an instance lives)
+  const syncSizeRef = useRef<(() => void) | null>(null);
 
   // Refs to hold latest callbacks (avoids stale closure issues)
   const onShapesChangeRef = useRef(onShapesChange);
@@ -133,9 +180,11 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [doodlState, setDoodlState] = useState<DoodlInstance | null>(null);
 
-  // Create Doodl instance when canvas is available
-  useEffect(() => {
+  // Create the Doodl instance when the canvas is available. A layout effect, so
+  // the instance exists before the parent's first `useEffect` and before paint.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -153,17 +202,86 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       boundsPolicy,
     });
 
-    // Load initial shapes
-    if (initialShapesRef.current?.length) {
-      doodl.setShapes(initialShapesRef.current);
+    // Sizing. The buffer is sized before any shape is set: the bounds policy
+    // enforces shapes against the canvas size, so loading them into the default
+    // 300x150 buffer would clamp them (and an autosave would then keep that).
+    // What the instance starts with is the baseline: a different size later on
+    // means the consumer called `setDimensions` themselves, and they win.
+    let applied = doodl.getDimensions();
+    let consumerOwnsSize = false;
+    let loading = false;
+    let pendingShapes: DrawShape[] | null = initialShapesRef.current?.length
+      ? initialShapesRef.current
+      : null;
+
+    /** Bring the buffer to the explicit props, else to the measured box. True once it has a size. */
+    const syncSize = (): boolean => {
+      const { width: w, height: h, sizeRef: target } = sizeInputRef.current;
+      const current = doodl.getDimensions();
+      if (current.width !== applied.width || current.height !== applied.height) {
+        consumerOwnsSize = true;
+      }
+      const explicitW = w !== undefined && w > 0;
+      const explicitH = h !== undefined && h > 0;
+      const measured =
+        (explicitW && explicitH) || consumerOwnsSize
+          ? null
+          : measureContentBox(target?.current ?? canvas);
+      const nextW = explicitW
+        ? w
+        : consumerOwnsSize
+          ? current.width
+          : measured?.width;
+      const nextH = explicitH
+        ? h
+        : consumerOwnsSize
+          ? current.height
+          : measured?.height;
+      if (!nextW || !nextH) return false;
+      if (nextW !== current.width || nextH !== current.height) {
+        doodl.setDimensions(nextW, nextH);
+      }
+      applied = { width: nextW, height: nextH };
+      return true;
+    };
+
+    const loadPendingShapes = (): void => {
+      if (!pendingShapes) return;
+      const shapesToLoad = pendingShapes;
+      pendingShapes = null;
+      loading = true;
+      try {
+        doodl.setShapes(shapesToLoad);
+      } finally {
+        loading = false;
+      }
+    };
+
+    const sized = syncSize();
+    const canObserve = typeof ResizeObserver !== "undefined";
+    // No size yet (hidden, or no layout engine): with an observer the shapes
+    // wait for the first real size, without one they load as they always did.
+    if (sized || !canObserve) loadPendingShapes();
+
+    // With both sides explicit the observer only compares numbers
+    const resync = (): void => {
+      if (syncSize()) loadPendingShapes();
+    };
+    syncSizeRef.current = resync;
+    let observer: ResizeObserver | null = null;
+    if (canObserve) {
+      observer = new ResizeObserver(resync);
+      observer.observe(sizeInputRef.current.sizeRef?.current ?? canvas);
     }
 
     // Event listeners (use refs to avoid stale closures)
     // Use flushSync for shapesChange to ensure immediate DOM updates
     // This fixes the "ghosting" issue where first shape wasn't visible
     doodl.on("shapesChange", (newShapes) => {
+      // The initial load is not a change (it never was, before it could wait)
+      if (loading) return;
       flushSync(() => {
-      setShapesState(newShapes);
+        setShapesState(newShapes);
       });
       onShapesChangeRef.current?.(newShapes);
     });
@@ -190,14 +308,24 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     });
 
     doodlRef.current = doodl;
+    setDoodlState(doodl);
 
     return () => {
+      observer?.disconnect();
+      syncSizeRef.current = null;
       doodl.destroy();
       doodlRef.current = null;
+      setDoodlState(null);
     };
     // Only recreate on canvas change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep the sizing inputs current and re-size when the explicit size changes
+  useLayoutEffect(() => {
+    sizeInputRef.current = { width, height, sizeRef };
+    syncSizeRef.current?.();
+  }, [width, height, sizeRef]);
 
   // Sync scale
   useEffect(() => {
@@ -275,7 +403,8 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, []);
 
   return {
-    doodl: doodlRef.current,
+    doodl: doodlState,
+    doodlRef,
     canvasRef,
     textLayerRef,
     shapes,
