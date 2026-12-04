@@ -63,6 +63,111 @@ export const DEFAULT_FONT_SIZE = 16;
 export const DEFAULT_FONT_FAMILY = "sans-serif";
 
 /**
+ * Generic CSS font families that every browser resolves without loading
+ * anything. The library loads no fonts; a host that wants a web font loads it
+ * itself and passes its family name to `setTextStyle`.
+ */
+export const GENERIC_FONT_FAMILIES = [
+  "sans-serif",
+  "serif",
+  "monospace",
+  "cursive",
+  "system-ui",
+] as const;
+
+/**
+ * Style of text created by the text tool (the "text style for new text").
+ *
+ * Field names follow {@link TextShape}. `color` and `opacity` are not shape
+ * fields: when text is created they become `style.fill` and
+ * `style.fillOpacity`, so a saved drawing carries no extra data.
+ */
+export interface TextStyle {
+  /** Any CSS font-family list. The library loads no fonts. */
+  fontFamily: string;
+  /** Font size in shape units (CSS px at scale 1) */
+  fontSize: number;
+  fontWeight: NonNullable<TextShape["fontWeight"]>;
+  fontStyle: NonNullable<TextShape["fontStyle"]>;
+  textAlign: NonNullable<TextShape["textAlign"]>;
+  /** Text colour. Unset: new text takes the drawing style's fill. */
+  color?: string;
+  /** Text opacity, 0 to 1 (default 1) */
+  opacity: number;
+}
+
+/**
+ * Defaults of the text style for new text. (`DEFAULT_TEXT_STYLE` is a
+ * `ShapeStyle`, the fill and stroke new text starts from.)
+ */
+export const DEFAULT_TEXT_TOOL_STYLE: Readonly<TextStyle> = {
+  fontFamily: DEFAULT_FONT_FAMILY,
+  fontSize: DEFAULT_FONT_SIZE,
+  fontWeight: "normal",
+  fontStyle: "normal",
+  textAlign: "left",
+  opacity: 1,
+};
+
+/**
+ * Merge a partial text style over a complete one. Values that are not valid
+ * are ignored (a non-positive or non-finite `fontSize`, an unknown weight,
+ * style or alignment, an empty family); `opacity` is clamped to 0..1. An
+ * explicit `color: undefined` clears the colour so new text follows the
+ * drawing fill again.
+ */
+export function mergeTextStyle(
+  base: TextStyle,
+  partial: Partial<TextStyle> | undefined
+): TextStyle {
+  const next: TextStyle = { ...base };
+  if (!partial) return next;
+
+  if (typeof partial.fontFamily === "string" && partial.fontFamily.trim()) {
+    next.fontFamily = partial.fontFamily;
+  }
+  if (
+    typeof partial.fontSize === "number" &&
+    Number.isFinite(partial.fontSize) &&
+    partial.fontSize > 0
+  ) {
+    next.fontSize = partial.fontSize;
+  }
+  const weight = partial.fontWeight;
+  if (
+    weight === "normal" ||
+    weight === "bold" ||
+    (typeof weight === "number" && Number.isFinite(weight))
+  ) {
+    next.fontWeight = weight;
+  }
+  if (partial.fontStyle === "normal" || partial.fontStyle === "italic") {
+    next.fontStyle = partial.fontStyle;
+  }
+  if (
+    partial.textAlign === "left" ||
+    partial.textAlign === "center" ||
+    partial.textAlign === "right"
+  ) {
+    next.textAlign = partial.textAlign;
+  }
+  if (
+    typeof partial.opacity === "number" &&
+    Number.isFinite(partial.opacity)
+  ) {
+    next.opacity = Math.min(1, Math.max(0, partial.opacity));
+  }
+  if ("color" in partial) {
+    if (typeof partial.color === "string" && partial.color.trim()) {
+      next.color = partial.color;
+    } else if (partial.color === undefined) {
+      delete next.color;
+    }
+  }
+  return next;
+}
+
+/**
  * Create a text shape
  */
 export function createTextShape(
@@ -99,16 +204,22 @@ export function createTextShape(
 
 /**
  * Get bounding box of a text shape
- * Note: This requires a canvas context for accurate measurement
+ * Note: This requires a canvas context for accurate measurement. Without one
+ * (or when the context measures nothing, as a stubbed canvas does), the width
+ * is estimated from the font size and text length.
  */
 export function getTextBounds(
   text: TextShape,
   ctx?: CanvasRenderingContext2D
 ): Bounds {
-  // If no context, estimate based on font size and text length
-  const estimatedWidth = ctx
-    ? measureTextWidth(text, ctx)
-    : text.text.length * text.fontSize * 0.6;
+  const estimate = text.text.length * text.fontSize * 0.6;
+  let estimatedWidth = estimate;
+  if (ctx) {
+    const measured = measureTextWidth(text, ctx);
+    if (Number.isFinite(measured) && (measured > 0 || text.text === "")) {
+      estimatedWidth = measured;
+    }
+  }
   const height = text.fontSize * 1.2; // Line height approximation
 
   let x = text.x;

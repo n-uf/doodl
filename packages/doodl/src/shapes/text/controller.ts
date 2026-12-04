@@ -20,17 +20,24 @@ import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   DEFAULT_TEXT_STYLE,
+  DEFAULT_TEXT_TOOL_STYLE,
   type TextShape,
+  type TextStyle,
 } from "./types";
 
 /**
  * Text controller configuration
  */
 export interface TextControllerOptions {
-  /** Default font size */
+  /** Default font size (used when `getTextStyle` is not given) */
   fontSize?: number;
-  /** Default font family */
+  /** Default font family (used when `getTextStyle` is not given) */
   fontFamily?: string;
+  /**
+   * Read the text style for new text each time text is placed. The Doodl
+   * instance passes its own, so `setTextStyle` reaches the next text.
+   */
+  getTextStyle?: () => TextStyle;
   /** Callback to get text content (e.g., prompt or modal) */
   getText?: (position: Point) => string | null;
 }
@@ -52,7 +59,8 @@ export class TextController implements DrawingController<DrawShape> {
     style: null,
   };
 
-  private _options: Required<TextControllerOptions>;
+  private _options: Required<Omit<TextControllerOptions, "getTextStyle">>;
+  private _getTextStyle: (() => TextStyle) | undefined;
 
   constructor(options: TextControllerOptions = {}) {
     this._options = {
@@ -60,6 +68,18 @@ export class TextController implements DrawingController<DrawShape> {
       fontFamily: options.fontFamily ?? DEFAULT_FONT_FAMILY,
       getText: options.getText ?? this._defaultGetText.bind(this),
     };
+    this._getTextStyle = options.getTextStyle;
+  }
+
+  /** The text style for the next text: the instance's, else the defaults */
+  private _textStyle(): TextStyle {
+    return (
+      this._getTextStyle?.() ?? {
+        ...DEFAULT_TEXT_TOOL_STYLE,
+        fontSize: this._options.fontSize,
+        fontFamily: this._options.fontFamily,
+      }
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Parameter prefixed with _ is intentionally unused
@@ -77,7 +97,17 @@ export class TextController implements DrawingController<DrawShape> {
     _context: ControllerContext<DrawShape>
   ): ControllerAction<DrawShape> {
     this._state.clickPoint = { ...point };
-    this._state.style = { ...DEFAULT_TEXT_STYLE, ...style };
+    // New text starts from the text defaults (no stroke, so the drawing
+    // stroke never outlines it). Its colour is the text style's, else the
+    // drawing fill; it is opaque unless the text style says otherwise.
+    const textStyle = this._textStyle();
+    const drawingFill =
+      style.fill && style.fill !== "none" ? style.fill : DEFAULT_TEXT_STYLE.fill;
+    this._state.style = {
+      ...DEFAULT_TEXT_STYLE,
+      fill: textStyle.color ?? drawingFill,
+      fillOpacity: textStyle.opacity,
+    };
 
     // Get text content (sync only for simplicity)
     const result = this._options.getText(point);
@@ -124,15 +154,22 @@ export class TextController implements DrawingController<DrawShape> {
       return NO_ACTION;
     }
 
+    const textStyle = this._textStyle();
     const shape: TextShape = {
       id: generateShapeId(),
       type: "text",
       text,
       x: this._state.clickPoint.x,
       y: this._state.clickPoint.y,
-      fontSize: this._options.fontSize,
-      fontFamily: this._options.fontFamily,
-      textAlign: "left",
+      fontSize: textStyle.fontSize,
+      fontFamily: textStyle.fontFamily,
+      // "normal" is the shape's default, so it is left out: a shape made with
+      // the default text style is the same as before this option existed.
+      fontWeight:
+        textStyle.fontWeight === "normal" ? undefined : textStyle.fontWeight,
+      fontStyle:
+        textStyle.fontStyle === "normal" ? undefined : textStyle.fontStyle,
+      textAlign: textStyle.textAlign,
       textBaseline: "top",
       style: { ...this._state.style },
     };

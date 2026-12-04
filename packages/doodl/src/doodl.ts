@@ -44,6 +44,7 @@ import {
   createSelectController,
   createTextController,
   createTextHighlightController,
+  DEFAULT_TEXT_TOOL_STYLE,
   EllipseController,
   enforceShapeBounds,
   extractShapeText,
@@ -54,9 +55,11 @@ import {
   FreehandController,
   getShapeBounds,
   isPointInShape,
+  mergeTextStyle,
   PolygonController,
   RectController,
   shapeWantsCapturedText,
+  type TextStyle,
 } from "./shapes";
 import type {
   ControllerAction,
@@ -112,6 +115,12 @@ export interface DoodlOptions {
   initialTool?: DrawTool;
   /** Initial style */
   initialStyle?: ShapeStyle;
+  /**
+   * Initial text style for new text (font family, size, weight, style,
+   * alignment, colour, opacity). Fields you leave out keep their defaults
+   * (`DEFAULT_TEXT_TOOL_STYLE`). Placed text is not affected by later changes.
+   */
+  initialTextStyle?: Partial<TextStyle>;
   /** Background color */
   backgroundColor?: string;
   /** Scale factor for rendering */
@@ -164,6 +173,8 @@ export interface DoodlEvents {
   toolChange: (tool: DrawTool) => void;
   /** Fired when style changes */
   styleChange: (style: ShapeStyle) => void;
+  /** Fired when the text style for new text changes (`setTextStyle`) */
+  textStyleChange: (style: TextStyle) => void;
   /** Fired on any state change */
   stateChange: (state: DrawingState) => void;
   /** Fired when history changes (undo/redo availability) */
@@ -205,6 +216,7 @@ export class Doodl {
   // Tool state
   private _tool: DrawTool = "select";
   private _style: ShapeStyle = { ...DEFAULT_SHAPE_STYLE };
+  private _textStyle: TextStyle = { ...DEFAULT_TEXT_TOOL_STYLE };
 
   // Drawing controllers (runtime instances)
   private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
@@ -258,6 +270,10 @@ export class Doodl {
     }
     this._tool = options.initialTool ?? "select";
     this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
+    this._textStyle = mergeTextStyle(
+      DEFAULT_TEXT_TOOL_STYLE,
+      options.initialTextStyle
+    );
     this._readOnly = options.readOnly ?? false;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
@@ -282,7 +298,7 @@ export class Doodl {
       polygon: new PolygonController(),
       freehand: new FreehandController(),
       highlight: createHighlightController(),
-      text: createTextController(),
+      text: createTextController({ getTextStyle: () => this._textStyle }),
       "text-highlight": createTextHighlightController(),
       "text-unhighlight": createTextHighlightController(), // Same controller, different handling
     };
@@ -351,7 +367,7 @@ export class Doodl {
 
     // Create spatial index for O(log n) hit testing
     this._spatialIndex = new SpatialIndex<DrawShape>(
-      (shape) => getShapeBounds(shape),
+      (shape) => getShapeBounds(shape, this._renderDriver.getMeasureContext()),
       { cellSize: 100 }
     );
     // Initialize with any initial shapes
@@ -557,6 +573,9 @@ export class Doodl {
       getShape: (id) => this._shapes.find((s) => s.id === id),
       // Use spatial index for faster hit testing when enabled
       findShapeAtPoint: (p) => this._findShapeAtPointOptimized(p, selectableShapes),
+      // Text extent is measured on the canvas, so selection and resize agree
+      // with what is drawn.
+      ctx: this._renderDriver.getMeasureContext(),
     };
   }
 
@@ -569,7 +588,12 @@ export class Doodl {
   ): DrawShape | null {
     if (!this._useSpatialIndex || this._spatialIndex.size === 0) {
       // Fallback to linear scan
-      return findTopmostShapeAtPoint(point, selectableShapes);
+      return findTopmostShapeAtPoint(
+        point,
+        selectableShapes,
+        undefined,
+        this._renderDriver.getMeasureContext()
+      );
     }
 
     // Get candidates from spatial index
@@ -598,7 +622,14 @@ export class Doodl {
     // Find topmost shape at point (iterate from end)
     for (let i = orderedCandidates.length - 1; i >= 0; i--) {
       const shape = orderedCandidates[i]!;
-      if (isPointInShape(point, shape)) {
+      if (
+        isPointInShape(
+          point,
+          shape,
+          undefined,
+          this._renderDriver.getMeasureContext()
+        )
+      ) {
         return shape;
       }
     }
@@ -661,7 +692,8 @@ export class Doodl {
       const result = enforceShapeBounds(
         action.addShape,
         canvasBounds,
-        this._boundsPolicy
+        this._boundsPolicy,
+        this._renderDriver.getMeasureContext()
       );
       if (result.status === "rejected") {
         console.warn("[Doodl] Shape rejected:", result.reason);
@@ -678,7 +710,8 @@ export class Doodl {
           const result = enforceShapeBounds(
             shape,
             canvasBounds,
-            this._boundsPolicy
+            this._boundsPolicy,
+            this._renderDriver.getMeasureContext()
           );
           if (result.status === "rejected") {
             console.warn("[Doodl] Shape update rejected:", result.reason);
@@ -792,7 +825,12 @@ export class Doodl {
     // Track hover state for dirty rect optimization (if select tool)
     if (this._tool === "select") {
       const selectableShapes = filterSelectableShapes(this._shapes);
-      const hoveredShape = findTopmostShapeAtPoint(point, selectableShapes);
+      const hoveredShape = findTopmostShapeAtPoint(
+        point,
+        selectableShapes,
+        undefined,
+        this._renderDriver.getMeasureContext()
+      );
 
       // Mark old and new hover shapes as dirty
       if (this._hoveredShapeId && this._hoveredShapeId !== hoveredShape?.id) {
@@ -1043,7 +1081,8 @@ export class Doodl {
         const result = enforceShapeBounds(
           shape,
           canvasBounds,
-          this._boundsPolicy
+          this._boundsPolicy,
+          this._renderDriver.getMeasureContext()
         );
         if (result.status === "rejected") {
           console.warn("[Doodl] setShapes - shape rejected:", result.reason);
@@ -1147,7 +1186,8 @@ export class Doodl {
     const result = enforceShapeBounds(
       newShape,
       canvasBounds,
-      this._boundsPolicy
+      this._boundsPolicy,
+      this._renderDriver.getMeasureContext()
     );
 
     if (result.status === "rejected") {
@@ -1162,6 +1202,8 @@ export class Doodl {
   /** Update a shape */
   updateShape(id: string, updates: Partial<DrawShape>): void {
     this._pushUndo();
+    const before = this._shapes.find((s) => s.id === id);
+    if (before) this._markShapeDirty(before);
     this._shapes = this._shapes.map((s) => {
       if (s.id !== id) return s;
 
@@ -1174,6 +1216,13 @@ export class Doodl {
 
       return updated;
     });
+    // The extent may have changed (a text shape's font size, a rect's size):
+    // keep the hit-test index and the repaint region in step with it.
+    const after = this._shapes.find((s) => s.id === id);
+    if (after) {
+      this._spatialIndex.upsert(after);
+      this._markShapeDirty(after);
+    }
     this._emit("shapesChange", this._shapes);
     this._emitStateChange();
     this._requestRender();
@@ -1448,6 +1497,40 @@ export class Doodl {
   setStyle(style: Partial<ShapeStyle>): void {
     this._style = { ...this._style, ...style };
     this._emit("styleChange", this._style);
+  }
+
+  /** Get the text style used for new text */
+  getTextStyle(): TextStyle {
+    return { ...this._textStyle };
+  }
+
+  /**
+   * Change the text style for new text (font family, size, weight, style,
+   * alignment, colour, opacity). Like `setStyle`, it never touches shapes
+   * that are already placed or selected: change those with `updateShape`.
+   * Invalid values are ignored; `color: undefined` makes new text follow the
+   * drawing fill again. Fires `textStyleChange`.
+   *
+   * The library loads no fonts. With a web font, load it first
+   * (`await document.fonts.load(...)`) and call `remeasureText()` if text
+   * that uses it was already placed.
+   */
+  setTextStyle(style: Partial<TextStyle>): void {
+    this._textStyle = mergeTextStyle(this._textStyle, style);
+    this._emit("textStyleChange", this.getTextStyle());
+  }
+
+  /**
+   * Re-measure every text shape and redraw. Text extents are computed from
+   * the canvas, not stored, so this only drops cached widths: call it after
+   * a font that placed text uses has finished loading. It changes no shape
+   * and adds no undo entry.
+   */
+  remeasureText(): void {
+    this._renderDriver.clearMeasureCache();
+    this._spatialIndex.rebuild(this._shapes);
+    this._forceFullRedraw();
+    this._requestRender();
   }
 
   private _updateCursor(): void {

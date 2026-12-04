@@ -66,11 +66,7 @@ export const DEFAULT_HISTORY_SIZE = 50;
 // =============================================================================
 
 /**
- * Default font size for text shapes
+ * Default font size and family for text shapes. One source: the text shape
+ * module owns them; they are re-exported here for configuration readers.
  */
-export const DEFAULT_FONT_SIZE = 16;
-
-/**
- * Default font family for text shapes
- */
-export const DEFAULT_FONT_FAMILY = "sans-serif";
+export { DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE } from "./shapes/text/types";
