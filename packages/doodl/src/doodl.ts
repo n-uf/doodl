@@ -1178,12 +1178,11 @@ export class Doodl {
    * `setShapes` enforces the policy first; loading a saved state does not.
    */
   private _replaceShapes(shapes: DrawShape[]): void {
-    if (this._dragging) {
-      // The drag's shapes are gone: end it without a step and without putting back
-      this._dragBase = null;
-      this._dragOrig.clear();
-      this._cancelCurrentOperation();
-    }
+    // A host (doodl-react-pdf on zoom or a find update) keeps the core in step
+    // mid-gesture: the gesture goes on, the changes so far settle as a step.
+    if (this._dragBase) this._historyDriver.push(this._dragBase);
+    this._dragBase = null;
+    this._dragOrig.clear();
     this._shapes = shapes;
     this._selectedIds.clear();
 
