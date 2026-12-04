@@ -32,14 +32,18 @@ name: Release
 # Three jobs, so npm's publish identity never meets third-party code:
 #   plan     no secrets, a read-only token (contents and packages), no install
 #            and no third-party code: node and npm only. Prints the derived
-#            package list, checks the LICENSE copies, runs the script's own
-#            tests and decides whether anything is new (see above). Its list
-#            is what build and publish loop over.
+#            package list, runs the script's own tests and decides whether
+#            anything is new (see above). Names npmjs has no record of come
+#            last in the list, and the run warns about each (a pull request
+#            dry run shows it too, before anything merges). Only the step that
+#            looks at GitHub Packages, on pushes to main, gets the token. Its
+#            list is what build and publish loop over.
 #   build    no secrets, read-only token, no dependency cache (main's cache is
 #            written by every CI run). Installs, checks, builds and packs the
 #            listed packages with pnpm (which turns `workspace:*` into the
 #            version), checks each tarball's contents (package.json, README,
-#            LICENSE, CHANGELOG, dist/, nothing from src/ or tests), then
+#            LICENSE equal to the root one, CHANGELOG, dist/, nothing from
+#            src/ or tests), then
 #            uploads the tarballs as the artifact `packages`
 #            (kept 1 day). Their checksum is a job output, computed before the
 #            upload: a later step (an action's post step, a leftover process)
@@ -56,9 +60,12 @@ name: Release
 #            registries, dependencies first: npmjs first, so a refusal there (a
 #            trusted publisher missing, an OIDC hiccup) leaves GitHub Packages
 #            untouched and a re-run carries on where it stopped; then GitHub
-#            Packages, the tag and the pdf-n-uf notice. A package that isn't on
-#            npmjs at all is a first publish: its trusted publisher can't be
-#            checked from here, so the run warns (set it up first, see below).
+#            Packages, the tag and the pdf-n-uf notice. A package npmjs has no
+#            record of can't be published from here (npm can't set up a trusted
+#            publisher for a name that doesn't exist yet), so the run fails
+#            before publishing anything and names the owner's steps: publish a
+#            placeholder 0.0.0-bootstrap by hand, `npm trust` the workflow for
+#            it, re-run, unpublish the placeholder the same day.
 # All jobs check out the commit the run started on (github.sha), the commit
 # the npm provenance names.
 #
@@ -84,7 +91,6 @@ on:
     paths:
       - .github/workflows/release.yml
       - packages/*/package.json
-      - packages/*/LICENSE
       - LICENSE
       - scripts/calendar-version-bump.mjs
       - scripts/release-packages.mjs
@@ -116,7 +122,7 @@ jobs:
       packages: ${{ steps.plan.outputs.packages }}
       count: ${{ steps.plan.outputs.count }}
       # false: a push to main where no listed package has a new version
-      new: ${{ steps.plan.outputs.new }}
+      new: ${{ steps.plan.outputs.new || steps.news.outputs.new }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -133,28 +139,45 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPMJS: https://registry.npmjs.org
         run: |
-          # Fails on a LICENSE copy that differs from the root one, packages
-          # that don't share a version, a burned version or a name that isn't
-          # @n-uf/<directory>
-          list=$(node scripts/release-packages.mjs list)
+          # Exits 1 on packages that don't share a version, a burned version, a
+          # name that isn't @n-uf/<directory>, or an established package that
+          # depends on one npmjs has never seen. Names npmjs has no record of
+          # come last. No token: npmjs reads are public.
+          list=$(node scripts/release-packages.mjs list --registry "$NPMJS")
+          first=$(node scripts/release-packages.mjs first-publish --registry "$NPMJS" | xargs)
           packages=$(xargs <<< "$list")
           count=$(wc -w <<< "$packages" | tr -d ' ')
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "count=$count" >> "$GITHUB_OUTPUT"
           {
-            echo "### Release list ($count packages, dependencies first)"
+            echo "### Release list ($count packages, dependencies first, first publishes last)"
             for name in $packages; do echo "- $name"; done
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$first" ]; then
+            # The publish job refuses to start while any of these has no record
+            # on npmjs, so the owner's steps come before the release PR merges.
+            msg="First publish to npmjs of: $first. npm can't set up a trusted publisher for a name it has no record of, so the owner must bootstrap each one first: (1) publish a placeholder 0.0.0-bootstrap by hand, (2) npm trust the GitHub workflow for it (n-uf/doodl, release.yml, environment npm), (3) re-run, (4) unpublish the placeholder the same day."
+            echo "::warning::$msg"
+            echo "**$msg**" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           if [ "$EVENT" != push ]; then
             # Pull requests are dry runs and "Run workflow" is a deliberate
             # retry: both always build.
             echo "new=true" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
 
+      # Pushes to main only: the one step that gets a token, for the GitHub
+      # Packages lookups (the pull request dry run never sees it).
+      - name: Look for new versions
+        id: news
+        if: github.event_name == 'push'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           # Read-only lookups. The npmrc only carries the token for GitHub
           # Packages; npm expands ${NODE_AUTH_TOKEN} itself.
           npmrc="$RUNNER_TEMP/npmrc"
@@ -364,19 +387,20 @@ jobs:
             fi
             wanted "$NPMJS"
             if [ "$want" = true ]; then npm_list="$npm_list $name"; fi
-            if [ "$unknown" = true ]; then first_list="$first_list $name"; fi
+            if [ "$unknown" = true ]; then first_list="$first_list $PKG"; fi
             wanted "$GHPKG"
             if [ "$want" = true ]; then github_list="$github_list $name"; fi
           done
+          if [ -n "$first_list" ]; then
+            # npm can't set up a trusted publisher for a name it has no record
+            # of, so publishing it here would fail with ENEEDAUTH after the
+            # packages before it were published. Stop with nothing published.
+            echo "::error::No record on npmjs of:$first_list. npm can't set up a trusted publisher for a name that doesn't exist yet, so CI can't publish it, and publishing the others first would leave a half-finished release. Owner steps, in order: (1) publish a placeholder 0.0.0-bootstrap of each by hand (npm publish --access public --tag bootstrap); (2) npm trust the GitHub workflow for it (GitHub Actions, n-uf/doodl, release.yml, environment npm); (3) re-run this run's jobs; (4) unpublish the placeholder the same day. Nothing was published."
+            exit 1
+          fi
           echo "npm=$(xargs <<< "$npm_list")" >> "$GITHUB_OUTPUT"
           echo "github=$(xargs <<< "$github_list")" >> "$GITHUB_OUTPUT"
           echo "::notice::Ready: all $COUNT packages checked at $version. To npmjs:${npm_list:- nothing}. To GitHub Packages:${github_list:- nothing}."
-          if [ -n "$first_list" ]; then
-            # npm can't tell us before the first publish whether the trusted
-            # publisher exists. Packages are published in list order, so a
-            # missing one fails the run after the ones before it.
-            echo "::warning::First publish to npmjs of:$first_list. Their trusted publisher (GitHub Actions, n-uf/doodl, release.yml, environment npm) can't be checked from here: if one is missing, the packages listed before it are already published when the run fails."
-          fi
 
           # The tag and the notice belong to a run that publishes: a run that
           # publishes nothing must not tag an older version at this commit.
