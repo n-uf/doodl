@@ -1,0 +1,295 @@
+/**
+ * The text style of `<Doodl>` in real Chromium.
+ *
+ * - `textStyle` sets the family, size, weight, colour and opacity of new text,
+ *   in the inline editor (computed style, scaled) and in the committed shape;
+ * - new text is opaque and never outlined, whatever the drawing style is;
+ * - changing the prop affects the next text only;
+ * - the double-click hit test uses the text's real width (a serif text is not
+ *   0.6 em per character);
+ * - editing placed text keeps its own font.
+ */
+
+import { userEvent } from "@vitest/browser/context";
+import {
+  getShapeBounds,
+  registerBuiltinShapes,
+  type ShapeStyle,
+  type TextShape,
+  type TextStyle,
+} from "@n-uf/doodl";
+import React from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Doodl, type DoodlRef } from "../doodl";
+
+registerBuiltinShapes();
+
+const W = 600;
+const H = 300;
+const LONG = "twenty characters!!!";
+
+const nextFrames = async (n = 3): Promise<void> => {
+  for (let i = 0; i < n; i++) {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 30));
+};
+
+let host: HTMLDivElement;
+let root: Root;
+const ref = React.createRef<DoodlRef>();
+
+beforeEach(() => {
+  host = document.createElement("div");
+  host.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`;
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  root.unmount();
+  host.remove();
+});
+
+function render(
+  textStyle: Partial<TextStyle> | undefined,
+  extra: { initialStyle?: ShapeStyle; scale?: number } = {}
+): void {
+  flushSync(() =>
+    root.render(
+      <Doodl
+        ref={ref}
+        width={W}
+        height={H}
+        initialTool="text"
+        textStyle={textStyle}
+        {...extra}
+      />
+    )
+  );
+}
+
+const canvas = (): HTMLCanvasElement => host.querySelector("canvas")!;
+const editor = (): HTMLElement | null =>
+  host.querySelector<HTMLElement>("[contenteditable]");
+const texts = (): TextShape[] =>
+  (ref.current?.doodl?.getShapes() ?? []).filter(
+    (s): s is TextShape => s.type === "text"
+  );
+
+/** Click the text tool's overlay at (x, y) in canvas units */
+function clickOverlay(x: number, y: number, scale = 1): void {
+  const overlay = host.querySelector<HTMLElement>("div[style*='z-index: 15']");
+  if (!overlay) throw new Error("no text tool overlay");
+  const r = overlay.getBoundingClientRect();
+  overlay.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      clientX: r.left + x * scale,
+      clientY: r.top + y * scale,
+    })
+  );
+}
+
+/** Type into the open editor and commit with Enter */
+async function typeAndCommit(text: string): Promise<void> {
+  await nextFrames(2);
+  expect(editor()).not.toBeNull();
+  await userEvent.keyboard(text);
+  await userEvent.keyboard("{Enter}");
+  await nextFrames();
+}
+
+describe("textStyle on <Doodl>", () => {
+  it("new text has the style's fields; the editor shows the same font while typing", async () => {
+    render({ fontFamily: "serif", fontSize: 24, color: "#c00", fontWeight: "bold" });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await nextFrames(2);
+
+    const cs = getComputedStyle(editor()!);
+    expect(cs.fontFamily).toBe("serif");
+    expect(cs.fontSize).toBe("24px");
+    expect(cs.fontWeight).toBe("700");
+    expect(cs.fontStyle).toBe("normal");
+    expect(cs.color).toBe("rgb(204, 0, 0)");
+
+    await typeAndCommit("hello");
+    expect(editor()).toBeNull();
+    const [shape] = texts();
+    expect(shape).toBeDefined();
+    expect(shape!.text).toBe("hello");
+    expect(shape!.fontFamily).toBe("serif");
+    expect(shape!.fontSize).toBe(24);
+    expect(shape!.fontWeight).toBe("bold");
+    expect(shape!.style.fill).toBe("#c00");
+    expect(shape!.style.fillOpacity).toBe(1);
+    expect(shape!.style.stroke).toBe("none");
+    expect(shape!.style.strokeWidth).toBe(0);
+  });
+
+  it("the editor is scaled by the canvas scale", async () => {
+    render({ fontSize: 20, fontFamily: "monospace" }, { scale: 2 });
+    await nextFrames();
+    clickOverlay(40, 50, 2);
+    await nextFrames(2);
+    const cs = getComputedStyle(editor()!);
+    expect(cs.fontSize).toBe("40px");
+    expect(cs.fontFamily).toBe("monospace");
+  });
+
+  it("new text is opaque and never outlined, whatever the drawing style is", async () => {
+    render(undefined, {
+      initialStyle: {
+        fill: "#0a0",
+        fillOpacity: 0.4,
+        stroke: "#f00",
+        strokeWidth: 3,
+      },
+    });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await typeAndCommit("plain");
+    const [shape] = texts();
+    expect(shape!.style.fill).toBe("#0a0");
+    expect(shape!.style.fillOpacity).toBe(1);
+    expect(shape!.style.stroke).toBe("none");
+    expect(shape!.style.strokeWidth).toBe(0);
+    expect(shape!.fontFamily).toBe("sans-serif");
+    expect(shape!.fontSize).toBe(16);
+  });
+
+  it("the opacity of the style is the text's fillOpacity", async () => {
+    render({ color: "#00f", opacity: 0.5 });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await typeAndCommit("faint");
+    expect(texts()[0]!.style.fillOpacity).toBe(0.5);
+    expect(texts()[0]!.style.fill).toBe("#00f");
+  });
+
+  it("changing the prop affects the next text only", async () => {
+    render({ fontFamily: "serif", fontSize: 24, color: "#c00" });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await typeAndCommit("first");
+
+    render({ fontFamily: "monospace", fontSize: 30, color: "#00c" });
+    await nextFrames();
+    expect(ref.current?.getTextStyle()).toMatchObject({
+      fontFamily: "monospace",
+      fontSize: 30,
+      color: "#00c",
+    });
+    clickOverlay(40, 150);
+    await typeAndCommit("second");
+
+    const [first, second] = texts();
+    expect(first!.fontFamily).toBe("serif");
+    expect(first!.fontSize).toBe(24);
+    expect(first!.style.fill).toBe("#c00");
+    expect(second!.fontFamily).toBe("monospace");
+    expect(second!.fontSize).toBe(30);
+    expect(second!.style.fill).toBe("#00c");
+  });
+
+  it("dropping the colour from the prop makes new text follow the drawing fill again", async () => {
+    render({ color: "#c00" }, { initialStyle: { fill: "#0a0" } as ShapeStyle });
+    await nextFrames();
+    render({ fontSize: 18 }, { initialStyle: { fill: "#0a0" } as ShapeStyle });
+    await nextFrames();
+    expect(ref.current?.getTextStyle()?.color).toBeUndefined();
+  });
+
+  it("ref.setTextStyle changes the style for new text", async () => {
+    render(undefined);
+    await nextFrames();
+    ref.current?.setTextStyle({ fontFamily: "cursive", fontStyle: "italic" });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await nextFrames(2);
+    const cs = getComputedStyle(editor()!);
+    expect(cs.fontFamily).toBe("cursive");
+    expect(cs.fontStyle).toBe("italic");
+    await typeAndCommit("ital");
+    expect(texts()[0]!.fontStyle).toBe("italic");
+  });
+});
+
+describe("double-click to edit", () => {
+  function doubleClick(x: number, y: number): void {
+    const r = canvas().getBoundingClientRect();
+    canvas().dispatchEvent(
+      new MouseEvent("dblclick", {
+        bubbles: true,
+        clientX: r.left + x,
+        clientY: r.top + y,
+      })
+    );
+  }
+
+  it("uses the real width of serif text: a click 10 px past the end opens nothing", async () => {
+    render({ fontFamily: "serif", fontSize: 20 });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await typeAndCommit(LONG);
+    ref.current?.setTool("select");
+    await nextFrames();
+
+    const [shape] = texts();
+    expect(shape).toBeDefined();
+    const ctx = canvas().getContext("2d")!;
+    ctx.font = "20px serif";
+    const measured = ctx.measureText(LONG).width;
+    // The estimate the component used to use is far from the real width
+    expect(Math.abs(LONG.length * 20 * 0.6 - measured)).toBeGreaterThan(20);
+    const bounds = getShapeBounds(shape!, ctx);
+    const midY = shape!.y + bounds.height / 2;
+
+    doubleClick(shape!.x + measured + 10, midY);
+    await nextFrames();
+    expect(editor()).toBeNull();
+    expect(texts()).toHaveLength(1);
+
+    // Near the visible end, inside the text, it opens the editor on it
+    doubleClick(shape!.x + measured - 5, midY);
+    await nextFrames(2);
+    expect(editor()).not.toBeNull();
+    expect(editor()!.textContent).toBe(LONG);
+  });
+
+  it("editing placed text keeps its own font, and cancel puts it back as it was", async () => {
+    render({ fontFamily: "serif", fontSize: 28, color: "#c00", fontWeight: "bold" });
+    await nextFrames();
+    clickOverlay(40, 50);
+    await typeAndCommit("keep me");
+    const original = texts()[0]!;
+
+    // The style for new text moves on; the placed text is edited in its own
+    ref.current?.setTextStyle({ fontFamily: "monospace", fontSize: 12, color: "#00c" });
+    ref.current?.setTool("select");
+    await nextFrames();
+
+    doubleClick(original.x + 5, original.y + 10);
+    await nextFrames(2);
+    const cs = getComputedStyle(editor()!);
+    expect(cs.fontFamily).toBe("serif");
+    expect(cs.fontSize).toBe("28px");
+    expect(cs.fontWeight).toBe("700");
+    expect(cs.color).toBe("rgb(204, 0, 0)");
+
+    await userEvent.keyboard("{Escape}");
+    await nextFrames();
+    expect(editor()).toBeNull();
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toMatchObject({
+      text: "keep me",
+      fontFamily: "serif",
+      fontSize: 28,
+      fontWeight: "bold",
+    });
+    expect(texts()[0]!.style.fill).toBe("#c00");
+  });
+});
