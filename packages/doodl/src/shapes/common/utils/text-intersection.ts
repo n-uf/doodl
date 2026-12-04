@@ -85,7 +85,8 @@ export function getIntersectionArea(a: Bounds, b: Bounds): number {
  *
  * @param textLayer - The text layer DOM element
  * @param scale - Canvas scale factor
- * @param offset - Optional offset for canvas position
+ * @param offset - The text layer's top-left in canvas coordinates, in screen
+ *   pixels (see TextExtractionContext.offset); added, not subtracted
  */
 export function getTextNodes(
   textLayer: HTMLElement,

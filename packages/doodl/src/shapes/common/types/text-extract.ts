@@ -21,7 +21,13 @@ export interface TextExtractionContext {
   textLayer: HTMLElement | null;
   /** Canvas scale factor */
   scale: number;
-  /** Canvas offset relative to text layer */
+  /**
+   * The text layer's top-left in canvas coordinates, in screen pixels
+   * (before dividing by `scale`). Added to a text box's position relative to
+   * the layer: a layer sitting 30px right of and 12px below the canvas origin
+   * has offset `{ x: 30, y: 12 }`. Defaults to `{ x: 0, y: 0 }` (layer and
+   * canvas share a top-left corner).
+   */
   offset?: { x: number; y: number };
 }
 
