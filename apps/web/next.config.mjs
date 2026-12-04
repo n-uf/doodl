@@ -1,3 +1,12 @@
+/** Sample PDFs in public/ (the list is components/studio/samples.ts; the older ones go away with the handbook). */
+const SAMPLE_PDF_FILES = [
+  "try-doodl-guide.pdf",
+  "lumen-q3-2026-product-review.pdf",
+  "sample.pdf",
+  "AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf",
+  "AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XS.pdf",
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: [
@@ -8,6 +17,8 @@ const nextConfig = {
   // Allow iframe embedding from localhost (any port)
   async headers() {
     return [
+      // the sample PDFs of the studio are demo files, not pages: keep them out of search results
+      ...SAMPLE_PDF_FILES.map((file) => ({ source: `/${file}`, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       {
         source: "/:path*",
         headers: [
