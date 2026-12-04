@@ -345,7 +345,7 @@ for (const dpr of [1, 2]) {
       await page.locator(".import textarea").fill(JSON.stringify(edited));
       await page.locator('.import button[type="submit"]').click();
       await page.waitForFunction(() => window.overlay?.state === "idle");
-      expect(await page.locator(".toast").textContent()).toBe("Nothing new to import. Kept your version of 1 note: the file has others with the same id.");
+      expect(await page.locator(".toast").textContent()).toBe("Nothing new to import. Kept your 1 note: the file has others with the same id.");
       expect((await notes(page))[1]!.comment).toBe("Rename to Contact sales");
       expect(errors).toEqual([]);
     });

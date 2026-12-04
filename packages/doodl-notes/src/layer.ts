@@ -33,7 +33,7 @@ import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import type { Note } from "./notes";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
-import { shapesBox, strokePad } from "./shape-geometry";
+import { marksExtent } from "./shape-geometry";
 
 /** Browsers cap a canvas; stay well under the common 16k limit. */
 const MAX_BUFFER = 8192;
@@ -209,7 +209,7 @@ export function createNotesLayer(
     // Read everything first, then write.
     const resolved = resolveTargets(
       list.map((entry) => entry.note.target),
-      { document: doc, ignore: host },
+      { document: doc, ignore: host, reach: list.map((entry) => entry.bounds) },
     );
     const sx = win.scrollX;
     const sy = win.scrollY;
@@ -315,9 +315,8 @@ export function createNotesLayer(
         if (note.kind !== "drawing" || note.mode !== "document") return;
         let entry = entries.get(note.id);
         if (!entry) {
-          const box = shapesBox(note.shapes);
-          if (!box) return;
-          const pad = strokePad(note.shapes);
+          const bounds = marksExtent(note.shapes);
+          if (!bounds) return;
           const canvas = el<HTMLCanvasElement>(doc, "canvas");
           const badge = el<HTMLElement>(doc, "span", { className: "badge" });
           const tag = el<HTMLElement>(doc, "span", { className: "tag", hidden: true });
@@ -331,7 +330,7 @@ export function createNotesLayer(
             badge,
             tag,
             born: Date.now(),
-            bounds: { x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 },
+            bounds,
           };
           entries.set(note.id, entry);
         }

@@ -43,7 +43,7 @@ const cssEscape = (value: string): string => CSS.escape(value);
 import { enclosedElement } from "./enclose";
 import { knownSelectors, statusFromSelectors } from "./notes";
 import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";
-import { MAX_SCALE, MIN_SCALE } from "./project";
+import { MAX_SCALE, MIN_SCALE, anchorScale } from "./project";
 import {
   buildFlow,
   elementText,
@@ -80,7 +80,14 @@ export interface AnchorOptions {
   shapes?: readonly DrawShape[];
 }
 
-export type ResolveOptions = Pick<AnchorOptions, "document" | "ignore">;
+export interface ResolveOptions extends Pick<AnchorOptions, "document" | "ignore"> {
+  /**
+   * For each target (same order), the extent of its note's marks in anchor px (`marksExtent`), or undefined. It
+   * says how far the marks reach past the anchor, which a quote stored beside the anchor needs: without it the
+   * note's placed box is the anchor's box alone.
+   */
+  reach?: readonly (NoteBox | undefined)[];
+}
 
 /** What `resolveTarget` found. */
 export type ResolvedTarget =
@@ -1035,7 +1042,50 @@ function resolveMoved(element: Element, _target: NoteTarget): ResolvedTarget {
   return { status: "moved", element };
 }
 
-function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
+/**
+ * Is the quote, stored beside its anchor (not inside it), still beside it? Some occurrence must match the quote with
+ * its whole prefix and suffix, and lie where the note is placed: its rect must meet the anchor's box grown by the
+ * extent of the note's marks (`reach`, in anchor px, scaled like the marks). So an identical card elsewhere, with the
+ * same price text, is not this note's quote. Rects are read only for occurrences whose context matches.
+ */
+function quoteIsBeside(
+  ctx: ResolveContext,
+  quote: TextQuoteSelector,
+  anchor: Element,
+  target: NoteTarget,
+  reach: NoteBox | undefined,
+): boolean {
+  const exact = normalizeTrim(quote.exact);
+  const prefix = normalizeText(quote.prefix ?? "");
+  const suffix = normalizeText(quote.suffix ?? "");
+  const flow = ctx.flow();
+  const rect = anchor.getBoundingClientRect();
+  const scroll = scrollOf(ctx.doc);
+  const k = anchorScale(rect.width, target.box.width);
+  const [ox, oy] = [rect.left + scroll.x, rect.top + scroll.y];
+  const { x, y, width, height } = reach ?? { x: 0, y: 0, width: 0, height: 0 };
+  const left = ox + Math.min(0, x * k);
+  const top = oy + Math.min(0, y * k);
+  const right = Math.max(rect.right + scroll.x, ox + (x + width) * k);
+  const bottom = Math.max(rect.bottom + scroll.y, oy + (y + height) * k);
+  return findAll(flow.text, exact)
+    .filter((at) => {
+      const m = contextMatch(flow, at, exact.length, prefix, suffix);
+      return m.before === prefix.length && m.after === suffix.length;
+    })
+    .slice(0, MAX_TIED_OCCURRENCES)
+    .some((at) => {
+      const range = rangeFromFlow(ctx.doc, flow, at, at + exact.length);
+      const r = range?.getBoundingClientRect();
+      return (
+        r !== undefined &&
+        overlap(r.left + scroll.x, r.right + scroll.x, left, right) > 0 &&
+        overlap(r.top + scroll.y, r.bottom + scroll.y, top, bottom) > 0
+      );
+    });
+}
+
+function resolveOne(target: NoteTarget, ctx: ResolveContext, reach?: NoteBox): ResolvedTarget {
   const { doc, ignorer } = ctx;
   // No selector this library knows (none, or only types from a later doodl): lost, without a page walk.
   if (statusFromSelectors(target) === "lost") return { status: "lost" };
@@ -1051,12 +1101,13 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
   if (selected && fingerprintOf(elementText(selected, ignorer.self, FINGERPRINT_READ)) === target.fingerprint) {
     // The element must also still say what the note quoted (see `quoteAgreement`). A quote that is not inside
     // the element at all (the marks reached past the anchor, so the quote lies in the text beside it) is
-    // accepted as long as it is still somewhere on the page: it is the words that were rewritten that matter.
-    // This is a deliberate deviation from the council's ruling Q3.1 (which asks for the quote inside the matched
-    // element), accepted by the hub: `createTarget` may store a quote that lies beside its anchor, and the literal
-    // rule would turn such a note into `text` on an untouched page.
+    // accepted only while it is still beside the anchor: an occurrence with its whole prefix and suffix, in the
+    // note's placed box (`quoteIsBeside`). This deviates from the council's ruling Q3.1 (the quote inside the
+    // matched element), as the hub accepted, because `createTarget` may store a quote that lies beside its anchor,
+    // and the literal rule would turn such a note into `text` on an untouched page. An identical block elsewhere
+    // does not count, so a positional selector that shifted onto the wrong card falls to `text`.
     const agrees = quoteAgreement(ctx, selected, quoteSelector);
-    if (agrees === "holds" || (agrees === "absent" && quoteSelector && findQuote(ctx, quoteSelector, target.box))) {
+    if (agrees === "holds" || (agrees === "absent" && quoteSelector && quoteIsBeside(ctx, quoteSelector, selected, target, reach))) {
       return { status: "exact", element: selected };
     }
   }
@@ -1088,7 +1139,7 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
  */
 export function resolveTargets(targets: readonly NoteTarget[], options: ResolveOptions = {}): ResolvedTarget[] {
   const ctx = makeResolveContext(options);
-  return targets.map((target) => resolveOne(target, ctx));
+  return targets.map((target, i) => resolveOne(target, ctx, options.reach?.[i]));
 }
 
 /** One note: `resolveTargets` for a single target. */

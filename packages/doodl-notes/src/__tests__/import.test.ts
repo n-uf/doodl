@@ -43,7 +43,7 @@ describe("mergeNotes", () => {
     expect(result.ok).toBe(true);
     expect(result.added).toBe(1);
     expect(result.document.notes[1]!.comment).toBe("Changed on this page");
-    expect(result.message).toBe("Imported 1 note. Kept your version of 1 note: the file has others with the same id.");
+    expect(result.message).toBe("Imported 1 note. Kept your 1 note: the file has others with the same id.");
   });
 
   it("changes nothing and says why when the text is not a notes file", () => {
@@ -82,7 +82,7 @@ describe("mergeNotes", () => {
     const current = { ...empty(), unsupported: [{ id: full.notes[0]!.id, kind: "sticker", mode: "document", comment: "newer" }] };
     const first = mergeNotes(current, text);
     expect(first.added).toBe(2);
-    expect(first.message).toBe("Imported 2 notes. Kept your version of 1 note: the file has others with the same id.");
+    expect(first.message).toBe("Imported 2 notes. Kept your 1 note: the file has others with the same id.");
     const everyId = (doc: NotesDocument) => [...doc.notes.map((note) => note.id), ...(doc.unsupported ?? []).map((note) => note.id as string)];
     expect(new Set(everyId(first.document)).size).toBe(everyId(first.document).length);
     // A file that has the same id as a known note and as a note of a newer kind.
