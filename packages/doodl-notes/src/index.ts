@@ -4,9 +4,12 @@ export {
   NotesFormatError,
   cleanPageUrl,
   createNotesDocument,
+  isKnownSelector,
+  knownSelectors,
   migrate,
   parseNotes,
   serializeNotes,
+  statusFromSelectors,
 } from "./notes";
 export { buildAgentBrief } from "./agent-brief";
 export {
@@ -22,6 +25,7 @@ export {
 export type { AnchorRect, Point } from "./project";
 export type {
   CssSelector,
+  KnownSelector,
   Note,
   NoteBox,
   NoteElementFacts,
@@ -34,4 +38,5 @@ export type {
   NotesPage,
   PlacementMode,
   TextQuoteSelector,
+  UnknownSelector,
 } from "./notes";

@@ -43,6 +43,30 @@ describe("agent brief: golden test", () => {
   });
 });
 
+describe("agent brief: unknown selector types", () => {
+  const xpath = { type: "XPathSelector", value: "//main/section[2]/a" };
+
+  it("still prints, uses only the known selectors, and keeps the unknown one in the attached JSON", () => {
+    const raw = JSON.parse(notesText);
+    raw.notes[0].target.selectors.unshift(xpath);
+    const doc = parseNotes(raw);
+    const brief = buildAgentBrief(doc);
+    expect(brief).toContain("- Selector: `main section:nth-of-type(2) a.cta`");
+    expect(brief).not.toContain("- Selector: `//main");
+    const match = /```json\n([\s\S]*)\n```\n$/.exec(brief);
+    expect(parseNotes(match?.[1])).toEqual(doc);
+    expect(match?.[1]).toContain('"XPathSelector"');
+  });
+
+  it("prints a note whose only selector is unknown, without a selector line", () => {
+    const raw = JSON.parse(notesText);
+    raw.notes[0].target.selectors = [xpath];
+    const first = buildAgentBrief(parseNotes(raw)).split("\n## Note 2")[0] ?? "";
+    expect(first).toContain("## Note 1 of 3");
+    expect(first).not.toContain("- Selector:");
+  });
+});
+
 describe("agent brief: fields", () => {
   const brief = buildAgentBrief(parseNotes(notesText));
 

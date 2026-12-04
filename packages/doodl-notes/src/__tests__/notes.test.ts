@@ -7,9 +7,12 @@ import {
   NotesFormatError,
   cleanPageUrl,
   createNotesDocument,
+  isKnownSelector,
+  knownSelectors,
   migrate,
   parseNotes,
   serializeNotes,
+  statusFromSelectors,
 } from "../notes";
 
 const fixtureText = readFileSync(join(__dirname, "fixtures", "example-notes.json"), "utf8");
@@ -92,7 +95,7 @@ describe("parseNotes: rejects what it cannot read", () => {
     expect(() => parseNotes(doc)).toThrow("notes[1].target.box.width must be a finite number");
   });
 
-  it("rejects an unknown note kind, mode and selector type", () => {
+  it("rejects an unknown note kind and mode", () => {
     const kind = fixture();
     kind.notes[0].kind = "sticker";
     expect(() => parseNotes(kind)).toThrow(/notes\[0\]\.kind must be one of "drawing", "highlight"/);
@@ -100,10 +103,16 @@ describe("parseNotes: rejects what it cannot read", () => {
     const mode = fixture();
     mode.notes[0].mode = "sticky";
     expect(() => parseNotes(mode)).toThrow(/notes\[0\]\.mode must be one of/);
+  });
 
-    const selector = fixture();
-    selector.notes[0].target.selectors[0].type = "XPathSelector";
-    expect(() => parseNotes(selector)).toThrow(/selectors\[0\]\.type must be/);
+  it("rejects a selector with no string type, and a known selector with a bad field", () => {
+    const noType = fixture();
+    delete noType.notes[0].target.selectors[0].type;
+    expect(() => parseNotes(noType)).toThrow("notes[0].target.selectors[0].type must be a string");
+
+    const badValue = fixture();
+    badValue.notes[0].target.selectors[0].value = 7;
+    expect(() => parseNotes(badValue)).toThrow("notes[0].target.selectors[0].value must be a string");
   });
 
   it("rejects a shape without id, type or style", () => {
@@ -162,6 +171,48 @@ describe("parseNotes: rejects what it cannot read", () => {
     const doc = fixture();
     doc.notes[0].status = "missing";
     expect(() => parseNotes(doc)).toThrow(/status must be one of/);
+  });
+});
+
+describe("tolerant selectors", () => {
+  const xpath = { type: "XPathSelector", value: "//main/section[2]/a", refinedBy: { type: "TextPositionSelector", start: 4, end: 9 } };
+
+  it("keeps an unknown selector type and round-trips it, in file order", () => {
+    const doc = fixture();
+    doc.notes[0].target.selectors.splice(1, 0, xpath);
+    const parsed = parseNotes(doc);
+    expect(parsed.notes[0]?.target.selectors).toHaveLength(3);
+    expect(parsed.notes[0]?.target.selectors[1]).toEqual(xpath);
+    expect(JSON.parse(serializeNotes(parsed))).toEqual(doc);
+    expect(parseNotes(serializeNotes(parsed))).toEqual(parsed);
+  });
+
+  it("tells known from unknown selectors, and resolution sees only the known ones", () => {
+    const doc = fixture();
+    doc.notes[0].target.selectors.splice(1, 0, xpath);
+    const target = parseNotes(doc).notes[0]!.target;
+    expect(target.selectors.map(isKnownSelector)).toEqual([true, false, true]);
+    expect(knownSelectors(target).map((s) => s.type)).toEqual(["CssSelector", "TextQuoteSelector"]);
+    expect(statusFromSelectors(target)).toBeUndefined();
+  });
+
+  it("treats a note whose only selectors are unknown as lost", () => {
+    const doc = fixture();
+    doc.notes[0].target.selectors = [xpath, { type: "RangeSelector" }];
+    const target = parseNotes(doc).notes[0]!.target;
+    expect(target.selectors).toHaveLength(2);
+    expect(knownSelectors(target)).toEqual([]);
+    expect(statusFromSelectors(target)).toBe("lost");
+  });
+
+  it("treats a note with no selectors as lost", () => {
+    expect(statusFromSelectors({ selectors: [] })).toBe("lost");
+  });
+
+  it("still checks the fields of a known selector type", () => {
+    const doc = fixture();
+    doc.notes[0].target.selectors[1] = { type: "TextQuoteSelector" };
+    expect(() => parseNotes(doc)).toThrow("selectors[1].exact must be a string");
   });
 });
 
