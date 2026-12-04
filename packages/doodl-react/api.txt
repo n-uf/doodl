@@ -13,6 +13,7 @@ value DRAW_TOOL_ICONS
 value DocumentAnnotationManager
 value Doodl
 value DoodlComponent
+value GENERIC_FONT_FAMILIES <- @n-uf/doodl
 value GlobalHistoryManager
 value PageAnnotationController
 value PageAnnotationLayer
@@ -66,6 +67,7 @@ type SerializedPageAnnotations
 type ShapeStyle <- @n-uf/doodl
 type TextEditorProps
 type TextEditorState
+type TextStyle <- @n-uf/doodl
 type ToToolItemsOptions
 type ToolIconRenderer
 type ToolIconState
