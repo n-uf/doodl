@@ -12,13 +12,20 @@
 // `CALENDAR_VERSION_CURRENT=YY.M.R`.
 
 import { execFileSync } from "node:child_process";
-import { BURNED_VERSIONS, checkLockstep, listReleasePackages } from "./release-packages.mjs";
+import { BURNED_VERSIONS, checkPackages, listReleasePackages } from "./release-packages.mjs";
 
-const packages = listReleasePackages();
+let packages;
+try {
+  packages = listReleasePackages();
+} catch (error) {
+  // A dependency cycle, a public package on a private one, an unreadable manifest
+  console.error(`Cannot work out which packages to release: ${error.message}`);
+  process.exit(1);
+}
 
-const lockstepProblem = checkLockstep(packages);
-if (lockstepProblem || packages.length === 0) {
-  console.error(lockstepProblem ?? "No public, non-frozen package found under packages/.");
+const problems = checkPackages(packages);
+if (problems.length > 0) {
+  for (const problem of problems) console.error(problem);
   process.exit(1);
 }
 const versions = new Set(packages.map(({ manifest }) => manifest.version));
