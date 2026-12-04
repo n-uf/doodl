@@ -289,7 +289,12 @@ export class Doodl {
         onDblClick: this._handleDblClick.bind(this),
         onHover: this._handleMouseHover.bind(this),
       },
-      { scale, disabled: false, clamp: options.clampInput ?? true }
+      {
+        scale,
+        disabled: false,
+        clamp: options.clampInput ?? true,
+        getDevicePixelRatio: () => this._renderDriver.getDevicePixelRatio(),
+      }
     );
 
     // Create keyboard driver (Escape still useful in readOnly; mutations gated)

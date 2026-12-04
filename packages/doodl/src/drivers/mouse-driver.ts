@@ -30,6 +30,14 @@ export interface MouseDriverOptions {
   disabled?: boolean;
   /** Clamp points to canvas bounds (default: true) */
   clamp?: boolean;
+  /**
+   * Device pixel ratio the canvas buffer is sized with (default: 1).
+   *
+   * With high-DPI rendering `canvas.width` is the PHYSICAL size
+   * (logical * dpr), so clamping needs the ratio to get back to logical
+   * units. Read on every pointer event, so it follows setDimensions().
+   */
+  getDevicePixelRatio?: () => number;
 }
 
 // =============================================================================
@@ -45,6 +53,7 @@ export class MouseDriver {
   private _scale = 1;
   private _disabled = false;
   private _clamp = true;
+  private _dprProvider: (() => number) | undefined;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers (for cleanup)
@@ -64,6 +73,7 @@ export class MouseDriver {
     this._scale = options.scale ?? 1;
     this._disabled = options.disabled ?? false;
     this._clamp = options.clamp ?? true;
+    this._dprProvider = options.getDevicePixelRatio;
 
     // Bind handlers
     this._boundHandleMouseDown = this._handleMouseDown.bind(this);
@@ -124,14 +134,20 @@ export class MouseDriver {
     let y = (clientY - rect.top) / this._scale;
 
     if (this._clamp) {
-      // Clamp to LOGICAL bounds (canvas pixel size / scale)
-      const logicalWidth = this._canvas.width / this._scale;
-      const logicalHeight = this._canvas.height / this._scale;
+      // Clamp to LOGICAL bounds: the buffer is physical (logical * dpr)
+      const dpr = this._getDevicePixelRatio();
+      const logicalWidth = this._canvas.width / dpr / this._scale;
+      const logicalHeight = this._canvas.height / dpr / this._scale;
       x = Math.max(0, Math.min(logicalWidth, x));
       y = Math.max(0, Math.min(logicalHeight, y));
     }
 
     return { x, y };
+  }
+
+  private _getDevicePixelRatio(): number {
+    const dpr = this._dprProvider?.() ?? 1;
+    return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   }
 
   private _updateModifiers(e: MouseEvent): void {
