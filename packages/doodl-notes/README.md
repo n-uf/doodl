@@ -152,7 +152,7 @@ added or changed), with coordinates in whole px and freehand paths simplified at
 with the mouse) comes to about 4,000 characters.
 
 > Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link
-> can end up in chat logs and browser history.
+> can end up in chat logs and browser history, and scripts on the page may record the address.
 
 (The button's tooltip says this, and so does the message after the copy.) A link over 8,000 characters is refused with
 a pointer to "Download notes", the file export. It carries the page's full address, query string included, so read it
@@ -163,7 +163,12 @@ Opening a link:
 - The overlay reads a `#doodl=` fragment when it mounts and removes **only that fragment** from the address, with one
   `history.replaceState` (the current state kept): the path, the query and anything before it in the fragment (`#/pricing`,
   `#pricing`) stay. `pushState` and `replaceState` are not patched. The fragment never reaches a server (browsers do
-  not send it, and the overlay takes it off before the page's own scripts could).
+  not send it in a request or a Referer).
+- **It is taken off at mount, not before.** A script that ran before the overlay (a router, analytics, session replay,
+  an error reporter) has already read the full address, and so has any script of an app whose overlay mounts later:
+  with the React entry the overlay loads after the app's own code, so the app has seen the link. To keep the fragment
+  from scripts you control, put `embed.js` first in `<head>`, before every other script. Scripts of third parties that
+  record the address are the reason the warning above says "may record".
 - The notes are shown **read-only** over the page, with a bar that says so and two buttons: "Import to edit" merges
   them through the same path as "Import notes" (by note id: yours are kept), and "Close" drops them. Until then they are
   not saved and not exported, and notes you already have (the same id) are not shown twice.
@@ -175,7 +180,7 @@ Opening a link:
   found when they are not on this page).
 
 **Hash-routed apps.** A router that reads `location.hash` before the overlay's script has run sees `#/pricing#doodl=…`
-and can mis-route. Put the `embed.js` tag before the router's script (or mount before the router starts): the overlay
+and can mis-route. Put the `embed.js` tag first in `<head>`, before the router's script (or mount before the router starts): the overlay
 then takes its fragment off first, and the router sees `#/pricing`. A test covers both orders.
 
 ### What the agent gets
