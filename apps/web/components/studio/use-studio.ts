@@ -36,6 +36,7 @@ import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
   type FlashRect,
+  type ImportResult,
   type PanelTab,
   type PdfView,
   type ShapeEntry,
@@ -743,7 +744,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
 
   // ── data / export / save ────────────────────────────────────────────────
   const json = useMemo(() => {
-    if (doc === "memo") return JSON.stringify({ shapes: memoShapes }, null, 2);
+    // the core's own export: versioned, and without temporary shapes (a half-drawn polygon)
+    if (doc === "memo") {
+      const own = doodlRef.current?.exportJSON();
+      return own ? JSON.stringify(JSON.parse(own), null, 2) : JSON.stringify({ shapes: memoShapes }, null, 2);
+    }
     const pages = [...annotations.entries()]
       .filter(([, shapes]) => shapes.length > 0)
       .sort(([a], [b]) => a - b)
@@ -751,17 +756,20 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     return JSON.stringify({ version: 1, pages }, null, 2);
   }, [doc, memoShapes, annotations]);
   const importJson = useCallback(
-    (text: string): boolean => {
+    (text: string): ImportResult => {
+      const invalid: ImportResult = { ok: false, message: "That is not valid doodl JSON" };
       try {
         if (doc === "memo") {
-          const parsed = JSON.parse(text) as { shapes?: unknown };
-          if (!parsed || !Array.isArray(parsed.shapes)) return false;
-          doodlRef.current?.importJSON(text);
-          return true;
+          // the core reads the file (an older one is converted, invalid shapes are skipped and counted, a newer one throws)
+          const instance = doodlRef.current?.doodl;
+          if (!instance) return { ok: false, message: "The document is not ready yet" };
+          const { dropped } = instance.importJSON(text);
+          return { ok: true, dropped };
         }
-        return importAnnotations(text);
-      } catch {
-        return false;
+        return importAnnotations(text) ? { ok: true, dropped: 0 } : invalid;
+      } catch (e) {
+        // the core's own words, e.g. "This drawing was made by a newer doodl ... Update @n-uf/doodl"
+        return e instanceof Error && e.message ? { ok: false, message: e.message } : invalid;
       }
     },
     [doc, importAnnotations],

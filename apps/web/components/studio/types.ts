@@ -13,6 +13,9 @@ export type ThemeMode = "light" | "dark";
 export type SpaceId = "dusk" | "ocean" | "sage";
 /** The memo (text document) or a PDF (the bundled sample, or a file the visitor opened). */
 export type DocKind = "memo" | "pdf";
+
+/** The outcome of the Data panel's Import: loaded (with the count of shapes the core skipped) or refused with a reason. */
+export type ImportResult = { ok: true; dropped: number } | { ok: false; message: string };
 export type PdfView = "single" | "scroll";
 export type PanelTab = "data" | "fx" | "keys";
 
@@ -152,8 +155,8 @@ export interface StudioApi {
   resetLayout: () => void;
   /** Live JSON of the open document (the doodl state format) */
   json: string;
-  /** Load JSON into the open document; returns false when it is not valid */
-  importJson: (text: string) => boolean;
+  /** Load JSON into the open document: how many shapes the core left out, or why nothing was loaded (a newer file says "Update @n-uf/doodl") */
+  importJson: (text: string) => ImportResult;
   /** Copy the state JSON to the clipboard and toast */
   exportJson: () => void;
   /** Save button shows only when shapes exist */
