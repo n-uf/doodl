@@ -23,6 +23,12 @@ importers:
       '@n-uf/doodl-go':
         specifier: workspace:*
         version: link:../../packages/doodl-go
+      '@n-uf/doodl-react':
+        specifier: workspace:*
+        version: link:../../packages/doodl-react
+      '@n-uf/doodl-react-pdf':
+        specifier: workspace:*
+        version: link:../../packages/doodl-react-pdf
       '@vercel/analytics':
         specifier: 2.0.1
         version: 2.0.1(next@16.2.12(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
