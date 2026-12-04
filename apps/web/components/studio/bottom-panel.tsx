@@ -2,8 +2,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { popupRect } from "./floats/float-layout";
 import { Icon } from "./icons";
 import { INKS, TOOLS, type StudioApi } from "./types";
+
+/** Space kept between the colour popover and the screen edge. */
+const POPUP_MARGIN = 8;
 
 const hex = (c: string) => c.replace("#", "");
 const isNone = (c: string | undefined) => c === undefined || c === "none";
@@ -64,7 +68,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const opacity = Math.round((style.fillOpacity ?? 1) * 100);
 
   const [palFor, setPalFor] = useState<PalFor | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
   const [hexText, setHexText] = useState("");
   const palRef = useRef<HTMLDivElement>(null);
   const anchors = useRef<Record<PalFor, HTMLButtonElement | null>>({ stroke: null, fill: null });
@@ -85,12 +89,13 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     const anchor = anchors.current[palFor];
     if (!pal || !anchor) return;
     const a = anchor.getBoundingClientRect();
-    const w = pal.offsetWidth;
-    const h = pal.offsetHeight;
-    setPos({
-      left: Math.max(8, Math.min(a.left - 6, window.innerWidth - w - 8)),
-      top: Math.max(8, a.top - h - 10),
-    });
+    // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
+    const r = popupRect(
+      { x: a.left, y: a.top, w: a.width, h: a.height },
+      { w: pal.offsetWidth, h: pal.offsetHeight },
+      { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN },
+    );
+    setPos({ left: r.x, top: r.y, maxHeight: r.h < pal.offsetHeight ? r.h : undefined });
   }, [palFor]);
 
   useEffect(() => {
@@ -219,7 +224,14 @@ export function BottomPanel({ api }: { api: StudioApi }) {
             role="dialog"
             aria-label="Colour"
             ref={palRef}
-            style={{ position: "fixed", left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }}
+            style={{
+              position: "fixed",
+              left: pos?.left ?? 0,
+              top: pos?.top ?? 0,
+              maxHeight: pos?.maxHeight,
+              overflowY: pos?.maxHeight ? "auto" : undefined,
+              visibility: pos ? "visible" : "hidden",
+            }}
           >
             <div className="grid" id="palgrid">
               {INKS.map((c) => (
