@@ -273,12 +273,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const stylePatchRef = useRef<{ patch: Partial<ShapeStyle>; timer: ReturnType<typeof setTimeout> | null }>({ patch: {}, timer: null });
 
   // ── text notes' font ────────────────────────────────────────────────────
-  // INTERIM: the library cannot yet be told which font a new note gets (the libraries hub has been asked for a generic
-  // text style). Until it lands the studio patches the note itself right after it is created, and the selected note
-  // when the choice changes. The colour is the style's fill and needs no patch.
+  // The picker's choice is the library's text style for the next note (the memo's <Doodl textStyle>); the colour is the
+  // line colour, which the library follows while no text colour is set. A note that is already placed is changed here:
+  // the library's text style applies to the next note only.
   const [textStyle, setTextStyleState] = useState<TextStyleChoice>({ family: FONT_FAMILIES[0]!.family, size: 16 });
   const textStyleRef = useRef(textStyle);
-  const seenText = useRef<Set<string>>(new Set());
   const restyleText = useCallback(
     (kind: DocKind, page: number | undefined, ids: string[], font: TextStyleChoice) => {
       if (!ids.length) return;
@@ -292,15 +291,6 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       });
     },
     [ctrlOf],
-  );
-  const noteNewText = useCallback(
-    (kind: DocKind, page: number | undefined, shapes: DrawShape[]) => {
-      const fresh = shapes.filter((sh) => sh.type === "text" && !seenText.current.has(sh.id)).map((sh) => sh.id);
-      fresh.forEach((id) => seenText.current.add(id));
-      // only a note placed just now with the Text tool takes the chosen font (not a loaded or imported one)
-      if (toolRef.current === "text") restyleText(kind, page, fresh, textStyleRef.current);
-    },
-    [restyleText],
   );
 
   styleSelectedRef.current = (patch) => {
@@ -571,11 +561,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const onMemoShapes = useCallback(
     (raw: DrawShape[]) => {
       const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
-      noteNewText("memo", undefined, shapes);
       setMemoShapes(shapes);
       autosaveShapes("memo", shapes);
     },
-    [autosaveShapes, noteNewText],
+    [autosaveShapes],
   );
   const onMemoSelection = useCallback((ids: string[]) => setMemoSel(ids), []);
   const onMemoHistory = useCallback((h: { canUndo: boolean; canRedo: boolean }) => setMemoHist(h), []);
@@ -592,7 +581,6 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     (p: number, raw: DrawShape[]) => {
       lastEdited.current = p;
       const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
-      noteNewText("pdf", p, shapes);
       const next = new Map(annotationsRef.current);
       if (shapes.length) next.set(p, shapes);
       else next.delete(p);
@@ -600,7 +588,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       setPageAnnotations(p, shapes);
       autosaveShapes("pdf", [...next.keys()].sort((a, b) => a - b).flatMap((k) => next.get(k) ?? []));
     },
-    [setPageAnnotations, autosaveShapes, noteNewText],
+    [setPageAnnotations, autosaveShapes],
   );
   const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
     setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
