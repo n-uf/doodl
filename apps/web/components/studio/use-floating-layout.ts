@@ -34,10 +34,16 @@ import {
 import { PHONE_QUERY } from "./use-media-query";
 
 const KEY = "doodl-studio-layout";
-/** Which floats stand up (`{ addr: 1, ... }`), remembered like their positions. */
+/** The user's orientation per float (`{ addr: 0, tools: 1, ... }`, 1 = vertical, 0 = horizontal), remembered like their positions. No entry: the default. */
 const ROT_KEY = "doodl-studio-rot";
 /** The floats that can turn into a vertical form. The Data / Marker FX / Shortcuts sheet stays as it is. */
 const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "status", "tools"];
+/**
+ * The default arrangement (owner's): the tools as a dock at the left edge, the document and action pills and the status
+ * chip standing up on the right; the PDF bar and the find bar lie flat at the top left. studio.css has the matching
+ * homes and the markup carries data-vert for these four, so the first paint is already this layout.
+ */
+const DEFAULT_VERT: Partial<Record<FloatId, boolean>> = { addr: true, actions: true, status: true, tools: true };
 /** A dragged float stands up when the pointer is within ENTER px of a side edge of the card, and lies down again beyond LEAVE px. */
 const ROT_ENTER = 70;
 const ROT_LEAVE = 200;
@@ -77,10 +83,10 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     } catch {
       /* no or unreadable store: every float starts at home */
     }
-    let rot: Partial<Record<FloatId, 1>> = {};
+    let rot: Partial<Record<FloatId, 0 | 1>> = {};
     try {
       const raw = JSON.parse(localStorage.getItem(ROT_KEY) ?? "null") as Record<string, unknown> | null;
-      for (const f of ROTATABLE) if (raw && raw[f] === 1) rot[f] = 1;
+      for (const f of ROTATABLE) if (raw && (raw[f] === 1 || raw[f] === 0)) rot[f] = raw[f] as 0 | 1;
     } catch {
       /* no or unreadable store: every float lies flat */
     }
@@ -131,7 +137,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         const e = elOf(f);
         if (!e || e.offsetParent === null) continue;
         // the user's choice first, then the room: no room across stands it up, no room down lays it down
-        const wanted = !!rot[f];
+        const wanted = rot[f] === undefined ? !!DEFAULT_VERT[f] : rot[f] === 1;
         setVert(e, wanted);
         let vert = wanted;
         if (!wanted && e.offsetWidth > roomW) vert = true;
@@ -249,8 +255,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
           const up = e.hasAttribute("data-vert");
           if ((!up && near < ROT_ENTER) || (up && near > ROT_LEAVE)) {
             setVert(e, !up);
-            if (up) rot = Object.fromEntries(Object.entries(rot).filter(([k]) => k !== f));
-            else rot = { ...rot, [f]: 1 };
+            rot = { ...rot, [f]: up ? 0 : 1 };
             home = homeOf(e);
             // the new shape is centred on the pointer (the old shape's grab point means nothing on a different shape)
             const nr = e.getBoundingClientRect();
@@ -325,7 +330,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     const dbl = (ev: MouseEvent) => {
       if (phone.matches) return;
       const hit = target(ev);
-      if (!hit || !(anchors[hit.f] || rot[hit.f])) return;
+      if (!hit || !(anchors[hit.f] || rot[hit.f] !== undefined)) return;
       // at tablet widths the header pill is a button that opens the drawer; a double click would only flash it
       if (hit.e.getAttribute("role") === "button") return;
       // back home: position and orientation

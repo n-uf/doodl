@@ -137,7 +137,9 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [space, setSpaceState] = useState<SpaceId>("dusk");
   const manualSpace = useRef(false);
-  const [collapsed, setCollapsed] = useState(false);
+  // The sidebar starts hidden on a wide screen (the owner's default; CSS only collapses it from 901 px up); a choice
+  // made with the buttons or the \ key is remembered and wins.
+  const [collapsed, setCollapsed] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -155,8 +157,9 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (!raw) return;
-      const p = JSON.parse(raw) as { theme?: ThemeMode; space?: SpaceId };
-      if (p.theme === "light" || p.theme === "dark") setTheme(p.theme); // eslint-disable-line react-hooks/set-state-in-effect
+      const p = JSON.parse(raw) as { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean };
+      if (typeof p.collapsed === "boolean") setCollapsed(p.collapsed); // eslint-disable-line react-hooks/set-state-in-effect
+      if (p.theme === "light" || p.theme === "dark") setTheme(p.theme);
       if (p.space === "dusk" || p.space === "ocean" || p.space === "sage") {
         manualSpace.current = true;
         setSpaceState(p.space);
@@ -165,7 +168,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       /* private mode: preferences simply do not stick */
     }
   }, []);
-  const savePrefs = useCallback((patch: { theme?: ThemeMode; space?: SpaceId }) => {
+  const savePrefs = useCallback((patch: { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean }) => {
     try {
       const cur = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as object;
       localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
@@ -173,6 +176,13 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       /* ignore */
     }
   }, []);
+  const setCollapsedSaved = useCallback(
+    (v: boolean) => {
+      setCollapsed(v);
+      savePrefs({ collapsed: v });
+    },
+    [savePrefs],
+  );
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
       const n: ThemeMode = t === "dark" ? "light" : "dark";
@@ -846,7 +856,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       if (typing || e.defaultPrevented) return;
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === "\\" && !k.isNarrow) {
         e.preventDefault();
-        setCollapsed(!k.collapsed);
+        setCollapsedSaved(!k.collapsed);
         return;
       }
       if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !e.isComposing) {
@@ -870,7 +880,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setTool]);
+  }, [setTool, setCollapsedSaved]);
 
   // Every Doodl instance (the hidden memo, each mounted PDF page) listens for Undo / Redo / Delete on the window, so a
   // key press would act on all of them. The studio takes these keys first, in the capture phase, and runs them on the
@@ -925,7 +935,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     space,
     setSpace,
     collapsed,
-    setCollapsed,
+    setCollapsed: setCollapsedSaved,
     drawer,
     setDrawer,
     panel,
