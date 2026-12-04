@@ -44,7 +44,7 @@ import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import type { Note } from "./notes";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
-import { pinOf } from "./scroll";
+import { pinOf, resolvable } from "./scroll";
 import type { Pin } from "./scroll";
 import { marksExtent } from "./shape-geometry";
 
@@ -243,10 +243,10 @@ export function createNotesLayer(
   /** Listen to the scrollers of the pinned notes that are placed, and to nothing else. */
   function syncFollowed(): void {
     const want = new Set<EventTarget>();
-    for (const { pin, note } of entries.values()) {
+    for (const { pin } of entries.values()) {
       pin?.scrollers.forEach((scroller) => want.add(scroller));
-      // A fixed note: the page's own scroll moves its anchor if the anchor is sticky (and costs nothing if not).
-      if (pin && note.mode === "fixed") want.add(win);
+      // The page's own scroll matters to a note on a sticky element only (it moves until it sticks).
+      if (pin?.sticky) want.add(win);
     }
     for (const target of followed) if (!want.has(target)) target.removeEventListener("scroll", onScroll);
     // Adding a listener that is already there does nothing.
@@ -270,8 +270,11 @@ export function createNotesLayer(
     if (!ctx) return;
     ctx.setTransform(k, 0, 0, k, -entry.bounds.x * k, -entry.bounds.y * k);
     if (entry.rects) {
+      // One path, filled once: rectangles that overlap (nested inline boxes) do not darken.
       ctx.fillStyle = "rgba(255,200,0,.4)"; // translucent, so the text shows through
-      for (const rect of entry.rects) ctx.fillRect(...rect);
+      ctx.beginPath();
+      for (const rect of entry.rects) ctx.rect(...rect);
+      ctx.fill();
     } else {
       renderShapes(
         ctx,
@@ -299,7 +302,7 @@ export function createNotesLayer(
     // Read everything first, then write.
     const highlights = list.map((entry) => entry.note.kind === "highlight");
     const resolved = resolveTargets(
-      list.map((entry) => entry.note.target),
+      list.map((entry) => resolvable(entry.note, win)),
       { document: doc, ignore: host, reach: list.map((entry) => entry.bounds), ranges: highlights },
     );
     const sx = win.scrollX;
@@ -346,8 +349,9 @@ export function createNotesLayer(
         // Lost: drawn dashed where it was recorded, scaled by the window width over the recorded one, and kept inside
         // the page (so it adds no scroll size). Nothing else to compare: only a node, class or attribute change can
         // bring a missing element back, and those schedule a placement by themselves.
-        // (A highlight has no marks to dash: its badge shows where its anchor was.)
+        // (A highlight has no marks to dash: it loses its rectangles, and only its badge shows where its anchor was.)
         lostIds.add(note.id);
+        if (highlight) entry.rects = undefined;
         const s = win.innerWidth / note.viewport.width;
         const { box } = note.target;
         const { bounds } = entry;
@@ -381,7 +385,8 @@ export function createNotesLayer(
         scale = anchorScale(rect.width, note.target.box.width);
       }
       entry.subject = subject;
-      if (note.mode !== "document") entry.pin = pinOf(result.element);
+      // A highlight's anchor may be the panel itself (a selection across its paragraphs): it counts as in it.
+      if (note.mode !== "document") entry.pin = pinOf(result.element, highlight);
       const at = spot(entry, rect, scale);
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
@@ -456,6 +461,7 @@ export function createNotesLayer(
     destroy() {
       destroyed = true;
       if (frame) win.cancelAnimationFrame(frame);
+      if (followFrame) win.cancelAnimationFrame(followFrame);
       entries.clear();
       stopWatching();
       container.remove();

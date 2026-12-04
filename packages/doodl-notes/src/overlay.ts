@@ -484,6 +484,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (A selection that is not collapsed has a range.)
     const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
     if (!range || [doc.activeElement, range.startContainer, range.endContainer].some(isTypingTarget)) return;
+    // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is made on.
+    changePath(pagePath(win.location));
 
     const rect = range.getBoundingClientRect();
     // (For a range, `createTarget` does not read the box: the anchor and the quote come from the range.)
@@ -496,7 +498,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** A note on `anchor`, in the placement mode its ancestors give it. A `fixed` note records its anchor's box in viewport px. */
   function newNote(anchor: Element, target: Note["target"], shapes: DrawShape[], words?: string): Note {
-    const { mode } = pinOf(anchor);
+    // (A highlight's anchor may be the panel itself, and then it is in it.)
+    const { mode } = pinOf(anchor, shapes.length === 0);
     if (mode === "fixed") [target.box.x, target.box.y] = [target.box.x - win.scrollX, target.box.y - win.scrollY];
     return {
       id: newId(win),
