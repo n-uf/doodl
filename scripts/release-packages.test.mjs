@@ -16,8 +16,8 @@ import {
   checkTarball,
   isNotFound,
   listReleasePackages,
-  npmHasPackage,
   npmHasVersion,
+  npmPublicationState,
   orderByPublication,
   sortByDependencies,
   unpublishedPackages,
@@ -66,7 +66,9 @@ const at = spec.lastIndexOf("@");
 const name = at > 0 ? spec.slice(0, at) : spec;
 const found = at > 0 ? known.includes(spec) : known.some((entry) => entry.startsWith(name + "@"));
 if (!found) { console.error("npm error code E404\\nnpm error 404 No match found for " + spec); process.exit(1); }
-console.log(process.env.FAKE_NPM_ANSWER ?? (field === "version" ? spec.slice(at + 1) : name));
+const versions = known.filter((entry) => entry.startsWith(name + "@")).map((entry) => entry.slice(name.length + 1));
+const answer = field === "version" ? spec.slice(at + 1) : field === "versions" ? JSON.stringify(versions.length === 1 ? versions[0] : versions) : name;
+console.log(process.env.FAKE_NPM_ANSWER ?? answer);
 `,
   );
   chmodSync(fake, 0o755);
@@ -198,7 +200,7 @@ test("first publishes go last, keeping dependency order; established packages ma
   });
   assert.throws(
     () => orderByPublication(dependsOnNew, (name) => name !== "@n-uf/doodl-notes"),
-    /@n-uf\/doodl-react is already on npmjs but depends on @n-uf\/doodl-notes, which has never been published/,
+    /@n-uf\/doodl-react is already on npmjs but depends on @n-uf\/doodl-notes, which has no published version there \(none, or only 0\.0\.0-bootstrap\)/,
   );
 });
 
@@ -252,17 +254,46 @@ test("npm lookups: found, not found, and the not-found parsing", () => {
     assert.equal(npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), true);
     assert.equal(npmHasVersion("@n-uf/doodl", "26.12.0", NPMJS), false);
     assert.equal(npmHasVersion("@n-uf/other", "26.11.1", NPMJS), false);
-    assert.equal(npmHasPackage("@n-uf/doodl", NPMJS), true);
-    assert.equal(npmHasPackage("@n-uf/other", NPMJS), false);
+    assert.equal(npmPublicationState("@n-uf/doodl", NPMJS), "established");
+    assert.equal(npmPublicationState("@n-uf/other", NPMJS), "none");
   });
   // A network failure is an error, never "not found" (which would mean "new")
   withFakeNpm([], { FAKE_NPM_BROKEN: "1" }, () => {
     assert.throws(() => npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), /Could not check .* ENOTFOUND/);
-    assert.throws(() => npmHasPackage("@n-uf/doodl", NPMJS), /Could not check/);
+    assert.throws(() => npmPublicationState("@n-uf/doodl", NPMJS), /Could not check/);
+  });
+  withFakeNpm(["@n-uf/doodl@26.11.1"], { FAKE_NPM_ANSWER: "not json" }, () => {
+    assert.throws(() => npmPublicationState("@n-uf/doodl", NPMJS), /Unexpected answer/);
   });
   withFakeNpm(["@n-uf/doodl@26.11.1"], { FAKE_NPM_ANSWER: "something else" }, () => {
     assert.throws(() => npmHasVersion("@n-uf/doodl", "26.11.1", NPMJS), /Unexpected answer/);
   });
+});
+
+test("a name with only the bootstrap placeholder is still a first publish, and is allowed", () => {
+  const BOOTSTRAP = "0.0.0-bootstrap";
+  withFakeNpm(
+    [`@n-uf/a@${BOOTSTRAP}`, `@n-uf/b@${BOOTSTRAP}`, "@n-uf/b@26.11.1", `@n-uf/c@${BOOTSTRAP}`, "@n-uf/c@26.10.0", "@n-uf/c@26.11.1"],
+    {},
+    () => {
+      // one version (a bare string in npm's answer) or several, with and without the placeholder
+      assert.equal(npmPublicationState("@n-uf/a", NPMJS), "bootstrap");
+      assert.equal(npmPublicationState("@n-uf/b", NPMJS), "established");
+      assert.equal(npmPublicationState("@n-uf/c", NPMJS), "established");
+      assert.equal(npmPublicationState("@n-uf/missing", NPMJS), "none");
+    },
+  );
+  // an empty answer (a name whose versions are all gone) is not established either
+  withFakeNpm(["@n-uf/a@1.0.0"], { FAKE_NPM_ANSWER: "" }, () => {
+    assert.equal(npmPublicationState("@n-uf/a", NPMJS), "bootstrap");
+  });
+
+  // doodl-notes bootstrapped: back in dependency order it would be second, but it still goes last
+  const packages = listReleasePackages({ root: scratchRoot(NOTES_PUBLIC), frozen: new Set() });
+  const state = { "@n-uf/doodl-notes": "bootstrap" };
+  const { ordered, first } = orderByPublication(packages, (name) => (state[name] ?? "established") === "established");
+  assert.deepEqual(names(ordered), ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go", "doodl-notes"]);
+  assert.deepEqual(names(first), ["doodl-notes"]);
 });
 
 test("early exit: a manifest-only change publishes nothing, a new version does", () => {
@@ -310,6 +341,24 @@ test("CLI: list --registry puts first publishes last; first-publish names them",
   const listed = cli(["list", "--root", root, "--registry", NPMJS], env);
   assert.deepEqual(listed.out, ["doodl", "doodl-react", "doodl-react-pdf", "doodl-go", "doodl-notes"]);
   assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS], env).out, ["doodl-notes"]);
+
+  // --only tells a name with no record from one that only has the placeholder
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS, "--only", "none"], env).out, ["doodl-notes"]);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS, "--only", "bootstrap"], env).out, []);
+  assert.match(cli(["first-publish", "--root", root, "--registry", NPMJS, "--only", "x"], env).err, /--only takes none or bootstrap/);
+
+  // bootstrapped doodl-notes (only 0.0.0-bootstrap on npmjs): allowed, still last, still a first publish
+  const bootstrapped = fakeEnv([...ON_NPMJS, "@n-uf/doodl-notes@0.0.0-bootstrap"]);
+  assert.deepEqual(cli(["list", "--root", root, "--registry", NPMJS], bootstrapped).out, [
+    "doodl",
+    "doodl-react",
+    "doodl-react-pdf",
+    "doodl-go",
+    "doodl-notes",
+  ]);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS], bootstrapped).out, ["doodl-notes"]);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS, "--only", "none"], bootstrapped).out, []);
+  assert.deepEqual(cli(["first-publish", "--root", root, "--registry", NPMJS, "--only", "bootstrap"], bootstrapped).out, ["doodl-notes"]);
 
   // all four already on npmjs and notes private: no first publish
   assert.deepEqual(cli(["first-publish", "--root", scratchRoot(FAMILY), "--registry", NPMJS], env), { code: 0, out: [], err: "" });
