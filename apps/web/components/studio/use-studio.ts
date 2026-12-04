@@ -137,9 +137,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [space, setSpaceState] = useState<SpaceId>("dusk");
   const manualSpace = useRef(false);
-  // The sidebar starts hidden on a wide screen (the owner's default; CSS only collapses it from 901 px up); a choice
-  // made with the buttons or the \ key is remembered and wins.
-  const [collapsed, setCollapsed] = useState(true);
+  // The sidebar starts shown (owner: "show sidebar by default"); hiding it with the button or the \ key is remembered.
+  const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
