@@ -7,7 +7,10 @@
  * immutable (`updateShape` makes a new object), so an entry goes stale only
  * when the shape is replaced, and a new object is measured afresh. The map
  * holds shapes weakly, so it has no size limit to tune and frees itself.
- * `clear()` starts a new map (a web font finished loading).
+ * `clear()` starts a new map (a web font finished loading; the instance also
+ * does it on `setShapes` and on loading a state, so a shape edited in place
+ * and passed back is measured again). Replacing a shape is the normal path:
+ * a shape edited in place elsewhere keeps its remembered width.
  *
  * A context that no instance registered is measured every time.
  */
