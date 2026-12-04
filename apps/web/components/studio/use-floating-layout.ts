@@ -36,8 +36,8 @@ import { PHONE_QUERY } from "./use-media-query";
 const KEY = "doodl-studio-layout";
 /** Which floats stand up (`{ addr: 1, ... }`), remembered like their positions. */
 const ROT_KEY = "doodl-studio-rot";
-/** The floats that can turn into a vertical form (the tools bar turns through its own rule, see the tools bar). */
-const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "status"];
+/** The floats that can turn into a vertical form. The Data / Marker FX / Shortcuts sheet stays as it is. */
+const ROTATABLE: readonly FloatId[] = ["addr", "actions", "pdfbar", "find", "status", "tools"];
 /** A dragged float stands up when the pointer is within ENTER px of a side edge of the card, and lies down again beyond LEAVE px. */
 const ROT_ENTER = 70;
 const ROT_LEAVE = 200;
@@ -125,23 +125,21 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       if (e.hasAttribute("data-vert") !== v) e.toggleAttribute("data-vert", v);
     };
     const orient = (card: HTMLElement) => {
-      const room = card.clientWidth - 2 * MARGIN;
+      const roomW = card.clientWidth - 2 * MARGIN;
+      const roomH = card.clientHeight - 2 * MARGIN;
       for (const f of ROTATABLE) {
         const e = elOf(f);
         if (!e || e.offsetParent === null) continue;
-        if (rot[f]) {
-          setVert(e, true);
-          continue;
-        }
-        const was = e.hasAttribute("data-vert");
-        if (was) setVert(e, false);
-        if (e.offsetWidth > room) {
+        // the user's choice first, then the room: no room across stands it up, no room down lays it down
+        const wanted = !!rot[f];
+        setVert(e, wanted);
+        let vert = wanted;
+        if (!wanted && e.offsetWidth > roomW) vert = true;
+        else if (wanted && e.offsetHeight > roomH) vert = false;
+        if (vert !== wanted) {
+          setVert(e, vert);
           forced.add(f);
-          setVert(e, true);
-        } else {
-          forced.delete(f);
-          setVert(e, false);
-        }
+        } else forced.delete(f);
       }
     };
 
