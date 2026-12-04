@@ -80,7 +80,8 @@ export function MemoDoc({
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
-      data-readonly={touch ? "" : undefined}      style={{ padding: 0 }}
+      data-readonly={touch ? "" : undefined}
+      style={{ padding: 0 }}
       onPointerDownCapture={(e) => {
         press.current = { x: e.clientX, y: e.clientY, sel: selection() };
       }}
