@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: panels and pinned bars</title>
+<!--
+  Where notes live outside the page's own flow (served at /panel.html):
+  - a sticky site header (#site-head), and a sticky sub-navigation (#subnav) that starts lower in the page and
+    sticks once the page has scrolled to it;
+  - a scrolling panel (#panel, overflow:auto) of rows, each with a button;
+  - a field and an editable region (#draft, #editor), whose text must never be read;
+  - a paragraph (#quote) that reflows between 1440 and 390 px, for highlights.
+  The overlay is added by the script tag at the end (as on the other fixtures).
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  #site-head{position:sticky;top:0;z-index:5;height:56px;background:#fff;border-bottom:1px solid #ddd;padding:12px 24px;display:flex;gap:24px;align-items:center}
+  #site-head button{padding:6px 14px;font:inherit}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  #subnav{position:sticky;top:56px;z-index:4;background:#eef;padding:10px 24px;margin:0 -24px}
+  #panel{height:240px;overflow:auto;border:2px solid #99a;border-radius:8px;background:#fff;margin:24px 0}
+  #panel ul{list-style:none;margin:0;padding:0}
+  #panel li{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-bottom:1px solid #eee}
+  #panel button{padding:6px 14px;font:inherit}
+  textarea,#editor{display:block;width:100%;max-width:520px;margin:12px 0;padding:8px;border:1px solid #99a;font:inherit}
+  #quote{font-size:18px;max-width:680px}
+  .filler{height:1600px;background:repeating-linear-gradient(#f3f3ee,#f3f3ee 100px,#e7e7df 100px,#e7e7df 200px)}
+  @media (max-width:640px){#quote{font-size:22px}}
+</style></head><body>
+<header id="site-head"><b>Lumen</b><button data-testid="head-cta">Sign in</button></header>
+<main>
+<h1>Panels and pinned bars</h1>
+<p>Lumen keeps long articles readable on every screen. It remembers where you stopped and never asks you to sign in.</p>
+<p>Every note is stored in your browser. Nothing leaves your machine unless you decide to export it.</p>
+<div id="subnav"><a href="#panel">Sections</a> · <button data-testid="subnav-cta">Subscribe</button></div>
+<section id="panel" aria-label="Reading list"><ul>
+<script>
+ var rows = "";
+ for (var i = 1; i <= 30; i++) rows += '<li><span>Reading list item ' + i + '</span><button data-testid="rowbtn-' + i + '">Open</button></li>';
+ document.write(rows);
+</script>
+</ul></section>
+<p id="quote">Highlights stay on the words you chose, even when the page reflows between a laptop and a phone, and the note stays beside them.</p>
+<h2>Draft</h2>
+<textarea id="draft" rows="3">Private draft: the access code is 4417.</textarea>
+<div id="editor" contenteditable="true">Typed secret words: blue heron.</div>
+<div class="filler">A long block, so the page scrolls.</div>
+</main>
+<script src="/embed.js" data-key="Alt+Shift+D"></script>
+<script>
+ if (window.doodlNotes) window.overlay = window.doodlNotes;
+</script>
+</body></html>
