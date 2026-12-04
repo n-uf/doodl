@@ -357,7 +357,7 @@ export function parseNotes(input: unknown): NotesDocument {
   checkNesting(value);
 
   const current = migrate(value);
-  return migrateShapes(validateDocument(current, shapeVersion));
+  return bringShapesCurrent(validateDocument(current, shapeVersion));
 }
 
 /**
@@ -389,7 +389,7 @@ function checkNesting(root: unknown): void {
  * When the core exports `migrateShapes`, add here, for every note:
  * `note.shapes = migrateShapes(note.shapes, doc.shapeVersion)`.
  */
-function migrateShapes(doc: NotesDocument): NotesDocument {
+function bringShapesCurrent(doc: NotesDocument): NotesDocument {
   return { ...doc, shapeVersion: SHAPE_VERSION };
 }
 
@@ -630,7 +630,7 @@ function validateDocument(raw: Record<string, unknown>, shapeVersion: number): N
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
-    // The file's own value; `migrateShapes` (called by `parseNotes`) brings it to the current one.
+    // The file's own value; `bringShapesCurrent` (called by `parseNotes`) brings it to the current one.
     shapeVersion,
     page: {
       url: cleanPageUrl(requireString(page.url, "page.url")),
