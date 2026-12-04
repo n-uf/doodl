@@ -148,6 +148,8 @@ export interface StudioApi {
   fx: MarkerSettings;
   setFx: (key: keyof MarkerSettings, value: number) => void;
   resetFx: () => void;
+  /** Put every floating element back at its home position and forget the stored positions */
+  resetLayout: () => void;
   /** Live JSON of the open document (the doodl state format) */
   json: string;
   /** Load JSON into the open document; returns false when it is not valid */
