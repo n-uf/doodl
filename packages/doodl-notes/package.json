@@ -39,6 +39,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
+    "brief": "node scripts/print-brief.mjs",
     "check": "pnpm typecheck && pnpm test",
     "typecheck": "tsc --project tsconfig.json",
     "test": "vitest run"
