@@ -57,6 +57,9 @@ function getStorage(win: Window): Storage | undefined {
   }
 }
 
+/** The notes as they are kept and merged: without the export-time `status`. */
+export const withoutStatus = (notes: readonly Note[]): Note[] => notes.map(({ status: _status, ...rest }) => rest);
+
 /** The saved notes of a path, with every `status` dropped. */
 export function loadNotes(win: Window, path: string): LoadResult {
   const storage = getStorage(win);
@@ -70,11 +73,7 @@ export function loadNotes(win: Window, path: string): LoadResult {
   if (raw === null) return { kind: "none" };
   try {
     const parsed = parseNotes(raw);
-    const notes: Note[] = parsed.notes.map((note) => {
-      const { status: _status, ...rest } = note;
-      return rest;
-    });
-    return { kind: "ok", document: { ...parsed, notes } };
+    return { kind: "ok", document: { ...parsed, notes: withoutStatus(parsed.notes) } };
   } catch {
     // Keep what was there: the next save would overwrite it.
     try {
@@ -91,11 +90,7 @@ export function saveNotes(win: Window, path: string, document: NotesDocument): b
   const storage = getStorage(win);
   if (!storage) return false;
   try {
-    const notes = document.notes.map((note) => {
-      const { status: _status, ...rest } = note;
-      return rest;
-    });
-    storage.setItem(storageKey(path), serializeNotes({ ...document, notes }, 0));
+    storage.setItem(storageKey(path), serializeNotes({ ...document, notes: withoutStatus(document.notes) }, 0));
     return true;
   } catch {
     return false;
