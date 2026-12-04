@@ -8,9 +8,13 @@
  *
  * Uses CanvasPool for efficient canvas reuse during scroll/virtualization.
  * Canvases are DPR-aware for crisp Retina rendering.
+ *
+ * The text tool opens the inline text editor on the page (the same one
+ * `<Doodl>` has): a click places new text, a double-click edits placed text.
  */
 
 import {
+  DEFAULT_SHAPE_STYLE,
   getShapeCreationBehavior,
   getToolTargetShape,
   registerBuiltinShapes,
@@ -18,6 +22,7 @@ import {
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
+  type TextStyle,
 } from "@n-uf/doodl";
 
 // Annotation viewers always need first-party shape modules (rect, etc.).
@@ -28,6 +33,9 @@ import {
   createPageAnnotationController,
   type PageAnnotationController,
 } from "./page-annotation-controller";
+import { initialTextStyle } from "./text-style";
+import { useTextEditing } from "./use-text-editing";
+import { syncedOf, useTextStyleSync } from "./use-text-style-sync";
 
 /**
  * Compare two shape arrays for equality (id + geometry/style payload).
@@ -64,6 +72,16 @@ export interface PageAnnotationLayerProps {
   tool?: DrawTool;
   /** Current style */
   style?: ShapeStyle;
+  /**
+   * The text style for new text (font family, size, weight, style, alignment,
+   * colour, opacity), as `textStyle` of `<Doodl>`: it is applied when the
+   * page's controller is made and after that only the fields that changed are
+   * sent, so a value set through the controller's `setTextStyle` survives a
+   * change of another field. A field left out is left alone, `color` included;
+   * `{ color: undefined }` makes new text follow the drawing fill again. Only
+   * new text takes it. The library loads no fonts.
+   */
+  textStyle?: Partial<TextStyle>;
   /** Whether the layer is enabled (mounts canvas; default: true) */
   enabled?: boolean;
   /**
@@ -86,6 +104,8 @@ export interface PageAnnotationLayerProps {
   usePool?: boolean;
   /** Callback when shapes change (receives page coordinates) */
   onShapesChange?: (shapes: DrawShape[]) => void;
+  /** Callback when the text style for new text changes */
+  onTextStyleChange?: (style: TextStyle) => void;
   /** Callback when history state changes */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Expose controller ref */
@@ -105,6 +125,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   shapes,
   tool = "select",
   style,
+  textStyle,
   enabled = true,
   readOnly = false,
   enablePing = true,
@@ -112,6 +133,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   mergeHighlights = true,
   usePool = true,
   onShapesChange,
+  onTextStyleChange,
   onHistoryChange,
   controllerRef: externalControllerRef,
   className = "",
@@ -127,6 +149,12 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // Refs to store latest callbacks (avoids stale closure issues)
   const onShapesChangeRef = useRef(onShapesChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  const onTextStyleChangeRef = useRef(onTextStyleChange);
+  // The `textStyle` prop as of the last render: a controller made later starts from it
+  const textStyleRef = useRef(textStyle);
+
+  // The `textStyle` prop reaches the controller field by field after it is made
+  const syncedTextStyleRef = useTextStyleSync(textStyle, controllerRef);
 
   // Flag to prevent feedback loop when syncing shapes from props
   const isSyncingFromPropsRef = useRef(false);
@@ -139,6 +167,14 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     onHistoryChangeRef.current = onHistoryChange;
   }, [onHistoryChange]);
+
+  useEffect(() => {
+    onTextStyleChangeRef.current = onTextStyleChange;
+  }, [onTextStyleChange]);
+
+  useEffect(() => {
+    textStyleRef.current = textStyle;
+  }, [textStyle]);
 
   // Track text layer offset for canvas positioning
   const [textLayerOffset, setTextLayerOffset] = useState<{
@@ -163,6 +199,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     },
     []
   );
+
+  const handleTextStyleChange = useCallback((next: TextStyle) => {
+    onTextStyleChangeRef.current?.(next);
+  }, []);
 
   // Compute text layer offset when it changes or when scale changes
   useEffect(() => {
@@ -205,14 +245,18 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       initialShapes: initialShapesRef.current,
       initialTool: tool,
       initialStyle: style,
+      initialTextStyle: textStyleRef.current,
       mergeHighlights,
       readOnly,
       enablePing,
       defaultActivationAnimation,
     });
+    // It starts from the prop: that is what the prop has been synced to
+    syncedTextStyleRef.current = syncedOf(textStyleRef.current);
 
     // Event listeners - use stable wrappers that call through refs
     controller.on("shapesChange", handleShapesChange);
+    controller.on("textStyleChange", handleTextStyleChange);
     controller.on("historyChange", handleHistoryChange);
 
     controllerRef.current = controller;
@@ -355,8 +399,27 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       : null;
     const pointerEvents = creationBehavior?.canvasPointerEvents ?? "auto";
 
-    canvas.style.pointerEvents = pointerEvents;
-  }, [tool]);
+    // With the text tool the editor's overlay takes the click, not the canvas
+    canvas.style.pointerEvents =
+      tool === "text" && !readOnly ? "none" : pointerEvents;
+  }, [tool, readOnly]);
+
+  // The text tool's editor: a click places text, a double-click edits it
+  const { onDoubleClick, overlay, editor } = useTextEditing({
+    tool,
+    scale,
+    getCanvas: () => controllerRef.current?.getCanvas() ?? null,
+    getShapes: () => controllerRef.current?.getShapes() ?? [],
+    getStyle: () =>
+      controllerRef.current?.getStyle() ?? style ?? DEFAULT_SHAPE_STYLE,
+    getTextStyle: () =>
+      controllerRef.current?.getTextStyle() ?? initialTextStyle(textStyle),
+    addShape: (shape) => controllerRef.current?.insertShape(shape),
+    removeShape: (id) => controllerRef.current?.removeShape(id),
+    // The layer's box does not take pointer events, its children opt in
+    overlayStyle: { pointerEvents: "auto" },
+    disabled: readOnly,
+  });
 
   if (!enabled) return null;
 
@@ -380,7 +443,13 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
         pointerEvents: "none",
         ...style_,
       }}
-    />
+      // The pooled canvas is added to this box by hand; its double-click
+      // bubbles here (to open placed text in the editor)
+      onDoubleClick={onDoubleClick}
+    >
+      {overlay}
+      {editor}
+    </div>
   );
 };
 
