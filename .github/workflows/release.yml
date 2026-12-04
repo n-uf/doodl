@@ -137,7 +137,9 @@ jobs:
           node-version: 22
 
       - name: Test the release scripts
-        run: node --test "scripts/*.test.mjs"
+        # Release tests only: this job installs nothing. Other scripts' tests (the
+        # API report's needs TypeScript) run in the CI verify job.
+        run: node --test "scripts/release-*.test.mjs"
 
       - name: Plan
         id: plan
