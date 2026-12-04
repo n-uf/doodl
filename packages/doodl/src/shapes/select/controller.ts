@@ -445,19 +445,12 @@ export class SelectController implements DrawingController<DrawShape> {
     // The new vertex index is edgeStartIndex + 1
     const newVertexIndex = edgeStartIndex + 1;
 
-    // Update vertex edit state to reflect the new point
-    if (this._state.vertexEdit) {
-      this._state.vertexEdit = {
-        ...this._state.vertexEdit,
-        hoveredVertexIndex: newVertexIndex,
-        hoveredEdgeIndex: null,
-      };
-    }
-
-    // Immediately start dragging the new vertex for smooth UX
+    // Reflect the new point, and immediately start dragging it for smooth UX
     this._state.workingShapes.set(updatedShape.id, updatedShape);
     this._state.vertexEdit = {
       ...this._state.vertexEdit!,
+      hoveredVertexIndex: newVertexIndex,
+      hoveredEdgeIndex: null,
       draggingVertexIndex: newVertexIndex,
       originalPoints: [...updatedShape.points.map((p) => ({ ...p }))],
       dragStartPoint: { ...position },
@@ -534,48 +527,21 @@ export class SelectController implements DrawingController<DrawShape> {
       return NO_ACTION;
     }
 
-    // Check vertex hit first (higher priority)
+    // A vertex hit wins over an edge hit; no hit clears the hover
     const vertexHit = hitTestVertex(point, shape);
-    if (vertexHit) {
-      // Update hover state if changed
-      if (
-        vertexEdit.hoveredVertexIndex !== vertexHit.vertexIndex ||
-        vertexEdit.hoveredEdgeIndex !== null
-      ) {
-        this._state.vertexEdit = {
-          ...vertexEdit,
-          hoveredVertexIndex: vertexHit.vertexIndex,
-          hoveredEdgeIndex: null,
-        };
-      }
-      return NO_ACTION;
-    }
+    const edgeHit = vertexHit ? null : hitTestEdge(point, shape);
+    const vertex = vertexHit ? vertexHit.vertexIndex : null;
+    const edge = edgeHit ? edgeHit.edgeStartIndex : null;
 
-    // Check edge hit
-    const edgeHit = hitTestEdge(point, shape);
-    if (edgeHit) {
-      if (
-        vertexEdit.hoveredEdgeIndex !== edgeHit.edgeStartIndex ||
-        vertexEdit.hoveredVertexIndex !== null
-      ) {
-        this._state.vertexEdit = {
-          ...vertexEdit,
-          hoveredVertexIndex: null,
-          hoveredEdgeIndex: edgeHit.edgeStartIndex,
-        };
-      }
-      return NO_ACTION;
-    }
-
-    // Clear hover state
+    // Replace the state only when the hover changed
     if (
-      vertexEdit.hoveredVertexIndex !== null ||
-      vertexEdit.hoveredEdgeIndex !== null
+      vertexEdit.hoveredVertexIndex !== vertex ||
+      vertexEdit.hoveredEdgeIndex !== edge
     ) {
       this._state.vertexEdit = {
         ...vertexEdit,
-        hoveredVertexIndex: null,
-        hoveredEdgeIndex: null,
+        hoveredVertexIndex: vertex,
+        hoveredEdgeIndex: edge,
       };
     }
 
