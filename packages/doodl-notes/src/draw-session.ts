@@ -30,7 +30,7 @@
 import { createDoodl, getShapeBounds, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
-import { scrollersAt } from "./scroll";
+import { scrollersAt, scrolls } from "./scroll";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
 
@@ -187,11 +187,19 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   // Non-passive, for as long as the session lives: it cancels the wheel during a stroke, and forwards it otherwise.
   const onWheel = (event: WheelEvent): void => {
     if (strokeActive) return event.preventDefault();
+    if (event.ctrlKey) return; // a zoom or a pinch
     const unit = event.deltaMode ? 16 : 1; // lines (or pages: near enough) or pixels
-    // The innermost scroller that moves takes the wheel; when none can (all at their end), the page scrolls.
+    // The innermost scroller that moves takes the wheel; when none can (all at their end), the page scrolls. An axis
+    // that is `hidden` is not scrolled by a wheel (0), so a carousel does not take a vertical wheel.
     for (const scroller of scrollersAt(doc, root.host, event.clientX, event.clientY)) {
+      const { overflowX, overflowY } = win.getComputedStyle(scroller);
       const [x, y] = [scroller.scrollLeft, scroller.scrollTop];
-      scroller.scrollBy(event.deltaX * unit, event.deltaY * unit);
+      // `instant`: a scroller with `scroll-behavior: smooth` moves at once, so what happened can be told here.
+      scroller.scrollBy({
+        left: scrolls(overflowX) ? event.deltaX * unit : 0,
+        top: scrolls(overflowY) ? event.deltaY * unit : 0,
+        behavior: "instant",
+      });
       if (scroller.scrollLeft !== x || scroller.scrollTop !== y) return event.preventDefault();
     }
   };
