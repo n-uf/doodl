@@ -1,0 +1,25 @@
+export {
+  NOTES_FORMAT,
+  NOTES_VERSION,
+  NotesFormatError,
+  cleanPageUrl,
+  createNotesDocument,
+  migrate,
+  parseNotes,
+  serializeNotes,
+} from "./notes";
+export type {
+  CssSelector,
+  Note,
+  NoteBox,
+  NoteElementFacts,
+  NoteKind,
+  NoteSelector,
+  NoteStatus,
+  NoteTarget,
+  NoteViewport,
+  NotesDocument,
+  NotesPage,
+  PlacementMode,
+  TextQuoteSelector,
+} from "./notes";

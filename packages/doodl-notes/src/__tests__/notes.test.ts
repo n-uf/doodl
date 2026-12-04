@@ -1,0 +1,164 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  NOTES_FORMAT,
+  NOTES_VERSION,
+  NotesFormatError,
+  cleanPageUrl,
+  createNotesDocument,
+  migrate,
+  parseNotes,
+  serializeNotes,
+} from "../notes";
+
+const fixtureText = readFileSync(join(__dirname, "fixtures", "example-notes.json"), "utf8");
+const fixture = (): Record<string, any> => JSON.parse(fixtureText);
+
+describe("format constants", () => {
+  it("defines the format id and version once", () => {
+    expect(NOTES_FORMAT).toBe("doodl.notes");
+    expect(NOTES_VERSION).toBe(1);
+  });
+});
+
+describe("parseNotes: round trip", () => {
+  it("reads the fixture and returns the same data", () => {
+    expect(parseNotes(fixtureText)).toEqual(fixture());
+  });
+
+  it("round-trips through serializeNotes", () => {
+    const doc = parseNotes(fixtureText);
+    const again = parseNotes(serializeNotes(doc));
+    expect(again).toEqual(doc);
+    expect(JSON.parse(serializeNotes(doc))).toEqual(fixture());
+  });
+
+  it("accepts an already parsed object", () => {
+    expect(parseNotes(fixture()).notes).toHaveLength(3);
+  });
+
+  it("keeps the core's shapes untouched, extra fields included", () => {
+    const doc = parseNotes(fixtureText);
+    expect(doc.notes[0]?.shapes[0]).toEqual(fixture().notes[0].shapes[0]);
+  });
+
+  it("accepts a notes document with no notes", () => {
+    const doc = createNotesDocument({ url: "https://example.com/", exportedAt: "2026-12-04T10:00:00Z" });
+    expect(parseNotes(serializeNotes(doc))).toEqual(doc);
+  });
+});
+
+describe("parseNotes: rejects what it cannot read", () => {
+  it("rejects text that is not JSON", () => {
+    expect(() => parseNotes("{nope")).toThrow(NotesFormatError);
+    expect(() => parseNotes("{nope")).toThrow(/not valid JSON/);
+  });
+
+  it("rejects a value that is not an object", () => {
+    expect(() => parseNotes("[]")).toThrow(/expected a JSON object/);
+    expect(() => parseNotes(null)).toThrow(/expected a JSON object/);
+  });
+
+  it("rejects an unknown format with a clear message", () => {
+    const doc = fixture();
+    doc.format = "doodl.web-notes";
+    expect(() => parseNotes(doc)).toThrow(NotesFormatError);
+    expect(() => parseNotes(doc)).toThrow('expected format "doodl.notes", found "doodl.web-notes"');
+  });
+
+  it("rejects a missing format", () => {
+    const doc = fixture();
+    delete doc.format;
+    expect(() => parseNotes(doc)).toThrow(/found none/);
+  });
+
+  it("rejects a version above 1 and says what to do", () => {
+    const doc = fixture();
+    doc.version = 2;
+    expect(() => parseNotes(doc)).toThrow(NotesFormatError);
+    expect(() => parseNotes(doc)).toThrow(/version 2.*up to 1.*Update the library/);
+  });
+
+  it.each([0, -1, 1.5, "1", null])("rejects the version %j", (version) => {
+    const doc = fixture();
+    doc.version = version;
+    expect(() => parseNotes(doc)).toThrow(/version must be a whole number/);
+  });
+
+  it("names the path of a bad field", () => {
+    const doc = fixture();
+    doc.notes[1].target.box.width = "wide";
+    expect(() => parseNotes(doc)).toThrow("notes[1].target.box.width must be a finite number");
+  });
+
+  it("rejects an unknown note kind, mode and selector type", () => {
+    const kind = fixture();
+    kind.notes[0].kind = "sticker";
+    expect(() => parseNotes(kind)).toThrow(/notes\[0\]\.kind must be one of "drawing", "highlight"/);
+
+    const mode = fixture();
+    mode.notes[0].mode = "sticky";
+    expect(() => parseNotes(mode)).toThrow(/notes\[0\]\.mode must be one of/);
+
+    const selector = fixture();
+    selector.notes[0].target.selectors[0].type = "XPathSelector";
+    expect(() => parseNotes(selector)).toThrow(/selectors\[0\]\.type must be/);
+  });
+
+  it("rejects a shape without id, type or style", () => {
+    const doc = fixture();
+    delete doc.notes[0].shapes[0].style;
+    expect(() => parseNotes(doc)).toThrow("notes[0].shapes[0].style must be an object");
+  });
+
+  it("rejects two notes with the same id", () => {
+    const doc = fixture();
+    doc.notes[1].id = doc.notes[0].id;
+    expect(() => parseNotes(doc)).toThrow(/more than one note/);
+  });
+
+  it("rejects an unknown status", () => {
+    const doc = fixture();
+    doc.notes[0].status = "missing";
+    expect(() => parseNotes(doc)).toThrow(/status must be one of/);
+  });
+});
+
+describe("page URL clean-up", () => {
+  it.each([
+    ["https://example.com/pricing?token=abc#top", "https://example.com/pricing"],
+    ["https://example.com/pricing#doodl=eJxLz", "https://example.com/pricing"],
+    ["https://example.com/pricing?x=1", "https://example.com/pricing"],
+    ["https://user:secret@example.com/a/b?q=1#h", "https://example.com/a/b"],
+    ["http://localhost:3000/app?session=1", "http://localhost:3000/app"],
+    ["https://example.com/pricing", "https://example.com/pricing"],
+    ["/pricing?x=1#y", "/pricing"],
+    ["pricing#top", "pricing"],
+  ])("cleanPageUrl(%s) = %s", (input, expected) => {
+    expect(cleanPageUrl(input)).toBe(expected);
+  });
+
+  it("strips query and fragment when a file is read", () => {
+    const doc = fixture();
+    doc.page.url = "https://example.com/pricing?token=abc&utm=x#doodl=zzz";
+    expect(parseNotes(doc).page.url).toBe("https://example.com/pricing");
+  });
+
+  it("strips query and fragment when a file is written", () => {
+    const doc = parseNotes(fixtureText);
+    doc.page.url = "https://example.com/pricing?token=abc#top";
+    expect(JSON.parse(serializeNotes(doc)).page.url).toBe("https://example.com/pricing");
+  });
+
+  it("strips query and fragment in createNotesDocument", () => {
+    expect(createNotesDocument({ url: "https://example.com/a?b=1#c" }).page.url).toBe("https://example.com/a");
+  });
+});
+
+describe("migrate", () => {
+  it("passes a version 1 document through unchanged", () => {
+    const doc = fixture();
+    expect(migrate(doc)).toEqual(fixture());
+  });
+});
