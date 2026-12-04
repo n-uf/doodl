@@ -8,6 +8,11 @@
  * guard stops `keydown`, `keyup` and `keypress` from propagating past the
  * field, except Escape, which the overlay's own listener (on the window, in the
  * capture phase) has already handled by the time it could reach the field.
+ *
+ * That is the second line. The first is the overlay's own window capture
+ * listeners, which stop these events while the comment field is open, so even
+ * a page's capture-phase shortcut (on `document`, or on the window if it was
+ * added after the overlay was mounted) never sees them.
  */
 
 export const MAX_COMMENT_CHARS = 2000;
@@ -33,6 +38,8 @@ export interface CommentOptions {
 }
 
 export interface CommentField {
+  /** Save the note with what is typed (what the Add note button does). */
+  submit(): void;
   destroy(): void;
 }
 
@@ -61,13 +68,8 @@ export function openCommentField(options: CommentOptions): CommentField {
   field.maxLength = MAX_COMMENT_CHARS;
   field.placeholder = "What should change here?";
   field.setAttribute("aria-label", "Comment");
+  // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
-  field.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      options.onSave(field.value.trim());
-    }
-  });
 
   const actions = doc.createElement("div");
   actions.className = "actions";
@@ -89,5 +91,8 @@ export function openCommentField(options: CommentOptions): CommentField {
   root.append(form);
   field.focus({ preventScroll: true });
 
-  return { destroy: () => form.remove() };
+  return {
+    submit: () => options.onSave(field.value.trim()),
+    destroy: () => form.remove(),
+  };
 }
