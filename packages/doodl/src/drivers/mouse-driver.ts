@@ -31,13 +31,15 @@ export interface MouseDriverOptions {
   /** Clamp points to canvas bounds (default: true) */
   clamp?: boolean;
   /**
-   * Device pixel ratio the canvas buffer is sized with (default: 1).
+   * Logical (CSS pixel, unscaled) canvas size, used for clamping.
+   * Default: the canvas's own width and height.
    *
-   * With high-DPI rendering `canvas.width` is the PHYSICAL size
-   * (logical * dpr), so clamping needs the ratio to get back to logical
-   * units. Read on every pointer event, so it follows setDimensions().
+   * With high-DPI rendering `canvas.width` is the PHYSICAL size, rounded
+   * from logical * dpr, so it cannot be divided back exactly at a fractional
+   * ratio. Pass the size the render driver recorded. Read on every pointer
+   * event, so it follows setDimensions().
    */
-  getDevicePixelRatio?: () => number;
+  getLogicalSize?: () => { width: number; height: number };
 }
 
 // =============================================================================
@@ -53,7 +55,9 @@ export class MouseDriver {
   private _scale = 1;
   private _disabled = false;
   private _clamp = true;
-  private _dprProvider: (() => number) | undefined;
+  private _logicalSizeProvider:
+    | (() => { width: number; height: number })
+    | undefined;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers (for cleanup)
@@ -73,7 +77,7 @@ export class MouseDriver {
     this._scale = options.scale ?? 1;
     this._disabled = options.disabled ?? false;
     this._clamp = options.clamp ?? true;
-    this._dprProvider = options.getDevicePixelRatio;
+    this._logicalSizeProvider = options.getLogicalSize;
 
     // Bind handlers
     this._boundHandleMouseDown = this._handleMouseDown.bind(this);
@@ -134,10 +138,10 @@ export class MouseDriver {
     let y = (clientY - rect.top) / this._scale;
 
     if (this._clamp) {
-      // Clamp to LOGICAL bounds: the buffer is physical (logical * dpr)
-      const dpr = this._getDevicePixelRatio();
-      const logicalWidth = this._canvas.width / dpr / this._scale;
-      const logicalHeight = this._canvas.height / dpr / this._scale;
+      // Clamp to LOGICAL bounds (logical size / scale)
+      const size = this._getLogicalSize();
+      const logicalWidth = size.width / this._scale;
+      const logicalHeight = size.height / this._scale;
       x = Math.max(0, Math.min(logicalWidth, x));
       y = Math.max(0, Math.min(logicalHeight, y));
     }
@@ -145,9 +149,16 @@ export class MouseDriver {
     return { x, y };
   }
 
-  private _getDevicePixelRatio(): number {
-    const dpr = this._dprProvider?.() ?? 1;
-    return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  private _getLogicalSize(): { width: number; height: number } {
+    const size = this._logicalSizeProvider?.();
+    if (
+      size &&
+      Number.isFinite(size.width) &&
+      Number.isFinite(size.height)
+    ) {
+      return size;
+    }
+    return { width: this._canvas.width, height: this._canvas.height };
   }
 
   private _updateModifiers(e: MouseEvent): void {
