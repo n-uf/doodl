@@ -32,6 +32,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useStudio } from "@/components/providers";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
+import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
@@ -47,8 +48,8 @@ import {
   type ThemeMode,
 } from "./types";
 
-const SAMPLE_PDF = "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf";
-const SAMPLE_PDF_NAME = "Agreement.pdf";
+const SAMPLE_PDF = DEFAULT_SAMPLE.path;
+const SAMPLE_PDF_NAME = DEFAULT_SAMPLE.name;
 /** How many PDFs can be open at once (the list in the sidebar scrolls, but does not grow without end). */
 const MAX_PDFS = 8;
 
@@ -63,6 +64,8 @@ interface PdfDocEntry {
   page: number;
   /** last time it was shown (ms) */
   used: number;
+  /** size label of a sample (tooltip) */
+  label?: string;
 }
 const PREFS_KEY = "doodl-studio-prefs";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -886,10 +889,10 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   // ── the open PDFs ───────────────────────────────────────────────────────
   // One viewer shows one PDF at a time; every opened PDF keeps its marks and page in a snapshot while another is shown.
   // The list is capped (MAX_PDFS): opening one more closes the least recently shown, never the one on screen or the sample.
-  const [pdfDocs, setPdfDocs] = useState<PdfDocEntry[]>([
-    { id: "sample", name: SAMPLE_PDF_NAME, source: SAMPLE_PDF, own: false, marks: null, page: 1, used: 0 },
-  ]);
-  const [activePdfId, setActivePdfId] = useState("sample");
+  const [pdfDocs, setPdfDocs] = useState<PdfDocEntry[]>(() =>
+    SAMPLE_PDFS.map((sp) => ({ id: sp.id, name: sp.name, source: sp.path, own: false, marks: null, page: 1, used: 0, label: sp.label })),
+  );
+  const [activePdfId, setActivePdfId] = useState(DEFAULT_SAMPLE.id);
   const pdfDocsRef = useRef(pdfDocs);
   const activePdfRef = useRef(activePdfId);
   useEffect(() => {
@@ -1098,7 +1101,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     openDoc,
     pdfIsOwn,
     pdfName,
-    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own })),
+    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own, label: d.label })),
     activePdfId,
     openPdf,
     closePdf,

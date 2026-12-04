@@ -107,7 +107,7 @@ export interface StudioApi {
 
   // ── documents ───────────────────────────────────────────────────────────
   doc: DocKind;
-  /** Display name of the open document ("doodl.n-uf.com", "Agreement.pdf", or the opened file's name) */
+  /** Display name of the open document ("doodl.n-uf.com", "Guide.pdf", or the opened file's name) */
   docName: string;
   openDoc: (d: DocKind) => void;
   /** True when the PDF is a file the visitor opened (not the bundled sample) */
@@ -115,7 +115,7 @@ export interface StudioApi {
   /** Name the PDF row shows in the Documents list */
   pdfName: string;
   /** The open PDFs (the sample first); the one in the viewer is `activePdfId` */
-  pdfDocs: { id: string; name: string; own: boolean }[];
+  pdfDocs: { id: string; name: string; own: boolean; label?: string }[];
   activePdfId: string;
   /** Show an open PDF (its marks and page come back) */
   openPdf: (id: string) => void;
