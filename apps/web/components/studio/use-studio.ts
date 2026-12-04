@@ -31,7 +31,8 @@ import {
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useStudio } from "@/components/providers";
-import { useMediaQuery } from "./use-media-query";
+import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
+import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
   type FlashRect,
@@ -132,7 +133,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const ctrlOf = useCallback((page: number): PageAnnotationController | null => pageRefs.current.get(page)?.current ?? null, []);
 
   const isNarrow = useMediaQuery("(max-width:900px)");
-  const isPhone = useMediaQuery("(max-width:640px)");
+  const isPhone = useMediaQuery(PHONE_QUERY);
 
   // ── chrome state ────────────────────────────────────────────────────────
   const [theme, setTheme] = useState<ThemeMode>("light");
@@ -969,6 +970,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     fx,
     setFx,
     resetFx,
+    resetLayout: () => window.dispatchEvent(new Event(RESET_LAYOUT_EVENT)),
     json,
     importJson,
     exportJson,

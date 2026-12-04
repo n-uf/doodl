@@ -538,6 +538,8 @@
 .dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel) :is(textarea,input[type=text],input:not([type])){cursor:text}
 .dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel)[data-dragging]{cursor:grabbing;user-select:none;-webkit-user-select:none;box-shadow:0 18px 44px rgba(40,16,56,.34),inset 0 0 0 1px var(--glassline);z-index:60}
 .dl [data-dragging] *{cursor:grabbing!important}
+.dl[data-floats-ready] :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel){transition:translate .18s ease}
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel)[data-dragging]{transition:none}
 @media (min-width:641px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{touch-action:none}}
 .dl .bar::before{content:"";position:absolute;left:50%;top:5px;width:30px;height:3px;border-radius:2px;background:var(--line2);transform:translateX(-50%);opacity:.7}
 .dl .bar .pins{padding-top:8px}
