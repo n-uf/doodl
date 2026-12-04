@@ -171,6 +171,30 @@ describe("extractTextFromBounds", () => {
     );
   });
 
+  it("offset is the text layer's top-left in canvas coordinates: added to layer-relative boxes", () => {
+    // The layer's top-left sits 30px right of and 12px below the canvas origin, so a
+    // box at layer position p is at canvas position (p + offset) / SCALE: right and
+    // down of where the same box is with no offset.
+    const offset = { x: 30, y: 12 };
+    const layer = buildLayer(registeredAddress);
+    const text = "ered Address: 575 Lexing";
+    const noOffset = canvasBounds(registeredAddress, text, text);
+    const withOffset = canvasBounds(registeredAddress, text, text, offset);
+
+    expect(withOffset.x).toBeCloseTo(noOffset.x + offset.x / SCALE);
+    expect(withOffset.y).toBeCloseTo(noOffset.y + offset.y / SCALE);
+
+    // Passing the offset with the right sign finds the text.
+    expect(extractTextFromBounds(layer, withOffset, SCALE, offset)).toBe(text);
+
+    // The opposite sign shifts the read position by 2 * offset and misses it.
+    const flipped = { x: -offset.x, y: -offset.y };
+    expect(extractTextFromBounds(layer, withOffset, SCALE, flipped)).not.toBe(text);
+
+    // And a mark at the no-offset position is not what an offset layer reads there.
+    expect(extractTextFromBounds(layer, noOffset, SCALE, offset)).not.toBe(text);
+  });
+
   it('snap "word" returns "" over empty space, like the default', () => {
     const layer = buildLayer(softwareDevelopment);
     const away: Bounds = { x: 600, y: 600, width: 20, height: 20 };
