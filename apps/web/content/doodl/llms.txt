@@ -1,0 +1,22 @@
+# doodl
+
+> doodl is a React annotation library with a vanilla TypeScript core. It draws rectangles, ellipses, polygons, freehand lines and text on a canvas, and highlights text on PDF pages (through react-pdf and PDF.js) and on plain HTML. Marks are saved as JSON; doodl does not write them into the PDF file. It is source-available under PolyForm Perimeter 1.0.1 (not open source), and its API and JSON format are not final: versions are dates (YY.M.R), so pin an exact version. Current version: 26.11.1. Packages: @n-uf/doodl, @n-uf/doodl-react, @n-uf/doodl-react-pdf, @n-uf/doodl-go.
+
+## Docs
+
+- [doodl documentation](https://doodl.n-uf.com/docs): quickstart in three steps, the four packages, versions and stability.
+- [React PDF highlight text](https://doodl.n-uf.com/docs/react-pdf-highlight-text): highlight selected text in a PDF or on an HTML page, read the covered words back, erase, save as JSON.
+- [Annotate a PDF in React](https://doodl.n-uf.com/docs/react-pdf-annotation): shapes, text and highlights over PDF pages, tool and style props, load and save per-page JSON.
+- [React drawing canvas](https://doodl.n-uf.com/docs/react-drawing-canvas): the Doodl component, tools, undo and redo, and a dated comparison with react-sketch-canvas and react-canvas-draw.
+- [Save a canvas drawing as JSON](https://doodl.n-uf.com/docs/drawing-json-format): the DrawingState document field by field, serializeState, deserializeState and a round trip.
+
+## Compare
+
+- [React PDF annotation libraries compared](https://doodl.n-uf.com/compare/react-pdf-annotation-libraries): doodl next to react-pdf-highlighter, EmbedPDF and commercial SDKs, with licence, downloads and check dates, and when not to choose doodl.
+
+## Optional
+
+- [Home and live studio](https://doodl.n-uf.com/): the studio demo, packages, install and FAQ.
+- [Source and issues on GitHub](https://github.com/n-uf/doodl): the repository, licence and issue tracker.
+- [Changelog](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md): behaviour changes per release, newest first.
+- [@n-uf/doodl on npm](https://www.npmjs.com/package/@n-uf/doodl): the core package.
