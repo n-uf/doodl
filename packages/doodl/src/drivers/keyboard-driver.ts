@@ -24,8 +24,12 @@ export type KeyboardCommand = "undo" | "redo" | "delete" | "escape";
  * Keyboard driver callbacks
  */
 export interface KeyboardDriverCallbacks {
-  /** Called when a command is detected */
-  onCommand?: (command: KeyboardCommand) => void;
+  /**
+   * Called when a command is detected. Return true when the command acted
+   * (the driver then calls preventDefault); return false to leave the key to
+   * the page, e.g. a read-only instance or nothing to undo.
+   */
+  onCommand?: (command: KeyboardCommand) => boolean;
   /** Called when modifiers change */
   onModifiersChange?: (modifiers: DrawModifiers) => void;
 }
@@ -176,8 +180,10 @@ export class KeyboardDriver {
     // Detect commands
     const command = this._detectCommand(event);
     if (command) {
-      event.preventDefault();
-      this._callbacks.onCommand?.(command);
+      // Cancel the browser's own handling only when the command acted, so a
+      // read-only instance does not eat Backspace or Ctrl+Z from the page.
+      const acted = this._callbacks.onCommand?.(command) ?? false;
+      if (acted) event.preventDefault();
     }
   }
 
