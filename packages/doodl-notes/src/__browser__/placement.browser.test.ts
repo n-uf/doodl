@@ -6,8 +6,8 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createTarget, nearestElement, resolveTarget } from "../anchor";
-import type { TextQuoteSelector } from "../notes";
-import { pinOf, scrollersAt } from "../scroll";
+import type { Note, TextQuoteSelector } from "../notes";
+import { pinOf, resolvable, scrollersAt } from "../scroll";
 import { loadPage, type LoadedPage } from "./harness";
 
 const HTML = `<!doctype html><html><head><style>
@@ -44,7 +44,7 @@ async function load(): Promise<LoadedPage> {
 describe("pinOf", () => {
   it("gives a plain element the document mode, with no scrollers", async () => {
     await load();
-    expect(pinOf(page.get("#in-plain"))).toEqual({ mode: "document", scrollers: [] });
+    expect(pinOf(page.get("#in-plain"))).toEqual({ mode: "document", scrollers: [], sticky: false });
     expect(pinOf(page.get("#in-hidden")).mode).toBe("document"); // overflow: hidden is not a scroller
   });
 
@@ -55,6 +55,8 @@ describe("pinOf", () => {
     // The scroller itself is not in itself, unless asked.
     expect(pinOf(page.get("#panel")).mode).toBe("document");
     expect(pinOf(page.get("#panel"), true).scrollers).toEqual([page.get("#panel")]);
+    // A highlight across a panel's paragraphs has the panel as its anchor, and counts it as its scroller.
+    expect(pinOf(page.get("#panel"), true).mode).toBe("scroller");
   });
 
   it("gives an element on a sticky or fixed ancestor the fixed mode, and stops at the fixed one", async () => {
@@ -63,12 +65,26 @@ describe("pinOf", () => {
     expect(pinOf(page.get("#head")).mode).toBe("fixed");
     // The fixed bar scrolls inside itself: that scroller is kept, and nothing above it.
     expect(pinOf(page.get("#in-bar"))).toMatchObject({ mode: "fixed", scrollers: [page.get("#bar")] });
+    // Only a sticky anchor moves with the page's scroll: a fixed one, or one inside a fixed element, does not.
+    expect(pinOf(page.get("#in-head")).sticky).toBe(true);
+    expect(pinOf(page.get("#in-bar")).sticky).toBe(false);
+  });
+
+  it("moves a fixed note's box (viewport px) by the page's scroll for resolving, and no other note's", async () => {
+    await load();
+    page.win.scrollTo(0, 120);
+    const target = { selectors: [], fingerprint: "", box: { x: 10, y: 20, width: 30, height: 40 } };
+    const note = (mode: string) => ({ mode, target }) as unknown as Note;
+    expect(resolvable(note("fixed"), page.win).box).toEqual({ x: 10, y: 140, width: 30, height: 40 });
+    expect(resolvable(note("document"), page.win)).toBe(target);
+    expect(resolvable(note("scroller"), page.win)).toBe(target);
+    expect(target.box.y).toBe(20); // the note's own box is left as it was
   });
 
   it("never counts html or body as a scroller", async () => {
     await load();
     page.doc.body.style.overflow = "auto";
-    expect(pinOf(page.get("#in-plain"))).toEqual({ mode: "document", scrollers: [] });
+    expect(pinOf(page.get("#in-plain"))).toEqual({ mode: "document", scrollers: [], sticky: false });
   });
 });
 
