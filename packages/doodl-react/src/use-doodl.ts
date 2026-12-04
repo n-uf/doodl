@@ -9,7 +9,6 @@
 import {
   createDoodl,
   DEFAULT_SHAPE_STYLE,
-  DEFAULT_TEXT_TOOL_STYLE,
   type Doodl as DoodlInstance,
   type DoodlOptions,
   type DrawShape,
@@ -25,6 +24,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { initialTextStyle } from "./text-style";
 
 /** The `textStyle` fields but `color`, which is synced by key (see the effect) */
 const TEXT_STYLE_FIELDS = [
@@ -249,9 +249,11 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const [shapes, setShapesState] = useState<DrawShape[]>(initialShapes ?? []);
   const [tool, setToolState] = useState<DrawTool>(initialTool);
   const [style, setStyleState] = useState<ShapeStyle>(initialStyle);
-  const [textStyle, setTextStyleState] = useState<TextStyle>({
-    ...DEFAULT_TEXT_TOOL_STYLE,
-  });
+  // The prop's valid fields over the defaults, so `textStyle` is right on the
+  // first render, before the instance exists (it then follows the instance)
+  const [textStyle, setTextStyleState] = useState<TextStyle>(() =>
+    initialTextStyle(textStyleProp)
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
