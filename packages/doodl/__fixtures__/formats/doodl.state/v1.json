@@ -1,0 +1,93 @@
+{
+  "format": "doodl.state",
+  "version": 1,
+  "shapeVersion": 1,
+  "shapes": [
+    {
+      "id": "shape-1764842400000-rect001",
+      "type": "rect",
+      "x": 10,
+      "y": 20,
+      "width": 100,
+      "height": 40,
+      "style": { "fill": "#2f6df6", "fillOpacity": 0.18, "stroke": "#2f6df6", "strokeWidth": 2 }
+    },
+    {
+      "id": "shape-1764842400001-ellp001",
+      "type": "ellipse",
+      "cx": 200,
+      "cy": 80,
+      "rx": 50,
+      "ry": 30,
+      "style": { "stroke": "#e53935", "strokeWidth": 2 }
+    },
+    {
+      "id": "shape-1764842400002-poly001",
+      "type": "polygon",
+      "points": [
+        { "x": 300, "y": 20 },
+        { "x": 360, "y": 60 },
+        { "x": 320, "y": 100 }
+      ],
+      "style": { "stroke": "#43a047", "strokeWidth": 2 }
+    },
+    {
+      "id": "shape-1764842400003-free001",
+      "type": "freehand",
+      "points": [
+        { "x": 10, "y": 200 },
+        { "x": 40, "y": 220 },
+        { "x": 90, "y": 190 }
+      ],
+      "closed": false,
+      "style": { "stroke": "#000000", "strokeWidth": 3, "strokeLineCap": "round" }
+    },
+    {
+      "id": "shape-1764842400004-free002",
+      "type": "freehand",
+      "points": [
+        { "x": 120, "y": 200 },
+        { "x": 160, "y": 200 },
+        { "x": 160, "y": 240 }
+      ],
+      "closed": false,
+      "pathMode": "linear",
+      "style": { "stroke": "#000000", "strokeWidth": 2 }
+    },
+    {
+      "id": "shape-1764842400005-text001",
+      "type": "text",
+      "text": "Sample note",
+      "x": 220,
+      "y": 200,
+      "fontSize": 16,
+      "fontFamily": "sans-serif",
+      "textAlign": "left",
+      "textBaseline": "top",
+      "style": { "fill": "#000000", "fillOpacity": 1, "stroke": "none", "strokeWidth": 0 }
+    },
+    {
+      "id": "shape-1764842400006-thl0001",
+      "type": "text-highlight",
+      "rects": [
+        { "x": 72, "y": 144, "width": 210, "height": 14 },
+        { "x": 72, "y": 160, "width": 96, "height": 14 }
+      ],
+      "text": "Sample sentence that wraps onto a second line.",
+      "anchor": { "containerId": "page-1", "startOffset": 0, "endOffset": 46 },
+      "style": { "fill": "#FFEB3B", "fillOpacity": 0.4, "stroke": "none", "strokeWidth": 0, "blendMode": "multiply" }
+    },
+    {
+      "id": "shape-1764842400007-regn001",
+      "type": "region",
+      "rects": [{ "x": 400, "y": 300, "width": 80, "height": 20 }],
+      "metadata": { "kind": "email", "label": "contact" },
+      "style": { "fill": "#FF9800", "fillOpacity": 0.15, "stroke": "#FF9800", "strokeWidth": 2, "blendMode": "multiply" }
+    }
+  ],
+  "metadata": {
+    "createdAt": "2026-12-04T10:00:00.000Z",
+    "modifiedAt": "2026-12-04T10:05:00.000Z",
+    "source": "fixture"
+  }
+}
