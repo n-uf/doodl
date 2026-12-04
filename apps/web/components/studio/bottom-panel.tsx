@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { popupRect } from "./floats/float-layout";
+import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float-layout";
 import { Icon } from "./icons";
 import { INKS, TOOLS, type StudioApi } from "./types";
 
@@ -73,6 +73,65 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const palRef = useRef<HTMLDivElement>(null);
   const anchors = useRef<Record<PalFor, HTMLButtonElement | null>>({ stroke: null, fill: null });
 
+  // Desktop: the bar is one compact row (tools + a style chip); the style controls open in a popover of their own.
+  // On a phone the same controls are the tray's always-visible row (CSS), and the chip is hidden.
+  const [styleOpen, setStyleOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  // the eraser has no style, so its popover cannot stay open
+  const noStyle = api.tool === "text-unhighlight";
+  const open = styleOpen && !noStyle;
+  useEffect(() => {
+    if (noStyle) setStyleOpen(false); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [noStyle]);
+
+  // Placed from where the bar is: above the chip of a horizontal bar, beside the chip of a vertical dock (flipped,
+  // slid and cut to the card by @n-uf/placement). Re-placed every frame while open, so it follows a dragged bar.
+  useEffect(() => {
+    if (!open) return;
+    let raf = 0;
+    const place = () => {
+      raf = requestAnimationFrame(place);
+      const bar = barRef.current;
+      const pop = popRef.current;
+      const chip = chipRef.current;
+      const card = bar?.closest<HTMLElement>(".card");
+      if (!bar || !pop || !chip || !card || chip.offsetParent === null) return;
+      const vert = bar.hasAttribute("data-vert");
+      const cr = card.getBoundingClientRect();
+      const a = chip.getBoundingClientRect();
+      const br = bar.getBoundingClientRect();
+      pop.style.maxHeight = "";
+      pop.toggleAttribute("data-stack", vert);
+      if (!vert && pop.offsetWidth > cr.width - 2 * POPUP_MARGIN) pop.setAttribute("data-stack", "");
+      const size = { w: pop.offsetWidth, h: pop.offsetHeight };
+      const r = popupRect(
+        { x: a.left, y: a.top, w: a.width, h: a.height },
+        size,
+        { x: cr.left + POPUP_MARGIN, y: cr.top + POPUP_MARGIN, w: cr.width - 2 * POPUP_MARGIN, h: cr.height - 2 * POPUP_MARGIN },
+        vert ? LEFT_CENTRE : ABOVE_CHIP,
+      );
+      pop.style.left = `${Math.round(r.x - br.left)}px`;
+      pop.style.top = `${Math.round(r.y - br.top)}px`;
+      if (r.h < size.h) pop.style.maxHeight = `${Math.floor(r.h)}px`;
+    };
+    place();
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.("#bar,#pal")) setStyleOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.getElementById("pal")) setStyleOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   const cur = palFor === "stroke" ? stroke : fill;
 
   useEffect(() => {
@@ -95,10 +154,13 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     const natural = { w: pal.offsetWidth, h: pal.offsetHeight };
     pal.style.maxHeight = capped;
     // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
+    // a vertical dock has its palette beside the swatch (left, flipped right), a horizontal bar above it (flipped below)
+    const vert = !!anchor.closest("#bar")?.hasAttribute("data-vert");
     const r = popupRect(
       { x: a.left, y: a.top, w: a.width, h: a.height },
       natural,
       { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN },
+      vert ? LEFT_CENTRE : ABOVE_CENTRE,
     );
     setPos({ left: r.x, top: r.y, maxHeight: r.h < natural.h ? r.h : undefined });
     // keyboard users land on the current colour; the popover is visible by the next frame
@@ -139,9 +201,24 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const host = typeof document === "undefined" ? null : document.getElementById("studio");
 
   return (
-    <div className="bar" id="bar">
+    <div className={open ? "bar open" : "bar"} id="bar" data-t={api.tool} ref={barRef}>
       <ToolPins api={api} id="pins" />
-      <div className="brow">
+      <button
+        type="button"
+        className="schip"
+        id="schip"
+        ref={chipRef}
+        aria-label="Style: colour, fill, width, opacity"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setStyleOpen((o) => !o)}
+      >
+        <i className={lined ? "d" : "d none"} style={{ "--c": lined ? stroke : "transparent" } as CSSProperties} />
+        <i className={filled ? "d df" : "d df none"} style={{ "--c": filled ? fill : "transparent" } as CSSProperties} />
+        <span className="w">{width} px</span>
+        <Icon name="chevup" />
+      </button>
+      <div className="brow" ref={popRef}>
         <div className="bg">
           <label>
             <span className="lt">Line</span>

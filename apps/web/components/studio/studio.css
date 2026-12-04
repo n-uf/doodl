@@ -550,7 +550,6 @@
 /* first paint before any script: on a card too narrow to keep the chip beside the centred tools panel, start it above
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
-@container dlcard (max-width:1700px){.dl .chip{bottom:132px}}
 /* the Reset button only makes sense where floats can move */
 @media (max-width:640px){.dl .lnote,.dl .lreset{display:none}}
 @media (min-width:641px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{touch-action:none}.dl #pdfbar{touch-action:pan-x}}
@@ -632,4 +631,48 @@
 .dl #findhost[data-vert] .fb .aa{align-self:flex-start}
 .dl #findhost[data-vert] .fb .fc{text-align:left}
 }
+
+/* ---- stage 2: the tools bar is one compact row of the eight tools plus a style chip ----
+   The chip (line and fill dots, width) opens the style controls in a popover placed by @n-uf/placement; the bar stands
+   up as a dock near a side edge (data-vert, see use-floating-layout.ts). On a phone the controls stay in the tray. */
+.dl .schip{display:none}
+@media (min-width:641px){
+.dl .bar{flex-direction:row;align-items:center;height:auto;padding:7px;border-radius:27px;gap:2px}
+.dl .bar::before{display:none}
+.dl .bar .pins{padding:0;border-bottom:0;gap:2px}
+.dl .bar .pn{width:42px;height:40px}
+.dl .schip{display:flex;align-items:center;gap:8px;height:40px;margin-left:6px;padding:0 12px 0 10px;border-radius:20px;font-size:12px;color:var(--tint,var(--ink));background:color-mix(in srgb,var(--pick) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pick) 18%,transparent);white-space:nowrap}
+.dl .schip:hover,.dl .bar.open .schip{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .schip .d{width:16px;height:16px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px rgba(0,0,0,.12)}
+.dl .schip .d.none{background:var(--card);box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px rgba(0,0,0,.3)}
+.dl .schip .d+.d{margin-left:-9px}
+.dl .schip .w{min-width:3ch;font-variant-numeric:tabular-nums}
+.dl .schip svg{width:12px;height:12px;opacity:.6;transition:transform .15s}
+.dl .bar.open .schip svg{transform:rotate(180deg)}
+.dl .bar .brow{display:none;position:absolute;left:0;top:0;height:56px;padding:0 6px;border-radius:22px;white-space:nowrap;background:color-mix(in srgb,var(--pick) 5%,rgba(255,255,255,.97));backdrop-filter:blur(34px) saturate(1.5);-webkit-backdrop-filter:blur(34px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline)}
+.dl[data-theme=dark] .bar .brow{background:rgba(30,22,44,.97)}
+.dl .bar.open .brow{display:flex;align-items:center;z-index:30}
+/* only what the active tool needs: marker and text take a colour, freehand a colour and a width, the eraser nothing */
+.dl .bar[data-t=text-highlight] .brow>.bg:nth-child(n+2),.dl .bar[data-t=text] .brow>.bg:nth-child(n+2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(4){display:none}
+.dl .bar[data-t=text-unhighlight] .schip{display:none}
+.dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w{display:none}
+/* the dock */
+.dl .bar[data-vert]{flex-direction:column;width:54px;padding:7px 6px;border-radius:27px}
+.dl .bar[data-vert] .pins{flex-direction:column}
+.dl .bar[data-vert] .schip{margin:6px 0 0;height:auto;flex-direction:column;gap:5px;padding:8px 0;border-radius:21px;justify-content:center;width:42px}
+.dl .bar[data-vert] .schip .d{margin:0!important}
+.dl .bar[data-vert] .schip .w{font-size:10.5px;min-width:0}
+.dl .bar[data-vert] .schip svg{display:none}
+/* the popover of a dock (and of a bar wider than the card) is a vertical stack */
+.dl .bar .brow[data-stack]{flex-direction:column;align-items:stretch;height:auto;width:250px;padding:6px 16px;border-radius:20px}
+.dl .bar .brow[data-stack]>.bg{height:46px;padding:0;gap:10px;justify-content:flex-start}
+.dl .bar .brow[data-stack]>.bg+.bg::before{left:0;right:0;top:0;bottom:auto;width:auto;height:1px}
+.dl .bar .brow[data-stack]>.bg label{min-width:56px}
+.dl .bar .brow[data-stack]>.bg input[type=range]{flex:1;width:auto;min-width:0}
+.dl .bar .brow[data-stack]>.bg output{min-width:34px}
+.dl .bar .brow[data-stack]>.seld{height:46px;padding:0}
+.dl .bar .brow[data-stack]>.seld::before{left:0;right:0;top:0;bottom:auto;width:auto;height:1px}
+}
+/* the status chip starts above the bar when the card is too narrow for both side by side (the bar is about 450 px wide) */
+@container dlcard (max-width:1160px){.dl .chip{bottom:78px}}
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
