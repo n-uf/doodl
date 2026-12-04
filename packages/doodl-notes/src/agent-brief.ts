@@ -13,8 +13,8 @@
  */
 
 import type { DrawShape } from "@n-uf/doodl";
-import { cleanPageUrl, serializeNotes } from "./notes";
-import type { Note, NoteStatus, NotesDocument } from "./notes";
+import { cleanPageUrl, knownSelectors, serializeNotes } from "./notes";
+import type { CssSelector, Note, NoteStatus, NotesDocument, TextQuoteSelector } from "./notes";
 
 const STATUS_TEXT: Record<NoteStatus, string> = {
   exact: "exact (found by its selector)",
@@ -85,9 +85,10 @@ function noteSection(note: Note, position: number, total: number): string[] {
   out.push("");
 
   const element = note.target.element;
-  const cssSelector = note.target.selectors.find((s) => s.type === "CssSelector");
-  const quote = note.target.selectors.find((s) => s.type === "TextQuoteSelector");
-  const selectedText = note.words?.trim() || (quote?.type === "TextQuoteSelector" ? quote.exact : "");
+  const known = knownSelectors(note.target);
+  const cssSelector = known.find((s): s is CssSelector => s.type === "CssSelector");
+  const quote = known.find((s): s is TextQuoteSelector => s.type === "TextQuoteSelector");
+  const selectedText = note.words?.trim() || (quote ? quote.exact : "");
 
   out.push(`- Status: ${note.status ? STATUS_TEXT[note.status] : "unchecked"}`);
   out.push(
@@ -96,7 +97,7 @@ function noteSection(note: Note, position: number, total: number): string[] {
   if (element) {
     out.push(`- Element: ${describeElement(element.tag, element.role, element.name)}`);
   }
-  if (cssSelector?.type === "CssSelector") out.push(`- Selector: ${code(cssSelector.value)}`);
+  if (cssSelector) out.push(`- Selector: ${code(cssSelector.value)}`);
   if (element?.path) out.push(`- Element path: ${code(element.path)}`);
   const attributes = element?.attributes ? Object.entries(element.attributes) : [];
   if (attributes.length > 0) {
