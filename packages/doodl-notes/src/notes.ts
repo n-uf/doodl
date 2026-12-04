@@ -165,17 +165,16 @@ export function createNotesDocument(
   page: { url: string; title?: string; exportedAt?: string },
   notes: Note[] = [],
 ): NotesDocument {
-  const doc: NotesDocument = {
+  return {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
     page: {
       url: cleanPageUrl(page.url),
+      ...(page.title !== undefined ? { title: page.title } : {}),
       exportedAt: page.exportedAt ?? new Date().toISOString(),
     },
     notes,
   };
-  if (page.title !== undefined) doc.page.title = page.title;
-  return doc;
 }
 
 /** Write a notes document as JSON. The page URL is cleaned on the way out. */
@@ -375,17 +374,17 @@ function validateNote(value: unknown, path: string): Note {
 
 function validateDocument(raw: Record<string, unknown>): NotesDocument {
   const page = requireRecord(raw.page, "page");
+  const title = optionalString(page.title, "page.title");
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
     page: {
       url: cleanPageUrl(requireString(page.url, "page.url")),
+      ...(title !== undefined ? { title } : {}),
       exportedAt: requireString(page.exportedAt, "page.exportedAt"),
     },
     notes: requireArray(raw.notes, "notes").map((n, i) => validateNote(n, `notes[${i}]`)),
   };
-  const title = optionalString(page.title, "page.title");
-  if (title !== undefined) doc.page.title = title;
 
   const seen = new Set<string>();
   doc.notes.forEach((note, i) => {
