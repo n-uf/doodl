@@ -40,12 +40,36 @@ import { mount } from "@n-uf/doodl-notes";
 const notes = mount({ toggleKey: "Alt+Shift+D", theme: "auto" }); // notes.unmount() takes it off again
 ```
 
+In a React app (development), the component does the mounting:
+
+```tsx
+import { DoodlNotes } from "@n-uf/doodl-notes/react";
+
+<DoodlNotes />; // once, anywhere in the tree (a Next layout is fine); renders nothing
+```
+
+### The React entry
+
+`@n-uf/doodl-notes/react` exports `<DoodlNotes />`, which takes `mount()`'s options (`toggleKey`, `launcher`, `theme`,
+`document`, `onChange`) and `enabled` (default `true`). It loads the overlay with a dynamic `import()` and wraps
+`mount()` and `unmount()` in an effect: nothing runs on the server or at build time, StrictMode's double effect and a
+quick unmount mount nothing twice, and 100 mount and unmount cycles leave no listener, timer, observer or node behind
+(a test checks it). Changing an option mounts the overlay again; a new `onChange` function every render does not.
+`react` (18 or 19) is an optional peer dependency: the other entries need nothing of it. The entry carries
+`"use client"`, so a server component (a Next layout) can render it.
+
+**Production builds do not include the overlay.** The `import()` sits behind `process.env.NODE_ENV !== "production"`,
+which every bundler replaces with a constant, so a production build keeps only the wrapper (about 0.2 kB gzip) and no
+overlay code or chunk. `enabled={false}` switches it off in development; nothing switches it on in production. For
+a staging build, use the script tag (`embed.js`) or call `mount()` from the main entry behind your own flag.
+
 ## Use it
 
 1. Press Alt+Shift+D (or "Add a note"), and draw with the pen, oval or box. Escape leaves draw mode.
 2. Press "Save note" (or Enter), type a comment, press "Add note" (or Ctrl/Cmd+Enter).
 3. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
-   `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file.
+   `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file, and "Copy link" copies a
+   link that opens the notes on the page (see "Share by a link").
 4. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 To note a piece of text instead of drawing, press "Highlight text" (the button stays pressed while the mode is on),
@@ -120,6 +144,40 @@ or pasted JSON, through `parseNotes`, and merges it into the notes of the curren
 
 Imported notes are autosaved like any other.
 
+### Share by a link
+
+"Copy link" copies the page's own address plus `#doodl=` and the notes: the notes JSON (the same v1 format, no field
+added or changed), with coordinates in whole px and freehand paths simplified at 1 px, deflated with the browser's
+`CompressionStream("deflate-raw")` and written as base64url. A page of 20 notes (pens, ovals, boxes and highlights drawn
+with the mouse) comes to about 4,000 characters.
+
+> Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link
+> can end up in chat logs and browser history.
+
+(The button's tooltip says this, and so does the message after the copy.) A link over 8,000 characters is refused with
+a pointer to "Download notes", the file export. It carries the page's full address, query string included, so read it
+before you send it.
+
+Opening a link:
+
+- The overlay reads a `#doodl=` fragment when it mounts and removes **only that fragment** from the address, with one
+  `history.replaceState` (the current state kept): the path, the query and anything before it in the fragment (`#/pricing`,
+  `#pricing`) stay. `pushState` and `replaceState` are not patched. The fragment never reaches a server (browsers do
+  not send it, and the overlay takes it off before the page's own scripts could).
+- The notes are shown **read-only** over the page, with a bar that says so and two buttons: "Import to edit" merges
+  them through the same path as "Import notes" (by note id: yours are kept), and "Close" drops them. Until then they are
+  not saved and not exported, and notes you already have (the same id) are not shown twice.
+- A bad or oversized fragment (not base64url, not deflate data, not notes, over 8,000 characters) changes nothing, says
+  so in one status line, and never throws.
+- The link is read once, when the page loads. Pasting a link into a tab that is already on that page changes only
+  the fragment, so the page does not reload: reload it.
+- A link made on another path of the site still opens here (its notes are looked for by their anchors, and listed as not
+  found when they are not on this page).
+
+**Hash-routed apps.** A router that reads `location.hash` before the overlay's script has run sees `#/pricing#doodl=…`
+and can mis-route. Put the `embed.js` tag before the router's script (or mount before the router starts): the overlay
+then takes its fragment off first, and the router sees `#/pricing`. A test covers both orders.
+
 ### What the agent gets
 
 The brief is Markdown from `buildAgentBrief`, with each note's comment, element, selector, element path, selected
@@ -134,11 +192,12 @@ The notes JSON is attached under it.
   `onChange`.
 - Handle: `toggle()`, `startDrawing()`, `startHighlighting()` (again, or `stopDrawing()`, leaves it),
   `stopDrawing()`, `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,
-  `downloadBrief()`, `downloadNotes()`, `importNotes(text)`, `save()`, `unmount()`.
+  `downloadBrief()`, `downloadNotes()`, `getLink()` (the share link, or `undefined` with no notes or over 8,000
+  characters), `copyLink()`, `importNotes(text)`, `save()`, `unmount()`.
   `state` is `idle`, `drawing`, `highlighting` (waiting for a selection), `commenting` or `importing` (the import panel
   is open).
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
-  `history` is patched, the only key listener on the window is the toggle key's `keydown` (none with
+  `history` is patched (a share link's fragment is removed with one `replaceState` at mount), the only key listener on the window is the toggle key's `keydown` (none with
   `toggleKey: false`), and nothing runs per frame. The path check is one timer every 500 ms.
 - Marks can't leave the window: they are clamped to the viewport on save. The wheel doesn't scroll during a stroke, a
   stroke the page scrolled under is cancelled, and marks follow the page between strokes (undo works within one scroll
@@ -165,9 +224,10 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 24.1 kB | 24.5 kB (guards against growth; the size-trim stages bring it toward 18 kB, the 15 kB design figure is deferred) |
-| `embed.js`, with the drawing engine | 53.3 kB | 55 kB |
+| The package code, without the drawing engine | 25.1 kB | 24.5 kB (guards against growth; the share link took it over by 0.6 kB, which the size-trim stages are to win back on the way toward 18 kB; the 15 kB design figure is deferred) |
+| `embed.js`, with the drawing engine | 54.4 kB | 55 kB |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
+| `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
 the same number; Node builds that link different zlibs differ by about 130 bytes on these bundles.
@@ -184,7 +244,9 @@ It prints the URL (for example `http://127.0.0.1:5320/`): a pricing page with th
 "/" shortcut. `/spa/pricing` is a single-page app routed with `history.pushState`, `/animated.html` animates inline
 styles every 16 ms, and `/?late=800` adds the Pro plan's button by script 800 ms after the page loads (a late anchor), and `/panel.html` has
 a scrolling panel, a sticky header and sub-navigation, a field and an editable region, and a paragraph that reflows
-(for panels, fixed bars and highlights). The checks that drive them with real mouse, wheel and keyboard input run with
+(for panels, fixed bars and highlights). `/hash.html#/pricing` is a hash-routed app (`?routerfirst` loads its router before
+the overlay: the share-link limit). The React fixture apps (Vite and Next, under `src/__react-fixtures__`) run with
+`node scripts/react-apps.mjs vite` and `node scripts/react-apps.mjs next` (ports 5340 and 5341). The checks that drive them with real mouse, wheel and keyboard input run with
 `pnpm --filter @n-uf/doodl-notes test:e2e` (they use Playwright's own Chromium; set `DOODL_CHROMIUM` to use another).
 
 ## Anchoring
@@ -260,7 +322,8 @@ covered by tests:
 - **Hash routers.** The first path is read when the overlay mounts, and later route changes are caught by
   `hashchange` or the 500 ms check (so a change made with `history.pushState` shows up to half a second late). Place
   the `embed.js` tag before the app's router script, so the overlay is already watching when the router sets the
-  first route.
+  first route. The same order matters for a share link: a router that reads the fragment before the overlay has taken
+  `#doodl=…` off it can mis-route (see "Share by a link").
 
 ## Licence
 
