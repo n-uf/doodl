@@ -16,7 +16,7 @@
  * `commenting` (the instance is destroyed, the comment field is open) -> `idle`.
  */
 
-import { extractShapeText, transformShape } from "@n-uf/doodl";
+import { transformShape } from "@n-uf/doodl";
 import type { DrawShape } from "@n-uf/doodl";
 import { createTarget, findAnchorElement } from "./anchor";
 import { openCommentField } from "./comment";
@@ -30,6 +30,8 @@ import type { Note, NoteBox, NotesDocument } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
+import { isEditableRegion, isFormControl } from "./text-flow";
+import { wordsUnder } from "./words";
 
 export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 
@@ -42,7 +44,12 @@ export interface MountOptions {
   toggleKey?: string | false;
   /** Show the launcher button (default true). */
   launcher?: boolean;
-  /** The page's document (default: the global `document`). */
+  /**
+   * The page's document (default: the global `document`). It must belong to
+   * the current window: the draw session's core instance listens on the
+   * global `window`, so a document of another window (an iframe's) is
+   * rejected with an error.
+   */
   document?: Document;
   /** Called after a note is added. */
   onChange?(doc: NotesDocument): void;
@@ -96,33 +103,13 @@ function matches(event: KeyboardEvent, combo: KeyCombo): boolean {
   return event.key.toLowerCase() === combo.key;
 }
 
-// ── Words under the marks ───────────────────────────────────────────────
-
-/**
- * The words under the marks, by the core's `extractShapeText`. The text layer
- * is the anchor element (or its nearest non-inline ancestor), never the whole
- * page. The offset is the text layer's top-left in canvas coordinates:
- * `layerRect - canvasRect`, read now. (The other sign returns nothing, silently.)
- */
-function wordsUnder(doc: Document, anchor: Element, shapes: DrawShape[], canvas: HTMLCanvasElement): string | undefined {
-  const win = doc.defaultView as Window & typeof globalThis;
-  let found: Element | null = anchor;
-  while (found && found !== doc.documentElement) {
-    const display = win.getComputedStyle(found).display;
-    if (display !== "inline" && display !== "contents") break;
-    found = found.parentElement;
-  }
-  if (!(found instanceof win.HTMLElement) || found === doc.body) return undefined;
-  const layer: HTMLElement = found;
-  const layerRect = layer.getBoundingClientRect();
-  const canvasRect = canvas.getBoundingClientRect();
-  const offset = { x: layerRect.left - canvasRect.left, y: layerRect.top - canvasRect.top };
-  const parts: string[] = [];
-  for (const shape of shapes) {
-    const words = extractShapeText(shape, { textLayer: layer, scale: 1, offset }).content.trim();
-    if (words && !parts.includes(words)) parts.push(words);
-  }
-  return parts.length > 0 ? parts.join(" ") : undefined;
+/** An element a person types into, where the toggle key should be left to the page. */
+const NON_TEXT_INPUTS = new Set(["button", "checkbox", "radio", "submit", "reset", "image", "file", "range", "color"]);
+function isTypingTarget(target: EventTarget | undefined): boolean {
+  if (!target || typeof (target as Element).localName !== "string") return false;
+  const element = target as Element;
+  if (element.localName === "input") return !NON_TEXT_INPUTS.has(((element as HTMLInputElement).type || "text").toLowerCase());
+  return isFormControl(element) || isEditableRegion(element);
 }
 
 function newId(win: Window): string {
@@ -138,7 +125,12 @@ let current: NotesOverlay | undefined;
 export function mount(options: MountOptions = {}): NotesOverlay {
   if (current) return current;
   const doc = options.document ?? document;
-  const win = doc.defaultView as Window & typeof globalThis;
+  if (doc.defaultView !== window) {
+    throw new Error(
+      "doodl-notes: mount({ document }) needs a document of the current window. The draw session listens on the global window, so a document of an iframe or another window cannot be used.",
+    );
+  }
+  const win = window as Window & typeof globalThis;
   const toggleKey = options.toggleKey === undefined ? DEFAULT_TOGGLE_KEY : options.toggleKey;
   const combo = toggleKey === false ? undefined : parseCombo(toggleKey);
 
@@ -162,6 +154,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let state: OverlayState = "idle";
   let session: DrawSession | undefined;
   let commentField: CommentField | undefined;
+  /** Set by `unmount()`: after it, the handle does nothing and nothing is added back. */
+  let unmounted = false;
 
   const layer: NotesLayer = createNotesLayer(doc, root, host);
 
@@ -194,6 +188,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   function stop(): void {
+    if (unmounted) return;
     closeSession();
     closeComment();
     showNotes();
@@ -201,7 +196,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   function startDrawing(): void {
-    if (state !== "idle") return;
+    if (unmounted || state !== "idle") return;
     session = startDrawSession({
       doc,
       root,
@@ -212,7 +207,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   function commit(): void {
-    if (state !== "drawing" || !session) return;
+    if (unmounted || state !== "drawing" || !session) return;
     const { width, height } = session.size();
     const marks = session.shapes();
     const clamped: DrawShape[] = [];
@@ -274,6 +269,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── The one window key listener ──
   const onKey = (event: KeyboardEvent): void => {
+    const origin = event.composedPath()[0];
     if (event.key === "Escape" && state !== "idle") {
       // The overlay's own listener, in the capture phase: before the core's, and before the field's.
       event.preventDefault();
@@ -281,7 +277,20 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       stop();
       return;
     }
-    if (combo && state !== "commenting" && !event.repeat && matches(event, combo)) {
+    if (state === "commenting") {
+      // Keys typed in the overlay's own comment field are not the page's: not even a capture-phase shortcut sees them.
+      if (origin instanceof Node && origin.getRootNode() === root) {
+        event.stopPropagation();
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+          event.preventDefault();
+          commentField?.submit();
+        }
+      }
+      return;
+    }
+    if (combo && !event.repeat && matches(event, combo)) {
+      // While idle, leave the key to a field the page types into: Option+Shift+D types a letter on a Mac.
+      if (state === "idle" && isTypingTarget(origin ?? undefined)) return;
       event.preventDefault();
       event.stopPropagation();
       if (state === "idle") startDrawing();
@@ -289,19 +298,34 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return;
     }
     if (event.key === "Enter" && state === "drawing") {
-      const origin = event.composedPath()[0];
       if (origin instanceof win.HTMLElement && (origin.localName === "button" || origin.localName === "textarea")) return;
       event.preventDefault();
       commit();
     }
   };
+  /** While the comment field is open: keyup and keypress from the field stop here too. */
+  const onKeyOther = (event: KeyboardEvent): void => {
+    const origin = event.composedPath()[0];
+    if (origin instanceof Node && origin.getRootNode() === root) event.stopPropagation();
+  };
   let listening = false;
+  let listeningOther = false;
   syncKeys = (): void => {
+    if (unmounted) return;
     const want = combo !== undefined || state !== "idle";
-    if (want === listening) return;
-    listening = want;
-    if (want) win.addEventListener("keydown", onKey, true);
-    else win.removeEventListener("keydown", onKey, true);
+    if (want !== listening) {
+      listening = want;
+      if (want) win.addEventListener("keydown", onKey, true);
+      else win.removeEventListener("keydown", onKey, true);
+    }
+    const wantOther = state === "commenting";
+    if (wantOther !== listeningOther) {
+      listeningOther = wantOther;
+      for (const type of ["keyup", "keypress"] as const) {
+        if (wantOther) win.addEventListener(type, onKeyOther, true);
+        else win.removeEventListener(type, onKeyOther, true);
+      }
+    }
   };
   syncKeys();
 
@@ -312,7 +336,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     get state() {
       return state;
     },
-    toggle: () => (state === "idle" ? startDrawing() : stop()),
+    toggle: () => {
+      if (unmounted) return;
+      if (state === "idle") startDrawing();
+      else stop();
+    },
     startDrawing,
     stopDrawing: stop,
     getDocument: () => ({
@@ -321,9 +349,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       notes: [...notes],
     }),
     unmount() {
+      if (unmounted) return;
+      unmounted = true;
       if (current === overlay) current = undefined;
       win.removeEventListener("keydown", onKey, true);
+      win.removeEventListener("keyup", onKeyOther, true);
+      win.removeEventListener("keypress", onKeyOther, true);
       listening = false;
+      listeningOther = false;
       closeSession();
       closeComment();
       layer.destroy();
