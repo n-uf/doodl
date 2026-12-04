@@ -262,10 +262,8 @@ describe("a stored shape at the page edge", () => {
 
 describe("drawing and editing stay on the page", () => {
   // Scale 1 only: the browser's 800x900 viewport has no room for the page edge
-  // at 1.5 and a pointer past the viewport is not delivered. DPR 1 only until
-  // the core limits the bounds policy to the logical size at DPR above 1
-  // (`core-bounds-dpr`); today it is twice as wide at DPR 2.
-  for (const dpr of [1]) {
+  // at 1.5 and a pointer past the viewport is not delivered.
+  for (const dpr of [1, 2]) {
     for (const scale of [1]) {
       it(`a mark drawn past the page edge ends inside the page (scale ${scale}, DPR ${dpr})`, async () => {
         setDpr(dpr);
