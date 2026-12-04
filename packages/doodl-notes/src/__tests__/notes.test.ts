@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  FORMAT_KEYS,
   NOTES_FORMAT,
   NOTES_VERSION,
   NotesFormatError,
@@ -13,6 +14,17 @@ import {
   parseNotes,
   serializeNotes,
   statusFromSelectors,
+} from "../notes";
+import type {
+  CssSelector,
+  Note,
+  NoteBox,
+  NoteElementFacts,
+  NoteTarget,
+  NoteViewport,
+  NotesDocument,
+  NotesPage,
+  TextQuoteSelector,
 } from "../notes";
 
 const fixtureText = readFileSync(join(__dirname, "fixtures", "example-notes.json"), "utf8");
@@ -227,21 +239,161 @@ describe("unknown fields", () => {
     expect(keys).toEqual(["format", "version", "shapeVersion", "page", "notes", "generator"]);
   });
 
-  it("does not let an unknown field replace a known one or the envelope", () => {
+  it("lets the validated value win over the raw one, and never re-adds a field it dropped", () => {
     const doc = fixture();
+    doc.page.url = "https://example.com/pricing?token=abc#top";
+    doc.notes[0].status = "relocated";
+    doc.notes[1].viewport.dpr = 2;
     const parsed = parseNotes(doc);
+    expect(parsed.format).toBe(NOTES_FORMAT);
+    expect(parsed.page.url).toBe("https://example.com/pricing");
+    // An unknown status is dropped, not carried back as an "unknown field".
+    expect("status" in parsed.notes[0]!).toBe(false);
+    expect(JSON.parse(serializeNotes(parsed)).notes[0]).not.toHaveProperty("status");
+    expect(JSON.stringify(parsed)).not.toContain("token=abc");
+  });
+
+  it("lets nothing replace the envelope", () => {
+    const parsed = parseNotes(fixture());
     expect(parsed.format).toBe(NOTES_FORMAT);
     expect(parsed.version).toBe(NOTES_VERSION);
     expect(parsed.shapeVersion).toBe(1);
   });
 
-  it("keeps a __proto__ key as plain data without changing the prototype", () => {
-    const text = serializeNotes(parseNotes(fixtureText)).replace("{", '{\n  "__proto__": { "polluted": true },');
-    const parsed = parseNotes(text);
-    expect(({} as any).polluted).toBeUndefined();
-    expect((parsed as any).polluted).toBeUndefined();
-    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
-    expect(Object.keys(parsed)).toContain("__proto__");
+  describe("__proto__, constructor and prototype keys", () => {
+    const P = '"__proto__": {"polluted": true, "title": "INHERITED"}, "constructor": {"prototype": {"polluted2": true}}, "prototype": {"polluted3": true}, ';
+    const poisoned = (): NotesDocument => {
+      const text = JSON.stringify(fixture())
+        .replace('{"format"', `{${P}"format"`)
+        .replace('"page":{', `"page":{${P}`)
+        .replace('"notes":[{', `"notes":[{${P}`)
+        .replace('"viewport":{', `"viewport":{${P}`)
+        .replace('"target":{', `"target":{${P}`)
+        .replace('"box":{', `"box":{${P}`)
+        .replace('"element":{', `"element":{${P}`)
+        // A known selector and an unknown one.
+        .replace('"selectors":[{', `"selectors":[{${P}`)
+        .replace('"selectors":[', `"selectors":[{"type":"XPathSelector", ${P}"value":"//a"},`);
+      return parseNotes(text);
+    };
+
+    it("are left out of every object the reader builds", () => {
+      const doc = poisoned();
+      const note = doc.notes[0]!;
+      const levels: Record<string, object> = {
+        document: doc,
+        page: doc.page,
+        note,
+        viewport: note.viewport,
+        target: note.target,
+        box: note.target.box,
+        element: note.target.element!,
+        unknownSelector: note.target.selectors[0]!,
+        knownSelector: note.target.selectors[1]!,
+      };
+      for (const [name, object] of Object.entries(levels)) {
+        for (const key of ["__proto__", "constructor", "prototype"]) {
+          expect(Object.hasOwn(object, key), `${name} has own ${key}`).toBe(false);
+        }
+        expect(Object.getPrototypeOf(object), name).toBe(Object.prototype);
+      }
+    });
+
+    it("do not pollute Object.prototype or leak into a copy", () => {
+      const doc = poisoned();
+      expect(({} as any).polluted).toBeUndefined();
+      expect(({} as any).polluted2).toBeUndefined();
+      expect(({} as any).polluted3).toBeUndefined();
+      expect(Object.assign({}, doc.page).title).toBe("Pricing");
+      const text = serializeNotes(doc);
+      expect(text).not.toContain("polluted");
+      expect(text).not.toContain("INHERITED");
+    });
+  });
+
+  it("keeps each extras list in step with its interface", () => {
+    // A fully populated object per interface: `Required<…>` makes the compiler
+    // demand every field, and the list must name exactly those.
+    const css: Required<CssSelector> = { type: "CssSelector", value: "a" };
+    const quote: Required<TextQuoteSelector> = { type: "TextQuoteSelector", exact: "a", prefix: "b", suffix: "c" };
+    const box: Required<NoteBox> = { x: 0, y: 0, width: 1, height: 1 };
+    const viewport: Required<NoteViewport> = { width: 1, height: 1, dpr: 1, scrollY: 0 };
+    const element: Required<NoteElementFacts> = {
+      tag: "a", role: "link", name: "n", path: "a", attributes: {}, classes: [], nearbyText: "t",
+    };
+    const target: Required<NoteTarget> = { selectors: [], fingerprint: "f", box, element };
+    const note: Required<Note> = {
+      id: "a", kind: "drawing", comment: "", createdAt: "", viewport, mode: "document", target,
+      shapes: [], words: "w", status: "exact",
+    };
+    const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
+    const doc: Required<NotesDocument> = {
+      format: "doodl.notes", version: 1, shapeVersion: 1, page, notes: [],
+    };
+    const keys = (object: object): string[] => Object.keys(object).sort();
+    const listed = (list: readonly string[]): string[] => [...list].sort();
+    expect(listed(FORMAT_KEYS.document)).toEqual(keys(doc));
+    expect(listed(FORMAT_KEYS.page)).toEqual(keys(page));
+    expect(listed(FORMAT_KEYS.note)).toEqual(keys(note));
+    expect(listed(FORMAT_KEYS.viewport)).toEqual(keys(viewport));
+    expect(listed(FORMAT_KEYS.target)).toEqual(keys(target));
+    expect(listed(FORMAT_KEYS.box)).toEqual(keys(box));
+    expect(listed(FORMAT_KEYS.element)).toEqual(keys(element));
+    expect(listed(FORMAT_KEYS.cssSelector)).toEqual(keys(css));
+    expect(listed(FORMAT_KEYS.textQuoteSelector)).toEqual(keys(quote));
+  });
+});
+
+describe("nesting depth", () => {
+  const deep = (depth: number): string => "[".repeat(depth) + "]".repeat(depth);
+  const nested = /nested too deeply/;
+
+  it("rejects a 100,000-level array in an unknown field, so it cannot fail later in serialize or the brief", () => {
+    const text = fixtureText.replace('"format"', `"deep": ${deep(100_000)}, "format"`);
+    expect(() => parseNotes(text)).toThrow(NotesFormatError);
+    expect(() => parseNotes(text)).toThrow("Invalid notes file: nested too deeply");
+  });
+
+  it("rejects a deep array in a shape", () => {
+    const doc = fixture();
+    let value: unknown[] = [];
+    for (let i = 0; i < 100_000; i++) value = [value];
+    doc.notes[0].shapes[0].points = value;
+    expect(() => parseNotes(doc)).toThrow(nested);
+  });
+
+  it("rejects deep objects in an unknown selector", () => {
+    let value: Record<string, unknown> = {};
+    for (let i = 0; i < 20_000; i++) value = { a: value };
+    const selector = fixture();
+    selector.notes[0].target.selectors.push({ type: "Nested", value });
+    expect(() => parseNotes(selector)).toThrow(nested);
+  });
+
+  it("accepts nesting right up to the limit and rejects one level more", () => {
+    // The document is level 1 and the unknown field's array is level 2, so `n` nested arrays reach level n + 1.
+    const at = (levels: number): string => fixtureText.replace('"format"', `"deep": ${deep(levels - 1)}, "format"`);
+    expect(() => parseNotes(at(64))).not.toThrow();
+    expect(() => parseNotes(at(65))).toThrow(nested);
+  });
+
+  it("accepts a shared object (not a cycle) referenced twice", () => {
+    const doc = fixture();
+    const shared = { a: { b: 1 } };
+    doc.x = shared;
+    doc.y = shared;
+    expect(() => parseNotes(doc)).not.toThrow();
+  });
+});
+
+describe("writer types", () => {
+  it("createNotesDocument takes only known selectors", () => {
+    const note = parseNotes(fixtureText).notes[0]!;
+    const known = { ...note, target: { ...note.target, selectors: knownSelectors(note.target) } };
+    expect(createNotesDocument({ url: "https://example.com/" }, [known]).notes).toHaveLength(1);
+    const unknown = { ...note, target: { ...note.target, selectors: [{ type: "XPathSelector" }] } };
+    // @ts-expect-error a writer cannot emit an unknown selector
+    createNotesDocument({ url: "https://example.com/" }, [unknown]);
   });
 });
 

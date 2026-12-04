@@ -191,6 +191,14 @@ export interface NotesDocument {
   notes: Note[];
 }
 
+/**
+ * A note as a writer may build it: the selectors are only the types this
+ * library defines (`KnownSelector`), so a writer cannot emit an unknown one.
+ */
+export type WriterNote = Omit<Note, "target"> & {
+  target: Omit<NoteTarget, "selectors"> & { selectors: KnownSelector[] };
+};
+
 /** Thrown by `parseNotes` when the input is not a notes document this library can read. */
 export class NotesFormatError extends Error {
   constructor(message: string) {
@@ -253,7 +261,7 @@ export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
 /** Make an empty notes document for a page. */
 export function createNotesDocument(
   page: { url: string; title?: string; exportedAt?: string },
-  notes: Note[] = [],
+  notes: WriterNote[] = [],
 ): NotesDocument {
   return {
     format: NOTES_FORMAT,
@@ -328,8 +336,46 @@ export function parseNotes(input: unknown): NotesDocument {
     );
   }
 
+  // One pass, no recursion, before anything walks the value: a deeply nested
+  // array or object would parse and then overflow the stack in a later walk
+  // (serialize, brief).
+  checkNesting(value);
+
   const current = migrate(value);
-  return validateDocument(current);
+  return migrateShapes(validateDocument(current, shapeVersion));
+}
+
+/**
+ * The deepest nesting a notes file may have, in levels of arrays and objects.
+ * A real file is about 8 deep (document, notes, note, target, element, and a
+ * shape's points); 64 leaves room for a core shape that grows.
+ */
+const MAX_NESTING = 64;
+
+/** Reject a value nested deeper than `MAX_NESTING`. Walks with an explicit stack, so the check itself cannot overflow. */
+function checkNesting(root: unknown): void {
+  const stack: Array<[unknown, number]> = [[root, 1]];
+  const seen = new Set<object>();
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop() as [unknown, number];
+    if (typeof value !== "object" || value === null || seen.has(value)) continue;
+    if (depth > MAX_NESTING) throw new NotesFormatError("Invalid notes file: nested too deeply");
+    seen.add(value);
+    for (const child of Object.values(value)) stack.push([child, depth + 1]);
+  }
+}
+
+/**
+ * The seam where the core's shape migration plugs in. `validateDocument` keeps
+ * the file's own `shapeVersion`; this is the one place that sets it to the
+ * current value, because it is where the shapes become current. Today the only
+ * shape version is 1, so there is nothing to migrate and it only stamps.
+ *
+ * When the core exports `migrateShapes`, add here, for every note:
+ * `note.shapes = migrateShapes(note.shapes, doc.shapeVersion)`.
+ */
+function migrateShapes(doc: NotesDocument): NotesDocument {
+  return { ...doc, shapeVersion: SHAPE_VERSION };
 }
 
 // ── Validation ──────────────────────────────────────────────────────────
@@ -374,13 +420,36 @@ function requireArray(value: unknown, path: string): unknown[] {
 }
 
 /**
+ * The field names this library defines on each object it builds, one list per
+ * interface. `extras` keeps every other field. A test checks each list against
+ * a fully populated object of its interface, so adding a field to an interface
+ * without adding it here fails the build or the test.
+ *
+ * @internal Not part of the public API (not exported from the package index).
+ */
+export const FORMAT_KEYS = {
+  document: ["format", "version", "shapeVersion", "page", "notes"],
+  page: ["url", "title", "exportedAt"],
+  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status"],
+  viewport: ["width", "height", "dpr", "scrollY"],
+  target: ["selectors", "fingerprint", "box", "element"],
+  box: ["x", "y", "width", "height"],
+  element: ["tag", "role", "name", "path", "attributes", "classes", "nearbyText"],
+  cssSelector: ["type", "value"],
+  textQuoteSelector: ["type", "exact", "prefix", "suffix"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** Keys that can never be format fields, and that would act on the prototype if a later copy assigned them. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
  * The fields of `raw` that this library does not define, to be written back
  * with the ones it does, so a file read and written again loses nothing (the
- * convention's "readers keep unknown fields"). Spreading the result is safe
- * for a `__proto__` key: a spread defines an own property.
+ * convention's "readers keep unknown fields"). `__proto__`, `constructor` and
+ * `prototype` are left out: they are never format fields.
  */
 function extras(raw: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(raw).filter(([key]) => !known.includes(key)));
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => !known.includes(key) && !FORBIDDEN_KEYS.has(key)));
 }
 
 function validateBox(value: unknown, path: string): NoteBox {
@@ -393,7 +462,7 @@ function validateBox(value: unknown, path: string): NoteBox {
   };
   if (box.width < 0) fail(`${path}.width`, "must not be negative");
   if (box.height < 0) fail(`${path}.height`, "must not be negative");
-  return { ...box, ...extras(raw, ["x", "y", "width", "height"]) };
+  return { ...box, ...extras(raw, FORMAT_KEYS.box) };
 }
 
 function validateViewport(value: unknown, path: string): NoteViewport {
@@ -407,7 +476,7 @@ function validateViewport(value: unknown, path: string): NoteViewport {
   if (viewport.width <= 0) fail(`${path}.width`, "must be above 0");
   if (viewport.height <= 0) fail(`${path}.height`, "must be above 0");
   if (viewport.dpr <= 0) fail(`${path}.dpr`, "must be above 0");
-  return { ...viewport, ...extras(raw, ["width", "height", "dpr", "scrollY"]) };
+  return { ...viewport, ...extras(raw, FORMAT_KEYS.viewport) };
 }
 
 function validateSelector(value: unknown, path: string): NoteSelector {
@@ -416,7 +485,7 @@ function validateSelector(value: unknown, path: string): NoteSelector {
   // The known types are still strict about their own fields: a `CssSelector`
   // without a string `value` is rejected.
   if (type === "CssSelector") {
-    return { type, value: requireString(raw.value, `${path}.value`), ...extras(raw, ["type", "value"]) };
+    return { type, value: requireString(raw.value, `${path}.value`), ...extras(raw, FORMAT_KEYS.cssSelector) };
   }
   if (type === "TextQuoteSelector") {
     const selector: TextQuoteSelector = { type, exact: requireString(raw.exact, `${path}.exact`) };
@@ -424,14 +493,13 @@ function validateSelector(value: unknown, path: string): NoteSelector {
     const suffix = optionalString(raw.suffix, `${path}.suffix`);
     if (prefix !== undefined) selector.prefix = prefix;
     if (suffix !== undefined) selector.suffix = suffix;
-    return { ...selector, ...extras(raw, ["type", "exact", "prefix", "suffix"]) };
+    return { ...selector, ...extras(raw, FORMAT_KEYS.textQuoteSelector) };
   }
   // Tolerant on purpose: a selector type this library does not know is kept as
   // read and ignored in resolution (`knownSelectors`). A later doodl or another
   // tool may write a W3C selector type, and an additive change must not make
   // older readers reject the whole file. Only `type` is required.
-  requireString(type, `${path}.type`);
-  return { ...raw } as UnknownSelector;
+  return { type: requireString(type, `${path}.type`), ...extras(raw, ["type"]) };
 }
 
 function validateElementFacts(value: unknown, path: string): NoteElementFacts {
@@ -459,7 +527,7 @@ function validateElementFacts(value: unknown, path: string): NoteElementFacts {
   }
   return {
     ...facts,
-    ...extras(raw, ["tag", "role", "name", "path", "attributes", "classes", "nearbyText"]),
+    ...extras(raw, FORMAT_KEYS.element),
   };
 }
 
@@ -473,7 +541,7 @@ function validateTarget(value: unknown, path: string): NoteTarget {
     box: validateBox(raw.box, `${path}.box`),
   };
   if (raw.element !== undefined) target.element = validateElementFacts(raw.element, `${path}.element`);
-  return { ...target, ...extras(raw, ["selectors", "fingerprint", "box", "element"]) };
+  return { ...target, ...extras(raw, FORMAT_KEYS.target) };
 }
 
 function validateShape(value: unknown, path: string): DrawShape {
@@ -506,30 +574,26 @@ function validateNote(value: unknown, path: string): Note {
   if (status !== undefined && (NOTE_STATUSES as readonly string[]).includes(status)) {
     note.status = status as NoteStatus;
   }
-  return {
-    ...note,
-    ...extras(raw, [
-      "id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status",
-    ]),
-  };
+  return { ...note, ...extras(raw, FORMAT_KEYS.note) };
 }
 
-function validateDocument(raw: Record<string, unknown>): NotesDocument {
+function validateDocument(raw: Record<string, unknown>, shapeVersion: number): NotesDocument {
   const page = requireRecord(raw.page, "page");
   const title = optionalString(page.title, "page.title");
+
   const doc: NotesDocument = {
     format: NOTES_FORMAT,
     version: NOTES_VERSION,
-    // Checked in `parseNotes`; version 1 is the only shape version, so there is nothing to migrate yet.
-    shapeVersion: SHAPE_VERSION,
+    // The file's own value; `migrateShapes` (called by `parseNotes`) brings it to the current one.
+    shapeVersion,
     page: {
       url: cleanPageUrl(requireString(page.url, "page.url")),
       ...(title !== undefined ? { title } : {}),
       exportedAt: requireString(page.exportedAt, "page.exportedAt"),
-      ...extras(page, ["url", "title", "exportedAt"]),
+      ...extras(page, FORMAT_KEYS.page),
     },
     notes: requireArray(raw.notes, "notes").map((n, i) => validateNote(n, `notes[${i}]`)),
-    ...extras(raw, ["format", "version", "shapeVersion", "page", "notes"]),
+    ...extras(raw, FORMAT_KEYS.document),
   };
 
   const seen = new Set<string>();
