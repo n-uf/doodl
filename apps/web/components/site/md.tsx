@@ -138,9 +138,9 @@ export function MdCta({ tokens }: { tokens: Token[] }): ReactNode {
   return (
     <>
       <p>
-        <strong className="ds-cta-lead">
+        <span className="ds-cta-lead">
           <MdInline tokens={lead} />
-        </strong>
+        </span>
         <MdInline tokens={rest} />
       </p>
       <Md tokens={tokens.slice(1)} />
