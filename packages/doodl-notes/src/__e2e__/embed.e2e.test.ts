@@ -1,0 +1,566 @@
+/**
+ * Stage 3b acceptance, in real Chromium with real input: the script tag,
+ * autosave and restore, "Copy for agent", single-page apps, and the idle cost.
+ * See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { buildAgentBrief, parseNotes } from "../format";
+
+interface Tryout {
+  url: string;
+  close(): Promise<void>;
+}
+
+// The same declaration as overlay.e2e.test.ts (both merge into one global).
+interface OverlayHandle {
+  state: string;
+  getDocument(): { notes: Array<Record<string, any>> };
+  toggle(): void;
+  unmount(): void;
+}
+declare global {
+  interface Window {
+    overlay?: OverlayHandle;
+    __raf?: number;
+    __keyListeners?: () => Record<string, number>;
+    __animTicks?: number;
+  }
+}
+
+let tryout: Tryout;
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+/** Counts the page's requestAnimationFrame calls. Runs before any page script. */
+const COUNT_RAF = () => {
+  window.__raf = 0;
+  const native = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback: FrameRequestCallback) => {
+    window.__raf = (window.__raf ?? 0) + 1;
+    return native(callback);
+  };
+};
+
+/** Counts the window's live key listeners (keydown, keyup, keypress) by type. */
+const COUNT_KEY_LISTENERS = () => {
+  const live = new Set<string>();
+  const ids = new WeakMap<object, number>();
+  let next = 1;
+  const key = (type: string, fn: unknown, capture: unknown): string => {
+    const target = fn as object;
+    if (!ids.has(target)) ids.set(target, next++);
+    const useCapture = typeof capture === "boolean" ? capture : Boolean((capture as { capture?: boolean } | undefined)?.capture);
+    return `${type}:${ids.get(target)}:${useCapture}`;
+  };
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  const isKey = (type: string) => type === "keydown" || type === "keyup" || type === "keypress";
+  window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+    if (isKey(type) && fn) live.add(key(type, fn, opts));
+    return add(type, fn, opts as AddEventListenerOptions);
+  }) as typeof window.addEventListener;
+  window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+    if (isKey(type) && fn) live.delete(key(type, fn, opts));
+    return remove(type, fn, opts as EventListenerOptions);
+  }) as typeof window.removeEventListener;
+  window.__keyListeners = () => {
+    const counts: Record<string, number> = {};
+    for (const entry of live) {
+      const type = entry.split(":")[0] as string;
+      counts[type] = (counts[type] ?? 0) + 1;
+    }
+    return counts;
+  };
+};
+
+for (const dpr of [1, 2]) {
+  describe(`stage 3b at DPR ${dpr}`, () => {
+    const contexts: BrowserContext[] = [];
+    afterEach(async () => {
+      await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+    });
+
+    interface Opened {
+      page: Page;
+      context: BrowserContext;
+      errors: string[];
+      requests: string[];
+    }
+
+    /** Open a fixture page. `waitOverlay: false` for a page that is not meant to have the overlay yet. */
+    async function open(
+      path = "",
+      options: { size?: { width: number; height: number }; init?: Array<() => void>; context?: BrowserContext; waitOverlay?: boolean } = {},
+    ): Promise<Opened> {
+      const context =
+        options.context ??
+        (await browser.newContext({ viewport: options.size ?? { width: 1440, height: 900 }, deviceScaleFactor: dpr }));
+      if (!options.context) contexts.push(context);
+      const page = await context.newPage();
+      const errors: string[] = [];
+      const requests: string[] = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      page.on("request", (request) => requests.push(request.url()));
+      await page.addInitScript(COUNT_KEY_LISTENERS);
+      await page.addInitScript(COUNT_RAF);
+      for (const script of options.init ?? []) await page.addInitScript(script);
+      await page.goto(new URL(path, tryout.url).href);
+      if (options.waitOverlay !== false && !/nomount/.test(path)) await page.waitForFunction(() => window.overlay !== undefined);
+      return { page, context, errors, requests };
+    }
+
+    const state = (page: Page) => page.evaluate(() => window.overlay?.state);
+    const notes = (page: Page) => page.evaluate(() => window.overlay!.getDocument().notes);
+    const testid = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
+    const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+    const storageKeys = (page: Page) =>
+      page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("doodl-notes:")).sort());
+
+    async function circle(page: Page, target: Locator, pad = 14): Promise<void> {
+      const box = (await target.boundingBox())!;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      const rx = box.width / 2 + pad;
+      const ry = box.height / 2 + pad;
+      await page.mouse.move(cx + rx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 40; i++) {
+        const angle = (i / 40) * Math.PI * 2;
+        await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+      }
+      await page.mouse.up();
+      await page.waitForTimeout(50);
+    }
+
+    async function startDrawing(page: Page): Promise<void> {
+      await page.keyboard.press("Alt+Shift+D");
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+    }
+
+    /** Draw around an element and add a note with this comment, with real input. */
+    async function addNote(page: Page, target: Locator, comment: string): Promise<void> {
+      await target.scrollIntoViewIfNeeded();
+      await startDrawing(page);
+      await circle(page, target);
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.locator(".comment textarea").type(comment);
+      await page.locator('.comment button[type="submit"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+    }
+
+    /** Does the first note canvas of this page cover the middle of the element? */
+    async function noteCovers(page: Page, target: Locator, index = 0): Promise<boolean> {
+      const note = await page.locator(".note canvas").nth(index).boundingBox();
+      const button = await target.boundingBox();
+      if (!note || !button) return false;
+      const cx = button.x + button.width / 2;
+      const cy = button.y + button.height / 2;
+      return cx > note.x && cx < note.x + note.width && cy > note.y && cy < note.y + note.height;
+    }
+
+    const visibleNotes = (page: Page) => page.locator(".note:not([hidden])").count();
+
+    it("circles the pricing button, comments with Backspace edits, autosaves, and the note is back on the button after a reload", async () => {
+      const { page, errors } = await open();
+      const cta = testid(page, "pricing-cta");
+      await cta.scrollIntoViewIfNeeded();
+      await startDrawing(page);
+      await circle(page, cta);
+      await page.locator('button[data-action="done"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      const field = page.locator(".comment textarea");
+      await field.type("Make this bluee");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("!");
+      await page.keyboard.press("Backspace");
+      await page.locator('.comment button[type="submit"]').click();
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+      expect(await covers(page, cta)).toBe(true);
+
+      // Autosave: one key per path, 500 ms after the change; the stage 1 JSON, and no status.
+      await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/") !== null);
+      const raw = (await stored(page, "doodl-notes:notes:/"))!;
+      expect(raw).not.toMatch(/"status"/);
+      const saved = parseNotes(raw);
+      expect(saved.notes).toHaveLength(1);
+      expect(saved.notes[0]!.comment).toBe("Make this blue");
+      expect(saved.page.url).toBe(new URL("/", tryout.url).href);
+
+      await page.reload();
+      await page.waitForFunction(() => window.overlay !== undefined);
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      expect(await covers(page, cta)).toBe(true);
+      expect((await notes(page))[0]!.comment).toBe("Make this blue");
+      expect((await notes(page))[0]!.status).toBeUndefined();
+
+      // A note added and the page reloaded within 500 ms is kept too: the page hiding flushes the save.
+      await addNote(page, testid(page, "team-cta"), "Talk to us stands out too");
+      await page.reload();
+      await page.waitForFunction(() => window.overlay !== undefined);
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 2);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["Make this blue", "Talk to us stands out too"]);
+
+      // Reload keeps still only the one overlay and one toggle listener (no key listeners from autosave).
+      expect(await page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 2 });
+      expect(errors).toEqual([]);
+
+      async function covers(p: Page, target: Locator): Promise<boolean> {
+        await p.waitForTimeout(200);
+        return noteCovers(p, target);
+      }
+    });
+
+    it('"Copy for agent" copies the stage 1 brief, with statuses computed now; Download saves the brief and the notes file; nothing is sent', async () => {
+      const { page, context, errors, requests } = await open();
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
+      // No notes yet: no export buttons.
+      expect(await page.locator(".copy").isVisible()).toBe(false);
+      await addNote(page, testid(page, "pricing-cta"), "Make this button stand out\nsecond line");
+      await addNote(page, testid(page, "team-cta"), "Rename to Contact sales");
+      expect(await page.locator(".copy").isVisible()).toBe(true);
+
+      // The page changes after the notes were made: one anchor is removed, so its status must say so.
+      await page.evaluate(() => document.querySelector('[data-testid="team-cta"]')!.remove());
+      await page.waitForTimeout(100);
+
+      const before = requests.length;
+      await page.locator(".copy").click();
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".toast:not([hidden])") !== null);
+      const toast = await page.locator(".toast").textContent();
+      expect(toast).toMatch(/^Copied the brief for 2 notes/);
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+
+      // The layout of the stage 1 brief, line by line.
+      const lines = clip.split("\n");
+      const origin = new URL(tryout.url).href;
+      expect(lines[0]).toBe("# Review notes: Overlay fixture: Lumen");
+      expect(lines[1]).toBe("");
+      expect(lines[2]).toBe(`- Page: ${origin}`);
+      expect(lines[3]).toMatch(/^- Exported: \d{4}-\d\d-\d\dT[\d:.]+Z$/);
+      expect(lines[4]).toBe("- Notes: 2 (1 exact, 1 lost)");
+      expect(lines[5]).toBe("");
+      expect(lines[6]).toMatch(/^These notes were drawn on the live page by a person reviewing it\./);
+      expect(lines[7]).toBe("");
+      const headings = lines.filter((line) => /^#{1,2} /.test(line));
+      expect(headings).toEqual(["# Review notes: Overlay fixture: Lumen", "## Note 1 of 2: drawing", "## Note 2 of 2: drawing", "## Notes JSON"]);
+      const firstNote = lines.slice(lines.indexOf("## Note 1 of 2: drawing"), lines.indexOf("## Note 2 of 2: drawing"));
+      expect(firstNote.slice(0, 5)).toEqual(["## Note 1 of 2: drawing", "", "> Make this button stand out", "> second line", ""]);
+      const labels = firstNote.filter((line) => line.startsWith("- ")).map((line) => line.slice(2, line.indexOf(":")));
+      expect(labels).toEqual([
+        "Status",
+        "Viewport",
+        "Element",
+        "Selector",
+        "Element path",
+        "Classes",
+        "Selected text",
+        "Nearby text",
+        "Marked",
+        "Placement",
+        "Box (document px)",
+      ]);
+      expect(firstNote).toContain("- Status: exact (found by its selector)");
+      expect(firstNote.find((line) => line.startsWith("- Marked:"))).toBe("- Marked: freehand line");
+      expect(firstNote.find((line) => line.startsWith("- Selected text:"))).toContain("Start free trial");
+      expect(clip).toContain("- Status: lost (not found on the page;");
+
+      // The notes JSON under the brief is the notes file, and the brief is exactly what the stage 1 builder makes of it.
+      const fence = lines.indexOf("```json");
+      expect(fence).toBeGreaterThan(0);
+      expect(lines[lines.length - 2]).toBe("```");
+      const doc = parseNotes(lines.slice(fence + 1, lines.length - 2).join("\n"));
+      expect(doc.notes.map((note) => note.status)).toEqual(["exact", "lost"]);
+      // Rebuilt by the stage 1 builder: the same brief. (The parser writes object keys in the format's own order,
+      // the overlay in the order it built them, so the attached JSON is compared as data.)
+      const rebuilt = buildAgentBrief(doc);
+      const heading = "## Notes JSON";
+      expect(rebuilt.slice(0, rebuilt.indexOf(heading))).toBe(clip.slice(0, clip.indexOf(heading)));
+      const jsonOf = (text: string) => JSON.parse(text.slice(text.indexOf("```json") + 7, text.lastIndexOf("```")));
+      expect(jsonOf(rebuilt)).toEqual(jsonOf(clip));
+
+      // Downloads: the same brief as Markdown, and the notes file.
+      const [briefDownload] = await Promise.all([page.waitForEvent("download"), page.locator(".download-brief").click()]);
+      expect(briefDownload.suggestedFilename()).toBe("127.0.0.1.agent-brief.md");
+      const briefText = await (await import("node:fs/promises")).readFile((await briefDownload.path())!, "utf8");
+      // The same brief, apart from the time of the export.
+      const noTime = (text: string) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
+      expect(noTime(briefText)).toBe(noTime(clip));
+      const [fileDownload] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
+      expect(fileDownload.suggestedFilename()).toMatch(/\.doodl-notes\.json$/);
+      const fileText = await (await import("node:fs/promises")).readFile((await fileDownload.path())!, "utf8");
+      expect(parseNotes(fileText).notes.map((note) => note.status)).toEqual(["exact", "lost"]);
+
+      // Nothing was sent anywhere by any of it.
+      expect(requests.slice(before)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps each path's notes in a single-page app: swapping on pushState, back and forward, and a note drawn just after a route change", async () => {
+      const { page, errors } = await open("spa/pricing");
+      const link = (name: string) => page.locator(`a[data-link]`, { hasText: name });
+      await addNote(page, testid(page, "pricing-cta"), "Pricing note");
+      await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/spa/pricing") !== null);
+      expect(await visibleNotes(page)).toBe(1);
+
+      // pushState fires no event: the 500 ms check sees the new path, and the notes of /spa/pricing go away.
+      await link("About").click();
+      await page.waitForFunction(() => location.pathname === "/spa/about");
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
+      expect(await notes(page)).toEqual([]);
+
+      // A note drawn right after a route change belongs to the new path (no 500 ms wait).
+      await link("Pricing").click();
+      await link("About").click();
+      await addNote(page, testid(page, "about-cta"), "About note");
+      await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/spa/about") !== null);
+      expect(await storageKeys(page)).toEqual(["doodl-notes:notes:/spa/about", "doodl-notes:notes:/spa/pricing"]);
+      expect(parseNotes((await stored(page, "doodl-notes:notes:/spa/pricing"))!).notes.map((n) => n.comment)).toEqual(["Pricing note"]);
+      expect(parseNotes((await stored(page, "doodl-notes:notes:/spa/about"))!).notes.map((n) => n.comment)).toEqual(["About note"]);
+
+      // Back (popstate) to /spa/pricing: its note is on its button again.
+      await page.goBack();
+      await page.waitForFunction(() => location.pathname === "/spa/pricing");
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      await page.waitForTimeout(200);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["Pricing note"]);
+      expect(await noteCovers(page, testid(page, "pricing-cta"))).toBe(true);
+
+      // Forward again: /spa/about keeps its own.
+      await page.goForward();
+      await page.waitForFunction(() => location.pathname === "/spa/about");
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      await page.waitForTimeout(200);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["About note"]);
+      expect(await noteCovers(page, testid(page, "about-cta"))).toBe(true);
+
+      // A hash route is a path of its own; a plain anchor is not.
+      await page.locator('button[data-hash="#/one"]').click();
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
+      // A plain in-page anchor is not a route: the path is /spa/about again, with its note.
+      await page.evaluate(() => {
+        location.hash = "#plain";
+      });
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["About note"]);
+
+      // A reload on a path restores that path's notes, and only those.
+      await page.reload();
+      await page.waitForFunction(() => window.overlay !== undefined);
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 1);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["About note"]);
+      expect(errors).toEqual([]);
+    });
+
+    it("says once, in the overlay, that storage is full; a blocked store does not break mounting", async () => {
+      const full = await open("", {
+        init: [
+          () => {
+            Storage.prototype.setItem = function () {
+              throw new DOMException("full", "QuotaExceededError");
+            };
+          },
+        ],
+      });
+      await addNote(full.page, testid(full.page, "pricing-cta"), "Not saved");
+      await full.page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".toast:not([hidden])") !== null);
+      const message = (await full.page.locator(".toast").textContent())!;
+      expect(message).toMatch(/could not be saved/i);
+      expect(message).toMatch(/Copy for agent/);
+      await full.page.locator(".toast").click();
+      await addNote(full.page, testid(full.page, "team-cta"), "Not saved either");
+      await full.page.waitForTimeout(800);
+      expect(await full.page.locator(".toast:not([hidden])").count()).toBe(0);
+      // The notes are still there, in memory, and can still be exported.
+      expect(await notes(full.page)).toHaveLength(2);
+      expect(full.errors).toEqual([]);
+
+      const blocked = await open("", {
+        init: [
+          () => {
+            Object.defineProperty(window, "localStorage", {
+              get() {
+                throw new DOMException("blocked", "SecurityError");
+              },
+            });
+          },
+        ],
+      });
+      expect(await state(blocked.page)).toBe("idle");
+      await addNote(blocked.page, testid(blocked.page, "pricing-cta"), "Blocked");
+      await blocked.page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".toast:not([hidden])") !== null);
+      expect(await notes(blocked.page)).toHaveLength(1);
+      expect(blocked.errors).toEqual([]);
+    });
+
+    it("reads data-key and data-theme from its script tag", async () => {
+      const { page, errors } = await open("?nomount");
+      await page.evaluate(() => {
+        const script = document.createElement("script");
+        script.src = "/embed.js";
+        script.dataset.key = "Ctrl+.";
+        script.dataset.theme = "dark";
+        document.body.append(script);
+      });
+      await page.waitForFunction(() => (window as any).doodlNotes !== undefined);
+      await page.evaluate(() => {
+        window.overlay = (window as any).doodlNotes;
+      });
+      expect(await page.evaluate(() => (document.querySelector("doodl-notes") as HTMLElement).dataset.theme)).toBe("dark");
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--bg").trim())).toBe("#26262b");
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await state(page)).toBe("idle");
+      await page.keyboard.press("Control+.");
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+      await page.keyboard.press("Escape");
+
+      // data-key="off": only the buttons, and no key listener from the overlay at all.
+      const off = await open("?nomount");
+      await off.page.evaluate(() => {
+        const script = document.createElement("script");
+        script.src = "/embed.js";
+        script.dataset.key = "off";
+        document.body.append(script);
+      });
+      await off.page.waitForFunction(() => (window as any).doodlNotes !== undefined);
+      expect(await off.page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 1 });
+      expect(errors).toEqual([]);
+      expect(off.errors).toEqual([]);
+    });
+
+    it("moves a note with its anchor when content above it changes only an inline style (the root's size is watched)", async () => {
+      const { page, errors } = await open();
+      const cta = testid(page, "pricing-cta");
+      await addNote(page, cta, "Follow me");
+      await page.waitForTimeout(200);
+      expect(await noteCovers(page, cta)).toBe(true);
+      // A style attribute change only (no class, no node): what a lazy image or a script-opened banner looks like.
+      await page.evaluate(() => {
+        (document.querySelector("article") as HTMLElement).style.paddingTop = "400px";
+      });
+      await page.waitForTimeout(400);
+      expect(await noteCovers(page, cta)).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    describe("the idle cost", () => {
+      interface Idle {
+        /** All main-thread task time (Chrome's TaskDuration), which includes the browser's own rendering work. */
+        taskMs: number;
+        /** Time in JavaScript only (ScriptDuration): what the page's and the overlay's code cost. */
+        scriptMs: number;
+        raf: number;
+      }
+
+      /** Task time on the main thread (Chrome's TaskDuration) and animation frames requested, over `ms`. */
+      async function idle(page: Page, ms = 3000): Promise<Idle> {
+        const session = await page.context().newCDPSession(page);
+        await session.send("Performance.enable");
+        const taskSeconds = async () => {
+          const { metrics } = await session.send("Performance.getMetrics");
+          const get = (name: string) => metrics.find((metric) => metric.name === name)!.value;
+          last = { script: get("ScriptDuration"), layout: get("LayoutDuration"), style: get("RecalcStyleDuration") };
+          return get("TaskDuration");
+        };
+        let last = { script: 0, layout: 0, style: 0 };
+        const rafBefore = await page.evaluate(() => window.__raf!);
+        const before = await taskSeconds();
+        const first = last;
+        await page.waitForTimeout(ms);
+        const after = await taskSeconds();
+        const scriptMs = (last.script - first.script) * 1000;
+        const rafAfter = await page.evaluate(() => window.__raf!);
+        await session.detach();
+        return { taskMs: (after - before) * 1000, scriptMs, raf: rafAfter - rafBefore };
+      }
+
+      /** Draw one note with real input, then store 20 copies of it (distinct ids) under the page's key, as autosave would. */
+      async function seed20(path: string): Promise<{ page: Page; errors: string[]; context: BrowserContext }> {
+        const first = await open(path);
+        await addNote(first.page, testid(first.page, "pricing-cta"), "Seed");
+        await first.page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("doodl-notes:notes:")));
+        await first.page.evaluate(() => {
+          const key = Object.keys(localStorage).find((k) => k.startsWith("doodl-notes:notes:"))!;
+          const doc = JSON.parse(localStorage.getItem(key)!);
+          const one = doc.notes[0];
+          doc.notes = Array.from({ length: 20 }, (_, i) => ({ ...one, id: `seed-${i}`, comment: `Seed note ${i + 1}` }));
+          localStorage.setItem(key, JSON.stringify(doc));
+        });
+        await first.page.reload();
+        await first.page.waitForFunction(() => window.overlay !== undefined);
+        await first.page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 20);
+        // Settle: placement passes, fonts, load.
+        await first.page.waitForTimeout(1500);
+        return first;
+      }
+
+      for (const fixture of ["", "animated.html"]) {
+        const name = fixture === "" ? "the normal fixture" : "a fixture with an animated inline style";
+        it(`costs ${name} nothing while idle: no frames, task time within 5 ms of the page without the script, one key listener; no frames after a draw session`, async () => {
+          const baseline = await open(`${fixture}?nomount`);
+          await baseline.page.waitForTimeout(1500);
+          const without = await idle(baseline.page);
+          const baselineKeys = await baseline.page.evaluate(() => window.__keyListeners!());
+          if (fixture) expect(await baseline.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(100);
+
+          const seeded = await seed20(fixture);
+          const { page, errors } = seeded;
+          const withScript = await idle(page);
+          if (fixture) expect(await page.evaluate(() => window.__animTicks!)).toBeGreaterThan(200);
+
+          expect(withScript.raf).toBe(0);
+          if (!fixture) {
+            expect(withScript.taskMs - without.taskMs).toBeLessThanOrEqual(5);
+          } else {
+            // The page repaints every 16 ms by itself, so the browser's own rendering of 20 more canvases shows in
+            // the task time (noisy, tens of ms over 3 s). What the overlay's code costs is the script time, and
+            // it must not place its notes every frame: no frames requested, and script time within 5 ms.
+            expect(withScript.scriptMs - without.scriptMs).toBeLessThanOrEqual(5);
+          }
+          const keys = await page.evaluate(() => window.__keyListeners!());
+          // The toggle, and nothing else.
+          expect(keys).toEqual({ ...baselineKeys, keydown: (baselineKeys.keydown ?? 0) + 1 });
+          console.info(
+            `idle ${fixture || "index"} dpr${dpr}: task without ${without.taskMs.toFixed(2)} ms, with ${withScript.taskMs.toFixed(2)} ms; script without ${without.scriptMs.toFixed(2)} ms, with ${withScript.scriptMs.toFixed(2)} ms; rAF ${withScript.raf}; keys ${JSON.stringify(keys)}`,
+          );
+
+          // A draw session that is left with Escape: frames stop again.
+          await startDrawing(page);
+          await page.waitForTimeout(300);
+          await page.keyboard.press("Escape");
+          expect(await state(page)).toBe("idle");
+          await page.waitForTimeout(800);
+          expect((await idle(page, 1500)).raf).toBe(0);
+
+          // A draw session that ends in a note: frames stop again, with 21 notes.
+          await addNote(page, testid(page, "team-cta"), "One more");
+          await page.waitForTimeout(1000);
+          const after = await idle(page, 1500);
+          expect(after.raf).toBe(0);
+          expect(await visibleNotes(page)).toBe(21);
+          expect(await page.evaluate(() => window.__keyListeners!())).toEqual(keys);
+          expect(errors).toEqual([]);
+          expect(baseline.errors).toEqual([]);
+        }, 90_000);
+      }
+    });
+  });
+}

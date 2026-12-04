@@ -6,9 +6,10 @@ import { defineConfig } from "vitest/config";
  * the browser-mode runner cannot send them to a page it does not own).
  *
  * Run with `pnpm --filter @n-uf/doodl-notes test:e2e`. It builds the fixture
- * bundle and serves it itself (`scripts/try.mjs`). To use a Chromium that is
- * not Playwright's default one, set `DOODL_CHROMIUM` to its executable.
- * Not part of `test` (Node only) and not yet a CI step.
+ * bundles and serves them itself (`scripts/try.mjs`). `DOODL_CHROMIUM` is
+ * optional: unset, Playwright launches its own Chromium (in CI, the headless
+ * shell the browser job installs); set it to an executable to use another one.
+ * Not part of `test` (Node only); it is a step of the CI browser job.
  */
 export default defineConfig({
   test: {
