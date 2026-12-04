@@ -18,11 +18,12 @@ import {
   type DrawShape,
   type Doodl as DoodlInstance,
 } from "@n-uf/doodl";
-import React, { useEffect, useRef } from "react";
+import React, { StrictMode, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Doodl, type DoodlProps, type DoodlRef } from "../doodl";
+import { useDoodl } from "../use-doodl";
 
 registerBuiltinShapes();
 
@@ -242,6 +243,40 @@ describe("initial shapes", () => {
     expect(canvasOf().width).toBe(800);
     // loading the initial shapes is not a change
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("StrictMode", () => {
+  it("a bare useDoodl canvas keeps its logical size across the double effect at DPR 2", async () => {
+    setDpr(2);
+    mountBox(500, 400);
+    function Bare(): React.ReactElement {
+      const { canvasRef } = useDoodl({ width: 250, height: 150 });
+      return <canvas ref={canvasRef} />;
+    }
+    function Unsized(): React.ReactElement {
+      const { canvasRef } = useDoodl();
+      return <canvas ref={canvasRef} />;
+    }
+    render(
+      <StrictMode>
+        <Bare />
+      </StrictMode>,
+    );
+    await nextFrames();
+    expect(canvasOf().width).toBe(500);
+    expect(canvasOf().style.width).toBe("250px");
+
+    // no size at all: the canvas default 300x150, not doubled by the second run
+    render(
+      <StrictMode>
+        <Unsized />
+      </StrictMode>,
+    );
+    await nextFrames();
+    expect(canvasOf().width).toBe(600);
+    expect(canvasOf().height).toBe(300);
+    expect(canvasOf().style.width).toBe("300px");
   });
 });
 
