@@ -11,7 +11,7 @@ export {
   serializeNotes,
 } from "./notes";
 export { buildAgentBrief } from "./agent-brief";
-export { createTarget, cssSelectorFor, findAnchorElement, resolveTarget } from "./anchor";
+export { createTarget, cssSelectorFor, findAnchorElement, resolveTarget, resolveTargets } from "./anchor";
 export type { AnchorOptions, IgnoreOption, ResolveOptions, ResolvedTarget } from "./anchor";
 export {
   MAX_SCALE,
