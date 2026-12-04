@@ -162,8 +162,8 @@ covered by tests:
   When the page narrows through CSS alone (no window resize, no size change of any anchor or of the page), that width
   can be stale until the next placement.
 - **A page that animates while notes are shown.** The overlay's own code costs next to nothing (no animation frame
-  while idle, and a few rectangle reads four times a second on a page that changes inline styles all the time). The
-  notes are canvases, though, and a page that repaints every frame makes the browser paint and composite them too:
+  while idle, and a few rectangle reads four times a second on a page that changes inline styles all the time; a
+  lost note, or one whose anchor has no size, adds nothing to that). The notes are canvases, though, and a page that repaints every frame makes the browser paint and composite them too:
   with 20 notes under a page that animates a marquee, headless Chromium spent tens of milliseconds more main-thread
   time over 3 seconds (it varies, and a GPU-backed browser should do better). A note on an element that the page
   itself moves by an inline style follows it within about 250 ms.
