@@ -554,7 +554,7 @@
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
 /* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
-.dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:var(--sheet);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
+.dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:color-mix(in srgb,var(--card) 96%,transparent);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
 @keyframes seltext-in{from{opacity:0;transform:translateX(-50%) translateY(6px)}}
 @media (prefers-reduced-motion:reduce){.dl .seltext{animation:none}}
 .dl .seltext .sth{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 10.5px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--soft2)}
@@ -562,6 +562,9 @@
 .dl .seltext .sth button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font:600 11.5px var(--ui);letter-spacing:0;text-transform:none;color:var(--ink);background:var(--hover2)}
 .dl .seltext .sth button:hover{background:color-mix(in srgb,var(--pick) 16%,transparent)}
 .dl .seltext .sth button svg{width:13px;height:13px}
+.dl .seltext .stb{display:inline-flex;align-items:center;gap:6px}
+.dl .seltext .sth button.stx{width:24px;padding:0;justify-content:center;background:transparent;color:var(--mute)}
+.dl .seltext .sth button.stx:hover{background:var(--hover2);color:var(--ink)}
 .dl .seltext p{margin:0;overflow:auto;font:400 13.5px/1.5 var(--ui);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 @media (min-width:641px) and (max-height:620px){.dl .seltext{bottom:88px}}
 @media (max-width:640px){.dl .seltext{width:calc(100% - 20px);bottom:10px;max-height:34%}}
