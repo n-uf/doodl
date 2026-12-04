@@ -6,8 +6,12 @@
  *
  * Marks are kept in viewport px. The three rules for a page that scrolls:
  *
- * 1. During a stroke the wheel does not scroll: a non-passive `wheel`
- *    listener exists only between mouse-down and mouse-up.
+ * 1. During a stroke the wheel does not scroll: the canvas's non-passive
+ *    `wheel` listener cancels it. Between strokes the same listener forwards
+ *    the wheel to the innermost scroller under the pointer that can still
+ *    scroll that way (`scrollBy`, and `preventDefault`); with none, the page
+ *    scrolls as it does without the overlay. (The canvas covers the page, so
+ *    without this a panel with its own scrollbar could not be scrolled.)
  * 2. If the page scrolled anyway (keys, momentum, a script), the stroke is
  *    cancelled on mouse-up with a short line. A stroke never mixes frames.
  * 3. Between strokes, the marks follow the page: on scroll, at most once a
@@ -17,11 +21,16 @@
  *    must not be pulled back to the edge) and `clearHistory()` after each
  *    shift (undo snapshots are absolute, so they would "unshift" the marks).
  *    So undo works within one scroll position: a stated v1 limit.
+ *    Per scroller: a mark records the innermost scroller that holds its
+ *    centre when its stroke ends, and is shifted by that scroller's scroll
+ *    too (the one capturing `scroll` listener on the window sees every
+ *    scroller's scroll, for as long as the session lives).
  */
 
-import { createDoodl, transformShape } from "@n-uf/doodl";
+import { createDoodl, getShapeBounds, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
+import { scrollersAt } from "./scroll";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
 
@@ -117,21 +126,47 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
 
   // ── Scroll rule 3: marks follow the page between strokes ──
-  /** The scroll position the marks are expressed in. */
-  let framed = { x: win.scrollX, y: win.scrollY };
   let strokeActive = false;
   let destroyed = false;
   let frame = 0;
 
+  /**
+   * For each mark (by id): the scroller that held its centre when it was drawn (none: it follows the page alone),
+   * and the scroll it is expressed in: the page's and the scroller's together.
+   */
+  const held = new Map<string, { scroller?: Element; x: number; y: number }>();
+  const scrollOf = (own: { scroller?: Element }): [number, number] => [
+    win.scrollX + (own.scroller?.scrollLeft ?? 0),
+    win.scrollY + (own.scroller?.scrollTop ?? 0),
+  ];
+
   const syncToScroll = (): void => {
-    const dx = framed.x - win.scrollX;
-    const dy = framed.y - win.scrollY;
-    if (dx === 0 && dy === 0) return;
-    framed = { x: win.scrollX, y: win.scrollY };
-    const shapes = doodl.getAllShapes();
-    if (shapes.length > 0) {
-      doodl.setShapes(shapes.map((shape) => transformShape(shape, { x: dx, y: dy })));
+    let moved = false;
+    const shapes = doodl.getAllShapes().map((shape) => {
+      const own = held.get(shape.id);
+      if (!own) return shape;
+      const [x, y] = scrollOf(own);
+      const delta = { x: own.x - x, y: own.y - y };
+      [own.x, own.y] = [x, y];
+      if (delta.x === 0 && delta.y === 0) return shape;
+      moved = true;
+      return transformShape(shape, delta);
+    });
+    if (moved) {
+      doodl.setShapes(shapes);
       doodl.clearHistory();
+    }
+  };
+
+  /** Give each new mark its scroller. */
+  const hold = (): void => {
+    for (const shape of doodl.getAllShapes()) {
+      if (held.has(shape.id)) continue;
+      const box = getShapeBounds(shape);
+      const scroller = scrollersAt(doc, root.host, box.x + box.width / 2, box.y + box.height / 2)[0];
+      const own = { scroller, x: 0, y: 0 };
+      [own.x, own.y] = scrollOf(own);
+      held.set(shape.id, own);
     }
   };
 
@@ -142,19 +177,29 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (!strokeActive) syncToScroll();
     });
   };
-  win.addEventListener("scroll", onScroll, { passive: true });
+  // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
+  // page's own), so one listener serves the page and every scroller a mark was drawn in, for the session's life.
+  win.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
   // ── Scroll rules 1 and 2: strokes ──
   let stroke: { scroll: { x: number; y: number }; before: DrawShape[] } | null = null;
 
-  const blockWheel = (event: Event): void => {
-    event.preventDefault();
+  // Non-passive, for as long as the session lives: it cancels the wheel during a stroke, and forwards it otherwise.
+  const onWheel = (event: WheelEvent): void => {
+    if (strokeActive) return event.preventDefault();
+    const unit = event.deltaMode ? 16 : 1; // lines (or pages: near enough) or pixels
+    // The innermost scroller that moves takes the wheel; when none can (all at their end), the page scrolls.
+    for (const scroller of scrollersAt(doc, root.host, event.clientX, event.clientY)) {
+      const [x, y] = [scroller.scrollLeft, scroller.scrollTop];
+      scroller.scrollBy(event.deltaX * unit, event.deltaY * unit);
+      if (scroller.scrollLeft !== x || scroller.scrollTop !== y) return event.preventDefault();
+    }
   };
+  canvas.addEventListener("wheel", onWheel, { passive: false });
 
   const finishStroke = (): void => {
     const started = stroke;
     stroke = null;
-    canvas.removeEventListener("wheel", blockWheel);
     win.removeEventListener("mouseup", onMouseUp, true);
     if (!started) return;
     // Wait one task: the core finishes the stroke in its own mouse-up listener.
@@ -168,6 +213,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       }
       strokeActive = false;
       syncToScroll();
+      hold();
     }, 0);
   };
   function onMouseUp(): void {
@@ -179,8 +225,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     syncToScroll();
     strokeActive = true;
     stroke = { scroll: { x: win.scrollX, y: win.scrollY }, before: doodl.getAllShapes() };
-    // Non-passive, and only for the length of the stroke.
-    canvas.addEventListener("wheel", blockWheel, { passive: false });
     win.addEventListener("mouseup", onMouseUp, true);
   };
   canvas.addEventListener("mousedown", onMouseDown, true);
@@ -203,10 +247,10 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       destroyed = true;
       if (statusTimer !== undefined) clearTimeout(statusTimer);
       if (frame) win.cancelAnimationFrame(frame);
-      canvas.removeEventListener("wheel", blockWheel);
+      canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDown, true);
       win.removeEventListener("mouseup", onMouseUp, true);
-      win.removeEventListener("scroll", onScroll);
+      win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("resize", onResize);
       doodl.destroy();
       canvas.remove();
