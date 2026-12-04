@@ -5,6 +5,8 @@
  * page; scroll view lists every page but only mounts the ones near the viewport (a 122-page file stays light).
  */
 
+import { createTextShape, DEFAULT_TEXT_STYLE } from "@n-uf/doodl";
+import { TextEditor } from "@n-uf/doodl-react";
 import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { StudioApi } from "./types";
@@ -62,6 +64,27 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
     };
   }, [n, getPageRef, onPageHistory]);
 
+  // The PDF page layer has no note editor of its own (the Text tool does nothing on a page), so with the Text tool the
+  // studio puts a plain layer over the page: a click opens the library's inline editor there, Enter adds the note in
+  // the page's coordinates, Esc drops it. STOPGAP until PdfAnnotationPage takes the editor over.
+  const [note, setNote] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (api.tool !== "text") setNote(null); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [api.tool]);
+  const commitNote = (text: string) => {
+    const at = note;
+    setNote(null);
+    if (!at) return;
+    const fill = api.style.fill && api.style.fill !== "none" ? api.style.fill : DEFAULT_TEXT_STYLE.fill;
+    getPageRef(n).current?.addShape(
+      createTextShape(text, at.x, at.y, {
+        fontSize: api.textStyle.size,
+        fontFamily: api.textStyle.family,
+        style: { ...DEFAULT_TEXT_STYLE, fill },
+      }),
+    );
+  };
+
   const own = annotations.get(n);
   const overlay = getOverlayShapes(n);
   const shapes = useMemo(() => [...(own ?? []), ...overlay], [own, overlay]);
@@ -86,6 +109,31 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
             controllerRef={getPageRef(n)}
           />
         </Suspense>
+      )}
+      {vis && api.tool === "text" && !note && (
+        <div
+          className="pnote-hit"
+          data-testid="pdf-note-hit"
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            setNote({ x: (e.clientX - r.left) / pdfScale, y: (e.clientY - r.top) / pdfScale });
+          }}
+        />
+      )}
+      {vis && note && (
+        <TextEditor
+          position={note}
+          style={api.style}
+          fontSize={api.textStyle.size}
+          fontFamily={api.textStyle.family}
+          scale={pdfScale}
+          zIndex={40}
+          onCommit={commitNote}
+          onCancel={() => setNote(null)}
+        />
       )}
     </div>
   );
