@@ -38,8 +38,8 @@ const KEY = "doodl-studio-layout";
 export const RESET_LAYOUT_EVENT = "doodl-studio-reset-layout";
 /** Space kept between a float and the card edge, and between floats at home. */
 const MARGIN = 8;
-/** Pointer travel that turns a press into a drag. */
-const DRAG_THRESHOLD = 4;
+/** Pointer travel (px) that turns a press into a drag: a finger needs more than a mouse or pen, so a tap with a little slip stays a tap. */
+const DRAG_THRESHOLD = { mouse: 4, pen: 4, touch: 8 } as const;
 /** id of the element and the part of it that grabs it (default: the whole element) */
 const HANDLES: Record<FloatId, { id: string; handle?: string }> = {
   addr: { id: "addrD" },
@@ -180,6 +180,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       const sy = ev.clientY;
       const start = toRect(e.getBoundingClientRect());
       const home = homeOf(e);
+      const threshold = DRAG_THRESHOLD[ev.pointerType as keyof typeof DRAG_THRESHOLD] ?? DRAG_THRESHOLD.mouse;
       let moved = false;
       let rafMove = 0;
       let last: PointerEvent | null = null;
@@ -197,7 +198,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         write(f, o.dx, o.dy);
       };
       const move = (m: PointerEvent) => {
-        if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < DRAG_THRESHOLD) return;
+        if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < threshold) return;
         if (!moved) {
           moved = true;
           dragging = true;
