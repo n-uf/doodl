@@ -230,16 +230,20 @@ export type {
 export {
   buildFontString,
   createTextController,
+  createTextMeasureContext,
   createTextShape,
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   DEFAULT_TEXT_STYLE,
+  DEFAULT_TEXT_TOOL_STYLE,
+  GENERIC_FONT_FAMILIES,
   getTextBounds,
   getTextPosition,
   hitTestText,
   hitTestTextStroke,
   isValidText,
   measureTextWidth,
+  mergeTextStyle,
   renderText,
   TEXT_MODULE,
   TextController,
@@ -249,7 +253,9 @@ export type {
   TextAlign,
   TextBaseline,
   TextControllerOptions,
+  TextMeasureContext,
   TextShape,
+  TextStyle,
 } from "./text";
 
 // =============================================================================

@@ -57,6 +57,8 @@ interface ActiveTransform {
   handle: HandlePosition | null;
   originalBounds: Bounds;
   originalShapes: Map<string, DrawShape>;
+  /** Measuring context from the gesture's start (text extent) */
+  ctx?: CanvasRenderingContext2D;
 }
 
 /**
@@ -196,7 +198,7 @@ export class SelectController implements DrawingController<DrawShape> {
       return NO_ACTION;
     }
 
-    const { type, startPoint, handle, originalBounds, originalShapes } =
+    const { type, startPoint, handle, originalBounds, originalShapes, ctx } =
       this._state.transform;
 
     // Calculate transform based on type
@@ -218,7 +220,8 @@ export class SelectController implements DrawingController<DrawShape> {
     const updatedShapes = applyTransformToShapes(
       originalShapes,
       transform,
-      originalBounds
+      originalBounds,
+      ctx
     );
 
     // Update working copies
@@ -389,6 +392,7 @@ export class SelectController implements DrawingController<DrawShape> {
         handle,
         originalBounds: bounds,
         originalShapes,
+        ctx: context.ctx,
       },
       workingShapes: new Map(originalShapes),
       vertexEdit: null,
@@ -585,7 +589,7 @@ export class SelectController implements DrawingController<DrawShape> {
     for (const id of context.selectedIds) {
       const shape = context.getShape(id);
       if (shape) {
-        allBounds.push(getShapeBounds(shape));
+        allBounds.push(getShapeBounds(shape, context.ctx));
       }
     }
 

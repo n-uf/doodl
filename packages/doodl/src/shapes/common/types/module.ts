@@ -115,14 +115,24 @@ export interface ShapeModule<T extends DrawShape> {
   // Hit Testing
   // -------------------------------------------------------------------------
 
-  hitTestFill?(point: Point, shape: T): boolean;
-  hitTestStroke?(point: Point, shape: T, tolerance: number): boolean;
+  /**
+   * `ctx` (optional) is a canvas context for measuring, for shapes whose
+   * extent depends on a font. Shapes that do not need it ignore it.
+   */
+  hitTestFill?(point: Point, shape: T, ctx?: CanvasRenderingContext2D): boolean;
+  hitTestStroke?(
+    point: Point,
+    shape: T,
+    tolerance: number,
+    ctx?: CanvasRenderingContext2D
+  ): boolean;
 
   // -------------------------------------------------------------------------
   // Geometry
   // -------------------------------------------------------------------------
 
-  getBounds(shape: T): Bounds;
+  /** `ctx` (optional): a canvas context for measuring text */
+  getBounds(shape: T, ctx?: CanvasRenderingContext2D): Bounds;
   getPosition(shape: T): Point;
   transform(shape: T, delta: Point): T;
 
