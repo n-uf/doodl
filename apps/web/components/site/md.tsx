@@ -1,16 +1,31 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Token, Tokens } from "marked";
-import { decodeEntities, inlineText, slugify } from "@/lib/content";
+import { inlineText, slugify } from "@/lib/content";
 import { CodeBlock } from "./code-block";
 
 /**
  * Renders marked tokens (from lib/content.ts) to React elements. Server component; no dangerouslySetInnerHTML:
- * every string goes through React's escaping. Class names are `ds-*`.
+ * every string goes through React's escaping (marked leaves text and codespan tokens raw, so nothing is decoded).
+ * Class names are `ds-*`. The block types handled here are the ones lib/content.ts lets through (RENDERED_BLOCKS).
  */
 
 function isInternal(href: string): boolean {
   return href.startsWith("/") && !href.startsWith("//");
+}
+
+/** A link by its target: site paths through next/link; in-page `#anchor` and `mailto:` plain; `https:`/`http:` open a new tab; anything else (javascript:, data:...) is text, not a link. */
+function MdLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
+  if (isInternal(href)) return <Link href={href}>{children}</Link>;
+  if (href.startsWith("#") || /^mailto:/i.test(href)) return <a href={href}>{children}</a>;
+  if (/^https?:\/\//i.test(href)) {
+    return (
+      <a href={href} target="_blank" rel="noopener">
+        {children}
+      </a>
+    );
+  }
+  return children;
 }
 
 /** Inline tokens: text, bold, italic, `code`, links, line breaks. */
@@ -25,26 +40,25 @@ export function MdInline({ tokens }: { tokens: Token[] | undefined }): ReactNode
       case "del":
         return <del key={i}><MdInline tokens={(t as Tokens.Del).tokens} /></del>;
       case "codespan":
-        return <code key={i}>{decodeEntities((t as Tokens.Codespan).text)}</code>;
+        return <code key={i}>{(t as Tokens.Codespan).text}</code>;
       case "br":
         return <br key={i} />;
       case "link": {
         const l = t as Tokens.Link;
-        const inner = <MdInline tokens={l.tokens} />;
-        return isInternal(l.href) ? (
-          <Link key={i} href={l.href}>{inner}</Link>
-        ) : (
-          <a key={i} href={l.href} target="_blank" rel="noopener">{inner}</a>
+        return (
+          <MdLink key={i} href={l.href}>
+            <MdInline tokens={l.tokens} />
+          </MdLink>
         );
       }
       case "text":
       case "escape": {
         const x = t as Tokens.Text;
-        return x.tokens ? <MdInline key={i} tokens={x.tokens} /> : decodeEntities(x.text);
+        return x.tokens ? <MdInline key={i} tokens={x.tokens} /> : x.text;
       }
       default:
         // html, images and the like do not occur in the copy; show their text, never raw markup
-        return decodeEntities((t as { text?: string }).text ?? t.raw);
+        return (t as { text?: string }).text ?? t.raw;
     }
   });
 }
@@ -58,14 +72,15 @@ function MdList({ list }: { list: Tokens.List }) {
   return list.ordered ? <ol start={list.start === "" ? undefined : list.start}>{items}</ol> : <ul>{items}</ul>;
 }
 
-function MdTable({ table }: { table: Tokens.Table }) {
+/** A table in a keyboard-focusable, labelled scroll region (it scrolls sideways on phones); the first cell of each body row is its row header. */
+function MdTable({ table, heading }: { table: Tokens.Table; heading: string }) {
   return (
-    <div className="ds-table">
+    <div className="ds-table" role="region" aria-label={heading ? `${heading}: table, scrolls sideways` : "Table, scrolls sideways"} tabIndex={0}>
       <table>
         <thead>
           <tr>
             {table.header.map((c, i) => (
-              <th key={i} scope="col" style={c.align ? { textAlign: c.align } : undefined}>
+              <th key={i} scope="col" style={c.align ? { textAlign: c.align } : undefined} aria-label={inlineText(c.tokens).trim() ? undefined : "Row"}>
                 <MdInline tokens={c.tokens} />
               </th>
             ))}
@@ -74,11 +89,18 @@ function MdTable({ table }: { table: Tokens.Table }) {
         <tbody>
           {table.rows.map((row, r) => (
             <tr key={r}>
-              {row.map((c, i) => (
-                <td key={i} style={c.align ? { textAlign: c.align } : undefined}>
-                  <MdInline tokens={c.tokens} />
-                </td>
-              ))}
+              {row.map((c, i) => {
+                const style = c.align ? { textAlign: c.align } : undefined;
+                return i === 0 ? (
+                  <th key={i} scope="row" style={style}>
+                    <MdInline tokens={c.tokens} />
+                  </th>
+                ) : (
+                  <td key={i} style={style}>
+                    <MdInline tokens={c.tokens} />
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -90,12 +112,14 @@ function MdTable({ table }: { table: Tokens.Table }) {
 /** Block tokens. Tight list items hold `text` tokens, which render inline (no wrapping paragraph). */
 export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
   if (!tokens) return null;
+  let heading = ""; // the text of the last heading before a table, for its label
   return tokens.map((t, i) => {
     switch (t.type) {
       case "space":
         return null;
       case "heading": {
         const h = t as Tokens.Heading;
+        heading = inlineText(h.tokens);
         const inner = <MdInline tokens={h.tokens} />;
         if (h.depth === 1) return <h1 key={i}>{inner}</h1>;
         if (h.depth === 2) return <h2 key={i} id={slugify(inlineText(h.tokens))}>{inner}</h2>;
@@ -106,12 +130,12 @@ export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
         return <p key={i}><MdInline tokens={(t as Tokens.Paragraph).tokens} /></p>;
       case "text": {
         const x = t as Tokens.Text;
-        return x.tokens ? <MdInline key={i} tokens={x.tokens} /> : decodeEntities(x.text);
+        return x.tokens ? <MdInline key={i} tokens={x.tokens} /> : x.text;
       }
       case "list":
         return <MdList key={i} list={t as Tokens.List} />;
       case "table":
-        return <MdTable key={i} table={t as Tokens.Table} />;
+        return <MdTable key={i} table={t as Tokens.Table} heading={heading} />;
       case "blockquote":
         return <blockquote key={i}><Md tokens={(t as Tokens.Blockquote).tokens} /></blockquote>;
       case "hr":
@@ -121,7 +145,7 @@ export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
         const lang = (c.lang ?? "").trim().split(/\s+/)[0] || undefined;
         return (
           <CodeBlock key={i} lang={lang} code={c.text}>
-            <pre className="ds-code-pre">
+            <pre className="ds-code-pre" tabIndex={0}>
               <code className={lang ? `language-${lang}` : undefined}>{c.text}</code>
             </pre>
           </CodeBlock>

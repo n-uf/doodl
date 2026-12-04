@@ -61,7 +61,7 @@ function ArticleBody(p: ArticleProps): React.ReactElement {
           </p>
         </header>
         <div className="ds-intro">{p.intro}</div>
-        {p.demo ? <div className="ds-demo">{p.demo}</div> : null}
+        {p.demo ? <div className="ds-demo-slot">{p.demo}</div> : null}
         <aside className="ds-takeaways" aria-labelledby="ds-takeaways-h">
           <h2 id="ds-takeaways-h">Key takeaways</h2>
           {p.takeaways}
