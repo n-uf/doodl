@@ -73,6 +73,7 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@vitest/browser": "^3.2.7",
+    "pako": "^3.0.3",
     "playwright": "^1.58.2",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
