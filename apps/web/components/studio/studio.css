@@ -602,6 +602,14 @@
 .dl[data-theme=dark] #memo.doc.site{background:transparent}
 .dl .site .memo-in{padding:0;font-size:inherit}
 .dl #memo[data-over-link] canvas{cursor:pointer!important}
+/* before the studio has hydrated the canvas must not cover the links of the server-rendered page */
+.dl:not([data-floats-ready]) #memo canvas{pointer-events:none!important}
+/* a touch screen reads the document (no canvas over it: scrolling and links work); marking is for the PDF there */
+.dl #memo[data-readonly] canvas{display:none!important}
+/* anchors from the contents row land below the floating pills */
+.dl .sdoc :is(h2,h3){scroll-margin-top:64px}
+/* the hairlines of the page follow the theme (the memo's own light --line would reach the site content) */
+.dl[data-theme=dark] #memo.doc.site{--line:rgba(255,255,255,.14)}
 
 /* ---- stage 2: floating toolbars stand up near a side edge (use-floating-layout.ts sets data-vert) ----
    Same 30px width as the horizontal pill is high; icon-only columns, the chip as stacked label/value rows, the find bar as a column. */
@@ -657,6 +665,11 @@
 .dl .bar[data-t=text-highlight] .brow>.bg:nth-child(n+2),.dl .bar[data-t=text] .brow>.bg:nth-child(n+2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(2),.dl .bar[data-t=freehand] .brow>.bg:nth-child(4){display:none}
 .dl .bar[data-t=text-unhighlight] .schip{display:none}
 .dl .bar[data-t=text-highlight] .schip .df,.dl .bar[data-t=text] .schip .df,.dl .bar[data-t=text-highlight] .schip .w,.dl .bar[data-t=text] .schip .w{display:none}
+/* a finger needs something to grab: a strip with a grip above the tools (the compact bar has only 7 px of padding) */
+@media (pointer:coarse){
+.dl .bar{padding-top:17px}
+.dl .bar::before{display:block;top:6px}
+}
 /* the dock */
 .dl .bar[data-vert]{flex-direction:column;width:54px;padding:7px 6px;border-radius:27px}
 .dl .bar[data-vert] .pins{flex-direction:column}
