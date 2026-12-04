@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Behaviour changes first.
+
+- Change: saved drawings are converted automatically. Every release opens files saved by earlier releases and refuses a file made by a newer release with a `StateError` ("made by a newer doodl").
+- Change: `importJSON`, `setState` and `initialState` read through one reader: they validate, convert, and leave out invalid shapes.
+  - `importJSON` returns `{ version, dropped }` and warns when it drops shapes.
+  - Hand-built shapes missing `closed`, `fontSize`/`fontFamily`, `text` or `id` are filled in. Geometry is never changed, and loading never applies the bounds policy.
+  - `initialState` stays lenient; only a newer version throws.
+- Change: `importJSON` and `setState` replace only persisted shapes; temporary shapes stay.
+- Change: `getState`, `exportJSON` and `stateChange` leave out temporary shapes and write `format`, `version` and `shapeVersion`.
+- Change: `deserializeState`, `deserializeFromObject` and `repairState` follow the same version rules; `serializeState` refuses a newer state; `isValidState` is false for one.
+- New: `SHAPE_VERSION`, `validateShapes`, `migrateShapes`.
 - Fix: pointer input clamps to the canvas's logical (CSS pixel) size at a device pixel ratio above 1. The clamp used the physical buffer, so at DPR 2 and 3 a drag could end up to DPR times past the visible edge. It reads the size the canvas was given, so a fractional ratio gives 401, not 400.8, for a 401 px canvas.
   - A key is cancelled (`preventDefault`) only when its command acted, so Backspace and Ctrl+Z on a page with nothing to delete or undo stay with the page.
   - The keyboard guard reads the event's original target (through shadow roots, `select` and `contenteditable`), so typing in those fields is not taken as a drawing command.
