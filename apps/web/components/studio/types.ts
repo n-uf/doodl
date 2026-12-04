@@ -14,6 +14,21 @@ export type SpaceId = "dusk" | "ocean" | "sage";
 /** The memo (text document) or a PDF (the bundled sample, or a file the visitor opened). */
 export type DocKind = "memo" | "pdf";
 
+/** The font choice for text notes (the colour is the style's fill). */
+export interface TextStyleChoice {
+  family: string;
+  size: number;
+}
+
+/** Safe generic families: no font is loaded, the browser's own are used. */
+export const FONT_FAMILIES: { label: string; family: string }[] = [
+  { label: "Sans", family: "sans-serif" },
+  { label: "Serif", family: "serif" },
+  { label: "Mono", family: "monospace" },
+  { label: "Rounded", family: "ui-rounded, 'Arial Rounded MT Bold', 'Varela Round', sans-serif" },
+  { label: "Handwriting", family: "cursive" },
+];
+
 /** The outcome of the Data panel's Import: loaded (with the count of shapes the core skipped) or refused with a reason. */
 export type ImportResult = { ok: true; dropped: number } | { ok: false; message: string };
 export type PdfView = "single" | "scroll";
@@ -105,6 +120,9 @@ export interface StudioApi {
   setTool: (t: DrawTool) => void;
   style: ShapeStyle;
   setStyle: (patch: Partial<ShapeStyle>) => void;
+  /** Font of the Text tool's notes (and of the selected note): applied by the studio itself for now, see use-studio.ts */
+  textStyle: TextStyleChoice;
+  setTextStyle: (patch: Partial<TextStyleChoice>) => void;
 
   // ── shapes ──────────────────────────────────────────────────────────────
   /** Every persisted shape of the open document, in creation order (PDF: across pages, by page) */

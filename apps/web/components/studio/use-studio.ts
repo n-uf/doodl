@@ -35,6 +35,7 @@ import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
+  FONT_FAMILIES,
   type FlashRect,
   type ImportResult,
   type PanelTab,
@@ -42,6 +43,7 @@ import {
   type ShapeEntry,
   type SpaceId,
   type StudioApi,
+  type TextStyleChoice,
   type ThemeMode,
 } from "./types";
 
@@ -244,6 +246,37 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     [applyStyle],
   );
 
+  // ── text notes' font ────────────────────────────────────────────────────
+  // INTERIM: the library cannot yet be told which font a new note gets (the libraries hub has been asked for a generic
+  // text style). Until it lands the studio patches the note itself right after it is created, and the selected note
+  // when the choice changes. The colour is the style's fill and needs no patch.
+  const [textStyle, setTextStyleState] = useState<TextStyleChoice>({ family: FONT_FAMILIES[0]!.family, size: 16 });
+  const textStyleRef = useRef(textStyle);
+  const seenText = useRef<Set<string>>(new Set());
+  const restyleText = useCallback(
+    (kind: DocKind, page: number | undefined, ids: string[], font: TextStyleChoice) => {
+      if (!ids.length) return;
+      queueMicrotask(() => {
+        const patch = { fontFamily: font.family, fontSize: font.size };
+        if (kind === "memo") for (const id of ids) doodlRef.current?.doodl?.updateShape(id, patch as Partial<DrawShape>);
+        else if (page !== undefined) {
+          const c = ctrlOf(page);
+          if (c) c.setShapes(c.getShapes().map((sh) => (ids.includes(sh.id) ? ({ ...sh, ...patch } as DrawShape) : sh)));
+        }
+      });
+    },
+    [ctrlOf],
+  );
+  const noteNewText = useCallback(
+    (kind: DocKind, page: number | undefined, shapes: DrawShape[]) => {
+      const fresh = shapes.filter((sh) => sh.type === "text" && !seenText.current.has(sh.id)).map((sh) => sh.id);
+      fresh.forEach((id) => seenText.current.add(id));
+      // only a note placed just now with the Text tool takes the chosen font (not a loaded or imported one)
+      if (toolRef.current === "text") restyleText(kind, page, fresh, textStyleRef.current);
+    },
+    [restyleText],
+  );
+
   // ── memo shapes ─────────────────────────────────────────────────────────
   const [memoShapes, setMemoShapes] = useState<DrawShape[]>([]);
   const [memoSel, setMemoSel] = useState<string[]>([]);
@@ -423,6 +456,23 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     () => (selectedIds.length === 1 ? (entries.find((e) => e.shape.id === selectedIds[0]) ?? null) : null),
     [entries, selectedIds],
   );
+  // choosing a font changes the selected note too; selecting a note shows its own font
+  const setTextStyle = useCallback(
+    (patch: Partial<TextStyleChoice>) => {
+      const next = { ...textStyleRef.current, ...patch };
+      textStyleRef.current = next;
+      setTextStyleState(next);
+      if (selected && selected.shape.type === "text") restyleText(doc, selected.page, [selected.shape.id], next);
+    },
+    [selected, doc, restyleText],
+  );
+  const selectedNote = selected && selected.shape.type === "text" ? (selected.shape as unknown as { fontFamily?: string; fontSize?: number }) : null;
+  useEffect(() => {
+    if (!selectedNote?.fontFamily || !selectedNote.fontSize) return;
+    const next = { family: selectedNote.fontFamily, size: selectedNote.fontSize };
+    textStyleRef.current = next;
+    setTextStyleState(next); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [selectedNote?.fontFamily, selectedNote?.fontSize]);
   const shapeCounts = useMemo(() => {
     const c: Record<number, number> = {};
     annotations.forEach((s, p) => {
@@ -457,10 +507,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const onMemoShapes = useCallback(
     (raw: DrawShape[]) => {
       const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
+      noteNewText("memo", undefined, shapes);
       setMemoShapes(shapes);
       autosaveShapes("memo", shapes);
     },
-    [autosaveShapes],
+    [autosaveShapes, noteNewText],
   );
   const onMemoSelection = useCallback((ids: string[]) => setMemoSel(ids), []);
   const onMemoHistory = useCallback((h: { canUndo: boolean; canRedo: boolean }) => setMemoHist(h), []);
@@ -477,6 +528,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     (p: number, raw: DrawShape[]) => {
       lastEdited.current = p;
       const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
+      noteNewText("pdf", p, shapes);
       const next = new Map(annotationsRef.current);
       if (shapes.length) next.set(p, shapes);
       else next.delete(p);
@@ -484,7 +536,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       setPageAnnotations(p, shapes);
       autosaveShapes("pdf", [...next.keys()].sort((a, b) => a - b).flatMap((k) => next.get(k) ?? []));
     },
-    [setPageAnnotations, autosaveShapes],
+    [setPageAnnotations, autosaveShapes, noteNewText],
   );
   const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
     setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
@@ -958,6 +1010,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     setTool,
     style,
     setStyle,
+    textStyle,
+    setTextStyle,
     entries,
     count: entries.length,
     selectedIds,
