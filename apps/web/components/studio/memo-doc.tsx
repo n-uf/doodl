@@ -137,6 +137,7 @@ export function MemoDoc({
         height={touch ? 150 : h}
         readOnly={touch}
         initialTool="select"
+        textStyle={{ fontFamily: api.textStyle.family, fontSize: api.textStyle.size }}
         initialStyle={api.style}
         backgroundColor="transparent"
         className="dlcv"
