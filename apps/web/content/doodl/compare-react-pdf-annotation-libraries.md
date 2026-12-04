@@ -56,7 +56,7 @@ If you want a JavaScript annotation library with no framework, the options here 
 
 ## When doodl fits
 
-You already render PDFs with `react-pdf`. You want rectangles, ellipses, polygons, freehand and text next to text highlights, with the words under each mark returned to you, and you're happy to keep the marks in your own database as JSON. You accept a young API and pin an exact version.
+You already render PDFs with `react-pdf`. You want rectangles, ellipses, polygons and freehand lines next to text highlights, with the words under each mark returned to you, and you're happy to keep the marks in your own database as JSON. You accept a young API and pin an exact version.
 
 ## How to choose
 
@@ -64,12 +64,12 @@ You already render PDFs with `react-pdf`. You want rectangles, ellipses, polygon
 2. A full viewer plus annotations, under an open licence: EmbedPDF.
 3. Vendor support and a contract: Nutrient or Apryse.
 4. Only text and area highlights, and you accept an unmaintained library: react-pdf-highlighter.
-5. Shapes and text over react-pdf, JSON per page, and the words under each mark: doodl.
+5. Shapes and highlights over react-pdf, JSON per page, and the words under each mark: doodl.
 
 ## FAQ
 
 **Q: What is the best React PDF annotation library?**
-A (51 words): It depends on the job. For marks written into the PDF file, react-pdf-highlighter-plus says it exports an annotated PDF, and Apryse's docs say WebViewer saves them into the file. For an open-licence viewer with many annotation types, EmbedPDF. For shapes and text over a react-pdf page with JSON per page, doodl.
+A (51 words): It depends on the job. For marks written into the PDF file, react-pdf-highlighter-plus says it exports an annotated PDF, and Apryse's docs say WebViewer saves them into the file. For an open-licence viewer with many annotation types, EmbedPDF. For shapes and highlights over a react-pdf page with JSON per page, doodl.
 
 **Q: Is react-pdf-highlighter still maintained?**
 A (49 words): Its activity has slowed. The npm `latest` tag is 8.0.0-rc.0, published in September 2024, and the GitHub repository's last push was in November 2024 (checked 4 December 2026). It still has about 89,000 weekly downloads. Forks such as react-pdf-highlighter-extended and react-pdf-highlighter-plus exist if you want a more recent release.
