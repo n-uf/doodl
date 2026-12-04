@@ -6,6 +6,10 @@
  * selector, selected text, test attributes, nearby text. Nothing here touches
  * the DOM, the clock or the network, so the output is the same every time
  * (the golden test depends on that).
+ *
+ * The notes come from a file, so every free-text value is untrusted: each one
+ * goes through `oneLine`, `code` or `quoted` (or the comment's blockquote) so
+ * it cannot start a new Markdown line, heading or list item of its own.
  */
 
 import type { DrawShape } from "@n-uf/doodl";
@@ -19,6 +23,13 @@ const STATUS_TEXT: Record<NoteStatus, string> = {
   lost: "lost (not found on the page; the box and texts below are from when the note was made)",
 };
 
+/**
+ * Every line terminator Markdown or a viewer might honour: CRLF, a lone CR, LF,
+ * NEL (U+0085), and the Unicode line and paragraph separators (U+2028, U+2029,
+ * written as the categories Zl and Zp).
+ */
+const LINE_BREAK = /\r\n|[\r\n\u0085\p{Zl}\p{Zp}]/u;
+
 /** Build the Markdown brief for a notes document. */
 export function buildAgentBrief(doc: NotesDocument): string {
   const lines: string[] = [];
@@ -26,8 +37,8 @@ export function buildAgentBrief(doc: NotesDocument): string {
 
   lines.push(title ? `# Review notes: ${oneLine(title)}` : "# Review notes");
   lines.push("");
-  lines.push(`- Page: ${cleanPageUrl(doc.page.url)}`);
-  lines.push(`- Exported: ${doc.page.exportedAt}`);
+  lines.push(`- Page: ${oneLine(cleanPageUrl(doc.page.url))}`);
+  lines.push(`- Exported: ${oneLine(doc.page.exportedAt)}`);
   lines.push(`- Notes: ${doc.notes.length}${statusSummary(doc.notes)}`);
   lines.push("");
   lines.push(
@@ -44,7 +55,12 @@ export function buildAgentBrief(doc: NotesDocument): string {
   lines.push("");
   lines.push("## Notes JSON");
   lines.push("");
-  const json = serializeNotes(doc);
+  // JSON.stringify leaves NEL, U+2028 and U+2029 raw inside strings; escape them
+  // (still valid JSON, same value) so no viewer sees a line break in the block.
+  const json = serializeNotes(doc).replace(
+    /[\u0085\p{Zl}\p{Zp}]/gu,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
   const fence = "`".repeat(Math.max(3, longestBacktickRun(json) + 1));
   lines.push(`${fence}json`);
   lines.push(json);
@@ -62,7 +78,9 @@ function noteSection(note: Note, position: number, total: number): string[] {
   if (comment === "") {
     out.push("> (no comment)");
   } else {
-    for (const line of comment.split(/\r?\n/)) out.push(line === "" ? ">" : `> ${line}`);
+    // Split on every line terminator, or a comment could start a new Markdown
+    // line outside its blockquote.
+    for (const line of comment.split(LINE_BREAK)) out.push(line === "" ? ">" : `> ${line}`);
   }
   out.push("");
 
@@ -130,33 +148,43 @@ function describeShape(shape: DrawShape, anchorHeight: number): string {
     case "freehand":
       return describeFreehand(raw, anchorHeight);
     default:
-      return `marked (${shape.type})`;
+      return `marked (${code(shape.type)})`;
   }
 }
 
 /**
- * A closed path is an outline. An open path that is wide and flat is a line
- * through or under the content: through the middle half of the anchor it is
- * "struck through", below that it is "underlined". Anything else is a freehand line.
+ * A path drawn with the core's highlight tool (no stroke, a fill) is
+ * "highlighted". A closed path is an outline. An open path that is wide and
+ * flat is a line through or under the content: through the middle half of the
+ * anchor it is "struck through", below that it is "underlined". Anything else
+ * is a freehand line.
  */
 function describeFreehand(raw: Record<string, unknown>, anchorHeight: number): string {
+  const style = typeof raw.style === "object" && raw.style !== null ? (raw.style as Record<string, unknown>) : {};
+  if (style.stroke === "none" && typeof style.fill === "string" && style.fill !== "none") return "highlighted";
   if (raw.closed === true) return "freehand outline";
   const points = Array.isArray(raw.points) ? raw.points : [];
-  const xs: number[] = [];
-  const ys: number[] = [];
+  let count = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  // A plain loop: spreading a big point array into Math.max overflows the stack.
   for (const p of points) {
     if (typeof p !== "object" || p === null) continue;
     const { x, y } = p as { x?: unknown; y?: unknown };
-    if (typeof x === "number" && typeof y === "number") {
-      xs.push(x);
-      ys.push(y);
-    }
+    if (typeof x !== "number" || typeof y !== "number") continue;
+    count += 1;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
-  if (xs.length < 2 || !(anchorHeight > 0)) return "freehand line";
-  const width = Math.max(...xs) - Math.min(...xs);
-  const height = Math.max(...ys) - Math.min(...ys);
+  if (count < 2 || !(anchorHeight > 0)) return "freehand line";
+  const width = maxX - minX;
+  const height = maxY - minY;
   if (width < 24 || height > width * 0.2) return "freehand line";
-  const centre = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const centre = (maxY + minY) / 2;
   const relative = centre / anchorHeight;
   if (relative >= 0.25 && relative <= 0.75) return "struck through";
   if (relative > 0.75) return "underlined";
@@ -174,13 +202,14 @@ function statusSummary(notes: Note[]): string {
 
 function describeElement(tag: string, role?: string, name?: string): string {
   let text = code(`<${tag}>`);
-  if (role) text += ` ${role}`;
+  if (role) text += ` ${oneLine(role)}`;
   if (name) text += ` ${quoted(name)}`;
   return text;
 }
 
+/** Collapse every kind of line break and space into single spaces. */
 function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
+  return text.replace(/[\s\u0085]+/g, " ").trim();
 }
 
 function quoted(text: string): string {
