@@ -1,3 +1,4 @@
+import type {} from "@vitest/browser/providers/playwright";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -8,6 +9,10 @@ import { defineConfig } from "vitest/config";
  *
  * Anchoring needs real layout (element boxes, text ranges, reflow), so these
  * tests load each fixture page into an iframe whose width they control.
+ *
+ * Every test runs twice: at a device pixel ratio of 1 and of 2, because the
+ * text offset the core needs (see `text-offset.browser.test.ts`) is read from
+ * layout and must not depend on it.
  */
 export default defineConfig({
   resolve: {
@@ -21,7 +26,10 @@ export default defineConfig({
       enabled: true,
       headless: true,
       provider: "playwright",
-      instances: [{ browser: "chromium" }],
+      instances: [
+        { browser: "chromium", name: "dpr1", context: { deviceScaleFactor: 1 } },
+        { browser: "chromium", name: "dpr2", context: { deviceScaleFactor: 2 } },
+      ],
       viewport: { width: 800, height: 900 },
       screenshotFailures: false,
     },
