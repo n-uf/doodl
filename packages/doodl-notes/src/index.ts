@@ -8,6 +8,7 @@ export {
   parseNotes,
   serializeNotes,
 } from "./notes";
+export { buildAgentBrief } from "./agent-brief";
 export {
   MAX_SCALE,
   MIN_SCALE,
