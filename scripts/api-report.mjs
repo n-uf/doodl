@@ -68,17 +68,19 @@ const COLLISION_ALLOWLIST = [
     name: "PdfViewMode",
     packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
     reason:
-      "Different members; only doodl-go is out of step and doodl-go is frozen (its names are its own).",
+      "Different members; only doodl-go is out of step. Renamed in doodl-go stage G4; remove this entry then.",
   },
   {
     name: "ZoomControls",
     packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason: "Different components with different props; doodl-go is frozen.",
+    reason:
+      "Different components with different props. Renamed in doodl-go stage G4; remove this entry then.",
   },
   {
     name: "ZoomControlsProps",
     packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason: "Props of the two ZoomControls; doodl-go is frozen.",
+    reason:
+      "Props of the two ZoomControls. Renamed in doodl-go stage G4; remove this entry then.",
   },
   {
     name: "usePdfAnnotations",
