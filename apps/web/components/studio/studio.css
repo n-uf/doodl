@@ -539,7 +539,21 @@
 .dl [data-dragging] *{cursor:grabbing!important}
 .dl[data-floats-ready] :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel){transition:translate .18s ease}
 .dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel)[data-dragging]{transition:none}
-@media (min-width:641px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{touch-action:none}}
+/* a float the user placed sits above the others (a drop onto another float stays visible); the header floats live
+   inside .ov, so it is raised with them */
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar)[data-moved]{z-index:12}
+.dl .ov:has([data-moved]){z-index:12}
+.dl .ov:has([data-dragging]){z-index:60}
+/* chip: fixed-width numbers so the pointer readout does not resize it (and re-flow it) while the pointer moves */
+.dl #stX,.dl #stY{display:inline-block;min-width:3ch;text-align:right}
+.dl #stTool{display:inline-block;min-width:5.5em}.dl #stZ{display:inline-block;min-width:3.4ch;text-align:right}
+/* first paint before any script: on a card too narrow to keep the chip beside the centred tools panel, start it above
+   the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
+.dl .card{container-type:inline-size;container-name:dlcard}
+@container dlcard (max-width:1700px){.dl .chip{bottom:132px}}
+/* the Reset button only makes sense where floats can move */
+@media (max-width:640px){.dl .lnote,.dl .lreset{display:none}}
+@media (min-width:641px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{touch-action:none}.dl #pdfbar{touch-action:pan-x}}
 .dl .bar::before{content:"";position:absolute;left:50%;top:5px;width:30px;height:3px;border-radius:2px;background:var(--line2);transform:translateX(-50%);opacity:.7}
 .dl .bar .pins{padding-top:8px}
 @media (max-width:640px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{translate:none!important;cursor:auto}.dl .bar::before{display:none}.dl .bar .pins{padding-top:2px}}
@@ -553,6 +567,7 @@
 .dl .addr .an{font-weight:600}.dl .addr i,.dl .dact .ab{color:var(--ink)}.dl .addr i{color:var(--soft2)}
 .dl .dact .ab:disabled{opacity:.35}
 .dl .lnote{margin-top:14px}
+.dl button.xid{text-align:left;padding:0}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:640px){.dl .bar .seld button{font-size:0;gap:0;padding:0 11px}.dl .mtop .addr .an{font-weight:500}}
 /* the single grid column must not grow with the tray's content */
