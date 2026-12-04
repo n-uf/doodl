@@ -40,7 +40,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-
 .toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
-.status{min-height:1.4em;padding:0 6px;color:var(--doodl-notes-accent)}
+.status{padding:0 6px;color:var(--doodl-notes-accent)}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
 .note canvas{display:block}

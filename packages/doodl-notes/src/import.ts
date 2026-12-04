@@ -125,13 +125,14 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
   // A file read finishing after the panel was closed (or the overlay removed) is ignored.
   let open = true;
   file.onchange = () => {
-    // (A file over 2 MB is read, then refused by `mergeNotes`.)
-    file.files?.[0]?.text().then((text) => open && run(text), () => open && (message.textContent = "Could not read the file."));
+    // At most 6 MB are read: a valid file (up to 2 million characters, 3 bytes each at the most) fits, and anything
+    // bigger is cut there and refused by `mergeNotes` ("over 2 MB"), without reading a file of gigabytes into memory.
+    file.files?.[0]?.slice(0, 6e6).text().then((text) => open && run(text), () => open && (message.textContent = "Could not read it."));
   };
   form.onsubmit = (event) => {
     event.preventDefault();
     if (field.value.trim()) run(field.value);
-    else message.textContent = "Choose a file or paste notes JSON first.";
+    else message.textContent = "Choose a file or paste JSON first.";
   };
   root.append(form);
   field.focus({ preventScroll: true });
