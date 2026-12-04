@@ -1,0 +1,97 @@
+/**
+ * Autosave: the notes JSON of a page, in `localStorage`, one key per path.
+ *
+ * `localStorage` is already per origin, so the key carries the path:
+ * `doodl-notes:notes:<path>`. The value is the stage 1 JSON, written by
+ * `serializeNotes`. Autosave never writes `status` (that is an export-time
+ * snapshot), and a restored note's `status` is dropped: the overlay resolves
+ * the anchor again.
+ *
+ * Every access is in a try/catch: storage can be blocked (a private window, a
+ * policy) or full, and the overlay must work without it.
+ */
+
+import { parseNotes, serializeNotes } from "./notes";
+import type { Note, NotesDocument } from "./notes";
+
+export const STORAGE_PREFIX = "doodl-notes:notes:";
+
+/** Autosave waits this long after the last change. */
+export const AUTOSAVE_DELAY_MS = 500;
+
+export function storageKey(path: string): string {
+  return `${STORAGE_PREFIX}${path}`;
+}
+
+/**
+ * The path notes are kept under: the pathname, plus the hash when it is a
+ * route of a hash router (`#/pricing`, `#!/pricing`), without its query. A
+ * plain in-page anchor (`#pricing`) is not a route and is left out.
+ */
+export function pagePath(location: Pick<Location, "pathname" | "hash">): string {
+  const hash = location.hash;
+  if (/^#!?\//.test(hash)) {
+    const cut = hash.indexOf("?");
+    return location.pathname + (cut === -1 ? hash : hash.slice(0, cut));
+  }
+  return location.pathname;
+}
+
+export type LoadResult =
+  | { kind: "none" }
+  | { kind: "ok"; document: NotesDocument }
+  /** Something is stored but is not a notes document this library can read. */
+  | { kind: "unreadable" };
+
+function getStorage(win: Window): Storage | undefined {
+  try {
+    return win.localStorage ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The saved notes of a path, with every `status` dropped. */
+export function loadNotes(win: Window, path: string): LoadResult {
+  const storage = getStorage(win);
+  if (!storage) return { kind: "none" };
+  let raw: string | null;
+  try {
+    raw = storage.getItem(storageKey(path));
+  } catch {
+    return { kind: "none" };
+  }
+  if (raw === null) return { kind: "none" };
+  try {
+    const parsed = parseNotes(raw);
+    const notes: Note[] = parsed.notes.map((note) => {
+      const { status: _status, ...rest } = note;
+      return rest;
+    });
+    return { kind: "ok", document: { ...parsed, notes } };
+  } catch {
+    // Keep what was there: the next save would overwrite it.
+    try {
+      storage.setItem(`${storageKey(path)}:unreadable`, raw);
+    } catch {
+      // Nothing more to do.
+    }
+    return { kind: "unreadable" };
+  }
+}
+
+/** Write the notes of a path. Returns false when storage is blocked or full. */
+export function saveNotes(win: Window, path: string, document: NotesDocument): boolean {
+  const storage = getStorage(win);
+  if (!storage) return false;
+  try {
+    const notes = document.notes.map((note) => {
+      const { status: _status, ...rest } = note;
+      return rest;
+    });
+    storage.setItem(storageKey(path), serializeNotes({ ...document, notes }, 0));
+    return true;
+  } catch {
+    return false;
+  }
+}
