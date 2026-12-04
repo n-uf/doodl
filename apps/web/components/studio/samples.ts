@@ -19,6 +19,7 @@ export const SAMPLE_PDFS: readonly SamplePdf[] = [
   { id: "review", name: "Sample: product review.pdf", path: "/lumen-q3-2026-product-review.pdf", label: "13 pages" },
   // the large-file sample: 120 pages
   { id: "handbook", name: "Sample: operations handbook.pdf", path: "/n-uf-studio-operations-handbook.pdf", label: "120 pages" },
+  { id: "agreement", name: "Sample: services agreement.pdf", path: "/sample-services-agreement.pdf", label: "14 pages" },
 ];
 
 export const DEFAULT_SAMPLE: SamplePdf = SAMPLE_PDFS.find((s) => s.default) ?? SAMPLE_PDFS[0]!;
