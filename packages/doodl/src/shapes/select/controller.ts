@@ -57,6 +57,8 @@ interface ActiveTransform {
   handle: HandlePosition | null;
   originalBounds: Bounds;
   originalShapes: Map<string, DrawShape>;
+  /** The pointer moved since the gesture began (a plain click never does) */
+  moved: boolean;
   /** Measuring context from the gesture's start (text extent) */
   ctx?: CanvasRenderingContext2D;
 }
@@ -198,6 +200,7 @@ export class SelectController implements DrawingController<DrawShape> {
       return NO_ACTION;
     }
 
+    this._state.transform.moved = true;
     const { type, startPoint, handle, originalBounds, originalShapes, ctx } =
       this._state.transform;
 
@@ -248,9 +251,11 @@ export class SelectController implements DrawingController<DrawShape> {
 
     // Commit final shapes
     const finalShapes = Array.from(this._state.workingShapes.values());
+    const moved = this._state.transform?.moved;
     this._resetTransform();
 
-    if (finalShapes.length > 0) {
+    // A click that never moved changes nothing: no update, no event
+    if (moved && finalShapes.length > 0) {
       return { updateShapes: finalShapes };
     }
     return NO_ACTION;
@@ -392,6 +397,7 @@ export class SelectController implements DrawingController<DrawShape> {
         handle,
         originalBounds: bounds,
         originalShapes,
+        moved: false,
         ctx: context.ctx,
       },
       workingShapes: new Map(originalShapes),
