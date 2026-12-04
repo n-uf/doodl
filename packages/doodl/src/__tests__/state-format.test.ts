@@ -16,7 +16,13 @@ import {
   readStateJSON,
   validateShapes,
 } from "../drivers/state-format";
-import { deserializeFromObject, serializeState, StateError } from "../drivers/state-driver";
+import {
+  deserializeFromObject,
+  isValidState,
+  repairState,
+  serializeState,
+  StateError,
+} from "../drivers/state-driver";
 import type { DrawShape } from "../shapes";
 import { registerBuiltinShapes } from "../shapes/register-builtins";
 import { createRectShape } from "../shapes/rect/types";
@@ -230,13 +236,13 @@ describe("repair: invalid shapes are dropped and counted", () => {
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "c"]);
   });
 
-  test("a shape of an unregistered type, a non-object and an id-less shape are dropped", () => {
+  test("a shape of an unregistered type, a non-object and one with a non-string id are dropped", () => {
     const { shapes, dropped } = validateShapes([
       good("a"),
       { id: "x", type: "no-such-shape", style: {} },
       null,
       "text",
-      { ...good("b"), id: "" },
+      { ...good("b"), id: 7 },
     ]);
     expect(shapes.map((s) => s.id)).toEqual(["a"]);
     expect(dropped).toBe(4);
@@ -368,5 +374,226 @@ describe("serializeState writes the envelope", () => {
     const out = JSON.parse(serializeState({ version: 1, shapes: [] })) as Record<string, unknown>;
     expect(Object.keys(out).slice(0, 3)).toEqual(["format", "version", "shapeVersion"]);
     expect(out.format).toBe("doodl.state");
+  });
+});
+
+describe("a newer file is recognised before its structure is judged", () => {
+  test("a version 2 document with no shapes array says newer, not 'expected a shapes array'", () => {
+    const file = '{"format":"doodl.state","version":2,"shapeVersion":2,"pages":[]}';
+    const error = captureError(() => create().importJSON(file));
+    expect(error).toBeInstanceOf(StateError);
+    expect((error as StateError).message).toMatch(/made by a newer doodl/);
+  });
+
+  test.each([
+    ["shapeVersion alone", '{"format":"doodl.state","version":1,"shapeVersion":2,"pages":[]}'],
+    ["a version with a bad shapes field", '{"format":"doodl.state","version":2,"shapes":"x"}'],
+  ])("%s", (_name, file) => {
+    expect((captureError(() => readStateJSON(file)) as StateError).message).toMatch(
+      /made by a newer doodl/
+    );
+  });
+
+  test("without a format, an object with no shapes array is simply not a drawing", () => {
+    const error = captureError(() => readStateJSON('{"version":3,"pages":[]}'));
+    expect(error).toBeInstanceOf(StateError);
+    expect((error as StateError).message).toMatch(/shapes array/);
+  });
+
+  test("a bad version is still an error when the document is the right format", () => {
+    expect(captureError(() => readStateJSON('{"format":"doodl.state","version":0}'))).toBeInstanceOf(
+      StateError
+    );
+  });
+});
+
+describe("repairState, serializeState and isValidState follow the version rules", () => {
+  const good = (id: string) => ({ ...createRectShape(1, 2, 3, 4), id });
+  const newerState = { version: 2, shapes: [] } as unknown as Parameters<typeof serializeState>[0];
+  const newerShapes = { version: 1, shapeVersion: 2, shapes: [] } as unknown as Parameters<
+    typeof serializeState
+  >[0];
+
+  test("repairState rethrows the newer-version error", () => {
+    expect(() => repairState(newerState)).toThrow(/made by a newer doodl/);
+    expect(() => repairState(newerShapes)).toThrow(/made by a newer doodl/);
+    expect(captureError(() => repairState(newerState))).toBeInstanceOf(StateError);
+  });
+
+  test("repairState still repairs what is merely damaged", () => {
+    const repaired = repairState({
+      version: "x",
+      shapes: [good("a"), { id: "bad", type: "rect" }],
+      metadata: { createdAt: "2026-01-01T00:00:00.000Z" },
+    });
+    expect(repaired.format).toBe("doodl.state");
+    expect(repaired.version).toBe(1);
+    expect(repaired.shapeVersion).toBe(SHAPE_VERSION);
+    expect(repaired.shapes.map((s) => s.id)).toEqual(["a"]);
+    expect(repaired.metadata?.createdAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(repairState(null).shapes).toEqual([]);
+    expect(repairState({}).shapes).toEqual([]);
+  });
+
+  test("serializeState refuses a state made by a newer doodl", () => {
+    expect(() => serializeState(newerShapes)).toThrow(/made by a newer doodl/);
+    expect(() => serializeState(newerState)).toThrow(/made by a newer doodl/);
+    expect(captureError(() => serializeState(newerShapes))).toBeInstanceOf(StateError);
+  });
+
+  test("isValidState is false for a newer version or shapeVersion", () => {
+    expect(isValidState({ version: 1, shapes: [good("a")] })).toBe(true);
+    expect(isValidState({ version: 1, shapeVersion: 1, shapes: [] })).toBe(true);
+    expect(isValidState(newerState)).toBe(false);
+    expect(isValidState(newerShapes)).toBe(false);
+    expect(isValidState({ version: 1, shapeVersion: "x", shapes: [] })).toBe(false);
+  });
+});
+
+describe("hand-built shapes the old importJSON drew still load", () => {
+  const style = { stroke: "#000", strokeWidth: 1 };
+  const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    [
+      "a freehand without closed",
+      { id: "f", type: "freehand", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], style },
+      { closed: false },
+    ],
+    [
+      "a text without fontSize and fontFamily",
+      { id: "t", type: "text", text: "hi", x: 5, y: 6, style },
+      { fontSize: 16, fontFamily: "sans-serif" },
+    ],
+    [
+      "a text highlight without text",
+      { id: "h", type: "text-highlight", rects: [{ x: 1, y: 2, width: 3, height: 4 }], style },
+      { text: "" },
+    ],
+  ];
+
+  test.each(cases)("%s loads with dropped: 0 and its geometry untouched", (_name, shape, filled) => {
+    const doodl = create();
+    const result = doodl.importJSON(JSON.stringify({ shapes: [shape] }));
+    expect(result.dropped).toBe(0);
+    expect(doodl.getAllShapes()).toEqual([{ ...shape, ...filled }]);
+  });
+
+  test("a shape without an id gets a generated one", () => {
+    const doodl = create();
+    const shape = { type: "rect", x: 1, y: 2, width: 3, height: 4, style };
+    const withEmpty = { ...shape, id: "" };
+    const result = doodl.importJSON(JSON.stringify({ shapes: [shape, withEmpty] }));
+    expect(result.dropped).toBe(0);
+    const [a, b] = doodl.getAllShapes();
+    expect(a?.id).toMatch(/^shape-/);
+    expect(b?.id).toMatch(/^shape-/);
+    expect(a?.id).not.toBe(b?.id);
+    expect(a).toMatchObject(shape);
+  });
+
+  test("geometry is never invented: a rect without x is still dropped", () => {
+    const result = create().importJSON(
+      JSON.stringify({ shapes: [{ id: "r", type: "rect", y: 2, width: 3, height: 4, style }] })
+    );
+    expect(result.dropped).toBe(1);
+  });
+
+  test("the same holds through setState, initialState and validateShapes", () => {
+    const [, shape] = cases[0] as (typeof cases)[number];
+    const state = { version: 1, shapes: [shape] } as unknown as Parameters<Doodl["setState"]>[0];
+    const viaSet = create();
+    viaSet.setState(state);
+    expect(viaSet.getAllShapes()[0]).toMatchObject({ closed: false });
+    expect(create({ initialState: state }).getAllShapes()[0]).toMatchObject({ closed: false });
+    expect(validateShapes([shape]).dropped).toBe(0);
+  });
+
+  test("importJSON warns when it drops shapes, and not when it drops none", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    create().importJSON('{"shapes":[{"id":"bad","type":"rect"}]}');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/1 invalid shape dropped/);
+    warn.mockClear();
+    create().importJSON(fixtureText("v1"));
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("initialState stays lenient", () => {
+  const rect = { ...createRectShape(1, 2, 3, 4), id: "a" };
+  const initial = (state: unknown) =>
+    create({ initialState: state as Parameters<Doodl["setState"]>[0] });
+
+  test.each([
+    ["no shapes", {}],
+    ["empty shapes", { shapes: [] }],
+    ["shapes that is not a list", { shapes: "nope" }],
+    ["a null shapes", { shapes: null }],
+  ])("%s gives an empty canvas", (_name, state) => {
+    expect(initial(state).getAllShapes()).toEqual([]);
+  });
+
+  test.each([
+    ["a non-numeric version", { version: "x", shapes: [rect] }],
+    ["version 0", { version: 0, shapes: [rect] }],
+    ["a fractional version", { version: 1.5, shapes: [rect] }],
+    ["a bad shapeVersion", { version: 1, shapeVersion: "x", shapes: [rect] }],
+    ["an unknown format", { format: "other", shapes: [rect] }],
+  ])("%s is read as version 1", (_name, state) => {
+    expect(initial(state).getAllShapes()).toEqual([rect]);
+  });
+
+  test("only a newer version or shapeVersion throws", () => {
+    expect(() => initial({ version: 2, shapes: [rect] })).toThrow(/made by a newer doodl/);
+    expect(() => initial({ version: 1, shapeVersion: 2, shapes: [rect] })).toThrow(
+      /made by a newer doodl/
+    );
+    expect(() => initial({ version: 2 })).toThrow(StateError);
+  });
+
+  test("the strict entry points still reject the same states", () => {
+    expect(() => create().importJSON('{"version":0,"shapes":[]}')).toThrow(StateError);
+    expect(() => create().importJSON("{}")).toThrow(StateError);
+  });
+});
+
+describe("a load replaces only persisted shapes", () => {
+  const backdrop = (id: string): DrawShape => ({
+    ...createRectShape(5, 5, 10, 10),
+    id,
+    behavior: "backdrop",
+  });
+
+  test("importJSON(exportJSON()) keeps backdrop and search shapes", () => {
+    const doodl = create();
+    doodl.setShapes([createRectShape(1, 2, 3, 4), backdrop("find-match:1:0:0"), backdrop("bg")]);
+    const before = doodl.getAllShapes();
+    doodl.importJSON(doodl.exportJSON());
+    expect(doodl.getAllShapes().map((s) => s.id).sort()).toEqual(before.map((s) => s.id).sort());
+    expect(doodl.getAllShapes().filter((s) => s.behavior === "backdrop")).toHaveLength(2);
+  });
+
+  test("setState keeps them too, and replaces the persisted ones", () => {
+    const doodl = create();
+    const old = { ...createRectShape(1, 2, 3, 4), id: "old" };
+    const fresh = { ...createRectShape(9, 9, 3, 4), id: "fresh" };
+    doodl.setShapes([old, backdrop("find-match:1:0:0")]);
+    doodl.setState({ version: 1, shapes: [fresh] });
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["fresh", "find-match:1:0:0"]);
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["fresh"]);
+  });
+
+  test("a loaded shape wins over a temporary one with the same id", () => {
+    const doodl = create();
+    doodl.setShapes([backdrop("same")]);
+    doodl.importJSON(JSON.stringify({ shapes: [{ ...createRectShape(1, 2, 3, 4), id: "same" }] }));
+    expect(doodl.getAllShapes()).toHaveLength(1);
+    expect(doodl.getAllShapes()[0]?.behavior).toBeUndefined();
+  });
+
+  test("setShapes still replaces everything", () => {
+    const doodl = create();
+    doodl.setShapes([backdrop("bg")]);
+    doodl.setShapes([]);
+    expect(doodl.getAllShapes()).toEqual([]);
   });
 });
