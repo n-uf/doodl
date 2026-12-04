@@ -165,26 +165,38 @@ export function buildFlow(root: Node, ignored?: IgnorePredicate, limit?: number)
   if (!doc) return { text: "", segments: [] };
   if (rootIsSkipped(root, ignored)) return { text: "", segments: [] };
 
-  const pieces: string[] = [];
-  const segments: FlowSegment[] = [];
-  const blockCache = new Map<Element, Element | null>();
-  let length = 0;
-  let endsWithSpace = true; // no leading space at the very start
-  let lastBlock: Element | null | undefined;
+  const builder = new FlowBuilder();
+  const walker = textWalker(doc, root, ignored);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (limit !== undefined && builder.length >= limit) break;
+    builder.add(node as Text);
+  }
+  return builder.result();
+}
 
-  // SHOW_ELEMENT (1) | SHOW_TEXT (4); the filter rejects whole skipped subtrees.
-  const walker = doc.createTreeWalker(root, 1 | 4, {
+/** A walker over the elements and text of `root` that rejects whole skipped subtrees. */
+function textWalker(doc: Document, root: Node, ignored?: IgnorePredicate): TreeWalker {
+  // SHOW_ELEMENT (1) | SHOW_TEXT (4).
+  return doc.createTreeWalker(root, 1 | 4, {
     acceptNode(node: Node) {
       if (node.nodeType === 3) return 1; // FILTER_ACCEPT
       return isSkippedElement(node as Element, ignored) ? 2 : 3; // REJECT : SKIP
     },
   });
+}
 
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (limit !== undefined && length >= limit) break;
-    const textNode = node as Text;
+/** Adds text nodes, in document order, and keeps the flow's normalisation rules in one place. */
+class FlowBuilder {
+  length = 0;
+  private pieces: string[] = [];
+  private segments: FlowSegment[] = [];
+  private blockCache = new Map<Element, Element | null>();
+  private endsWithSpace = true; // no leading space at the very start
+  private lastBlock: Element | null | undefined;
+
+  add(textNode: Text): void {
     const data = textNode.data;
-    if (!data) continue;
+    if (!data) return;
 
     let collapsed = "";
     const offsets: number[] = [];
@@ -202,26 +214,106 @@ export function buildFlow(root: Node, ignored?: IgnorePredicate, limit?: number)
       offsets.push(i);
     }
     // No two spaces in a row across node boundaries either.
-    if (endsWithSpace && collapsed.startsWith(" ")) {
+    if (this.endsWithSpace && collapsed.startsWith(" ")) {
       collapsed = collapsed.slice(1);
       offsets.shift();
     }
-    if (!collapsed) continue;
+    if (!collapsed) return;
 
-    const block = blockOf(textNode.parentElement, blockCache);
-    if (lastBlock !== undefined && block !== lastBlock && !endsWithSpace && !collapsed.startsWith(" ")) {
-      pieces.push(" ");
-      length += 1;
-      endsWithSpace = true;
+    const block = blockOf(textNode.parentElement, this.blockCache);
+    if (
+      this.lastBlock !== undefined &&
+      block !== this.lastBlock &&
+      !this.endsWithSpace &&
+      !collapsed.startsWith(" ")
+    ) {
+      this.pieces.push(" ");
+      this.length += 1;
+      this.endsWithSpace = true;
     }
-    lastBlock = block;
+    this.lastBlock = block;
 
-    segments.push({ node: textNode, start: length, end: length + collapsed.length, offsets });
-    pieces.push(collapsed);
-    length += collapsed.length;
-    endsWithSpace = collapsed.endsWith(" ");
+    this.segments.push({ node: textNode, start: this.length, end: this.length + collapsed.length, offsets });
+    this.pieces.push(collapsed);
+    this.length += collapsed.length;
+    this.endsWithSpace = collapsed.endsWith(" ");
   }
-  return { text: pieces.join(""), segments };
+
+  result(): TextFlow {
+    return { text: this.pieces.join(""), segments: this.segments };
+  }
+}
+
+/** Characters that count as text (not white space) in a node's data. */
+function contentLength(data: string): number {
+  let n = 0;
+  for (let i = 0; i < data.length; i++) if (!isSpace(data.charAt(i))) n++;
+  return n;
+}
+
+/**
+ * The flow of one element and a little text on each side of it, without
+ * reading the rest of the page: the element's own text (up to `innerLimit`
+ * characters), and the text nodes before and after it until each side holds
+ * `around` characters. `first` and `last` are the segment indexes of the
+ * element's own text, or null when it has none (or is in a skipped region).
+ *
+ * The text next to the element is what a quote's prefix and suffix are made
+ * of, so this is enough to check them. The walk before and after uses the same
+ * filter as `buildFlow`, so skipped regions stay out.
+ */
+export function localFlow(
+  element: Element,
+  ignored: IgnorePredicate | undefined,
+  around: number,
+  innerLimit = 4000,
+): { flow: TextFlow; first: number; last: number } | null {
+  const doc = element.ownerDocument;
+  if (rootIsSkipped(element, ignored)) return null;
+
+  const inner: Text[] = [];
+  let innerLength = 0;
+  const inside = textWalker(doc, element, ignored);
+  for (let node = inside.nextNode(); node && innerLength < innerLimit; node = inside.nextNode()) {
+    inner.push(node as Text);
+    innerLength += contentLength((node as Text).data);
+  }
+  if (inner.length === 0) return null;
+
+  const outside = textWalker(doc, doc.body ?? doc.documentElement, ignored);
+  const before: Text[] = [];
+  outside.currentNode = inner[0] as Text;
+  for (let got = 0, node = outside.previousNode(); node && got < around; node = outside.previousNode()) {
+    before.push(node as Text);
+    got += contentLength((node as Text).data);
+  }
+  const after: Text[] = [];
+  outside.currentNode = inner[inner.length - 1] as Text;
+  // When the element's text was cut at `innerLimit`, what follows is still inside it: no suffix then.
+  if (innerLength < innerLimit) {
+    for (let got = 0, node = outside.nextNode(); node && got < around; node = outside.nextNode()) {
+      after.push(node as Text);
+      got += contentLength((node as Text).data);
+    }
+  }
+
+  const builder = new FlowBuilder();
+  for (let i = before.length - 1; i >= 0; i--) builder.add(before[i] as Text);
+  for (const node of inner) builder.add(node);
+  for (const node of after) builder.add(node);
+  const flow = builder.result();
+
+  const indexOf = new Map<Node, number>();
+  flow.segments.forEach((segment, i) => indexOf.set(segment.node, i));
+  let first = -1;
+  let last = -1;
+  for (const node of inner) {
+    const index = indexOf.get(node);
+    if (index === undefined) continue;
+    if (first === -1) first = index;
+    last = index;
+  }
+  return first === -1 ? null : { flow, first, last };
 }
 
 /** The segment that holds flow index `index`, or undefined for a gap or out of range. */

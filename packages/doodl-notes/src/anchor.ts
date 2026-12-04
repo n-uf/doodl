@@ -45,6 +45,7 @@ import {
   findAll,
   isEditableRegion,
   isFormControl,
+  localFlow,
   rangeFromFlow,
   segmentIndexAt,
   segmentSpan,
@@ -95,6 +96,10 @@ const MAX_TEXT_PROBE_CHARS = 4000;
 const FINGERPRINT_READ = 64;
 /** A little more than the longest name or nearby text, so those read a bounded start too. */
 const FACT_READ = 200;
+/** A quote shorter than this many non-space characters is not worth making: it would match all over the page. */
+const MIN_QUOTE_CHARS = 3;
+/** Among equally good occurrences of a quote, read the boxes of at most this many. */
+const MAX_TIED_OCCURRENCES = 50;
 /** A positional selector's quote context must match this many characters on each side. */
 const CONTEXT_MATCH_CHARS = 6;
 
@@ -780,6 +785,8 @@ function buildQuote(
     at = covered.from;
   }
   if (!exact || at === undefined) return undefined;
+  // Too short to find one place on a page: leave the quote out (the selector and fingerprint remain).
+  if (exact.replace(/\s/g, "").length < MIN_QUOTE_CHARS) return undefined;
 
   const quote: TextQuoteSelector = { type: "TextQuoteSelector", exact };
   const prefix = flow.text.slice(Math.max(0, at - QUOTE_CONTEXT_CHARS), at).trimStart();
@@ -893,8 +900,20 @@ function findQuote(ctx: ResolveContext, quote: TextQuoteSelector, box: NoteBox):
       const m = contextMatch(flow, at, exact.length, prefix, suffix);
       return { at, score: m.before + m.after };
     });
-    const top = Math.max(...scored.map((s) => s.score));
+    let top = -1;
+    for (const s of scored) if (s.score > top) top = s.score;
     best = scored.filter((s) => s.score === top).map((s) => s.at);
+  }
+  if (best.length > MAX_TIED_OCCURRENCES) {
+    // Reading a box for every tied occurrence is costly: keep the ones nearest, in
+    // document order, to where the recorded box sits on the page.
+    const pageHeight = Math.max(1, ctx.doc.documentElement.scrollHeight);
+    const share = Math.min(1, Math.max(0, (box.y + box.height / 2) / pageHeight));
+    const estimate = share * flow.text.length;
+    best = best
+      .slice()
+      .sort((a, b) => Math.abs(a - estimate) - Math.abs(b - estimate))
+      .slice(0, MAX_TIED_OCCURRENCES);
   }
 
   let chosen: Range | null = null;
@@ -943,9 +962,11 @@ function contextHolds(ctx: ResolveContext, element: Element, quote: TextQuoteSel
   const exact = normalizeTrim(quote.exact);
   if (!exact) return true;
 
-  const flow = ctx.flow();
-  const span = segmentSpan(flow, element);
-  if (!span) return true;
+  // Only the element's own text and about a quote's context on each side: never the page's flow.
+  const local = localFlow(element, ctx.ignorer.self, QUOTE_CONTEXT_CHARS + 8);
+  if (!local) return true;
+  const flow = local.flow;
+  const span = local;
   const inside = findAll(flow.text, exact).filter((at) => {
     const index = segmentIndexAt(flow, at);
     return index >= span.first && index <= span.last;
@@ -961,20 +982,30 @@ function contextHolds(ctx: ResolveContext, element: Element, quote: TextQuoteSel
 
 /**
  * The nearest element of a found range can be smaller than the element the
- * note was drawn on (the link, not its card). Climb to the first ancestor that
- * has the recorded tag and a width within the 0.5 to 2 clamp of the recorded
- * box; with none, keep the nearest element.
+ * note was drawn on (the link, not its card). Among the ancestors with the
+ * recorded tag and a width within the 0.5 to 2 clamp of the recorded box, take
+ * the one whose width and height are closest to the recorded box (so a card
+ * wins over a slightly narrower element inside it). The climb stops once an
+ * ancestor is wider than twice the box. With none, keep the nearest element.
  */
 function climbToAnchor(nearest: Element, target: NoteTarget): Element {
   const tag = target.element?.tag;
-  const width = target.box.width;
+  const { width, height } = target.box;
   if (!tag || !(width > 0)) return nearest;
+  let best: Element | undefined;
+  let bestGap = Infinity;
   for (let node: Element | null = nearest; node && node.localName !== "html"; node = node.parentElement) {
-    if (node.localName !== tag) continue;
-    const ratio = node.getBoundingClientRect().width / width;
-    if (ratio >= MIN_SCALE && ratio <= MAX_SCALE) return node;
+    const rect = node.getBoundingClientRect();
+    const ratio = rect.width / width;
+    if (ratio > MAX_SCALE) break;
+    if (node.localName !== tag || ratio < MIN_SCALE) continue;
+    const gap = Math.abs(ratio - 1) + (height > 0 ? Math.abs(rect.height / height - 1) : 0);
+    if (gap < bestGap) {
+      best = node;
+      bestGap = gap;
+    }
   }
-  return nearest;
+  return best ?? nearest;
 }
 
 /**
