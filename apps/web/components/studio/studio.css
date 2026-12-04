@@ -552,6 +552,7 @@
 /* header pills */
 .dl .addr .an{font-weight:600}.dl .addr i,.dl .dact .ab{color:var(--ink)}.dl .addr i{color:var(--soft2)}
 .dl .dact .ab:disabled{opacity:.35}
+.dl .lnote{margin-top:14px}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:640px){.dl .bar .seld button{font-size:0;gap:0;padding:0 11px}.dl .mtop .addr .an{font-weight:500}}
 /* the single grid column must not grow with the tray's content */

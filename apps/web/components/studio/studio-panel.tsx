@@ -130,6 +130,14 @@ export function StudioPanel({ api }: { api: StudioApi }) {
               </div>
             ))}
           </div>
+          <p className="dnote lnote">
+            The floating panels move by their background. Double-click one to put it back, or put them all back here.
+          </p>
+          <div className="drow">
+            <button type="button" id="resetLayout" onClick={api.resetLayout}>
+              Reset panel positions
+            </button>
+          </div>
         </div>
       </div>
     </div>
