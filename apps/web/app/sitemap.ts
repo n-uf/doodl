@@ -1,7 +1,13 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "./site";
+import { loadPage } from "@/lib/content";
+import { canonicalUrl } from "@/lib/jsonld";
+import { SITE_PAGES } from "@/lib/site-types";
 
-/** Only the studio itself: the gallery and settings hold a visitor's own data (see PRIVATE_PATHS). */
+/**
+ * The pages that exist and answer 200: home, docs hub, four guides, comparison. `lastModified` is each page's own
+ * `updated` date from its copy file, never the build date. The gallery, settings and button demo are private
+ * (see PRIVATE_PATHS in site.ts) and the two reserved paths in site-types.ts are not built.
+ */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: `${SITE_URL}/`, changeFrequency: "monthly", priority: 1 }];
+  return SITE_PAGES.map((p) => ({ url: canonicalUrl(p.href), lastModified: loadPage(p.file).updated }));
 }
