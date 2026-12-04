@@ -551,6 +551,29 @@ describe("placed text past the page edge comes back exactly", () => {
     expect(texts(2)).toStrictEqual([shape]);
   });
 
+  it("a lengthened edit is held to the page (only unchanged text is left where it was)", async () => {
+    // "abcd" at x = 230 fits the 300 wide page; 12 letters (144 wide) do not
+    const short: TextShape = {
+      ...createTextShape("abcd", 230, 80, {
+        fontSize: 20,
+        fontFamily: "monospace",
+        style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+      }),
+      id: "grow",
+    };
+    await mount({ tool: "select", scale: 1, initial: { 2: [short] } });
+    dblclickEvent(layerCanvas(2)!, 240, 90);
+    await nextFrames(2);
+    await userEvent.keyboard("abcdefghijkl");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+    const [edited] = texts(2);
+    expect(edited!.text).toBe("abcdefghijkl");
+    expect(edited!.id).toBe("grow");
+    expect(edited!.x).toBeLessThan(230);
+    expect(edited!.x + 144).toBeLessThanOrEqual(300.5);
+  });
+
   it("new text typed past the edge is still held to the page", async () => {
     await mount({
       tool: "text",
