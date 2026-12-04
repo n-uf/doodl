@@ -75,7 +75,7 @@ function setup(): { doodl: Doodl; canvas: HTMLCanvasElement } {
 }
 
 const rect = (doodl: Doodl, id: string): Rect =>
-  doodl.getShapes().find((s) => s.id === id) as unknown as Rect;
+  doodl.getAllShapes().find((s) => s.id === id) as unknown as Rect;
 
 const down = (canvas: HTMLCanvasElement, x: number, y: number): void => {
   canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: x, clientY: y, bubbles: true }));
@@ -326,7 +326,7 @@ describe("shapesChange is unchanged", () => {
     expect(seen).toHaveBeenCalledTimes(3);
   });
 
-  test("a click without movement emits as before", () => {
+  test("a click without movement changes nothing, so it emits nothing", () => {
     const { doodl, canvas } = setup();
     doodl.select(["a"]);
     const seen = vi.fn();
@@ -334,6 +334,205 @@ describe("shapesChange is unchanged", () => {
 
     down(canvas, 100, 90);
     up(100, 90);
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  test("a cancelled drag emits once, at the cancel", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    const seen = vi.fn();
+    doodl.on("shapesChange", seen);
+
+    down(canvas, 100, 90);
+    move(130, 120);
     expect(seen).toHaveBeenCalledTimes(1);
+    press("Escape");
+    expect(seen).toHaveBeenCalledTimes(2);
+    up(130, 120);
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a drag that is interrupted", () => {
+  test("setTool mid-drag puts the shapes back and adds no step", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+
+    doodl.setTool("rect");
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    up(130, 120);
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("setReadOnly mid-drag puts the shapes back and adds no step", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+
+    doodl.setReadOnly(true);
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    up(130, 120);
+    doodl.setReadOnly(false);
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a mouseup that never came: the next mousedown ends that drag as a step", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120); // the mouseup is lost
+    expect(doodl.canUndo()).toBe(false); // refused while the pointer is down
+
+    down(canvas, 130, 120);
+    move(160, 150);
+    up(160, 150);
+    expect(rect(doodl, "a")).toMatchObject({ x: 110, y: 110 });
+
+    expect(doodl.canUndo()).toBe(true);
+    doodl.undo();
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
+    doodl.undo();
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("canUndo and canRedo are false while the pointer is down", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    drag(canvas, 100, 90, 130, 120);
+    doodl.undo();
+    expect(doodl.canRedo()).toBe(true);
+
+    doodl.select(["a"]); // an undo clears the selection
+    down(canvas, 100, 90);
+    move(110, 100);
+    expect(doodl.canUndo()).toBe(false);
+    expect(doodl.canRedo()).toBe(false);
+    up(110, 100);
+    expect(doodl.canUndo()).toBe(true);
+  });
+
+  test("Delete mid-drag: the drag so far and the delete are two steps, in order", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+    press("Delete");
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["b"]);
+    move(140, 130); // the shape is gone: nothing comes back
+    up(140, 130);
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["b"]);
+
+    doodl.undo(); // the delete
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
+    doodl.undo(); // the drag
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("setShapes mid-drag ends the drag: no step, the new shapes stay", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+
+    doodl.setShapes([
+      { id: "n", type: "rect", x: 10, y: 10, width: 20, height: 20, style: doodl.getStyle() } as never,
+    ]);
+    move(150, 140);
+    up(150, 140);
+
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["n"]);
+    expect(rect(doodl, "n")).toMatchObject({ x: 10, y: 10 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a drag with the right button does nothing", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 90, button: 2, bubbles: true }));
+    move(130, 120);
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 130, clientY: 120, button: 2 }));
+
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+});
+
+describe("shapes that are not tracked", () => {
+  test("dragging a transient shape adds no step and keeps the redo stack", () => {
+    const { doodl, canvas } = setup();
+    const style = doodl.getStyle();
+    doodl.addShape({ id: "t", type: "rect", x: 50, y: 180, width: 80, height: 60, style, behavior: "transient" } as never);
+    doodl.clearHistory();
+    doodl.select(["a"]);
+    drag(canvas, 100, 90, 130, 120);
+    doodl.undo();
+    expect(doodl.canRedo()).toBe(true);
+
+    doodl.select(["t"]);
+    drag(canvas, 90, 210, 120, 230);
+    expect(rect(doodl, "t")).toMatchObject({ x: 80, y: 200 });
+    expect(doodl.canUndo()).toBe(false);
+    expect(doodl.canRedo()).toBe(true);
+  });
+
+  test("Escape puts a transient shape back too", () => {
+    const { doodl, canvas } = setup();
+    const style = doodl.getStyle();
+    doodl.addShape({ id: "t", type: "rect", x: 50, y: 180, width: 80, height: 60, style, behavior: "transient" } as never);
+    doodl.clearHistory();
+    doodl.select(["t"]);
+
+    down(canvas, 90, 210);
+    move(120, 230);
+    expect(rect(doodl, "t")).toMatchObject({ x: 80, y: 200 });
+    press("Escape");
+    expect(rect(doodl, "t")).toMatchObject({ x: 50, y: 180 });
+    up(120, 230);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a cancel keeps the order of the shapes", () => {
+    const { doodl, canvas } = setup();
+    doodl.select(["a"]);
+    down(canvas, 100, 90);
+    move(130, 120);
+    press("Escape");
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("polygon vertices", () => {
+  test("deleting a vertex is one undo step", () => {
+    const { doodl, canvas } = setup();
+    doodl.addShape({
+      id: "p",
+      type: "polygon",
+      points: [
+        { x: 50, y: 200 },
+        { x: 150, y: 200 },
+        { x: 150, y: 280 },
+        { x: 50, y: 280 },
+      ],
+      style: doodl.getStyle(),
+    } as never);
+    doodl.clearHistory();
+    doodl.select(["p"]);
+    canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 220, bubbles: true }));
+    canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 150, clientY: 200, bubbles: true })); // hover a vertex
+
+    expect(press("Delete")).toBe(true);
+    const count = () => (doodl.getShapes().find((s) => s.id === "p") as unknown as { points: unknown[] }).points.length;
+    expect(count()).toBe(3);
+
+    expect(doodl.undo()).toBe(true);
+    expect(count()).toBe(4);
+    expect(doodl.canUndo()).toBe(false);
   });
 });
