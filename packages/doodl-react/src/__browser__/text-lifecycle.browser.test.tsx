@@ -113,11 +113,14 @@ interface LayerProps {
 const layerSeen = {
   shapes: [] as DrawShape[],
   controller: null as PageAnnotationController | null,
+  /** What a host does to its own shapes (not through the layer) */
+  setHostShapes: (() => {}) as (shapes: DrawShape[]) => void,
 };
 
 function LayerHarness(props: LayerProps): React.ReactElement {
   const [shapes, setShapes] = useState<DrawShape[]>(props.initial ?? []);
   layerSeen.shapes = shapes;
+  layerSeen.setHostShapes = setShapes;
   return (
     <div style={{ position: "relative", width: 600, height: 400 }}>
       {props.show !== false && (
@@ -223,6 +226,69 @@ describe("PageAnnotationLayer: the layer is disabled while an editor is open", (
     updateLayer({ enabled: false, tool: "text", textStyle: { fontFamily: "monospace" } });
     await nextFrames(4);
     expect(layerTexts().map((s) => s.text)).toStrictEqual(["new and typed"]);
+  });
+});
+
+describe("PageAnnotationLayer: enabled again after a change while it was off", () => {
+  const typeNewText = async (word: string): Promise<void> => {
+    const overlay = host.querySelector<HTMLElement>("div[style*='z-index: 15']")!;
+    await userEvent.click(overlay, { position: { x: 100, y: 150 } });
+    await nextFrames(2);
+    await userEvent.keyboard(word);
+    await userEvent.keyboard("{Enter}");
+    await nextFrames(3);
+  };
+  const props = (enabled: boolean, initial: DrawShape[]): LayerProps => ({
+    enabled,
+    initial,
+    tool: "text",
+    textStyle: { fontFamily: "monospace", fontSize: 18 },
+  });
+
+  it("the text kept when it was disabled is there after one more edit", async () => {
+    const shape = placed();
+    await mountLayer({ ...props(true, [shape]), tool: "select" });
+    await userEvent.dblClick(canvas(), { position: { x: 72, y: 88 } });
+    await nextFrames(2);
+    await userEvent.keyboard("kept on disable");
+    updateLayer({ ...props(false, [shape]), tool: "select" });
+    await nextFrames(4);
+    expect(layerTexts().map((s) => s.text)).toStrictEqual(["kept on disable"]);
+
+    updateLayer(props(true, [shape]));
+    await nextFrames(6);
+    await typeNewText("after");
+    const hostTexts = layerTexts().map((s) => s.text).sort();
+    expect(hostTexts).toStrictEqual(["after", "kept on disable"]);
+    expect(
+      layerSeen.controller!
+        .getShapes()
+        .filter((s) => s.type === "text")
+        .map((s) => (s as TextShape).text)
+        .sort()
+    ).toStrictEqual(["after", "kept on disable"]);
+  });
+
+  it("a host change to the shapes while it was off is there too", async () => {
+    const shape = placed();
+    await mountLayer(props(true, [shape]));
+    updateLayer(props(false, [shape]));
+    await nextFrames(3);
+    // the host adds a text of its own while the layer is off
+    const own: TextShape = { ...placed(), id: "host-own", text: "host text", y: 30 };
+    flushSync(() => layerSeen.setHostShapes([shape, own]));
+    updateLayer(props(true, [shape]));
+    await nextFrames(6);
+    expect(layerSeen.controller!.getShapes().map((s) => s.id)).toStrictEqual([
+      "keep",
+      "host-own",
+    ]);
+    await typeNewText("one more");
+    expect(layerTexts().map((s) => s.text).sort()).toStrictEqual([
+      "host text",
+      "old words",
+      "one more",
+    ]);
   });
 });
 
