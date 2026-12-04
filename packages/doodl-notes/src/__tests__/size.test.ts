@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
 describe("size budgets (gzip, minified)", () => {
-  // 22 kB guards against growth (measured 20.3 kB); the 15 kB design figure waits for a trimming stage.
+  // 22 kB guards against growth (measured 21.9 kB after stage 4); the 15 kB design figure waits for a trimming stage.
   it("keeps the package code without the core within 22 kB", async () => {
     expect(script.BUDGETS.packageWithoutCore).toBe(22_000);
     const sizes = await script.measure();
