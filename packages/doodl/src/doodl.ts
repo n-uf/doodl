@@ -48,6 +48,7 @@ import {
   EllipseController,
   enforceShapeBounds,
   extractShapeText,
+  extractTextFromBounds,
   filterPersistedShapes,
   filterSelectableShapes,
   filterTrackedShapes,
@@ -470,9 +471,25 @@ export class Doodl {
       return; // Nothing to erase
     }
 
+    // Each piece left reads the whole words its rects still cover.
+    const layer = this._textLayer;
     const result = subtractFromExistingHighlights(
       eraserRects,
-      existingHighlights
+      existingHighlights,
+      {
+        textOf: layer
+          ? (rects) =>
+              rects
+                .map((r) =>
+                  extractTextFromBounds(layer, r, this._scale, undefined, {
+                    snap: "word",
+                    whole: true,
+                  })
+                )
+                .filter(Boolean)
+                .join(" ")
+          : undefined,
+      }
     );
 
     // Check if any changes were made

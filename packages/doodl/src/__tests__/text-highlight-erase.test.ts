@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+/**
+ * A partly erased text highlight keeps whole words: every piece left after an
+ * erase reads exactly the words it still covers (the word snap of the area
+ * marks), pieces and their texts do not overlap, and a piece with no whole word
+ * is removed.
+ *
+ * jsdom has no layout, so the text layer is two monospace lines
+ * (CHAR_W px per character, LINE_H px per line) through a stubbed
+ * Range.getBoundingClientRect.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { Doodl } from "../doodl";
+import { registerBuiltinShapes } from "../shapes/register-builtins";
+import type { TextHighlightShape } from "../shapes/text-highlight";
+import type { Bounds } from "../types/geometry";
+
+const CHAR_W = 10;
+const LINE_H = 20;
+const LINE_1 = "Reading is mostly a matter of finding the three or four";
+const LINE_2 = "sentences that carry the argument";
+
+const rangeProto = Range.prototype as { getBoundingClientRect?: unknown };
+let savedRangeRect: unknown;
+const lineTops = new WeakMap<Text, number>();
+
+beforeAll(() => {
+  savedRangeRect = rangeProto.getBoundingClientRect;
+  (Range.prototype as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect =
+    function (this: Range): DOMRect {
+      const node = this.startContainer as Text;
+      const top = lineTops.get(node) ?? 0;
+      const start = this.startContainer === this.endContainer ? this.startOffset : 0;
+      const end = this.startContainer === this.endContainer ? this.endOffset : (node.textContent ?? "").length;
+      return new DOMRect(start * CHAR_W, top, (end - start) * CHAR_W, LINE_H);
+    };
+});
+
+afterAll(() => {
+  rangeProto.getBoundingClientRect = savedRangeRect;
+});
+
+function fakeContext(): CanvasRenderingContext2D {
+  const fns = new Map<string, unknown>();
+  return new Proxy(
+    {},
+    {
+      get(_t, prop: string) {
+        if (prop === "getTransform") return () => ({ a: 1, d: 1 });
+        if (prop === "measureText") return () => ({ width: 0 });
+        if (!fns.has(prop)) fns.set(prop, () => undefined);
+        return fns.get(prop);
+      },
+      set: () => true,
+    }
+  ) as unknown as CanvasRenderingContext2D;
+}
+
+let doodl: Doodl;
+
+beforeEach(() => {
+  registerBuiltinShapes();
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+
+  const layer = document.createElement("div");
+  layer.getBoundingClientRect = () => new DOMRect(0, 0, 800, 200);
+  [LINE_1, LINE_2].forEach((line, i) => {
+    const span = document.createElement("span");
+    const text = document.createTextNode(line);
+    lineTops.set(text, i * LINE_H);
+    span.appendChild(text);
+    layer.appendChild(span);
+  });
+  document.body.appendChild(layer);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 800;
+  canvas.height = 200;
+  canvas.getContext = (() => fakeContext()) as unknown as typeof canvas.getContext;
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 200);
+  document.body.appendChild(canvas);
+  doodl = new Doodl(canvas, { textLayer: layer });
+});
+
+afterEach(() => {
+  doodl.destroy();
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+/** The rect of characters [from, to) of line 1 (or line 2). */
+function chars(from: number, to: number, line = 0): Bounds {
+  return { x: from * CHAR_W, y: line * LINE_H, width: (to - from) * CHAR_W, height: LINE_H };
+}
+
+/** The rect of the words of a line, found by their text. */
+function over(text: string, line = 0): Bounds {
+  const from = (line ? LINE_2 : LINE_1).indexOf(text);
+  return chars(from, from + text.length, line);
+}
+
+function highlight(rects: Bounds[], text = "original text"): void {
+  doodl.addShape({
+    id: "h1",
+    type: "text-highlight",
+    rects,
+    text,
+    style: { stroke: "#000", fill: "#ff0", strokeWidth: 1, opacity: 1 },
+  } as unknown as TextHighlightShape);
+}
+
+function erase(rects: Bounds[]): void {
+  (doodl as unknown as { _applyTextUnhighlight(r: Bounds[]): void })._applyTextUnhighlight(rects);
+}
+
+function pieces(): TextHighlightShape[] {
+  return doodl.getShapes().filter((s): s is TextHighlightShape => s.type === "text-highlight");
+}
+
+function texts(): string[] {
+  return pieces().map((p) => p.text).sort();
+}
+
+function expectNoOverlap(): void {
+  const all = pieces();
+  const words = all.flatMap((p) => p.text.split(" "));
+  expect(new Set(words).size).toBe(words.length);
+  const rects = all.flatMap((p) => p.rects);
+  for (const [i, a] of rects.entries()) {
+    for (const b of rects.slice(i + 1)) {
+      const sameLine = a.y === b.y;
+      expect(sameLine && a.x < b.x + b.width && b.x < a.x + a.width).toBe(false);
+    }
+  }
+}
+
+describe("a partly erased text highlight keeps whole words", () => {
+  test('erasing "mostly a" leaves the words on each side (was "mo" and "ostly a ma")', () => {
+    highlight([over("is mostly a matter of")]);
+    erase([over("mostly a")]);
+
+    expect(texts()).toEqual(["is", "matter of"]);
+    expectNoOverlap();
+  });
+
+  test("a mid-line erase keeps whole words on each side (was cut mid-word and overlapping)", () => {
+    highlight([over("Reading is mostly a matter of finding the three or four")]);
+    erase([over("a matter of finding the thr")]);
+
+    // "ee" is 2 of the 5 characters of "three": under half, left out.
+    expect(texts()).toEqual(["Reading is mostly", "or four"]);
+    expectNoOverlap();
+  });
+
+  test("erasing a word in the middle leaves the words on each side intact", () => {
+    highlight([over("is mostly a matter of")]);
+    erase([over("a ")]);
+
+    expect(texts()).toEqual(["is mostly", "matter of"]);
+    expectNoOverlap();
+  });
+
+  test("a word cut by the erase is kept when half of it or more is left, else dropped", () => {
+    highlight([over("is mostly a matter of")]);
+    // erases "stly a ma": "mostly" keeps "mo" (2 of 6) and "matter" keeps "tter" (4 of 6)
+    erase([chars(LINE_1.indexOf("mostly") + 2, LINE_1.indexOf("matter") + 2)]);
+
+    expect(texts()).toEqual(["is", "matter of"]);
+    expectNoOverlap();
+  });
+
+  test("an erase at the start trims the first words", () => {
+    highlight([over("is mostly a matter")]);
+    erase([over("is mostly ")]);
+
+    expect(texts()).toEqual(["a matter"]);
+    expect(pieces()[0]!.rects).toEqual([over("a matter")]);
+  });
+
+  test("an erase at the end trims the last words", () => {
+    highlight([over("is mostly a matter")]);
+    erase([over(" matter")]);
+
+    expect(texts()).toEqual(["is mostly a"]);
+  });
+
+  test("an erase that cuts into the first word drops it when under half is left", () => {
+    const m = LINE_1.indexOf("mostly");
+    highlight([over("mostly a")]);
+    erase([chars(m, m + 3)]);
+
+    // "tly" is 3 of 6 characters: half is enough, the word stays whole.
+    expect(texts()).toEqual(["mostly a"]);
+
+    erase([chars(m + 3, m + 5)]);
+    // "y" is 1 of 6 characters: dropped.
+    expect(texts()).toEqual(["a"]);
+  });
+
+  test("a piece that no longer covers any whole word is removed", () => {
+    highlight([over("mostly")]);
+    erase([chars(LINE_1.indexOf("mostly"), LINE_1.indexOf("mostly") + 5)]);
+
+    expect(pieces()).toEqual([]);
+  });
+
+  test("a split where neither side holds a whole word leaves nothing", () => {
+    highlight([over("mostly")]);
+    erase([chars(LINE_1.indexOf("mostly") + 2, LINE_1.indexOf("mostly") + 4)]);
+
+    expect(pieces()).toEqual([]);
+  });
+
+  test("erasing across a line break trims both lines", () => {
+    highlight([over("finding the three or four"), over("sentences that carry", 1)]);
+    erase([over("three or four"), over("sentences that", 1)]);
+
+    expect(texts()).toEqual(["carry", "finding the"]);
+    expectNoOverlap();
+  });
+
+  test("erasing all of it removes the highlight", () => {
+    highlight([over("is mostly a matter")]);
+    erase([chars(0, LINE_1.length)]);
+
+    expect(pieces()).toEqual([]);
+  });
+
+  test("an erase gesture is one undo step", () => {
+    highlight([over("is mostly a matter of")]);
+    doodl.clearHistory();
+    erase([over("mostly a")]);
+
+    expect(pieces()).toHaveLength(2);
+    expect(doodl.undo()).toBe(true);
+    expect(pieces()).toHaveLength(1);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("an untouched highlight keeps its text", () => {
+    highlight([over("is mostly")]);
+    erase([over("finding")]);
+
+    expect(texts()).toEqual(["original text"]);
+  });
+});
