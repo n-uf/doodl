@@ -23,8 +23,8 @@
  * or `aria-label` (an editable region: id and test attributes), and a `data-*`
  * hook whose name says it holds a value or text is never used.
  *
- * `moved` (the selector matches but the content there has changed) comes in
- * stage 4: see `resolveMoved`.
+ * `moved` (the selector matches but the content there has changed): see
+ * `resolveMoved`.
  */
 
 import {
@@ -1009,14 +1009,15 @@ function climbToAnchor(nearest: Element, target: NoteTarget): Element {
 }
 
 /**
- * Stage 4's seam. Called when the CSS selector matches exactly one element, its
- * fingerprint differs and the text quote was not found (or there is none): the
- * design's step 3, status `moved`. Stage 2 returns null, so the note is `lost`.
- * Stage 4 returns `{ status: "moved", element }` here, and nothing else in
- * `resolveOne` has to change.
+ * The design's step 3: the CSS selector matches exactly one element, its
+ * fingerprint differs and the text quote was not found (or there is none). The
+ * element is where the note was drawn but what it says has changed, so the note
+ * stays on it, `moved`: the overlay marks it "page changed here" and the export
+ * says so. The identical-content rulings of stage 2 stay as they are (a
+ * positional selector whose quote context disagrees falls to `text`, never here).
  */
-function resolveMoved(_element: Element, _target: NoteTarget): ResolvedTarget | null {
-  return null;
+function resolveMoved(element: Element, _target: NoteTarget): ResolvedTarget {
+  return { status: "moved", element };
 }
 
 function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
@@ -1049,11 +1050,7 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
     if (range) return { status: "text", element: climbToAnchor(nearestElement(range), target), range };
   }
 
-  if (selected) {
-    const moved = resolveMoved(selected, target);
-    if (moved) return moved;
-  }
-  return { status: "lost" };
+  return selected ? resolveMoved(selected, target) : { status: "lost" };
 }
 
 /**
@@ -1067,7 +1064,7 @@ function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
  * 2. the text quote is found: `text`, at the nearest element of the range, or
  *    the first ancestor of the recorded tag and size (an ambiguous quote takes
  *    the occurrence nearest the recorded box);
- * 3. (stage 4) the selector matches but the content differs: `moved`;
+ * 3. the selector matches but the content differs: `moved`;
  * 4. otherwise `lost`.
  *
  * The results are in the order of `targets`.
