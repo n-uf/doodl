@@ -93,7 +93,7 @@ import {
   TOOL_CONFIGS,
 } from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
-import { isPersisted } from "./types/behavior";
+import { isPersisted, isTracked } from "./types/behavior";
 
 /** Say so when loading a saved state left shapes out (`importJSON` reports it instead). */
 function warnDroppedShapes(dropped: number): void {
@@ -231,6 +231,8 @@ export class Doodl {
   private _dragging = false;
   /** The tracked shapes before the drag changed any; null until it does */
   private _dragBase: DrawShape[] | null = null;
+  /** Each shape the drag touched, as it was before (to put back on cancel) */
+  private _dragOrig = new Map<string, DrawShape>();
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Performance optimization
@@ -737,13 +739,14 @@ export class Doodl {
     }
   }
 
-  private _updateShapes(shapes: DrawShape[]): void {
+  private _updateShapes(updates: DrawShape[]): void {
+    const current = new Map(this._shapes.map((s) => [s.id, s]));
+    // A shape that is no longer on the canvas (deleted mid-drag) is skipped
+    const shapes = updates.filter((s) => current.has(s.id));
+
     // Mark old bounds as dirty before update
     for (const shape of shapes) {
-      const oldShape = this._shapes.find((s) => s.id === shape.id);
-      if (oldShape) {
-        this._markShapeDirty(oldShape);
-      }
+      this._markShapeDirty(current.get(shape.id)!);
     }
 
     // Re-extract text for updated geometric shapes (position may have changed)
@@ -754,17 +757,22 @@ export class Doodl {
       return shape;
     });
 
-    // An update that changes nothing (a click on a selected shape) is no step.
-    // A drag keeps its first pre-change snapshot and pushes it once, at the end.
+    // An update that changes no tracked shape is no undo step. A drag keeps
+    // its first pre-change snapshot and pushes it once, at the end.
+    const dragging = this._dragging;
+    if (dragging) {
+      for (const s of shapes) {
+        if (!this._dragOrig.has(s.id)) this._dragOrig.set(s.id, current.get(s.id)!);
+      }
+    }
     if (
       !this._dragBase &&
-      processedShapes.some(
-        (s) =>
-          JSON.stringify(s) !==
-          JSON.stringify(this._shapes.find((o) => o.id === s.id))
-      )
+      processedShapes.some((s) => {
+        const old = current.get(s.id)!;
+        return isTracked(old.behavior) && JSON.stringify(s) !== JSON.stringify(old);
+      })
     ) {
-      if (this._dragging) this._dragBase = this._createSnapshot();
+      if (dragging) this._dragBase = this._createSnapshot();
       else this._pushUndo();
     }
 
@@ -792,8 +800,9 @@ export class Doodl {
     const style = config?.styleOverride ?? this._style;
     const context = this._getControllerContext();
 
+    // A mouseup that never came leaves its drag open: it ends here
+    this._commitDrag();
     this._dragging = true;
-    this._dragBase = null;
     const action = controller.onStart(point, style, modifiers, context);
     this._applyAction(action);
     this._requestRender();
@@ -816,9 +825,7 @@ export class Doodl {
 
     const action = controller.onEnd();
     this._applyAction(action);
-    if (this._dragBase) this._historyDriver.push(this._dragBase);
-    this._dragBase = null;
-    this._dragging = false;
+    this._commitDrag();
     this._requestRender();
   }
 
@@ -948,11 +955,27 @@ export class Doodl {
     }
     this._previewShape = null;
     this._mouseDriver.cancel();
-    // A cancelled drag puts the shapes back and leaves no step
-    if (this._dragBase) this._restore(this._dragBase, true);
-    this._dragBase = null;
+    // A cancelled drag puts each shape it touched back and leaves no step
+    const orig = this._dragOrig;
+    if (orig.size) {
+      this._shapes = this._shapes.map((s) => orig.get(s.id) ?? s);
+      this._spatialIndex.rebuild(this._shapes);
+      this._forceFullRedraw();
+      this._emit("shapesChange", this._shapes);
+      this._emitStateChange();
+    }
     this._dragging = false;
+    this._dragBase = null;
+    orig.clear();
     this._requestRender();
+  }
+
+  /** End the drag: its changes become one undo step */
+  private _commitDrag(): void {
+    if (this._dragBase) this._historyDriver.push(this._dragBase);
+    this._dragging = false;
+    this._dragBase = null;
+    this._dragOrig.clear();
   }
 
   // ===========================================================================
@@ -960,6 +983,12 @@ export class Doodl {
   // ===========================================================================
 
   private _pushUndo(): void {
+    // A drag's step comes first: its snapshot is older than this one
+    if (this._dragBase) {
+      this._historyDriver.push(this._dragBase);
+      this._dragBase = null;
+      this._dragOrig.clear();
+    }
     // Only track shapes with tracked: true behavior
     const trackedShapes = filterTrackedShapes(this._shapes);
     const snapshot = trackedShapes.map((s) => ({ ...s }));
@@ -1149,6 +1178,12 @@ export class Doodl {
    * `setShapes` enforces the policy first; loading a saved state does not.
    */
   private _replaceShapes(shapes: DrawShape[]): void {
+    if (this._dragging) {
+      // The drag's shapes are gone: end it without a step and without putting back
+      this._dragBase = null;
+      this._dragOrig.clear();
+      this._cancelCurrentOperation();
+    }
     this._shapes = shapes;
     this._selectedIds.clear();
 
@@ -1321,12 +1356,12 @@ export class Doodl {
 
   /** Check if undo is available */
   canUndo(): boolean {
-    return this._historyDriver.canUndo();
+    return !this._dragging && this._historyDriver.canUndo();
   }
 
   /** Check if redo is available */
   canRedo(): boolean {
-    return this._historyDriver.canRedo();
+    return !this._dragging && this._historyDriver.canRedo();
   }
 
   /** Undo last action */
@@ -1343,14 +1378,14 @@ export class Doodl {
     return next !== null && this._restore(next);
   }
 
-  /** Put a snapshot back as the tracked shapes (undo, redo, a cancelled drag) */
-  private _restore(snapshot: DrawShape[], keepSelection = false): true {
+  /** Put a history snapshot back as the tracked shapes (undo and redo) */
+  private _restore(snapshot: DrawShape[]): true {
     // Preserve non-tracked shapes (e.g., backdrop shapes like search highlights)
     const nonTrackedShapes = this._shapes.filter(
       (s) => !filterTrackedShapes([s]).length
     );
     this._shapes = [...nonTrackedShapes, ...snapshot];
-    if (!keepSelection) this._selectedIds.clear();
+    this._selectedIds.clear();
 
     // Rebuild spatial index
     this._spatialIndex.rebuild(this._shapes);
@@ -1358,7 +1393,7 @@ export class Doodl {
     this._forceFullRedraw(); // History change - force full redraw
 
     this._emit("shapesChange", this._shapes);
-    if (!keepSelection) this._emit("selectionChange", []);
+    this._emit("selectionChange", []);
     this._emitStateChange();
     this._requestRender();
 
