@@ -9,6 +9,7 @@
  * with `pnpm test:e2e`.
  */
 
+import { cdp } from "@vitest/browser/context";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { guardKeys } from "../comment";
 import { mount, unmount } from "../overlay";
@@ -222,6 +223,26 @@ describe("a page's own CSS cannot hide the overlay", () => {
     const y = rect.top + rect.height / 2;
     expect(document.elementFromPoint(x, y)).toBe(overlay.host);
     expect(overlay.host.shadowRoot!.elementFromPoint(x, y)).toBe(launcher);
+  });
+});
+
+describe("printing", () => {
+  it("hides the overlay on paper, even under a page's own !important display rule", async () => {
+    const hostile = document.createElement("style");
+    hostile.textContent = "doodl-notes{display:block !important}";
+    document.head.append(hostile);
+    restore.push(() => hostile.remove());
+    const overlay = mount();
+    expect(getComputedStyle(overlay.host).display).toBe("block");
+
+    const session = cdp();
+    await session.send("Emulation.setEmulatedMedia", { media: "print" });
+    restore.push(() => void session.send("Emulation.setEmulatedMedia", { media: "" }));
+    expect(matchMedia("print").matches).toBe(true);
+    expect(getComputedStyle(overlay.host).display).toBe("none");
+
+    await session.send("Emulation.setEmulatedMedia", { media: "" });
+    expect(getComputedStyle(overlay.host).display).toBe("block");
   });
 });
 
