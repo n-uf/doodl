@@ -26,6 +26,29 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+/** The `textStyle` fields but `color`, which is synced by key (see the effect) */
+const TEXT_STYLE_FIELDS = [
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "fontStyle",
+  "textAlign",
+  "opacity",
+] as const;
+
+/** A `textStyle` prop as last synced: its values, and whether it had a `color` key */
+interface SyncedTextStyle {
+  style: Partial<TextStyle>;
+  hasColor: boolean;
+}
+
+function syncedOf(prop: Partial<TextStyle> | undefined): SyncedTextStyle {
+  return {
+    style: { ...prop },
+    hasColor: prop !== undefined && "color" in prop,
+  };
+}
+
 /**
  * Content box of an element in CSS pixels (what the canvas buffer should
  * cover), or null when it has no size (hidden, detached, not laid out).
@@ -68,11 +91,13 @@ export interface UseDoodlOptions
   initialShapes?: DrawShape[];
   /**
    * The text style for new text (font family, size, weight, style, alignment,
-   * colour, opacity). It is applied with the instance's `setTextStyle` at mount
-   * and whenever one of its fields changes, and only new text takes it: placed
-   * text keeps what it has (change it with `updateShape`). A field left out
-   * keeps its current value, except `color`: left out, new text follows the
-   * drawing fill. The library loads no fonts.
+   * colour, opacity). It is applied with the instance's `setTextStyle` at mount,
+   * and after that only the fields that changed are sent, so a value set through
+   * `setTextStyle` (the ref's or the hook's) survives a change of another field.
+   * Only new text takes it: placed text keeps what it has (change it with
+   * `updateShape`). A field left out keeps its current value, `color` included;
+   * to make new text follow the drawing fill again, pass the key with an
+   * undefined value (`{ color: undefined }`). The library loads no fonts.
    */
   textStyle?: Partial<TextStyle>;
   /** Callback when shapes change */
@@ -189,6 +214,11 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onHistoryChangeRef = useRef(onHistoryChange);
   // The text style the instance starts with (the prop at mount)
   const initialTextStyleRef = useRef(textStyleProp);
+  // What the `textStyle` prop last asked for (the prop at mount at first), so
+  // a change sends only the fields that changed
+  const syncedTextStyleRef = useRef<SyncedTextStyle>(
+    syncedOf(textStyleProp)
+  );
 
   // Keep callback refs updated
   useEffect(() => {
@@ -413,8 +443,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       onHistoryChangeRef.current?.(state);
     });
 
-    // The instance starts with the prop's text style: take it as the state
+    // The instance starts with the prop's text style: take it as the state,
+    // and as what the prop has been synced to
     setTextStyleState(doodl.getTextStyle());
+    syncedTextStyleRef.current = syncedOf(initialTextStyleRef.current);
 
     doodlRef.current = doodl;
     setDoodlState(doodl);
@@ -473,10 +505,12 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   }, [defaultActivationAnimation]);
 
   // Sync the text style for new text. Keyed by field, so a new object with the
-  // same values (an inline literal) does nothing. `color` is always passed, even
-  // when left out: an explicit `undefined` makes new text follow the drawing
-  // fill again, so dropping the colour from the prop drops it from the style.
-  const hasTextStyle = textStyleProp !== undefined;
+  // same values (an inline literal) does nothing, and only the fields that
+  // changed since the last sync are sent: a value the host set through
+  // `setTextStyle` stays until the prop changes that field itself. A field left
+  // out is left alone, `color` too: only the key with an undefined value
+  // (`{ color: undefined }`) clears it, so new text follows the drawing fill.
+  const hasTsColor = textStyleProp !== undefined && "color" in textStyleProp;
   const {
     fontFamily: tsFontFamily,
     fontSize: tsFontSize,
@@ -487,18 +521,32 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     opacity: tsOpacity,
   } = textStyleProp ?? {};
   useEffect(() => {
-    if (!hasTextStyle) return;
-    doodlRef.current?.setTextStyle({
+    const next: Partial<TextStyle> = {
       fontFamily: tsFontFamily,
       fontSize: tsFontSize,
       fontWeight: tsFontWeight,
       fontStyle: tsFontStyle,
       textAlign: tsTextAlign,
-      color: tsColor,
       opacity: tsOpacity,
-    });
+    };
+    const prev = syncedTextStyleRef.current;
+    const patch: Partial<TextStyle> = {};
+    for (const key of TEXT_STYLE_FIELDS) {
+      if (next[key] !== undefined && next[key] !== prev.style[key]) {
+        Object.assign(patch, { [key]: next[key] });
+      }
+    }
+    // A colour is sent when the key is new or its value changed, `undefined` included
+    if (hasTsColor && (!prev.hasColor || tsColor !== prev.style.color)) {
+      patch.color = tsColor;
+    }
+    syncedTextStyleRef.current = {
+      style: { ...next, color: tsColor },
+      hasColor: hasTsColor,
+    };
+    if (Object.keys(patch).length > 0) doodlRef.current?.setTextStyle(patch);
   }, [
-    hasTextStyle,
+    hasTsColor,
     tsFontFamily,
     tsFontSize,
     tsFontWeight,
