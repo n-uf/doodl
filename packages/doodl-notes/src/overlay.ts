@@ -42,7 +42,7 @@ import { createNotesLayer } from "./layer";
 import type { NotesLayer } from "./layer";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { el } from "./dom";
-import { MAX_IMPORT_CHARS, mergeNotes, openImportPanel } from "./import";
+import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./import";
 import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
@@ -315,8 +315,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     sharedText,
     button("import-shared", "Import to edit", () => {
       if (!shared) return;
-      notify(importNotes(shared.text).message);
-      closeShared();
+      const result = importNotes(shared.text);
+      notify(result.message);
+      // A refused import (too many notes) leaves them here: nothing is lost by pressing the button.
+      if (result.ok) closeShared();
     }),
     button("close-shared", "Close", () => closeShared()),
   );
@@ -478,12 +480,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   async function openShared(payload: string): Promise<void> {
     try {
       if (payload.length > MAX_LINK_CHARS) throw new Error("over the limit");
+      const at = pagePath(win.location);
       const text = await decodeLink(payload);
-      if (unmounted) return;
+      // Removed, or the app went to another route, while the link was decoded: these notes are not for what is shown now.
+      if (unmounted || pagePath(win.location) !== at) return;
       if (text.length > MAX_IMPORT_CHARS) throw new Error("over the limit");
-      const mine = new Set(notes.map((note) => note.id));
+      // The same rules as an import: ids on the page (known notes and notes of a newer kind) are not taken twice, and
+      // the page never holds more than MAX_NOTES.
+      const unsupported = document_.unsupported ?? [];
+      const mine = new Set<unknown>([...notes, ...unsupported].map((item) => item.id));
       const fresh = withoutStatus(parseNotes(text).notes).filter((note) => !mine.has(note.id));
-      // (Notes you have already, by id, are not shown twice.)
+      if (notes.length + unsupported.length + fresh.length > MAX_NOTES) throw new Error("too many notes");
       if (!fresh.length) return;
       shared = { text, notes: fresh };
       sharedText.textContent = `Shared notes (${fresh.length}), read-only.`;
