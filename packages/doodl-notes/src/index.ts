@@ -9,7 +9,6 @@ export {
   migrate,
   parseNotes,
   serializeNotes,
-  statusFromSelectors,
 } from "./notes";
 export { buildAgentBrief } from "./agent-brief";
 export {
@@ -39,4 +38,5 @@ export type {
   PlacementMode,
   TextQuoteSelector,
   UnknownSelector,
+  WriterNote,
 } from "./notes";
