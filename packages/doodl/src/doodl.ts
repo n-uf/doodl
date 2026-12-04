@@ -1072,8 +1072,14 @@ export class Doodl {
     return [...this._shapes];
   }
 
-  /** Set all shapes */
+  /**
+   * Set all shapes. Text widths are measured afresh, so a shape edited in
+   * place and passed back is re-measured; replacing a shape (`updateShape`,
+   * or a new object) is the normal path.
+   */
   setShapes(shapes: DrawShape[]): void {
+    // Forget remembered text widths before the bounds policy measures them
+    this._renderDriver.clearMeasureCache();
     // Use LOGICAL bounds for shape enforcement
     const canvasBounds = this._getLogicalBounds();
     const enforcedShapes = shapes
@@ -1102,6 +1108,8 @@ export class Doodl {
    * wins over a temporary one with the same id. No bounds policy.
    */
   private _loadShapes(loaded: DrawShape[]): void {
+    // A load starts a fresh width map (see `setShapes`)
+    this._renderDriver.clearMeasureCache();
     const ids = new Set(loaded.map((s) => s.id));
     const kept = this._shapes.filter(
       (s) => !isPersisted(s.behavior) && !ids.has(s.id)
