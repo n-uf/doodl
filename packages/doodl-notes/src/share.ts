@@ -74,7 +74,15 @@ export function takeFragment(win: Window): string | undefined {
   const at = hash.lastIndexOf(LINK_KEY);
   if (at < 0) return undefined;
   try {
-    win.history.replaceState(win.history.state, "", href.slice(0, href.length - hash.length) + hash.slice(0, at));
+    // The current state is kept, except Next's `__NA` mark: Next's replaceState passes a state with it straight
+    // through (it is Next's own call) and never learns of the new address, so a refresh, a revalidation or HMR puts
+    // the old one (with our fragment) back. Without the mark Next adopts the address and keeps its own state.
+    let state = win.history.state;
+    if (state?.__NA) {
+      state = { ...state };
+      delete state.__NA;
+    }
+    win.history.replaceState(state, "", href.slice(0, href.length - hash.length) + hash.slice(0, at));
   } catch {
     // A sandboxed page may not change its address: the notes are still shown.
   }
