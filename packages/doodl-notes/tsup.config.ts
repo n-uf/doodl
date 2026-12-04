@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 // `pnpm build` clears `dist` first (`rm -rf dist && tsup`): the two configs below run side by side, so
-// neither may clean.
+// neither may clean. (Three configs: the library, the React wrapper, and embed.js.)
 export default defineConfig([
   {
     // The library: ESM and CJS, the core stays an external dependency.
@@ -11,6 +11,31 @@ export default defineConfig([
     clean: false,
     sourcemap: true,
     external: ["@n-uf/doodl"],
+    outExtension: ({ format }) => ({
+      js: format === "esm" ? ".mjs" : ".cjs",
+    }),
+  },
+  {
+    // `./react`: the wrapper only. It loads the overlay with a dynamic `import()`, and that import must reach the
+    // library's own built entry (`index.mjs` / `index.cjs`, next to it) rather than a copy of the overlay bundled into
+    // the wrapper, so the wrapper stays tiny and the overlay is one file for the app. `react` stays external.
+    // (The "use client" directive of the source stays at the top of both outputs.)
+    entry: { react: "src/react.ts" },
+    format: ["esm", "cjs"],
+    dts: true,
+    clean: false,
+    sourcemap: true,
+    splitting: false,
+    external: ["react", "@n-uf/doodl"],
+    esbuildPlugins: [
+      {
+        name: "overlay-from-the-built-entry",
+        setup(build) {
+          const extension = build.initialOptions.format === "cjs" ? "cjs" : "mjs";
+          build.onResolve({ filter: /^\.\/overlay$/ }, () => ({ path: `./index.${extension}`, external: true }));
+        },
+      },
+    ],
     outExtension: ({ format }) => ({
       js: format === "esm" ? ".mjs" : ".cjs",
     }),
