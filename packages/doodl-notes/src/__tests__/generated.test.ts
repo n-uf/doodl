@@ -31,6 +31,17 @@ describe("looksGenerated", () => {
     "ember1234",
     "ng-tns-c123-4",
     "item-20240101",
+    // styled-components' second class, MUI/JSS counters, short-prefix hashes.
+    "kLqJgf",
+    "hKwDye",
+    "makeStyles-root-12",
+    "withStyles-root-3",
+    "MuiButton-root-12",
+    "jss-12",
+    "jss7",
+    "r-1udh08x",
+    "c-9fz1qa",
+    "r-kLqJg9",
   ])("flags %s as generated", (name) => {
     expect(looksGenerated(name)).toBe(true);
   });
@@ -51,6 +62,14 @@ describe("looksGenerated", () => {
     "css-grid",
     "faq",
     "tabBar",
+    // A word with one number is a name, not a hash.
+    "address1",
+    "heading2",
+    "section3",
+    "col-md-6",
+    "MuiButton-root",
+    "r-sm",
+    "c-nav",
     "report-title",
     "real-panel",
     "h1",
