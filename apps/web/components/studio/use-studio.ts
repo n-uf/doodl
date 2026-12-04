@@ -538,19 +538,30 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     },
     [pageHist, page, ctrlOf],
   );
-  const undo = useCallback(() => {
-    if (doc === "memo") doodlRef.current?.undo();
-    else {
-      const p = pickPage("canUndo");
-      if (p !== null) ctrlOf(p)?.undo();
+  // undo / redo / deleteSelected report whether they acted, so a key press is cancelled only when it did something
+  const undo = useCallback((): boolean => {
+    if (doc === "memo") {
+      const r = doodlRef.current;
+      if (!r?.canUndo) return false;
+      r.undo();
+      return true;
     }
+    const p = pickPage("canUndo");
+    if (p === null) return false;
+    ctrlOf(p)?.undo();
+    return true;
   }, [doc, pickPage, ctrlOf]);
-  const redo = useCallback(() => {
-    if (doc === "memo") doodlRef.current?.redo();
-    else {
-      const p = pickPage("canRedo");
-      if (p !== null) ctrlOf(p)?.redo();
+  const redo = useCallback((): boolean => {
+    if (doc === "memo") {
+      const r = doodlRef.current;
+      if (!r?.canRedo) return false;
+      r.redo();
+      return true;
     }
+    const p = pickPage("canRedo");
+    if (p === null) return false;
+    ctrlOf(p)?.redo();
+    return true;
   }, [doc, pickPage, ctrlOf]);
 
   // ── shape actions ───────────────────────────────────────────────────────
@@ -601,11 +612,14 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     },
     [entryOf, ctrlOf, setPageAnnotations, annotations],
   );
-  const deleteSelected = useCallback(() => {
+  const deleteSelected = useCallback((): boolean => {
     if (doc === "memo") {
-      doodlRef.current?.deleteSelected();
-      return;
+      const r = doodlRef.current;
+      if (!r || r.selectedIds.length === 0) return false;
+      r.deleteSelected();
+      return true;
     }
+    if (selectedIds.length === 0) return false;
     // pages with a live layer remove through it; the others are rewritten once per page
     const rest = new Map<number, Set<string>>();
     selectedIds.forEach((id) => {
@@ -617,6 +631,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     });
     rest.forEach((ids, p) => setPageAnnotations(p, (annotations.get(p) ?? []).filter((s) => !ids.has(s.id))));
     setPdfSel([]);
+    return true;
   }, [doc, selectedIds, entries, ctrlOf, setPageAnnotations, annotations]);
   const clear = useCallback(() => {
     if (doc === "memo") doodlRef.current?.clear();
@@ -872,14 +887,15 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       if (e.defaultPrevented || e.isComposing || isEditableKeyboardTarget(e.composedPath?.()[0] ?? e.target)) return;
       const key = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
-      let run: (() => void) | null = null;
+      let run: (() => boolean) | null = null;
       if (mod && !e.altKey && key === "z") run = e.shiftKey ? actions.current.redo : actions.current.undo;
       else if (mod && !e.altKey && key === "y") run = actions.current.redo;
       else if (!mod && (e.key === "Delete" || e.key === "Backspace")) run = actions.current.deleteSelected;
       if (!run) return;
-      e.preventDefault();
+      // the other Doodl instances must not see the key either way, but the browser's own action (Backspace, Cmd+Y)
+      // is cancelled only when the studio's command acted (develop's "cancel a key only when its command acted")
       e.stopPropagation();
-      run();
+      if (run()) e.preventDefault();
     };
     window.addEventListener("keydown", onCapture, true);
     return () => window.removeEventListener("keydown", onCapture, true);
