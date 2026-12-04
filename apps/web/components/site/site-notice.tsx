@@ -1,0 +1,34 @@
+const REPO = "https://github.com/n-uf/doodl";
+
+/** The stability notice and the project links, at the foot of every docs page and under the home body. */
+export function SiteNotice(): React.ReactElement {
+  return (
+    <footer className="ds-notice" aria-label="About this project">
+      <p>
+        doodl is young and still changing. Its API and the saved-drawing JSON are not final. Versions are dates (YY.M.R); pin an exact version
+        and read the CHANGELOG before you upgrade.{" "}
+        <a href={`${REPO}/blob/main/LICENSE`} rel="noopener" target="_blank">
+          Licence: PolyForm Perimeter 1.0.1
+        </a>{" "}
+        (source-available).
+      </p>
+      <ul className="ds-notice-links">
+        <li>
+          <a href={REPO} rel="noopener" target="_blank">
+            GitHub
+          </a>
+        </li>
+        <li>
+          <a href="https://www.npmjs.com/package/@n-uf/doodl" rel="noopener" target="_blank">
+            npm
+          </a>
+        </li>
+        <li>
+          <a href="https://n-uf.com" rel="noopener" target="_blank">
+            n-uf
+          </a>
+        </li>
+      </ul>
+    </footer>
+  );
+}
