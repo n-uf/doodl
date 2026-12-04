@@ -104,6 +104,23 @@ describe("Doodl input clamp at high DPR", () => {
   }
 });
 
+describe("Doodl bounds policy at high DPR", () => {
+  test("a shape outside the logical canvas is rejected at DPR 2, one inside is kept", () => {
+    setDpr(2);
+    const { doodl } = create({ boundsPolicy: "reject" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const rect = (id: string, x: number) =>
+      ({ id, type: "rect", x, y: 10, width: 50, height: 50, style: doodl.getStyle() }) as never;
+
+    // x 500..550 is inside the 800px buffer but outside the 400px canvas
+    doodl.addShape(rect("out", 500));
+    doodl.addShape(rect("in", 100));
+    warn.mockRestore();
+
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["in"]);
+  });
+});
+
 describe("Doodl keyboard: preventDefault only when acted", () => {
   test("a readOnly instance leaves Backspace and Ctrl+Z to the page but handles Escape", () => {
     const { doodl } = create({ readOnly: true });

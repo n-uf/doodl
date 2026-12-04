@@ -609,10 +609,7 @@ export class Doodl {
 
     // Use LOGICAL bounds (not pixel bounds) for shape enforcement
     // Shapes are stored in logical coordinates, so bounds must match
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
 
     if (action.addShape) {
       const result = enforceShapeBounds(
@@ -772,6 +769,18 @@ export class Doodl {
   // ===========================================================================
   // KEYBOARD HANDLER (called by KeyboardDriver)
   // ===========================================================================
+
+  /**
+   * Canvas size in shape coordinates. The buffer is physical (logical * dpr)
+   * after high-DPI setup, so divide the ratio back out.
+   */
+  private _getLogicalBounds(): { width: number; height: number } {
+    const dpr = this._renderDriver.getDevicePixelRatio() || 1;
+    return {
+      width: this._canvas.width / dpr / this._scale,
+      height: this._canvas.height / dpr / this._scale,
+    };
+  }
 
   /**
    * Returns true when the command acted, so the KeyboardDriver cancels the
@@ -994,10 +1003,7 @@ export class Doodl {
   /** Set all shapes */
   setShapes(shapes: DrawShape[]): void {
     // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
     const enforcedShapes = shapes
       .map((shape) => {
         const result = enforceShapeBounds(
@@ -1081,10 +1087,7 @@ export class Doodl {
   addShape(shape: DrawShape): void {
     const newShape = { ...shape, id: shape.id || generateShapeId() };
     // Use LOGICAL bounds for shape enforcement
-    const canvasBounds = {
-      width: this._canvas.width / this._scale,
-      height: this._canvas.height / this._scale,
-    };
+    const canvasBounds = this._getLogicalBounds();
     const result = enforceShapeBounds(
       newShape,
       canvasBounds,
