@@ -27,9 +27,7 @@ export function PdfBar({ api }: { api: StudioApi }) {
               disabled={pdf.page <= 1}
               onClick={() => pdf.goToPage(pdf.page - 1)}
             >
-              <span style={{ display: "grid", transform: "rotate(90deg)" }}>
-                <Icon name="chev" />
-              </span>
+              <Icon name="chev" className="rot-cw" />
             </button>
           )}
           <button
@@ -50,9 +48,7 @@ export function PdfBar({ api }: { api: StudioApi }) {
               disabled={pdf.page >= pdf.pageCount}
               onClick={() => pdf.goToPage(pdf.page + 1)}
             >
-              <span style={{ display: "grid", transform: "rotate(-90deg)" }}>
-                <Icon name="chev" />
-              </span>
+              <Icon name="chev" className="rot-ccw" />
             </button>
           )}
         </span>

@@ -68,6 +68,25 @@ export function MemoDoc({ api, internal }: { api: StudioApi; internal: StudioInt
   const h = Math.max(MIN_H, memoSize?.h ?? 0, box.contentH);
   const w = memoSize?.w ?? box.w;
 
+  // The Doodl component sizes its canvas buffer once, from the canvas element's own default (300x150), so
+  // the buffer is sized here whenever the page box changes. The instance shows up on the ref after the
+  // component's first re-render, hence the retry (the style nudge below triggers that re-render).
+  const doodlRef = internal.doodlRef;
+  useEffect(() => {
+    let tries = 0;
+    let raf = 0;
+    const apply = () => {
+      const d = doodlRef.current?.doodl;
+      if (d) d.setDimensions(w, h);
+      else {
+        doodlRef.current?.setStyle({});
+        if (tries++ < 60) raf = requestAnimationFrame(apply);
+      }
+    };
+    apply();
+    return () => cancelAnimationFrame(raf);
+  }, [w, h, doodlRef]);
+
   const onHandleDown = useCallback(
     (corner: string) => (e: React.PointerEvent<HTMLElement>) => {
       e.preventDefault();
