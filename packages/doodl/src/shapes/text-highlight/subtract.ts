@@ -27,6 +27,11 @@ export interface SubtractOptions {
   overlapTolerance?: number;
   /** Minimum width for resulting rect pieces (default: 5) */
   minWidth?: number;
+  /**
+   * The text a piece still covers, read from its rects (whole words). A piece
+   * that reads "" is removed. Without it every piece keeps the shape's text.
+   */
+  textOf?: (rects: Bounds[]) => string;
 }
 
 export interface SubtractResult {
@@ -127,67 +132,33 @@ function subtractFromHighlightShape(
     return { remove: false, modified: null, splits: [] };
   }
 
-  // Check if we have multiple disconnected groups (splits)
-  const groups = groupConnectedRects(currentRects, options);
+  // Disconnected groups are separate pieces. Each reads the words its rects
+  // still cover; a piece with no whole word is dropped (only when the caller
+  // can read the text: without `textOf` a piece keeps the shape's text).
+  const { textOf } = options;
+  const [main, ...rest] = groupConnectedRects(currentRects, options).flatMap(
+    (rects) => {
+      const text = textOf ? textOf(rects) : shape.text;
+      // The rects changed, so the anchor offsets no longer hold.
+      return text || !textOf ? [{ rects, text, anchor: undefined }] : [];
+    }
+  );
 
-  if (groups.length === 1) {
-    // Single group - just modified
-    return {
-      remove: false,
-      modified: {
-        ...shape,
-        rects: currentRects,
-      },
-      splits: [],
-    };
+  if (!main) {
+    return { remove: true, modified: null, splits: [] };
   }
 
-  // Multiple groups - main shape gets first group, rest are splits
-  const [mainGroup, ...splitGroups] = groups;
-
-  // Estimate text portions based on rect coverage
-  // This is a rough approximation since we don't have exact text-to-rect mapping
-  const totalWidth = shape.rects.reduce((sum, r) => sum + r.width, 0);
-  const mainWidth = (mainGroup ?? []).reduce((sum, r) => sum + r.width, 0);
-  const mainRatio = totalWidth > 0 ? mainWidth / totalWidth : 1;
-
-  // For the main group, keep most of the text proportionally
-  // For split groups, mark as partial since we can't reliably split text
-  const originalText = shape.text;
-  const textLength = originalText.length;
-
-  const modified: TextHighlightShape = {
-    ...shape,
-    rects: mainGroup ?? [],
-    // Estimate text portion (rough approximation)
-    text: mainRatio > 0.8 
-      ? originalText 
-      : originalText.slice(0, Math.ceil(textLength * mainRatio)).trim() || originalText,
+  // The first piece keeps the shape's id, the others are new shapes.
+  return {
+    remove: false,
+    modified: { ...shape, ...main },
+    splits: rest.map((piece) => ({
+      ...shape,
+      ...piece,
+      id: generateShapeId(),
+      style: { ...shape.style },
+    })),
   };
-
-  const splits: TextHighlightShape[] = splitGroups.map((rects, index) => {
-    const groupWidth = rects.reduce((sum, r) => sum + r.width, 0);
-    const ratio = totalWidth > 0 ? groupWidth / totalWidth : 0;
-    const startRatio = mainRatio + splitGroups.slice(0, index).reduce((sum, g) => {
-      return sum + g.reduce((s, r) => s + r.width, 0) / totalWidth;
-    }, 0);
-
-    return {
-    id: generateShapeId(),
-    type: "text-highlight",
-    rects,
-      // Estimate text portion for split piece
-      text: ratio > 0.3
-        ? originalText.slice(
-            Math.floor(textLength * startRatio),
-            Math.ceil(textLength * (startRatio + ratio))
-          ).trim() || `[${originalText.slice(0, 20)}...]`
-        : `[${originalText.slice(0, 20)}...]`,
-    style: { ...shape.style },
-    };
-  });
-
-  return { remove: false, modified, splits };
 }
 
 // =============================================================================
