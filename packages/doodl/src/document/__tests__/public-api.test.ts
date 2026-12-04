@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as entry from "../../../index";
 import * as documentModule from "../index";
 import type {
   AnnotationDocument,
@@ -7,19 +8,18 @@ import type {
   DocumentTransaction,
 } from "../index";
 
-// These tests import the document module (src/document/index.ts) directly. The
-// model is not on the package entry yet (packages/doodl/index.ts), so they check
-// the module's own surface, not the published API. The published API is pinned
-// by packages/doodl/api.txt (scripts/api-report.mjs).
-describe("document model module surface", () => {
-  it("exports the factory and toPageId", () => {
-    expect(typeof documentModule.createAnnotationDocument).toBe("function");
-    expect(documentModule.toPageId(7)).toBe("7");
-  });
-
-  it("exports the in-package internals the document model is built from", () => {
-    const exported = documentModule as Record<string, unknown>;
-    for (const internal of [
+// The document model is not on the package entry (packages/doodl/index.ts) yet; it
+// joins it with its first consumer (the React page layer). Until then the first test
+// below checks the real entry, and the others import the document module
+// (src/document/index.ts) directly. The published API is pinned by
+// packages/doodl/api.txt (scripts/api-report.mjs).
+describe("document model and the package entry", () => {
+  it("keeps the model off the entry: construction goes through the factory, and the selection model, gesture lock, history class, click helpers, command runner and the DEFAULT_* and NUDGE_* constants stay internal", () => {
+    const exported = entry as Record<string, unknown>;
+    // createAnnotationDocument and toPageId leave this list when the model joins the entry.
+    for (const name of [
+      "createAnnotationDocument",
+      "toPageId",
       "AnnotationDocument",
       "SelectionModel",
       "GestureLock",
@@ -33,8 +33,15 @@ describe("document model module surface", () => {
       "DEFAULT_COALESCE_MS",
       "DEFAULT_MAX_HISTORY_ENTRIES",
     ]) {
-      expect(exported[internal], internal).toBeDefined();
+      expect(exported[name], name).toBeUndefined();
     }
+  });
+});
+
+describe("document model module surface", () => {
+  it("exports the factory and toPageId", () => {
+    expect(typeof documentModule.createAnnotationDocument).toBe("function");
+    expect(documentModule.toPageId(7)).toBe("7");
   });
 
   it("the factory builds a working document typed as AnnotationDocument", () => {
