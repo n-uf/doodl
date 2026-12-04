@@ -50,7 +50,7 @@ import {
 
 const SAMPLE_PDF = DEFAULT_SAMPLE.path;
 const SAMPLE_PDF_NAME = DEFAULT_SAMPLE.name;
-/** How many PDFs can be open at once (the list in the sidebar scrolls, but does not grow without end). */
+/** How many of the visitor's own PDFs can be open at once, besides the samples (the list in the sidebar scrolls, but does not grow without end). */
 const MAX_PDFS = 8;
 
 interface PdfDocEntry {
@@ -529,7 +529,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         const target = { doc, page: selected.page, id: selected.shape.id };
         noteTimer.current = setTimeout(() => {
           noteTimer.current = null;
-          restyleText(target.doc, target.page, [target.id], textStyleRef.current);
+          restyleText(target.doc, target.page, [target.id], next); // this call's choice, not whatever a later selection set
         }, 120);
       }
     },
@@ -1029,7 +1029,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         const victim = [...docs].filter((d) => d.own && d.id !== activePdfRef.current).sort((x, y) => x.used - y.used)[0];
         if (victim) {
           docs = docs.filter((d) => d.id !== victim.id);
-          toast(`Closed ${victim.name} (at most ${MAX_PDFS} PDFs stay open)`);
+          toast(`Closed ${victim.name} (at most ${MAX_PDFS} of your PDFs stay open)`);
         }
       }
       showPdf([...docs, entry], entry);
