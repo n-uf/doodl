@@ -10,9 +10,13 @@
  * A note is placed by resolving its target again (`resolveTargets`, one pass
  * for all notes) and projecting its shapes from anchor px onto the anchor's
  * current top-left, scaled by the anchor's current width. Placement runs only
- * on reflow: a `ResizeObserver` on the anchors, a `MutationObserver` on the
- * page, and the window's `resize`, each folded into at most one pass a frame.
- * With no notes there are no observers and no listeners.
+ * on reflow: a `ResizeObserver` on the anchors and on the root element, a
+ * `MutationObserver` on the page (not on `style`, which a page may animate
+ * every frame; a style change that moves or resizes anything the notes depend
+ * on shows as a size change), and the window's `resize`, each folded into at
+ * most one pass a frame. With no notes there are no observers and no listeners.
+ * Known limit: an anchor moved by an inline style alone (a transform, `left`)
+ * without any size change is not followed until the next placement.
  */
 
 import { renderShapes } from "@n-uf/doodl";
