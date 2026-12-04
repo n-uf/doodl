@@ -86,6 +86,14 @@ export function strokePad(shapes: readonly DrawShape[]): number {
   return Math.ceil(widest / 2) + 2;
 }
 
+/** The box the marks are drawn in, in anchor px: their geometry with room for the stroke. Undefined for no marks. */
+export function marksExtent(shapes: readonly DrawShape[]): NoteBox | undefined {
+  const box = shapesBox(shapes);
+  if (!box) return undefined;
+  const pad = strokePad(shapes);
+  return { x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 };
+}
+
 /** Grow a box so it is at least `min` px on each side, around its centre (anchoring wants a box with some area). */
 export function atLeast(box: NoteBox, min: number): NoteBox {
   const width = Math.max(box.width, min);

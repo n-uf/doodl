@@ -38,14 +38,14 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-
 .toast,.bar,.comment,.import,.missing{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:auto}
 .toast,.import,.missing{max-width:min(340px,calc(100vw - 32px))}
 .toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer}
-.draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;touch-action:none;pointer-events:auto}
+.draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{min-height:1.4em;padding:0 6px;color:var(--doodl-notes-accent)}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
 .note canvas{display:block}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--doodl-notes-accent)}
-.badge{width:18px;background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);cursor:help;pointer-events:auto}
+.badge{width:18px;background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);pointer-events:auto}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-accent);border-style:dashed}
 .comment,.import{display:flex;flex-direction:column;gap:8px}
