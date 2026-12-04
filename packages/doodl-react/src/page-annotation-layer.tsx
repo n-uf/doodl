@@ -10,9 +10,6 @@
  * Canvases are DPR-aware for crisp Retina rendering.
  */
 
-// Import text layer CSS fixes for pdfjs-dist 5.x compatibility
-import "./styles/text-layer.css";
-
 import {
   getShapeCreationBehavior,
   getToolTargetShape,
@@ -254,6 +251,9 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       canvas.style.height = `${canvasHeight}px`;
     }
 
+    // Block, so no inline line box adds a gap under it (pooled canvases are reused)
+    canvas.style.display = "block";
+
     // Add canvas to DOM
     container.appendChild(canvas);
     canvasRef.current = canvas;
@@ -363,8 +363,12 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`absolute ${className}`}
+      className={className || undefined}
       style={{
+        // Inline, not a utility class: the overlay must sit over the page
+        // without any stylesheet. The page wrapper must be positioned
+        // (PdfAnnotationPage sets `position: relative` itself).
+        position: "absolute",
         // Position container to align with text layer
         top: textLayerOffset.top,
         left: textLayerOffset.left,
