@@ -13,7 +13,7 @@ import {
   getAnnotationTextLayersByPage,
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useMemo, useState } from "react";
-import { Icon, type IconName } from "./icons";
+import { EmptyArt, Icon, type IconName } from "./icons";
 import type { ShapeEntry, StudioApi } from "./types";
 
 const NO_TEXT: ExtractedText = { content: "", source: "none" } as ExtractedText;
@@ -106,8 +106,11 @@ export function ShapesExplorer({ api }: { api: StudioApi }) {
   if (!entries.length) {
     return (
       <div className="empty">
-        <Icon name="marks" />
-        <p>No shapes yet. Pick a tool and draw on the page.</p>
+        <EmptyArt />
+        <p>
+          <b>Nothing marked yet</b>
+          Pick a tool below, or press <kbd>M</kbd> and drag across words.
+        </p>
       </div>
     );
   }

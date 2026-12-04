@@ -489,6 +489,56 @@
 /* a closed drawer is out of the tab order, and still slides out */
 @media (max-width:900px){.dl .sb{visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}.dl.app.dr .sb{visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s}}
 .dl .rot-cw{transform:rotate(90deg)}.dl .rot-ccw{transform:rotate(-90deg)}
+
+/* the document's canvas (z-index 10) must stay below the floating elements that can now be dragged over the page */
+.dl .desk{isolation:isolate}
+/* ---- design update: one surface system, drag handles, empty sketch (port of the prototype's final polish block) ---- */
+.dl[data-theme=light]{--sheet:color-mix(in srgb,var(--pick) 6%,rgba(255,255,255,.92));--glass:rgba(255,255,255,.64);--soft2:color-mix(in srgb,var(--pick) 24%,#6c6676)}
+.dl[data-theme=dark]{--sheet:rgba(30,22,44,.9);--glass:rgba(34,24,48,.66);--soft2:color-mix(in srgb,var(--pick) 30%,#aaa5b4)}
+.dl[data-theme=dark][data-space=dusk]{--pick:#b35fa8}.dl[data-theme=dark][data-space=ocean]{--pick:#3f8cd0}.dl[data-theme=dark][data-space=sage]{--pick:#4f9d72}
+/* sheets (panels, palette, dialogs) are denser than the pills */
+.dl .panel,.dl .pal,.dl .modal{background:var(--sheet);backdrop-filter:blur(34px) saturate(1.5);--mute:var(--soft2)}
+.dl .panel{box-shadow:0 18px 50px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline)}
+.dl .ptabs button{color:var(--soft2);font-weight:500}
+.dl .ptabs button.on{background:color-mix(in srgb,var(--pick) 14%,transparent);color:var(--pick);font-weight:600}
+.dl[data-theme=dark] .ptabs button.on{color:#fff;background:color-mix(in srgb,var(--pick) 40%,transparent)}
+.dl .ptabs .x{color:var(--soft2)}
+.dl .pbody .srow label{font-weight:500}
+.dl .pbody .srow output,.dl .dnote{color:var(--soft2)}
+.dl .json{background:color-mix(in srgb,var(--pick) 7%,transparent);border-radius:12px;color:var(--ink)}
+.dl .drow button,.dl .pbody .fxh button{background:color-mix(in srgb,var(--pick) 13%,transparent);color:var(--pick);font-weight:600;border-radius:12px}
+.dl .drow button:hover,.dl .pbody .fxh button:hover{background:color-mix(in srgb,var(--pick) 22%,transparent)}
+.dl[data-theme=dark] .drow button,.dl[data-theme=dark] .pbody .fxh button{color:#fff}
+.dl .krow{align-items:center;color:var(--soft2)}
+.dl .krow kbd{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:26px;padding:0 8px;border-radius:8px;font:600 12px var(--ui);letter-spacing:.04em;background:#fff;color:var(--ink);box-shadow:0 1px 0 var(--line2),inset 0 0 0 1px var(--line);justify-self:start}
+.dl[data-theme=dark] .krow kbd{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--line2)}
+.dl .modal .row .pri{background:var(--pick);color:#fff}.dl .modal .row .pri:hover{background:var(--pick);opacity:.9}
+/* status chip: small caps labels, quiet values */
+.dl .chip{height:30px;padding:0 3px;gap:0;color:var(--soft2);font-size:11.5px}
+.dl .chip>span{padding:0 11px;gap:6px}
+.dl .chip>span+span{border-left:1px solid var(--line)}
+.dl .chip u{color:var(--soft2);font-size:9.5px;font-weight:600;letter-spacing:.1em}
+.dl .chip b{font-weight:600;font-size:12px;color:var(--ink)}
+/* every floating element drags by its own background (the hook sets --dx/--dy and data-dragging) */
+.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{translate:var(--dx,0) var(--dy,0);cursor:grab}
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel) :is(button,input,textarea,a,label,select,output){cursor:pointer}
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel) input[type=range]{cursor:ew-resize}
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel) :is(textarea,input[type=text],input:not([type])){cursor:text}
+.dl :is(#addrD,#dact,#pdfbar,#findhost,#chip,#bar,#panel)[data-dragging]{cursor:grabbing;user-select:none;-webkit-user-select:none;box-shadow:0 18px 44px rgba(40,16,56,.34),inset 0 0 0 1px var(--glassline);z-index:60}
+.dl [data-dragging] *{cursor:grabbing!important}
+@media (min-width:641px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{touch-action:none}}
+.dl .bar::before{content:"";position:absolute;left:50%;top:5px;width:30px;height:3px;border-radius:2px;background:var(--line2);transform:translateX(-50%);opacity:.7}
+.dl .bar .pins{padding-top:8px}
+@media (max-width:640px){.dl #addrD,.dl #dact,.dl #pdfbar,.dl #findhost,.dl #chip,.dl #bar,.dl #panel{translate:none!important;cursor:auto}.dl .bar::before{display:none}.dl .bar .pins{padding-top:2px}}
+/* empty shapes list: a tiny sketch instead of an icon */
+.dl .empty{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 16px;text-align:center}
+.dl .empty .eart{width:84px;height:56px;color:#fff;filter:drop-shadow(0 4px 10px rgba(30,10,40,.18))}
+.dl .empty p{font-size:12.5px;line-height:1.55;color:rgba(255,255,255,.78);max-width:19ch;text-wrap:balance}
+.dl .empty p b{display:block;font-weight:600;font-size:13px;color:#fff;margin-bottom:2px}
+.dl .empty kbd{display:inline-block;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.2);font:600 10.5px var(--ui);color:#fff;box-shadow:none;min-width:0;height:auto}
+/* header pills */
+.dl .addr .an{font-weight:600}.dl .addr i,.dl .dact .ab{color:var(--ink)}.dl .addr i{color:var(--soft2)}
+.dl .dact .ab:disabled{opacity:.35}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}
 @media (max-width:640px){
