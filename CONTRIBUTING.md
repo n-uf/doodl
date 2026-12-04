@@ -47,39 +47,61 @@ pnpm build
 
 ## Versioning
 
-Use calendar versioning `YY.M.R` (see `_agent/versioning-policy.md`). The four
-packages always share one version, kept in their `package.json` files.
+Use calendar versioning `YY.M.R` (see `_agent/versioning-policy.md`). The released
+packages always share one version, kept in their `package.json` files. Which packages
+those are is derived, not listed: every public (not `"private": true`) package under
+`packages/`, minus the `FROZEN` set, in dependency order
+(`scripts/release-packages.mjs`; `node scripts/release-packages.mjs` prints the list).
+Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf` and `doodl-go`.
 
 - `pnpm release:next-version` prints the next version; `pnpm version:bump` writes it
-  to all four `packages/*/package.json` (`scripts/calendar-version-bump.mjs`). Prefer
-  them over a hand-typed version: `M` is always the release month, never "the last
-  month + 1".
+  to every released `packages/*/package.json` (`scripts/calendar-version-bump.mjs`).
+  Prefer them over a hand-typed version: `M` is always the release month, never "the
+  last month + 1".
 - Never reuse a version that was published and then removed; record it in
-  `BURNED_VERSIONS` in `scripts/calendar-version-bump.mjs`.
+  `BURNED_VERSIONS` in `scripts/release-packages.mjs`.
+- A package that has to stay at its last version (a release would need a code change
+  in it) goes in `FROZEN` in the same file. A new package stays `"private": true`
+  until its first release.
 
 ## Releasing
 
 Releases run in CI (`.github/workflows/release.yml`), not from a laptop. A release PR
 bumps the version (`pnpm version:bump`) and adds the CHANGELOG entries; merging it to
 `main` (usually as part of the develop → main promotion) publishes that version of all
-four packages to **npmjs** (public, with provenance) and to **GitHub Packages**, and
-tags it `v<version>`. A run publishes the manifests' version only where it is new
-(missing, and not older than the registry's `latest`), so a merge that leaves it at a
-published version publishes nothing. A release that failed part-way: "Re-run all jobs"
-on its run (Actions → Release) publishes the version wherever it is still missing, from
-the same commit.
+the released packages to **npmjs** (public, with provenance) and to **GitHub
+Packages**, and tags it `v<version>`. A run publishes the manifests' version only where
+it is new (missing, and not older than the registry's `latest`), so a merge that leaves
+it at a published version publishes nothing; a push to `main` where no version is new
+stops after the first job. A release that failed part-way: "Re-run all jobs" on its run
+(Actions → Release) publishes the version wherever it is still missing, from the same
+commit.
 
 npmjs uses trusted publishing (no stored token): each package's Trusted Publisher on
 npmjs.com names this repo, `release.yml` and the `npm` environment, which only `main`
-may deploy to. Pull requests that touch the release workflow, the bump script or a
-package manifest get a dry run (check, build and pack; nothing published).
+may deploy to. Pull requests that touch the release workflow, the release scripts, the
+root `LICENSE` or a package manifest get a dry run (plan, check, build and pack; nothing
+published).
 
-The workflow has two jobs. `build` (read-only token, no secrets, no dependency cache)
-installs, builds, typechecks, tests and packs the four packages with `pnpm pack` (which
-writes the version over `workspace:*` dependencies). `publish` (main only, in the `npm`
-environment, the one job with `id-token`, `packages` and `contents` write) runs no
-install or build: it checks the
-tarballs against `build`'s checksum and publishes them, npmjs first, then GitHub
+**A new package name.** npm can't set up a trusted publisher for a name it has no record
+of, so CI can't publish a first version. The dry run warns "First publish to npmjs of
+…" and the release's `publish` job stops before publishing anything. Before the release
+PR merges, the owner bootstraps each new name: publish a placeholder `0.0.0-bootstrap`
+by hand, `npm trust` the GitHub workflow for it (GitHub Actions, `n-uf/doodl`,
+`release.yml`, environment `npm`), re-run, and unpublish the placeholder the same day.
+New names are published last, and an established package may not depend on one.
+
+The workflow has three jobs. `plan` (read-only token, no install) derives the package
+list, runs the release scripts' tests, warns about new names and, on pushes to `main`,
+checks whether any version is new (only that step gets a token, for GitHub Packages).
+`build` (read-only token, no secrets, no dependency cache) installs, builds,
+typechecks, tests and packs the listed packages with `pnpm pack` (which writes the
+version over `workspace:*` dependencies, and copies the root `LICENSE` into each
+tarball), then checks each tarball: `package.json`, README, a `LICENSE` equal to the
+root one, CHANGELOG and `dist/`, nothing from `src/` or tests. `publish` (main only, in
+the `npm` environment, the one job with `id-token`, `packages` and `contents` write)
+runs no install or build: it checks the tarballs against `build`'s checksum, checks every
+package on both registries, and only then publishes them, npmjs first, then GitHub
 Packages, each where the version is missing and not older than that registry's
 `latest`.
 
