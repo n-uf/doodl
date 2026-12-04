@@ -66,3 +66,7 @@ jobs:
 
       - name: Browser tests
         run: pnpm --filter @n-uf/doodl-react test:browser
+
+      # Same Playwright version as doodl-react, so the browser installed above is reused.
+      - name: Browser tests (doodl-notes)
+        run: pnpm --filter @n-uf/doodl-notes test:browser
