@@ -99,7 +99,9 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       try {
         if (Object.keys(anchors).length) localStorage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
         else localStorage.removeItem(KEY);
-        if (Object.keys(rot).length) localStorage.setItem(ROT_KEY, JSON.stringify(rot));
+        // The orientation store is written whenever there is anything stored, even `{}`: its absence next to a layout
+        // store marks a layout saved before orientation existed (those floats were placed lying down).
+        if (Object.keys(rot).length || Object.keys(anchors).length) localStorage.setItem(ROT_KEY, JSON.stringify(rot));
         else localStorage.removeItem(ROT_KEY);
       } catch {
         /* private mode: positions simply do not stick */
