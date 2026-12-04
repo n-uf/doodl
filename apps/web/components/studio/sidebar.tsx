@@ -25,8 +25,8 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
             key={n}
             className={"pgc" + (n === page ? " on" : "")}
             data-pg={n}
-            role="option"
-            aria-selected={n === page}
+            aria-current={n === page ? "page" : undefined}
+            tabIndex={n === page ? 0 : -1}
             title={`Page ${n}${k ? ` · ${k} shape${k === 1 ? "" : "s"}` : ""}`}
           >
             <b>{n}</b>
@@ -40,12 +40,24 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
     <div
       className="prail"
       id="prail"
-      role="listbox"
+      role="group"
       aria-label="Pages"
       style={{ maxHeight: 148, overflowY: "auto" }}
       onClick={(e) => {
         const b = (e.target as HTMLElement).closest<HTMLElement>("[data-pg]");
         if (b) onGo(Number(b.dataset.pg));
+      }}
+      // one tab stop for the whole rail (the current page); the arrow keys, Home and End move between the chips
+      onKeyDown={(e) => {
+        const cur = (e.target as HTMLElement).closest<HTMLElement>("[data-pg]");
+        if (!cur) return;
+        const n = Number(cur.dataset.pg);
+        const to =
+          e.key === "ArrowRight" ? n + 1 : e.key === "ArrowLeft" ? n - 1 : e.key === "ArrowDown" ? n + 4 : e.key === "ArrowUp" ? n - 4 : e.key === "Home" ? 1 : e.key === "End" ? pageCount : 0;
+        if (!to) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.querySelector<HTMLElement>(`[data-pg="${Math.max(1, Math.min(pageCount, to))}"]`)?.focus();
       }}
     >
       {chips}

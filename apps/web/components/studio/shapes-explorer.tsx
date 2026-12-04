@@ -148,17 +148,8 @@ export function ShapesExplorer({ api }: { api: StudioApi }) {
                   <div key={id}>
                     <div
                       className={"xr" + (selectedIds.includes(id) ? " on" : "")}
-                      role="button"
-                      tabIndex={0}
                       onPointerEnter={() => api.hover(id)}
                       onClick={() => pick(id)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          pick(id);
-                        }
-                      }}
                     >
                       <button
                         type="button"
@@ -177,7 +168,18 @@ export function ShapesExplorer({ api }: { api: StudioApi }) {
                           P{page}
                         </span>
                       )}
-                      <span className="xid">{id.slice(-8)}</span>
+                      {/* the row's keyboard target: the mouse clicks anywhere on the row, the keyboard uses this button */}
+                      <button
+                        type="button"
+                        className="xid"
+                        aria-label={`Show ${api.shapeLabel(entry.shape).toLowerCase()} ${id.slice(-8)} on the page`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pick(id);
+                        }}
+                      >
+                        {id.slice(-8)}
+                      </button>
                       {has && !isOpen && <span className="xbadge">{preview}</span>}
                       <span className="xsrc" title={src.title}>
                         {src.glyph}
