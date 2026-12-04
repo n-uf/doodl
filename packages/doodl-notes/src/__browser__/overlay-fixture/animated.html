@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: animated style</title>
+<!--
+  The idle-cost check's second page: a marquee and a carousel whose inline
+  `style` changes every ~16 ms (a timer, not requestAnimationFrame, so the
+  page adds no animation frame of its own to what the test counts). The
+  overlay must not place its notes every frame because of that.
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.55 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  main{max-width:960px;margin:0 auto;padding:24px}
+  .marquee{overflow:hidden;white-space:nowrap;border:1px solid #ddd;background:#fff;height:40px;position:relative}
+  .marquee span{position:absolute;top:8px;left:0}
+  .carousel{position:relative;height:120px;overflow:hidden;border:1px solid #ddd;margin:16px 0;background:#fff}
+  .carousel .slide{position:absolute;top:0;width:100%;height:100%;padding:16px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0}
+  .plan{background:#fff;border:1px solid #ddd;border-radius:10px;padding:20px}
+  button.cta{margin-top:12px;padding:10px 18px;background:#2b5cff;color:#fff;border:0;font:inherit;border-radius:8px;font-weight:600}
+</style></head><body>
+<main>
+<h1>Lumen news</h1>
+<div class="marquee"><span id="marquee">Lumen 3.0 ships today. Read calmly, everywhere.</span></div>
+<div class="carousel" id="carousel">
+  <div class="slide">Slide one: highlights stay on the words you chose.</div>
+  <div class="slide">Slide two: every note is stored in your browser.</div>
+</div>
+<h2>Pricing</h2>
+<div class="grid">
+ <div class="plan"><h3>Free</h3><p>$0 a month</p><button class="cta" data-testid="free-cta">Start reading</button></div>
+ <div class="plan"><h3>Pro</h3><p>Pro plan, $12 a month</p><button class="cta" data-testid="pricing-cta">Start free trial</button></div>
+ <div class="plan"><h3>Team</h3><p>$40 a month for five seats</p><button class="cta" data-testid="team-cta">Talk to us</button></div>
+</div>
+<p>Closing paragraph.</p>
+</main>
+<script>
+ var marquee = document.getElementById("marquee");
+ var slides = document.querySelectorAll("#carousel .slide");
+ var tick = 0;
+ window.__animTicks = 0;
+ setInterval(function () {
+   tick++;
+   window.__animTicks = tick;
+   marquee.style.left = (-(tick * 3) % 900 + 900) % 900 - 300 + "px";
+   slides[0].style.left = -((tick * 5) % 1000) + "px";
+   slides[1].style.left = 1000 - ((tick * 5) % 1000) + "px";
+ }, 16);
+</script>
+<script src="/embed.js"></script>
+<script>if (window.doodlNotes) window.overlay = window.doodlNotes;</script>
+</body></html>

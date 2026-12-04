@@ -30,15 +30,25 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
-    }
+    },
+    "./format": {
+      "@n-uf/source": "./src/format.ts",
+      "types": "./dist/format.d.ts",
+      "import": "./dist/format.mjs",
+      "require": "./dist/format.cjs"
+    },
+    "./embed.js": "./dist/embed.js"
   },
   "files": [
     "dist",
     "CHANGELOG.md"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/embed.js"
+  ],
   "scripts": {
-    "build": "tsup",
+    "build": "rm -rf dist && tsup",
+    "size": "node scripts/size-check.mjs",
     "brief": "node scripts/print-brief.mjs",
     "check": "pnpm typecheck && pnpm test",
     "typecheck": "tsc --project tsconfig.json",
