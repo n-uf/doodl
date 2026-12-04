@@ -15,7 +15,7 @@ export const SHARE_IMAGE = {
   url: "/og.png?v=2",
   width: 1200,
   height: 630,
-  alt: "The doodl studio: a sample memo with two highlights, a circled phrase and a freehand line above the drawing tools",
+  alt: "The doodl studio: a sample memo with two highlights, a circled phrase and a freehand line, above the drawing tools",
 };
 
 /** Open Graph fields shared by the layout and the home (which sets its own og:url, see app/page.tsx). */
