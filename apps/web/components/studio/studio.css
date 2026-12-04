@@ -787,3 +787,5 @@
 .dl .stage{padding-left:20px;padding-right:20px}
 }
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
+
+.dl .pnote-hit{position:absolute;inset:0;z-index:30;cursor:text}
