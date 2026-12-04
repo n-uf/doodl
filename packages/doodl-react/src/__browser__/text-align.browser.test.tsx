@@ -203,6 +203,56 @@ describe("the editor's text sits where the canvas draws it", () => {
     });
   }
 
+  for (const [align, scale] of [
+    ["center", 1],
+    ["right", 1],
+    ["center", 2],
+    ["right", 2],
+  ] as const) {
+    it(`${align} text anchored near the right edge stays on one line (scale ${scale})`, async () => {
+      render(align, scale);
+      await nextFrames();
+      const anchor = 560; // CSS px; the canvas is 600 wide, the text is wider than what is left
+      clickOverlay(anchor / scale, ANCHOR_CSS.y / scale, scale);
+      await nextFrames(2);
+      await userEvent.keyboard("hello wide world text");
+      await nextFrames(1);
+
+      const range = document.createRange();
+      range.selectNodeContents(editor()!);
+      expect(range.getClientRects()).toHaveLength(1);
+      expect(range.getBoundingClientRect().height).toBeLessThan(
+        FONT_SIZE * scale * 1.5
+      );
+      const g = editorGlyphs();
+      const approx = align === "center" ? (g.left + g.right) / 2 : g.right;
+      expect(Math.abs(approx - anchor)).toBeLessThanOrEqual(1);
+      // The text is wider than the room to the right of the anchor
+      expect(g.right - g.left).toBeGreaterThan(600 - anchor);
+    });
+  }
+
+  it("a Shift+Enter newline still breaks the line in centred text, and the box keeps its minimum width", async () => {
+    render("center", 1);
+    await nextFrames();
+    clickOverlay(560, ANCHOR_CSS.y, 1);
+    await nextFrames(2);
+    expect(editor()!.getBoundingClientRect().width).toBeGreaterThanOrEqual(20);
+    await userEvent.keyboard("ab");
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await userEvent.keyboard("cd");
+    await nextFrames(1);
+    const range = document.createRange();
+    range.selectNodeContents(editor()!);
+    expect(range.getBoundingClientRect().height).toBeGreaterThan(
+      FONT_SIZE * 1.2 * 1.5
+    );
+    // Two letters wide: the box is as wide as its widest line, not the room left
+    const g = editorGlyphs();
+    expect(g.right - g.left).toBeLessThan(40);
+    expect(editor()!.getBoundingClientRect().width).toBeGreaterThanOrEqual(20);
+  });
+
   for (const align of ALIGNS) {
     it(`placed ${align} text opened with a double-click: the editor starts where the canvas drew it`, async () => {
       render(align, 1);

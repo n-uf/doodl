@@ -211,6 +211,12 @@ export function TextEditor({
         position: "absolute",
         left: scaledX,
         top: scaledY,
+        // Centred and right-aligned text grows around the anchor, so the box
+        // is as wide as its longest line: an absolutely positioned box is
+        // otherwise only as wide as the room right of `left`, wraps there, and
+        // the translate below is applied after the wrapping (the text jumps on
+        // commit, when the canvas draws one line). Left text keeps its width.
+        width: textAlign === "left" ? undefined : "max-content",
         minWidth: 20,
         minHeight: fontSize * 1.2 * scale,
         padding: "2px 4px",
