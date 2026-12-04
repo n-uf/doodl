@@ -25,16 +25,22 @@ import React, {
   useCallback,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { TextEditor, type TextEditorState } from "./components";
 import { useDoodl, type UseDoodlOptions } from "./use-doodl";
 
-export interface DoodlProps extends UseDoodlOptions {
-  /** Canvas width */
-  width: number;
-  /** Canvas height */
-  height: number;
+export interface DoodlProps extends Omit<UseDoodlOptions, "sizeRef"> {
+  /**
+   * Canvas width in CSS pixels. Omit it, together with `height`, and the
+   * component fills its parent: the parent needs a size, and the canvas buffer
+   * follows it (times the device pixel ratio) as it changes.
+   * Calling `setDimensions` on the instance stops the following.
+   */
+  width?: number;
+  /** Canvas height in CSS pixels (see `width`) */
+  height?: number;
   /** Additional className for canvas */
   className?: string;
   /** Additional styles for canvas */
@@ -142,8 +148,11 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
   },
   ref
 ) {
+  // The box the buffer follows when `width` / `height` are not given
+  const boxRef = useRef<HTMLDivElement>(null);
   const {
     doodl,
+    doodlRef,
     canvasRef,
     textLayerRef,
     shapes,
@@ -162,6 +171,9 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     exportJSON,
     importJSON,
   } = useDoodl({
+    width,
+    height,
+    sizeRef: boxRef,
     initialShapes,
     initialTool,
     initialStyle,
@@ -314,13 +326,21 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
   // IMPERATIVE HANDLE
   // =========================================================================
 
-  // Expose imperative handle
+  // Expose imperative handle. `doodl`, `canvas` and `textLayer` are getters on
+  // the live refs, so the handle is right from the parent's first effect on,
+  // not after the first re-render.
   useImperativeHandle(
     ref,
     () => ({
-      doodl,
-      canvas: canvasRef.current,
-      textLayer: textLayerRef.current,
+      get doodl() {
+        return doodlRef.current;
+      },
+      get canvas() {
+        return canvasRef.current;
+      },
+      get textLayer() {
+        return textLayerRef.current;
+      },
       shapes,
       tool,
       style,
@@ -337,7 +357,7 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
       exportJSON,
       importJSON,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- canvasRef and textLayerRef are stable refs, don't need to be in deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the refs are stable, don't need to be in deps
     [
       doodl,
       shapes,
@@ -363,13 +383,25 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
   // =========================================================================
 
   return (
-    <div className="relative" style={{ width, height }}>
+    // Everything the layout depends on is an inline style, so the component
+    // needs no stylesheet and no utility-class framework.
+    <div
+      ref={boxRef}
+      style={{
+        position: "relative",
+        width: width ?? "100%",
+        height: height ?? "100%",
+      }}
+    >
       {/* Text layer (optional, for text selection tools) */}
       {withTextLayer && (
         <div
           ref={textLayerRef as React.RefObject<HTMLDivElement>}
-          className={`absolute inset-0 overflow-auto ${textLayerClassName}`}
+          className={textLayerClassName || undefined}
           style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "auto",
             zIndex: 1,
             userSelect: isTextSelectionMode ? "text" : "none",
             cursor: isTextSelectionMode ? "text" : "default",
@@ -386,11 +418,14 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
           Setting dimensions here would override DPR-aware sizing and cause blurry rendering. */}
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 ${className}`}
+        className={className || undefined}
         style={{
-          // CSS dimensions for layout (RenderDriver also sets these for DPR)
-          width,
-          height,
+          position: "absolute",
+          inset: 0,
+          // CSS dimensions for layout (RenderDriver also sets these for DPR).
+          // Left out when auto-sizing: the instance writes the measured size.
+          ...(width !== undefined ? { width } : null),
+          ...(height !== undefined ? { height } : null),
           zIndex: 10,
           pointerEvents: isTextSelectionMode || isTextTool ? "none" : "auto",
           ...styleProp,
@@ -401,8 +436,9 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
       {/* Text tool overlay - intercepts clicks before core doodl */}
       {isTextTool && !textEditState && (
         <div
-          className="absolute inset-0"
           style={{
+            position: "absolute",
+            inset: 0,
             zIndex: 15,
             cursor: "text",
             background: "transparent",
