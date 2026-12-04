@@ -59,9 +59,10 @@ describe("PageAnnotationController text style (no canvas attached)", () => {
     expect(controller.getTextStyle().fontSize).toBe(16);
   });
 
-  test("insertShape without a canvas adds nothing", () => {
+  test("addShape with asEdit and no canvas loads the shape, as a plain addShape does", () => {
     const controller = createPageAnnotationController(base);
-    controller.insertShape({ id: "x", type: "rect" } as never);
-    expect(controller.getShapes()).toHaveLength(0);
+    controller.addShape({ id: "a", type: "rect" } as never, { asEdit: true });
+    controller.addShape({ id: "b", type: "rect" } as never);
+    expect(controller.getShapes().map((s) => s.id)).toStrictEqual(["a", "b"]);
   });
 });

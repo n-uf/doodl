@@ -212,12 +212,44 @@ export class PageAnnotationController {
   }
 
   /**
-   * Add a shape (expects page coordinates)
+   * Add a shape (expects page coordinates).
+   *
+   * Plain, it loads the shape as it is: the bounds policy is off and it is no
+   * undo step. With `asEdit: true` it is added the way drawing adds a shape:
+   * the bounds policy applies (a shape past the page edge is moved onto it)
+   * and it is one undo step. `asEdit` needs an attached canvas; without one the
+   * shape is loaded as it is.
    */
-  addShape(shape: DrawShape): void {
+  addShape(shape: DrawShape, options?: { asEdit?: boolean }): void {
+    if (options?.asEdit && this._doodl) {
+      // The engine adds it, and its `shapesChange` brings it to `_pageShapes`
+      this._doodl.addShape(shape);
+      return;
+    }
     this._pageShapes = [...this._pageShapes, shape];
     this._syncShapesToCanvas();
     this._emit("shapesChange", this._pageShapes);
+  }
+
+  /**
+   * Put a shape back after an edit (the text editor's cancel and commit of
+   * placed text): one undo step as with `asEdit`, but exactly as it was, so a
+   * shape past the page edge is not moved.
+   * @internal
+   */
+  restoreShape(shape: DrawShape): void {
+    const doodl = this._doodl;
+    if (!doodl) {
+      this.addShape(shape);
+      return;
+    }
+    const policy = doodl.getBoundsPolicy();
+    doodl.setBoundsPolicy("allow");
+    try {
+      doodl.addShape(shape);
+    } finally {
+      doodl.setBoundsPolicy(policy);
+    }
   }
 
   /**
@@ -294,15 +326,6 @@ export class PageAnnotationController {
     ) {
       this._emit("textStyleChange", { ...next });
     }
-  }
-
-  /**
-   * Add a shape the way drawing does (expects page coordinates): the bounds
-   * policy applies to it and it is one undo step. `addShape` loads a shape
-   * without either. Needs an attached canvas: nothing is added otherwise.
-   */
-  insertShape(shape: DrawShape): void {
-    this._doodl?.addShape(shape);
   }
 
   // ═══════════════════════════════════════════════════════════════

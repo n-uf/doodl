@@ -225,6 +225,17 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     // New text takes the instance's text style, as of now
     getTextStyle: () => doodl?.getTextStyle() ?? textStyle,
     addShape: (shape) => doodl?.addShape(shape),
+    // Placed text comes back as it was: text past the edge is not moved
+    restoreShape: (shape) => {
+      if (!doodl) return;
+      const policy = doodl.getBoundsPolicy();
+      doodl.setBoundsPolicy("allow");
+      try {
+        doodl.addShape(shape);
+      } finally {
+        doodl.setBoundsPolicy(policy);
+      }
+    },
     removeShape: (id) => doodl?.removeShape(id),
   });
 

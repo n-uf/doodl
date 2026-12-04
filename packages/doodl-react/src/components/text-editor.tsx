@@ -56,6 +56,13 @@ export interface TextEditorProps {
   className?: string;
   /** Z-index for the editor */
   zIndex?: number;
+  /**
+   * Set to a function that commits what is typed now (as Enter does; an empty
+   * text cancels). A host that is about to tear the surface down calls it, so
+   * the text is not lost to the 100 ms blur commit that would find nothing
+   * left. A no-op once the editor has committed or cancelled.
+   */
+  commitRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 export interface TextEditorState {
@@ -86,6 +93,7 @@ export function TextEditor({
   onCancel,
   className = "",
   zIndex = 100,
+  commitRef,
 }: TextEditorProps): React.ReactElement {
   const editorRef = useRef<HTMLDivElement>(null);
   const [isComposing, setIsComposing] = useState(false);
@@ -123,13 +131,24 @@ export function TextEditor({
     if (committedRef.current) return;
 
     const text = editorRef.current?.innerText?.trim() ?? "";
+    // Either way this is the end of the session: a later blur commit must not
+    // run it again (it would restore edited text twice)
+    committedRef.current = true;
     if (text.length > 0) {
-      committedRef.current = true;
       onCommit(text);
     } else {
       onCancel();
     }
   }, [onCommit, onCancel]);
+
+  // Let the host commit it from outside (see `commitRef`)
+  useLayoutEffect(() => {
+    if (!commitRef) return;
+    commitRef.current = handleCommit;
+    return () => {
+      if (commitRef.current === handleCommit) commitRef.current = null;
+    };
+  }, [commitRef, handleCommit]);
 
   // Cancel handler
   const handleCancel = useCallback(() => {
