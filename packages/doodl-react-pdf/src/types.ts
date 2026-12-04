@@ -7,6 +7,7 @@ import type {
   DrawShape,
   DrawTool,
   ShapeStyle,
+  TextStyle,
 } from "@n-uf/doodl";
 import type {
   PageAnnotationController,
@@ -84,6 +85,15 @@ export interface PdfAnnotationBaseProps {
   tool?: DrawTool;
   /** Current annotation style */
   style?: ShapeStyle;
+  /**
+   * The text style for new text (font family, size, weight, style, alignment,
+   * colour, opacity), as `textStyle` of `<Doodl>`; each page has its own
+   * annotation layer and takes it. Only new text takes it. The library loads
+   * no fonts.
+   */
+  textStyle?: Partial<TextStyle>;
+  /** Callback when the text style for new text changes (on any page) */
+  onTextStyleChange?: (style: TextStyle) => void;
   /** Whether annotations are enabled (default: true) */
   annotationsEnabled?: boolean;
   /**
