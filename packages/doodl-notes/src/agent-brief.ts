@@ -75,7 +75,7 @@ export function buildAgentBrief(doc: NotesDocument): string {
  * The values come from the file: quoted, cut short, and never a new line.
  */
 function unsupportedLine(note: Record<string, unknown>): string {
-  const cut = (value: unknown): string => quoted(String(value).slice(0, 40));
+  const cut = (value: unknown): string => quoted(Array.from(String(value)).slice(0, 40).join(""));
   const parts: string[] = [];
   if (typeof note.kind === "string" && !["drawing", "highlight"].includes(note.kind)) {
     parts.push(`of an unsupported kind (${cut(note.kind)})`);
