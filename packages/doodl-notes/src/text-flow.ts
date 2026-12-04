@@ -117,10 +117,53 @@ function blockOf(element: Element | null, cache: Map<Element, Element | null>): 
   return found;
 }
 
-/** Build the flow for the text under `root`. */
-export function buildFlow(root: Node, ignored?: IgnorePredicate): TextFlow {
+/** Form controls whose own content is what a person typed or chose. */
+const CONTROL_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION", "OPTGROUP", "DATALIST"]);
+
+/** Is this element a form control (or part of one)? */
+export function isFormControl(element: Element): boolean {
+  return CONTROL_TAGS.has(element.tagName.toUpperCase());
+}
+
+/**
+ * Is this element inside an editable region (`contenteditable`, on itself or
+ * an ancestor, or a document in `designMode`)? What a person typed there must
+ * not be read.
+ */
+export function isEditableRegion(element: Element): boolean {
+  if (element.ownerDocument.designMode === "on") return true;
+  if ((element as HTMLElement).isContentEditable === true) return true;
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const editable = node.getAttribute("contenteditable");
+    if (editable !== null && editable.toLowerCase() !== "false") return true;
+  }
+  return false;
+}
+
+/**
+ * Is `root` itself in a region the flow must not read: a skipped element, or
+ * anything inside one (a paragraph inside a `contenteditable` div, a node under
+ * an ignored host), or a document in `designMode`?
+ */
+function rootIsSkipped(root: Node, ignored?: IgnorePredicate): boolean {
+  const doc = root.nodeType === 9 ? (root as Document) : root.ownerDocument;
+  if (doc && doc.designMode === "on") return true;
+  const start = root.nodeType === 1 ? (root as Element) : root.parentElement;
+  for (let node: Element | null = start; node; node = node.parentElement) {
+    if (isSkippedElement(node, ignored)) return true;
+  }
+  return root.nodeType === 1 && (root as HTMLElement).isContentEditable === true;
+}
+
+/**
+ * Build the flow for the text under `root`. Empty when `root` is in a skipped
+ * region. With `limit`, it stops once the flow holds that many characters, so a
+ * fingerprint or a name does not walk a whole subtree.
+ */
+export function buildFlow(root: Node, ignored?: IgnorePredicate, limit?: number): TextFlow {
   const doc = root.nodeType === 9 ? (root as Document) : root.ownerDocument;
   if (!doc) return { text: "", segments: [] };
+  if (rootIsSkipped(root, ignored)) return { text: "", segments: [] };
 
   const pieces: string[] = [];
   const segments: FlowSegment[] = [];
@@ -137,11 +180,8 @@ export function buildFlow(root: Node, ignored?: IgnorePredicate): TextFlow {
     },
   });
 
-  // A skipped root (an ignored element asked for its own text) is a skipped
-  // subtree too: the walker never filters its root.
-  if (root.nodeType === 1 && isSkippedElement(root as Element, ignored)) return { text: "", segments };
-
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (limit !== undefined && length >= limit) break;
     const textNode = node as Text;
     const data = textNode.data;
     if (!data) continue;
@@ -223,7 +263,54 @@ export function findAll(haystack: string, needle: string): number[] {
   }
 }
 
-/** The text of one element, in flow form, trimmed. */
-export function elementText(element: Element, ignored?: IgnorePredicate): string {
-  return buildFlow(element, ignored).text.trim();
+/**
+ * The text of one element, in flow form, trimmed. With `limit` it reads only
+ * the start of the element (the result may run a little past `limit`).
+ */
+export function elementText(element: Element, ignored?: IgnorePredicate, limit?: number): string {
+  return buildFlow(element, ignored, limit).text.trim();
+}
+
+/** Index of the segment that holds flow index `index`, or -1. */
+export function segmentIndexAt(flow: TextFlow, index: number): number {
+  let lo = 0;
+  let hi = flow.segments.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const segment = flow.segments[mid] as FlowSegment;
+    if (index < segment.start) hi = mid - 1;
+    else if (index >= segment.end) lo = mid + 1;
+    else return mid;
+  }
+  return -1;
+}
+
+/**
+ * The segments of `flow` that lie inside `element`, as `[first, last]` indexes,
+ * or null when it has none. Text nodes are in document order, so the ones under
+ * an element are contiguous and two binary searches find them.
+ */
+export function segmentSpan(flow: TextFlow, element: Element): { first: number; last: number } | null {
+  const segments = flow.segments;
+  // Lower bound: the first segment that is not before the element.
+  let lo = 0;
+  let hi = segments.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const node = (segments[mid] as FlowSegment).node;
+    const before = (element.compareDocumentPosition(node) & 2) !== 0 && !element.contains(node);
+    if (before) lo = mid + 1;
+    else hi = mid;
+  }
+  const first = lo;
+  if (first >= segments.length || !element.contains((segments[first] as FlowSegment).node)) return null;
+  // Upper bound: the first segment after `first` that is not inside it.
+  lo = first;
+  hi = segments.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (element.contains((segments[mid] as FlowSegment).node)) lo = mid + 1;
+    else hi = mid;
+  }
+  return { first, last: lo - 1 };
 }

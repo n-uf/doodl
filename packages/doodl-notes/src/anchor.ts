@@ -3,14 +3,25 @@
  *
  * `createTarget` runs when a note is committed: it finds the anchor element
  * under the note's box and writes the selectors, the fingerprint and the facts
- * that go into the format. `resolveTarget` runs on load and on every reflow.
+ * that go into the format. `resolveTargets` runs on load and on every reflow;
+ * `resolveTarget` is its one-note wrapper.
  *
  * This needs a real DOM (layout, `getBoundingClientRect`, ranges); the tests
  * run in Chromium. Only the pure helpers in `generated.ts` run in Node.
  *
+ * Scope of v0: one document. Anchoring reads the light DOM of the document it
+ * is given. It does not enter shadow roots (open or closed) and never enters
+ * iframes; a note on something inside a web component anchors to the host, and
+ * a note on framed content cannot be made. (Tests pass an iframe's own
+ * document as `document`; that is a document of its own, not a frame crossing.)
+ *
  * Privacy: nothing here reads an input's `value`, a textarea's text, a
- * select's options or editable content. Those are skipped by the text flow
- * (see `text-flow.ts`) and never used for a name, a quote or a fingerprint.
+ * select's options or editable content. The text flow skips them (and
+ * everything inside an editable region, ancestors included), and they are
+ * never used for a name, a quote, a fingerprint or nearby text. Selectors on a
+ * form control or inside an editable region use only an id, a test attribute
+ * or `aria-label` (an editable region: id and test attributes), and a `data-*`
+ * hook whose name says it holds a value or text is never used.
  *
  * `moved` (the selector matches but the content there has changed) comes in
  * stage 4: see `resolveMoved`.
@@ -27,12 +38,16 @@ import {
 } from "./generated";
 import { knownSelectors, statusFromSelectors } from "./notes";
 import type { KnownSelector, NoteBox, NoteElementFacts, NoteTarget, TextQuoteSelector, WriterNote } from "./notes";
+import { MAX_SCALE, MIN_SCALE } from "./project";
 import {
   buildFlow,
   elementText,
   findAll,
+  isEditableRegion,
+  isFormControl,
   rangeFromFlow,
-  segmentAt,
+  segmentIndexAt,
+  segmentSpan,
   type IgnorePredicate,
   type TextFlow,
 } from "./text-flow";
@@ -76,13 +91,22 @@ const MAX_CLASSES = 8;
 const MAX_NEARBY_TEXT = 80;
 const MAX_NAME = 100;
 const MAX_TEXT_PROBE_CHARS = 4000;
+/** How much of an element's text the fingerprint reads (see `FINGERPRINT_CHARS`). */
+const FINGERPRINT_READ = 64;
+/** A little more than the longest name or nearby text, so those read a bounded start too. */
+const FACT_READ = 200;
+/** A positional selector's quote context must match this many characters on each side. */
+const CONTEXT_MATCH_CHARS = 6;
 
 /** Test attributes, in the order a selector prefers them. */
 export const TEST_ATTRIBUTES = ["data-testid", "data-test", "data-qa", "data-cy", "data-component"] as const;
 
-/** `data-*` attributes that state or framework plumbing, never a stable hook. */
+/** `data-*` attributes that are state or framework plumbing, never a stable hook. */
 const UNSTABLE_DATA =
-  /^data-(state|open|opened|active|selected|checked|expanded|collapsed|disabled|focus|focused|hover|hovered|loading|loaded|highlighted|orientation|side|align|motion|status|v-|react|radix|headlessui|emotion|styled|nextjs|n-|sentry|rr-|astro|svelte|hk|ssr|hydrat)/i;
+  /^data-(state|open|opened|active|selected|checked|expanded|collapsed|disabled|focus|focused|hover|hovered|loading|loaded|highlighted|orientation|side|align|motion|status|v-|react|radix|headlessui|emotion|styled|nextjs|n-|sentry|rr-|astro|svelte|hk|ssr|hydrat|index|key|row-index|position)/i;
+
+/** `data-*` names that say they carry a value or some text: what a person typed may be in there. */
+const VALUE_LIKE_DATA = /value|(^data-|-)(text|content|initial|default|original)(-|$)/i;
 
 // ── Ignore handling ─────────────────────────────────────────────────────
 
@@ -142,54 +166,107 @@ function overlap(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 }
 
+interface Candidate {
+  element: Element;
+  area: number;
+  order: number;
+}
+
+/** Does `element` hold at least 80 % of the note's box? Returns its area when it does. */
+function coverageArea(element: Element, noteBox: NoteBox, scroll: { x: number; y: number }): number | undefined {
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return undefined;
+  const left = rect.left + scroll.x;
+  const top = rect.top + scroll.y;
+  const noteArea = noteBox.width * noteBox.height;
+  let covered: boolean;
+  if (noteArea > 0) {
+    const shared =
+      overlap(left, left + rect.width, noteBox.x, noteBox.x + noteBox.width) *
+      overlap(top, top + rect.height, noteBox.y, noteBox.y + noteBox.height);
+    covered = shared / noteArea >= ANCHOR_COVERAGE;
+  } else {
+    // A point or a line: the element must contain it.
+    covered =
+      noteBox.x >= left && noteBox.x <= left + rect.width && noteBox.y >= top && noteBox.y <= top + rect.height;
+  }
+  return covered ? rect.width * rect.height : undefined;
+}
+
+/**
+ * The elements under a few points of the note's box, with their ancestors
+ * (`elementsFromPoint` lists the whole stack). An element that holds 80 % of
+ * a box holds its centre, so these are where the anchor is, unless the box is
+ * off screen. Undefined when the centre is outside the viewport.
+ */
+function elementsUnderBox(doc: Document, noteBox: NoteBox, scroll: { x: number; y: number }): Element[] | undefined {
+  const view = doc.defaultView;
+  if (!view || typeof doc.elementsFromPoint !== "function") return undefined;
+  const cx = noteBox.x + noteBox.width / 2 - scroll.x;
+  const cy = noteBox.y + noteBox.height / 2 - scroll.y;
+  if (cx < 0 || cy < 0 || cx >= view.innerWidth || cy >= view.innerHeight) return undefined;
+
+  const points: [number, number][] = [[cx, cy]];
+  for (const fx of [0.25, 0.75]) {
+    for (const fy of [0.25, 0.75]) {
+      const x = noteBox.x + noteBox.width * fx - scroll.x;
+      const y = noteBox.y + noteBox.height * fy - scroll.y;
+      if (x >= 0 && y >= 0 && x < view.innerWidth && y < view.innerHeight) points.push([x, y]);
+    }
+  }
+  const seen = new Set<Element>();
+  for (const [x, y] of points) for (const element of doc.elementsFromPoint(x, y)) seen.add(element);
+  return Array.from(seen);
+}
+
 /**
  * The anchor element for a note: the smallest element whose box holds at least
  * 80 % of the note's box (document px). The overlay host is skipped; `body`
  * and `html` are a last resort. Elements with no box and hidden ones are not
  * candidates. When two boxes tie, the deeper element wins.
+ *
+ * It first looks at the elements under the note's box (a few `elementsFromPoint`
+ * calls); only when that finds nothing, or the box is off screen, does it read
+ * the box of every element on the page. The shortcut can miss an element that
+ * is not hit-testable (`pointer-events: none`), in which case the next larger
+ * element is chosen.
  */
 export function findAnchorElement(noteBox: NoteBox, options: AnchorOptions = {}): Element {
   const doc = pageDocument(options);
   const root = pageRoot(doc);
   const ignorer = makeIgnorer(options.ignore);
   const scroll = scrollOf(doc);
-  const noteArea = noteBox.width * noteBox.height;
-
-  const candidates: { element: Element; area: number; order: number }[] = [];
-  const all = root.getElementsByTagName("*");
-  for (let i = 0; i < all.length; i++) {
-    const element = all[i] as Element;
-    if (NON_VISUAL.has(element.tagName.toUpperCase())) continue;
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    const left = rect.left + scroll.x;
-    const top = rect.top + scroll.y;
-    let covered: boolean;
-    if (noteArea > 0) {
-      const shared =
-        overlap(left, left + rect.width, noteBox.x, noteBox.x + noteBox.width) *
-        overlap(top, top + rect.height, noteBox.y, noteBox.y + noteBox.height);
-      covered = shared / noteArea >= ANCHOR_COVERAGE;
-    } else {
-      // A point or a line: the element must contain it.
-      covered =
-        noteBox.x >= left &&
-        noteBox.x <= left + rect.width &&
-        noteBox.y >= top &&
-        noteBox.y <= top + rect.height;
-    }
-    if (covered) candidates.push({ element, area: rect.width * rect.height, order: i });
-  }
-
-  // Smallest first; on a tie the later one in document order (the descendant).
-  candidates.sort((a, b) => a.area - b.area || b.order - a.order);
   const view = doc.defaultView;
-  for (const { element } of candidates) {
-    if (ignorer.within(element)) continue;
-    if (view && view.getComputedStyle(element).visibility === "hidden") continue;
-    return element;
+
+  const pick = (elements: ArrayLike<Element>): Element | undefined => {
+    const candidates: Candidate[] = [];
+    for (let i = 0; i < elements.length; i++) {
+      const element = elements[i] as Element;
+      if (element === root || element === doc.documentElement) continue;
+      if (NON_VISUAL.has(element.tagName.toUpperCase())) continue;
+      const area = coverageArea(element, noteBox, scroll);
+      if (area !== undefined) candidates.push({ element, area, order: i });
+    }
+    // Smallest first; on a tie the later one in document order (the descendant).
+    candidates.sort((a, b) => a.area - b.area || b.order - a.order);
+    for (const { element } of candidates) {
+      if (ignorer.within(element)) continue;
+      if (view && view.getComputedStyle(element).visibility === "hidden") continue;
+      return element;
+    }
+    return undefined;
+  };
+
+  const near = elementsUnderBox(doc, noteBox, scroll);
+  if (near) {
+    // `elementsFromPoint` is top-most first; document order is what breaks ties.
+    const ordered = near
+      .filter((el) => root.contains(el))
+      .sort((a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & 4 ? -1 : 1));
+    const found = pick(ordered);
+    if (found) return found;
   }
-  return root;
+  return pick(root.getElementsByTagName("*")) ?? root;
 }
 
 // ── CSS selector ────────────────────────────────────────────────────────
@@ -235,12 +312,20 @@ function explicitRole(element: Element): string | undefined {
  * Tokens that name one element by something authored and stable, in the
  * design's order: a non-generated id, a test attribute, another `data-*`
  * hook, then an explicit role plus accessible name (as `aria-label`).
+ *
+ * Form controls and editable regions are held to less, because their
+ * attributes may carry what a person typed (`data-value="jane@…"`): a control
+ * uses only an id, a test attribute or `aria-label`; an editable region only
+ * an id or a test attribute. A `data-*` name that says value or text is never
+ * used, anywhere.
  */
 function strongTokens(ctx: SelectorContext, element: Element): string[] {
   const cached = ctx.strong.get(element);
   if (cached) return cached;
   const tokens: string[] = [];
   const tag = element.localName;
+  const editable = isEditableRegion(element);
+  const control = isFormControl(element);
 
   const id = element.getAttribute("id");
   if (id && !looksGenerated(id)) tokens.push(`#${cssEscape(id)}`);
@@ -252,20 +337,25 @@ function strongTokens(ctx: SelectorContext, element: Element): string[] {
     }
   }
 
-  for (let i = 0; i < element.attributes.length; i++) {
-    const attr = element.attributes[i] as Attr;
-    const name = attr.name.toLowerCase();
-    if (!name.startsWith("data-")) continue;
-    if ((TEST_ATTRIBUTES as readonly string[]).includes(name) || UNSTABLE_DATA.test(name)) continue;
-    const value = attr.value;
-    if (!value || value.length > 60 || /[\n\r]/.test(value) || looksGenerated(value)) continue;
-    tokens.push(`[${name}=${quoteAttributeValue(value)}]`);
+  if (!editable && !control) {
+    for (let i = 0; i < element.attributes.length; i++) {
+      const attr = element.attributes[i] as Attr;
+      const name = attr.name.toLowerCase();
+      if (!name.startsWith("data-")) continue;
+      if ((TEST_ATTRIBUTES as readonly string[]).includes(name)) continue;
+      if (UNSTABLE_DATA.test(name) || VALUE_LIKE_DATA.test(name)) continue;
+      const value = attr.value;
+      if (!value || value.length > 60 || /[\n\r]/.test(value) || looksGenerated(value)) continue;
+      tokens.push(`[${name}=${quoteAttributeValue(value)}]`);
+    }
   }
 
-  const label = element.getAttribute("aria-label")?.trim();
-  if (label && label.length <= 60) {
-    const role = explicitRole(element);
-    tokens.push(`${tag}${role ? `[role=${quoteAttributeValue(role)}]` : ""}[aria-label=${quoteAttributeValue(label)}]`);
+  if (!editable) {
+    const label = element.getAttribute("aria-label")?.trim();
+    if (label && label.length <= 60) {
+      const role = explicitRole(element);
+      tokens.push(`${tag}${role ? `[role=${quoteAttributeValue(role)}]` : ""}[aria-label=${quoteAttributeValue(label)}]`);
+    }
   }
 
   ctx.strong.set(element, tokens);
@@ -332,9 +422,10 @@ const MODES: Mode[] = ["plain", "both", "nth"];
  * unique one, in the design's order of preference:
  * 1. a non-generated id, 2. a test attribute, 3. another `data-*` hook,
  * 4. role plus `aria-label`, 5. a short path of tags (with stable classes,
- * then `:nth-of-type`). A path may start at the nearest ancestor that has a
- * unique hook of its own and reach down from it with a descendant combinator.
- * Generated ids and class names are never used.
+ * then `:nth-of-type`). A path may start at `body` (`body > div:nth-of-type(3)`),
+ * or at the nearest ancestor that has a unique hook of its own and reach down
+ * from it with a descendant combinator. Generated ids and class names are
+ * never used.
  */
 export function cssSelectorFor(element: Element, options: ResolveOptions = {}): string | undefined {
   const ctx: SelectorContext = {
@@ -349,10 +440,10 @@ export function cssSelectorFor(element: Element, options: ResolveOptions = {}): 
   // One step: any single hook, then tag with classes.
   for (const token of strongTokens(ctx, element)) if (isSelectorFor(ctx, token, element)) return token;
 
+  // Ancestors up to and including `body`, so a path can start at the root.
   const ancestors: Element[] = [];
   for (let up = element.parentElement; up; up = up.parentElement) {
-    const t = up.localName;
-    if (t === "body" || t === "html") break;
+    if (up.localName === "html") break;
     ancestors.push(up);
   }
 
@@ -484,18 +575,22 @@ function oneName(text: string): string | undefined {
  * The accessible name, by the short form of the usual rules: `aria-labelledby`,
  * `aria-label`, an image's `alt`, a form control's label (its text, never its
  * value), the element's own text where its role takes its name from content,
- * then `title`.
+ * then `title` (not for a form control, where it can echo what was typed).
+ * Nothing inside an editable region has a name here.
  */
 function accessibleName(element: Element, ignorer: Ignorer): string | undefined {
+  if (isEditableRegion(element)) return undefined;
   const doc = element.ownerDocument;
   const tag = element.localName;
+  const control = isFormControl(element);
 
   const labelledby = element.getAttribute("aria-labelledby");
   if (labelledby) {
     const parts: string[] = [];
     for (const id of labelledby.split(/\s+/).filter(Boolean)) {
       const target = doc.getElementById(id);
-      if (target) parts.push(elementText(target, ignorer.self));
+      // An empty flow for a target in an editable region: its text is not read.
+      if (target) parts.push(elementText(target, ignorer.self, FACT_READ));
     }
     const name = oneName(parts.join(" "));
     if (name) return name;
@@ -521,19 +616,19 @@ function accessibleName(element: Element, ignorer: Ignorer): string | undefined 
     }
     const wrapping = element.closest("label");
     if (wrapping) labels.push(wrapping);
-    const name = oneName(labels.map((l) => elementText(l, ignorer.self)).join(" "));
+    const name = oneName(labels.map((l) => elementText(l, ignorer.self, FACT_READ)).join(" "));
     if (name) return name;
     const placeholder = oneName(element.getAttribute("placeholder") ?? "");
     if (placeholder) return placeholder;
   } else {
     const role = explicitRole(element) ?? roleOf(element);
     if (NAME_FROM_CONTENT_TAGS.has(tag) || (role && NAME_FROM_CONTENT_ROLES.has(role))) {
-      const name = oneName(elementText(element, ignorer.self));
+      const name = oneName(elementText(element, ignorer.self, FACT_READ));
       if (name) return name;
     }
   }
 
-  return oneName(element.getAttribute("title") ?? "");
+  return control ? undefined : oneName(element.getAttribute("title") ?? "");
 }
 
 function readablePath(element: Element): string {
@@ -554,28 +649,30 @@ function readablePath(element: Element): string {
   return steps.join(" > ");
 }
 
-function nearbyTextOf(element: Element, name: string | undefined, flow: TextFlow, ignorer: Ignorer): string | undefined {
-  const own = elementText(element, ignorer.self);
+function nearbyTextOf(
+  element: Element,
+  name: string | undefined,
+  flow: TextFlow,
+  span: { first: number; last: number } | null,
+  ignorer: Ignorer,
+): string | undefined {
+  const own = elementText(element, ignorer.self, FACT_READ);
   if (own && own !== name) return own.slice(0, MAX_NEARBY_TEXT).trim();
-
-  let first = -1;
-  let last = -1;
-  flow.segments.forEach((segment, i) => {
-    if (element.contains(segment.node)) {
-      if (first === -1) first = i;
-      last = i;
-    }
-  });
-  if (first === -1) return undefined;
-  const start = (flow.segments[first] as { start: number }).start;
-  const end = (flow.segments[last] as { end: number }).end;
+  if (!span) return undefined;
+  const start = (flow.segments[span.first] as { start: number }).start;
+  const end = (flow.segments[span.last] as { end: number }).end;
   const before = flow.text.slice(Math.max(0, start - MAX_NEARBY_TEXT), start).trim();
   if (before) return before;
   const after = flow.text.slice(end, end + MAX_NEARBY_TEXT).trim();
   return after || undefined;
 }
 
-function elementFacts(element: Element, flow: TextFlow, ignorer: Ignorer): NoteElementFacts {
+function elementFacts(
+  element: Element,
+  flow: TextFlow,
+  span: { first: number; last: number } | null,
+  ignorer: Ignorer,
+): NoteElementFacts {
   const facts: NoteElementFacts = { tag: element.localName };
   const role = roleOf(element);
   if (role) facts.role = role;
@@ -600,7 +697,7 @@ function elementFacts(element: Element, flow: TextFlow, ignorer: Ignorer): NoteE
   }
   if (classes.length > 0) facts.classes = classes;
 
-  const nearby = nearbyTextOf(element, name, flow, ignorer);
+  const nearby = nearbyTextOf(element, name, flow, span, ignorer);
   if (nearby) facts.nearbyText = nearby;
   return facts;
 }
@@ -608,12 +705,13 @@ function elementFacts(element: Element, flow: TextFlow, ignorer: Ignorer): NoteE
 // ── Text quote ──────────────────────────────────────────────────────────
 
 /**
- * The text that lies under the note's box, as a range of the anchor's flow:
- * from the first character whose centre is inside the box to the last.
+ * The text that lies under the note's box, as a range of the page flow: from
+ * the first character (inside the anchor) whose centre is in the box to the last.
  */
 function textUnderBox(
   doc: Document,
-  anchorFlow: TextFlow,
+  flow: TextFlow,
+  span: { first: number; last: number },
   noteBox: NoteBox,
 ): { from: number; to: number } | undefined {
   const scroll = scrollOf(doc);
@@ -630,11 +728,13 @@ function textUnderBox(
   let from = -1;
   let to = -1;
   let budget = MAX_TEXT_PROBE_CHARS;
-  for (const segment of anchorFlow.segments) {
+  for (let s = span.first; s <= span.last; s++) {
+    const segment = flow.segments[s];
+    if (!segment) continue;
     range.selectNodeContents(segment.node);
     if (!near(range.getBoundingClientRect())) continue;
     for (let at = segment.start; at < segment.end && budget > 0; at++) {
-      if (anchorFlow.text.charAt(at) === " ") continue;
+      if (flow.text.charAt(at) === " ") continue;
       budget--;
       const offset = segment.offsets[at - segment.start] as number;
       range.setStart(segment.node, offset);
@@ -653,37 +753,37 @@ function textUnderBox(
 
 function buildQuote(
   doc: Document,
-  anchor: Element,
+  flow: TextFlow,
+  span: { first: number; last: number } | null,
   noteBox: NoteBox,
-  pageFlow: TextFlow,
-  ignorer: Ignorer,
   words: string | undefined,
 ): TextQuoteSelector | undefined {
-  const anchorFlow = buildFlow(anchor, ignorer.self);
   let exact: string;
-  let occurrence = 0; // which occurrence inside the anchor
+  let at: number | undefined;
 
   if (words !== undefined) {
     exact = normalizeTrim(words).slice(0, MAX_QUOTE_CHARS).trim();
+    if (!exact) return undefined;
+    const all = findAll(flow.text, exact);
+    const inAnchor = span
+      ? all.find((i) => {
+          const index = segmentIndexAt(flow, i);
+          return index >= span.first && index <= span.last;
+        })
+      : undefined;
+    at = inAnchor ?? (all.length === 1 ? all[0] : undefined);
   } else {
-    const covered = textUnderBox(doc, anchorFlow, noteBox);
+    if (!span) return undefined;
+    const covered = textUnderBox(doc, flow, span, noteBox);
     if (!covered) return undefined;
-    exact = anchorFlow.text.slice(covered.from, covered.to + 1).slice(0, MAX_QUOTE_CHARS).trim();
-    occurrence = Math.max(0, findAll(anchorFlow.text, exact).indexOf(covered.from));
+    exact = flow.text.slice(covered.from, covered.to + 1).slice(0, MAX_QUOTE_CHARS).trim();
+    at = covered.from;
   }
-  if (!exact) return undefined;
-
-  const all = findAll(pageFlow.text, exact);
-  const inAnchor = all.filter((at) => {
-    const segment = segmentAt(pageFlow, at);
-    return segment ? anchor.contains(segment.node) : false;
-  });
-  const at = inAnchor[occurrence] ?? inAnchor[0] ?? (all.length === 1 ? all[0] : undefined);
-  if (at === undefined) return undefined;
+  if (!exact || at === undefined) return undefined;
 
   const quote: TextQuoteSelector = { type: "TextQuoteSelector", exact };
-  const prefix = pageFlow.text.slice(Math.max(0, at - QUOTE_CONTEXT_CHARS), at).trimStart();
-  const suffix = pageFlow.text.slice(at + exact.length, at + exact.length + QUOTE_CONTEXT_CHARS).trimEnd();
+  const prefix = flow.text.slice(Math.max(0, at - QUOTE_CONTEXT_CHARS), at).trimStart();
+  const suffix = flow.text.slice(at + exact.length, at + exact.length + QUOTE_CONTEXT_CHARS).trimEnd();
   if (prefix) quote.prefix = prefix;
   if (suffix) quote.suffix = suffix;
   return quote;
@@ -705,18 +805,37 @@ export function createTarget(noteBoxDocPx: NoteBox, options: AnchorOptions = {})
   if (css) selectors.push({ type: "CssSelector", value: css });
 
   const pageFlow = buildFlow(pageRoot(doc), ignorer.self);
-  const quote = buildQuote(doc, anchor, noteBoxDocPx, pageFlow, ignorer, options.words);
+  const span = segmentSpan(pageFlow, anchor);
+  const quote = buildQuote(doc, pageFlow, span, noteBoxDocPx, options.words);
   if (quote) selectors.push(quote);
 
   return {
     selectors,
-    fingerprint: fingerprintOf(elementText(anchor, ignorer.self)),
+    fingerprint: fingerprintOf(elementText(anchor, ignorer.self, FINGERPRINT_READ)),
     box: documentBox(anchor),
-    element: elementFacts(anchor, pageFlow, ignorer),
+    element: elementFacts(anchor, pageFlow, span, ignorer),
   };
 }
 
-// ── resolveTarget ───────────────────────────────────────────────────────
+// ── resolveTarget(s) ────────────────────────────────────────────────────
+
+/** What one pass over a set of notes shares: the document, and the page's text, built once and on demand. */
+interface ResolveContext {
+  doc: Document;
+  ignorer: Ignorer;
+  flow(): TextFlow;
+}
+
+function makeResolveContext(options: ResolveOptions): ResolveContext {
+  const doc = pageDocument(options);
+  const ignorer = makeIgnorer(options.ignore);
+  let flow: TextFlow | undefined;
+  return {
+    doc,
+    ignorer,
+    flow: () => (flow ??= buildFlow(pageRoot(doc), ignorer.self)),
+  };
+}
 
 function nearestElement(range: Range): Element {
   let node: Node | null = range.commonAncestorContainer;
@@ -736,38 +855,60 @@ function commonPrefixLength(a: string, b: string): number {
   return n;
 }
 
+/** How well the text around flow index `at` matches the quote's prefix and suffix, as the two sides' match lengths. */
+function contextMatch(flow: TextFlow, at: number, exactLength: number, prefix: string, suffix: string) {
+  return {
+    before: commonSuffixLength(flow.text.slice(Math.max(0, at - prefix.length), at), prefix),
+    after: commonPrefixLength(flow.text.slice(at + exactLength, at + exactLength + suffix.length), suffix),
+  };
+}
+
+/** Distance between the centres of a range's box and the recorded anchor box, in document px. */
+function distanceToBox(doc: Document, range: Range, box: NoteBox): number {
+  const rect = range.getBoundingClientRect();
+  const scroll = scrollOf(doc);
+  const dx = rect.left + scroll.x + rect.width / 2 - (box.x + box.width / 2);
+  const dy = rect.top + scroll.y + rect.height / 2 - (box.y + box.height / 2);
+  return Math.hypot(dx, dy);
+}
+
 /**
  * Find a quote in the page. One occurrence is taken as it is (the text around
- * it may have changed). With several, the prefix and suffix decide: the best
- * score must beat the next, otherwise the quote is ambiguous and not used.
+ * it may have changed). With several, the prefix and suffix score them; among
+ * the best scores, the occurrence nearest the recorded box wins. Null only when
+ * the quote occurs nowhere.
  */
-function findQuote(doc: Document, quote: TextQuoteSelector, ignorer: Ignorer): Range | null {
+function findQuote(ctx: ResolveContext, quote: TextQuoteSelector, box: NoteBox): Range | null {
   const exact = normalizeTrim(quote.exact);
   if (!exact) return null;
-  const flow = buildFlow(pageRoot(doc), ignorer.self);
+  const flow = ctx.flow();
   const found = findAll(flow.text, exact);
   if (found.length === 0) return null;
 
-  let chosen: number | undefined;
-  if (found.length === 1) {
-    chosen = found[0];
-  } else {
+  let best = found;
+  if (found.length > 1) {
     const prefix = normalizeText(quote.prefix ?? "");
     const suffix = normalizeText(quote.suffix ?? "");
-    const scored = found
-      .map((at) => ({
-        at,
-        score:
-          commonSuffixLength(flow.text.slice(Math.max(0, at - prefix.length), at), prefix) +
-          commonPrefixLength(flow.text.slice(at + exact.length, at + exact.length + suffix.length), suffix),
-      }))
-      .sort((a, b) => b.score - a.score);
-    const best = scored[0];
-    const next = scored[1];
-    if (best && next && best.score > next.score) chosen = best.at;
+    const scored = found.map((at) => {
+      const m = contextMatch(flow, at, exact.length, prefix, suffix);
+      return { at, score: m.before + m.after };
+    });
+    const top = Math.max(...scored.map((s) => s.score));
+    best = scored.filter((s) => s.score === top).map((s) => s.at);
   }
-  if (chosen === undefined) return null;
-  return rangeFromFlow(doc, flow, chosen, chosen + exact.length);
+
+  let chosen: Range | null = null;
+  let chosenDistance = Infinity;
+  for (const at of best) {
+    const range = rangeFromFlow(ctx.doc, flow, at, at + exact.length);
+    if (!range) continue;
+    const distance = best.length > 1 ? distanceToBox(ctx.doc, range, box) : 0;
+    if (distance < chosenDistance) {
+      chosen = range;
+      chosenDistance = distance;
+    }
+  }
+  return chosen;
 }
 
 function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element | null {
@@ -788,44 +929,93 @@ function uniqueMatch(doc: Document, selector: string, ignorer: Ignorer): Element
 }
 
 /**
+ * A position-based selector (`:nth-of-type`) can land on a different element
+ * with the same text after something is inserted above it, and the fingerprint
+ * cannot tell. The quote's prefix and suffix can: the text around the quote
+ * inside the element must still match, next to the quote, on both sides.
+ * Without a quote, a prefix or a suffix there is nothing to check.
+ */
+function contextHolds(ctx: ResolveContext, element: Element, quote: TextQuoteSelector | undefined): boolean {
+  if (!quote) return true;
+  const prefix = normalizeText(quote.prefix ?? "");
+  const suffix = normalizeText(quote.suffix ?? "");
+  if (!prefix && !suffix) return true;
+  const exact = normalizeTrim(quote.exact);
+  if (!exact) return true;
+
+  const flow = ctx.flow();
+  const span = segmentSpan(flow, element);
+  if (!span) return true;
+  const inside = findAll(flow.text, exact).filter((at) => {
+    const index = segmentIndexAt(flow, at);
+    return index >= span.first && index <= span.last;
+  });
+  if (inside.length === 0) return true; // the quote is not in this element: nothing to compare
+  const needBefore = Math.min(prefix.length, CONTEXT_MATCH_CHARS);
+  const needAfter = Math.min(suffix.length, CONTEXT_MATCH_CHARS);
+  return inside.some((at) => {
+    const m = contextMatch(flow, at, exact.length, prefix, suffix);
+    return m.before >= needBefore && m.after >= needAfter;
+  });
+}
+
+/**
+ * The nearest element of a found range can be smaller than the element the
+ * note was drawn on (the link, not its card). Climb to the first ancestor that
+ * has the recorded tag and a width within the 0.5 to 2 clamp of the recorded
+ * box; with none, keep the nearest element.
+ */
+function climbToAnchor(nearest: Element, target: NoteTarget): Element {
+  const tag = target.element?.tag;
+  const width = target.box.width;
+  if (!tag || !(width > 0)) return nearest;
+  for (let node: Element | null = nearest; node && node.localName !== "html"; node = node.parentElement) {
+    if (node.localName !== tag) continue;
+    const ratio = node.getBoundingClientRect().width / width;
+    if (ratio >= MIN_SCALE && ratio <= MAX_SCALE) return node;
+  }
+  return nearest;
+}
+
+/**
  * Stage 4's seam. Called when the CSS selector matches exactly one element, its
  * fingerprint differs and the text quote was not found (or there is none): the
  * design's step 3, status `moved`. Stage 2 returns null, so the note is `lost`.
  * Stage 4 returns `{ status: "moved", element }` here, and nothing else in
- * `resolveTarget` has to change.
+ * `resolveOne` has to change.
  */
 function resolveMoved(_element: Element, _target: NoteTarget): ResolvedTarget | null {
   return null;
 }
 
-/**
- * Find a note's anchor again, in the design's order:
- * 1. the CSS selector matches one element and the fingerprint agrees: `exact`;
- * 2. the text quote is found: `text`, anchored to the range's nearest element;
- * 3. (stage 4) the selector matches but the content differs: `moved`;
- * 4. otherwise `lost`.
- */
-export function resolveTarget(target: NoteTarget, options: ResolveOptions = {}): ResolvedTarget {
-  const doc = pageDocument(options);
-  const ignorer = makeIgnorer(options.ignore);
+function resolveOne(target: NoteTarget, ctx: ResolveContext): ResolvedTarget {
+  const { doc, ignorer } = ctx;
   // No selector this library knows (none, or only types from a later doodl): lost, without a page walk.
   if (statusFromSelectors(target) === "lost") return { status: "lost" };
   const known = knownSelectors(target);
+  const quoteSelector = known.find((s): s is TextQuoteSelector => s.type === "TextQuoteSelector");
 
   let selected: Element | null = null;
+  let selectedBy = "";
   for (const selector of known) {
     if (selector.type !== "CssSelector") continue;
     selected = uniqueMatch(doc, selector.value, ignorer);
-    if (selected) break;
+    if (selected) {
+      selectedBy = selector.value;
+      break;
+    }
   }
-  if (selected && fingerprintOf(elementText(selected, ignorer.self)) === target.fingerprint) {
-    return { status: "exact", element: selected };
+  if (selected && fingerprintOf(elementText(selected, ignorer.self, FINGERPRINT_READ)) === target.fingerprint) {
+    // A position-based selector must also agree with the text around the quote.
+    if (!selectedBy.includes(":nth-of-type(") || contextHolds(ctx, selected, quoteSelector)) {
+      return { status: "exact", element: selected };
+    }
   }
 
   for (const selector of known) {
     if (selector.type !== "TextQuoteSelector") continue;
-    const range = findQuote(doc, selector, ignorer);
-    if (range) return { status: "text", element: nearestElement(range), range };
+    const range = findQuote(ctx, selector, target.box);
+    if (range) return { status: "text", element: climbToAnchor(nearestElement(range), target), range };
   }
 
   if (selected) {
@@ -833,4 +1023,30 @@ export function resolveTarget(target: NoteTarget, options: ResolveOptions = {}):
     if (moved) return moved;
   }
   return { status: "lost" };
+}
+
+/**
+ * Find the anchors of many notes again, in one pass: the page's text is built
+ * once, on the first note that needs it, and shared. Call this on load and on
+ * every reflow; one note at a time costs a whole-page walk per text match.
+ *
+ * Each note is resolved in the design's order:
+ * 1. the CSS selector matches one element and the fingerprint agrees: `exact`
+ *    (for a position-based selector, the text around the quote must agree too);
+ * 2. the text quote is found: `text`, at the nearest element of the range, or
+ *    the first ancestor of the recorded tag and size (an ambiguous quote takes
+ *    the occurrence nearest the recorded box);
+ * 3. (stage 4) the selector matches but the content differs: `moved`;
+ * 4. otherwise `lost`.
+ *
+ * The results are in the order of `targets`.
+ */
+export function resolveTargets(targets: readonly NoteTarget[], options: ResolveOptions = {}): ResolvedTarget[] {
+  const ctx = makeResolveContext(options);
+  return targets.map((target) => resolveOne(target, ctx));
+}
+
+/** One note: `resolveTargets` for a single target. */
+export function resolveTarget(target: NoteTarget, options: ResolveOptions = {}): ResolvedTarget {
+  return resolveTargets([target], options)[0] as ResolvedTarget;
 }
