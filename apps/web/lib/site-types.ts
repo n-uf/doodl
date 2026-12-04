@@ -14,7 +14,7 @@ export interface SitePage {
   file: string;
   /** navigation label: the link text the copy itself uses for this page */
   label: string;
-  kind: "home" | "hub" | "guide" | "compare";
+  kind: "home" | "hub" | "guide" | "compare" | "blog";
 }
 
 export const SITE_PAGES: readonly SitePage[] = [
@@ -25,6 +25,9 @@ export const SITE_PAGES: readonly SitePage[] = [
   { href: "/docs/react-drawing-canvas", file: "docs-react-drawing-canvas.md", label: "React drawing canvas", kind: "guide" },
   { href: "/docs/drawing-json-format", file: "docs-drawing-json-format.md", label: "Save a canvas drawing as JSON", kind: "guide" },
   { href: "/compare/react-pdf-annotation-libraries", file: "compare-react-pdf-annotation-libraries.md", label: "React PDF annotation libraries compared", kind: "compare" },
+  // the blog is linked from the footer of the left panel and from /docs, not listed in the panel's groups
+  { href: "/blog", file: "blog.md", label: "doodl blog", kind: "blog" },
+  { href: "/blog/annotate-a-web-page-with-javascript", file: "blog-annotate-a-web-page-with-javascript.md", label: "Annotate a web page with JavaScript", kind: "blog" },
 ];
 
 /** Reserved by the SEO plan: never built, never linked, never in the sitemap. Documentation only: no code reads this list. */
