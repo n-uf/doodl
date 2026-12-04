@@ -24,7 +24,7 @@ import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
 
 /** Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`). */
-const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col")}catch(e){}})()`;
+const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col");if(typeof p.sbw==="number"&&p.sbw>=220&&p.sbw<=480)s.style.setProperty("--sbw",p.sbw+"px")}catch(e){}})()`;
 
 /** The status chip with the pointer position in page units. It owns the pointer state, so a mouse move re-renders only the chip. */
 function PointerChip({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
