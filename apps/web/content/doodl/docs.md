@@ -67,7 +67,7 @@ For PDFs, add `@n-uf/doodl-react-pdf`, `react-pdf` and `pdfjs-dist`, and follow 
 ## Guides
 
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text): select text, mark it, read the words back, save the highlights. Also covers plain HTML text.
-- [Annotate a PDF in React](/docs/react-pdf-annotation): rectangles, ellipses, polygons, freehand lines and text over PDF pages, with load and save.
+- [Annotate a PDF in React](/docs/react-pdf-annotation): rectangles, ellipses, polygons, freehand lines and highlights over PDF pages, with load and save.
 - [React drawing canvas](/docs/react-drawing-canvas): the `<Doodl />` component, tools, style, undo and redo, with a table against react-sketch-canvas and react-canvas-draw.
 - [Save a canvas drawing as JSON](/docs/drawing-json-format): the `DrawingState` document, field by field, and a round trip.
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries): doodl next to react-pdf-highlighter, EmbedPDF and the commercial SDKs, with dates on every row.
