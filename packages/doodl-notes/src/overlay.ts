@@ -280,7 +280,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (state === "commenting") {
       // Keys typed in the overlay's own comment field are not the page's: not even a capture-phase shortcut sees them.
       if (origin instanceof Node && origin.getRootNode() === root) {
-        event.stopPropagation();
+        // Immediate: also hides it from listeners the page added to the window after the overlay was mounted.
+        event.stopImmediatePropagation();
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
           event.preventDefault();
           commentField?.submit();
@@ -306,7 +307,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** While the comment field is open: keyup and keypress from the field stop here too. */
   const onKeyOther = (event: KeyboardEvent): void => {
     const origin = event.composedPath()[0];
-    if (origin instanceof Node && origin.getRootNode() === root) event.stopPropagation();
+    if (origin instanceof Node && origin.getRootNode() === root) event.stopImmediatePropagation();
   };
   let listening = false;
   let listeningOther = false;
