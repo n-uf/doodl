@@ -5,8 +5,9 @@
   The page the overlay is tried on: a long article, a pricing grid whose
   buttons are the circling targets, and a global "/" shortcut that the comment
   field must never trigger. Reflows at 640 px (3 columns to 1).
-  Served by `pnpm --filter @n-uf/doodl-notes try`; the overlay bundle is
-  /overlay.js. Add ?nomount to load the page without the overlay.
+  Served by `pnpm --filter @n-uf/doodl-notes try`. The overlay is added by one
+  script tag at the end of the page: /embed.js, the same IIFE the package ships.
+  Add ?nomount to load the page without that tag (the server leaves it out).
 -->
 <style>
   *{box-sizing:border-box}
@@ -61,8 +62,9 @@
    document.addEventListener(type, function (e) { if (e.key === "/") window.__slashCapture++; }, true);
  });
 </script>
-<script src="/overlay.js"></script>
+<script src="/embed.js" data-key="Alt+Shift+D"></script>
 <script>
- if (!/[?&]nomount\b/.test(location.search)) window.overlay = window.doodlNotes.mount();
+ // The tests read the handle as window.overlay.
+ if (window.doodlNotes) window.overlay = window.doodlNotes;
 </script>
 </body></html>

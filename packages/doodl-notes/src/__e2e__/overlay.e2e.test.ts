@@ -283,14 +283,15 @@ for (const dpr of [1, 2]) {
       for (const p of bothPages) await p.setViewportSize({ width: 1440, height: 900 });
 
       // With no toggle key there is no overlay key listener at all while idle.
+      await mounted.page.evaluate(() => window.overlay!.unmount());
+      await mounted.page.addScriptTag({ url: "/overlay.js" });
       await mounted.page.evaluate(() => {
-        window.overlay!.unmount();
-        window.overlay = (window as any).doodlNotes.mount({ toggleKey: false });
+        window.overlay = (window as any).doodlNotesApi.mount({ toggleKey: false });
       });
       expect(await mounted.page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 1 });
 
       // Unmounting removes the host and the listener.
-      await mounted.page.evaluate(() => (window as any).doodlNotes.unmount());
+      await mounted.page.evaluate(() => (window as any).doodlNotesApi.unmount());
       expect(await mounted.page.locator("doodl-notes").count()).toBe(0);
       expect(mounted.errors).toEqual([]);
       expect(bare.errors).toEqual([]);
@@ -495,8 +496,9 @@ for (const dpr of [1, 2]) {
       expect(await page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 1 });
 
       // Again, while the comment field is open (it holds keyup and keypress listeners).
+      await page.addScriptTag({ url: "/overlay.js" });
       await page.evaluate(() => {
-        window.overlay = (window as any).doodlNotes.mount();
+        window.overlay = (window as any).doodlNotesApi.mount();
       });
       await startDrawing(page);
       await page.locator('button[data-tool="rect"]').click();
