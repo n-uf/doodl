@@ -227,6 +227,10 @@ export class Doodl {
   private _renderDriver: RenderDriver;
   private _historyDriver: HistoryDriver<DrawShape[]>;
   private _selectionDriver: SelectionDriver | null = null;
+  /** A pointer drag is in progress: its changes become one undo step at the end */
+  private _dragging = false;
+  /** The tracked shapes before the drag changed any; null until it does */
+  private _dragBase: DrawShape[] | null = null;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Performance optimization
@@ -750,6 +754,20 @@ export class Doodl {
       return shape;
     });
 
+    // An update that changes nothing (a click on a selected shape) is no step.
+    // A drag keeps its first pre-change snapshot and pushes it once, at the end.
+    if (
+      !this._dragBase &&
+      processedShapes.some(
+        (s) =>
+          JSON.stringify(s) !==
+          JSON.stringify(this._shapes.find((o) => o.id === s.id))
+      )
+    ) {
+      if (this._dragging) this._dragBase = this._createSnapshot();
+      else this._pushUndo();
+    }
+
     const updateMap = new Map(processedShapes.map((s) => [s.id, s]));
     this._shapes = this._shapes.map((s) => updateMap.get(s.id) ?? s);
 
@@ -774,6 +792,8 @@ export class Doodl {
     const style = config?.styleOverride ?? this._style;
     const context = this._getControllerContext();
 
+    this._dragging = true;
+    this._dragBase = null;
     const action = controller.onStart(point, style, modifiers, context);
     this._applyAction(action);
     this._requestRender();
@@ -796,6 +816,9 @@ export class Doodl {
 
     const action = controller.onEnd();
     this._applyAction(action);
+    if (this._dragBase) this._historyDriver.push(this._dragBase);
+    this._dragBase = null;
+    this._dragging = false;
     this._requestRender();
   }
 
@@ -925,6 +948,10 @@ export class Doodl {
     }
     this._previewShape = null;
     this._mouseDriver.cancel();
+    // A cancelled drag puts the shapes back and leaves no step
+    if (this._dragBase) this._restore(this._dragBase, true);
+    this._dragBase = null;
+    this._dragging = false;
     this._requestRender();
   }
 
@@ -1304,26 +1331,26 @@ export class Doodl {
 
   /** Undo last action */
   undo(): boolean {
-    if (this._readOnly) return false;
+    if (this._readOnly || this._dragging) return false;
     const previous = this._historyDriver.undo(this._createSnapshot());
     return previous !== null && this._restore(previous);
   }
 
   /** Redo last undone action */
   redo(): boolean {
-    if (this._readOnly) return false;
+    if (this._readOnly || this._dragging) return false;
     const next = this._historyDriver.redo(this._createSnapshot());
     return next !== null && this._restore(next);
   }
 
-  /** Put a history snapshot back as the tracked shapes (undo and redo) */
-  private _restore(snapshot: DrawShape[]): true {
+  /** Put a snapshot back as the tracked shapes (undo, redo, a cancelled drag) */
+  private _restore(snapshot: DrawShape[], keepSelection = false): true {
     // Preserve non-tracked shapes (e.g., backdrop shapes like search highlights)
     const nonTrackedShapes = this._shapes.filter(
       (s) => !filterTrackedShapes([s]).length
     );
     this._shapes = [...nonTrackedShapes, ...snapshot];
-    this._selectedIds.clear();
+    if (!keepSelection) this._selectedIds.clear();
 
     // Rebuild spatial index
     this._spatialIndex.rebuild(this._shapes);
@@ -1331,7 +1358,7 @@ export class Doodl {
     this._forceFullRedraw(); // History change - force full redraw
 
     this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", []);
+    if (!keepSelection) this._emit("selectionChange", []);
     this._emitStateChange();
     this._requestRender();
 
