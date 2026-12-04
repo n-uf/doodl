@@ -18,6 +18,7 @@ import {
   createRectShape,
   createTextShape,
   DEFAULT_TEXT_STYLE,
+  getShapeBounds,
   isPersisted,
   registerBuiltinShapes,
   type DrawShape,
@@ -65,6 +66,8 @@ interface HarnessProps {
   initial?: Record<number, DrawShape[]>;
   /** Extra shapes passed on top of a page's own (what a find overlay does) */
   overlay?: Record<number, DrawShape[]>;
+  /** Which pages are mounted (default both): a page leaving is what a page change or scroll virtualisation does */
+  show?: readonly number[];
 }
 
 const pages = [1, 2] as const;
@@ -82,7 +85,9 @@ function Harness(props: HarnessProps): React.ReactElement {
   seen.shapes = shapes;
   return (
     <Document file={props.file}>
-      {pages.map((n) => (
+      {pages
+        .filter((n) => (props.show ?? pages).includes(n))
+        .map((n) => (
         <PdfAnnotationPage
           key={n}
           pageNumber={n}
@@ -253,6 +258,27 @@ function canvasInk(
       };
 }
 
+/**
+ * How many pixels with ink there are inside a text shape's own bounds (its box
+ * shrunk by 3 px, so an outline drawn around it does not count)
+ */
+function inkInside(n: number, shape: TextShape, scale: number): number {
+  const c = layerCanvas(n)!;
+  const ctx = c.getContext("2d")!;
+  const ratio = c.width / c.getBoundingClientRect().width;
+  const b = getShapeBounds(shape, ctx);
+  const inset = 3;
+  const x0 = Math.round((b.x * scale + inset) * ratio);
+  const y0 = Math.round((b.y * scale + inset) * ratio);
+  const w = Math.round((b.width * scale - 2 * inset) * ratio);
+  const h = Math.round((b.height * scale - 2 * inset) * ratio);
+  if (w <= 0 || h <= 0) return 0;
+  const { data } = ctx.getImageData(x0, y0, w, h);
+  let count = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i]! > 64) count++;
+  return count;
+}
+
 function expectWithin(
   actual: { left: number; right: number },
   expected: { left: number; right: number },
@@ -404,7 +430,9 @@ describe("double-click edits placed text", () => {
       expect(editor()!.textContent).toBe("old words");
       // The text is out of the layer while it is edited, and the editor is
       // where it was (the left edge of the drawn text, within 1 px)
-      expect(canvasInk(2)).toBeNull();
+      // (the selection outline of the double-click's first click may leave a
+      // stray column at the old edge at a fractional zoom: it is not the text)
+      expect(inkInside(2, shape, scale)).toBe(0);
       expect(Math.abs(editorGlyphs(2).left - shape.x * scale)).toBeLessThanOrEqual(1);
       expect(
         Math.abs(editorGlyphs(2).left - (before as { left: number }).left)
@@ -469,6 +497,165 @@ describe("Escape cancels", () => {
     expect(editor()).toBeNull();
     expect(texts(1)).toStrictEqual([shape]);
     expect(canvasInk(1)).not.toBeNull();
+  });
+});
+
+/**
+ * Only the double-click event. The two clicks of a real double-click come
+ * first, and the core's select tool re-enforces the bounds on a click of
+ * selected text (it moves text that sits past the edge, a core matter), which
+ * would hide what the editor's own cancel and commit do.
+ */
+function dblclickEvent(c: HTMLCanvasElement, x: number, y: number): void {
+  const r = c.getBoundingClientRect();
+  c.dispatchEvent(
+    new MouseEvent("dblclick", {
+      bubbles: true,
+      clientX: r.left + x,
+      clientY: r.top + y,
+    })
+  );
+}
+
+describe("placed text past the page edge comes back exactly", () => {
+  // 12 monospace letters at 20 px are about 144 wide: from x = 250 on a 300 pt
+  // page the text runs past the edge. Loading leaves it; the bounds policy
+  // would move it (to about x = 128) if it were added as new.
+  const wide = (): TextShape => ({
+    ...createTextShape("abcdefghijkl", 250, 80, {
+      fontSize: 20,
+      fontFamily: "monospace",
+      style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+    }),
+    id: "edge",
+  });
+
+  it("Escape puts it back where it was", async () => {
+    const shape = wide();
+    await mount({ tool: "select", scale: 1, initial: { 2: [shape] } });
+    dblclickEvent(layerCanvas(2)!, 262, 90);
+    await nextFrames(2);
+    expect(editor()!.textContent).toBe("abcdefghijkl");
+    await userEvent.keyboard("{Escape}");
+    await nextFrames();
+    expect(texts(2)).toStrictEqual([shape]);
+  });
+
+  it("a double-click then Enter with no change does not move it", async () => {
+    const shape = wide();
+    await mount({ tool: "select", scale: 1, initial: { 2: [shape] } });
+    dblclickEvent(layerCanvas(2)!, 262, 90);
+    await nextFrames(2);
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+    expect(texts(2)).toStrictEqual([shape]);
+  });
+
+  it("new text typed past the edge is still held to the page", async () => {
+    await mount({
+      tool: "text",
+      scale: 1,
+      textStyle: style("left", { fontSize: 20 }),
+    });
+    await clickPage(2, 250, 80, 1);
+    await userEvent.keyboard("abcdefghijkl");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames();
+    expect(texts(2)).toHaveLength(1);
+    expect(texts(2)[0]!.x).toBeLessThan(250);
+  });
+});
+
+describe("the page goes away with an editor open", () => {
+  const placed = (): TextShape => ({
+    ...createTextShape("old words", 60, 80, {
+      fontSize: 22,
+      fontFamily: "monospace",
+      maxWidth: 400,
+      style: { ...DEFAULT_TEXT_STYLE, fill: "#cc0000" },
+    }),
+    id: "keep",
+    rotation: 0,
+  });
+
+  it("placed text being edited, nothing typed: it is still on the page", async () => {
+    const shape = placed();
+    await mount({ tool: "select", scale: 1, initial: { 2: [shape] } });
+    await userEvent.dblClick(layerCanvas(2)!, { position: { x: 72, y: 88 } });
+    await nextFrames(2);
+    expect(editor()).not.toBeNull();
+    expect(texts(2)).toHaveLength(0); // taken off the page for the edit
+    update({ tool: "select", scale: 1, show: [1] });
+    await nextFrames(4);
+    expect(pageEl(2)).toBeUndefined();
+    expect(texts(2)).toStrictEqual([shape]);
+  });
+
+  it("placed text being edited, words typed: they are kept (id, maxWidth, rotation too)", async () => {
+    const shape = placed();
+    await mount({ tool: "select", scale: 1, initial: { 2: [shape] } });
+    await userEvent.dblClick(layerCanvas(2)!, { position: { x: 72, y: 88 } });
+    await nextFrames(2);
+    await userEvent.keyboard("changed words");
+    update({ tool: "select", scale: 1, show: [1] });
+    await nextFrames(4);
+    expect(texts(2)).toStrictEqual([{ ...shape, text: "changed words" }]);
+    // the page comes back with the text on it
+    update({ tool: "select", scale: 1, show: [1, 2] });
+    await until(() => pageEl(2) && layerCanvas(2));
+    await nextFrames(6);
+    expect(canvasInk(2)).not.toBeNull();
+  });
+
+  it("new text being typed is kept", async () => {
+    await mount({ tool: "text", scale: 1, textStyle: style("left") });
+    await clickPage(2, 80, 60, 1);
+    await userEvent.keyboard("typed so far");
+    update({ tool: "text", scale: 1, textStyle: style("left"), show: [1] });
+    await nextFrames(4);
+    expect(texts(2).map((s) => s.text)).toStrictEqual(["typed so far"]);
+  });
+
+  it("nothing typed in a new editor: nothing is added, and nothing is left over", async () => {
+    await mount({ tool: "text", scale: 1, textStyle: style("left") });
+    await clickPage(2, 80, 60, 1);
+    update({ tool: "text", scale: 1, textStyle: style("left"), show: [1] });
+    await nextFrames(4);
+    // not even after the blur timer of the removed editor
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(texts(2)).toHaveLength(0);
+  });
+});
+
+describe("what a double-click may open, and the canvas after a zoom", () => {
+  it("a text that is not editable (behavior) is not opened", async () => {
+    const shape: TextShape = {
+      ...createTextShape("locked", 60, 80, {
+        fontSize: 22,
+        fontFamily: "monospace",
+      }),
+      id: "locked",
+      behavior: "anchored",
+    };
+    await mount({ tool: "select", scale: 1, initial: { 1: [shape] } });
+    await userEvent.dblClick(layerCanvas(1)!, { position: { x: 72, y: 88 } });
+    await nextFrames(2);
+    expect(editor()).toBeNull();
+    expect(texts(1)).toStrictEqual([shape]);
+  });
+
+  it("a canvas made by a zoom has the Text tool's pointer events (the overlay takes the click)", async () => {
+    await mount({ tool: "text", scale: 1 });
+    expect(layerCanvas(1)!.style.pointerEvents).toBe("none");
+    update({ tool: "text", scale: 1.5 });
+    await nextFrames(6);
+    expect(layerCanvas(1)!.style.pointerEvents).toBe("none");
+    update({ tool: "select", scale: 1.5 });
+    await nextFrames(3);
+    expect(layerCanvas(1)!.style.pointerEvents).toBe("auto");
+    update({ tool: "select", scale: 2 });
+    await nextFrames(6);
+    expect(layerCanvas(1)!.style.pointerEvents).toBe("auto");
   });
 });
 
@@ -579,6 +766,27 @@ describe("textStyle on a PDF page", () => {
     expect(reported.length).toBe(count);
   });
 
+  it("a render that changes textStyle and onTextStyleChange together reports to the new callback", async () => {
+    const toOld: TextStyle[] = [];
+    const toNew: TextStyle[] = [];
+    await mount({
+      tool: "text",
+      scale: 1,
+      textStyle: { fontSize: 18 },
+      onTextStyleChange: (s) => toOld.push(s),
+    });
+    update({
+      tool: "text",
+      scale: 1,
+      textStyle: { fontSize: 24 },
+      onTextStyleChange: (s) => toNew.push(s),
+    });
+    await nextFrames(3);
+    expect(toOld).toHaveLength(0);
+    expect(toNew.length).toBeGreaterThan(0);
+    expect(toNew.at(-1)!.fontSize).toBe(24);
+  });
+
   it("the text style survives a zoom (the layer is re-attached at the new size)", async () => {
     await mount({ tool: "text", scale: 1, textStyle: style("left", { fontSize: 20 }) });
     seen.controllers[1]!.setTextStyle({ fontSize: 28 });
@@ -629,8 +837,11 @@ describe("the text layer, the marker and find overlays on the page", () => {
     selection.removeAllRanges();
     selection.addRange(range);
     span.dispatchEvent(new MouseEvent("mouseup", { ...at, clientX: r.right - 2 }));
-    await nextFrames(4);
-    const marks = (seen.shapes[1] ?? []).filter((s) => s.type === "text-highlight");
+    // the marker finalises the selection a frame after the mouse-up
+    const marks = await until(() => {
+      const found = (seen.shapes[1] ?? []).filter((s) => s.type === "text-highlight");
+      return found.length > 0 ? found : null;
+    });
     expect(marks.length).toBeGreaterThan(0);
     expect(texts(1)).toHaveLength(0);
   });
