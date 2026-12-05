@@ -342,6 +342,45 @@ describe("the list of notes and the way to a note", () => {
     expect(errors).toEqual([]);
   });
 
+  it("keeps the tool keys, the colour keys and the toggle working from the dock while the list is open, and the toggle from a focused row", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator("h1"), "One");
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    // Add note: the focus goes to the pressed tool button, in the dock, with the list still open.
+    await page.locator(".dock .launcher").click();
+    await waitState(page, "drawing");
+    expect(await list(page).count()).toBe(1);
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.closest(".dock") !== null)).toBe(true);
+    const pressed = (selector: string) => page.locator(selector).getAttribute("aria-pressed");
+    expect(await pressed('.dock [data-tool="freehand"]')).toBe("true");
+    await page.keyboard.press("o");
+    expect(await pressed('.dock [data-tool="ellipse"]')).toBe("true");
+    expect(await pressed('.dock [data-tool="freehand"]')).toBe("false");
+    await page.keyboard.press("3");
+    expect(await page.locator(".dock .swatch").nth(2).getAttribute("aria-pressed")).toBe("true");
+    expect(await page.locator(".dock .swatch").nth(0).getAttribute("aria-pressed")).toBe("false");
+    // The toggle ends the session; the list stays open.
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => !(window as W).overlay!.adding);
+    expect(await list(page).count()).toBe(1);
+    expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("viewing");
+    // From a focused row of the list, at rest, the toggle starts a session (and the row's own keys are not the page's).
+    await rows(page).first().focus();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await list(page).count()).toBe(1);
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => !(window as W).overlay!.adding);
+    // A key typed on a row is hidden from the page (the fixture counts "/"), and the list's Esc still closes it.
+    await rows(page).first().focus();
+    await page.keyboard.press("/");
+    expect(await page.evaluate(() => [(window as any).__slash, (window as any).__slashCapture])).toEqual([0, 0]);
+    await page.keyboard.press("Escape");
+    expect(await list(page).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   it("closes with a button named Close notes list in its header, beside the grip and the title", async () => {
     const { page, errors } = await open();
     await addNote(page, page.locator("h1"), "One");
