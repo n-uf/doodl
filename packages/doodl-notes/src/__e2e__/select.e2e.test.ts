@@ -654,10 +654,13 @@ describe("Select, reshaping marks, undo and redo", () => {
       const { page, errors } = await open("", { colorScheme });
       await oneNote(page, "Make the button stand out");
       await page.mouse.move(300, 300);
+      await page.waitForTimeout(400);
       await shot(page, `${colorScheme}-dock-undo-redo`);
 
       await startAdding(page);
       await page.keyboard.press("v");
+      // (The bar grows into the adding one in 200 ms: the picture is taken once it has.)
+      await page.waitForTimeout(400);
       await shot(page, `${colorScheme}-adding-select`);
 
       await page.keyboard.press("b");
