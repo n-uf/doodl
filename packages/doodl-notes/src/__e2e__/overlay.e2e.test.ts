@@ -234,10 +234,11 @@ for (const dpr of [1, 2]) {
       expect(without.keys).toEqual({ keydown: 1 });
       expect(withOverlay.keys).toEqual({ keydown: 2 });
 
-      // A draw session adds the core's listeners; leaving it removes every one.
+      // A draw session adds no key listener: the core is given no keyboard (undo, redo and Esc are the overlay's, read by
+      // the one listener that is there), so one Ctrl+Z means one thing.
       await startDrawing(mounted.page);
       const during = await mounted.page.evaluate(() => window.__keyListeners!());
-      expect(during.keydown).toBeGreaterThan(2);
+      expect(during).toEqual({ keydown: 2 });
       await mounted.page.keyboard.press("Escape");
       expect(await state(mounted.page)).toBe("idle");
       expect(await mounted.page.evaluate(() => window.__keyListeners!())).toEqual({ keydown: 2 });
