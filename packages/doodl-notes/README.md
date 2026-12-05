@@ -24,8 +24,16 @@ One script tag, before the page's own scripts (see "Known limits"):
 
 It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes are optional:
 
-- `data-key`: the key that starts and leaves draw mode (default `Alt+Shift+D`). `off` leaves only the buttons, and then
-  the overlay listens for no key while idle.
+- `data-key`: the key that starts and ends adding notes (default `Alt+Shift+D`). `off` turns off the toggle only: the
+  buttons stay, and the overlay listens for no key while idle.
+- `data-keys`: `off` turns off **every** keyboard shortcut for everyone on the site: the toggle, the tool and colour
+  keys and the window-level Escape. The overlay then attaches no `keydown` listener to the window or the document
+  (adding starts with the Add note button, and the tooltips name no key). The keys inside the overlay's own parts, which
+  act only where the person already is (Escape and Ctrl/⌘+Enter in a comment, the arrows in a menu), stay on. In code:
+  `keys: false` in `mount()` and `keys={false}` on `<DoodlNotes />`. A draw session still has the core's own key
+  listener (undo, delete) while a stroke can be drawn; the overlay adds none. A person can turn the shortcuts off for
+  themselves too, with the "Keyboard shortcuts" switch in the dock's menu (remembered per site; with `data-keys="off"`
+  it shows as off and disabled, "Turned off by this site").
 - `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference).
 
 `embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`). One overlay at most is
@@ -50,7 +58,7 @@ import { DoodlNotes } from "@n-uf/doodl-notes/react";
 
 ### The React entry
 
-`@n-uf/doodl-notes/react` exports `<DoodlNotes />`, which takes `mount()`'s options (`toggleKey`, `launcher`, `theme`,
+`@n-uf/doodl-notes/react` exports `<DoodlNotes />`, which takes `mount()`'s options (`toggleKey`, `keys`, `launcher`, `theme`,
 `document`, `onChange`) and `enabled` (default `true`). It loads the overlay with a dynamic `import()` and wraps
 `mount()` and `unmount()` in an effect: nothing runs on the server or at build time, StrictMode's double effect and a
 quick unmount mount nothing twice, and 100 mount and unmount cycles leave no listener, timer, observer or node behind
@@ -65,35 +73,47 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 ## Use it
 
-1. Press Alt+Shift+D (or "Add a note"; its tooltip names the key), pick a colour, and draw one mark: a pen stroke, an
-   oval or a box (P, O and B pick the tool). Escape leaves draw mode. The tool and the colour you chose stay chosen for
-   the next note.
+The overlay is one small bar, the **dock**, at the bottom right of the page: a grip, **Add note** (the one filled
+button), "N notes" (hidden at 0, with an amber dot when a note is not found) and, once there are notes, **Copy for
+agent** with an arrow for the rest (a "⋯" menu when there are none).
+
+1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
+   the drawing bar, with the tools Pen, Oval, Box and Highlight (P, O, B and H), six colour dots (1 to 6: red, orange,
+   yellow, green, blue, purple) and **Done**, and the focus moves to it. Draw one mark: a pen stroke, an oval or a box.
+   Each tool keeps its own last colour (Highlight stays yellow), and the next session starts with the tool and colour
+   you left.
 2. The mark is the note: the comment box opens as soon as the stroke ends. Type a comment and press "Add note" (the
-   main button, on the right; or Ctrl/Cmd+Enter). "Discard" (on the left; or Escape) drops the mark. One note is one
-   mark; a notes file with several marks in a note still loads and is drawn.
+   main button, on the right; or Ctrl/Cmd+Enter), and you are back to drawing the next one, with the same tool and
+   colour: no need to touch the dock between notes. "Discard" (on the left; or Escape) drops the mark. **Done**, or
+   Escape while no comment box is open, ends the session; Escape steps back one level at a time (the comment box, then
+   the session). One note is one mark; a notes file with several marks in a note still loads and is drawn.
 3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
    the status line for a few seconds) and Done (Escape). Click the comment (or press Enter on it) to edit it in place:
    it becomes a field that grows with the text, with a small Save button in its corner; Ctrl/⌘+Enter saves, Escape
    cancels, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
-   opened and read (its button says Close), not changed. The "Notes (N)" button lists every
+   opened and read (its button says Close), not changed. The "N notes" button lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
-4. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
-   `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file, and "Copy link" copies a
-   link that opens the notes on the page (see "Share by a link").
-5. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
+4. Once there are notes, "Copy for agent" copies the brief to the clipboard (the button says "Copied" for a moment).
+   Its arrow opens the rest: "Download brief (.md)", "Copy share link" (see "Share by a link"), "Download notes file
+   (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the "Keyboard
+   shortcuts" switch.
+5. "Import notes…" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
-A note has one of six colours (red, orange, green, blue, purple, pink), chosen in the draw bar before drawing or changed
-in the open note (a highlight's row also has its own yellow). It is the optional `color` field of the note in the notes
+The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or
+starting a note) hides it for good on that origin.
+
+A note has one of six colours (red, orange, yellow, green, blue, purple), chosen in the dock before drawing or changed
+in the open note. It is the optional `color` field of the note in the notes
 JSON, as `#rrggbb`. A note without one (an older file, an older share link) has the default of its kind, shown the same
 everywhere (the marks, the badge, the colour dots, the swatches): red for a drawing, yellow for a highlight. An explicit
 colour is kept as it is, red on a highlight included, and a value that is not `#rrggbb` reads as no colour. The
 colour is kept by export, import and share links. (The agent brief does not mention it.) The comment box and the open
 note have their frame and focus ring in the note's colour.
 
-To note a piece of text instead of drawing, press "Highlight text" (the button stays pressed while the mode is on),
-select the words on the page as you always do, and let go of the mouse: the selection becomes a **highlight note**
-(Escape, or the button again, leaves the mode). Nothing on the page changes while you do it: no cursor, no inline
+To note a piece of text instead of drawing, pick the Highlight tool in the bar (or press H), select the words on the
+page as you always do, and let go of the mouse: the selection becomes a **highlight note**, and the session goes on
+(Done, or Escape, ends it). Nothing on the page changes while you do it: no cursor, no inline
 style, no cover over the text. A selection that starts or ends in a field or an editable region, or is made while
 one has the focus, is never read, and the text of one in the middle of a selection is left out of it.
 
@@ -152,7 +172,7 @@ Each note is found on the page again when it loads and after every reflow. What 
 
 ### Files
 
-"Download notes" writes the notes (with each note's status at that moment); "Import notes" reads one back, from a file
+"Download notes file (.json)" in the dock's menu writes the notes (with each note's status at that moment); "Import notes…" reads one back, from a file
 or pasted JSON, through `parseNotes`, and merges it into the notes of the current path **by note id**:
 
 - an id that is not on the page yet is added;
@@ -169,7 +189,7 @@ tab added to the page in the meantime are not wiped.
 
 ### Share by a link
 
-"Copy link" copies the page's own address plus `#doodl=` and the notes: the notes JSON (the same v1 format, no field
+"Copy share link" in the dock's menu copies the page's own address plus `#doodl=` and the notes: the notes JSON (the same v1 format, no field
 added or changed), with coordinates in whole px and freehand paths simplified at 1 px, deflated with the browser's
 `CompressionStream("deflate-raw")` and written as base64url. A page of 20 notes (pens, ovals, boxes and highlights drawn
 with the mouse) comes to about 4,000 characters.
@@ -217,14 +237,16 @@ The notes JSON is attached under it.
 
 `mount(options?)` puts a shadow-DOM host on the page and returns a handle; `unmount()` removes everything it added.
 
-- Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `launcher` (`false` hides the buttons), `theme`,
-  `onChange`.
-- Handle: `toggle()`, `startDrawing()`, `startHighlighting()` (again, or `stopDrawing()`, leaves it),
-  `stopDrawing()`, `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,
+- Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `keys` (`false` turns every shortcut off:
+  no key listener on the window or the document), `launcher` (`false` hides the dock when no notes are being added),
+  `theme`, `onChange`.
+- Handle: `toggle()` (starts an adding session, or ends it), `startDrawing()`, `startHighlighting()` (the Highlight tool;
+  the session goes on after each note until `stopDrawing()`, Done or Escape), `stopDrawing()`, `adding` (true while a
+  session is on), `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,
   `downloadBrief()`, `downloadNotes()`, `getLink()` (the share link, or `undefined` with no notes or over 8,000
   characters), `copyLink()`, `importNotes(text)`, `save()`, `unmount()`.
-  `state` is `idle`, `drawing`, `highlighting` (waiting for a selection), `commenting`, `importing` (the import panel
-  is open) or `viewing` (the list of notes, or one open note, is shown).
+  `state` is `idle` (no session), `drawing`, `highlighting` (waiting for a selection) and `commenting` (inside a
+  session), `importing` (the import panel is open) or `viewing` (the list of notes, or one open note, is shown).
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
   `history` is patched (a share link's fragment is removed with one `replaceState` at mount), the only key listener on the window is the toggle key's `keydown` (none with
   `toggleKey: false`), and nothing runs per frame. The path check is one timer every 500 ms.
