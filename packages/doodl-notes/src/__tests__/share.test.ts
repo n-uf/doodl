@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { parseNotes, serializeNotes } from "../notes";
-import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, takeFragment } from "../share";
+import { LINK_KEY, MAX_LINK_CHARS, NEAR_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "../share";
 import { pageWith } from "./fixtures/link-notes";
 
 type Points = { x: number; y: number }[];
@@ -130,6 +130,30 @@ describe("a page with 20 notes", () => {
   it("is over the limit for a page with far more", async () => {
     const payload = await encodeLink(serializeNotes(compactForLink(pageWith(80)), 0));
     expect(payload.length + LINK_KEY.length + 30).toBeGreaterThan(MAX_LINK_CHARS);
+  });
+});
+
+describe("linkVerdict", () => {
+  it("says nothing of the size up to the near mark", () => {
+    for (const length of [1, 3000, NEAR_LINK_CHARS]) expect(linkVerdict(length)).toEqual({ size: "ok", message: "Copied the link." });
+  });
+
+  it("says how near a link is to the limit once it is over 6,000 characters (it is still made)", () => {
+    for (const length of [NEAR_LINK_CHARS + 1, 7000, MAX_LINK_CHARS]) {
+      const verdict = linkVerdict(length);
+      expect(verdict.size).toBe("near");
+      expect(verdict.message).toBe(
+        `Copied the link. It is ${length.toLocaleString("en-US")} of the 8,000 characters a link may have: a few more notes and it will be too long to share.`,
+      );
+    }
+  });
+
+  it("names both numbers over the limit", () => {
+    expect(linkVerdict(9214)).toEqual({
+      size: "over",
+      message: "This link would be 9,214 characters; links are limited to 8,000 so chat and email apps don't cut them.",
+    });
+    expect(linkVerdict(MAX_LINK_CHARS + 1).size).toBe("over");
   });
 });
 

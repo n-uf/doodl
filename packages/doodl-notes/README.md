@@ -154,9 +154,10 @@ with the mouse) comes to about 4,000 characters.
 > Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link
 > can end up in chat logs and browser history, and scripts on the page may record the address.
 
-(The button's tooltip says this, and so does the message after the copy.) A link over 8,000 characters is refused with
-a pointer to "Download notes", the file export. It carries the page's full address, query string included, so read it
-before you send it.
+(The button's tooltip says this, and so does the message after the copy. The tooltip also names the size limit.) A link
+over 8,000 characters is refused: the message names both numbers and carries a "Download notes" button (the file
+export), and it stays until it is clicked away. A link over 6,000 characters is still copied, and the message says how
+close it is to the 8,000. It carries the page's full address, query string included, so read it before you send it.
 
 Opening a link:
 
