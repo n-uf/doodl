@@ -400,3 +400,134 @@ describe("PageAnnotationLayer: pages at different scales", () => {
     expect(c1.canUndo()).toBe(false);
   });
 });
+
+/**
+ * A page with a text layer of one positioned span (as pdf.js makes), at the
+ * scale: the marker (text-highlight tool) reads the selection of it.
+ */
+function TextPage(props: {
+  scale: number;
+  controllerRef: React.MutableRefObject<PageAnnotationController | null>;
+}): React.ReactElement {
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  const [shapes, setShapes] = useState<DrawShape[]>([]);
+  const { scale } = props;
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: Math.round(PAGE_W * scale),
+        height: Math.round(PAGE_H * scale),
+        background: "#fff",
+      }}
+    >
+      <div
+        ref={setLayer}
+        className="textLayer"
+        data-testid="text-layer"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: Math.round(PAGE_W * scale),
+          height: Math.round(PAGE_H * scale),
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            left: 20 * scale,
+            top: 60 * scale,
+            fontSize: 20 * scale,
+            fontFamily: "monospace",
+            whiteSpace: "pre",
+            color: "#000",
+          }}
+        >
+          Hello zoomed world
+        </span>
+      </div>
+      <PageAnnotationLayer
+        pageWidth={PAGE_W}
+        pageHeight={PAGE_H}
+        scale={scale}
+        tool="text-highlight"
+        shapes={shapes}
+        onShapesChange={setShapes}
+        textLayerElement={layer}
+        controllerRef={props.controllerRef}
+        style_={{ position: "absolute" }}
+      />
+    </div>
+  );
+}
+
+describe("PageAnnotationLayer: the text marker after a zoom", () => {
+  /** The gesture the marker listens for: mouse-down on the text layer, a selection in it, mouse-up. */
+  async function markText(host: HTMLElement): Promise<void> {
+    const span = host.querySelector<HTMLElement>("[data-testid=text-layer] span")!;
+    const r = span.getBoundingClientRect();
+    const at = { bubbles: true, clientX: r.left + 2, clientY: r.top + r.height / 2 };
+    span.dispatchEvent(new MouseEvent("mousedown", at));
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    span.dispatchEvent(new MouseEvent("mouseup", { ...at, clientX: r.right - 2 }));
+    await nextFrames(4);
+    selection.removeAllRanges();
+  }
+
+  const highlights = (c: PageAnnotationController): DrawShape[] =>
+    c.getShapes().filter((s) => s.type === "text-highlight");
+
+  const extent = (shape: DrawShape): { left: number; right: number } => {
+    const rects = (shape as unknown as { rects: Array<{ x: number; width: number }> }).rects;
+    return {
+      left: Math.min(...rects.map((r) => r.x)),
+      right: Math.max(...rects.map((r) => r.x + r.width)),
+    };
+  };
+
+  it("marks text at the new scale, in page units, and keeps the history", async () => {
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0;width:700px";
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const ref = { current: null as PageAnnotationController | null };
+    try {
+      flushSync(() => root.render(<TextPage scale={1} controllerRef={ref} />));
+      await nextFrames(4);
+      const controller = ref.current!;
+      await markText(host);
+      expect(highlights(controller)).toHaveLength(1);
+      const before = extent(highlights(controller)[0]!);
+      expect(before.right - before.left).toBeGreaterThan(100);
+
+      flushSync(() => root.render(<TextPage scale={2} controllerRef={ref} />));
+      await nextFrames(4);
+      expect(ref.current).toBe(controller);
+      expect(highlights(controller)).toHaveLength(1);
+      expect(controller.canUndo()).toBe(true);
+
+      // the same text marked again at 2x: the same page units (not doubled)
+      await markText(host);
+      const marks = highlights(controller);
+      expect(marks.length).toBeGreaterThanOrEqual(1);
+      const all = marks.map(extent);
+      const left = Math.min(...all.map((e) => e.left));
+      const right = Math.max(...all.map((e) => e.right));
+      expect(left).toBeCloseTo(before.left, 0);
+      expect(right).toBeGreaterThan(before.right - 3);
+      expect(right).toBeLessThan(before.right + 3);
+
+      // the history is the marker's own steps: undo takes them back one by one
+      expect(controller.undo()).toBe(true);
+      expect(controller.canUndo()).toBe(true);
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  });
+});
