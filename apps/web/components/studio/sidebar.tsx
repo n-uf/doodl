@@ -250,6 +250,19 @@ export function Sidebar({ api }: { api: StudioApi }) {
         </div>
       </div>
 
+      <nav className="sblinks" aria-label="doodl links">
+        <a href="/docs">Docs</a>
+        <a href="https://github.com/n-uf/doodl" rel="noopener" target="_blank">
+          GitHub
+        </a>
+        <a href="https://www.npmjs.com/package/@n-uf/doodl" rel="noopener" target="_blank">
+          npm
+        </a>
+        <a href="https://n-uf.com" rel="noopener" target="_blank">
+          n-uf
+        </a>
+      </nav>
+
       <div className="sbbot">
         <button
           type="button"
