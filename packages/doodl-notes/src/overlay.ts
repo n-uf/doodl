@@ -56,7 +56,7 @@ import type { DrawSession } from "./draw-session";
 import { escapeDrag, nudgeKey } from "./drag";
 import { createHistory } from "./history";
 import type { Step } from "./history";
-import { colorIndexOf, focusIsOurs, isBareKey, isEditable } from "./keys";
+import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
 import { openMenu } from "./menu";
 import type { Menu, MenuItem } from "./menu";
@@ -1070,6 +1070,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Esc, one level at a time: the list when the focus is in it, the menu, an open note's edit or the note, the comment field, then the session. */
   function stepBack(): void {
+    // A move or a resize under way (the pointer is down) is what Esc cancels: the marks go back, the selection stays.
+    if (session?.cancelGesture()) return cancelledMarks();
     if (focusInList()) closeList(true);
     else if (menu) closeMenu(true);
     else if (state === "viewing" && viewer) viewer.dismiss();
@@ -1433,6 +1435,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     }
   }
 
+  /** A move or resize was cancelled (Esc): the pin goes back to the mark, and the boxes beside it too. */
+  function cancelledMarks(): void {
+    for (const id of shownIds) layer.shift(id, undefined);
+    if (pending && session) {
+      const box = shapesBox(session.shapes().filter((shape) => noteIdOf(shape.id) === pending!.id));
+      if (box) commentField?.follow(box);
+    }
+    selCard?.place();
+  }
+
   /** A note with its marks (viewport px) anchored on the page again: what they enclose or touch now. */
   function reanchor(note: Note, marks: DrawShape[]): Note | undefined {
     if (!session) return undefined;
@@ -1520,10 +1532,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * Undo and redo from the keyboard, under the same rule as every other key (see `keys.ts`): focus is the overlay's or
    * nobody's, the target is not a field (not the page's, and not the overlay's own comment fields, where Ctrl+Z stays the
    * text's own), no auto-repeat, and there is a step to undo or redo now. Anything else is left to the page, untouched.
+   * One more, the conservative reading of "doodl's keys never interfere with the site": while no adding session is on, the
+   * keys act only when the focus is inside the overlay (a site with a Ctrl+Z of its own on the document keeps it whenever
+   * doodl is not in use); during a session they also act from the body.
    */
   function historyKey(event: KeyboardEvent, origin: EventTarget | undefined): boolean {
     const kind = historyKeyOf(event);
     if (!kind || event.repeat || !stepAllowed() || !focusIsOurs(doc, host, root) || isEditable(doc, origin)) return false;
+    if (!adding && deepActive(doc)?.getRootNode() !== root) return false;
     if (!(kind === "undo" ? history.peekUndo() : history.peekRedo())) return false;
     handled.add(event);
     event.preventDefault();
@@ -1560,6 +1576,25 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         event.stopPropagation();
         if (found) pickTool(found.tool);
         else pickColor(COLORS[at]!.value);
+        return;
+      }
+    }
+    // Select: Delete or Backspace deletes the note whose mark is selected (one step of the history, as the button in its
+    // box does). The same rule as the keys above: a bare key, not repeated, the focus the overlay's or nobody's, never in a field.
+    if (
+      adding &&
+      state === "drawing" &&
+      tool === "select" &&
+      (event.key === "Delete" || event.key === "Backspace") &&
+      isBareKey(event) &&
+      focusIsOurs(doc, host, root) &&
+      !isEditable(doc, origin)
+    ) {
+      const ids = [...new Set((session?.selection() ?? []).map(noteIdOf))];
+      if (ids.length === 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        remove(ids[0]!);
         return;
       }
     }

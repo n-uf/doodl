@@ -93,6 +93,11 @@ export interface DrawSession {
    * stays usable, and the wheel scrolls it).
    */
   setThrough(on: boolean): void;
+  /**
+   * Esc during a move or a resize: the marks go back to what they were when the press began, the selection is kept, and
+   * the release that follows changes nothing. False when no press is under way.
+   */
+  cancelGesture(): boolean;
   /** The ids selected. */
   selection(): string[];
   /** Nothing selected. */
@@ -343,6 +348,16 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       loading = false;
       // One event for the selection, the final one (not the empty one that loading the marks makes first).
       if (notify) options.onSelect?.(ids);
+    },
+    cancelGesture() {
+      if (!gesture || destroyed) return false;
+      gesture = null;
+      win.removeEventListener("mouseup", onMouseUp);
+      // The core puts every shape the press touched back (and lets go of the pointer) when its tool changes; the
+      // selection stays.
+      doodl.setTool("freehand");
+      doodl.setTool("select");
+      return true;
     },
     setThrough(on) {
       if (on === through) return;
