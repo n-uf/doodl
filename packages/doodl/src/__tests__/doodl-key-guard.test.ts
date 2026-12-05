@@ -337,6 +337,58 @@ describe("keys aimed at the host page's own elements are left completely alone",
       check(wrapper, doodl, canvas);
     });
 
+    test("a closed root with the canvas and an input side by side: keys typed in the input stay with it", () => {
+      const wrapper = document.createElement("closed-board");
+      wrapper.tabIndex = 0;
+      let input!: HTMLInputElement;
+      const { doodl, canvas } = setup(wrapper, (c) => {
+        const root = closedRoots.get(wrapper) as ShadowRoot;
+        input = document.createElement("input");
+        root.append(c, input);
+      });
+      canvas.tabIndex = 0;
+      const rest = () => doodl.getShapes();
+
+      // focus in the input: the key reaches the window retargeted to the host
+      input.focus();
+      expect((closedRoots.get(wrapper) as ShadowRoot).activeElement).toBe(input);
+      doodl.select(["a"]);
+      for (const [key, init] of [
+        ["Backspace", {}],
+        ["Delete", {}],
+        ["z", { ctrlKey: true }],
+        ["Escape", {}],
+      ] as const) {
+        expect(press(input, key, init), `${key} in the input`).toBe(false);
+      }
+      expect(rest()).toHaveLength(1);
+      expect(doodl.getSelectedIds()).toEqual(["a"]);
+
+      // a gesture under way: Escape typed in the input is not the instance's
+      down(canvas, 200, 200);
+      expect(press(input, "Escape")).toBe(false);
+      canvas.focus(); // still going: with focus on the canvas Escape cancels it
+      expect(press(canvas, "Escape")).toBe(true);
+      expect(rest()).toHaveLength(1);
+
+      // focus on the canvas, then on the host itself: the keys work as before
+      canvas.focus();
+      expect(press(canvas, "Delete")).toBe(true);
+      expect(rest()).toHaveLength(0);
+      expect(press(canvas, "z", { ctrlKey: true })).toBe(true);
+      expect(rest()).toHaveLength(1);
+
+      (document.activeElement as HTMLElement | null)?.blur();
+      input.blur();
+      wrapper.focus();
+      doodl.select(["a"]);
+      expect(press(wrapper, "Delete")).toBe(true);
+      expect(rest()).toHaveLength(0);
+      expect(press(wrapper, "z", { ctrlKey: true })).toBe(true);
+      down(canvas, 200, 200);
+      expect(press(wrapper, "Escape")).toBe(true);
+    });
+
     test("a custom element with the canvas in an open shadow root", () => {
       const wrapper = document.createElement("open-board");
       wrapper.tabIndex = 0;
