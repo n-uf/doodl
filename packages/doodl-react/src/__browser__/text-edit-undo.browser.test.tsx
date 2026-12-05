@@ -8,9 +8,11 @@
 
 import { userEvent } from "@vitest/browser/context";
 import {
+  createRectShape,
   createTextShape,
   DEFAULT_TEXT_STYLE,
   registerBuiltinShapes,
+  type Doodl as DoodlCore,
   type DrawShape,
   type TextShape,
 } from "@n-uf/doodl";
@@ -62,6 +64,19 @@ function dblclickEvent(x: number, y: number): void {
   );
 }
 
+/** A find match, as `use-pdf-find` makes it: temporary, nothing the person made */
+const FIND_BEHAVIOR = {
+  persisted: false,
+  selectable: false,
+  editable: false,
+  tracked: false,
+  deletable: false,
+  zOrder: 30,
+  styleMode: "normal" as const,
+};
+const match = (id: string, x = 200): DrawShape =>
+  ({ ...createRectShape(x, 20, 40, 14), id, behavior: FIND_BEHAVIOR }) as DrawShape;
+
 const placed = (text = "old words", x = 60): TextShape => ({
   ...createTextShape(text, x, 80, {
     fontSize: 22,
@@ -85,6 +100,12 @@ interface Surface {
   selected: () => string[];
   /** The host replaces the whole drawing (another page, a load) */
   replace: (shapes: DrawShape[]) => void;
+  /** Ids of every shape the instance holds, temporary ones included */
+  allIds: () => string[];
+  /** A temporary shape appears (a find match, a backdrop), as `use-pdf-find` does it */
+  addTemporary: (shape: DrawShape) => void;
+  /** The host adds a persisted shape */
+  addPersisted: (shape: DrawShape) => void;
 }
 
 interface HostKind {
@@ -149,6 +170,9 @@ const hosts: HostKind[] = [
         select: (ids) => d().select(ids),
         selected: () => d().getSelectedIds(),
         replace: (shapes) => d().setShapes(shapes),
+        allIds: () => d().getAllShapes().map((x) => x.id),
+        addTemporary: (shape) => d().setShapesByBehavior("backdrop", [shape]),
+        addPersisted: (shape) => d().addShape(shape),
       };
     },
   },
@@ -159,6 +183,8 @@ const hosts: HostKind[] = [
       flushSync(() => root.render(<LayerHarness initial={shapes} />));
       await nextFrames(4);
       const c = (): PageAnnotationController => layerSeen.controller!;
+      const core = (): DoodlCore =>
+        (c() as unknown as { _doodl: DoodlCore })._doodl;
       return {
         texts: () => textsOf(c().getShapes()),
         canUndo: () => c().canUndo(),
@@ -168,6 +194,10 @@ const hosts: HostKind[] = [
         select: (ids) => c().select(ids),
         selected: () => c().getSelectedIds(),
         replace: (shapes) => c().setShapes(shapes),
+        allIds: () => core().getAllShapes().map((x) => x.id),
+        // `use-pdf-find` reaches the engine like this (the controller has no API for it)
+        addTemporary: (shape) => core().setShapesByBehavior("backdrop", [shape]),
+        addPersisted: (shape) => c().addShape(shape),
       };
     },
   },
@@ -307,8 +337,11 @@ describe.each(hosts)("a text edit is one undo step: $name", (h) => {
   describe("the host replaces the drawing while the editor is open (another page, a load)", () => {
     const other = (): TextShape => ({ ...placed("other page", 200), id: "other" });
 
+    // the page has another persisted shape, so the drawing can be told apart
+    const neighbour = (): TextShape => ({ ...placed("neighbour", 200), id: "neighbour" });
+
     it("Enter: the edited text is dropped, not carried into the new drawing", async () => {
-      const s = await h.mount([placed()]);
+      const s = await h.mount([placed(), neighbour()]);
       dblclickEvent(72, 90);
       await nextFrames(2);
       await userEvent.keyboard("typed for the old page");
@@ -322,7 +355,7 @@ describe.each(hosts)("a text edit is one undo step: $name", (h) => {
     });
 
     it("Escape: the hidden text is dropped too", async () => {
-      const s = await h.mount([placed()]);
+      const s = await h.mount([placed(), neighbour()]);
       dblclickEvent(72, 90);
       await nextFrames(2);
       s.replace([other()]);
@@ -333,7 +366,7 @@ describe.each(hosts)("a text edit is one undo step: $name", (h) => {
     });
 
     it("an empty drawing replaces it: nothing comes back", async () => {
-      const s = await h.mount([placed(), other()]);
+      const s = await h.mount([placed(), neighbour()]);
       dblclickEvent(72, 90);
       await nextFrames(2);
       s.replace([]);
@@ -341,6 +374,103 @@ describe.each(hosts)("a text edit is one undo step: $name", (h) => {
       await userEvent.keyboard("{Escape}");
       await nextFrames(3);
       expect(s.texts()).toHaveLength(0);
+    });
+
+    it("the only text on the page is never dropped on a guess: it is kept, with its typed words", async () => {
+      const s = await h.mount([placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      await userEvent.keyboard("typed words");
+      s.replace([other()]);
+      await nextFrames(2);
+      await userEvent.keyboard("{Enter}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => [t.id, t.text])).toStrictEqual([
+        ["keep", "typed words"], // it was the first shape, and goes back first
+        ["other", "other page"],
+      ]);
+    });
+  });
+
+  describe("temporary shapes (find matches, backdrops) never cost the person's text", () => {
+    it("the only text and a find match on the page: Enter keeps the text with its new words", async () => {
+      const s = await h.mount([match("m1"), placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      await userEvent.keyboard("new words");
+      await userEvent.keyboard("{Enter}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => [t.id, t.text])).toStrictEqual([["keep", "new words"]]);
+      expect(s.allIds()).toContain("m1");
+      s.undo();
+      expect(s.texts().map((t) => t.text)).toStrictEqual(["old words"]);
+    });
+
+    it("the only text and a find match: Escape puts the text back exactly", async () => {
+      const original = placed();
+      const s = await h.mount([match("m1"), original]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      await userEvent.keyboard("{Escape}");
+      await nextFrames(3);
+      expect(s.texts()).toStrictEqual([original]);
+      expect(s.canUndo()).toBe(false);
+    });
+
+    it("find matches that appear while the editor is open: Enter keeps the text", async () => {
+      const s = await h.mount([placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.addTemporary(match("m1"));
+      await nextFrames(2);
+      editor()!.focus();
+      await userEvent.keyboard("new words");
+      await userEvent.keyboard("{Enter}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => [t.id, t.text])).toStrictEqual([["keep", "new words"]]);
+    });
+
+    it("find matches that appear while the editor is open: Escape keeps the text", async () => {
+      const original = placed();
+      const s = await h.mount([original]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.addTemporary(match("m1"));
+      await nextFrames(2);
+      editor()!.focus();
+      await userEvent.keyboard("{Escape}");
+      await nextFrames(3);
+      expect(s.texts()).toStrictEqual([original]);
+    });
+
+    it("a backdrop that appears while the editor is open: Escape keeps the text, in place", async () => {
+      const original = placed();
+      const s = await h.mount([original, { ...placed("other", 200), id: "other" }]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.addTemporary({ ...match("b1"), behavior: "backdrop" } as DrawShape);
+      await nextFrames(2);
+      editor()!.focus();
+      await userEvent.keyboard("{Escape}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => t.id)).toStrictEqual(["keep", "other"]);
+      expect(s.texts()[0]).toStrictEqual(original);
+    });
+
+    it("the host adds a persisted shape while the only text is open: the text is kept", async () => {
+      const s = await h.mount([placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.addPersisted({ ...placed("added", 200), id: "added" });
+      await nextFrames(2);
+      editor()!.focus();
+      await userEvent.keyboard("new words");
+      await userEvent.keyboard("{Enter}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => [t.id, t.text]).sort()).toStrictEqual([
+        ["added", "added"],
+        ["keep", "new words"],
+      ]);
     });
   });
 });
