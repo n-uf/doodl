@@ -53,13 +53,36 @@ export function Photo({ tool }: { tool: DrawTool }) {
 }
 ```
 
-**Coordinates are image pixels**, the image's natural size (`naturalWidth` × `naturalHeight`),
-not screen pixels. The component fits the image to its container (`width` defaults to
-`"100%"`, the height follows the aspect ratio) and redraws the marks when the container
-is resized, when `zoom` changes and at any device pixel ratio, so a mark stays on the same
-image pixel. A saved file is therefore independent of the display size: shapes drawn on a
-phone load correctly on a 4K screen. Sizes in a shape's style (stroke width, font size)
-are image pixels as well.
+**Coordinates are in a space of their own, not screen pixels.** By default
+(`coordinateSpace="relative"`) the image is 1000 units wide and `1000 × height / width`
+high, with the same scale on both axes (so circles stay circles and rotated shapes stay
+true). The component fits the image to its container (`width` defaults to `"100%"`, the
+height follows the aspect ratio) and redraws the marks when the container is resized, when
+`zoom` changes and at any device pixel ratio, so a mark stays on the same image feature. A
+saved file is therefore independent of the display size and of the file's resolution:
+shapes drawn on a phone load correctly on a 4K screen, on a thumbnail, on a 2x `srcset`
+rendition or after a CDN resize. Strokes and text are in these units too, so they grow with
+the image. (Strokes get a one-pixel on-screen minimum in a later release.)
+
+```tsx
+<ImageAnnotation src="/photo.jpg" alt="…" coordinateSpace="relative" /* the default */ />
+<ImageAnnotation src="/photo.jpg" alt="…" coordinateSpace="pixels" />  // natural size of the loaded file
+<ImageAnnotation src="/thumb.jpg" alt="…" coordinateSpace={{ width: 4000, height: 3000 }} /> // the original's pixels
+```
+
+- `"relative"`: 1000 × (1000 × height / width) units. Values are floats rounded to 2
+  decimals when they leave the component (only for shapes that changed; the shapes you
+  passed in and did not touch come back as the same objects, so zooming and resizing
+  never rewrite your data).
+- `"pixels"`: the natural size of the loaded file. It changes with the rendition the browser
+  picks from a `srcset` and with resizes, so use it where the file is fixed.
+- `{ width, height }`: an explicit reference size, for example the original's pixels while a
+  thumbnail is shown. If the loaded image's aspect ratio is more than 1 % off the reference's
+  (a replaced or cropped image), `onLayout` reports `aspectMismatch: true` and a development
+  warning names both ratios. Nothing is stretched (one scale by width), and your stored data is
+  never changed, so putting the right image back restores everything.
+- The origin is the image's top-left corner; coordinates are continuous (like Canvas 2D), not
+  pixel indices. A space is not a saved-file format: keep the space you chose with your data.
 
 Sizing:
 - `width` is the component's CSS width (a number of px or a CSS length, default `"100%"`).
@@ -70,8 +93,9 @@ Sizing:
 - `zoom` multiplies the fitted size, for hosts that zoom. The image then overflows the
   component's box (which grows in height only), so scroll it in a container of your own.
   The shapes stay as they are.
-- `onLayout({ scale, width, height })` reports the rendered size (CSS pixels) and the
-  scale (CSS pixels per image pixel) whenever they change.
+- `onLayout({ scale, width, height, space, natural, aspectMismatch })` reports the rendered
+  size (CSS pixels), the scale (CSS pixels per space unit), the space's size, the loaded
+  image's natural size and the aspect check, whenever they change.
 - A box that is hidden (`display: none`, an inactive tab) keeps the layer and its state:
   the last size is kept until it is shown again.
 
@@ -85,9 +109,10 @@ Over the image:
 `alt` is required. Until the image has loaded only the image is shown; if it fails, the
 `alt` text is shown (nothing for `alt=""`), no layer is mounted and `onError` is called
 (`onLoad` gets the natural size; an SVG with no `width` and `height` has none, so its
-`viewBox` is used when it can be read, else 300 × 150). `crossOrigin`, `referrerPolicy`,
-`loading` and `decoding` go to the `<img>` (an image drawn onto a canvas to export a
-flattened PNG needs `crossOrigin`). `readOnly` makes it selection-only, `enabled={false}`
+`viewBox` is used when it can be read, else 300 × 150). `srcSet`, `sizes`, `crossOrigin`,
+`referrerPolicy`, `loading` and `decoding` go to the `<img>` (an image drawn onto a canvas to
+export a flattened PNG needs `crossOrigin`). The natural size is measured from the loaded
+image, so resolution switching with `srcSet` works with the default space at no other cost. `readOnly` makes it selection-only, `enabled={false}`
 shows the plain image, and `controllerRef` gives the page controller (undo, redo,
 `setTool`, ...) as on `PageAnnotationLayer`, which this is built on.
 
@@ -95,10 +120,28 @@ Accessibility: the marks are canvas drawing, which assistive technology cannot r
 `annotationsLabel` to name the area (it becomes a `role="group"` with that `aria-label`) and
 describe the marks yourself where they matter.
 
-Limits: the image is a plain `<img>` filling its box (no `object-fit`; an EXIF-rotated photo
-is oriented by the browser and its natural size is the oriented one), and a CSS `transform`
-on an ancestor is not tested: zoom with `zoom`. A change of size re-attaches the canvas,
-which starts a fresh undo history, as a PDF zoom does.
+Limits:
+- Marks belong to one picture. Use resolution switching (`srcSet` with `w` or `x`
+  descriptors) freely. `<picture>` art direction (different crops) is not supported: a crop
+  moves the features and no unit survives that. It is detected only when it changes the aspect
+  ratio (see `aspectMismatch`); a crop with the same aspect cannot be detected. Annotate one
+  source and show that source here.
+- EXIF: the space is the image as displayed, with its orientation applied (the browser does
+  that), so a portrait phone photo is taller than wide. If your pipeline reads raw pixels (PIL
+  without `exif_transpose`, some training tools), auto-orient the files first.
+- Animated images (GIF, APNG, animated WebP) show their animation and the marks belong to the
+  whole image, not to a frame. Multi-page TIFF does not display in most browsers.
+- A replaced image of the same aspect but other content cannot be detected; the marks are
+  placed as stored.
+- The image is a plain `<img>` filling its box (no `object-fit`), and a CSS `transform` on an
+  ancestor is not tested: zoom with `zoom`.
+- A very large canvas is kept inside the browsers' limits: when the stage's canvas would be
+  over 16 M pixels or 16 384 px a side at the device pixel ratio, it uses one pixel per CSS
+  pixel (softer marks, never wrong ones) and a development warning says so. A stage over those
+  limits even then (a very tall image shown very large) may not draw in some browsers: show
+  it smaller.
+- A change of size re-attaches the canvas, which starts a fresh undo history, as a PDF zoom
+  does; the shapes and the controller are kept.
 
 ## Toolbar items
 
