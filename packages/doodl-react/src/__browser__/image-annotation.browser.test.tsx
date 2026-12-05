@@ -22,6 +22,8 @@ import {
   type ImageAnnotationProps,
   type ImageCoordinateSpace,
 } from "../image-annotation";
+import { readImageDocument, toImageDocument } from "../image-document";
+import { toBoxes } from "../image-boxes";
 import type { PageAnnotationController } from "../page-annotation-controller";
 
 registerBuiltinShapes();
@@ -1442,6 +1444,52 @@ describe("ImageAnnotation: strokes on a small display", () => {
       expect(controller.getStyle()).toMatchObject({ stroke: "#123456", fill: "#654321", strokeWidth: 7 });
     });
   }
+});
+
+describe("ImageAnnotation: saving, loading and exporting with the space", () => {
+  it("a mark drawn in the relative space, saved with toImageDocument, loads aligned in a pixels-space component at another size", async () => {
+    const a = mount({
+      containerWidth: 400,
+      tool: "rect",
+      shapeStyle: { fill: "#ff0000", fillOpacity: 1, stroke: "#ff0000", strokeWidth: 2 },
+    });
+    await ready(a);
+    // image pixels (100, 75) to (200, 125) of the 400 x 300 picture
+    await drag(a, { x: 100, y: 75 }, { x: 200, y: 125 });
+    const layout = a.layouts.at(-1)!;
+    const json = toImageDocument(a.log.at(-1)!, layout);
+    expect(JSON.parse(json).space).toMatchObject({
+      kind: "image",
+      width: 1000,
+      height: 750,
+      natural: { width: 400, height: 300 },
+    });
+
+    // the same file feeds the converters: pixels of the natural image
+    const { boxes } = toBoxes(a.log.at(-1)!, { ...layout.space, natural: layout.natural }, {
+      format: "coco",
+      segmentation: false,
+    });
+    expect(boxes).toHaveLength(1);
+    expect(Math.abs(boxes[0]!.bbox[0] - 100)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[0]!.bbox[1] - 75)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[0]!.bbox[2] - 100)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[0]!.bbox[3] - 50)).toBeLessThanOrEqual(1);
+    a.root.unmount();
+    a.host.remove();
+
+    // another component, in pixels, at another size: read the file into its space
+    SPACE = "pixels";
+    K = 1;
+    const b = mount({ containerWidth: 250 });
+    await ready(b);
+    const read = readImageDocument(json, b.layouts.at(-1)!.space);
+    expect(read.rescaled).toBe(true);
+    expect(read.aspectMismatch).toBe(false);
+    b.rerender({ shapes: read.shapes });
+    await nextFrames();
+    expectRedRectAligned(canvasOf(b)!);
+  });
 });
 
 describe("ImageAnnotation: hit areas are constant on screen", () => {
