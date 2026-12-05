@@ -294,6 +294,8 @@ describe("the dock and the adding session", () => {
     // The icon turns into a check (the name stays the same).
     await page.locator(".dock .copy[data-copied]").waitFor();
     expect(await page.locator(".dock .copy[data-copied] path").getAttribute("d")).toBe("M5 10.5l3 3 7-7");
+    // ("AI" stays beside the check.)
+    expect(await page.locator(".dock .copy[data-copied]").textContent()).toBe("AI");
     expect(await page.locator(".dock .copy").getAttribute("aria-label")).toBe("Copy for agent");
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     // (The time of the export moves on between the two.)
@@ -713,7 +715,7 @@ describe("the dock and the adding session", () => {
           add: [style(".dock .launcher").color, style(".dock .launcher").backgroundColor],
           list: style(".dock .notes-list").color,
           share: style(".dock .share").color,
-          copy: style(".dock .copy").color,
+          copy: [style(".dock .copy").color, style(".dock .copy").backgroundColor, style(".dock .copy .ai").color],
           handoff: style(".dock .handoff").color,
           grip: style(".dock .grip").color,
           count: [style(".dock .count").color, style(".dock .count").backgroundColor],
@@ -722,9 +724,16 @@ describe("the dock and the adding session", () => {
       });
       // Icons (3:1 against the bar): the filled Add note on its accent (4.5:1), the list, share, copy and the arrow, the grip.
       expect(contrast(channels(idle_.add[0]!), channels(idle_.add[1]!)), "Add note").toBeGreaterThanOrEqual(4.5);
-      for (const name of ["list", "share", "copy", "handoff", "grip"] as const) {
+      for (const name of ["list", "share", "handoff", "grip"] as const) {
         expect(contrast(channels(idle_[name]), channels(idle_.bar)), `the ${name} icon`).toBeGreaterThanOrEqual(3);
       }
+      // Copy for agent is the icon and the text "AI" on a tint: the text 4.5:1, the icon 3:1, on the tint; and the tint is
+      // not the filled Add note's accent (it does not compete with it).
+      const [copyIcon, copyTint, copyText] = idle_.copy as [string, string, string];
+      expect(contrast(channels(copyText), channels(copyTint)), 'the text "AI"').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(channels(copyIcon), channels(copyTint)), "the copy icon").toBeGreaterThanOrEqual(3);
+      expect(channels(copyTint)).not.toEqual(channels(idle_.add[1]!));
+      expect(scheme === "dark" ? channels(copyTint) : channels(copyTint)).toEqual(scheme === "dark" ? [42, 53, 102] : [232, 237, 253]);
       // The small count is text: 4.5:1 on its own pill, and the pill (a shape) 3:1 on the bar.
       expect(contrast(channels(idle_.count[0]!), channels(idle_.count[1]!)), "the count").toBeGreaterThanOrEqual(4.5);
       expect(contrast(channels(idle_.count[1]!), channels(idle_.bar)), "the count's pill").toBeGreaterThanOrEqual(3);
@@ -737,10 +746,13 @@ describe("the dock and the adding session", () => {
         });
       });
       for (const [selector, width, height] of sizes) {
+        // (Copy for agent is the icon and "AI": about 20 px wider than a square, 34 px high.)
         expect(width, `${selector} width`).toBeGreaterThanOrEqual(32);
-        expect(width, `${selector} width`).toBeLessThanOrEqual(36);
+        expect(width, `${selector} width`).toBeLessThanOrEqual(selector === ".copy" ? 60 : 36);
+        if (selector === ".copy") expect(width, "copy width").toBeGreaterThanOrEqual(50);
         expect(height, `${selector} height`).toBeLessThanOrEqual(36);
       }
+      expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(34);
       await page.locator(".dock .grip").focus();
       for (const selector of [".grip", ".launcher", ".notes-list", ".share", ".copy", ".handoff"]) {
         const ring = await page.evaluate(() => {

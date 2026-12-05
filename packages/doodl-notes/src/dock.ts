@@ -5,8 +5,9 @@
  * - idle, icons only (each control a square with its name as the accessible name and the tooltip): the grip, `[+]`
  *   (Add note, the one filled button), `[≡ N]` (the list, the count a small number on the icon; hidden at 0, with an
  *   amber dot when a note is not found), then, once there are notes, share (Copy share link, with the menu item's link
- *   icon: they do the same thing), Copy for agent (the copy
- *   glyph with a sparkle; a check for a moment after a click) and `[▾]` for the rest (replaced by `⋯` when there are no notes);
+ *   icon: they do the same thing), Copy for agent (the copy icon and "AI" on a tint, so it stands out as the hand-off
+ *   without competing with the filled +; a check and "AI" for a moment after a click) and `[▾]` for the rest (replaced
+ *   by `⋯` when there are no notes);
  * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
  *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
@@ -137,7 +138,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   // The same icon as the menu's "Copy share link": the two do the same thing.
   const share = button("quiet share", "Copy share link", [icon(doc, "link")], handlers.share);
   share.title = "Copy share link";
-  const copy = button("quiet copy", "Copy for agent", [icon(doc, "copyAgent")], handlers.copy);
+  // Copy for agent: the copy icon and the word "AI" (hidden from a screen reader: the name says it) on a tint.
+  const ai = el<HTMLSpanElement>(doc, "span", { className: "ai", textContent: "AI" });
+  ai.setAttribute("aria-hidden", "true");
+  const copy = button("quiet copy", "Copy for agent", [icon(doc, "copy"), ai], handlers.copy);
   copy.title = "Copy for agent";
   const handoff = button("quiet handoff", "More ways to share", [icon(doc, "chevron")], handlers.menu);
   handoff.title = "More ways to share";
@@ -385,11 +389,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     },
     flashCopied() {
       // The button's icon is a check for a moment (the name stays "Copy for agent"; the live region says it was copied).
-      copy.replaceChildren(icon(doc, "check"));
+      copy.replaceChildren(icon(doc, "check"), ai);
       copy.dataset.copied = "";
       if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
       copiedTimer = win.setTimeout(() => {
-        copy.replaceChildren(icon(doc, "copyAgent"));
+        copy.replaceChildren(icon(doc, "copy"), ai);
         delete copy.dataset.copied;
         copiedTimer = undefined;
       }, 1500);
