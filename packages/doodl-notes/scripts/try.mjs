@@ -14,7 +14,8 @@
 // carousel animating inline styles), `/spa/`, `/spa/pricing`, `/spa/about` (one document, routed with
 // history.pushState), `/hostile.html` (hostile page CSS), `/panel.html` (a scrolling panel, sticky bars, fields, a
 // paragraph that reflows), `/hash.html` (a hash-routed app: `#/pricing`, `#/about`; `?routerfirst` loads the router
-// before the overlay).
+// before the overlay), `/inputs.html` (every kind of field the site types into, with the site's own key handlers;
+// `?keys=off` sets `data-keys="off"` on the script tag).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -62,6 +63,7 @@ const PAGES = {
   "/animated.html": "animated.html",
   "/panel.html": "panel.html",
   "/hash.html": "hash.html",
+  "/inputs.html": "inputs.html",
 };
 
 /** Build, then serve on the first free port (or `port`). Resolves `{ url, close, requests }`; `requests` logs every request (its URL and Referer). */

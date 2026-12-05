@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overlay fixture: the site's own inputs</title>
+<!--
+  Served at /inputs.html. Every kind of place a site lets a person type, and the site's own key handlers, so that a test
+  can check that doodl's keys never reach them or change them:
+  - fields: text, search and number inputs, a textarea, a select;
+  - editable regions: a contenteditable div, one with plaintext-only, a div with role="textbox";
+  - an input inside an open shadow root (<open-field>) and one inside a closed shadow root (<closed-field>);
+  - a link and a button (focus on a page element that is not a field);
+  - the site's own shortcuts: "/" and "?" on the window, and a log of every keydown the window and the document see in the
+    bubble phase (window.__keys: key, defaultPrevented, the target's id). A listener on the document in the capture phase
+    counts what reaches it (window.__captured).
+  The overlay comes from /embed.js, added by script so that the query can set data-keys: ?keys=off. ?nomount leaves it out.
+  A same-origin iframe (#frame) holds an input of its own.
+-->
+<style>
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d2330;background:#fafaf7}
+  main{max-width:720px;margin:0 auto;padding:24px}
+  label{display:block;margin:10px 0 2px;font-size:13px;color:#555}
+  input,textarea,select,[contenteditable],[role="textbox"]{display:block;width:100%;max-width:420px;padding:6px 8px;border:1px solid #99a;border-radius:4px;font:inherit;background:#fff}
+  [contenteditable],[role="textbox"]{min-height:34px}
+</style></head><body>
+<main>
+<h1>The site's own inputs</h1>
+<p><a id="link" href="#top">A link</a> <button id="button" type="button">A button</button></p>
+<label for="text">Text</label><input id="text" type="text">
+<label for="search">Search</label><input id="search" type="search">
+<label for="number">Number</label><input id="number" type="number" value="5">
+<label for="area">Textarea</label><textarea id="area" rows="2"></textarea>
+<label for="select">Select</label><select id="select"><option>apple</option><option>banana</option><option>pear</option></select>
+<label>Contenteditable</label><div id="editable" contenteditable="true"></div>
+<label>Plaintext-only</label><div id="plain" contenteditable="plaintext-only"></div>
+<label>role="textbox"</label><div id="role-box" role="textbox" tabindex="0"></div>
+<label>Open shadow root</label><open-field id="open"></open-field>
+<label>Closed shadow root</label><closed-field id="closed"></closed-field>
+<label>Same-origin iframe</label><iframe id="frame" title="A frame" srcdoc="&lt;input id=&quot;inner&quot; type=&quot;text&quot;&gt;" style="width:100%;max-width:420px;height:44px;border:1px solid #99a"></iframe>
+<p id="slash-state">Site shortcuts: "/" <b id="slash">0</b>, "?" <b id="help">0</b></p>
+</main>
+<script>
+  window.__keys = [];
+  window.__captured = 0;
+  window.__slash = 0;
+  window.__help = 0;
+  function log(e) {
+    var t = e.target;
+    window.__keys.push({ key: e.key, code: e.code, alt: e.altKey, shift: e.shiftKey, prevented: e.defaultPrevented, target: t && t.id ? t.id : t && t.localName });
+  }
+  window.addEventListener("keydown", function (e) {
+    log(e);
+    if (e.key === "/") { window.__slash++; document.getElementById("slash").textContent = String(window.__slash); }
+    if (e.key === "?") { window.__help++; document.getElementById("help").textContent = String(window.__help); }
+  });
+  document.addEventListener("keydown", function () { window.__captured++; }, true);
+  class Field extends HTMLElement {
+    constructor(mode) {
+      super();
+      var root = this.attachShadow({ mode: mode });
+      root.innerHTML = '<input type="text" style="width:100%;max-width:420px;padding:6px 8px;border:1px solid #99a;border-radius:4px;font:inherit">';
+      // Kept on the element so a test can focus it, also inside a closed root.
+      this.input = root.firstElementChild;
+    }
+  }
+  customElements.define("open-field", class extends Field { constructor() { super("open"); } });
+  customElements.define("closed-field", class extends Field { constructor() { super("closed"); } });
+  // The overlay, from the real embed script. ?keys=off sets data-keys="off".
+  var q = new URLSearchParams(location.search);
+  var s = document.createElement("script");
+  s.src = "/embed.js";
+  if (q.get("keys")) s.setAttribute("data-keys", q.get("keys"));
+  s.onload = function () { window.overlay = window.doodlNotes; };
+  // ?nomount: the same page without the overlay (the baseline for counting listeners).
+  if (!q.has("nomount")) document.body.append(s);
+</script>
+</body></html>
