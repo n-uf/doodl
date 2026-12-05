@@ -53,7 +53,7 @@ export class PageAnnotationController {
   private _tool: DrawTool;
   private _style: ShapeStyle;
 
-  // Text style for new text, kept across attach/detach (a zoom re-attaches)
+  // Text style for new text, kept across attach/detach (a re-attach)
   private _textStyle: TextStyle;
 
   // Options
@@ -206,23 +206,28 @@ export class PageAnnotationController {
   }
 
   /**
-   * Set scale factor (triggers coordinate re-transform)
+   * Set the scale factor: the attached canvas is resized and redrawn at the new
+   * scale. The engine instance stays, so the selection and the undo history are
+   * kept (shapes are in page units, which do not depend on the scale; only the
+   * canvas size and the drawn size of the marks change). Without a canvas the
+   * scale is stored for the next `attach`.
    */
   setScale(scale: number): void {
     if (scale === this._scale) return;
     this._scale = scale;
 
+    const doodl = this._doodl;
+    if (!doodl) return;
+
     // Resize canvas with DPR-aware dimensions
     // Use doodl.setDimensions() to properly handle Retina displays
     const logicalWidth = Math.round(this._pageWidth * scale);
     const logicalHeight = Math.round(this._pageHeight * scale);
-    this._doodl?.setDimensions(logicalWidth, logicalHeight);
+    doodl.setDimensions(logicalWidth, logicalHeight);
 
-    // Update Doodl scale for SelectionDriver
-    this._doodl?.setScale(scale);
-
-    // Re-transform shapes
-    this._syncShapesToCanvas();
+    // Update the scale of the drawing, the hit tests and the text selection
+    // (it also redraws and re-indexes the shapes)
+    doodl.setScale(scale);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -315,8 +320,8 @@ export class PageAnnotationController {
   /**
    * Put a shape hidden by `hideShape` back as it was (the editor's cancel, or
    * a commit that changed nothing): no undo step and no bounds policy, so a
-   * shape past the page edge is not moved. Without a canvas (a zoom
-   * re-attaches) it goes back into the stored shapes. False when the shapes
+   * shape past the page edge is not moved. Without a canvas (it was
+   * detached meanwhile) it goes back into the stored shapes. False when the shapes
    * were replaced meanwhile: the shape is dropped.
    * @internal
    */

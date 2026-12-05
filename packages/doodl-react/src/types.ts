@@ -67,7 +67,7 @@ export interface PageAnnotationControllerOptions {
   /**
    * Initial text style for new text (font family, size, weight, style,
    * alignment, colour, opacity). Fields left out keep the defaults. It
-   * survives a re-attach (a zoom that changes the canvas size).
+   * survives a re-attach (a canvas change that creates a new engine instance).
    */
   initialTextStyle?: Partial<TextStyle>;
   /** Merge overlapping text highlight rects (default: true) */
@@ -93,14 +93,14 @@ export interface PageAnnotationControllerOptions {
    * below the display's ratio, even below 1, keeps a very large canvas inside
    * a browser's size limits: marks are softer, never wrong. It is read at
    * attach (a change takes effect on the next attach; `PageAnnotationLayer`
-   * re-attaches, which starts a fresh undo history).
+   * re-attaches, which starts a fresh undo history; a zoom does not).
    */
   maxDevicePixelRatio?: number;
   /**
    * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
    * no floor): the core's `minStrokePx`. Display only: stored widths are not
    * changed. It is read at attach (`PageAnnotationLayer` re-attaches when it
-   * changes, which starts a fresh undo history).
+   * changes, which starts a fresh undo history; a zoom does not).
    */
   minStrokePx?: number;
 }
