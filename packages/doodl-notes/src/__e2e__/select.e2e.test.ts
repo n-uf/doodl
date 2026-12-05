@@ -620,7 +620,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect((await notes(page)).length).toBe(1);
     expect(await undo(page).getAttribute("aria-label")).toBe("Undo: delete note 2");
     expect(await page.locator(".toast").textContent()).toContain("Note 2 deleted.");
-    await page.locator(".toast button").click();
+    await page.locator(".toast .act").click();
     expect((await notes(page)).map((n) => n.comment)).toEqual(["First, again", "Second"]);
     expect(await live()).toBe("Undid: delete note 2");
     await redo(page).click();
