@@ -68,6 +68,8 @@ import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from ".
 import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { openNoteList } from "./note-list";
 import type { NoteList } from "./note-list";
+import { createToast } from "./toast";
+import type { ToastOptions } from "./toast";
 import { openNoteView } from "./note-view";
 import type { NoteView } from "./note-view";
 import { OVERLAY_CSS } from "./overlay-css";
@@ -88,6 +90,11 @@ export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 /** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
 const SHARE_NOTE =
   "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history, and scripts on the page may record the address.";
+
+/** How long the buttons of a message are offered: "Note N deleted. Undo", "All notes deleted. Undo", and "Download notes" on the share-link limit. (The history keeps the step, so Undo stays in the dock and on the keys after.) */
+const UNDO_TOAST_MS = 6000;
+const UNDO_ALL_TOAST_MS = 8000;
+const SHARE_LIMIT_TOAST_MS = 10000;
 
 export interface MountOptions {
   /**
@@ -453,7 +460,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onclick() {
         if (!shared) return;
         const result = importNotes(shared.text);
-        notify(result.message);
+        notify(result.message, { kind: result.ok ? "info" : "error" });
         // A refused import (too many notes) leaves them here: nothing is lost by pressing the button.
         if (result.ok) closeShared();
       },
@@ -468,24 +475,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   /** A short message in the overlay (a restore problem, "storage is full", the result of a copy). */
-  const toast = el<HTMLDivElement>(doc, "div", { className: "toast", hidden: true, onclick: () => (toast.hidden = true) });
-  toast.setAttribute("role", "status");
-  let toastTimer: number | undefined;
-  stack.append(toast);
-  /** Say something in the status line for `ms` (8 s; 0 keeps it until it is clicked), with a button that does `act.run`. */
-  function notify(message: string, act?: { label: string; run(): void }, ms = 8000): void {
+  // (Every message goes away on its own, see toast.ts. A message that is gone has no claim on the last step.)
+  const toast = createToast(doc, () => (toastStep = undefined));
+  stack.append(toast.element);
+  /** Say something in the status line: it goes by itself after a time that suits it (`ms` names one), with a button that does `act.run` if there is one. */
+  function notify(message: string, options: ToastOptions = {}): void {
     if (unmounted) return;
     // (A message of another kind than "Note 2 deleted. Undo" is not about the last step.)
     toastStep = undefined;
-    toast.replaceChildren(message, ...(act ? [action(doc, act.label, { onclick: act.run })] : []));
-    toast.hidden = false;
-    if (toastTimer !== undefined) win.clearTimeout(toastTimer);
-    toastTimer = ms
-      ? win.setTimeout(() => {
-          toast.hidden = true;
-          toastTimer = undefined;
-        }, ms)
-      : undefined;
+    toast.show(message, options);
   }
 
   // ── The notes: "Notes (N)" in the dock, and the list it opens (the one place lost notes are told) ──
@@ -537,7 +535,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     refreshList();
   };
   showNotes();
-  if (restoreProblem) notify(restoreProblem);
+  if (restoreProblem) notify(restoreProblem, { kind: "error" });
   restoreProblem = undefined;
 
   // ── Autosave: the notes JSON, 500 ms after the last change, never with `status` ──
@@ -558,7 +556,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     }
     if (saveNotes(win, path, document) || storageWarned) return;
     storageWarned = true;
-    notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.");
+    notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.", { kind: "error" });
   };
   /** Write now if a save is waiting (the page is closing, the path changed, or the overlay is unmounted). */
   const flushSave = (): void => {
@@ -590,15 +588,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     flushSave();
     // What was done on the page left behind cannot be undone from the next one: the history is for one path, one visit.
     history.clear();
-    if (toastStep) {
-      toastStep = undefined;
-      toast.hidden = true;
-    }
+    if (toastStep) toast.hide();
     removed.clear();
     openPath(next);
     shared = undefined;
     showNotes();
-    if (restoreProblem) notify(restoreProblem);
+    if (restoreProblem) notify(restoreProblem, { kind: "error" });
     restoreProblem = undefined;
   }
   /** A path change seen while the comment field was open. */
@@ -680,7 +675,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       sharedText.textContent = `Shared notes (${fresh.length}), read-only.`;
       showNotes();
     } catch {
-      notify("The notes in this link could not be read.");
+      notify("The notes in this link could not be read.", { kind: "error" });
     }
   }
   /** The share link: the page's address, `#doodl=` and the notes (with their status now) made smaller and deflated. Undefined when it is too long. */
@@ -689,8 +684,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const link = `${win.location.href.split(LINK_KEY)[0]}${LINK_KEY}${await encodeLink(serializeNotes(exported, 0))}`;
     const verdict = linkVerdict(link.length);
     if (verdict.size !== "over") return { link, verdict };
-    // Stays until it is clicked away: a file is the way to share this many notes.
-    notify(verdict.message, { label: "Download notes", run: () => overlay.downloadNotes() }, 0);
+    // Goes by itself like the rest, after a longer window for its button: a file is the way to share this many notes.
+    notify(verdict.message, { act: { label: "Download notes", run: () => overlay.downloadNotes() }, ms: SHARE_LIMIT_TOAST_MS });
   }
   // ── Viewing: one open note (the `viewing` state), and the list of notes, which is open on its own until it is closed on purpose ──
   function closeView(): void {
@@ -798,10 +793,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** A step is done: it is the one to undo, and nothing is left to redo. */
   function record(label: string, before: Note[]): Step {
     // The message that offered to undo the last deletion is about a step that is no longer the last one.
-    if (toastStep) {
-      toastStep = undefined;
-      toast.hidden = true;
-    }
+    if (toastStep) toast.hide();
     return history.record({ label, before, after: [...notes] });
   }
   /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
@@ -831,10 +823,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const step = history.peekUndo();
     if (!step || !stepAllowed() || (expect && step !== expect)) return;
     history.undo();
-    if (toastStep === step) {
-      toastStep = undefined;
-      toast.hidden = true;
-    }
+    if (toastStep === step) toast.hide();
     restore(step.before);
     announce(`Undid: ${step.label}`);
   }
@@ -877,7 +866,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       showNotes();
       reloadMarks();
     } else stop();
-    notify(`Note ${index + 1} deleted.`, { label: "Undo", run: () => undoStep(step) }, 6000);
+    notify(`Note ${index + 1} deleted.`, { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_TOAST_MS });
     toastStep = step;
     announce(`Note ${index + 1} deleted`);
   }
@@ -890,7 +879,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     scheduleSave();
     options.onChange?.(overlay.getDocument());
     stop();
-    notify("All notes deleted.", { label: "Undo", run: () => undoStep(step) }, 10000);
+    notify("All notes deleted.", { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_ALL_TOAST_MS });
     toastStep = step;
     announce("All notes deleted");
     // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control.
@@ -1682,7 +1671,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (copied && !unmounted) {
         dock.flashCopied();
         announce(`Copied the brief for ${notes.length === 1 ? "1 note" : `${notes.length} notes`}`);
-      } else notify("Could not copy to the clipboard. Use Download brief instead.");
+      } else notify("Could not copy to the clipboard. Use Download brief instead.", { kind: "error" });
       return copied;
     },
     downloadBrief() {
@@ -1706,7 +1695,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const made = await makeLink();
       if (!made) return false;
       const copied = await copyText(win, doc, root, made.link);
-      notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.");
+      notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.", { kind: copied ? "info" : "error" });
       return copied;
     },
     importNotes,
@@ -1721,7 +1710,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       unmounted = true;
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
-      if (toastTimer !== undefined) win.clearTimeout(toastTimer);
+      toast.destroy();
       state = "idle";
       adding = false;
       dropClick?.();
