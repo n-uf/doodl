@@ -86,6 +86,13 @@ export function isEditableKeyboardTarget(
   surface?: Element
 ): boolean {
   if (target === null || typeof target !== "object") return false;
+  // The event was retargeted to a shadow host that holds the canvas: the key
+  // may have been typed in a field next to the canvas in the same root, so ask
+  // the focused element inside.
+  if (surface) {
+    const inner = focusedInsideHost(target, surface);
+    if (inner && isEditableKeyboardTarget(inner, surface)) return true;
+  }
   const el = target as {
     tagName?: string;
     isContentEditable?: boolean;
@@ -110,6 +117,33 @@ export function isEditableKeyboardTarget(
     return false;
   }
   return !(surface && isSelfOrAncestor(target, surface));
+}
+
+/**
+ * When `target` is the host of a shadow root on the surface's chain (the roots
+ * the core can reach from the canvas, closed ones included), the element that
+ * has focus inside it, followed down through the nested roots on the chain and
+ * any open ones. Null when the target is no such host, or nothing inside has
+ * focus beyond the host itself.
+ */
+function focusedInsideHost(target: EventTarget, surface: Element): Element | null {
+  const roots = new Map<Node, ShadowRoot>();
+  for (let n: Node | null = surface; n; n = parentOrHost(n)) {
+    if (n.nodeType === 11) {
+      const root = n as ShadowRoot;
+      if (root.host) roots.set(root.host, root);
+    }
+  }
+  let root = roots.get(target as Node);
+  let focused: Element | null = null;
+  // the depth is bounded by the number of nested roots
+  for (let i = 0; root && i < 32; i++) {
+    const active: Element | null = root.activeElement;
+    if (!active) break;
+    focused = active;
+    root = roots.get(active) ?? active.shadowRoot ?? undefined;
+  }
+  return focused;
 }
 
 /** True when `node` is `of` or one of its ancestors, through shadow hosts. */
