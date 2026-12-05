@@ -114,7 +114,7 @@ export interface UseTextEditingOptions {
    * Change placed text as one undo step, with the bounds policy applied (a
    * lengthened text is held to the page). The id is kept.
    */
-  updateShape: (id: string, patch: Partial<DrawShape>) => void;
+  updateShape: (id: string, updates: Partial<DrawShape>) => void;
   /**
    * Take placed text off the canvas while it is edited, with no undo step
    * (null when there is no canvas to take it off)
@@ -122,9 +122,10 @@ export interface UseTextEditingOptions {
   hideShape: (id: string) => HiddenShape | null;
   /**
    * Put hidden text back exactly as it was, with no undo step and no bounds
-   * policy (text may sit past the page edge)
+   * policy (text may sit past the page edge). False when the shapes were
+   * replaced meanwhile: the text is dropped, and a commit changes nothing.
    */
-  showShape: (hidden: HiddenShape) => void;
+  showShape: (hidden: HiddenShape) => boolean;
   /** Extra style of the text tool's overlay (for example `pointerEvents`) */
   overlayStyle?: React.CSSProperties;
   /** No editing at all (a read-only page): no overlay, and a double-click does nothing */
@@ -357,11 +358,12 @@ export function useTextEditing(
       if (textEditState.shape) {
         const { shape, hidden } = textEditState;
         // The text goes back where it was, exactly: the bounds policy is off
-        // for it (it may sit past the edge), and it is no undo step
-        if (hidden) optionsRef.current.showShape(hidden);
+        // for it (it may sit past the edge), and it is no undo step. If the
+        // shapes were replaced meanwhile it is dropped, not carried over.
+        const shown = hidden ? optionsRef.current.showShape(hidden) : true;
         // New words are the one undo step, and the bounds policy holds a
         // lengthened text to the canvas. The same words change nothing.
-        if (text !== shape.text) {
+        if (shown && text !== shape.text) {
           optionsRef.current.updateShape(shape.id, { text });
         }
       } else {

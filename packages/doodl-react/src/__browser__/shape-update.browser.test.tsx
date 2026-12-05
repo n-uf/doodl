@@ -118,7 +118,7 @@ describe("PageAnnotationController.updateShapes on a PDF page", () => {
     c.on("selectionChange", onSelection);
 
     const red = { ...DEFAULT_SHAPE_STYLE, fill: "#ff0000" };
-    c.updateShapes(["a", "b", "c"].map((id) => ({ id, patch: { style: red } })));
+    c.updateShapes(["a", "b", "c"].map((id) => ({ id, updates: { style: red } })));
     await nextFrames(2);
 
     expect(onShapes).toHaveBeenCalledTimes(1);
@@ -174,8 +174,8 @@ describe("PageAnnotationController.updateShapes on a PDF page", () => {
     const onShapes = vi.fn();
     c.on("shapesChange", onShapes);
     c.updateShapes([
-      { id: "nope", patch: p({ x: 5 }) },
-      { id: "a", patch: p({ x: 10 }) },
+      { id: "nope", updates: p({ x: 5 }) },
+      { id: "a", updates: p({ x: 10 }) },
     ]);
     await nextFrames(2);
     expect(onShapes).not.toHaveBeenCalled();
@@ -193,8 +193,8 @@ describe("PageAnnotationController.updateShapes on a PDF page", () => {
     };
     const c = await mountLayer([rect("a", 10), text]);
     c.updateShapes([
-      { id: "a", patch: { style: { ...DEFAULT_SHAPE_STYLE, fill: "#00ff00" } } },
-      { id: "t", patch: p({ fontSize: 26 }) },
+      { id: "a", updates: { style: { ...DEFAULT_SHAPE_STYLE, fill: "#00ff00" } } },
+      { id: "t", updates: p({ fontSize: 26 }) },
     ]);
     await nextFrames(2);
     expect((c.getShapes()[1] as TextShape).fontSize).toBe(26);
@@ -227,7 +227,7 @@ describe("<Doodl>: updateShapes on the instance its ref gives", () => {
     const d = ref.current!.doodl!;
     d.select(["a", "c"]);
     const red = { ...DEFAULT_SHAPE_STYLE, fill: "#ff0000" };
-    d.updateShapes(["a", "b", "c"].map((id) => ({ id, patch: { style: red } })));
+    d.updateShapes(["a", "b", "c"].map((id) => ({ id, updates: { style: red } })));
     await nextFrames(2);
     expect(d.getSelectedIds().sort()).toStrictEqual(["a", "c"]);
     expect(d.getShapes().map(fillOf)).toStrictEqual(["#ff0000", "#ff0000", "#ff0000"]);
