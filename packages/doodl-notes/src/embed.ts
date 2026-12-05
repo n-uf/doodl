@@ -10,12 +10,15 @@
  *   tool and colour keys and the window-level Escape. No `keydown` listener is then attached to the window or the
  *   document; adding starts with the Add note button. (`data-key="off"` turns off the toggle only.)
  * - `data-theme`: `light`, `dark` or `auto` (default).
+ * - `data-position`: the corner the dock starts in: `bottom-right` (default), `bottom-left`, `top-right` or
+ *   `top-left`. The person can drag it; where they drop it is remembered per site and wins.
  *
  * Put the tag before the page's router script (see the README).
  */
 
 import { mount } from "./overlay";
 import type { NotesOverlay } from "./overlay";
+import { asCorner } from "./settings";
 
 declare global {
   interface Window {
@@ -31,7 +34,9 @@ function start(): void {
   const data = script instanceof HTMLElement ? script.dataset : {};
   const key = data.key?.trim();
   const theme = data.theme?.trim().toLowerCase();
+  const position = asCorner(data.position?.trim().toLowerCase());
   window.doodlNotes = mount({
+    ...(position ? { position } : {}),
     ...(key ? { toggleKey: /^(none|off|false)$/i.test(key) ? (false as const) : key } : {}),
     ...(/^(none|off|false)$/i.test(data.keys?.trim() ?? "") ? { keys: false } : {}),
     ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),

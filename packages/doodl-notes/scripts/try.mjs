@@ -81,6 +81,9 @@ export async function startTry({ port } = {}) {
         // ?nomount: the same page with a script tag that does nothing instead of the embed one (the baseline for
         // the idle checks: the page has the same elements, and no overlay).
         if (url.searchParams.has("nomount")) html = html.replace('<script src="/embed.js"', '<script src="/overlay.js"');
+        // ?position=top-left: the script tag carries data-position (the corner the dock starts in).
+        const position = url.searchParams.get("position");
+        if (position && /^[a-z-]{1,20}$/.test(position)) html = html.replace('<script src="/embed.js"', `<script src="/embed.js" data-position="${position}"`);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(html);
       } else if (path === "/overlay.js" || path === "/embed.js") {
