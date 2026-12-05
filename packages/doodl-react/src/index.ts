@@ -62,7 +62,10 @@ export type {
 // =============================================================================
 
 export { ImageAnnotation } from "./image-annotation";
-export type { ImageAnnotationProps } from "./image-annotation";
+export type {
+  ImageAnnotationLayout,
+  ImageAnnotationProps,
+} from "./image-annotation";
 
 // =============================================================================
 // TRANSFORMS
