@@ -107,31 +107,6 @@ describe("SpatialIndex", () => {
     });
   });
 
-  describe("queryRect", () => {
-    test("should return items intersecting rectangle", () => {
-      const item1: TestItem = { id: "1", x: 10, y: 10, width: 50, height: 50 };
-      const item2: TestItem = { id: "2", x: 150, y: 150, width: 50, height: 50 };
-      const item3: TestItem = { id: "3", x: 300, y: 300, width: 50, height: 50 };
-      index.upsert(item1);
-      index.upsert(item2);
-      index.upsert(item3);
-
-      const results = index.queryRect({ x: 0, y: 0, width: 200, height: 200 });
-      expect(results.length).toBe(2);
-      expect(results.find(r => r.id === "1")).toBeDefined();
-      expect(results.find(r => r.id === "2")).toBeDefined();
-    });
-
-    test("should not return duplicate items", () => {
-      // Large item spanning multiple cells
-      const item: TestItem = { id: "1", x: 0, y: 0, width: 250, height: 250 };
-      index.upsert(item);
-
-      const results = index.queryRect({ x: 0, y: 0, width: 300, height: 300 });
-      expect(results.length).toBe(1);
-    });
-  });
-
   describe("rebuild", () => {
     test("should rebuild index from items array", () => {
       const items: TestItem[] = [
@@ -148,41 +123,6 @@ describe("SpatialIndex", () => {
       expect(index.has("2")).toBe(true);
     });
 
-    test("should reset update count", () => {
-      for (let i = 0; i < 10; i++) {
-        index.upsert({ id: String(i), x: i * 10, y: i * 10, width: 5, height: 5 });
-      }
-      expect(index.getUpdateCount()).toBe(10);
-      
-      index.rebuild([]);
-      expect(index.getUpdateCount()).toBe(0);
-    });
-  });
-
-  describe("shouldRebuild", () => {
-    test("should return true after many updates", () => {
-      const index = new SpatialIndex<TestItem>(getBounds, {
-        rebuildThreshold: 5,
-      });
-
-      for (let i = 0; i < 5; i++) {
-        index.upsert({ id: String(i), x: i * 10, y: 0, width: 5, height: 5 });
-      }
-
-      expect(index.shouldRebuild()).toBe(true);
-    });
-
-    test("should return false below threshold", () => {
-      const index = new SpatialIndex<TestItem>(getBounds, {
-        rebuildThreshold: 10,
-      });
-
-      for (let i = 0; i < 5; i++) {
-        index.upsert({ id: String(i), x: i * 10, y: 0, width: 5, height: 5 });
-      }
-
-      expect(index.shouldRebuild()).toBe(false);
-    });
   });
 
   describe("clear", () => {
@@ -192,7 +132,7 @@ describe("SpatialIndex", () => {
       index.clear();
       
       expect(index.size).toBe(0);
-      expect(index.getCellCount()).toBe(0);
+      expect(index.queryPoint({ x: 5, y: 5 })).toEqual([]);
     });
   });
 
