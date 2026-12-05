@@ -32,7 +32,7 @@ export interface Menu {
   destroy(): void;
 }
 
-export function openMenu(options: { doc: Document; root: ShadowRoot; label: string; items: readonly MenuItem[] }): Menu {
+export function openMenu(options: { doc: Document; root: ParentNode; label: string; items: readonly MenuItem[] }): Menu {
   const { doc } = options;
   const buttons = options.items.map((item) => {
     const button = el<HTMLButtonElement>(doc, "button", { type: "button", className: `item quiet ${item.name}` }, icon(doc, item.icon, 18), el(doc, "span", { textContent: item.label }));

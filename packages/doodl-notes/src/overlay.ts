@@ -302,9 +302,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** An adding session is on: the dock is the drawing bar, and each note leads on to the next. */
   let adding = false;
   let session: DrawSession | undefined;
-  /** The tool of the last session, and the colour each tool had: the next one starts with them (Highlight stays yellow). */
+  /**
+   * The tool of the last session, and the colours: one shared by Pen, Oval and Box (a colour picked for one carries to
+   * the others), and Highlight's own, yellow to begin with. The next session starts with them; switching to Highlight and
+   * back restores both.
+   */
   let tool: AddTool = "freehand";
-  const colors: Record<AddTool, string> = { freehand: DEFAULT_COLOR, ellipse: DEFAULT_COLOR, rect: DEFAULT_COLOR, highlight: YELLOW };
+  const colors = { draw: DEFAULT_COLOR, highlight: YELLOW };
+  const colorFor = (of: AddTool): string => (of === "highlight" ? colors.highlight : colors.draw);
   /** What had the focus before adding started: it gets it back when the session ends. */
   let returnFocus: HTMLElement | undefined;
   let menu: Menu | undefined;
@@ -349,7 +354,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Tooltips and `aria-keyshortcuts` name a key only while the shortcuts are on. */
   const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel);
   syncKeyHints();
-  root.append(dock.bar, dock.tip, dock.hint);
+  // The panels above the dock (the tip, the hint, the menu, the list, the import panel) and the message line are stacked
+  // in one column, so that none covers another: the toast goes on top of whichever is open.
+  const stack = el<HTMLDivElement>(doc, "div", { className: "stack" });
+  stack.append(dock.tip, dock.hint);
+  root.append(dock.bar, stack);
   /** What a screen reader is told ("Note 4 added", "Copied for agent"). */
   const live = el<HTMLDivElement>(doc, "div", { className: "sr" });
   live.setAttribute("role", "status");
@@ -361,7 +370,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Notes from a share link: shown read-only (never saved or exported) until they are imported or closed ──
   let shared: { text: string; notes: Note[] } | undefined;
   const sharedNotes = (): Note[] => shared?.notes ?? [];
-  // (Not `.status`: that is the draw bar's message line.)
+  // (Not `.status`: that is the import panel's message line.)
   const sharedText = el<HTMLSpanElement>(doc, "span", { className: "shared" });
   const sharedBar = el<HTMLDivElement>(
     doc,
@@ -393,7 +402,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const toast = el<HTMLDivElement>(doc, "div", { className: "toast", hidden: true, onclick: () => (toast.hidden = true) });
   toast.setAttribute("role", "status");
   let toastTimer: number | undefined;
-  root.append(toast);
+  stack.append(toast);
   /** Say something in the status line for `ms` (8 s; 0 keeps it until it is clicked), with a button that does `act.run`. */
   function notify(message: string, act?: { label: string; run(): void }, ms = 8000): void {
     if (unmounted) return;
@@ -423,7 +432,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       adding,
       busy: state === "commenting",
       tool,
-      color: colors[tool],
+      color: colorFor(tool),
       own: notes.length,
       total,
       lost: [...states.values()].filter((s) => s === "lost").length,
@@ -531,7 +540,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   function closeSession(): void {
-    // (The tool and the colour chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
+    // (The tool and the colours chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
     session?.destroy();
     session = undefined;
   }
@@ -687,6 +696,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     stop();
     notify("All notes deleted.", { label: "Undo", run: undo }, 10000);
     announce("All notes deleted");
+    // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control.
+    dock.more.focus({ preventScroll: true });
   }
   function undo(): void {
     const gone = deleted;
@@ -713,7 +724,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const own = new Set(notes);
     listPanel = openNoteList({
       doc,
-      root,
+      root: stack,
       notes: shownNotes(),
       stateOf: (note) => stateText(note.id, own.has(note)),
       unsupported: unsupportedTexts(),
@@ -730,7 +741,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     closeMenu();
     importPanel = openImportPanel({
       doc,
-      root,
+      root: stack,
       onText(text) {
         const result = importNotes(text);
         if (result.ok) notify(result.message);
@@ -747,6 +758,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const wasViewing = state === "viewing";
     const wasAdding = adding;
     adding = false;
+    dropClick?.();
     closeSession();
     closeComment();
     closeImport();
@@ -789,7 +801,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (tool === "highlight") {
       setState("highlighting");
     } else {
-      session = startDrawSession({ doc, root, tool, color: colors[tool], onDone: commit, onMessage: (text) => (dock.message(text), announce(text)) });
+      session = startDrawSession({ doc, root, tool, color: colors.draw, onDone: commit, onMessage: (text) => (dock.message(text), announce(text)) });
       setState("drawing");
     }
     dock.focusTool(tool);
@@ -802,14 +814,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Among the drawing tools the canvas and the core stay; to or from Highlight they change.
     if (session && next !== "highlight" && was !== "highlight") {
       session.setTool(next);
-      session.setColor(colors[next]);
+      session.setColor(colors.draw);
       syncDock();
     } else enterTool();
   }
 
   function pickColor(color: string): void {
     if (!adding || state === "commenting") return;
-    colors[tool] = color;
+    colors[tool === "highlight" ? "highlight" : "draw"] = color;
     session?.setColor(color);
     syncDock();
   }
@@ -872,7 +884,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Each item closes the menu first (the focus goes back to its opener), then does its work. The switch stays open.
     menu = openMenu({
       doc,
-      root,
+      root: stack,
       label: "More ways to share",
       items: items.map((item) => ({
         ...item,
@@ -935,7 +947,34 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // No quote (a selection of fewer than three characters, or of nothing the page's text holds): not a note, and the
     // mode stays on.
     const quote = target.selectors.find((s) => s.type === "TextQuoteSelector") as TextQuoteSelector | undefined;
-    if (quote) review(newNote(nearestElement(range), target, [], quote.exact, colors.highlight), rect);
+    if (quote) {
+      // The click that follows this mouse-up (it ends a drag over a link or a card) is not the page's: it makes a
+      // note, and must not follow the link or run the page's handler.
+      cancelNextClick();
+      review(newNote(nearestElement(range), target, [], quote.exact, colors.highlight), rect);
+    }
+  }
+
+  /** Takes the one click that follows a mouse-up that made a highlight (a capture listener on the window, only for a moment). */
+  let dropClick: (() => void) | undefined;
+  function cancelNextClick(): void {
+    dropClick?.();
+    const off = (): void => {
+      win.removeEventListener("click", stopClick, true);
+      win.clearTimeout(timer);
+      dropClick = undefined;
+    };
+    const stopClick = (event: MouseEvent): void => {
+      // The overlay's own buttons are not the page's (to the window, an event from the shadow root is the host's).
+      if (event.target === host) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      off();
+    };
+    // (A click always follows at once; if none does, the listener must not wait for a later, ordinary one.)
+    const timer = win.setTimeout(off, 300);
+    win.addEventListener("click", stopClick, true);
+    dropClick = off;
   }
 
   /** A note on `anchor`, in the placement mode its ancestors give it. A `fixed` note records its anchor's box in viewport px. */
@@ -1016,7 +1055,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const shift = viewportToAnchor({ x: sx, y: sy }, { x: target.box.x, y: target.box.y, width: target.box.width }, 1);
     const shapes = clamped.map((shape) => transformShape(shape, shift));
 
-    review(newNote(anchor, target, shapes, words, colors[tool]), box);
+    review(newNote(anchor, target, shapes, words, colors.draw), box);
   }
 
   // ── Keys ──
@@ -1032,7 +1071,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function ownKey(event: KeyboardEvent, inside: boolean): boolean {
     if (handled.has(event)) return true;
-    if (event.key === "Escape" && (state !== "idle" || menu !== undefined)) {
+    // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
+    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined)) {
       handled.add(event);
       event.preventDefault();
       event.stopPropagation();
@@ -1087,7 +1127,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Start adding (from rest or from a view), or end the session, the field or the panel. */
   function toggle(): void {
     if (unmounted) return;
-    if (adding || (state !== "idle" && state !== "viewing")) stop();
+    // The toggle ends a session the way Done does: a comment that was typed is kept.
+    if (adding) finish();
+    else if (state !== "idle" && state !== "viewing") stop();
     else startAdding();
   }
   // With the shortcuts off this is all the keyboard the overlay reads: keys typed on its own elements.
@@ -1198,6 +1240,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (toastTimer !== undefined) win.clearTimeout(toastTimer);
       state = "idle";
       adding = false;
+      dropClick?.();
       syncKeys();
       closeSession();
       closeComment();
