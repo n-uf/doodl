@@ -1,7 +1,26 @@
 import { createEllipseShape, createFreehandShape, createPolygonShape, createRectShape } from "@n-uf/doodl";
 import type { EllipseShape, FreehandShape, RectShape } from "@n-uf/doodl";
 import { describe, expect, it } from "vitest";
-import { atLeast, clampShape, shapesBox, strokePad } from "../shape-geometry";
+import { atLeast, clampShape, placeShape, shapesBox, strokePad } from "../shape-geometry";
+
+describe("placeShape", () => {
+  it("moves a rect, an ellipse and a path by (dx, dy), and scales their size and stroke with the scale", () => {
+    const rect = createRectShape(10, 20, 30, 40, { fill: "none", stroke: "#e5484d", strokeWidth: 3, strokeOpacity: 1, blendMode: "normal" });
+    expect(placeShape(rect, 1, 100, 200)).toMatchObject({ x: 110, y: 220, width: 30, height: 40, style: { strokeWidth: 3 } });
+    expect(placeShape(rect, 2, 5, 5)).toMatchObject({ x: 25, y: 45, width: 60, height: 80, style: { strokeWidth: 6 } });
+    const ellipse = createEllipseShape(50, 60, 10, 20);
+    expect(placeShape(ellipse, 0.5, 10, 10)).toMatchObject({ cx: 35, cy: 40, rx: 5, ry: 10 });
+    const path = createFreehandShape([{ x: 0, y: 0 }, { x: 10, y: 20 }]);
+    expect((placeShape(path, 2, 1, 1) as FreehandShape).points).toEqual([{ x: 1, y: 1 }, { x: 21, y: 41 }]);
+  });
+
+  it("does not change the shape it is given", () => {
+    const rect = createRectShape(10, 20, 30, 40);
+    const copy = JSON.stringify(rect);
+    placeShape(rect, 2, 7, 7);
+    expect(JSON.stringify(rect)).toBe(copy);
+  });
+});
 
 describe("clampShape", () => {
   it("leaves a shape inside the canvas alone", () => {
