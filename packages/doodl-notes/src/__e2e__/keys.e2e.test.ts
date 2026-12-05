@@ -309,7 +309,7 @@ describe("the overlay's keys and the site's inputs", () => {
     }
   }
 
-  it("undoes and redoes with the focus on the body, and leaves the keys to the page with the focus on a link, a button or any field", async () => {
+  it("while idle undoes and redoes only with the focus inside the overlay, and while adding also with the focus on the body; a link, a button or a field of the page keeps the keys", async () => {
     const { page } = await open();
     await page.locator(".launcher").click();
     await waitState(page, "drawing");
@@ -323,12 +323,27 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.keyboard.press("Control+z");
       expect((await historyNow(page)).notes, `the focus on ${selector}`).toBe(1);
     }
+    // Idle, with nobody holding the focus: the page's (a site with its own document-level Ctrl+Z keeps it).
     await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+Shift+z");
+    expect((await historyNow(page)).notes).toBe(1);
+    const seen = await page.evaluate(() => (window as unknown as W).__keyLog());
+    expect(seen.filter((entry) => entry.key.toLowerCase() === "z").length, "the page saw them").toBe(2);
+    expect(seen.filter((entry) => entry.prevented).map((entry) => entry.key), "nothing was prevented").toEqual([]);
+    // With the focus inside the overlay (the dock's button) they act.
+    await page.locator(".launcher").focus();
     await page.keyboard.press("Control+z");
     expect((await historyNow(page)).notes).toBe(0);
     await page.keyboard.press("Control+Shift+z");
     expect((await historyNow(page)).notes).toBe(1);
+    // While adding, with the focus on the body, they act too.
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Control+z");
+    expect((await historyNow(page)).notes).toBe(0);
     await page.keyboard.press("Control+Shift+z");
     expect((await historyNow(page)).notes).toBe(1);
   });
