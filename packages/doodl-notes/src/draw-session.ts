@@ -1,12 +1,14 @@
 /**
  * The draw session: one viewport-fixed canvas with a core instance that lives
- * only while someone is drawing. The overlay creates it when draw mode starts
- * and destroys it once a mark is made (so the core's window key listener is gone
- * before the comment field opens).
+ * only while someone is adding notes. The overlay creates it when a drawing tool (or Select) starts. The core is given
+ * no keyboard (undo, redo and Esc are the overlay's).
  *
  * One note is one mark: an oval, a box or a pen stroke. The stroke that ends is the mark: `onDone` is called at
- * once, and the comment box opens. The tool and the colour are the dock's: the overlay passes them in and changes
- * them with `setTool` and `setColor`, and keeps them for the next note.
+ * once, and the comment box opens; the overlay then `show`s the mark selected, on the core's select tool, so it can be
+ * moved and resized before the note is added (`onEdit` says how it changed, `setThrough` lets the page have the
+ * presses that are not on the mark). The Select tool does the same for the marks of the notes already there. The tool
+ * and the colour are the dock's: the overlay passes them in and changes them with `setTool` and `setColor`, and keeps
+ * them for the next note.
  *
  * Marks are kept in viewport px. The three rules for a page that scrolls:
  *
@@ -31,7 +33,7 @@
  *    scroller's scroll, for as long as the session lives).
  */
 
-import { createDoodl, getShapeBounds, transformShape } from "@n-uf/doodl";
+import { createDoodl, getCombinedBounds, getShapeBounds, hitTestHandle, isPointInShape, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
 import { DEFAULT_COLOR } from "./palette";
@@ -55,15 +57,23 @@ export interface DrawSessionOptions {
   /** The tool and the colour to start with (default: the pen, red). */
   tool?: DrawTool;
   color?: string;
-  /**
-   * The core's own keys (undo, delete, Escape). `false` attaches no key listener at all: it is what the overlay passes
-   * when the shortcuts are off (the site's `keys: false` or the person's switch). Default true.
-   */
-  keyboard?: boolean;
   /** A mark was drawn: the note is made. */
   onDone(): void;
   /** A short line for the person ("Stroke cancelled: the page scrolled"). */
   onMessage(text: string): void;
+  /**
+   * While marks are shown for editing (`show`, the select tool): the marks were moved or resized, as all the marks
+   * now (viewport px, with the ids they were shown with), and as they were when the press began. `move` while the
+   * pointer is down, `end` once it is released (only when something changed).
+   */
+  onEdit?(shapes: DrawShape[], phase: "move" | "end", before: DrawShape[]): void;
+  /** The selection changed (the ids the marks were shown with). */
+  onSelect?(ids: string[]): void;
+  /**
+   * The marks as they are on the page now, asked after the page scrolled or the window was resized, so the marks shown
+   * for editing stay over their content. Undefined leaves them where they are.
+   */
+  reproject?(): DrawShape[] | undefined;
 }
 
 export interface DrawSession {
@@ -71,7 +81,23 @@ export interface DrawSession {
   setTool(tool: DrawTool): void;
   /** The colour of the marks drawn from now on. */
   setColor(color: string): void;
-  /** The mark in viewport px, after any pending scroll shift is applied. */
+  /**
+   * Show these marks (viewport px, any ids) for editing and select `selected`: the core's select tool moves and
+   * resizes them. They replace what the session held, and from here the page's scrolling is followed with `reproject`.
+   * `onSelect` is told the selection once, unless `notify` is false (the same marks shown again, in a new place).
+   */
+  show(shapes: DrawShape[], selected?: string[], notify?: boolean): void;
+  /**
+   * With the marks shown for editing the canvas takes every press (a click on empty page changes nothing). `through`
+   * lets the page have the presses that are not on the selected mark or its handles (a note being written: the page
+   * stays usable, and the wheel scrolls it).
+   */
+  setThrough(on: boolean): void;
+  /** The ids selected. */
+  selection(): string[];
+  /** Nothing selected. */
+  deselect(): void;
+  /** The marks in viewport px, after any pending scroll shift is applied. */
   shapes(): DrawShape[];
   /** The canvas's logical size: the viewport. */
   size(): { width: number; height: number };
@@ -98,10 +124,25 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     initialTool: options.tool ?? "freehand",
     initialStyle: { ...MARK_STYLE, stroke: options.color ?? DEFAULT_COLOR },
     boundsPolicy: "allow",
-    keyboard: options.keyboard ?? true,
+    // The core reads no key: undo, redo and Esc are the overlay's (one Ctrl+Z, one meaning), and with the shortcuts off
+    // nothing listens on the window.
+    keyboard: false,
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
+  /** The select tool is on: the marks shown are edited, not drawn. */
+  const editing = (): boolean => doodl.getTool() === "select";
+  /** Marks are being loaded: the core's selection events that follow are not the person's. */
+  let loading = false;
+  /** A press on a mark is under way (a move or a resize): what the marks were when it began. */
+  let gesture: { before: DrawShape[]; key: string } | null = null;
+  const shapesKey = (): string => JSON.stringify(doodl.getAllShapes());
+  doodl.on("selectionChange", (ids) => {
+    if (!loading) options.onSelect?.(ids);
+  });
+  doodl.on("shapesChange", () => {
+    if (gesture && !loading) options.onEdit?.(doodl.getAllShapes(), "move", gesture.before);
+  });
 
   // ── Scroll rule 3: marks follow the page between strokes ──
   let strokeActive = false;
@@ -148,11 +189,24 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     }
   };
 
+  /** Marks shown for editing: put them where the page has them now (after a scroll or a resize), keeping the selection. */
+  const reproject = (): void => {
+    if (gesture || destroyed) return;
+    const next = options.reproject?.();
+    if (!next || JSON.stringify(next) === shapesKey()) return;
+    const selected = doodl.getSelectedIds();
+    loading = true;
+    doodl.setShapes(next);
+    doodl.select(selected.filter((id) => next.some((shape) => shape.id === id)));
+    loading = false;
+  };
+
   const onScroll = (): void => {
     if (strokeActive || frame) return;
     frame = win.requestAnimationFrame(() => {
       frame = 0;
-      if (!strokeActive) syncToScroll();
+      if (editing()) reproject();
+      else if (!strokeActive) syncToScroll();
     });
   };
   // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
@@ -204,12 +258,39 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // is added by `onMouseDownLate`, after the core's own, so it is the second on the window.)
     if (doodl.getAllShapes().length > 0) options.onDone();
   };
+  /** The press on a mark is over: the marks as they are now, if the press changed them. */
+  const finishGesture = (): void => {
+    const started = gesture;
+    gesture = null;
+    win.removeEventListener("mouseup", onMouseUp);
+    if (!started || destroyed) return;
+    if (shapesKey() !== started.key) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+  };
   function onMouseUp(): void {
-    finishStroke();
+    if (gesture) finishGesture();
+    else finishStroke();
   }
 
   const onMouseDown = (event: MouseEvent): void => {
-    if (event.button !== 0 || strokeActive) return;
+    if (event.button !== 0 || strokeActive || gesture) return;
+    if (editing()) {
+      // Selecting, moving and resizing are the core's. The press does not take the focus (a comment being typed keeps
+      // its caret).
+      event.preventDefault();
+      // A press on a mark that is not selected selects it and, if the pointer then moves, drags it (the core selects on
+      // the press and drags only from the next one).
+      if (!event.shiftKey) {
+        const at = { x: event.clientX, y: event.clientY };
+        const picked = doodl.getSelectedIds();
+        const chosen = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
+        if (!(chosen && hitTestHandle(at, chosen, 4))) {
+          const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(at, shape));
+          if (hit && !picked.includes(hit.id)) doodl.select([hit.id]);
+        }
+      }
+      gesture = { before: doodl.getAllShapes(), key: shapesKey() };
+      return;
+    }
     // A mark that could not be made a note (nothing of it inside the window) does not stay to join the next one.
     if (doodl.getAllShapes().length > 0) doodl.setShapes([]);
     syncToScroll();
@@ -221,13 +302,30 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   // canvas). This is another one on the canvas, made after the core's, so it runs after it: the listener it adds here is
   // behind the core's on the window, and runs second when the button is released. The stroke is finished by then.
   const onMouseDownLate = (): void => {
-    if (strokeActive) win.addEventListener("mouseup", onMouseUp);
+    if (strokeActive || gesture) win.addEventListener("mouseup", onMouseUp);
   };
   canvas.addEventListener("mousedown", onMouseDownLate);
+
+  // ── Through: the canvas takes only the presses on the selected mark and its handles ──
+  let through = false;
+  /** Is (x, y) on the selected mark's handles, or on a mark's stroke (a little generous: the core decides what it hits)? */
+  const grabs = (x: number, y: number): boolean => {
+    const at = { x, y };
+    const shapes = doodl.getAllShapes();
+    const picked = doodl.getSelectedIds();
+    const selected = shapes.filter((shape) => picked.includes(shape.id));
+    const bounds = selected.length > 0 ? getCombinedBounds(selected) : null;
+    return (bounds !== null && hitTestHandle(at, bounds, 6) !== null) || shapes.some((shape) => isPointInShape(at, shape, 8));
+  };
+  const onMove = (event: MouseEvent): void => {
+    if (!gesture) canvas.style.pointerEvents = grabs(event.clientX, event.clientY) ? "auto" : "none";
+  };
 
   const onResize = (): void => {
     const next = viewportSize(doc);
     doodl.setDimensions(next.width, next.height);
+    // The page may have reflowed: the marks shown for editing follow their content (the notes layer places first).
+    if (editing()) onScroll();
   };
   win.addEventListener("resize", onResize, { passive: true });
 
@@ -235,6 +333,26 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     canvas,
     setTool: (tool) => doodl.setTool(tool),
     setColor: (color) => doodl.setStyle({ stroke: color }),
+    show(shapes, selected = [], notify = true) {
+      held.clear();
+      loading = true;
+      doodl.setTool("select");
+      doodl.setShapes(shapes);
+      const ids = selected.filter((id) => shapes.some((shape) => shape.id === id));
+      if (ids.length) doodl.select(ids);
+      loading = false;
+      // One event for the selection, the final one (not the empty one that loading the marks makes first).
+      if (notify) options.onSelect?.(ids);
+    },
+    setThrough(on) {
+      if (on === through) return;
+      through = on;
+      canvas.style.pointerEvents = on ? "none" : "";
+      if (on) win.addEventListener("mousemove", onMove, { capture: true, passive: true });
+      else win.removeEventListener("mousemove", onMove, true);
+    },
+    selection: () => doodl.getSelectedIds(),
+    deselect: () => doodl.deselectAll(),
     shapes() {
       syncToScroll();
       return doodl.getShapes();
@@ -249,6 +367,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       canvas.removeEventListener("mousedown", onMouseDownLate);
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
+      win.removeEventListener("mousemove", onMove, true);
       win.removeEventListener("resize", onResize);
       doodl.destroy();
       canvas.remove();

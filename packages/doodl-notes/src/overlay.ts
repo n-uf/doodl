@@ -7,7 +7,8 @@
  *   `<html>`; nothing on the page is restyled, no history is patched;
  * - the only listener on the window is one `keydown` (capture) for the toggle
  *   key. It also carries the tool and colour keys, Escape and Ctrl/⌘+Enter while
- *   a session is open, so there is still exactly one. (A page cannot be asked
+ *   a session is open, and Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (Ctrl+Y) for undo and redo, so there is still exactly one.
+ *   (A draw session's core is given no keyboard: its undo and Esc are the overlay's.) (A page cannot be asked
  *   for a key without listening for keys; the launcher button works with no key
  *   listener at all, with `toggleKey: false`, and with `keys: false` (or the
  *   person's switch) the overlay listens on no `window` key at all: what it
@@ -27,9 +28,14 @@
  *
  * Adding notes is a session (`adding`): the dock turns into the drawing bar, and the person adds note after note with
  * the same tool and colour, until Done or Esc. Inside it: `drawing` (a draw session, with a core instance) ->
- * `commenting` (the instance is destroyed, the comment field is open) -> back to `drawing` (or `highlighting`). Esc
+ * `commenting` (the comment field is open; the core instance stays, on its select tool, with the new mark selected, so
+ * the mark can be moved and resized and the field follows it) -> back to `drawing` (or `highlighting`). Esc
  * steps back one level: the comment field (discarding the mark), then the session. One note is one mark: the stroke
  * that ends (an oval, a box, a pen stroke) opens the comment field at once. `idle` is when no session is on.
+ * The Select tool (`drawing` with the select tool) shows the marks of the notes on the core's select tool: a click
+ * selects one (its note's box opens beside it), a drag moves it, a handle resizes it, and when the press ends the note
+ * is anchored again where the mark is (`editMarks`). "Adjust mark" in a note's box starts it with that note selected.
+ * Everything done to the notes is a step of one history (`history.ts`): undo and redo, from the dock and by key.
  * `viewing`: the list of notes or one open note (its comment, status, colour, Edit, Delete) is on the page; it is
  * left like the other states (Esc, Close, another mode).
  * A highlight (the fourth tool) is `highlighting` -> `commenting` -> `highlighting`: while it is on, one `mouseup` listener
@@ -39,7 +45,7 @@
  */
 
 import { transformShape } from "@n-uf/doodl";
-import type { DrawShape } from "@n-uf/doodl";
+import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import { createTarget, findAnchorElement, nearestElement } from "./anchor";
 import { openCommentField } from "./comment";
 import type { CommentField } from "./comment";
@@ -48,6 +54,8 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { escapeDrag, nudgeKey } from "./drag";
+import { createHistory } from "./history";
+import type { Step } from "./history";
 import { colorIndexOf, focusIsOurs, isBareKey, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
 import { openMenu } from "./menu";
@@ -316,6 +324,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * back restores both.
    */
   let tool: AddTool = "freehand";
+  /** The last tool that adds a note (not Select): Add note starts with it when Select was the last one used. */
+  let drawTool: AddTool = "freehand";
   const colors = { draw: DEFAULT_COLOR, highlight: YELLOW };
   const colorFor = (of: AddTool): string => (of === "highlight" ? colors.highlight : colors.draw);
   /** What had the focus before adding started: it gets it back when the session ends. */
@@ -326,8 +336,26 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let viewer: NoteView | undefined;
   let listPanel: NoteList | undefined;
   let opener: HTMLElement | undefined;
-  /** The notes deleted last (one, or all), for "Undo" (kept with the path they were on). */
-  let deleted: { items: { note: Note; index: number }[]; path: string } | undefined;
+  /**
+   * What the person did to the notes of this path in this visit, one step each (see `history.ts`). The one model behind
+   * the Undo and Redo buttons, their keys, and the "Undo" of the deleted-note message. It starts empty on a reload and
+   * when the path changes.
+   */
+  const history = createHistory();
+  /** The step the message line offers to undo ("Note 2 deleted. Undo"): it counts only while it is still the last one. */
+  let toastStep: Step | undefined;
+  /**
+   * With the Select tool on: the box of the selected note's mark (the same box as an open note, beside the mark, which it
+   * follows). `selCardId` is the note it is for.
+   */
+  let selCard: NoteView | undefined;
+  let selCardId: string | undefined;
+  /** The note the open note's box (`viewer`) is for. */
+  let viewerId: string | undefined;
+  /** The note whose mark was opened with "Adjust mark" (Done or Esc ends it): its mark is selected when Select starts. */
+  let adjusting: string | undefined;
+  /** The ids of the notes whose marks the draw session shows (the notes layer does not draw those). */
+  let shownIds = new Set<string>();
   /** The ids of the notes this tab deleted from this path (see `writeNow`). */
   const removed = new Set<string>();
   /** Set by `unmount()`: after it, the handle does nothing and nothing is added back. */
@@ -352,10 +380,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       own: (id) => notes.some((item) => item.id === id),
       can: (id) => (state === "idle" || state === "viewing" || state === "highlighting") && notes.some((item) => item.id === id),
       set(id, pin) {
-        change(id, (note) => {
-          const { pin: _old, ...rest } = note;
-          return pin ? { ...rest, pin } : rest;
-        });
+        change(
+          id,
+          (note) => {
+            const { pin: _old, ...rest } = note;
+            return pin ? { ...rest, pin } : rest;
+          },
+          "move pin of note",
+        );
       },
     },
   );
@@ -370,6 +402,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     doc,
     {
       add: () => startAdding(),
+      undo: () => undoStep(),
+      redo: () => redoStep(),
       list: () => toggleList(),
       copy: () => void overlay.copyForAgent(),
       share: () => void overlay.copyLink(),
@@ -441,6 +475,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Say something in the status line for `ms` (8 s; 0 keeps it until it is clicked), with a button that does `act.run`. */
   function notify(message: string, act?: { label: string; run(): void }, ms = 8000): void {
     if (unmounted) return;
+    // (A message of another kind than "Note 2 deleted. Undo" is not about the last step.)
+    toastStep = undefined;
     toast.replaceChildren(message, ...(act ? [action(doc, act.label, { onclick: act.run })] : []));
     toast.hidden = false;
     if (toastTimer !== undefined) win.clearTimeout(toastTimer);
@@ -472,6 +508,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       total,
       lost: [...states.values()].filter((s) => s === "lost").length,
       menuOpen: menu !== undefined,
+      undo: stepAllowed() ? history.peekUndo()?.label : undefined,
+      redo: stepAllowed() ? history.peekRedo()?.label : undefined,
     });
     // The import panel stands where the dock is read; `launcher: false` leaves only the bar that adding turns it into.
     const hidden = state === "importing" || (!adding && options.launcher === false);
@@ -480,9 +518,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // First contact: a page with no notes, in a browser that has not seen the hint yet.
     dock.hint.hidden = hidden || hintSeen || adding || state !== "idle" || total > 0 || menu !== undefined;
     sharedBar.hidden = !shared || (state !== "idle" && state !== "viewing");
+    // (Undo and redo keys need the key listener while there is a step, with no toggle key too.)
+    syncKeys();
   }
 
-  /** Attach or detach the key listener: with no toggle key it exists only while a session is open. */
+  /** Attach or detach the key listener: with no toggle key it exists only while a session is open or a step can be undone. */
   let syncKeys = (): void => {};
   const setState = (next: OverlayState): void => {
     state = next;
@@ -538,7 +578,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
   function changePath(next: string): void {
     if (unmounted) return;
-    if (state === "commenting" || viewer?.editing) {
+    if (state === "commenting" || viewer?.editing || selCard?.editing) {
       // A comment is being typed on a note of this path: leave it alone. The swap happens when the field closes
       // (the note is saved under this path first), or is dropped if the page came back to this path.
       deferredPath = next === path ? undefined : next;
@@ -548,9 +588,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (next === path) return;
     stop();
     flushSave();
-    // A deletion on the page left behind cannot be undone from the next one.
-    if (deleted) {
-      deleted = undefined;
+    // What was done on the page left behind cannot be undone from the next one: the history is for one path, one visit.
+    history.clear();
+    if (toastStep) {
+      toastStep = undefined;
       toast.hidden = true;
     }
     removed.clear();
@@ -578,8 +619,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   function closeSession(): void {
     // (The tool and the colours chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
+    closeSelCard();
     session?.destroy();
     session = undefined;
+    // The notes layer draws every mark again.
+    shownIds = new Set();
+    layer.hideMarks(shownIds);
   }
 
   function closeComment(): void {
@@ -603,10 +648,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   function importNotes(text: string): ImportResult {
     if (unmounted) return { ok: false, added: 0, message: "Unmounted." };
+    const before = [...notes];
     const merged = mergeNotes(overlay.getDocument(), text);
     if (merged.ok && merged.added > 0) {
       document_ = merged.document;
       notes = document_.notes;
+      record(`import ${merged.added} ${merged.added === 1 ? "note" : "notes"}`, before);
       showNotes();
       scheduleSave();
       options.onChange?.(overlay.getDocument());
@@ -649,6 +696,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function closeView(): void {
     viewer?.destroy();
     viewer = undefined;
+    viewerId = undefined;
   }
   /** Close the list (`focus`: the focus goes back to the Notes button). Only the person does this: its × button, the Notes button, Esc in it. */
   function closeList(focus = false): void {
@@ -706,24 +754,96 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // The open list keeps its place, and the box is put beside the pin, not on it.
       avoid: () => listPanel?.rect(),
       ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
-      onSave: (comment) => change(id, (item) => ({ ...item, comment })),
-      onColor: (color) => change(id, (item) => withColor(item, color)),
+      ...noteViewActions(id),
       onDelete: () => remove(id),
       onClose: stop,
+      // The box of a drawing offers to select its mark, to move or resize it.
+      ...(own && note.kind === "drawing" && note.shapes.length > 0 ? { onAdjust: () => adjustMark(id) } : {}),
     });
+    viewerId = id;
   }
 
-  /** Replace a note of this page (the notes are kept as they are read, never changed in place). */
-  function change(id: string, update: (note: Note) => Note): void {
+  /** What an open note's box does with its comment and its colour (the box of a mark selected with Select does the same). */
+  function noteViewActions(id: string): Pick<Parameters<typeof openNoteView>[0], "onSave" | "onColor"> {
+    return {
+      onSave: (comment) => change(id, (item) => ({ ...item, comment }), "edit comment of note"),
+      onColor: (color) => change(id, (item) => withColor(item, color), "change colour of note"),
+    };
+  }
+
+  /**
+   * Replace a note of this page (the notes are kept as they are read, never changed in place). `label` names the step in
+   * the history ("edit comment of note": the note's number follows it); without one the change is not a step.
+   * A change that leaves the note as it was is not one.
+   */
+  function change(id: string, update: (note: Note) => Note, label?: string): void {
     // (After unmount nothing is written: a pin dropped as the overlay went is not a change.)
     if (unmounted) return;
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
-    notes[index] = update(notes[index]!);
+    const before = [...notes];
+    const next = update(notes[index]!);
+    if (JSON.stringify(next) === JSON.stringify(notes[index])) return;
+    notes[index] = next;
+    if (label) record(`${label} ${index + 1}`, before);
     showNotes();
     scheduleSave();
     options.onChange?.(overlay.getDocument());
-    viewer?.update(notes[index]!);
+    if (viewerId === id) viewer?.update(next);
+    // With Select on, the marks shown are made again from the layer (the colour or the place may have changed).
+    reloadMarks();
+  }
+
+  // ── The history: one step for each thing done to the notes, undone and redone from the dock or by key ──
+  /** A step is done: it is the one to undo, and nothing is left to redo. */
+  function record(label: string, before: Note[]): Step {
+    // The message that offered to undo the last deletion is about a step that is no longer the last one.
+    if (toastStep) {
+      toastStep = undefined;
+      toast.hidden = true;
+    }
+    return history.record({ label, before, after: [...notes] });
+  }
+  /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
+  function stepAllowed(): boolean {
+    return !unmounted && state !== "commenting" && state !== "importing" && !viewer?.editing && !selCard?.editing;
+  }
+  /** Put the notes as they were before a step, or after it, and show them (the open note, the list, the pins, the marks, storage). */
+  function restore(next: readonly Note[]): void {
+    const was = notes.map((note) => note.id);
+    const ids = new Set(next.map((note) => note.id));
+    for (const id of was) if (!ids.has(id)) removed.add(id);
+    for (const id of ids) removed.delete(id);
+    notes.splice(0, notes.length, ...next);
+    // An open note stays while it is still there in the same place; otherwise (its number may have changed) it closes.
+    if (viewer) {
+      const open = notes.find((note) => note.id === viewerId);
+      if (open && was.length === next.length && was.every((id, at) => id === next[at]!.id)) viewer.update(open);
+      else stop();
+    }
+    showNotes();
+    scheduleSave();
+    options.onChange?.(overlay.getDocument());
+    reloadMarks();
+  }
+  /** `expect`: only if that is still the step to undo (the message's button, after something else was done, does nothing). */
+  function undoStep(expect?: Step): void {
+    const step = history.peekUndo();
+    if (!step || !stepAllowed() || (expect && step !== expect)) return;
+    history.undo();
+    if (toastStep === step) {
+      toastStep = undefined;
+      toast.hidden = true;
+    }
+    restore(step.before);
+    announce(`Undid: ${step.label}`);
+  }
+  function redoStep(): void {
+    const step = history.peekRedo();
+    if (!step || !stepAllowed()) return;
+    history.redo();
+    restore(step.after);
+    announce(`Redid: ${step.label}`);
   }
 
   /**
@@ -740,44 +860,41 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     };
   }
 
-  /** Delete a note at once; the status line offers "Undo" for a few seconds. */
+  /** Delete a note at once, as a step of the history; the status line offers "Undo" (that step) for a few seconds. */
   function remove(id: string): void {
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
-    deleted = { items: [{ note: notes.splice(index, 1)[0]!, index }], path };
+    const before = [...notes];
+    notes.splice(index, 1);
     removed.add(id);
+    const step = record(`delete note ${index + 1}`, before);
     // Saved before the view closes: closing may carry out a route change that waited, and that swaps the notes.
     scheduleSave();
     options.onChange?.(overlay.getDocument());
-    stop();
-    notify(`Note ${index + 1} deleted.`, { label: "Undo", run: undo }, 6000);
+    if (adding) {
+      // (The note was selected with Select: the session goes on without it.)
+      closeSelCard();
+      showNotes();
+      reloadMarks();
+    } else stop();
+    notify(`Note ${index + 1} deleted.`, { label: "Undo", run: () => undoStep(step) }, 6000);
+    toastStep = step;
     announce(`Note ${index + 1} deleted`);
   }
   /** "Delete all notes…" in the menu: at once, with "Undo" for 10 s. */
   function removeAll(): void {
     if (notes.length === 0) return;
-    deleted = { items: notes.splice(0).map((note, index) => ({ note, index })), path };
-    for (const { note } of deleted.items) removed.add(note.id);
+    const before = [...notes];
+    for (const { id } of notes.splice(0)) removed.add(id);
+    const step = record("delete all notes", before);
     scheduleSave();
     options.onChange?.(overlay.getDocument());
     stop();
-    notify("All notes deleted.", { label: "Undo", run: undo }, 10000);
+    notify("All notes deleted.", { label: "Undo", run: () => undoStep(step) }, 10000);
+    toastStep = step;
     announce("All notes deleted");
     // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control.
     dock.more.focus({ preventScroll: true });
-  }
-  function undo(): void {
-    const gone = deleted;
-    deleted = undefined;
-    // Not on another path (a route change since), and not after the overlay went.
-    if (!gone || unmounted || gone.path !== path) return;
-    for (const { note, index } of gone.items) {
-      notes.splice(Math.min(index, notes.length), 0, note);
-      removed.delete(note.id);
-    }
-    showNotes();
-    scheduleSave();
-    options.onChange?.(overlay.getDocument());
   }
 
   /** "N notes": open the list, or close it. It then stays open (through a pick, a page click, an open note, adding, scrolling) until it is closed on purpose. */
@@ -843,6 +960,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (unmounted) return;
     const wasViewing = state === "viewing";
     const wasAdding = adding;
+    finishAdjust();
     adding = false;
     dropClick?.();
     closeSession();
@@ -872,7 +990,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     closeMenu();
     // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is drawn on.
     changePath(pagePath(win.location));
-    if (next) tool = next;
+    // Add note starts with the last tool that adds a note: Select is for what is already there.
+    tool = next ?? (tool === "select" ? drawTool : tool);
+    if (tool !== "select") drawTool = tool;
     // (First contact is over once the person does what the hint says.)
     markHintSeen();
     const active = doc.activeElement;
@@ -881,24 +1001,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     enterTool();
   }
 
-  /** Start the tool chosen: the canvas and the core for a drawing tool, the selection reader for Highlight. */
+  /**
+   * Start the tool chosen: the canvas and the core for a drawing tool or Select (which shows the marks of the notes, to be
+   * moved and resized), the selection reader for Highlight. The core reads no key of its own (undo and Esc are the overlay's).
+   */
   function enterTool(): void {
     closeSession();
     if (tool === "highlight") {
       setState("highlighting");
     } else {
-      // With the shortcuts off the core attaches no key listener either (so none is on the window in a draw session). The
-      // person's switch is in the menu, which is not shown while adding, so a change applies from the next session.
       session = startDrawSession({
         doc,
         root,
         tool,
         color: colors.draw,
-        keyboard: keysOn,
         onDone: commit,
         onMessage: (text) => (dock.message(text), announce(text)),
+        onEdit: editMarks,
+        onSelect: markSelected,
+        reproject: () => (session ? marksOf(markedNotes()) : undefined),
       });
       setState("drawing");
+      if (tool === "select") loadMarks(adjusting ? [adjusting] : []);
     }
     dock.focusTool(tool);
   }
@@ -906,10 +1030,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function pickTool(next: AddTool): void {
     if (!adding || state === "commenting") return;
     const was = tool;
+    if (next === was && next === "select") return dock.focusTool(next);
     tool = next;
-    // Among the drawing tools the canvas and the core stay; to or from Highlight they change.
-    if (session && next !== "highlight" && was !== "highlight") {
-      session.setTool(next);
+    if (next !== "select") drawTool = next;
+    // Among the pen, the oval and the box the canvas and the core stay; to or from Highlight or Select they change.
+    const drawing = (of: AddTool): boolean => of !== "highlight" && of !== "select";
+    if (session && drawing(next) && drawing(was)) {
+      session.setTool(next as DrawTool);
       session.setColor(colors.draw);
       syncDock();
     } else enterTool();
@@ -918,13 +1045,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function pickColor(color: string): void {
     if (!adding || state === "commenting") return;
     colors[tool === "highlight" ? "highlight" : "draw"] = color;
-    session?.setColor(color);
+    // (With Select the colour is for the next marks: the core would recolour the mark that is selected.)
+    if (tool !== "select") session?.setColor(color);
     syncDock();
   }
 
   /** Done: the session ends. A comment that was typed is kept as a note; an empty one is dropped. */
   function finish(): void {
     if (state === "commenting" && commentField?.value()) commentField.submit();
+    else if (selCard?.editing) selCard.submit();
     stop();
   }
 
@@ -945,6 +1074,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     else if (menu) closeMenu(true);
     else if (state === "viewing" && viewer) viewer.dismiss();
     else if (state === "commenting" && adding) discard();
+    // Select: an edit of the selected note's comment is left first, then the selection (Esc deselects); the first Esc of
+    // "Adjust mark" ends it.
+    else if (state === "drawing" && selCard?.editing) selCard.dismiss();
+    else if (state === "drawing" && tool === "select" && !adjusting && session && session.selection().length > 0) session.deselect();
     else stop();
   }
 
@@ -1097,12 +1230,27 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     };
   }
 
-  /** The note is made: show it, and ask for its comment beside `box` (viewport px). */
-  function review(note: Note, box: NoteBox): void {
-    closeSession();
+  /**
+   * The note is made: show it, and ask for its comment beside `box` (viewport px). A drawing keeps its mark on the draw
+   * session's canvas (`marks`, viewport px), selected with the select tool, so it can be moved or resized before the note
+   * is added, and the box follows it. The tool the person chose is not changed: the next mark is drawn with it.
+   */
+  function review(note: Note, box: NoteBox, marks?: DrawShape[]): void {
+    if (!marks) closeSession();
     pending = note;
     showNotes();
     setState("commenting");
+    if (marks && session) {
+      const shapes = marks.map((shape, at) => ({ ...shape, id: `${note.id}#${at}` }));
+      shownIds = new Set([note.id]);
+      layer.hideMarks(shownIds);
+      session.show(
+        shapes,
+        shapes.map((shape) => shape.id),
+      );
+      // The page stays usable while the note is written: the canvas takes only the presses on the mark and its handles.
+      session.setThrough(true);
+    }
     commentField = openCommentField({
       doc,
       root,
@@ -1110,8 +1258,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       color: colorOf(note),
       title: `Note ${notes.length + sharedNotes().length + 1}`,
       onSave(comment) {
-        note.comment = comment;
-        notes.push(note);
+        // (The mark may have been moved or resized since: the note is the one pending now.)
+        const saved: Note = { ...(pending ?? note), comment };
+        const before = [...notes];
+        notes.push(saved);
+        record(`add note ${notes.length}`, before);
         commentField?.destroy();
         commentField = undefined;
         pending = undefined;
@@ -1128,35 +1279,195 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     });
   }
 
-  function commit(): void {
-    if (unmounted || state !== "drawing" || !session) return;
-    const { width, height } = session.size();
-    const marks = session.shapes();
-    const clamped: DrawShape[] = [];
-    for (const mark of marks) {
-      const shape = clampShape(mark, width, height);
-      if (shape) clamped.push(shape);
-    }
-    const box = shapesBox(clamped);
-    if (!box) {
-      session.message("Draw inside the window");
-      return;
-    }
-
+  /** Where marks (viewport px) belong on the page: their anchor element and target, the marks in anchor px, and the words under them. */
+  function anchorFor(marks: DrawShape[], canvas: HTMLCanvasElement) {
+    const box = shapesBox(marks)!;
     // The box in document px, and its anchor.
     const sx = win.scrollX;
     const sy = win.scrollY;
     const docBox: NoteBox = atLeast({ x: box.x + sx, y: box.y + sy, width: box.width, height: box.height }, 8);
-    const anchorOptions = { document: doc, ignore: host, shapes: clamped };
+    const anchorOptions = { document: doc, ignore: host, shapes: marks };
     const anchor = findAnchorElement(docBox, anchorOptions);
-    const words = wordsUnder(doc, anchor, clamped, session.canvas);
+    const words = wordsUnder(doc, anchor, marks, canvas);
     const target = createTarget(docBox, { ...anchorOptions, ...(words ? { words } : {}) });
-
     // Viewport px to anchor px: the same shift for every point.
     const shift = viewportToAnchor({ x: sx, y: sy }, { x: target.box.x, y: target.box.y, width: target.box.width }, 1);
-    const shapes = clamped.map((shape) => transformShape(shape, shift));
+    return { anchor, target, words, shapes: marks.map((shape) => transformShape(shape, shift)), box };
+  }
 
-    review(newNote(anchor, target, shapes, words, colors.draw), box);
+  /** The marks kept inside the window (a note never extends past the area it was drawn in); none left: undefined. */
+  function insideWindow(marks: readonly DrawShape[], size: { width: number; height: number }): DrawShape[] | undefined {
+    const kept: DrawShape[] = [];
+    for (const mark of marks) {
+      const shape = clampShape(mark, size.width, size.height);
+      if (shape) kept.push(shape);
+    }
+    return kept.length > 0 ? kept : undefined;
+  }
+
+  function commit(): void {
+    if (unmounted || state !== "drawing" || !session) return;
+    const clamped = insideWindow(session.shapes(), session.size());
+    if (!clamped) {
+      session.message("Draw inside the window");
+      return;
+    }
+    const found = anchorFor(clamped, session.canvas);
+    review(newNote(found.anchor, found.target, found.shapes, found.words, colors.draw), found.box, clamped);
+  }
+
+  // ── Select: the marks of the notes, moved and resized by the core's select tool ──
+  /** The id of a note from the id of one of the marks shown (`<note id>#<n>`). */
+  const noteIdOf = (shapeId: string): string => shapeId.slice(0, shapeId.lastIndexOf("#"));
+
+  /** The notes whose marks the draw session shows: the one being written, or with Select the drawings of this page. */
+  const markedNotes = (): Note[] =>
+    state === "commenting" && pending ? [pending] : tool === "select" ? notes.filter((note) => note.kind === "drawing" && note.shapes.length > 0) : [];
+
+  /** These notes' marks where they are on the screen now, as the session wants them (their ids are the note's and the mark's number); the layer draws no mark that is shown here. */
+  function marksOf(list: readonly Note[]): DrawShape[] {
+    const shapes: DrawShape[] = [];
+    for (const note of list) layer.marks(note.id)?.forEach((shape, at) => shapes.push({ ...shape, id: `${note.id}#${at}` }));
+    shownIds = new Set(shapes.map((shape) => noteIdOf(shape.id)));
+    layer.hideMarks(shownIds);
+    return shapes;
+  }
+
+  /** Show the marks of the notes for editing, with these notes selected. */
+  function loadMarks(selected: readonly string[], notify = true): void {
+    if (!session) return;
+    const shapes = marksOf(markedNotes());
+    session.show(
+      shapes,
+      shapes.filter((shape) => selected.includes(noteIdOf(shape.id))).map((shape) => shape.id),
+      notify,
+    );
+  }
+
+  /** The notes or their places changed: the marks shown are made again from the layer, the same ones selected (and the box of the selected one is kept up to date, or goes). */
+  function reloadMarks(): void {
+    if (!session || !adding || !((state === "drawing" && tool === "select") || state === "commenting")) return;
+    loadMarks(session.selection().map(noteIdOf), false);
+    if (selCardId === undefined) return;
+    const now = notes.find((note) => note.id === selCardId);
+    if (now && session.selection().some((id) => noteIdOf(id) === selCardId)) selCard?.update(now);
+    else closeSelCard();
+  }
+
+  function closeSelCard(): void {
+    if (!selCard) return;
+    selCard.destroy();
+    selCard = undefined;
+    selCardId = undefined;
+    syncKeys();
+  }
+
+  /** The selection changed (a mark clicked, or none): the box of the note whose mark it is opens beside it, without taking the focus. */
+  function markSelected(ids: string[]): void {
+    closeSelCard();
+    if (!session || state !== "drawing" || tool !== "select") return;
+    const found = [...new Set(ids.map(noteIdOf))];
+    const note = found.length === 1 ? notes.find((item) => item.id === found[0]) : undefined;
+    if (!note) return;
+    const id = note.id;
+    selCardId = id;
+    selCard = openNoteView({
+      doc,
+      root,
+      note,
+      number: notes.indexOf(note) + 1,
+      readOnly: false,
+      // Beside the whole mark (below it, or above), so the box never covers what is being moved or its handles.
+      near: () => layer.box(id),
+      avoid: () => listPanel?.rect(),
+      ...(stateText(id, true) ? { status: stateText(id, true)! } : {}),
+      ...noteViewActions(id),
+      onDelete: () => remove(id),
+      // Done: the mark is deselected, and the box goes with the selection.
+      onClose: () => session?.deselect(),
+      focus: false,
+    });
+    syncKeys();
+  }
+
+  /** What a mark moved or resized with Select does to its note, as the press goes on (`move`: the pin and the boxes follow) and once it is let go (`end`: the note is kept, anchored where the mark is now). */
+  function editMarks(shapes: DrawShape[], phase: "move" | "end", before: DrawShape[]): void {
+    if (unmounted || !session) return;
+    const groups = (list: readonly DrawShape[]): Map<string, DrawShape[]> => {
+      const by = new Map<string, DrawShape[]>();
+      for (const shape of list) by.set(noteIdOf(shape.id), [...(by.get(noteIdOf(shape.id)) ?? []), shape]);
+      return by;
+    };
+    const was = groups(before);
+    for (const [id, now] of groups(shapes)) {
+      const old = was.get(id) ?? [];
+      if (JSON.stringify(old) === JSON.stringify(now)) continue;
+      const [from, to] = [shapesBox(old), shapesBox(now)];
+      if (!from || !to) continue;
+      if (phase === "move") {
+        // The pin goes with the mark, and so do the box of a note being written and the box of the selected one.
+        layer.shift(id, { x: to.x - from.x, y: to.y - from.y });
+        if (pending?.id === id) commentField?.follow(to);
+        if (selCardId === id) selCard?.place();
+        continue;
+      }
+      const note = pending?.id === id ? pending : notes.find((item) => item.id === id);
+      const clamped = note && insideWindow(now, session.size());
+      layer.shift(id, undefined);
+      const fresh = note && clamped && reanchor(note, clamped);
+      if (!note || !fresh) {
+        // Nothing of the mark is inside the window: it goes back where it was.
+        session.show(before, session.selection(), false);
+        session.message("Keep the mark inside the window");
+        continue;
+      }
+      if (pending?.id === id) {
+        pending = fresh;
+        showNotes();
+        reloadMarks();
+        commentField?.follow(to);
+      } else {
+        const resized = Math.abs(to.width - from.width) >= 0.5 || Math.abs(to.height - from.height) >= 0.5;
+        change(id, () => fresh, resized ? "resize mark of note" : "move mark of note");
+      }
+    }
+  }
+
+  /** A note with its marks (viewport px) anchored on the page again: what they enclose or touch now. */
+  function reanchor(note: Note, marks: DrawShape[]): Note | undefined {
+    if (!session) return undefined;
+    const found = anchorFor(marks, session.canvas);
+    const made = newNote(found.anchor, found.target, found.shapes, found.words);
+    const { words: _old, ...rest } = note;
+    return { ...rest, mode: made.mode, viewport: made.viewport, target: made.target, shapes: made.shapes, ...(made.words ? { words: made.words } : {}) };
+  }
+
+  /**
+   * "Adjust mark" in a note's box: the box closes, and Select starts with that note's mark selected. Done or Esc ends it.
+   * (Moving or resizing the mark anchors the note where it is now, so a note that was not found is found again; so does
+   * Done, if the mark was left where it was.)
+   */
+  function adjustMark(id: string): void {
+    const note = notes.find((item) => item.id === id);
+    if (unmounted || viewer?.editing || !note || note.kind !== "drawing" || note.shapes.length === 0) return;
+    stop();
+    adjusting = id;
+    startAdding("select");
+    if (!adding) adjusting = undefined;
+  }
+
+  /** The adjusting of a mark is over: a note still not found (or changed) is anchored to what its mark touches now. */
+  function finishAdjust(): void {
+    const id = adjusting;
+    adjusting = undefined;
+    if (!id || !session || tool !== "select" || (states.get(id) !== "lost" && states.get(id) !== "moved")) return;
+    const note = notes.find((item) => item.id === id);
+    const marks = insideWindow(
+      session.shapes().filter((shape) => noteIdOf(shape.id) === id),
+      session.size(),
+    );
+    const fresh = note && marks && reanchor(note, marks);
+    if (fresh) change(id, () => fresh, "re-anchor note");
   }
 
   // ── Keys ──
@@ -1196,7 +1507,31 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   /** A field of the overlay is open (the comment box, the import panel, an open note): what is typed there is not the page's, and not the shortcuts'. */
-  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing";
+  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true;
+
+  /** Ctrl or ⌘ with Z is undo, with Shift too it is redo; Ctrl+Y is redo where that is not a Mac. */
+  const historyKeyOf = (event: KeyboardEvent): "undo" | "redo" | undefined => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return undefined;
+    const key = event.key.toLowerCase();
+    if (key === "z") return event.shiftKey ? "redo" : "undo";
+    return key === "y" && !event.shiftKey && !isApple(win) ? "redo" : undefined;
+  };
+  /**
+   * Undo and redo from the keyboard, under the same rule as every other key (see `keys.ts`): focus is the overlay's or
+   * nobody's, the target is not a field (not the page's, and not the overlay's own comment fields, where Ctrl+Z stays the
+   * text's own), no auto-repeat, and there is a step to undo or redo now. Anything else is left to the page, untouched.
+   */
+  function historyKey(event: KeyboardEvent, origin: EventTarget | undefined): boolean {
+    const kind = historyKeyOf(event);
+    if (!kind || event.repeat || !stepAllowed() || !focusIsOurs(doc, host, root) || isEditable(doc, origin)) return false;
+    if (!(kind === "undo" ? history.peekUndo() : history.peekRedo())) return false;
+    handled.add(event);
+    event.preventDefault();
+    event.stopPropagation();
+    if (kind === "undo") undoStep();
+    else redoStep();
+    return true;
+  }
   /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
   const onKey = (event: KeyboardEvent): void => {
     if (handled.has(event)) return;
@@ -1211,10 +1546,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
       // overlay was mounted.
       if (fieldOpen || inList) event.stopImmediatePropagation();
-      if (ownKey(event, true) || fieldOpen) return;
+      if (ownKey(event, true) || historyKey(event, origin) || fieldOpen) return;
     } else if (event.key === "Escape" && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
       if (ownKey(event, false)) return;
     }
+    if (!inside && historyKey(event, origin)) return;
     // While adding: P, O, B and H pick the tool, 1 to 6 the colour (bare keys, with the focus not in a field).
     if (adding && (state === "drawing" || state === "highlighting") && isBareKey(event) && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
       const found = ADD_TOOLS.find((entry) => entry.key === event.key.toLowerCase());
@@ -1260,11 +1596,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const listening = new Set<string>();
   syncKeys = (): void => {
     // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
-    const field = fieldState() || listPanel !== undefined;
+    const field = fieldState() || listPanel !== undefined || selCard !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     const wanted: [string, (event: never) => void, boolean][] = [
-      ["keydown", onKey, keys && (combo !== undefined || state !== "idle" || menu !== undefined)],
+      ["keydown", onKey, keys && (combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
       ["mouseup", onSelect, !unmounted && state === "highlighting"],
       ["mousedown", onOutside, !unmounted && (state === "viewing" || menu !== undefined)],
       ["keyup", onKeyOther, keys && field],
@@ -1291,7 +1627,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return adding;
     },
     toggle,
-    startDrawing: () => startAdding(tool === "highlight" ? "freehand" : tool),
+    startDrawing: () => startAdding(drawTool === "highlight" ? "freehand" : drawTool),
     startHighlighting: () => startAdding("highlight"),
     stopDrawing: stop,
     getDocument: () => ({
