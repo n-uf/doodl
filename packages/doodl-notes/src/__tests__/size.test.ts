@@ -15,20 +15,22 @@ describe("size budgets (gzip, minified)", () => {
   // to 25,100 bytes (25,093 measured): the share link and its read-only view (the link code, the Copy link button, the
   // bar with "Import to edit", and the wording) add about 1 kB. The safety fixes after its review (the cap and the
   // page check of the shared view, Next's history state, "Import to edit" closing the bar only when it worked) added
-  // 102 bytes more, to 25,195, and the budget to 25,200. The overlay and CSS cuts of the later size-trim stage
-  // (N7b), after the look, take it back, toward 18 kB; the 15 kB design figure waits for it.
-  it("keeps the package code without the core within 25.2 kB", async () => {
-    expect(script.BUDGETS.packageWithoutCore).toBe(25_200);
+  // 102 bytes more, to 25,195, and the budget to 25,200. The note UX basics (2026-12-05: one mark per note, colours,
+  // an open note with in-place edit and Delete with Undo, the Notes list, shortcut hints) raised it to 28.5 kB (28,492
+  // measured), by the owner's decision. The overlay and CSS cuts of the later size-trim stage (N7b), after the
+  // redesign, take it back, toward 18 kB; the 15 kB design figure waits for it.
+  it("keeps the package code without the core within 28.5 kB", async () => {
+    expect(script.BUDGETS.packageWithoutCore).toBe(28_500);
     const sizes = await script.measure();
-    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(25_200);
+    expect(sizes.lib.gzip, `package without the core: ${sizes.lib.gzip} bytes gzip`).toBeLessThanOrEqual(28_500);
     // The format entry is a part of the package, and far smaller.
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
 
-  it("keeps embed.js with the core within 55 kB", async () => {
-    expect(script.BUDGETS.embedWithCore).toBe(55_000);
+  it("keeps embed.js with the core within 58 kB", async () => {
+    expect(script.BUDGETS.embedWithCore).toBe(58_000);
     const sizes = await script.measure();
-    expect(sizes.embed.gzip, `embed.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(55_000);
+    expect(sizes.embed.gzip, `embed.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(58_000);
     expect(sizes.embed.code).toContain("doodl-notes");
   }, 120_000);
 
