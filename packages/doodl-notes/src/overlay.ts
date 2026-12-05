@@ -48,7 +48,7 @@ import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { OVERLAY_CSS } from "./overlay-css";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
-import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, takeFragment } from "./share";
+import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
@@ -60,6 +60,9 @@ export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 /** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
 const SHARE_NOTE =
   "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history, and scripts on the page may record the address.";
+
+/** The size limit, said in the Copy link button's tooltip. */
+const LIMIT_NOTE = `A link may have at most ${MAX_LINK_CHARS.toLocaleString("en-US")} characters, or chat and email apps cut it; with more notes, download them as a file.`;
 
 export interface MountOptions {
   /**
@@ -296,7 +299,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const highlightButton = button("highlight", "Highlight text", () => startHighlighting());
   const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
   const linkButton = button("copy-link", "Copy link", () => void overlay.copyLink());
-  linkButton.title = SHARE_NOTE;
+  linkButton.title = `${LIMIT_NOTE} ${SHARE_NOTE}`;
   const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
   const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
   const importButton = button("import-notes", "Import notes", () => openImport());
@@ -352,15 +355,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   toast.setAttribute("role", "status");
   let toastTimer: number | undefined;
   root.append(toast);
-  function notify(message: string): void {
+  /** Say something in the status line for 8 s (or until it is clicked), with a button that does `action.run`; `sticky` keeps it until it is clicked. */
+  function notify(message: string, action?: { label: string; run(): void }, sticky = false): void {
     if (unmounted) return;
-    toast.textContent = message;
+    toast.replaceChildren(message, ...(action ? [button("", action.label, action.run)] : []));
     toast.hidden = false;
     if (toastTimer !== undefined) win.clearTimeout(toastTimer);
-    toastTimer = win.setTimeout(() => {
-      toast.hidden = true;
-      toastTimer = undefined;
-    }, 8000);
+    toastTimer = sticky
+      ? undefined
+      : win.setTimeout(() => {
+          toast.hidden = true;
+          toastTimer = undefined;
+        }, 8000);
   }
 
   const syncDock = (): void => {
@@ -500,11 +506,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     }
   }
   /** The share link: the page's address, `#doodl=` and the notes (with their status now) made smaller and deflated. Undefined when it is too long. */
-  async function makeLink(): Promise<string | undefined> {
+  async function makeLink(): Promise<{ link: string; verdict: ReturnType<typeof linkVerdict> } | undefined> {
     const exported = compactForLink(withStatus(overlay.getDocument(), doc, host));
     const link = `${win.location.href.split(LINK_KEY)[0]}${LINK_KEY}${await encodeLink(serializeNotes(exported, 0))}`;
-    if (link.length <= MAX_LINK_CHARS) return link;
-    notify(`This link would be ${link.length} characters, too long to share safely. Use Download notes to share a file instead.`);
+    const verdict = linkVerdict(link.length);
+    if (verdict.size !== "over") return { link, verdict };
+    // Stays until it is clicked away: a file is the way to share this many notes.
+    notify(verdict.message, { label: "Download notes", run: () => overlay.downloadNotes() }, true);
   }
   function openImport(): void {
     if (unmounted || state !== "idle") return;
@@ -757,7 +765,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       downloadText(win, doc, root, `${fileStem(win)}.doodl-notes.json`, notesFileText(exported), "application/json;charset=utf-8");
     },
     async getLink() {
-      return unmounted || notes.length === 0 ? undefined : makeLink();
+      return unmounted || notes.length === 0 ? undefined : (await makeLink())?.link;
     },
     async copyLink() {
       if (unmounted) return false;
@@ -765,10 +773,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         notify("There are no notes to copy yet.");
         return false;
       }
-      const link = await makeLink();
-      if (!link) return false;
-      const copied = await copyText(win, doc, root, link);
-      notify(copied ? `Copied the link. ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.");
+      const made = await makeLink();
+      if (!made) return false;
+      const copied = await copyText(win, doc, root, made.link);
+      notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.");
       return copied;
     },
     importNotes,
