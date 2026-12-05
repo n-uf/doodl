@@ -61,8 +61,9 @@ export class PageAnnotationController {
   private _readOnly: boolean;
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
-  // High-DPI canvas buffer (default on); read at attach
-  private _enableHighDPI: boolean;
+  // Canvas buffer pixel ratio cap and stroke floor; both read at attach
+  private _maxDevicePixelRatio: number | undefined;
+  private _minStrokePx: number | undefined;
 
   // Flag to prevent feedback loops during transform
   private _isTransforming = false;
@@ -86,17 +87,24 @@ export class PageAnnotationController {
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
       options.defaultActivationAnimation ?? "ping";
-    this._enableHighDPI = options.enableHighDPI ?? true;
+    this._maxDevicePixelRatio = options.maxDevicePixelRatio;
+    this._minStrokePx = options.minStrokePx;
   }
 
   /**
-   * Whether the next attach sizes the canvas buffer at the device pixel ratio
-   * (default true). It takes effect on the next `attach`.
-   *
-   * @internal Used by `PageAnnotationLayer`; not public API.
+   * Cap on the device pixel ratio the canvas buffer is sized by (`undefined`:
+   * no cap). It takes effect on the next `attach`.
    */
-  setEnableHighDPI(enable: boolean): void {
-    this._enableHighDPI = enable;
+  setMaxDevicePixelRatio(ratio: number | undefined): void {
+    this._maxDevicePixelRatio = ratio;
+  }
+
+  /**
+   * Smallest stroke width in CSS pixels a stroke is drawn with (`undefined` or
+   * 0: no floor). It takes effect on the next `attach`.
+   */
+  setMinStrokePx(px: number | undefined): void {
+    this._minStrokePx = px;
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -134,10 +142,12 @@ export class PageAnnotationController {
       readOnly: this._readOnly,
       enablePing: this._enablePing,
       defaultActivationAnimation: this._defaultActivationAnimation,
-      // Only when off: the default config is the core's own
-      performanceConfig: this._enableHighDPI
-        ? undefined
-        : { rendering: { enableHighDPI: false } },
+      // Only when set: the default config is the core's own
+      performanceConfig:
+        this._maxDevicePixelRatio !== undefined
+          ? { rendering: { maxDevicePixelRatio: this._maxDevicePixelRatio } }
+          : undefined,
+      minStrokePx: this._minStrokePx,
     });
 
     // Load existing shapes (page → canvas coords)

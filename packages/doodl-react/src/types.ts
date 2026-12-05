@@ -88,14 +88,19 @@ export interface PageAnnotationControllerOptions {
    */
   defaultActivationAnimation?: ActivationAnimationType;
   /**
-   * Size the canvas buffer at the device pixel ratio (default: true). Off, the
-   * buffer is one pixel per CSS pixel: softer marks, and the only way to keep
-   * a very large canvas inside a browser's size limits.
-   *
-   * @internal Used by `ImageAnnotation`; not public API. It will be replaced
-   * by the core's `maxDevicePixelRatio` and removed.
+   * Cap on the device pixel ratio the canvas buffer is sized by (default: no
+   * cap): the core's `performanceConfig.rendering.maxDevicePixelRatio`. A value
+   * below the display's ratio, even below 1, keeps a very large canvas inside
+   * a browser's size limits: marks are softer, never wrong. It is read at
+   * attach (a change takes effect on the next attach).
    */
-  enableHighDPI?: boolean;
+  maxDevicePixelRatio?: number;
+  /**
+   * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
+   * no floor): the core's `minStrokePx`. Display only: stored widths are not
+   * changed. It is read at attach.
+   */
+  minStrokePx?: number;
 }
 
 /**
