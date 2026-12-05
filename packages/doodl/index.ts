@@ -455,5 +455,4 @@ export type {
   DoodlEvents,
   DoodlOptions,
   PingOptions,
-  ShapePatch,
 } from "./src/doodl";
