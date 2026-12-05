@@ -130,6 +130,7 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .head{display:flex;gap:6px;align-items:center;font-weight:600;cursor:grab;touch-action:none;user-select:none}
 .head .grip{width:10px;height:20px}
 .list .head{position:sticky;top:0;z-index:1;flex:none;padding:6px 10px;background:var(--doodl-notes-bg)}
+.list .head .close-list{flex:none;justify-content:center;width:26px;height:26px;padding:0;margin-right:-6px;cursor:pointer}
 .muted{opacity:.75}
 .head .muted{margin-left:auto;font-weight:400}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}

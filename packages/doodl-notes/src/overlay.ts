@@ -59,6 +59,7 @@ import { MAX_IMPORT_CHARS, MAX_NOTES, mergeNotes, openImportPanel } from "./impo
 import { cleanPageUrl, createNotesDocument, parseNotes, serializeNotes } from "./notes";
 import type { Note, NoteBox, NotesDocument, TextQuoteSelector } from "./notes";
 import { openNoteList } from "./note-list";
+import type { NoteList } from "./note-list";
 import { openNoteView } from "./note-view";
 import type { NoteView } from "./note-view";
 import { OVERLAY_CSS } from "./overlay-css";
@@ -323,7 +324,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let commentField: CommentField | undefined;
   /** What `viewing` shows: an open note, or the list of notes. The element to give the focus back to when it closes. */
   let viewer: NoteView | undefined;
-  let listPanel: { destroy(): void; clamp(): void } | undefined;
+  let listPanel: NoteList | undefined;
   let opener: HTMLElement | undefined;
   /** The notes deleted last (one, or all), for "Undo" (kept with the path they were on). */
   let deleted: { items: { note: Note; index: number }[]; path: string } | undefined;
@@ -339,8 +340,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     root,
     host,
     (next) => {
+      // (Called after every placement: the list is made again only when a status really changed.)
+      const changed = [...next].join() !== [...states].join();
       states = next;
       syncNotesButton();
+      if (changed) refreshList();
     },
     (id) => openNote(id, layer.badge(id)),
     {
@@ -489,6 +493,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const showNotes = (): void => {
     layer.setNotes([...notes, ...sharedNotes(), ...(pending ? [pending] : [])]);
     syncDock();
+    // The list, if it is open, shows the notes as they are now (added, deleted, recoloured, renumbered).
+    refreshList();
   };
   showNotes();
   if (restoreProblem) notify(restoreProblem);
@@ -637,11 +643,30 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Stays until it is clicked away: a file is the way to share this many notes.
     notify(verdict.message, { label: "Download notes", run: () => overlay.downloadNotes() }, 0);
   }
-  // ── Viewing: the list of notes, and one open note ──
+  // ── Viewing: one open note (the `viewing` state), and the list of notes, which is open on its own until it is closed on purpose ──
   function closeView(): void {
     viewer?.destroy();
-    listPanel?.destroy();
-    viewer = listPanel = undefined;
+    viewer = undefined;
+  }
+  /** Close the list (`focus`: the focus goes back to the Notes button). Only the person does this: its × button, the Notes button, Esc in it. */
+  function closeList(focus = false): void {
+    if (!listPanel) return;
+    listPanel.destroy();
+    listPanel = undefined;
+    viewer?.place();
+    syncDock();
+    syncKeys();
+    if (focus && notesButton.checkVisibility?.() !== false) notesButton.focus({ preventScroll: true });
+  }
+  /** What the list shows now (it is made again whenever the notes, their colours or their statuses change). */
+  function listData(): { notes: Note[]; stateOf(note: Note): string | undefined; unsupported: string[] } {
+    const own = new Set(notes);
+    return { notes: shownNotes(), stateOf: (note) => stateText(note.id, own.has(note)), unsupported: unsupportedTexts() };
+  }
+  function refreshList(): void {
+    if (!listPanel) return;
+    listPanel.update(listData());
+    viewer?.place();
   }
   /** Every note shown on the page, in badge order: the page's own, then the shared ones (read-only). */
   const shownNotes = (): Note[] => [...notes, ...sharedNotes()];
@@ -649,7 +674,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     states.get(id) === "lost" ? "not found" : states.get(id) === "moved" ? "page changed here" : own ? undefined : "shared, read-only";
 
   /**
-   * Leave the list or the open note for something else. False, and nothing done, while a comment is being edited:
+   * Leave the open note for something else (the list stays). False, and nothing done, while a comment is being edited:
    * what was typed is not thrown away by another button, another badge, or a key. (Highlight mode is left too: the
    * list and the badges work from it.)
    */
@@ -676,6 +701,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       number: shownNotes().indexOf(note) + 1,
       readOnly: !own,
       near: () => layer.badge(id)?.getBoundingClientRect(),
+      // The open list keeps its place, and the box is put beside the pin, not on it.
+      avoid: () => listPanel?.rect(),
       ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
       onSave: (comment) => change(id, (item) => ({ ...item, comment })),
       onColor: (color) => change(id, (item) => withColor(item, color)),
@@ -751,27 +778,44 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     options.onChange?.(overlay.getDocument());
   }
 
-  /** "N notes": open the list, or close it. */
+  /** "N notes": open the list, or close it. It then stays open (through a pick, a page click, an open note, adding, scrolling) until it is closed on purpose. */
   function toggleList(): void {
     if (unmounted) return;
-    if (listPanel) return stop();
-    if (!leaveView() || state !== "idle") return;
+    if (listPanel) return closeList(true);
+    // From rest, or beside an open note (not while a comment is typed, or the import panel is open).
+    if (state !== "idle" && state !== "viewing") return;
     closeMenu();
     opener = notesButton;
-    setState("viewing");
-    const own = new Set(notes);
     listPanel = openNoteList({
       doc,
       root: stack,
-      notes: shownNotes(),
-      stateOf: (note) => stateText(note.id, own.has(note)),
-      unsupported: unsupportedTexts(),
-      onPick(id) {
-        // `reveal` scrolls at once and brings the pinned notes up to date, so the box opens where the badge is now.
-        layer.reveal(id);
-        openNote(id, notesButton);
-      },
+      ...listData(),
+      onPick: (id) => void pickNote(id),
+      onClose: () => closeList(true),
     });
+    // A note that is open is put beside its pin, not on the list.
+    viewer?.place();
+    syncDock();
+    syncKeys();
+  }
+
+  /** The note picked in the list is the latest: a pick that is still scrolling when another comes is dropped. */
+  let pickToken = 0;
+  const reducedMotion = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  /**
+   * A note picked in the list: the one that was open closes (so no box waits at a stale place), the page scrolls to the
+   * note smoothly (at once with reduced motion, and not at all when it is already fully on screen), and when the scroll
+   * has finished its box opens beside the pin and its mark pulses once. The list stays open throughout.
+   */
+  async function pickNote(id: string): Promise<void> {
+    if (unmounted || (state !== "idle" && state !== "viewing" && state !== "highlighting") || viewer?.editing) return;
+    const token = ++pickToken;
+    if (state === "viewing") stop();
+    if (!(await layer.reveal(id, { smooth: !reducedMotion() }))) return;
+    // Something else took over while the page scrolled (another pick, adding notes, an unmount): nothing opens.
+    if (token !== pickToken || unmounted || (state !== "idle" && state !== "highlighting")) return;
+    openNote(id, notesButton);
+    layer.flash(id);
   }
 
   function openImport(): void {
@@ -888,9 +932,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     applyDeferredPath();
   }
 
-  /** Esc, one level at a time: the menu, an open note's edit or the note, the comment field, then the session. */
+  /** The focus is in the list of notes (its rows, its header, its × button). */
+  const focusInList = (): boolean => listPanel?.contains(root.activeElement) === true;
+
+  /** Esc, one level at a time: the list when the focus is in it, the menu, an open note's edit or the note, the comment field, then the session. */
   function stepBack(): void {
-    if (menu) closeMenu(true);
+    if (focusInList()) closeList(true);
+    else if (menu) closeMenu(true);
     else if (state === "viewing" && viewer) viewer.dismiss();
     else if (state === "commenting" && adding) discard();
     else stop();
@@ -1126,7 +1174,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return true;
     }
     // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
-    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined)) {
+    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined || focusInList())) {
       handled.add(event);
       event.preventDefault();
       event.stopPropagation();
@@ -1148,7 +1196,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (handled.has(event)) return;
     const origin = event.composedPath()[0];
     const inside = origin instanceof Node && origin.getRootNode() === root;
-    const fieldOpen = state === "commenting" || state === "importing" || state === "viewing";
+    // (The list of notes is a panel of the overlay's own too: what is typed in it is not the page's.)
+    const fieldOpen = state === "commenting" || state === "importing" || state === "viewing" || listPanel !== undefined;
     if (inside) {
       // Keys typed in the overlay's own comment field (or import panel, or open note) are not the page's: not even a
       // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
@@ -1202,7 +1251,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** The window listeners that are on now, by event type. */
   const listening = new Set<string>();
   syncKeys = (): void => {
-    const field = state === "commenting" || state === "importing" || state === "viewing";
+    const field = state === "commenting" || state === "importing" || state === "viewing" || listPanel !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     const wanted: [string, (event: never) => void, boolean][] = [
@@ -1226,7 +1275,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const overlay: NotesOverlay = {
     host,
     get state() {
-      return state;
+      // The open list of notes is `viewing` too, while nothing else is going on.
+      return state === "idle" && listPanel ? "viewing" : state;
     },
     get adding() {
       return adding;
@@ -1302,6 +1352,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       menu?.destroy();
       menu = undefined;
       closeView();
+      listPanel?.destroy();
+      listPanel = undefined;
       dock.destroy();
       layer.destroy();
       host.remove();
