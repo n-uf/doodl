@@ -16,7 +16,7 @@ import type { CommentField } from "./comment";
 import { el } from "./dom";
 import type { Note } from "./notes";
 import { colorOf, swatches } from "./palette";
-import { action, placeNear } from "./ui";
+import { ESCAPE_KEY, action, placeNear } from "./ui";
 
 export interface NoteViewOptions {
   doc: Document;
@@ -68,6 +68,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const done = action(doc, readOnly ? "Close" : "Done", {
     kind: readOnly ? "quiet" : "primary",
     hint: "Esc",
+    keys: ESCAPE_KEY,
     onclick() {
       form?.submit();
       options.onClose();
@@ -90,6 +91,11 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
   function layout(comment: HTMLElement): void {
     card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]), actions);
+    // Esc leaves the box, but while the comment is edited it only cancels the edit: Done shows no key then.
+    const editing = form !== undefined;
+    done.querySelector("kbd")!.hidden = editing;
+    if (editing) done.removeAttribute("aria-keyshortcuts");
+    else done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
     place();
   }
   function show(): void {

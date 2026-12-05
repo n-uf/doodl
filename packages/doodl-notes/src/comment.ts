@@ -25,7 +25,7 @@
  */
 
 import { el } from "./dom";
-import { action, isApple, placeNear, sendLabel } from "./ui";
+import { ESCAPE_KEY, SEND_KEYS, action, isApple, placeNear, sendLabel } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
 
@@ -79,11 +79,11 @@ export function commentForm(options: CommentFormOptions): CommentField {
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
 
-  const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), type: "submit" });
+  const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), keys: SEND_KEYS, type: "submit" });
   const submit = (): void => options.onSave(field.value.trim());
   const { inline } = options;
   guardKeys(save);
-  const cancel = action(doc, "Discard", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
+  const cancel = action(doc, "Discard", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
   guardKeys(cancel);
   // Inline: the Save button sits in the field's corner, and the field is as tall as its text.
   const grow = (): void => {

@@ -121,7 +121,10 @@ describe("the note's everyday use", () => {
     // The frame and the focus ring of the box take the note's colour (blue), not red.
     const frame = await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor);
     const ring = await page.locator(".comment textarea").evaluate((field) => getComputedStyle(field).outlineColor);
-    expect([frame, ring]).toEqual(["rgb(0, 144, 255)", "rgb(0, 144, 255)"]);
+    expect(frame).toBe("rgb(0, 144, 255)");
+    // The ring is the colour toned toward the text colour, so that it shows on the box in every colour: still blue.
+    const [red, , blue] = channels(ring);
+    expect(blue! - red!).toBeGreaterThan(80);
     await page.keyboard.type("Frame it");
     await page.keyboard.press("Control+Enter");
     await waitState(page, "idle");
@@ -742,6 +745,167 @@ describe("the note's everyday use", () => {
     await one.waitForTimeout(900);
     const stored = JSON.parse((await one.evaluate(() => localStorage.getItem("doodl-notes:notes:/")))!);
     expect(stored.notes.map((n: { comment: string }) => n.comment)).toEqual(["Tab two"]);
+  });
+
+  /** A colour as the browser reports it (`rgb()`, `rgba()` or `color(srgb …)`) as 0-255 channels. */
+  const channels = (css: string): number[] => {
+    const numbers = css.match(/[\d.]+/g)!.map(Number).slice(0, 3);
+    return css.startsWith("color(") ? numbers.map((n) => n * 255) : numbers;
+  };
+  /** The WCAG contrast ratio of two reported colours. */
+  const contrast = (a: string, b: string): number => {
+    const luminance = (css: string): number => {
+      const [r, g, bl] = channels(css).map((c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    };
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  /** A highlight of the first words of the first paragraph, with this comment. */
+  async function addHighlight(page: Page, comment: string): Promise<void> {
+    await page.evaluate(() => (window as W).overlay!.startHighlighting());
+    await page.evaluate(() => {
+      const text = document.querySelector("article p")!.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 30);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill(comment);
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+  }
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`keeps the badge digits at 4.5:1 and the focus ring at 3:1 on every note colour, ${scheme} scheme`, async () => {
+      const { page, errors } = await open("", scheme);
+      await addNote(page, cta(page), "Contrast");
+      await addHighlight(page, "Contrast too");
+
+      /** Open note `index`, and for each colour: the badge's digits on its colour, and the focus ring in the edit field on the box and the field. */
+      const check = async (index: number, names: string[]) => {
+        await page.locator(".badge").nth(index).click();
+        for (const name of names) {
+          await page.locator(`.card .swatch[title="${name}"]`).click();
+          const [ink, fill] = await page.locator(".badge").nth(index).evaluate((b) => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]);
+          expect(contrast(ink!, fill!), `${name}: the badge's digits on the badge`).toBeGreaterThanOrEqual(4.5);
+          await page.locator(".card .text").click();
+          const [ring, field, card] = await page.locator(".card textarea").evaluate((f) => [
+            getComputedStyle(f).outlineColor,
+            getComputedStyle(f).backgroundColor,
+            getComputedStyle(f.closest(".card")!).backgroundColor,
+          ]);
+          expect(contrast(ring!, field!), `${name}: the ring on the field`).toBeGreaterThanOrEqual(3);
+          expect(contrast(ring!, card!), `${name}: the ring on the box`).toBeGreaterThanOrEqual(3);
+          await page.keyboard.press("Escape");
+        }
+        await page.keyboard.press("Escape");
+        await waitState(page, "idle");
+      };
+      const six = ["Red", "Orange", "Green", "Blue", "Purple", "Pink"];
+      await check(0, six);
+      await check(1, ["Yellow", ...six]);
+
+      // A lost note's hollow badge: its digits on the overlay's own surface (the badge is filled with it).
+      await cta(page).evaluate((button) => button.remove());
+      await page.locator(".note.lost").first().waitFor({ state: "attached" });
+      const [ink, fill] = await page.locator(".note.lost .badge").evaluate((b) => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]);
+      expect(contrast(ink!, fill!), "lost badge").toBeGreaterThanOrEqual(4.5);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("shows the key a button has: Done has none while the comment is edited, since Esc only cancels the edit", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Hints");
+    expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
+    await page.locator(".badge").click();
+    const done = page.locator(".card .actions .primary");
+    expect(await done.locator("kbd").isVisible()).toBe(true);
+    expect(await done.getAttribute("aria-keyshortcuts")).toBe("Escape");
+    await page.locator(".card .text").click();
+    expect(await done.locator("kbd").isVisible()).toBe(false);
+    expect(await done.getAttribute("aria-keyshortcuts")).toBeNull();
+    // Save has its own key, the comment box's buttons say theirs to a screen reader too.
+    expect(await page.locator(".card .inline button").getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
+    await page.keyboard.press("Escape");
+    expect(await done.locator("kbd").isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await startDrawing(page);
+    await loop(page, cta(page));
+    await waitState(page, "commenting");
+    expect(await page.locator('.comment button[type="submit"]').getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
+    expect(await page.locator(".comment .quiet").getAttribute("aria-keyshortcuts")).toBe("Escape");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the open note inside a narrow window", async () => {
+    const context = await browser.newContext({ viewport: { width: 300, height: 700 } });
+    contexts.push(context);
+    const page = await context.newPage();
+    await page.goto(tryout.url);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await addNote(page, cta(page), "Narrow");
+    await page.locator(".badge").click();
+    const card = (await page.locator(".card").boundingBox())!;
+    expect(card.width).toBeLessThanOrEqual(284.5);
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(300);
+  });
+
+  it("draws a note's marks in its colour, so a file whose strokes differ stays in step with the badge", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Red marks");
+    const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+    const first = doc.notes[0]!;
+    // Imported: a blue colour on red strokes.
+    const mixed = { ...first, id: "blue-on-red", comment: "Blue badge", color: "#0090ff" };
+    await page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify({ ...doc, notes: [first, mixed] }));
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 2);
+    const ink = await page.locator(".note canvas").nth(1).evaluate((canvas: HTMLCanvasElement) => {
+      const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let blue = 0;
+      let red = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! > 200 && data[i + 2]! > 200 && data[i]! < 60) blue++;
+        if (data[i + 3]! > 200 && data[i]! > 200 && data[i + 2]! < 100) red++;
+      }
+      return { blue, red };
+    });
+    expect(ink.blue).toBeGreaterThan(50);
+    expect(ink.red).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not open the old page's note after a route change that waited: edit, route change, Save, another badge", async () => {
+    const { page, errors } = await open("spa/pricing");
+    await addNote(page, cta(page), "First");
+    await addNote(page, page.locator("h1"), "Second");
+    await page.locator(".badge").first().click();
+    await page.locator(".card .text").click();
+    await page.locator(".card textarea").fill("Edited while the route changes");
+    await page.locator("a[data-link]", { hasText: "About" }).click();
+    await page.waitForFunction(() => location.pathname === "/spa/about");
+    await page.waitForTimeout(900);
+    // The change waits for the edit: the note is still open, with its text.
+    expect(await page.locator(".card textarea").inputValue()).toBe("Edited while the route changes");
+    await page.locator(".card textarea").focus();
+    await page.keyboard.press("Control+Enter");
+    expect(await state(page)).toBe("viewing");
+    // Another badge of the old page: closing the view lets the route change through, and that note is gone with the page.
+    await page.locator(".badge").nth(1).click();
+    await waitState(page, "idle");
+    expect(await page.locator(".card").count()).toBe(0);
+    expect(await notes(page)).toHaveLength(0);
+    // Saved under the page it was written on.
+    await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/spa/pricing") !== null);
+    const saved = JSON.parse((await page.evaluate(() => localStorage.getItem("doodl-notes:notes:/spa/pricing")))!);
+    expect(saved.notes.map((n: { comment: string }) => n.comment)).toEqual(["Edited while the route changes", "Second"]);
+    expect(errors).toEqual([]);
   });
 
   for (const scheme of ["light", "dark"] as const) {

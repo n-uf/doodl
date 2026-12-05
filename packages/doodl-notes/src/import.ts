@@ -20,7 +20,7 @@ import { el } from "./dom";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { withoutStatus } from "./storage";
-import { action } from "./ui";
+import { ESCAPE_KEY, action } from "./ui";
 
 export interface MergeResult {
   /** The notes after the merge (the same document, when the text was not a notes file). */
@@ -111,7 +111,7 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
       doc,
       "div",
       { className: "actions" },
-      action(doc, "Close", { kind: "quiet", hint: "Esc", onclick: () => onClose() }),
+      action(doc, "Close", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => onClose() }),
       action(doc, "Import", { kind: "primary", type: "submit" }),
     ),
   );

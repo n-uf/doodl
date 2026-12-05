@@ -60,7 +60,7 @@ import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
 import { isEditableRegion, isFormControl } from "./text-flow";
-import { action, comboLabel, isApple } from "./ui";
+import { action, ariaKeys, comboLabel, isApple } from "./ui";
 import { wordsUnder } from "./words";
 
 export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
@@ -314,7 +314,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── The dock: the launcher and, once there are notes, the ways to hand them over ──
   const dock = el<HTMLDivElement>(doc, "div", { className: "dock" });
-  const launcher = action(doc, "Add a note", { kind: "primary", name: "launcher", onclick: () => overlay.startDrawing() });
+  const launcher = action(doc, "Add a note", {
+    kind: "primary",
+    name: "launcher",
+    ...(combo ? { keys: ariaKeys(toggleKey as string) } : {}),
+    onclick: () => overlay.startDrawing(),
+  });
   launcher.title = combo ? `Add a note (${comboLabel(toggleKey as string, isApple(win))})` : "Add a note";
   const highlightButton = action(doc, "Highlight text", { name: "highlight", onclick: () => startHighlighting() });
   highlightButton.title = "Select text on the page to highlight it (Esc leaves)";
@@ -577,8 +582,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Open the note `id` beside its badge (`from`: what to give the focus back to). Only from rest, or from another view. */
   function openNote(id: string, from?: HTMLElement): void {
+    if (unmounted || (state !== "idle" && state !== "viewing" && state !== "highlighting") || !leaveView()) return;
+    // Looked up after leaving the view: closing it carries out a route change that waited, which swaps the notes, and
+    // a note of the page left behind is not opened (read-only, with no badge).
     const note = shownNotes().find((item) => item.id === id);
-    if (unmounted || !note || (state !== "idle" && state !== "viewing" && state !== "highlighting") || !leaveView()) return;
+    if (!note) return;
     opener = from ?? opener;
     setState("viewing");
     const own = notes.includes(note);
