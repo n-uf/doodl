@@ -1,9 +1,9 @@
 const REPO = "https://github.com/n-uf/doodl";
 
-/** The stability notice and the project links: on the home page above the Install section, where it matters most. */
+/** The stability notice and the project links: a card in the sidebar, so it is on every docs page without taking space from the text. */
 export function SiteNotice(): React.ReactElement {
   return (
-    <footer className="ds-notice" aria-label="About this project">
+    <section className="ds-notice" aria-label="About this project">
       <p>
         <strong className="ds-notice-flag">Not yet stable</strong>: doodl is young and still changing. Versions are dates (YY.M.R), not semantic versions, so any release may break
         things, including saved drawings. Pin an exact version and read the CHANGELOG before you upgrade.{" "}
@@ -29,6 +29,6 @@ export function SiteNotice(): React.ReactElement {
           </a>
         </li>
       </ul>
-    </footer>
+    </section>
   );
 }
