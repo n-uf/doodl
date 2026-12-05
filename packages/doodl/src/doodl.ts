@@ -83,6 +83,7 @@ import type {
   DrawTool,
   Point,
   ShapeStyle,
+  ShapeUpdate,
 } from "./types";
 import {
   createPerformanceConfig,
@@ -180,12 +181,6 @@ export interface DoodlEvents {
   stateChange: (state: DrawingState) => void;
   /** Fired when history changes (undo/redo availability) */
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
-}
-
-/** One shape's change for `Doodl.updateShapes`: its id and the fields to set */
-export interface ShapePatch {
-  id: string;
-  patch: Partial<DrawShape>;
 }
 
 export interface PingOptions {
@@ -1251,55 +1246,32 @@ export class Doodl {
     this._requestRender();
   }
 
-  /** Update a shape */
+  /**
+   * Update a shape: `updateShapes` of one. An unknown id or an update that
+   * changes nothing makes no undo step, and a change of the shape's bounds
+   * goes through the bounds policy.
+   */
   updateShape(id: string, updates: Partial<DrawShape>): void {
-    this._pushUndo();
-    const before = this._shapes.find((s) => s.id === id);
-    if (before) this._markShapeDirty(before);
-    this._shapes = this._shapes.map((s) => {
-      if (s.id !== id) return s;
-
-      let updated = { ...s, ...updates } as DrawShape;
-
-      // Re-extract text if shape supports it (position may have changed)
-      if (this._textLayer && this._shouldExtractText(updated)) {
-        updated = this._extractAndStoreText(updated);
-      }
-
-      return updated;
-    });
-    // The extent may have changed (a text shape's font size, a rect's size):
-    // keep the hit-test index and the repaint region in step with it.
-    const after = this._shapes.find((s) => s.id === id);
-    if (after) {
-      this._spatialIndex.upsert(after);
-      this._markShapeDirty(after);
-    }
-    this._emit("shapesChange", this._shapes);
-    this._emitStateChange();
-    this._requestRender();
+    this.updateShapes([{ id, updates }]);
   }
 
   /**
    * Update several shapes as ONE undo step (a style bar restyling a
    * selection, a text edit). `shapesChange` fires once and the selection stays.
    * An unknown id is skipped, and a call that changes no shape is no step and
-   * fires nothing. A shape whose bounds the patch changes is held to the
-   * canvas by the bounds policy (`"reject"` keeps it as it was); a patch that
-   * only restyles leaves a shape that sits past the edge where it is. Patches
-   * of one id apply in order, and a patch cannot change the id.
+   * fires nothing. A shape whose bounds the update changes is held to the
+   * canvas by the bounds policy (`"reject"` keeps it as it was); an update that
+   * only restyles leaves a shape that sits past the edge where it is. Updates
+   * of one id apply in order, and an update cannot change the id or the type.
    */
-  updateShapes(patches: ShapePatch[]): void {
+  updateShapes(updates: ShapeUpdate[]): void {
     const original = new Map(this._shapes.map((s) => [s.id, s]));
     const next = new Map<string, DrawShape>();
     const ctx = this._renderDriver.getMeasureContext();
-    for (const { id, patch } of patches) {
+    for (const { id, updates: patch } of updates) {
       const base = next.get(id) ?? original.get(id);
       if (!base) continue;
-      let shape = { ...base, ...patch, id } as DrawShape;
-      if (this._textLayer && this._shouldExtractText(shape)) {
-        shape = this._extractAndStoreText(shape);
-      }
+      let shape = { ...base, ...patch, id, type: base.type } as DrawShape;
       if (
         JSON.stringify(getShapeBounds(shape, ctx)) !==
         JSON.stringify(getShapeBounds(base, ctx))
@@ -1307,6 +1279,10 @@ export class Doodl {
         const held = this._enforce(shape, "updateShapes rejected:");
         if (!held) continue;
         shape = held;
+      }
+      // Last, as drawing does: the text a geometric shape covers follows where it ended up
+      if (this._textLayer && this._shouldExtractText(shape)) {
+        shape = this._extractAndStoreText(shape);
       }
       next.set(id, shape);
     }

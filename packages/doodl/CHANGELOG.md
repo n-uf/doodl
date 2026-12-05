@@ -4,6 +4,7 @@
 
 Behaviour changes first.
 
+- Change: `updateShape(id, updates)` is now `updateShapes([{ id, updates }])`. An unknown id, or an update that changes nothing, makes no undo step and fires no `shapesChange` (it always pushed a step and fired before). A change of the shape's bounds goes through the bounds policy (it applied none before): a shape moved past the edge is held to the canvas, and `"reject"` keeps it as it was. An update can no longer change the shape's `type` (nor, as before, its `id`).
 - Change: a drag with the Select tool that is cancelled puts the shapes back where they were, and adds no undo step. Escape, `setTool` and `setReadOnly` cancel a drag; each fires `shapesChange` and `stateChange` once. Before, the shapes stayed where the pointer last was.
   - While the pointer is down, `undo()` and `redo()` do nothing and `canUndo()` and `canRedo()` are false; Ctrl+Z is left to the page then.
   - `setShapes`, `importJSON` and `setState` during a drag do not end it (a host may call `setShapes` to keep in step, on zoom for example): the changes so far become their own undo step and the drag goes on.
@@ -44,10 +45,10 @@ Behaviour changes first.
   - `Doodl` gains the option `initialTextStyle`, the methods `getTextStyle()` and `setTextStyle(partial)`, and the event `textStyleChange` (fired only when the style changed; a `fontWeight` outside 1-1000 is ignored). Like `setStyle`, `setTextStyle` affects new text only; change placed text with `updateShape`.
   - The colour is not a new shape field: at creation it becomes the shape's `style.fill`, and `opacity` its `fillOpacity`. Saved drawings are unchanged (`SHAPE_VERSION` stays).
   - The library loads no fonts. Load a web font first (`document.fonts.load`), then call `remeasureText()` on `Doodl` if text that uses it is already placed.
-- New: `Doodl.updateShapes(patches)` and the type `ShapePatch` (`{ id, patch }`): change several shapes as ONE undo step, with one `shapesChange` and the selection kept. A style bar restyling a selection no longer makes one step per shape.
+- New: `Doodl.updateShapes(updates)`, taking the existing `ShapeUpdate` (`{ id, updates }`): change several shapes as ONE undo step, with one `shapesChange` and the selection kept. A style bar restyling a selection no longer makes one step per shape.
   - An unknown id is skipped. A call that changes no shape makes no step and fires nothing, and a change to shapes that are not tracked makes no step either.
-  - A shape whose bounds the patch changes is held to the canvas by the bounds policy (`"reject"` keeps it as it was); a patch that only restyles leaves a shape past the edge where it is. (`updateShape` applies no policy.)
-  - Mid-drag, the drag so far settles as its own step first, as `updateShape` does.
+  - A shape whose bounds the update changes is held to the canvas by the bounds policy (`"reject"` keeps it as it was); an update that only restyles leaves a shape past the edge where it is. The policy runs before the text a geometric shape covers is read, as when drawing.
+  - Mid-drag, the drag so far settles as its own step first.
 - Optional canvas context for measuring text: `getShapeBounds`, `hitTestShape`, `isPointInShape`, `findShapesAtPoint`, `findTopmostShapeAtPoint`, `enforceShapeBounds`, `applyTransform`, `applyTransformToShapes`, `applyScale` and `getCombinedBounds` take an optional last `ctx` argument; `ShapeModule.getBounds`, `hitTestFill` and `hitTestStroke` receive it; `ControllerContext` has an optional `ctx`.
 
 ## 26.11.1 — 2026-11-13
