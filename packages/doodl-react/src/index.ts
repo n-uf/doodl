@@ -81,10 +81,10 @@ export type {
 } from "./image-document";
 export { toBoxes } from "./image-boxes";
 export type {
+  BoxesLayout,
   BoxFormat,
   BoxMap,
   CocoBox,
-  ExportSpace,
   ImageSize,
   PercentBox,
   SkippedShape,
