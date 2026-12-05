@@ -113,6 +113,9 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").fill(comment);
       await page.locator('.comment button[type="submit"]').click();
+      // The session goes on after a note (back to its tool): Esc ends it.
+      await page.waitForFunction(() => window.overlay?.state === "drawing" || window.overlay?.state === "highlighting");
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => window.overlay?.state === "idle");
     }
 
@@ -561,7 +564,7 @@ for (const dpr of [1, 2]) {
         await page.waitForTimeout(500);
         expect(await ink(page)).toBe(0);
         expect(await page.locator(".note .badge").first().isVisible()).toBe(true);
-        expect(await page.locator(".notes-list").textContent()).toContain("1 not found");
+        expect(await page.locator(".notes-list").getAttribute("aria-label")).toContain("1 not found");
       });
 
       it("never reads a selection inside a field or an editable region, nor their text in one that passes by", async () => {
@@ -605,7 +608,7 @@ for (const dpr of [1, 2]) {
         expect(errors).toEqual([]);
       });
 
-      it("leaves highlight mode on Escape and with the pressed button, and a click that selects nothing changes nothing", async () => {
+      it("leaves highlight mode on Escape and with Done, and a click that selects nothing changes nothing", async () => {
         const { page } = await open({ width: 1440, height: 1500 });
         await startHighlighting(page);
         await page.mouse.click(700, 300); // a click: no selection
@@ -613,10 +616,12 @@ for (const dpr of [1, 2]) {
         await page.keyboard.press("Escape");
         expect(await page.evaluate(() => window.overlay!.state)).toBe("idle");
 
-        await page.locator("doodl-notes .highlight").click();
+        // Highlight is a tool of the bar: pressed while it is on, and Done leaves the session.
+        await page.locator("doodl-notes .launcher").click();
+        await page.locator('doodl-notes [data-tool="highlight"]').click();
         expect(await page.evaluate(() => window.overlay!.state)).toBe("highlighting");
-        expect(await page.locator("doodl-notes .highlight").getAttribute("aria-pressed")).toBe("true");
-        await page.locator("doodl-notes .highlight").click();
+        expect(await page.locator('doodl-notes [data-tool="highlight"]').getAttribute("aria-pressed")).toBe("true");
+        await page.locator("doodl-notes .done").click();
         expect(await page.evaluate(() => window.overlay!.state)).toBe("idle");
         expect(await notes(page)).toEqual([]);
       });

@@ -125,7 +125,7 @@ const hosts = (page: Page) => page.evaluate(() => document.getElementsByTagName(
 async function drawNote(page: Page, comment: string): Promise<void> {
   await page.locator("doodl-notes").waitFor({ state: "attached" });
   await page.keyboard.press("Alt+Shift+D");
-  await page.locator('button[data-action="cancel"]').waitFor();
+  await page.locator('button[data-action="done"]').waitFor();
   const box = (await page.locator('[data-testid="cta"]').boundingBox())!;
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;

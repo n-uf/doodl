@@ -1,10 +1,14 @@
 /**
  * The overlay's own CSS, inside its shadow root: page styles cannot reach it
- * and it cannot reach the page. Deliberately plain and neutral: the look is a
- * later stage. Light and dark follow `prefers-color-scheme`.
+ * and it cannot reach the page. Light and dark follow `prefers-color-scheme`
+ * unless the host has `data-doodl-theme`.
  *
  * Written compactly on purpose (the string is shipped as it is, comments and
  * spaces included), so the notes live here:
+ * - the tokens (the council's design, section 2): surfaces `--doodl-notes-bg`, `-fg`, `-line`, the quiet text `-quiet`,
+ *   the accent of the primary button `-accent` with its ink `-accent-fg` (white on the light blue; black on the dark
+ *   one, which is too light for white at 4.5:1) and the tint of a pressed tool `-tint`, `-danger` for text that
+ *   deletes, `-warn` for the amber "not found" dot, and the shadow `-sh`;
  * - `:host`: the host is an element the page's own CSS can match
  *   (doodl-notes:not(:defined), a universal selector, a reset), so it is reset with
  *   `all: initial !important` and what it needs is set !important: for !important
@@ -12,6 +16,9 @@
  *   !important one. (`all` leaves custom properties alone; the colours and the
  *   font are set !important too, or the reset would win over them.);
  * - the `@media print` rule comes after the display rule, so it wins at equal weight;
+ * - `.dock` is the bar at the bottom right (grip, `.group`s of buttons: `.launcher`, `.notes-list` with its `.warn`
+ *   dot, the `.split` of `.copy` and `.handoff`, `.more`; while adding the `.tool`s, the `.swatch`es and `.done`),
+ *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. They all sit 8 px above it;
  * - `.notes`: the layer sets the width to the page's own scroll width, so notes
  *   never add a horizontal scrollbar. The height stays 0 and is never clipped:
  *   notes add no scroll height of their own, and nothing can go stale when the
@@ -28,33 +35,65 @@
  * - `.primary` and `.quiet` are the two kinds of button in a box: the main action (filled, right) and the dismiss
  *   (no outline, left); `kbd` is the shortcut written on it.
  */
+const DARK =
+  "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524";
+
 export const OVERLAY_CSS = `
-:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;color-scheme:light dark!important;--doodl-notes-bg:#ffffff;--doodl-notes-fg:#1b1b1f;--doodl-notes-line:#c9c9d1;--doodl-notes-accent:#e5484d;--doodl-notes-accent-fg:#ffffff;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
-@media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){--doodl-notes-bg:#26262b;--doodl-notes-fg:#f1f1f4;--doodl-notes-line:#4a4a53}}
-:host([data-doodl-theme="dark"]){--doodl-notes-bg:#26262b;--doodl-notes-fg:#f1f1f4;--doodl-notes-line:#4a4a53;color-scheme:dark!important}
+:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
+@media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){${DARK}}}
+:host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
 :host([data-doodl-theme="light"]){color-scheme:light!important}
 @media print{:host{display:none!important}}
 [hidden]{display:none!important}
 *{box-sizing:border-box}
-button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:6px}
+button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px}
 button{padding:4px 10px;cursor:pointer;pointer-events:auto}
 textarea{padding:6px;resize:vertical;width:100%}
-button[aria-pressed="true"]:not(.swatch){background:var(--doodl-notes-fg);color:var(--doodl-notes-bg)}
 button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
 .badge:focus-visible{box-shadow:0 0 0 6px var(--doodl-notes-bg)}
-.dock{position:fixed;right:16px;bottom:16px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100vw - 32px);pointer-events:none}
-.primary{background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);border-color:var(--doodl-notes-fg)}
+.primary{background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);border-color:var(--doodl-notes-accent);font-weight:600}
 .quiet{background:transparent;border-color:transparent}
 .quiet:hover{background:rgba(128,128,128,.2)}
-.danger{color:var(--doodl-notes-accent)}
+.danger{color:var(--doodl-notes-danger)}
 kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
-.toast,.bar,.comment,.import,.card,.list{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:auto}
+.toast,.bar,.comment,.import,.card,.list,.menu,.hint,.tip,.dock{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:12px;box-shadow:var(--doodl-notes-sh);pointer-events:auto}
 .comment,.card{border-color:var(--c)}
-.toast,.import,.list{max-width:min(340px,calc(100vw - 32px))}
-.toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.toast,.import,.list,.menu,.hint,.tip{max-width:min(340px,calc(100vw - 32px))}
+.toast,.import,.list,.menu,.hint,.tip{right:16px;bottom:68px}
+.toast{padding:8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
-.status{padding:0 6px;color:var(--doodl-notes-accent)}
+.status{padding:0 6px;color:var(--doodl-notes-danger)}
+.dock{right:16px;bottom:16px;display:flex;align-items:center;gap:4px;height:44px;padding:4px;max-width:calc(100vw - 32px)}
+.group{display:flex;align-items:center;gap:4px}
+.dock button,.menu button,.hint button{border:0;border-radius:8px;font-weight:600}
+.dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
+.dock .quiet{color:var(--doodl-notes-fg)}
+.grip{display:flex;flex:none;width:10px;color:var(--doodl-notes-quiet);justify-content:center;overflow:visible}
+.grip svg{width:14px;height:14px;flex:none}
+.split{display:flex}
+.split .copy{border-radius:8px 0 0 8px}
+.split .handoff{width:28px;padding:0;border-radius:0 8px 8px 0}
+.warn{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--doodl-notes-warn);box-shadow:0 0 0 2px var(--doodl-notes-bg)}
+.dock .tool{width:36px;padding:0;background:transparent;color:var(--doodl-notes-fg)}
+.dock .tool:hover{background:rgba(128,128,128,.16)}
+.dock .tool[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
+.dock :disabled{opacity:.5;cursor:default}
+.rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--doodl-notes-line)}
+.dock .swatches{gap:10px;padding:0 4px}
+.dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%}
+.dock .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
+.tip{padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
+.hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
+.hint button{padding:6px 12px}
+.menu{width:240px;padding:4px;display:flex;flex-direction:column}
+.menu .item{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;width:100%;min-height:36px;padding:6px 10px;text-align:left;font-weight:400}
+.menu .item .muted{flex-basis:100%;padding-left:28px;font-size:12px}
+.menu .sep{margin-top:5px;border-top:1px solid var(--doodl-notes-line);border-radius:0 0 8px 8px}
+.menu [aria-disabled="true"]{opacity:.6;cursor:default}
+.menu [aria-checked]::after{content:"Off";margin-left:auto;font-size:12px;color:var(--doodl-notes-quiet)}
+.menu [aria-checked="true"]::after{content:"On";font-weight:600;color:var(--doodl-notes-accent)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
 .fix{position:fixed}
@@ -80,8 +119,8 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .swatches{display:flex;gap:6px;align-items:center}
 .swatch{width:18px;height:18px;padding:0;border-radius:50%;border:2px solid var(--doodl-notes-bg);background:var(--c)}
 .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--doodl-notes-fg)}
-.import{right:16px;bottom:56px;width:100%}
-.list{right:16px;bottom:56px;width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
+.import{width:100%}
+.list{width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
 .list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left}
 .list .snip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .list p{margin:0;padding:4px 10px}
