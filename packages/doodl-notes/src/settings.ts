@@ -1,30 +1,56 @@
 /**
  * The overlay's own settings, kept per origin (`localStorage` already is) under one key: `keys` (the person's switch
- * for the keyboard shortcuts, on unless it was turned off) and `hint` (the first-contact hint was seen). Every access
- * is in a try/catch: storage can be blocked, and the overlay works without it.
+ * for the keyboard shortcuts, on unless it was turned off), `hint` (the first-contact hint was seen) and `dock` (where
+ * the person put the dock). Every access is in a try/catch: storage can be blocked, and the overlay works without it.
+ * Each value is checked on reading, and one that is not what it should be is left out.
  */
 
 export const SETTINGS_KEY = "doodl-notes:settings";
+
+/** The corners the dock sits in (and the values of `data-position` and the `position` option). */
+export const CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"] as const;
+export type Corner = (typeof CORNERS)[number];
+
+/** Where the dock is: the nearest corner, and how far the bar is from that corner's two edges (px). */
+export interface DockSpot {
+  corner: Corner;
+  dx: number;
+  dy: number;
+}
+
+/** A corner name as a value of `data-position` or of the option: anything else is not one. */
+export const asCorner = (value: unknown): Corner | undefined => CORNERS.find((corner) => corner === value);
 
 export interface Settings {
   /** False when the person turned the keyboard shortcuts off. */
   keys?: boolean;
   /** True once the first-contact hint was dismissed or the person started adding a note. */
   hint?: boolean;
+  /** Where the person put the dock; absent for the site's default place. */
+  dock?: DockSpot;
+}
+
+function readSpot(value: unknown): DockSpot | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { corner, dx, dy } = value as Record<string, unknown>;
+  const c = asCorner(corner);
+  const sane = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100_000;
+  return c && sane(dx) && sane(dy) ? { corner: c, dx, dy } : undefined;
 }
 
 export function loadSettings(win: Window): Settings {
   try {
     const parsed: unknown = JSON.parse(win.localStorage.getItem(SETTINGS_KEY) ?? "{}");
     if (typeof parsed !== "object" || parsed === null) return {};
-    const { keys, hint } = parsed as Record<string, unknown>;
-    return { ...(typeof keys === "boolean" ? { keys } : {}), ...(typeof hint === "boolean" ? { hint } : {}) };
+    const { keys, hint, dock } = parsed as Record<string, unknown>;
+    const spot = readSpot(dock);
+    return { ...(typeof keys === "boolean" ? { keys } : {}), ...(typeof hint === "boolean" ? { hint } : {}), ...(spot ? { dock: spot } : {}) };
   } catch {
     return {};
   }
 }
 
-/** Write `patch` over what is stored. Returns false when storage is blocked or full. */
+/** Write `patch` over what is stored (a key set to `undefined` is removed). Returns false when storage is blocked or full. */
 export function saveSettings(win: Window, patch: Settings): boolean {
   try {
     win.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...loadSettings(win), ...patch }));
