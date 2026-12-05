@@ -100,9 +100,16 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    the status line for a few seconds) and Done (Escape). Click the comment (or press Enter on it) to edit it in place:
    it becomes a field that grows with the text, with small Cancel (Escape) and Save buttons in its corner; Ctrl/⌘+Enter
    saves, Escape or Cancel drops the edit, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
-   opened and read (its button says Close), not changed. The "N notes" button lists every
+   opened and read (its button says Close), not changed. The notes button (the list icon with the count) lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
-   changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
+   changed there). Notes the page cannot find are in that list too. **The list stays open until you close it**: with
+   its × button ("Close notes list"), the notes button again, or Esc while the focus is in it. A pick, a click on the
+   page, an open note, adding notes and scrolling leave it open, and it follows the notes live (added, deleted,
+   recoloured, a status changed). Picking a note scrolls to it **smoothly** (at once with reduced motion, and not at
+   all when it is already fully on screen, also on a page with `scroll-behavior: smooth` of its own); its box opens
+   beside the pin only when the scroll has ended (`scrollend`, or a pause in `scroll` events where a browser has none),
+   so no box waits at a stale place on the way, and its mark pulses once (about 400 ms, not with reduced motion). The
+   box is put clear of the list: on the other side of the pin, or beside the list, which keeps its place.
 4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check, beside "AI", for a moment, and a
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",

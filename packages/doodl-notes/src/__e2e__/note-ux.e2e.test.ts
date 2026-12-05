@@ -426,7 +426,7 @@ describe("the note's everyday use", () => {
     expect(await button.getAttribute("aria-label")).toBe("2 notes");
     await button.click();
     await waitState(page, "viewing");
-    const rows = page.locator(".list button");
+    const rows = page.locator(".list > button");
     expect(await rows.count()).toBe(2);
     expect(await rows.nth(0).locator("b").textContent()).toBe("1");
     expect(await rows.nth(0).locator(".snip").textContent()).toBe("Make the button stand out");
@@ -441,15 +441,20 @@ describe("the note's everyday use", () => {
 
     await button.click();
     await rows.nth(0).click();
+    // (The page slides to the note, and the box opens when it has arrived.)
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head").textContent()).toBe("Note 1");
     // Scrolled to it: the button is inside the window.
     const at = (await cta(page).boundingBox())!;
     expect(at.y).toBeGreaterThan(0);
     expect(at.y + at.height).toBeLessThan(900);
+    // Esc closes the box; the list stays open (it is closed on purpose), and the focus goes back to the Notes button.
     await page.keyboard.press("Escape");
-    await waitState(page, "idle");
+    await page.locator(".card").waitFor({ state: "detached" });
+    expect(await page.locator(".list").count()).toBe(1);
     expect(await focused(page)).toBe("button.quiet notes-list");
+    await button.click();
+    await waitState(page, "idle");
     expect(errors).toEqual([]);
   });
 
@@ -459,8 +464,8 @@ describe("the note's everyday use", () => {
     await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
     await page.locator(".notes-list .warn").waitFor();
     await page.locator(".notes-list").click();
-    expect(await page.locator(".list button .muted").textContent()).toBe("not found");
-    await page.locator(".list button").click();
+    expect(await page.locator(".list > button .muted").textContent()).toBe("not found");
+    await page.locator(".list > button").click();
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head").textContent()).toBe("Note 1not found");
     expect(errors).toEqual([]);
@@ -564,9 +569,9 @@ describe("the note's everyday use", () => {
     await page.addStyleTag({ content: "html{scroll-behavior:smooth}" });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await page.locator(".notes-list").click();
-    await page.locator(".list button").nth(1).click();
+    await page.locator(".list > button").nth(1).click();
+    // (The page slides there, and the box opens once it has arrived, however the page's own scroll-behavior is set.)
     await page.locator(".card").waitFor();
-    // At once, though the page scrolls smoothly of its own accord: no waiting for an animation.
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(300);
     await cardBesideBadge(page);
 
@@ -610,11 +615,14 @@ describe("the note's everyday use", () => {
       });
       await page.waitForTimeout(100);
       await page.locator(".notes-list").click();
-      await page.locator(".list button").nth(index).click();
+      await page.locator(".list > button").nth(index).click();
       await page.locator(".card").waitFor();
       await page.waitForTimeout(100);
       await cardBesideBadge(page);
+      // Esc closes the box; the list stays until it is closed on purpose (the Notes button).
       await page.keyboard.press("Escape");
+      await page.locator(".card").waitFor({ state: "detached" });
+      await page.locator(".notes-list").click();
       await waitState(page, "idle");
     }
     expect(errors).toEqual([]);
@@ -627,7 +635,8 @@ describe("the note's everyday use", () => {
     await cta(page).evaluate((button) => (button.style.display = "none"));
     await page.locator(".note[hidden]").waitFor({ state: "attached" });
     await page.locator(".notes-list").click();
-    await page.locator(".list button").click();
+    await page.locator(".list > button").click();
+    await page.locator(".card").waitFor();
     const card = (await page.locator(".card").boundingBox())!;
     expect(card.x).toBeGreaterThan(300);
     expect(card.y).toBeGreaterThan(50);

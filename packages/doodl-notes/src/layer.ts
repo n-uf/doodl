@@ -64,6 +64,11 @@ const LOST_DASH = [8, 6];
 /** How long after a `style`-only mutation batch the anchors' positions are compared. */
 const SOFT_CHECK_MS = 250;
 
+/** How long the pulse that says where a note is lasts; how long without a `scroll` event ends a scroll, and the longest a scroll is waited for. */
+const FLASH_MS = 400;
+const SCROLL_QUIET_MS = 150;
+const SCROLL_GIVE_UP_MS = 2000;
+
 /** A pin can be dragged this far from its mark's box on every side (px), as long as it stays on screen (its radius from the edge). */
 const PIN_ZONE = 48;
 const PIN_RADIUS = 9;
@@ -113,8 +118,15 @@ export interface NotesLayer {
   setNotes(notes: readonly Note[]): void;
   /** The badge of a note (the number you click to open it), or undefined when the note is not shown. */
   badge(id: string): HTMLElement | undefined;
-  /** Scroll the page (and the scrollers around the note) so the note's place is in view. */
-  reveal(id: string): void;
+  /**
+   * Bring the note's place into view: a note that is fully on screen is left where it is; otherwise the page (and the
+   * scrollers around the note) scroll so that it is centred, at once or `smooth`ly. Resolves once the scroll has
+   * finished (`scrollend`, or no scroll event for a moment, for a browser without it) and the notes that follow a
+   * scroller are in place: the note's box can open then. False when the note is not shown (or the layer went).
+   */
+  reveal(id: string, options?: { smooth?: boolean }): Promise<boolean>;
+  /** A short pulse of the note's outline (about 400 ms), to say where it is. Nothing with reduced motion. */
+  flash(id: string): void;
   /** Place the notes again on the next frame. */
   refresh(): void;
   destroy(): void;
@@ -236,6 +248,48 @@ export function createNotesLayer(
   function spot(entry: Entry, rect: DOMRect, scale: number): { x: number; y: number } {
     const [dx, dy] = offset(entry);
     return anchorToViewport(entry.bounds, { x: rect.left + dx, y: rect.top + dy, width: rect.width }, scale);
+  }
+
+  // ── Bringing a note into view ──
+  /** Is the note's mark fully on screen, and inside the scroller that holds it? */
+  function inView(entry: Entry): boolean {
+    const r = entry.canvas.getBoundingClientRect();
+    if (entry.element.hidden || (!r.width && !r.height)) return false;
+    const { width, height } = viewportSize(doc);
+    if (r.left < 0 || r.top < 0 || r.right > width || r.bottom > height) return false;
+    const holder = entry.pin?.scrollers[0];
+    if (!holder) return true;
+    const h = holder.getBoundingClientRect();
+    return r.left >= h.left + holder.clientLeft && r.top >= h.top + holder.clientTop && r.right <= h.left + holder.clientLeft + holder.clientWidth && r.bottom <= h.top + holder.clientTop + holder.clientHeight;
+  }
+
+  /**
+   * Resolves when the scrolling that was just started has ended: on `scrollend` (from the page or from any scroller),
+   * or, for a browser without it, when no `scroll` event came for a moment. Never waits more than a couple of seconds.
+   */
+  function scrollSettled(): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: number | undefined;
+      const wait = (ms: number): void => {
+        win.clearTimeout(timer);
+        timer = win.setTimeout(done, ms);
+      };
+      const onScroll = (): void => wait(SCROLL_QUIET_MS);
+      // (A little after `scrollend`: another scroller may still be on its way.)
+      const onEnd = (): void => wait(40);
+      const cap = win.setTimeout(done, SCROLL_GIVE_UP_MS);
+      function done(): void {
+        win.clearTimeout(timer);
+        win.clearTimeout(cap);
+        win.removeEventListener("scroll", onScroll, true);
+        win.removeEventListener("scrollend", onEnd, true);
+        resolve();
+      }
+      win.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      win.addEventListener("scrollend", onEnd, true);
+      // (A scroll that never starts, because the note was nearly there: no waiting for long.)
+      wait(SCROLL_QUIET_MS + 100);
+    });
   }
 
   // ── The badge, the pin the person may have dragged: shown `offset` px (displayed) from where it sits by default ──
@@ -568,15 +622,35 @@ export function createNotesLayer(
       follow();
       return entries.get(id)?.badge;
     },
-    reveal(id) {
+    async reveal(id, { smooth = false } = {}) {
       const entry = entries.get(id);
-      if (!entry) return;
-      // The anchor (or the highlight's text) scrolls every scroller around it into view; a lost note has none, and is
-      // drawn where it was recorded. `instant`: a page with `scroll-behavior: smooth` must have arrived when this returns.
-      const { subject } = entry;
-      const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
-      (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      if (!entry) return false;
+      // Already fully on screen: nothing to scroll.
+      if (!inView(entry)) {
+        // The anchor (or the highlight's text) scrolls every scroller around it into view; a lost note has none, and is
+        // drawn where it was recorded. An explicit behavior, so a page with `scroll-behavior: smooth` of its own does not
+        // make the jump a slide (or the slide a jump).
+        const { subject } = entry;
+        const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
+        (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest", behavior: smooth ? "smooth" : "instant" });
+        if (smooth) await scrollSettled();
+      }
+      if (destroyed) return false;
       follow();
+      return true;
+    },
+    flash(id) {
+      const entry = entries.get(id);
+      if (!entry || destroyed || win.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !entry.canvas.animate) return;
+      const glow = colorOf(entry.note);
+      entry.canvas.animate(
+        [
+          { filter: "drop-shadow(0 0 0 transparent)" },
+          { filter: `drop-shadow(0 0 6px ${glow}) drop-shadow(0 0 2px ${glow})`, offset: 0.4 },
+          { filter: "drop-shadow(0 0 0 transparent)" },
+        ],
+        { duration: FLASH_MS, easing: "ease-out" },
+      );
     },
     refresh: schedule,
     destroy() {
