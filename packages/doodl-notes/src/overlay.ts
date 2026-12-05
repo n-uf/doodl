@@ -594,6 +594,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   clampPanels = () => {
     listPanel?.clamp();
     importPanel?.clamp();
+    // The list moved with the dock: an open note keeps clear of it.
+    viewer?.place();
   };
   function closeImport(): void {
     importPanel?.destroy();
@@ -792,6 +794,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...listData(),
       onPick: (id) => void pickNote(id),
       onClose: () => closeList(true),
+      // An open note keeps clear of the list as it is moved.
+      onMoved: () => viewer?.place(),
     });
     // A note that is open is put beside its pin, not on the list.
     viewer?.place();
