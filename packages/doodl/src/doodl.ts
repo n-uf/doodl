@@ -39,6 +39,7 @@ export {
   getActivationAnimationRenderer,
   registerActivationAnimation,
 } from "./effects/activation-animation";
+import { DEFAULT_HIT_TOLERANCE } from "./config";
 import {
   createHighlightController,
   createSelectController,
@@ -66,6 +67,8 @@ import type {
   ControllerContext,
   DrawingController,
 } from "./shapes/common/controllers";
+import type { HitTestView } from "./shapes/common/dispatch";
+import { pxToUnits } from "./shapes/common/utils/scale";
 import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
 import type { TextHighlightShape } from "./shapes/text-highlight";
 import {
@@ -127,6 +130,15 @@ export interface DoodlOptions {
   backgroundColor?: string;
   /** Scale factor for rendering */
   scale?: number;
+  /**
+   * The thinnest a stroke is drawn, in CSS pixels on screen (default 0: no
+   * floor). A stroke that would draw thinner than this, at a small `scale`
+   * for instance, draws this wide; hit tests use the same width. It is a
+   * display floor only: stored `strokeWidth` values and the saved state are
+   * not touched, and a `screenSpaceStroke` stroke keeps its own width. A host that shows a picture much smaller than its natural
+   * size sets 1 so thin marks stay visible.
+   */
+  minStrokePx?: number;
   /**
    * Selection-only mode (default: false).
    * Disables drawing, drag, resize, delete, and history mutations.
@@ -258,6 +270,7 @@ export class Doodl {
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
   private _scale: number;
+  private _minStrokePx: number;
   private _selectionOptions: Omit<SelectionDriverOptions, "scale">;
   private _mergeHighlights: boolean;
   private _boundsPolicy: BoundsPolicy;
@@ -301,6 +314,12 @@ export class Doodl {
 
     const scale = options.scale ?? 1;
     this._scale = scale;
+    this._minStrokePx =
+      options.minStrokePx !== undefined &&
+      Number.isFinite(options.minStrokePx) &&
+      options.minStrokePx > 0
+        ? options.minStrokePx
+        : 0;
 
     // readOnly is selection-only — keep pointer/keyboard attached for select.
     if (this._readOnly && this._tool !== "select") {
@@ -337,6 +356,7 @@ export class Doodl {
       {
         backgroundColor: options.backgroundColor ?? "transparent",
         scale,
+        minStrokePx: this._minStrokePx,
         useDirtyRects: perfConfig.useDirtyRects,
         rendering: perfConfig.rendering,
       }
@@ -603,6 +623,8 @@ export class Doodl {
   private _getControllerContext(): ControllerContext<DrawShape> {
     // Filter to selectable shapes for hit testing
     const selectableShapes = filterSelectableShapes(this._shapes);
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- `scale` below is a getter
+    const doodl = this;
 
     return {
       shapes: this._shapes,
@@ -613,7 +635,26 @@ export class Doodl {
       // Text extent is measured on the canvas, so selection and resize agree
       // with what is drawn.
       ctx: this._renderDriver.getMeasureContext(),
+      // Read live: a controller keeps its context between pointer events, and
+      // the scale can change in between
+      get scale() {
+        return doodl._scale;
+      },
     };
+  }
+
+  /**
+   * How shapes are hit-tested at the current scale: the stroke tolerance is
+   * `DEFAULT_HIT_TOLERANCE` CSS pixels, so that many divided by the scale in
+   * shape units, and the view carries what a hit test needs to measure a
+   * stroke as it is drawn.
+   */
+  private _hitTolerance(): number {
+    return pxToUnits(DEFAULT_HIT_TOLERANCE, this._scale);
+  }
+
+  private _hitView(): HitTestView {
+    return { scale: this._scale, minStrokePx: this._minStrokePx };
   }
 
   /**
@@ -628,13 +669,19 @@ export class Doodl {
       return findTopmostShapeAtPoint(
         point,
         selectableShapes,
-        undefined,
-        this._renderDriver.getMeasureContext()
+        this._hitTolerance(),
+        this._renderDriver.getMeasureContext(),
+        this._hitView()
       );
     }
 
-    // Get candidates from spatial index
-    const candidates = this._spatialIndex.queryPoint(point);
+    // Get candidates from spatial index. A stroke can be hit from outside its
+    // bounds (by the tolerance, and by the width the floor gives it), so the
+    // query reaches that far.
+    const candidates = this._spatialIndex.queryPoint(
+      point,
+      this._hitTolerance() + pxToUnits(this._minStrokePx, this._scale) / 2
+    );
     if (candidates.length === 0) {
       return null;
     }
@@ -663,8 +710,9 @@ export class Doodl {
         isPointInShape(
           point,
           shape,
-          undefined,
-          this._renderDriver.getMeasureContext()
+          this._hitTolerance(),
+          this._renderDriver.getMeasureContext(),
+          this._hitView()
         )
       ) {
         return shape;
@@ -883,8 +931,9 @@ export class Doodl {
       const hoveredShape = findTopmostShapeAtPoint(
         point,
         selectableShapes,
-        undefined,
-        this._renderDriver.getMeasureContext()
+        this._hitTolerance(),
+        this._renderDriver.getMeasureContext(),
+        this._hitView()
       );
 
       // Mark old and new hover shapes as dirty

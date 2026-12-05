@@ -31,6 +31,7 @@ import {
   type ShapeEditState,
   type TextMeasureContext,
 } from "../shapes";
+import { HANDLE_SIZE } from "../config";
 import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import { styleRenderPadding } from "../shapes/common/utils/stroke";
 import type { Bounds, DrawShape } from "../types";
@@ -87,6 +88,8 @@ export interface RenderDriverOptions {
   backgroundColor?: string;
   /** Scale factor (default: 1) */
   scale?: number;
+  /** Thinnest a scaled stroke is drawn, in CSS px (default: 0, no floor) */
+  minStrokePx?: number;
   /** Enable dirty rectangle optimization (default: true) */
   useDirtyRects?: boolean;
   /** Rendering quality configuration */
@@ -110,6 +113,7 @@ export class RenderDriver {
   // Options
   private _backgroundColor: string;
   private _scale: number;
+  private _minStrokePx: number;
   private _useDirtyRects: boolean;
 
   // Rendering quality
@@ -140,6 +144,7 @@ export class RenderDriver {
     // Apply options
     this._backgroundColor = options.backgroundColor ?? "transparent";
     this._scale = options.scale ?? 1;
+    this._minStrokePx = options.minStrokePx ?? 0;
     this._useDirtyRects = options.useDirtyRects ?? true;
 
     // Rendering quality options
@@ -336,7 +341,12 @@ export class RenderDriver {
     }
 
     const bounds = getShapeBounds(shape, this._measure.ctx);
-    const padding = styleRenderPadding(shape.style, this._scale);
+    // Room for the selection handles too: they are a constant size on
+    // screen, so a larger share of the shape at a small scale
+    const padding = Math.max(
+      styleRenderPadding(shape.style, this._scale, this._minStrokePx),
+      (HANDLE_SIZE / 2 + 2) / (this._scale > 0 ? this._scale : 1)
+    );
     this._dirtyRectManager.markDirty(bounds, padding);
     this._needsRender = true;
   }
@@ -495,6 +505,7 @@ export class RenderDriver {
       {
         enablePixelSnapping: this._enablePixelSnapping,
         scale: this._scale,
+        minStrokePx: this._minStrokePx,
       },
       () => {
         // Render shapes with behavior-aware sorting and styling

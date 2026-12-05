@@ -30,6 +30,23 @@ export function resolveStyleLength(
 }
 
 /**
+ * The width (page units) a shape's main stroke is drawn with.
+ * `screenSpaceStroke` strokes are CSS px divided by the scale; scaled strokes
+ * are never thinner than `minStrokePx` CSS px on screen (a render-only floor:
+ * the stored width is not changed, and 0 means no floor).
+ */
+export function resolveStrokeWidth(
+  style: ShapeStyle,
+  scale: number,
+  minStrokePx: number = 0
+): number {
+  const screenSpace = style.screenSpaceStroke ?? false;
+  const width = resolveStyleLength(style.strokeWidth ?? 2, screenSpace, scale);
+  if (screenSpace || !(minStrokePx > 0) || width <= 0) return width;
+  return Math.max(width, resolveStyleLength(minStrokePx, true, scale));
+}
+
+/**
  * Inflate (positive) or deflate (negative) a rect uniformly.
  */
 export function inflateRect(rect: RectGeom, amount: number): RectGeom {
@@ -155,12 +172,16 @@ export function applyShapeShadow(
  * Extra padding (page units) needed around shape bounds for dirty rects /
  * clipping so outside strokes, outlines, shadows, and glows are not clipped.
  */
-export function styleRenderPadding(style: ShapeStyle, scale: number): number {
+export function styleRenderPadding(
+  style: ShapeStyle,
+  scale: number,
+  minStrokePx: number = 0
+): number {
   const screenSpace = style.screenSpaceStroke ?? false;
   const toPage = (value: number): number =>
     resolveStyleLength(value, screenSpace, scale);
 
-  const strokeWidth = toPage(style.strokeWidth ?? 2);
+  const strokeWidth = resolveStrokeWidth(style, scale, minStrokePx);
   const align: StrokeAlign = style.strokeAlign ?? "center";
   let pad =
     align === "outside"

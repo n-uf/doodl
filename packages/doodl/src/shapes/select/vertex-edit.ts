@@ -8,15 +8,25 @@
  * - Exit edit mode by clicking outside or pressing Escape
  */
 
+import {
+  EDGE_HIT_TOLERANCE,
+  VERTEX_HANDLE_SIZE,
+  VERTEX_HIT_TOLERANCE,
+} from "../../config";
 import type { Point } from "../../types/geometry";
+import { getShapeRenderContext } from "../common/utils/render-context";
+import { safeScale } from "../common/utils/scale";
 import type { PolygonShape } from "../polygon/types";
 
 // =============================================================================
 // CONFIGURATION
 // =============================================================================
 
-/** Vertex handle size (slightly smaller than resize handles) */
-export const VERTEX_HANDLE_SIZE = 8;
+// Sizes are CSS pixels, one source with config.ts. The hit tests below take
+// a tolerance in shape units (the default is these pixels at scale 1); the
+// controller passes it divided by the instance's scale. The handles are drawn
+// at the render scale, so they are the same size on screen at any zoom.
+export { EDGE_HIT_TOLERANCE, VERTEX_HANDLE_SIZE, VERTEX_HIT_TOLERANCE };
 
 /** Vertex handle fill color */
 export const VERTEX_HANDLE_FILL = "#FFFFFF";
@@ -26,12 +36,6 @@ export const VERTEX_HANDLE_BORDER = "#3B82F6";
 
 /** Vertex handle hover/active color */
 export const VERTEX_HANDLE_ACTIVE = "#2563EB";
-
-/** Hit tolerance for vertex selection */
-export const VERTEX_HIT_TOLERANCE = 6;
-
-/** Edge hit tolerance for adding vertices */
-export const EDGE_HIT_TOLERANCE = 8;
 
 // =============================================================================
 // TYPES
@@ -249,7 +253,8 @@ export function renderVertexHandles(
 ): void {
   ctx.save();
 
-  const halfSize = VERTEX_HANDLE_SIZE / 2;
+  const scale = safeScale(getShapeRenderContext().scale);
+  const halfSize = VERTEX_HANDLE_SIZE / 2 / scale;
 
   for (let i = 0; i < polygon.points.length; i++) {
     const point = polygon.points[i]!;
@@ -267,7 +272,7 @@ export function renderVertexHandles(
 
     // Border
     ctx.strokeStyle = VERTEX_HANDLE_BORDER;
-    ctx.lineWidth = isActive ? 2 : 1.5;
+    ctx.lineWidth = (isActive ? 2 : 1.5) / scale;
     ctx.stroke();
   }
 
@@ -285,7 +290,8 @@ export function renderEdgeMidpoints(
   ctx.save();
 
   const points = polygon.points;
-  const halfSize = VERTEX_HANDLE_SIZE / 2 - 1; // Slightly smaller
+  const scale = safeScale(getShapeRenderContext().scale);
+  const halfSize = (VERTEX_HANDLE_SIZE / 2 - 1) / scale; // Slightly smaller
 
   for (let i = 0; i < points.length; i++) {
     const p1 = points[i]!;
@@ -308,7 +314,7 @@ export function renderEdgeMidpoints(
     ctx.strokeStyle = isHovered
       ? VERTEX_HANDLE_ACTIVE
       : "rgba(59, 130, 246, 0.5)";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / scale;
     ctx.stroke();
   }
 
