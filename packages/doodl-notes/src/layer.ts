@@ -541,7 +541,7 @@ export function createNotesLayer(
         }
         entry.note = note;
         // (A shared, read-only note's badge only opens it.)
-        entry.badge.classList.toggle("movable", pins?.own(note.id) === true);
+        entry.badge.toggleAttribute("data-movable", pins?.own(note.id) === true);
         entry.badge.textContent = String(index + 1);
         entry.badge.title = note.comment;
         entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);
