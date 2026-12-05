@@ -292,6 +292,50 @@ export function createNotesLayer(
     });
   }
 
+  /** The box of a note's mark and its pin now, in viewport px; undefined while it has no size (not placed, hidden). */
+  function markBox(entry: Entry): { left: number; top: number; right: number; bottom: number } | undefined {
+    if (entry.element.hidden) return undefined;
+    const mark = entry.canvas.getBoundingClientRect();
+    if (!mark.width && !mark.height) return undefined;
+    const pin = entry.badge.getBoundingClientRect();
+    return { left: Math.min(mark.left, pin.left), top: Math.min(mark.top, pin.top), right: Math.max(mark.right, pin.right), bottom: Math.max(mark.bottom, pin.bottom) };
+  }
+
+  /**
+   * How far to scroll so that the span [a, b] sits in the window [lo, hi]: centred, or with its start a margin from the
+   * window's start when it is too long to fit (the pin is at its start). With `onlyIfOut`, nothing when it is inside already.
+   */
+  function scrollDelta(a: number, b: number, lo: number, hi: number, onlyIfOut = false): number {
+    if (onlyIfOut && a >= lo && b <= hi) return 0;
+    const margin = 24;
+    return b - a > hi - lo - 2 * margin ? a - lo - margin : (a + b) / 2 - (lo + hi) / 2;
+  }
+
+  /** Scroll the scrollers around the note, then the page, so the note's mark (and pin) is centred. False when there is nothing to centre on. */
+  function centreMark(entry: Entry, behavior: ScrollBehavior): boolean {
+    follow();
+    if (!markBox(entry)) return false;
+    for (const holder of entry.pin?.scrollers ?? []) {
+      const box = markBox(entry);
+      if (!box) break;
+      const h = holder.getBoundingClientRect();
+      const [left, top] = [h.left + holder.clientLeft, h.top + holder.clientTop];
+      holder.scrollBy({
+        left: scrollDelta(box.left, box.right, left, left + holder.clientWidth, true),
+        top: scrollDelta(box.top, box.bottom, top, top + holder.clientHeight, true),
+        behavior: "instant",
+      });
+      follow();
+    }
+    // A note in a fixed element does not move with the page.
+    if (entry.note.mode === "fixed" && !entry.pin?.sticky) return true;
+    const box = markBox(entry);
+    if (!box) return true;
+    const { width, height } = viewportSize(doc);
+    win.scrollBy({ left: scrollDelta(box.left, box.right, 0, width, true), top: scrollDelta(box.top, box.bottom, 0, height), behavior });
+    return true;
+  }
+
   // ── The badge, the pin the person may have dragged: shown `offset` px (displayed) from where it sits by default ──
   /** A note's pin offset in displayed px, kept inside the zone around the mark (its box grown by `PIN_ZONE`): a file's value may be anything. */
   function pinOffset(entry: Entry, scale: number): { x: number; y: number } {
@@ -627,12 +671,17 @@ export function createNotesLayer(
       if (!entry) return false;
       // Already fully on screen: nothing to scroll.
       if (!inView(entry)) {
-        // The anchor (or the highlight's text) scrolls every scroller around it into view; a lost note has none, and is
-        // drawn where it was recorded. An explicit behavior, so a page with `scroll-behavior: smooth` of its own does not
+        // The mark and its pin are what is brought into view and centred, not the anchor: an anchor can be far taller than
+        // the window (a 3000 px block), and centring that leaves the mark off screen. The scrollers around the note scroll
+        // at once, the page as asked. An explicit behavior, so a page with `scroll-behavior: smooth` of its own does not
         // make the jump a slide (or the slide a jump).
-        const { subject } = entry;
-        const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
-        (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest", behavior: smooth ? "smooth" : "instant" });
+        const behavior = smooth ? "smooth" : "instant";
+        if (!centreMark(entry, behavior)) {
+          // No box to centre on (not placed yet, or hidden): the anchor (or the highlight's text) is the best there is.
+          const { subject } = entry;
+          const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
+          (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest", behavior });
+        }
         if (smooth) await scrollSettled();
       }
       if (destroyed) return false;
