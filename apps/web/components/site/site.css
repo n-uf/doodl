@@ -1190,7 +1190,7 @@
   .ds .ds-section p > a,
   .ds .ds-cta a,
   .ds .ds-nav .ds-notice p a {
-    padding-block: 9px; /* an inline box: the tap area grows, the line layout does not */
+    padding-block: 9px; /* an inline link: the tap area grows, the line layout does not; the block/flex contents rows grow a little */
   }
   .ds .ds-notice-links a {
     min-width: 44px;
