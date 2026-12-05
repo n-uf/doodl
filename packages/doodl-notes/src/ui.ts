@@ -4,8 +4,7 @@ import { el } from "./dom";
 
 /** True on a Mac or an iPhone or iPad, where the shortcut modifier is ⌘ and keys are drawn as symbols. */
 export function isApple(win: Window): boolean {
-  const nav = win.navigator as Navigator & { userAgentData?: { platform?: string } };
-  return /Mac|iPhone|iPad/.test(nav.userAgentData?.platform ?? nav.platform ?? "");
+  return /Mac|iPhone|iPad/.test(win.navigator.platform);
 }
 
 const SYMBOLS: Record<string, string> = { alt: "⌥", option: "⌥", shift: "⇧", ctrl: "⌃", control: "⌃", meta: "⌘", cmd: "⌘", command: "⌘" };
@@ -42,7 +41,6 @@ export function action(doc: Document, label: string, { kind, hint, type = "butto
     const key = el<HTMLElement>(doc, "kbd", { textContent: hint });
     key.setAttribute("aria-hidden", "true");
     button.append(key);
-    button.title = `${label} (${hint})`;
   }
   return button;
 }
@@ -59,8 +57,7 @@ export function placeNear(doc: Document, box: HTMLElement, rect: { x: number; y:
   const vw = doc.documentElement.clientWidth || win.innerWidth;
   const vh = doc.documentElement.clientHeight || win.innerHeight;
   const height = box.offsetHeight;
-  const known = rect && (rect.width > 0 || rect.height > 0 || rect.x > 0 || rect.y > 0);
-  const at = known ? rect : { x: (vw - width) / 2, y: vh / 3 - height / 2, width: 0, height: 0 };
+  const at = rect?.width ? rect : { x: (vw - width) / 2, y: vh / 3 - height / 2, width: 0, height: 0 };
   const below = at.y + at.height + GAP;
   const top = below + height <= vh ? below : at.y - GAP - height;
   box.style.left = `${Math.max(GAP, Math.min(vw - width - GAP, at.x))}px`;

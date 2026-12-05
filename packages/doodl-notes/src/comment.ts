@@ -44,9 +44,8 @@ export interface CommentFormOptions {
   doc: Document;
   /** What the field starts with (an edit); empty for a new note. */
   value?: string;
-  /** The main action, on the right (default "Add note"), and the dismiss, on the left (default "Discard"). */
+  /** The main action, on the right (default "Add note"); the dismiss, on the left, is "Discard". */
   saveLabel?: string;
-  cancelLabel?: string;
   onSave(comment: string): void;
   onCancel(): void;
   /**
@@ -81,10 +80,11 @@ export function commentForm(options: CommentFormOptions): CommentField {
   guardKeys(field);
 
   const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), type: "submit" });
-  const cancel = action(doc, options.cancelLabel ?? "Discard", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
-  for (const button of [save, cancel]) guardKeys(button);
   const submit = (): void => options.onSave(field.value.trim());
   const { inline } = options;
+  guardKeys(save);
+  const cancel = action(doc, "Discard", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
+  guardKeys(cancel);
   // Inline: the Save button sits in the field's corner, and the field is as tall as its text.
   const grow = (): void => {
     field.style.height = "auto";

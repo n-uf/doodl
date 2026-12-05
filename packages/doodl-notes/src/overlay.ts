@@ -317,7 +317,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const launcher = action(doc, "Add a note", { kind: "primary", name: "launcher", onclick: () => overlay.startDrawing() });
   launcher.title = combo ? `Add a note (${comboLabel(toggleKey as string, isApple(win))})` : "Add a note";
   const highlightButton = action(doc, "Highlight text", { name: "highlight", onclick: () => startHighlighting() });
-  highlightButton.title = "Select text on the page to highlight it (Esc leaves)";
   const notesButton = action(doc, "Notes", { name: "notes-list", onclick: () => toggleList() });
   const copyButton = action(doc, "Copy for agent", { name: "copy", onclick: () => void overlay.copyForAgent() });
   const linkButton = action(doc, "Copy link", { name: "copy-link", onclick: () => void overlay.copyLink() });
