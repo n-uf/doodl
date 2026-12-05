@@ -1185,46 +1185,76 @@ describe("ImageAnnotation: images as displayed", () => {
     expect(imgOf(h).getBoundingClientRect().height).toBeCloseTo(300, 0);
   });
 
-  it("a canvas over the limits even at one pixel per CSS pixel (1:20 at 1000 px wide, DPR 2) gets the cap and an honest warning", async () => {
+  /** A canvas buffer is inside what Safari allows: 16 M px, 16 384 px a side. */
+  const withinLimits = (c: HTMLCanvasElement): boolean =>
+    c.width <= 16384 && c.height <= 16384 && c.width * c.height <= 16_000_000;
+
+  it("a 1:20 image at 1000 px wide and DPR 2 draws, its buffer at a fractional ratio inside the limits", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       setDpr(2);
-      // a 200 x 4000 picture: 1000 x 20000 units, 1000 x 20000 CSS px (over 16 M px and 16 384 px a side at 1x)
-      const h = mount({ hostCss: "width:1000px", src: gridImage(200, 4000) });
+      // a 200 x 4000 picture: 1000 x 20000 units, 1000 x 20000 CSS px. Even one pixel per CSS pixel is
+      // over 16 384 px a side, so the ratio goes below 1: min(2, 16384 / 20000, sqrt(16e6 / 2e7)) = 0.819
+      const shape = {
+        ...redRect(0, 0, 0, 0),
+        x: 250,
+        y: 10000,
+        width: 250,
+        height: 500,
+      } as unknown as DrawShape; // image px (50, 2000, 50, 100)
+      const h = mount({ hostCss: "width:1000px", src: gridImage(200, 4000), shapes: [shape] });
       const canvas = await until(() => canvasOf(h));
       await until(() => canvas.getBoundingClientRect().height > 19000);
       await nextFrames();
       expect(canvas.getBoundingClientRect().width).toBeCloseTo(1000, 0);
       expect(canvas.getBoundingClientRect().height).toBeCloseTo(20000, 0);
-      // never 2x (2000 x 40000), the most this component can do
-      expect(canvas.width).toBe(1000);
-      expect(canvas.height).toBe(20000);
-      // and it says it is still over the limits: this may not draw on Safari or iOS
+      expect(withinLimits(canvas)).toBe(true);
+      expect(canvas.width / 1000).toBeCloseTo(0.819, 3);
+      expect(canvas.height / 20000).toBeCloseTo(0.819, 3);
+      // marks are softer, not wrong: the shape is where it should be
+      expect(isRed(pixelAt(canvas, 75, 2050, 200, 4000))).toBe(true);
+      expect(isEmpty(pixelAt(canvas, 75, 1980, 200, 4000))).toBe(true);
       const messages = warn.mock.calls.map((c) => String(c[0]));
-      expect(messages.some((m) => m.includes("still over") && m.includes("Safari"))).toBe(true);
+      expect(messages.some((m) => m.includes("pixel ratio of 0.819"))).toBe(true);
+      expect(messages.some((m) => m.includes("Safari"))).toBe(false);
     } finally {
       warn.mockRestore();
     }
   }, 30000);
 
-  it("a canvas that fits at one pixel per CSS pixel gets the cap and says so, and still draws in place", async () => {
+  it("a canvas over the area limit at DPR 2 gets a lower ratio, still above 1, and still draws in place", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       setDpr(2);
-      // 3000 x 2250 CSS px: 6.75 M px at 1x, 27 M px at 2x (over 16 M)
+      // 3000 x 2250 CSS px: 27 M px at 2x. min(2, 16384 / 2250, sqrt(16e6 / 6.75e6)) = 1.539
       const h = mount({ hostCss: "width:3000px", shapes: [redRect(100, 75, 100, 50)] });
       const canvas = await until(() => canvasOf(h));
       await until(() => canvas.getBoundingClientRect().width > 2990);
       await nextFrames();
-      expect(canvas.width).toBe(3000);
-      expect(canvas.height).toBe(2250);
+      expect(withinLimits(canvas)).toBe(true);
+      expect(canvas.width / 3000).toBeCloseTo(1.539, 3);
       expectSameBox(h);
       expectRedRectAligned(canvas);
       const messages = warn.mock.calls.map((c) => String(c[0]));
-      expect(messages.some((m) => m.includes("one pixel per CSS pixel") && !m.includes("Safari"))).toBe(true);
+      expect(messages.some((m) => m.includes("pixel ratio of 1.539"))).toBe(true);
     } finally {
       warn.mockRestore();
     }
+  }, 30000);
+
+  it("pointer input on a capped canvas is in CSS pixels, whatever the buffer's ratio", async () => {
+    setDpr(2);
+    const h = mount({ hostCss: "width:1000px", src: gridImage(200, 4000), tool: "rect" });
+    const canvas = await until(() => canvasOf(h));
+    await until(() => canvas.getBoundingClientRect().height > 19000);
+    await nextFrames();
+    // the relative space is 1000 units wide here, so a CSS pixel is a unit
+    await drag(h, { x: 100, y: 200 }, { x: 200, y: 600 });
+    const r = rectOf(h.log.at(-1)![0]);
+    expect(Math.abs(r.x - 100)).toBeLessThanOrEqual(2);
+    expect(Math.abs(r.y - 200)).toBeLessThanOrEqual(2);
+    expect(Math.abs(r.width - 100)).toBeLessThanOrEqual(2);
+    expect(Math.abs(r.height - 400)).toBeLessThanOrEqual(2);
   }, 30000);
 
   it("a normal image keeps the full device pixel ratio", async () => {
@@ -1232,6 +1262,158 @@ describe("ImageAnnotation: images as displayed", () => {
     const h = mount({ containerWidth: 300 });
     const canvas = await ready(h);
     expect(canvas.width).toBe(600);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I2: strokes and hit areas on a small display
+// ---------------------------------------------------------------------------
+
+type PositionedClick = Parameters<typeof userEvent.click>[1] & {
+  position: { x: number; y: number };
+};
+
+/** An outline-only rect (image px 100, 75, 100, 50 in the relative space) with this stroke. */
+const outline = (strokeWidth: number, extra: Record<string, unknown> = {}): DrawShape =>
+  ({
+    id: "o",
+    type: "rect",
+    x: 250,
+    y: 187.5,
+    width: 250,
+    height: 125,
+    style: { fill: "none", stroke: "#ff0000", strokeWidth, strokeOpacity: 1, ...extra },
+  }) as unknown as DrawShape;
+
+/**
+ * How wide the outline's left edge draws, in CSS pixels at row `yCss`: the sum
+ * of the alpha of the pixels around it. The outline's left edge is at 250 units.
+ */
+function edgeWidth(canvas: HTMLCanvasElement): number {
+  const cssWidth = canvas.getBoundingClientRect().width;
+  const ratio = canvas.width / cssWidth; // buffer pixels per CSS pixel
+  const scale = cssWidth / 1000; // CSS px per unit
+  const x = 250 * scale;
+  const y = 250 * scale; // the middle of the rect's height (187.5 + 62.5)
+  const x0 = Math.floor((x - 8) * ratio);
+  const n = Math.round(16 * ratio);
+  const data = canvas.getContext("2d")!.getImageData(x0, Math.round(y * ratio), n, 1).data;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += data[i * 4 + 3]! / 255;
+  return sum / ratio;
+}
+
+describe("ImageAnnotation: strokes on a small display", () => {
+  it("a thin stroke keeps a one-pixel floor on a small display, and the data is untouched", async () => {
+    const shapes = [outline(2)]; // 2 units at 0.1 px per unit is 0.2 px
+    const before = JSON.stringify(shapes);
+    const h = mount({ containerWidth: 100, shapes });
+    const canvas = await ready(h);
+    expect(edgeWidth(canvas)).toBeGreaterThan(0.8);
+    expect(edgeWidth(canvas)).toBeLessThan(1.3);
+    expect(JSON.stringify(shapes)).toBe(before);
+    expect(h.log).toHaveLength(0);
+  });
+
+  it("minStrokePx={0} turns the floor off: the stroke is as thin as it scales", async () => {
+    const h = mount({ containerWidth: 100, shapes: [outline(2)], minStrokePx: 0 });
+    const canvas = await ready(h);
+    expect(edgeWidth(canvas)).toBeLessThan(0.4);
+  });
+
+  it("strokes grow with the image by default: the same stroke is twice as wide at twice the size", async () => {
+    const shapes = [outline(40)]; // 40 units: 4 px at 100 px wide, 8 px at 200
+    const h = mount({ containerWidth: 100, shapes });
+    let canvas = await ready(h);
+    const small = edgeWidth(canvas);
+    expect(small).toBeGreaterThan(3.5);
+    expect(small).toBeLessThan(4.6);
+    h.setWidth(200);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 200);
+    await nextFrames();
+    canvas = canvasOf(h)!;
+    expect(edgeWidth(canvas) / small).toBeGreaterThan(1.8);
+    expect(edgeWidth(canvas) / small).toBeLessThan(2.2);
+  });
+
+  it("a screenSpaceStroke stroke keeps its width in CSS pixels at any size", async () => {
+    const shapes = [outline(4, { screenSpaceStroke: true })];
+    const h = mount({ containerWidth: 100, shapes });
+    let canvas = await ready(h);
+    expect(edgeWidth(canvas)).toBeGreaterThan(3.5);
+    expect(edgeWidth(canvas)).toBeLessThan(4.6);
+    h.setWidth(300);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 300);
+    await nextFrames();
+    canvas = canvasOf(h)!;
+    expect(edgeWidth(canvas)).toBeGreaterThan(3.5);
+    expect(edgeWidth(canvas)).toBeLessThan(4.6);
+  });
+
+  it("strokeScaling \"screen\" stores screenSpaceStroke on new shapes; \"image\" (the default) does not", async () => {
+    const screen = mount({ containerWidth: 200, tool: "rect", strokeScaling: "screen" });
+    await ready(screen);
+    await drag(screen, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const drawn = screen.log.at(-1)![0] as unknown as { style: Record<string, unknown> };
+    expect(drawn.style.screenSpaceStroke).toBe(true);
+    // the default style is kept (a fill and a stroke), only the flag is added
+    expect(drawn.style.stroke).toBeTruthy();
+    screen.root.unmount();
+    screen.host.remove();
+
+    const image = mount({ containerWidth: 200, tool: "rect" });
+    await ready(image);
+    await drag(image, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const plain = image.log.at(-1)![0] as unknown as { style: Record<string, unknown> };
+    expect(plain.style.screenSpaceStroke).toBeFalsy();
+  });
+
+  it("strokeScaling \"screen\" keeps the shapeStyle you pass", async () => {
+    const h = mount({
+      containerWidth: 200,
+      tool: "rect",
+      strokeScaling: "screen",
+      shapeStyle: { fill: "none", stroke: "#00ff00", strokeWidth: 3 },
+    });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const drawn = h.log.at(-1)![0] as unknown as { style: Record<string, unknown> };
+    expect(drawn.style).toMatchObject({
+      stroke: "#00ff00",
+      strokeWidth: 3,
+      screenSpaceStroke: true,
+    });
+  });
+});
+
+describe("ImageAnnotation: hit areas are constant on screen", () => {
+  it("a thin mark on a small display is selected by a click a few CSS pixels from it", async () => {
+    // 100 px wide: 0.1 px per unit, the 2-unit stroke is 0.2 px (1 px with the floor)
+    const h = mount({ containerWidth: 100, shapes: [outline(2)] });
+    const canvas = await ready(h);
+    const controller = h.controllerRef.current!;
+    // the rect's left edge is at 25 CSS px, its middle at y 25: click 3 px beside it
+    await userEvent.click(canvas, { position: { x: 28, y: 25 } } as PositionedClick);
+    await nextFrames();
+    expect(controller.getSelectedIds()).toEqual(["o"]);
+    // far from it: nothing
+    await userEvent.click(canvas, { position: { x: 85, y: 70 } } as PositionedClick);
+    await nextFrames();
+    expect(controller.getSelectedIds()).toEqual([]);
+  });
+
+  it("the same click distance works at a large size too (the tolerance is in CSS pixels)", async () => {
+    const h = mount({ containerWidth: 700, shapes: [outline(2)] });
+    const canvas = await ready(h);
+    const controller = h.controllerRef.current!;
+    // the rect's left edge is at 175 CSS px, its middle at y 175: click 3 px beside it
+    await userEvent.click(canvas, { position: { x: 178, y: 175 } } as PositionedClick);
+    await nextFrames();
+    expect(controller.getSelectedIds()).toEqual(["o"]);
+    // 20 CSS px away is a miss
+    await userEvent.click(canvas, { position: { x: 195, y: 175 } } as PositionedClick);
+    await nextFrames();
+    expect(controller.getSelectedIds()).toEqual([]);
   });
 });
 
