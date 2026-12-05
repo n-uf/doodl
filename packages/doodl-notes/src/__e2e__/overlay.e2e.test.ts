@@ -127,8 +127,8 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay?.state === "drawing");
     }
 
+    /** The mark just drawn has opened the comment box (one note is one mark): type the comment and add the note. */
     async function save(page: Page, comment: string): Promise<void> {
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
@@ -142,7 +142,6 @@ for (const dpr of [1, 2]) {
       await cta(page).scrollIntoViewIfNeeded();
       await startDrawing(page);
       await circle(page, cta(page));
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
 
       const field = page.locator(".comment textarea");
@@ -300,20 +299,22 @@ for (const dpr of [1, 2]) {
     it("does not scroll on the wheel during a stroke, and scrolls on it between strokes", async () => {
       const { page, errors, close } = await open();
       await startDrawing(page);
+      // Between strokes the wheel scrolls the page.
       await page.mouse.move(300, 300);
+      await page.mouse.wheel(0, 300);
+      await page.waitForFunction(() => scrollY > 0);
+      await page.waitForTimeout(150);
+      const before = await page.evaluate(() => scrollY);
+      // During a stroke it does not.
       await page.mouse.down();
       await page.mouse.move(400, 360);
       await page.mouse.wheel(0, 400);
       await page.waitForTimeout(250);
-      expect(await page.evaluate(() => scrollY)).toBe(0);
+      expect(await page.evaluate(() => scrollY)).toBe(before);
       await page.mouse.move(500, 380);
       await page.mouse.up();
-      await page.waitForTimeout(100);
-      // No cancel line: nothing scrolled.
-      expect(await page.locator(".status").textContent()).toBe("");
-
-      await page.mouse.wheel(0, 300);
-      await page.waitForFunction(() => scrollY > 0);
+      // Not cancelled (nothing scrolled): the stroke is the mark, and the comment box opens.
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
       expect(errors).toEqual([]);
       await close();
     });
@@ -327,13 +328,11 @@ for (const dpr of [1, 2]) {
       await page.evaluate(() => window.scrollBy(0, 200));
       await page.mouse.move(500, 380);
       await page.mouse.up();
-      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".status")!.textContent !== "");
-      expect(await page.locator(".status").textContent()).toBe("Stroke cancelled: the page scrolled");
+      await page.locator(".status", { hasText: "Stroke cancelled: the page scrolled" }).waitFor();
 
-      // Nothing was kept: saving finds no marks.
-      await page.locator('button[data-action="done"]').click();
-      expect(await page.locator(".status").textContent()).toBe("Draw something first");
+      // Nothing was kept: no note was made, and the bar is still there to draw again.
       expect(await state(page)).toBe("drawing");
+      expect(await page.locator(".comment").count()).toBe(0);
       expect(errors).toEqual([]);
       await close();
     });
@@ -382,7 +381,6 @@ for (const dpr of [1, 2]) {
       await page.mouse.down();
       await page.mouse.move(380, 340, { steps: 5 });
       await page.mouse.up();
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type("a/b/c");
       expect(await page.locator(".comment textarea").inputValue()).toBe("a/b/c");
@@ -452,27 +450,39 @@ for (const dpr of [1, 2]) {
       await close();
     });
 
-    it("commits on Enter, and the Cancel and Discard buttons leave without a note", async () => {
+    it("opens the comment box as soon as the mark is drawn, and Discard, Esc and Cancel leave without a note", async () => {
       const { page, errors } = await open();
+      const stroke = async () => {
+        await page.mouse.move(300, 300);
+        await page.mouse.down();
+        await page.mouse.move(420, 360, { steps: 8 });
+        await page.mouse.up();
+      };
       await startDrawing(page);
-      await page.mouse.move(300, 300);
-      await page.mouse.down();
-      await page.mouse.move(420, 360, { steps: 8 });
-      await page.mouse.up();
-      await page.keyboard.press("Enter");
+      await stroke();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
-      // Discard in the comment field.
-      await page.locator('.comment button[type="button"]').click();
+      // Discard (on the left, quiet) in the comment box: the mark goes.
+      // The dismiss is the quiet button on the left, the main action the filled one on the right, each with its shortcut.
+      const buttons = page.locator(".comment .actions button");
+      expect(await buttons.evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([
+        ["quiet", "DiscardEsc"],
+        ["primary", expect.stringMatching(/^Add note(⌘↵|Ctrl\+Enter)$/)],
+      ]);
+      await buttons.first().click();
       expect(await state(page)).toBe("idle");
       expect(await page.locator(".comment").count()).toBe(0);
       expect(await page.locator(".note").count()).toBe(0);
 
-      // Cancel in the toolbar.
+      // Esc in the comment box does the same.
       await startDrawing(page);
-      await page.mouse.move(300, 300);
-      await page.mouse.down();
-      await page.mouse.move(420, 360, { steps: 8 });
-      await page.mouse.up();
+      await stroke();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.keyboard.press("Escape");
+      expect(await state(page)).toBe("idle");
+      expect(await page.locator(".note").count()).toBe(0);
+
+      // Cancel in the toolbar, before any mark.
+      await startDrawing(page);
       await page.locator('button[data-action="cancel"]').click();
       expect(await state(page)).toBe("idle");
       expect(await page.locator("canvas.draw").count()).toBe(0);
@@ -506,7 +516,6 @@ for (const dpr of [1, 2]) {
       await page.mouse.down();
       await page.mouse.move(420, 360, { steps: 5 });
       await page.mouse.up();
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       expect(await page.evaluate(() => window.__keyListeners!())).toMatchObject({ keyup: 1, keypress: 1 });
       await page.evaluate(() => window.overlay!.unmount());
@@ -558,8 +567,9 @@ for (const dpr of [1, 2]) {
       const launcher = page.locator(".launcher");
       expect(await launcher.isVisible()).toBe(true);
       // The page's [data-theme] rules and short custom property names (--bg, --fg, ...) do not recolour the overlay.
-      expect(await launcher.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
-      expect(await launcher.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(27, 27, 31)");
+      // (The launcher is the filled, main button: the overlay's text colour as its background.)
+      expect(await launcher.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(27, 27, 31)");
+      expect(await launcher.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
       await launcher.click();
       expect(await state(page)).toBe("drawing");
       await circle(page, cta(page));

@@ -125,7 +125,7 @@ const hosts = (page: Page) => page.evaluate(() => document.getElementsByTagName(
 async function drawNote(page: Page, comment: string): Promise<void> {
   await page.locator("doodl-notes").waitFor({ state: "attached" });
   await page.keyboard.press("Alt+Shift+D");
-  await page.locator('button[data-action="done"]').waitFor();
+  await page.locator('button[data-action="cancel"]').waitFor();
   const box = (await page.locator('[data-testid="cta"]').boundingBox())!;
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
@@ -138,7 +138,6 @@ async function drawNote(page: Page, comment: string): Promise<void> {
     await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
   }
   await page.mouse.up();
-  await page.locator('button[data-action="done"]').click();
   await page.locator(".comment textarea").fill(comment);
   await page.locator('.comment button[type="submit"]').click();
   await page.locator(".note canvas").first().waitFor({ state: "attached" });

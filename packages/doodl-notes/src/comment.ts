@@ -18,9 +18,14 @@
  * opened for `keyup` and `keypress` (those two are attached only while the
  * field is open, so that an idle overlay has just the one `keydown` listener).
  * No code can run ahead of a listener that was there earlier.
+ *
+ * The same form is the box of a new note ("Discard" on the left, "Add note" on the right) and, inside an open
+ * note, the box of an edit ("Cancel", "Save"): the dismiss is on the left and quiet, the main action on the right
+ * and filled, each with the shortcut it has.
  */
 
 import { el } from "./dom";
+import { action, isApple, sendLabel } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
 
@@ -35,25 +40,71 @@ export function guardKeys(element: HTMLElement): void {
   element.addEventListener("keypress", stop);
 }
 
-export interface CommentOptions {
+export interface CommentFormOptions {
   doc: Document;
-  root: ShadowRoot;
-  /** The note's box in viewport px: the field opens beside it. */
-  box: { x: number; y: number; width: number; height: number };
+  /** What the field starts with (an edit); empty for a new note. */
+  value?: string;
+  /** The main action, on the right (default "Add note"), and the dismiss, on the left (default "Discard"). */
+  saveLabel?: string;
+  cancelLabel?: string;
   onSave(comment: string): void;
   onCancel(): void;
 }
 
 export interface CommentField {
-  /** Save the note with what is typed (what the Add note button does). */
+  /** Save with what is typed (what the main button does). */
   submit(): void;
+  /** Put the cursor in the field. */
+  focus(): void;
+  /** The form, for the caller to put on the page. */
+  readonly form: HTMLFormElement;
   destroy(): void;
+}
+
+/** A form: the field, then Cancel (quiet, left, Esc) and Save (filled, right, Ctrl/⌘+Enter). Not on the page yet. */
+export function commentForm(options: CommentFormOptions): CommentField {
+  const { doc } = options;
+  const apple = isApple(doc.defaultView as Window);
+  const field = el<HTMLTextAreaElement>(doc, "textarea", {
+    rows: 3,
+    maxLength: MAX_COMMENT_CHARS,
+    placeholder: "What should change here?",
+    value: options.value ?? "",
+  });
+  field.setAttribute("aria-label", "Comment");
+  // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
+  guardKeys(field);
+
+  const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), type: "submit" });
+  const cancel = action(doc, options.cancelLabel ?? "Discard", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
+  for (const button of [save, cancel]) guardKeys(button);
+  const submit = (): void => options.onSave(field.value.trim());
+  const form = el<HTMLFormElement>(
+    doc,
+    "form",
+    {
+      onsubmit: (event) => {
+        event.preventDefault();
+        submit();
+      },
+    },
+    field,
+    el(doc, "div", { className: "actions" }, cancel, save),
+  );
+  return { form, submit, focus: () => field.focus({ preventScroll: true }), destroy: () => form.remove() };
+}
+
+export interface CommentOptions extends CommentFormOptions {
+  root: ShadowRoot;
+  /** The note's box in viewport px: the field opens beside it. */
+  box: { x: number; y: number; width: number; height: number };
 }
 
 const WIDTH = 288;
 const GAP = 8;
 const HEIGHT = 150;
 
+/** Open the field beside a box, as a floating form, with the cursor in it. */
 export function openCommentField(options: CommentOptions): CommentField {
   const { doc, root, box } = options;
   const win = doc.defaultView as Window;
@@ -64,39 +115,12 @@ export function openCommentField(options: CommentOptions): CommentField {
   const below = box.y + box.height + GAP;
   const top = below + HEIGHT <= vh ? below : Math.max(GAP, box.y - GAP - HEIGHT);
 
-  const field = el<HTMLTextAreaElement>(doc, "textarea", {
-    rows: 3,
-    maxLength: MAX_COMMENT_CHARS,
-    placeholder: "What should change here?",
-  });
-  field.setAttribute("aria-label", "Comment");
-  // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
-  guardKeys(field);
-
-  const save = el<HTMLButtonElement>(doc, "button", { type: "submit", textContent: "Add note" });
-  const cancel = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Discard", onclick: () => options.onCancel() });
-  for (const button of [save, cancel]) guardKeys(button);
-  const form = el<HTMLFormElement>(
-    doc,
-    "form",
-    {
-      className: "comment",
-      onsubmit: (event) => {
-        event.preventDefault();
-        options.onSave(field.value.trim());
-      },
-    },
-    field,
-    el(doc, "div", { className: "actions" }, save, cancel),
-  );
+  const made = commentForm(options);
+  const { form } = made;
+  form.className = "comment";
   form.setAttribute("aria-label", "Comment on this note");
   form.style.cssText = `left:${left}px;top:${top}px;width:${WIDTH}px`;
-
   root.append(form);
-  field.focus({ preventScroll: true });
-
-  return {
-    submit: () => options.onSave(field.value.trim()),
-    destroy: () => form.remove(),
-  };
+  made.focus();
+  return made;
 }
