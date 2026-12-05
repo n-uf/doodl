@@ -8,7 +8,8 @@
  * (input / textarea / select / contenteditable / a text role / a closed
  * shadow root) so Backspace, Escape, and Ctrl+Z keep their native
  * text-editing behavior. With a `surface`, keys aimed at other elements of
- * the host page (links, buttons, a site dialog) are left alone too.
+ * the host page (links, buttons, a site dialog) are left alone too, except
+ * Escape while `isBusy()` says a gesture is under way.
  */
 
 import type { DrawModifiers } from "../types/input";
@@ -54,6 +55,13 @@ export interface KeyboardDriverOptions {
    * is the whole scope (the page is not the container).
    */
   surface?: Element;
+  /**
+   * True while the user is mid-gesture (pointer down, a polygon under way).
+   * Escape is then handled wherever focus is (unless the target is editable),
+   * since the user is in the middle of interacting with the drawing and focus
+   * may still sit on the toolbar button they clicked. Only used with `surface`.
+   */
+  isBusy?: () => boolean;
 }
 
 /** Roles whose elements take typed text, so keys stay with them. */
@@ -149,6 +157,7 @@ export class KeyboardDriver {
   private _callbacks: KeyboardDriverCallbacks;
   private _disabled: boolean;
   private _surface: Element | undefined;
+  private _isBusy: (() => boolean) | undefined;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -163,6 +172,7 @@ export class KeyboardDriver {
     this._callbacks = callbacks;
     this._disabled = options.disabled ?? false;
     this._surface = options.surface;
+    this._isBusy = options.isBusy;
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -236,7 +246,12 @@ export class KeyboardDriver {
 
     // Keys aimed at the host page's own focused elements (a link, a button, a
     // site dialog) are not ours: no command, no preventDefault.
-    if (!isKeyboardEventInScope(event, this._surface)) {
+    // The exception: Escape while a gesture is under way (editable targets
+    // were returned above).
+    if (
+      !isKeyboardEventInScope(event, this._surface) &&
+      !(event.key === "Escape" && this._isBusy?.() === true)
+    ) {
       return;
     }
 

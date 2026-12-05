@@ -200,6 +200,32 @@ describe("the drawing surface scope", () => {
     driver.destroy();
   });
 
+  test("isBusy lets Escape (only) through from other host elements, not from editable ones", () => {
+    let busy = false;
+    const container = document.createElement("div");
+    const surface = document.createElement("canvas");
+    container.appendChild(surface);
+    const outside = document.createElement("a");
+    outside.href = "#q";
+    const field = document.createElement("input");
+    document.body.append(container, outside, field);
+    const onCommand = vi.fn(() => true);
+    const driver = new KeyboardDriver(
+      { onCommand },
+      { target: window, surface, isBusy: () => busy }
+    );
+
+    expect(press(outside, "Escape").prevented).toBe(false);
+    busy = true;
+    expect(press(outside, "Escape").prevented).toBe(true);
+    expect(onCommand).toHaveBeenLastCalledWith("escape");
+    expect(press(outside, "Delete").prevented).toBe(false);
+    expect(press(outside, "z", { ctrlKey: true }).prevented).toBe(false);
+    expect(press(field, "Escape").prevented).toBe(false);
+    expect(onCommand).toHaveBeenCalledTimes(1);
+    driver.destroy();
+  });
+
   test("modifiers still follow keys aimed at other elements", () => {
     const { outside, driver } = setup();
     press(outside, "Shift", { shiftKey: true });

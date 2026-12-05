@@ -1,16 +1,21 @@
 /**
  * The core's keyboard driver never swallows keys aimed at the host page (real
- * Chromium, real key events). During a draw session Escape on a site link, a
- * role=textbox element, an input inside a closed shadow root or a button in a
- * site `<dialog>` is not prevented, so the site's own dialog still closes. On
- * the canvas mid-gesture, and with focus on the page (body), Escape cancels
- * the gesture and is prevented.
+ * Chromium, real key events and real pointer events through CDP).
+ *
+ * - With a draw session open but no gesture under way, Escape on a site link,
+ *   a role=textbox element, an input inside a closed shadow root or a button
+ *   in a site `<dialog>` is not prevented, so the site's own dialog closes.
+ * - While a gesture is under way (the pointer is down) Escape cancels it and
+ *   is prevented wherever focus is, a toolbar button outside the canvas's
+ *   container included, unless the focused element is editable.
+ * - Delete, Backspace and Ctrl+Z stay with the page for host elements even
+ *   mid-gesture.
  *
  * `defaultPrevented` is read by a window listener added after the instance's,
  * so every listener has run by then.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "@vitest/browser/context";
 import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";
@@ -77,7 +82,7 @@ const canvas = (): HTMLCanvasElement => host.querySelector("canvas")!;
 /** Press a key with real focus on `el`; whether the page's key was prevented. */
 async function pressOn(el: HTMLElement, key: string): Promise<boolean> {
   el.focus();
-  expect(el.matches(":focus") || document.activeElement === el, `focus on ${el.tagName}`).toBe(true);
+  expect(document.activeElement === el || el.matches(":focus"), `focus on ${el.tagName}`).toBe(true);
   seen.length = 0;
   await userEvent.keyboard(`{${key}}`);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -86,67 +91,74 @@ async function pressOn(el: HTMLElement, key: string): Promise<boolean> {
   return hit!.prevented;
 }
 
-/** Start a rect gesture on the canvas and leave the pointer down. */
-function startGesture(): void {
-  const rect = canvas().getBoundingClientRect();
-  canvas().dispatchEvent(
-    new MouseEvent("mousedown", { clientX: rect.left + 20, clientY: rect.top + 20, bubbles: true })
-  );
-  window.dispatchEvent(new MouseEvent("mousemove", { clientX: rect.left + 90, clientY: rect.top + 70 }));
+// Real pointer input (Chromium's input pipeline), at canvas coordinates.
+const session = cdp();
+function toViewport(x: number, y: number): { x: number; y: number } {
+  const r = canvas().getBoundingClientRect();
+  const frame = window.frameElement?.getBoundingClientRect();
+  const k = frame ? frame.width / window.innerWidth : 1;
+  return { x: (frame?.left ?? 0) + (r.left + x) * k, y: (frame?.top ?? 0) + (r.top + y) * k };
+}
+async function mouse(type: "mouseMoved" | "mousePressed" | "mouseReleased", x: number, y: number): Promise<void> {
+  const p = toViewport(x, y);
+  await session.send("Input.dispatchMouseEvent", {
+    type,
+    x: p.x,
+    y: p.y,
+    ...(type === "mouseMoved" ? null : { button: "left", clickCount: 1 }),
+    buttons: type === "mouseReleased" ? 0 : 1,
+  });
+}
+
+/** Press the pointer on the canvas and drag a little; leave the button down. */
+async function startGesture(): Promise<void> {
+  await mouse("mouseMoved", 20, 20);
+  await mouse("mousePressed", 20, 20);
+  await mouse("mouseMoved", 90, 70);
+  await nextFrames(2);
+}
+async function endGesture(): Promise<void> {
+  await mouse("mouseReleased", 90, 70);
+  await nextFrames(2);
 }
 
 const shapes = (): DrawShape[] => doodlRef.current!.doodl!.getShapes();
 
-describe("keys aimed at the host page during a draw session", () => {
-  it("Escape on a link, a role=textbox element, a closed-shadow input and a site dialog's button is not prevented", async () => {
-    const link = document.createElement("a");
-    link.href = "#site";
-    link.textContent = "site link";
-    const textbox = document.createElement("div");
-    textbox.setAttribute("role", "textbox");
-    textbox.tabIndex = 0;
-    const closed = document.createElement("closed-field") as ClosedField;
-    const dialog = document.createElement("dialog");
-    const dialogButton = document.createElement("button");
-    dialogButton.textContent = "close";
-    dialog.appendChild(dialogButton);
-    page.append(link, textbox, closed, dialog);
-    dialog.show();
+function hostElements() {
+  const link = document.createElement("a");
+  link.href = "#site";
+  link.textContent = "site link";
+  const button = document.createElement("button");
+  button.textContent = "toolbar tool";
+  const textbox = document.createElement("div");
+  textbox.setAttribute("role", "textbox");
+  textbox.tabIndex = 0;
+  const input = document.createElement("input");
+  const closed = document.createElement("closed-field") as ClosedField;
+  const dialog = document.createElement("dialog");
+  const dialogButton = document.createElement("button");
+  dialogButton.textContent = "close";
+  dialog.appendChild(dialogButton);
+  page.append(link, button, textbox, input, closed, dialog);
+  dialog.show();
+  return { link, button, textbox, input, closed, dialogButton };
+}
 
-    startGesture(); // a draw session is under way
-
-    expect(await pressOn(link, "Escape")).toBe(false);
-    expect(await pressOn(textbox, "Escape")).toBe(false);
-    expect(await pressOn(closed.inner, "Escape")).toBe(false);
-    expect(await pressOn(dialogButton, "Escape")).toBe(false);
-
-    // and the other keys of the instance stay with the page too
-    expect(await pressOn(link, "Delete")).toBe(false);
-    expect(await pressOn(dialogButton, "Backspace")).toBe(false);
-  });
-
-  it("Escape mid-gesture with focus on the page is prevented and cancels the gesture", async () => {
-    startGesture();
-    (document.activeElement as HTMLElement | null)?.blur();
-    expect(document.activeElement).toBe(document.body);
-
-    seen.length = 0;
-    await userEvent.keyboard("{Escape}");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(seen.find((s) => s.key === "Escape")?.prevented).toBe(true);
-
-    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 100, clientY: 100 }));
-    await nextFrames(2);
-    expect(shapes()).toHaveLength(0);
-  });
-
-  it("Escape on the canvas mid-gesture is prevented", async () => {
-    canvas().tabIndex = 0;
-    startGesture();
-    expect(await pressOn(canvas(), "Escape")).toBe(true);
-    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 100, clientY: 100 }));
-    await nextFrames(2);
-    expect(shapes()).toHaveLength(0);
+describe("a draw session with no gesture under way: keys aimed at the host page", () => {
+  it("Escape, Delete and Backspace on a link, a role=textbox element, a closed-shadow input, a button and a site dialog's button are not prevented", async () => {
+    const h = hostElements();
+    const targets: [string, HTMLElement][] = [
+      ["link", h.link],
+      ["button", h.button],
+      ["role=textbox", h.textbox],
+      ["closed-shadow input", h.closed.inner],
+      ["dialog button", h.dialogButton],
+    ];
+    for (const [name, el] of targets) {
+      for (const key of ["Escape", "Delete", "Backspace"]) {
+        expect(await pressOn(el, key), `${key} on ${name}`).toBe(false);
+      }
+    }
   });
 
   it("Escape on the page with nothing to cancel is not prevented", async () => {
@@ -155,5 +167,79 @@ describe("keys aimed at the host page during a draw session", () => {
     await userEvent.keyboard("{Escape}");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(seen.find((s) => s.key === "Escape")?.prevented).toBe(false);
+  });
+});
+
+describe("a gesture under way", () => {
+  it("Escape with a button outside the container focused cancels it and is prevented", async () => {
+    const h = hostElements();
+    await startGesture();
+    // a real press on the canvas may move focus; put it back on the toolbar button
+    expect(await pressOn(h.button, "Escape")).toBe(true);
+
+    await endGesture();
+    expect(shapes()).toHaveLength(0);
+    // and the cancel was one-off: with nothing under way Escape is the page's again
+    expect(await pressOn(h.button, "Escape")).toBe(false);
+  });
+
+  it("Escape with a link or a site dialog's button focused cancels it too", async () => {
+    const h = hostElements();
+    await startGesture();
+    expect(await pressOn(h.link, "Escape")).toBe(true);
+    await endGesture();
+    expect(shapes()).toHaveLength(0);
+
+    await startGesture();
+    expect(await pressOn(h.dialogButton, "Escape")).toBe(true);
+    await endGesture();
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it("Escape with focus on the page (body) cancels it and is prevented", async () => {
+    await startGesture();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    seen.length = 0;
+    await userEvent.keyboard("{Escape}");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.find((s) => s.key === "Escape")?.prevented).toBe(true);
+
+    await endGesture();
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it("Escape on the canvas cancels it and is prevented", async () => {
+    canvas().tabIndex = 0;
+    await startGesture();
+    expect(await pressOn(canvas(), "Escape")).toBe(true);
+    await endGesture();
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it("Escape with an editable element focused is not prevented and does not cancel it", async () => {
+    const h = hostElements();
+    for (const [name, el] of [
+      ["input", h.input],
+      ["role=textbox", h.textbox],
+      ["closed-shadow input", h.closed.inner],
+    ] as [string, HTMLElement][]) {
+      await startGesture();
+      expect(await pressOn(el, "Escape"), `Escape on ${name}`).toBe(false);
+      await endGesture();
+      // the gesture went on and ended as a rect
+      expect(shapes(), name).toHaveLength(1);
+      doodlRef.current!.doodl!.setShapes([]);
+    }
+  });
+
+  it("Delete and Backspace aimed at a host element stay with the page, gesture or not", async () => {
+    const h = hostElements();
+    await startGesture();
+    expect(await pressOn(h.button, "Delete")).toBe(false);
+    expect(await pressOn(h.link, "Backspace")).toBe(false);
+    await endGesture();
+    expect(shapes()).toHaveLength(1);
   });
 });
