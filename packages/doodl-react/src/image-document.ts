@@ -87,8 +87,8 @@ const STYLE_LENGTHS = new Set([
   "strokeDashOffset",
   "cornerRadius",
 ]);
+/** (A shadow and an outline's glow are in CSS pixels, so they are not rescaled.) */
 const OUTLINE_LENGTHS = new Set(["strokeWidth", "offset", "strokeDash", "armLength"]);
-const SHADOW_LENGTHS = new Set(["blur", "offsetX", "offsetY"]);
 
 function scaleNumbers(value: unknown, k: number, decimals: number): unknown {
   if (typeof value === "number") return round(value * k, decimals);
@@ -124,12 +124,6 @@ function scaleStyle(style: unknown, k: number): unknown {
     if (STYLE_LENGTHS.has(key) && !screen) out[key] = scaleNumbers(item, k, 4);
     else if (key === "outline" && item && typeof item === "object" && !screen) {
       out[key] = scaleLengths(item, OUTLINE_LENGTHS, k);
-      const glow = (item as { glow?: unknown }).glow;
-      if (glow) {
-        (out[key] as Record<string, unknown>).glow = scaleLengths(glow, new Set(["blur"]), k);
-      }
-    } else if (key === "shadow" && item && typeof item === "object") {
-      out[key] = scaleLengths(item, SHADOW_LENGTHS, k);
     } else out[key] = item;
   }
   return out;
@@ -147,8 +141,9 @@ function scaleLengths(value: object, keys: Set<string>, k: number): Record<strin
  * Shapes from one space to another, with ONE factor for both axes
  * (`to.width / from.width`, so circles stay circles and rotation stays true):
  * the coordinates, and the lengths in space units (stroke width, dashes, corner
- * radius, text size and box width, shadow); a `screenSpaceStroke` stroke keeps
- * its CSS pixels. Coordinates are rounded to 2 decimals, lengths to 4. The
+ * radius, text size and box width, outline width and offset); a
+ * `screenSpaceStroke` stroke keeps its CSS pixels, and so do a shadow and a
+ * glow (always CSS pixels). Coordinates are rounded to 2 decimals, lengths to 4. The
  * heights are not used: a different aspect is the caller's to check. Returns
  * the same array when the factor is 1.
  */
