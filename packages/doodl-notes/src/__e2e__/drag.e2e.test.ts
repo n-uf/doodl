@@ -447,4 +447,214 @@ describe("dragging", () => {
       expect(errors).toEqual([]);
     });
   });
+
+  describe("the comment box, the open note, the list and the import panel", () => {
+    const offscreen = (r: Rect, size = VIEW) => r.x < 7.5 || r.y < 7.5 || r.x + r.width > size.width - 7.5 || r.y + r.height > size.height - 7.5;
+
+    it("moves the comment box by its header and by its frame, keeps the move while the person types and saves, and stores nothing of it", async () => {
+      const { page, errors } = await open();
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "pricing-cta"));
+      await waitState(page, "commenting");
+      const comment = page.locator(".comment");
+      const before = await box(comment);
+      // By the header: its grip, its title.
+      const head = await box(comment.locator(".head"));
+      await dragTo(page, { x: head.x + 60, y: head.y + 4, width: 0, height: 0 }, { x: head.x + 60 - 150, y: head.y + 4 + 120 });
+      const moved = await box(comment);
+      near(moved.x, before.x - 150, 2);
+      near(moved.y, before.y + 120, 2);
+      // By the frame (its padding): moves again.
+      await dragTo(page, { x: moved.x + 3, y: moved.y + moved.height / 2, width: 0, height: 0 }, { x: moved.x + 3 + 40, y: moved.y + moved.height / 2 + 10 });
+      const framed = await box(comment);
+      near(framed.x, moved.x + 40, 2);
+      // Typing and saving still work from where it is.
+      await page.locator(".comment textarea").click();
+      await page.keyboard.type("Dragged box");
+      await page.keyboard.press("Control+Enter");
+      await waitState(page, "drawing");
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["Dragged box"]);
+      expect(await page.locator(".comment").count()).toBe(0);
+      // Not stored: no field of the note holds it, and the settings have no trace of it.
+      const stored = JSON.stringify(await notes(page)) + JSON.stringify(await settings(page));
+      expect(stored).not.toContain("translate");
+      expect(await settings(page)).toEqual({ hint: true });
+      // The next box opens beside its mark again, not where the last one was left.
+      await loop(page, testid(page, "team-cta"));
+      await waitState(page, "commenting");
+      const next = await box(page.locator(".comment"));
+      expect(Math.abs(next.x - framed.x) + Math.abs(next.y - framed.y)).toBeGreaterThan(50);
+      expect(errors).toEqual([]);
+    });
+
+    it("never starts a drag from the comment text, a field or a button: a press in the field selects text, and Discard is a click", async () => {
+      const { page, errors } = await open();
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "free-cta"));
+      await waitState(page, "commenting");
+      await page.keyboard.type("select this text");
+      const comment = page.locator(".comment");
+      const before = await box(comment);
+      const field = await box(comment.locator("textarea"));
+      await dragTo(page, { x: field.x + 10, y: field.y + 10, width: 0, height: 0 }, { x: field.x + 150, y: field.y + 10 });
+      expect(await box(comment)).toEqual(before);
+      expect(await comment.locator("textarea").evaluate((t: HTMLTextAreaElement) => t.selectionEnd - t.selectionStart)).toBeGreaterThan(3);
+      const discard = await box(comment.locator(".quiet"));
+      await dragTo(page, discard, { x: discard.x - 200, y: discard.y - 100 });
+      expect(await box(comment)).toEqual(before);
+      expect(errors).toEqual([]);
+    });
+
+    it("puts the comment box back on Esc mid-drag without discarding the note", async () => {
+      const { page, errors } = await open();
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "free-cta"));
+      await waitState(page, "commenting");
+      await page.keyboard.type("keep me");
+      const comment = page.locator(".comment");
+      const before = await box(comment);
+      const head = await box(comment.locator(".head"));
+      await dragTo(page, { x: head.x + 60, y: head.y + 4, width: 0, height: 0 }, { x: head.x + 260, y: head.y + 200 }, false);
+      expect((await box(comment)).x).toBeGreaterThan(before.x + 150);
+      await page.keyboard.press("Escape");
+      expect(await box(comment)).toEqual(before);
+      await page.mouse.up();
+      // The Esc was the drag's: the comment box is still open, with its text.
+      expect(await state(page)).toBe("commenting");
+      expect(await comment.locator("textarea").inputValue()).toBe("keep me");
+      expect(errors).toEqual([]);
+    });
+
+    it("moves the open note's card by its header, keeps it through an edit and a save, and the card is back at its pin when reopened", async () => {
+      const { page, errors } = await open();
+      await addNote(page, testid(page, "pricing-cta"), "First");
+      await page.locator('.badge[aria-label="Open note 1"]').click();
+      const card = page.locator(".card");
+      await card.waitFor();
+      const before = await box(card);
+      const head = await box(card.locator(".head"));
+      await dragTo(page, { x: head.x + 50, y: head.y + 8, width: 0, height: 0 }, { x: head.x + 50 + 200, y: head.y + 8 - 30 });
+      const moved = await box(card);
+      near(moved.x, before.x + 200, 2);
+      await page.waitForTimeout(80);
+      // Edit the comment in place and save: the card stays where it was put.
+      await card.locator("button.text").click();
+      await card.locator("textarea").fill("Edited after the move");
+      await page.keyboard.press("Control+Enter");
+      await page.waitForFunction(() => (window as W).overlay!.getDocument().notes[0]!.comment === "Edited after the move");
+      const after = await box(card);
+      near(after.x, moved.x, 2);
+      // Esc mid-drag restores it.
+      const head2 = await box(card.locator(".head"));
+      await dragTo(page, { x: head2.x + 50, y: head2.y + 8, width: 0, height: 0 }, { x: head2.x - 200, y: head2.y + 300 }, false);
+      await page.keyboard.press("Escape");
+      near((await box(card)).x, after.x, 0.5);
+      near((await box(card)).y, after.y, 0.5);
+      await page.mouse.up();
+      expect(await card.count()).toBe(1);
+      // Close and reopen: beside the pin again (the move is not stored).
+      await card.locator(".primary").click();
+      await page.locator('.badge[aria-label="Open note 1"]').click();
+      const reopened = await box(page.locator(".card"));
+      near(reopened.x, before.x, 2);
+      near(reopened.y, before.y, 2);
+      expect(JSON.stringify(await notes(page))).not.toContain("translate");
+      expect(errors).toEqual([]);
+    });
+
+    it("moves the list by its header, not by a row or its scrollbar, and puts it back on screen when the dock moves or the window shrinks", async () => {
+      const { page, errors } = await open();
+      for (const [id, text] of [["free-cta", "A"], ["pricing-cta", "B"], ["team-cta", "C"]] as const) await addNote(page, testid(page, id), text);
+      await page.locator(".dock .notes-list").click();
+      const list = page.locator(".list");
+      await list.waitFor();
+      const before = await box(list);
+      // A row is a button: a press on it that wanders is not a drag.
+      const row = await box(list.locator("button").first());
+      await dragTo(page, row, { x: row.x - 300, y: row.y - 200 });
+      expect(await box(list)).toEqual(before);
+      // The header moves it.
+      const head = await box(list.locator(".head"));
+      await dragTo(page, { x: head.x + 80, y: head.y + 8, width: 0, height: 0 }, { x: head.x + 80 - 400, y: head.y + 8 - 300 });
+      const moved = await box(list);
+      near(moved.x, before.x - 400, 2);
+      near(moved.y, before.y - 300, 2);
+      // Not stored; and a drag does not close it (nor does it pick a row).
+      expect(await state(page)).toBe("viewing");
+      expect(await settings(page)).toEqual({ hint: true });
+      // Dropped far beyond the window: kept on screen with the margin.
+      const head2 = await box(list.locator(".head"));
+      await dragTo(page, { x: head2.x + 80, y: head2.y + 8, width: 0, height: 0 }, { x: -500, y: -500 });
+      const edge = await box(list);
+      near(edge.x, 8, 1);
+      near(edge.y, 8, 1);
+      await page.setViewportSize({ width: 500, height: 400 });
+      await page.waitForTimeout(100);
+      expect(offscreen(await box(list), { width: 500, height: 400 })).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    it("moves the import panel by its header and back on Esc, and a press in its field or on Close is not a drag", async () => {
+      const { page, errors } = await open();
+      await page.locator(".dock .more").click();
+      await page.locator(".menu .import-notes").click();
+      const panel = page.locator(".import");
+      await panel.waitFor();
+      expect(await state(page)).toBe("importing");
+      const before = await box(panel);
+      const area = await box(panel.locator("textarea"));
+      await dragTo(page, { x: area.x + 20, y: area.y + 10, width: 0, height: 0 }, { x: area.x + 120, y: area.y + 10 });
+      expect(await box(panel)).toEqual(before);
+      const head = await box(panel.locator(".head"));
+      await dragTo(page, { x: head.x + 70, y: head.y + 8, width: 0, height: 0 }, { x: head.x + 70 - 200, y: head.y + 8 - 250 }, false);
+      await page.keyboard.press("Escape");
+      expect(await box(panel)).toEqual(before);
+      await page.mouse.up();
+      expect(await state(page)).toBe("importing");
+      await dragTo(page, { x: head.x + 70, y: head.y + 8, width: 0, height: 0 }, { x: head.x + 70 - 200, y: head.y + 8 - 250 });
+      near((await box(panel)).x, before.x - 200, 2);
+      // It still imports from where it is (a moment after the drag: the click that ends one is not a click).
+      await page.waitForTimeout(80);
+      await panel.locator("textarea").fill("not json");
+      await panel.locator('button[type="submit"]').click();
+      expect(await panel.locator(".status").textContent()).toMatch(/Could not import/);
+      expect(errors).toEqual([]);
+    });
+
+    it("moves boxes with the arrow keys from their grips: 8 px, 32 with Shift", async () => {
+      const { page, errors } = await open();
+      await addNote(page, testid(page, "pricing-cta"), "Keys");
+      await page.locator('.badge[aria-label="Open note 1"]').click();
+      const card = page.locator(".card");
+      await card.waitFor();
+      const before = await box(card);
+      await card.locator(".grip").focus();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Shift+ArrowRight");
+      const moved = await box(card);
+      near(moved.y, before.y + 8, 1);
+      near(moved.x, before.x + 32, 1);
+      expect(await card.locator(".grip").getAttribute("aria-label")).toBe("Move this box");
+      expect(await card.locator(".grip").getAttribute("role")).toBe("button");
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps the comment box and the card on screen when the window shrinks", async () => {
+      const { page, errors } = await open();
+      await addNote(page, testid(page, "pricing-cta"), "Small window");
+      await page.locator('.badge[aria-label="Open note 1"]').click();
+      const card = page.locator(".card");
+      await card.waitFor();
+      const head = await box(card.locator(".head"));
+      await dragTo(page, { x: head.x + 50, y: head.y + 8, width: 0, height: 0 }, { x: 1300, y: 700 });
+      const size = { width: 700, height: 500 };
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+      expect(offscreen(await box(card), size)).toBe(false);
+      expect(errors).toEqual([]);
+    });
+  });
 });

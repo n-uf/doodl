@@ -118,7 +118,9 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .inline textarea{padding-bottom:30px;resize:none;overflow:hidden}
 .corner{position:absolute;right:6px;bottom:6px;display:flex;gap:4px}
 .corner button{padding:2px 8px;font-size:12px}
-.head{display:flex;gap:6px;align-items:center;font-weight:600}
+.head{display:flex;gap:6px;align-items:center;font-weight:600;cursor:grab;touch-action:none;user-select:none}
+.head .grip{width:10px;height:20px}
+.list .head{position:sticky;top:0;z-index:1;flex:none;padding:6px 10px;background:var(--doodl-notes-bg)}
 .muted{opacity:.75}
 .head .muted{margin-left:auto;font-weight:400}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}
