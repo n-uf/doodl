@@ -77,8 +77,8 @@ function Scroller(props: { children: React.ReactNode }): React.ReactElement {
   );
 }
 
-function PageHarness(): React.ReactElement {
-  const [shapes, setShapes] = useState<DrawShape[]>([placed()]);
+function PageHarness(props: { shape: TextShape }): React.ReactElement {
+  const [shapes, setShapes] = useState<DrawShape[]>([props.shape]);
   return (
     <Scroller>
       <PageAnnotationLayer
@@ -94,39 +94,87 @@ function PageHarness(): React.ReactElement {
 }
 
 const surfaces = {
-  "<Doodl>": () =>
+  "<Doodl>": (shape: TextShape) =>
     root.render(
       <Scroller>
-        <Doodl width={300} height={200} initialTool="select" initialShapes={[placed()]} />
+        <Doodl
+          width={300}
+          height={200}
+          initialTool="select"
+          boundsPolicy="allow"
+          initialShapes={[shape]}
+        />
       </Scroller>
     ),
-  PageAnnotationLayer: () => root.render(<PageHarness />),
+  PageAnnotationLayer: (shape: TextShape) => root.render(<PageHarness shape={shape} />),
 } as const;
 
-/** Opens the editor on the placed text with a double-click (its text is all selected) */
-async function openEditor(surface: keyof typeof surfaces): Promise<HTMLElement> {
-  flushSync(() => surfaces[surface]());
+/**
+ * Opens the editor on the text with a double-click at `at` (its text is all
+ * selected)
+ */
+async function openEditor(
+  surface: keyof typeof surfaces,
+  shape: TextShape = placed(),
+  at: { x: number; y: number } = { x: 50, y: 90 }
+): Promise<HTMLElement> {
+  flushSync(() => surfaces[surface](shape));
   await nextFrames(4);
   const r = canvas().getBoundingClientRect();
   canvas().dispatchEvent(
-    new MouseEvent("dblclick", { bubbles: true, clientX: r.left + 50, clientY: r.top + 90 })
+    new MouseEvent("dblclick", { bubbles: true, clientX: r.left + at.x, clientY: r.top + at.y })
   );
   await nextFrames(3);
   const el = editor();
   expect(el).not.toBeNull();
   expect(document.activeElement).toBe(el);
-  expect(el!.innerText).toBe(WORDS);
+  expect(el!.innerText).toBe(shape.text);
   return el!;
 }
 
-/** Characters between the start of the editor's text and the end of the selection that moved (its focus) */
-function focusOffset(el: HTMLElement): number {
-  const sel = window.getSelection()!;
+/** Characters between the start of the editor's text and a point of the selection */
+function offsetOf(el: HTMLElement, node: Node, offset: number): number {
   const range = document.createRange();
   range.selectNodeContents(el);
-  range.setEnd(sel.focusNode!, sel.focusOffset);
+  range.setEnd(node, offset);
   return range.toString().length;
 }
+
+/** The end of the selection that moves (its focus) */
+function focusOffset(el: HTMLElement): number {
+  const sel = window.getSelection()!;
+  return offsetOf(el, sel.focusNode!, sel.focusOffset);
+}
+
+/** The end of the selection that stays (its anchor) */
+function anchorOffset(el: HTMLElement): number {
+  const sel = window.getSelection()!;
+  return offsetOf(el, sel.anchorNode!, sel.anchorOffset);
+}
+
+/**
+ * 22 monospace letters at 20 px run past the page, so the editor, which is as
+ * wide as the room right of its left edge, wraps its text after "alpha beta "
+ */
+const wrapped = (): TextShape => ({
+  ...createTextShape("alpha beta gamma delta", 160, 80, {
+    fontSize: 20,
+    fontFamily: "monospace",
+    style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+  }),
+  id: "wrapped",
+});
+
+/** Three lines: "ab" 0-2, "cdef" 3-7, "gh" 8-10 */
+const lines = (): TextShape => ({
+  ...createTextShape("ab\ncdef\ngh", 40, 80, {
+    fontSize: 20,
+    fontFamily: "monospace",
+    maxWidth: 400,
+    style: { ...DEFAULT_TEXT_STYLE, fill: "#000000" },
+  }),
+  id: "lines",
+});
 
 const selected = (): string => window.getSelection()!.toString();
 
@@ -205,6 +253,43 @@ describe.each(Object.keys(surfaces) as (keyof typeof surfaces)[])("%s", (surface
     await nextFrames(2);
     expect(scroller().scrollTop).toBe(0);
     expect(selected()).toBe(WORDS.slice(0, 2));
+  });
+
+  it("a soft-wrapped line: End stays at the end of the line it is on, Shift+Home selects back to its start", async () => {
+    const el = await openEditor(surface, wrapped(), { x: 170, y: 90 });
+    // the text wraps in the editor: its second line is shorter than the box
+    expect(el.getBoundingClientRect().height).toBeGreaterThan(40);
+    await userEvent.keyboard("{Control>}{Home}{/Control}");
+    await userEvent.keyboard("{End}");
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(focusOffset(el)).toBe(11);
+    await userEvent.keyboard("{End}");
+    expect(focusOffset(el)).toBe(11);
+    await userEvent.keyboard("{Shift>}{Home}{/Shift}");
+    expect(selected()).toBe("alpha beta ");
+    expect(anchorOffset(el)).toBe(11);
+    expect(focusOffset(el)).toBe(0);
+  });
+
+  it("the anchor after the focus: Shift+Home then Shift+End turn the selection around the anchor", async () => {
+    const el = await openEditor(surface, lines(), { x: 50, y: 90 });
+    // everything selected (0 to 10): Shift+Home moves the focus to the start of the last line
+    await userEvent.keyboard("{Shift>}{Home}{/Shift}");
+    expect(anchorOffset(el)).toBe(0);
+    expect(focusOffset(el)).toBe(8);
+
+    // a caret in the middle of the second line, after "cd"
+    await userEvent.keyboard("{Control>}{Home}{/Control}{ArrowDown}{ArrowRight}{ArrowRight}");
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(focusOffset(el)).toBe(5);
+    await userEvent.keyboard("{Shift>}{Home}{/Shift}");
+    expect(anchorOffset(el)).toBe(5);
+    expect(focusOffset(el)).toBe(3);
+    expect(selected()).toBe("cd");
+    await userEvent.keyboard("{Shift>}{End}{/Shift}");
+    expect(anchorOffset(el)).toBe(5);
+    expect(focusOffset(el)).toBe(7);
+    expect(selected()).toBe("ef");
   });
 
   it("typing, arrows and Enter are unchanged: Enter commits the edited text", async () => {
