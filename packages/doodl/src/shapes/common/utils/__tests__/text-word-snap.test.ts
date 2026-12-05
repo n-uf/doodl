@@ -217,6 +217,24 @@ describe("snapToWords: a small mark inside one word", () => {
     expect(snapToWords(line(["他说：好，是！"]), area)).toBe("他说：好，是");
   });
 
+  it("a word after full-width punctuation is a word of its own", () => {
+    // 你好，世界。再见 (7 characters, x 0..70): a mark over 再见 takes just those.
+    const chars = line(["你好，世界。再见"]);
+
+    expect(snapToWords(chars, { x: 50, y: 0, width: 30, height: 20 }, true)).toBe("再见");
+  });
+
+  it("without Intl.Segmenter a run stays one word and nothing throws", () => {
+    const saved = Intl.Segmenter;
+    Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true });
+    try {
+      const chars = line(["这是中文句子"]);
+      expect(snapToWords(chars, { x: 20, y: 0, width: 20, height: 20 })).toBe("这是中文句子");
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", { value: saved, configurable: true });
+    }
+  });
+
   it("a thin mark between two lines takes words only from the line it overlaps more", () => {
     // Line 1 is y 0..20, line 2 is y 20..40; neither centre (10, 30) is inside the mark.
     const rows = [...line(["alpha beta"], 0), ...line(["gamma delta"], 20)];

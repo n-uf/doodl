@@ -591,37 +591,53 @@ function orderLine(chars: MeasuredChar[]): MeasuredChar[] {
     .flat();
 }
 
+/** Thai and Lao, Myanmar, Khmer, CJK, compatibility ideographs, full-width forms. */
+const NO_SPACE_SCRIPT = new RegExp(
+  "[\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff\\u3000-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]"
+);
+/** CJK symbols and punctuation, full-width forms. */
+const CJK_PUNCTUATION = new RegExp("[\\u3000-\\u303f\\uff00-\\uffef]");
+let wordSegmenter: Intl.Segmenter | undefined;
+
 /**
  * Split one line (left to right) into words: runs of non-space characters. A run
  * continues across two spans when there is no whitespace and no visible gap
  * between them.
  *
- * A run of text written without spaces (Chinese, Japanese, Thai, Lao, Khmer,
- * Myanmar) is cut into its dictionary words by `Intl.Segmenter`: at a break
- * between two adjacent word segments. Punctuation stays with the word before
- * it (or the one after, at the start), as in Latin text, so a Latin run is one
- * word as before. A word cut from a run is `glue`d to the one before it: the
- * text joins them without a space.
+ * A run with a character of a script written without spaces (Chinese, Japanese,
+ * Thai, Lao, Khmer, Myanmar) is cut into its dictionary words by
+ * `Intl.Segmenter`: before a word segment that follows a word segment, or CJK
+ * or full-width punctuation. Punctuation stays with the word before it (or the
+ * one after, at the start), as in Latin text; the edge trim drops it at the end
+ * of a text. A Latin run is one word as before, and so is every run when the
+ * runtime has no `Intl.Segmenter`. A word cut from a run is `glue`d to the one
+ * before it: the text joins them without a space.
  */
 function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
   const words: TextWord[] = [];
   let current: MeasuredChar[] = [];
 
   const flush = (): void => {
     let from = 0;
-    let wasWord = false;
     const add = (to: number): void => {
       const word = makeWord(current.slice(from, to), false);
       if (from) word.glue = words[words.length - 1];
       words.push(word);
       from = to;
     };
-    for (const { index, isWordLike } of segmenter.segment(
-      current.map((c) => c.char).join("")
-    )) {
-      if (wasWord && isWordLike) add(index);
-      wasWord = !!isWordLike;
+    const text = current.map((c) => c.char).join("");
+    if (typeof Intl.Segmenter === "function" && NO_SPACE_SCRIPT.test(text)) {
+      wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
+      let seen = false;
+      let due = false; // a word segment now starts a new word
+      for (const { index, segment, isWordLike } of wordSegmenter.segment(text)) {
+        if (isWordLike) {
+          if (due) add(index);
+          seen = due = true;
+        } else {
+          due = seen && CJK_PUNCTUATION.test(segment);
+        }
+      }
     }
     if (current.length > 0) add(current.length);
     current = [];
