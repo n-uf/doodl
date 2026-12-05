@@ -34,12 +34,13 @@
  * No new engine code: this file only measures, sizes and rounds what it emits.
  */
 
-import type {
-  ActivationAnimationType,
-  DrawShape,
-  DrawTool,
-  ShapeStyle,
-  TextStyle,
+import {
+  DEFAULT_SHAPE_STYLE,
+  type ActivationAnimationType,
+  type DrawShape,
+  type DrawTool,
+  type ShapeStyle,
+  type TextStyle,
 } from "@n-uf/doodl";
 import React, {
   useCallback,
@@ -130,6 +131,23 @@ export interface ImageAnnotationProps {
    * on `<Doodl>`.)
    */
   shapeStyle?: ShapeStyle;
+  /**
+   * How strokes behave when the image is shown at another size (default
+   * `"image"`):
+   * - `"image"`: strokes are ink on the picture, in space units, so they grow
+   *   and shrink with the image (down to `minStrokePx`);
+   * - `"screen"`: new shapes get `style.screenSpaceStroke`, so their stroke
+   *   keeps its width in CSS pixels at any size or zoom (and `strokeWidth` is in
+   *   CSS pixels). The flag is stored on each shape, so it travels with the data.
+   */
+  strokeScaling?: "image" | "screen";
+  /**
+   * The thinnest a stroke is drawn, in CSS pixels (default 1): a mark that
+   * scales down with a small display keeps a visible line. Display only; stored
+   * widths are not changed, and a `"screen"` stroke keeps its own width. 0
+   * turns the floor off.
+   */
+  minStrokePx?: number;
   /** The text style for new text, as of `PageAnnotationLayer`. */
   textStyle?: Partial<TextStyle>;
   /** Called when the text style for new text changes. */
@@ -356,6 +374,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   onShapesChange,
   tool = "select",
   shapeStyle,
+  strokeScaling = "image",
+  minStrokePx = 1,
   textStyle,
   onTextStyleChange,
   onHistoryChange,
@@ -551,16 +571,24 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
     stage = { width: stageWidth, height: stageHeight, scale };
   }
 
-  // The canvas buffer must stay inside the browsers' limits: over them, one
-  // pixel per CSS pixel (softer marks, never wrong ones)
+  // The canvas buffer must stay inside the browsers' limits (a side, and the
+  // area): the pixel ratio it is sized by is the device's, lowered, to a
+  // fraction if need be, until it fits (softer marks, never wrong ones). The
+  // engine's `maxDevicePixelRatio` does the capping.
   const dpr =
-    typeof window === "undefined" ? 1 : Math.max(1, window.devicePixelRatio || 1);
-  const fitsAt = (d: number): boolean =>
-    stage === null ||
-    (stage.width * d <= MAX_CANVAS_SIDE &&
-      stage.height * d <= MAX_CANVAS_SIDE &&
-      stage.width * d * stage.height * d <= MAX_CANVAS_AREA);
-  const highDPI = dpr <= 1 || fitsAt(dpr);
+    typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  let effectiveRatio = dpr;
+  if (stage) {
+    const fits = Math.min(
+      MAX_CANVAS_SIDE / stage.width,
+      MAX_CANVAS_SIDE / stage.height,
+      Math.sqrt(MAX_CANVAS_AREA / (stage.width * stage.height)),
+    );
+    // rounded down, so the buffer never goes a pixel over
+    if (fits < dpr) effectiveRatio = Math.floor(fits * 1000) / 1000;
+  }
+  const capped = effectiveRatio < dpr;
+  const maxRatio = capped ? effectiveRatio : undefined;
 
   const stageWidth = stage?.width;
   const stageHeight = stage?.height;
@@ -610,23 +638,12 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const canvasW = stageWidth;
   const canvasH = stageHeight;
   useEffect(() => {
-    if (!canvasW || !canvasH) return;
-    const limits = `${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px`;
-    if (!fitsAt(1)) {
-      // One pixel per CSS pixel is as low as this component can go (the engine
-      // takes no lower device pixel ratio): the canvas is still over the limits
-      warnOnce(
-        `canvas-huge:${canvasW}x${canvasH}`,
-        `the ${canvasW} x ${canvasH} px canvas is still over the browser canvas limits (${limits}) at one pixel per CSS pixel, so marks may not draw on Safari or iOS. Show the image smaller.`,
-      );
-    } else if (!highDPI) {
-      warnOnce(
-        `canvas-cap:${canvasW}x${canvasH}:${dpr}`,
-        `a ${canvasW} x ${canvasH} px canvas at device pixel ratio ${dpr} is over the browser canvas limits (${limits}); the annotation canvas uses one pixel per CSS pixel (softer marks).`,
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasW, canvasH, highDPI, dpr]);
+    if (!canvasW || !canvasH || maxRatio === undefined) return;
+    warnOnce(
+      `canvas-cap:${canvasW}x${canvasH}:${dpr}`,
+      `a ${canvasW} x ${canvasH} px canvas at device pixel ratio ${dpr} is over the browser canvas limits (${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px); its buffer uses a pixel ratio of ${maxRatio} instead (softer marks, nothing wrong).`,
+    );
+  }, [canvasW, canvasH, maxRatio, dpr]);
 
   // What leaves the component is rounded to 2 decimals, for shapes that
   // changed only: the shapes the host passed in come back as the same objects,
@@ -652,6 +669,17 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const handleShapesChange = useCallback(
     (next: DrawShape[]) => onShapesChangeRef.current?.(toOutput(next)),
     [toOutput],
+  );
+
+  // The style of new shapes. With `strokeScaling="screen"` it carries
+  // `screenSpaceStroke`, so a shape keeps its stroke width in CSS pixels when
+  // the image is zoomed; the flag is stored on the shape.
+  const newShapeStyle = useMemo<ShapeStyle | undefined>(
+    () =>
+      strokeScaling === "screen"
+        ? { ...DEFAULT_SHAPE_STYLE, ...shapeStyle, screenSpaceStroke: true }
+        : shapeStyle,
+    [strokeScaling, shapeStyle],
   );
 
   // The controller the host gets through `controllerRef` is the layer's, seen
@@ -784,7 +812,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               shapes={shapes}
               onShapesChange={handleShapesChange}
               tool={tool}
-              style={shapeStyle}
+              style={newShapeStyle}
               textStyle={textStyle}
               onTextStyleChange={onTextStyleChange}
               onHistoryChange={onHistoryChange}
@@ -793,8 +821,10 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               enablePing={enablePing}
               defaultActivationAnimation={defaultActivationAnimation}
               controllerRef={layerControllerRef}
-              enableHighDPI={highDPI}
-              usePool={highDPI}
+              minStrokePx={minStrokePx}
+              maxDevicePixelRatio={maxRatio}
+              // a pooled canvas is sized at the full device ratio first
+              usePool={!capped}
             />
           ) : null}
           {stage && children ? (
