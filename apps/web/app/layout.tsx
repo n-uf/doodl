@@ -28,13 +28,16 @@ export const metadata: Metadata = {
   openGraph: OPEN_GRAPH,
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: [SHARE_IMAGE.url] },
   // Google wants a square SVG or a PNG whose side is a multiple of 48; /favicon.ico is the root fallback.
+  // The icons are the studio's Logo (components/studio/icons.tsx). `?v=2` busts the caches of the earlier amber "d";
+  // bump it on any logo change.
   icons: {
     icon: [
-      { url: "/favicon.svg", type: "image/svg+xml" },
-      { url: "/favicon-96.png", type: "image/png", sizes: "96x96" },
-      { url: "/favicon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/favicon.svg?v=2", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=2", sizes: "any" },
+      { url: "/favicon-96.png?v=2", type: "image/png", sizes: "96x96" },
+      { url: "/favicon-192.png?v=2", type: "image/png", sizes: "192x192" },
     ],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+    apple: [{ url: "/apple-touch-icon.png?v=2", sizes: "180x180" }],
   },
 };
 
