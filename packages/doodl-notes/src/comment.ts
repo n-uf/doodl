@@ -25,7 +25,7 @@
  */
 
 import { el } from "./dom";
-import { action, isApple, sendLabel } from "./ui";
+import { action, isApple, placeNear, sendLabel } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
 
@@ -98,29 +98,22 @@ export interface CommentOptions extends CommentFormOptions {
   root: ShadowRoot;
   /** The note's box in viewport px: the field opens beside it. */
   box: { x: number; y: number; width: number; height: number };
+  /** The note's colour: the frame and the focus ring take it. */
+  color: string;
 }
 
 const WIDTH = 288;
-const GAP = 8;
-const HEIGHT = 150;
 
 /** Open the field beside a box, as a floating form, with the cursor in it. */
 export function openCommentField(options: CommentOptions): CommentField {
-  const { doc, root, box } = options;
-  const win = doc.defaultView as Window;
-  const vw = doc.documentElement.clientWidth || win.innerWidth;
-  const vh = doc.documentElement.clientHeight || win.innerHeight;
-
-  const left = Math.max(GAP, Math.min(vw - WIDTH - GAP, box.x));
-  const below = box.y + box.height + GAP;
-  const top = below + HEIGHT <= vh ? below : Math.max(GAP, box.y - GAP - HEIGHT);
-
   const made = commentForm(options);
   const { form } = made;
   form.className = "comment";
   form.setAttribute("aria-label", "Comment on this note");
-  form.style.cssText = `left:${left}px;top:${top}px;width:${WIDTH}px`;
-  root.append(form);
+  form.style.cssText = `width:${WIDTH}px`;
+  form.style.setProperty("--c", options.color);
+  options.root.append(form);
+  placeNear(options.doc, form, options.box, WIDTH);
   made.focus();
   return made;
 }

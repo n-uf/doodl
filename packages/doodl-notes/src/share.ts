@@ -26,13 +26,13 @@ export const NEAR_LINK_CHARS = 6000;
 
 const chars = (n: number): string => n.toLocaleString("en-US");
 
+/** The limit, in words: said in the refusal and in the Copy link button's tooltip. */
+export const LIMIT_NOTE = `links are limited to ${chars(MAX_LINK_CHARS)} so chat and email apps don't cut them`;
+
 /** What to say about a link of `length` characters: nothing is wrong (`ok`), it is close to the limit (`near`), or it is refused (`over`). */
 export function linkVerdict(length: number): { size: "ok" | "near" | "over"; message: string } {
   if (length > MAX_LINK_CHARS) {
-    return {
-      size: "over",
-      message: `This link would be ${chars(length)} characters; links are limited to ${chars(MAX_LINK_CHARS)} so chat and email apps don't cut them.`,
-    };
+    return { size: "over", message: `This link would be ${chars(length)} characters; ${LIMIT_NOTE}.` };
   }
   if (length > NEAR_LINK_CHARS) {
     return {
