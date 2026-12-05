@@ -300,7 +300,19 @@ describe("a partly erased highlight on text without spaces (CJK)", () => {
     highlight([chars(0, SENTENCE.length)]);
     erase([chars(SENTENCE.length - 3, SENTENCE.length)]);
 
-    expect(texts()).toEqual(["这是一个很长的中文句子没"]);
+    // 没有 is one word with half of it left: kept whole. 空格 is gone.
+    expect(texts()).toEqual(["这是一个很长的中文句子没有"]);
+  });
+
+  test("Thai: erasing one word leaves the words on each side", () => {
+    const thai = "สวัสดีครับยินดีต้อนรับ ทุกคน";
+    mount(thai);
+    highlight([chars(0, thai.length)]);
+    const at = thai.indexOf("ยินดี");
+    erase([chars(at, at + 5)]);
+
+    expect(texts()).toEqual(["ต้อนรับ ทุกคน", "สวัสดีครับ"]);
+    expectNoOverlap();
   });
 
   test("a CJK word between Latin words keeps its spaces", () => {
