@@ -61,6 +61,8 @@ export class PageAnnotationController {
   private _readOnly: boolean;
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
+  // High-DPI canvas buffer (default on); read at attach
+  private _enableHighDPI: boolean;
 
   // Flag to prevent feedback loops during transform
   private _isTransforming = false;
@@ -84,6 +86,15 @@ export class PageAnnotationController {
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
       options.defaultActivationAnimation ?? "ping";
+    this._enableHighDPI = options.enableHighDPI ?? true;
+  }
+
+  /**
+   * Whether the next attach sizes the canvas buffer at the device pixel ratio
+   * (default true). It takes effect on the next `attach`.
+   */
+  setEnableHighDPI(enable: boolean): void {
+    this._enableHighDPI = enable;
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -121,6 +132,10 @@ export class PageAnnotationController {
       readOnly: this._readOnly,
       enablePing: this._enablePing,
       defaultActivationAnimation: this._defaultActivationAnimation,
+      // Only when off: the default config is the core's own
+      performanceConfig: this._enableHighDPI
+        ? undefined
+        : { rendering: { enableHighDPI: false } },
     });
 
     // Load existing shapes (page → canvas coords)

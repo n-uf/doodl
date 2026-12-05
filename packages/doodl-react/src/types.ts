@@ -87,6 +87,12 @@ export interface PageAnnotationControllerOptions {
    * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"`.
    */
   defaultActivationAnimation?: ActivationAnimationType;
+  /**
+   * Size the canvas buffer at the device pixel ratio (default: true). Off, the
+   * buffer is one pixel per CSS pixel: softer marks, and the only way to keep
+   * a very large canvas inside a browser's size limits.
+   */
+  enableHighDPI?: boolean;
 }
 
 /**
