@@ -422,4 +422,4 @@ pnpm add @n-uf/doodl@26.11.1
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-04
+updated: 2026-12-05
