@@ -21,11 +21,21 @@ export function comboLabel(spec: string, apple: boolean): string {
 /** Ctrl+Enter, the key that sends a comment (⌘↵ on a Mac). */
 export const sendLabel = (apple: boolean): string => (apple ? "⌘↵" : "Ctrl+Enter");
 
+/** A key combination as `aria-keyshortcuts` writes it ("Control", "Meta", "Alt"): what a screen reader announces. */
+export const ariaKeys = (spec: string): string =>
+  spec.replace(/\b(ctrl)\b/gi, "Control").replace(/\b(cmd|command)\b/gi, "Meta").replace(/\boption\b/gi, "Alt");
+
+/** The keys that send a comment, and the key that leaves, for `aria-keyshortcuts`. */
+export const SEND_KEYS = "Control+Enter Meta+Enter";
+export const ESCAPE_KEY = "Escape";
+
 export interface ActionOptions {
   /** `primary` is the filled button on the right; `quiet` is the dismiss on the left; none is a plain button. */
   kind?: "primary" | "quiet";
-  /** The shortcut, drawn small beside the label. */
+  /** The shortcut, drawn small beside the label (hidden from a screen reader: `keys` says it). */
   hint?: string;
+  /** The same shortcut for a screen reader (`aria-keyshortcuts`): "Escape", `SEND_KEYS`, "Alt+Shift+D". */
+  keys?: string;
   type?: "button" | "submit";
   /** Another class, to find the button by. */
   name?: string;
@@ -33,10 +43,11 @@ export interface ActionOptions {
 }
 
 /** A button of the overlay (Cancel/Save, Close/Edit, the dock's): its label, and the shortcut it has, if any. */
-export function action(doc: Document, label: string, { kind, hint, type = "button", name, onclick }: ActionOptions = {}): HTMLButtonElement {
+export function action(doc: Document, label: string, { kind, hint, keys, type = "button", name, onclick }: ActionOptions = {}): HTMLButtonElement {
   const className = [kind, name].filter(Boolean).join(" ");
   const button = el<HTMLButtonElement>(doc, "button", { type, className, textContent: label });
   if (onclick) button.onclick = onclick;
+  if (keys) button.setAttribute("aria-keyshortcuts", keys);
   if (hint) {
     const key = el<HTMLElement>(doc, "kbd", { textContent: hint });
     key.setAttribute("aria-hidden", "true");

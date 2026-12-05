@@ -36,7 +36,7 @@ import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
 import { DEFAULT_COLOR, swatches } from "./palette";
 import { scrollersAt, scrolls } from "./scroll";
-import { action } from "./ui";
+import { ESCAPE_KEY, action } from "./ui";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
 
@@ -132,7 +132,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     chosen.color = color;
     doodl.setStyle({ stroke: color });
   });
-  const cancel = action(doc, "Cancel", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
+  const cancel = action(doc, "Cancel", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
   cancel.dataset.action = "cancel";
   const status = el<HTMLSpanElement>(doc, "span", { className: "status" });
   status.setAttribute("role", "status");

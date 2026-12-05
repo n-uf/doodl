@@ -21,8 +21,10 @@
  *   `.note.lost` is a note whose anchor was not found (drawn dashed);
  * - `.comment`, `.import`, `.card` and `.list` are the comment field, the import panel, an open note and the list
  *   of notes;
- * - `--c` is a note's colour (set on `.note` when it has one, on a swatch always): the badge, a swatch and a dot
- *   read it, and fall back to the accent red;
+ * - `--c` is a note's colour (set on every `.note`, on a swatch, a dot, an open note and a comment box), and `--c-fg`
+ *   the ink for the badge's digits on it (black or white, at least 4.5:1). The frame of a box is `--c`; the focus
+ *   ring is `--c` toned halfway toward the text colour (at least 3:1 on the box in every colour and both themes),
+ *   and a badge's ring has a halo of the box colour around it, since it sits on the page;
  * - `.primary` and `.quiet` are the two kinds of button in a box: the main action (filled, right) and the dismiss
  *   (no outline, left); `kbd` is the shortcut written on it.
  */
@@ -38,7 +40,8 @@ button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-
 button{padding:4px 10px;cursor:pointer;pointer-events:auto}
 textarea{padding:6px;resize:vertical;width:100%}
 button[aria-pressed="true"]:not(.swatch){background:var(--doodl-notes-fg);color:var(--doodl-notes-bg)}
-button:focus-visible,textarea:focus-visible{outline:2px solid var(--c,var(--doodl-notes-accent));outline-offset:2px}
+button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
+.badge:focus-visible{box-shadow:0 0 0 6px var(--doodl-notes-bg)}
 .dock{position:fixed;right:16px;bottom:16px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100vw - 32px);pointer-events:none}
 .primary{background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);border-color:var(--doodl-notes-fg)}
 .quiet{background:transparent;border-color:transparent}
@@ -57,10 +60,11 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .fix{position:fixed}
 .note canvas{display:block}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
-.badge{width:18px;padding:0;background:var(--c);color:var(--doodl-notes-accent-fg);pointer-events:auto}
+.badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
-.lost .badge{background:var(--doodl-notes-bg);color:var(--c);border-style:dashed}
+.lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}
+.card{max-width:calc(100vw - 16px)}
 .text{display:block;width:100%;margin:0;padding:6px;border:1px solid transparent;border-radius:6px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:transparent}
 button.text{cursor:text}
 button.text:hover{background:rgba(128,128,128,.15)}
