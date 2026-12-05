@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Logo } from "@/components/studio/icons";
 import { MenuButton } from "./nav-menu";
+import { PanelScroll } from "./panel-scroll";
 import { SITE_PREFS_SCRIPT } from "./prefs-script";
 import { SiteNav } from "./site-nav";
-import { SiteNotice } from "./site-notice";
 
 /**
  * The frame of every docs page: the Space gradient window (`.dl.ds`, tokens from studio.css), the left navigation
@@ -12,7 +12,7 @@ import { SiteNotice } from "./site-notice";
  */
 export function SiteShell({ children }: { children: ReactNode }): React.ReactElement {
   return (
-    <div className="dl app ds" data-theme="light" data-space="dusk" suppressHydrationWarning>
+    <div className="dl app ds" data-theme="light" data-space="sage" suppressHydrationWarning>
       <script dangerouslySetInnerHTML={{ __html: SITE_PREFS_SCRIPT }} />
       <a className="ds-skip" href="#main">
         Skip to content
@@ -26,12 +26,12 @@ export function SiteShell({ children }: { children: ReactNode }): React.ReactEle
         </a>
         <MenuButton />
       </header>
+      <PanelScroll />
       <div className="ds-scrim" data-ds-close aria-hidden="true" />
       <div className="ds-body" id="ds-body">
         <main id="main" className="ds-main" tabIndex={-1}>
           {children}
         </main>
-        <SiteNotice />
       </div>
     </div>
   );

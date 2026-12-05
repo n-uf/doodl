@@ -40,7 +40,7 @@ function savePrefs(patch: { theme?: ThemeMode; space?: SpaceId }): void {
 
 export function ThemeControls(): React.ReactElement {
   const [theme, setTheme] = useState<ThemeMode>("light");
-  const [space, setSpace] = useState<SpaceId>("dusk");
+  const [space, setSpace] = useState<SpaceId>("sage");
   const ref = useRef<HTMLDivElement>(null);
 
   const root = (): HTMLElement | null => ref.current?.closest<HTMLElement>(".dl.ds") ?? null;
@@ -49,7 +49,7 @@ export function ThemeControls(): React.ReactElement {
     const p = readPrefs();
     const el = root();
     const t = p.theme ?? (el?.getAttribute("data-theme") as ThemeMode | null) ?? "light";
-    const s = p.space ?? (el?.getAttribute("data-space") as SpaceId | null) ?? "dusk";
+    const s = p.space ?? (el?.getAttribute("data-space") as SpaceId | null) ?? "sage";
     if (isTheme(t)) setTheme(t); // eslint-disable-line react-hooks/set-state-in-effect
     if (isSpace(s)) setSpace(s);
     if (el) {

@@ -1,6 +1,7 @@
 import { Logo, Icon } from "@/components/studio/icons";
 import { SITE_PAGES, type SitePage } from "@/lib/site-types";
 import { NavLink } from "./nav-link";
+import { SiteNotice } from "./site-notice";
 import { ThemeControls } from "./theme-controls";
 
 const GROUPS: { title: string; kinds: SitePage["kind"][] }[] = [
@@ -41,6 +42,7 @@ export function SiteNav(): React.ReactElement {
             );
           })}
         </nav>
+        <SiteNotice />
         <div className="ds-nav-foot">
           <p className="ds-nav-blog">
             <NavLink href="/blog">Blog</NavLink>
