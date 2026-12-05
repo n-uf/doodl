@@ -205,39 +205,51 @@ The document is the usual envelope with one optional field:
 
 ### Exporting to COCO, Pascal VOC, YOLO and W3C / IIIF
 
-`toBoxes(shapes, space, { format })` turns marks into boxes for other tools. It is a pure
-function in `@n-uf/doodl-react` and costs nothing in the core.
+`toBoxes(shapes, layout, { format })` turns marks into boxes for other tools. It is a pure
+function in `@n-uf/doodl-react` and costs nothing in the core. `layout` is `onLayout`'s layout as
+it is (it has `space` and `natural`), or `{ space, natural? }`, or the `space` that
+`readImageDocument` returns.
 
 ```ts
 import { toBoxes } from "@n-uf/doodl-react";
 
-// layout comes from onLayout: layout.space is the space, layout.natural the image's size
-const space = { ...layout.space, natural: layout.natural };
-
-const { boxes, skipped } = toBoxes(shapes, space, { format: "coco" });
+// layout comes from onLayout (or: readImageDocument(file).space)
+const { boxes, skipped } = toBoxes(shapes, layout, { format: "coco" });
 ```
 
 The space is continuous and its origin is the image's top-left corner (not a pixel centre):
 a box `x, y, w, h` covers `[x, x + w) × [y, y + h)`. Pixel formats scale by
-`natural.width / space.width`, the same factor on both axes.
+`natural.width / space.width`, the same factor on both axes. Vertical values in YOLO, percent
+and W3C percent are divided by the image's exact height in space units,
+`space.width × natural.height / natural.width`; without `natural` they use `space.height`, which
+is rounded to 2 decimals in the relative space, so pass `natural` for exact values.
 
 | `format` | Box | Notes |
 |---|---|---|
-| `"coco"` | `bbox [x, y, w, h]`, `segmentation`, `area`, `iscrowd: 0` | natural pixels, 0-indexed, no `+ 1`, 2 decimals; `segmentation: false` leaves the polygon out |
-| `"voc"` | `xmin, ymin, xmax, ymax` | 1-based inclusive integers: `xmin = round(x) + 1`, `xmax = round(x + w)`, clamped to the image; `vocOneBased: false` drops the `+ 1` |
-| `"yolo"` | `cx, cy, width, height` | centre format divided by the space's width and height, 6 decimals; needs no natural size |
-| `"percent"` | `x, y, width, height` | percent of the space, 2 decimals (IIIF `pct:`, Label Studio); needs no natural size |
+| `"coco"` | `bbox [x, y, w, h]`, `segmentation`, `area`, `iscrowd: 0` | natural pixels, 0-indexed, no `+ 1`, 2 decimals; `segmentation: false` leaves the polygon out; `area` is the clipped polygon's (the box's for an open path) |
+| `"voc"` | `xmin, ymin, xmax, ymax` | 1-based inclusive integers: `xmin = round(x) + 1`, `xmax = round(x + w)`, within the image; `vocOneBased: false` drops the `+ 1` |
+| `"yolo"` | `cx, cy, width, height` | centre format over the image's width and height, 6 decimals; needs no natural size |
+| `"percent"` | `x, y, width, height` | percent of the image, 2 decimals (IIIF `pct:`, Label Studio); needs no natural size |
 | `"w3c"` | `fragment`, `selector` | Media Fragments `xywh=pixel:x,y,w,h` (or `unit: "percent"`: `xywh=percent:`), whole numbers widened to cover the box and kept inside the image; `selector` is the Web Annotation `FragmentSelector`. A IIIF canvas takes the fragment as `#xywh=...` |
+
+A `CocoBox` is the geometry of one mark, not a drop-in COCO annotation: your code maps its `id` and
+`type` to the `image_id` and `category_id` of your own dataset.
 
 Shapes and their boxes:
 - A rect is its box, and its four corners (rotated, if it is rotated).
 - An ellipse is its exact bounds and a polygon of `ellipseSegments` points (32 by default).
 - A polygon and a closed freehand path are their points.
 - A rotated shape's box is the bounds of its rotated outline.
-- **Nothing is dropped silently**: text (its width is only an estimate without a canvas), an open
-  freehand path (a stroke is not an area), a text highlight and a region (not marks on an
-  image) and anything with bad numbers come back in `skipped` with their `id`, `type` and a
-  `reason`.
+- An open freehand path has a box in every format (its points' bounds widened by half its stroke
+  width, in space units; a `screenSpaceStroke` stroke is not widened) but no COCO segmentation,
+  since a stroke is not an area. That is recorded in `skipped` (`segmentation: an open path...`)
+  while the box is still given.
+- **Everything is clipped to the image**: the box and the COCO polygon are cut at its edges, and
+  the COCO area is the clipped one. A mark wholly outside the image, only touching its edge, or
+  with no width or height, gets no box (W3C forbids an empty region).
+- **Nothing is dropped silently**: such marks, text (its width is only an estimate without a
+  canvas), a text highlight and a region (not marks on an image) and anything with bad numbers
+  come back in `skipped` with their `id`, `type` and a `reason`.
 
 EXIF: the space and `natural` are the image as displayed, with its orientation applied (the
 browser does that), as YOLO and CVAT read it, so a portrait phone photo is taller than wide.
