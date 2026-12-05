@@ -48,6 +48,7 @@
   --ds-code-ink: #e6e2ec;
   --ds-code-mute: #9a95a6;
   --ds-nav-bg: rgba(255, 255, 255, 0.07);
+  --ds-nav-on: rgba(255, 255, 255, 0.14);
 }
 
 /* docs only (the studio keeps its own violet panels): the dark reading panel takes a little of the chosen colour set, so dark Sage is not violet */
@@ -746,27 +747,87 @@
 }
 
 /* ===================== notice ===================== */
-/* lives in the sidebar, under the page list: a quiet glass card like the active row, with one amber flag as its accent */
+/* in the studio home's doc (not in the sidebar): the warm amber callout, as it was */
 .ds .ds-notice {
-  flex: none;
+  padding: 18px 26px 10px;
+  border-radius: 22px;
+  background: color-mix(in srgb, #f5b800 16%, var(--glass));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--ink);
+  box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, #f5b800 55%, transparent);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.ds .ds-notice-flag {
+  display: inline-block;
+  margin-right: 2px;
+  padding: 1px 12px 2px;
+  border-radius: 999px;
+  background: #f5b800;
+  color: #2c2100;
+  font-weight: 700;
+  font-size: 0.95em;
+  letter-spacing: 0.01em;
+  box-shadow: 0 2px 8px rgba(245, 184, 0, 0.35);
+}
+.ds .ds-notice p {
+  max-width: 760px;
+  margin: 0 0 4px;
+}
+.ds .ds-notice a {
+  color: var(--ds-link);
+  text-underline-offset: 3px;
+}
+.ds .ds-notice a:focus-visible {
+  outline: 2px solid var(--ds-link);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ds .ds-notice-links {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  padding: 0;
+}
+.ds .ds-notice-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 550;
+}
+
+/* in the docs sidebar, under the page list: a quiet glass card like the active row, with one amber dot as its accent.
+   Every rule starts at .ds-nav, so the callout above is left alone. */
+.ds .ds-nav .ds-notice {
+  flex: 0 1 auto;
+  min-height: 0;
   padding: 12px 12px 6px;
   border-radius: 14px;
-  background: var(--nv-hover, rgba(255, 255, 255, 0.12));
+  background: var(--nv-card, rgba(16, 8, 24, 0.2)); /* a slightly darker well, so the small text keeps its contrast */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: inset 0 0 0 1px var(--nv-line, rgba(255, 255, 255, 0.2));
   color: var(--nv-ink, #fff);
   font-size: 12.5px;
   line-height: 1.5;
 }
-.ds .ds-notice-flag {
+.ds .ds-nav .ds-notice-flag {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.01em;
 }
-.ds .ds-notice-flag::before {
+.ds .ds-nav .ds-notice-flag::before {
   content: "";
   width: 8px;
   height: 8px;
@@ -774,37 +835,40 @@
   background: #f5b800;
   box-shadow: 0 0 0 3px rgba(245, 184, 0, 0.28);
 }
-.ds .ds-notice p {
+.ds .ds-nav .ds-notice p {
+  max-width: none;
   margin: 0 0 4px;
-  color: var(--nv-dim, rgba(255, 255, 255, 0.86));
+  color: color-mix(in srgb, var(--nv-ink, #fff) 94%, transparent);
 }
-.ds .ds-notice a {
+.ds .ds-nav .ds-notice a {
   color: var(--nv-ink, #fff);
-  text-underline-offset: 3px;
 }
-.ds .ds-notice a:focus-visible {
-  outline: 2px solid var(--nv-ink, #fff);
-  outline-offset: 2px;
-  border-radius: 4px;
+.ds .ds-nav .ds-notice a:focus-visible {
+  outline-color: var(--nv-ink, #fff);
 }
-.ds .ds-nav .ds-notice-links,
-.ds .ds-notice-links {
-  list-style: none;
-  display: flex;
+.ds .ds-nav .ds-notice-links {
+  display: flex; /* beats the nav's own `ul` grid */
   flex-wrap: wrap;
   gap: 0 16px;
-  padding: 0;
   margin: 0;
 }
-.ds .ds-notice-links a {
-  display: inline-flex;
-  align-items: center;
+.ds .ds-nav .ds-notice-links a {
   min-height: 32px;
   font-weight: 600;
   text-decoration: none;
 }
-.ds .ds-notice-links a:hover {
+.ds .ds-nav .ds-notice-links a:hover {
   text-decoration: underline;
+}
+/* short windows (landscape phones, small laptops): the whole panel scrolls instead of squeezing the page list to nothing */
+@media (max-height: 640px) {
+  .ds .ds-nav-in {
+    overflow-y: auto;
+  }
+  .ds .ds-nav-list {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
 }
 
 /* ===================== wide: contents column ===================== */
@@ -960,6 +1024,7 @@
     --nv-ink: var(--ink);
     --nv-dim: var(--ds-soft);
     --nv-hover: var(--hover2);
+    --nv-card: var(--hover);
     --nv-on: color-mix(in srgb, var(--pick) 18%, transparent);
     --nv-line: var(--line2);
     --acc: var(--ds-link);
@@ -999,6 +1064,9 @@
   .ds .ds-nav-foot .ds-gb {
     width: 44px;
     height: 44px;
+  }
+  .ds .ds-nav .ds-notice-links a {
+    min-height: 44px;
   }
   .ds .ds-art h2,
   .ds .ds-art h3 {
@@ -1061,6 +1129,12 @@
   }
   .ds .ds-cta {
     padding: 20px 18px 14px;
+  }
+  .ds .ds-notice {
+    padding: 16px 18px 6px;
+  }
+  .ds .ds-nav .ds-notice {
+    padding: 12px 12px 6px;
   }
 }
 
