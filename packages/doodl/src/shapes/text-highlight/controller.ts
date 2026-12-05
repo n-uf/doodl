@@ -28,7 +28,6 @@ import type { TextHighlightShape } from "./types";
  */
 export class TextHighlightController implements DrawingController<DrawShape> {
   private _style: ShapeStyle = { ...DEFAULT_TEXT_HIGHLIGHT_STYLE };
-  private _previewRects: Bounds[] = [];
 
   /* eslint-disable @typescript-eslint/no-unused-vars */ // Parameters prefixed with _ are intentionally unused
   onStart(
@@ -49,31 +48,20 @@ export class TextHighlightController implements DrawingController<DrawShape> {
     _modifiers: DrawModifiers
   ): ControllerAction<DrawShape> {
     // Selection tracking is handled by SelectionDriver
-    if (this._previewRects.length > 0) {
-      return { preview: this._createPreview() };
-    }
     return NO_ACTION;
   }
   /* eslint-enable @typescript-eslint/no-unused-vars */
 
   onEnd(): ControllerAction<DrawShape> {
-    this._previewRects = [];
     return { clearPreview: true };
   }
 
   onCancel(): void {
-    this.reset();
+    // Nothing to cancel: the selection is the SelectionDriver's
   }
 
   reset(): void {
-    this._previewRects = [];
-  }
-
-  /**
-   * Set preview rects (called by SelectionDriver via Doodl)
-   */
-  setPreviewRects(rects: Bounds[]): void {
-    this._previewRects = rects;
+    // No drawing state (the style is kept for the next highlight)
   }
 
   /**
@@ -94,24 +82,6 @@ export class TextHighlightController implements DrawingController<DrawShape> {
       text,
       style: { ...finalStyle },
     };
-  }
-
-  /**
-   * Create preview shape
-   */
-  private _createPreview(): DrawShape | null {
-    if (this._previewRects.length === 0) return null;
-
-    return {
-      id: "preview-text-highlight",
-      type: "text-highlight",
-      rects: this._previewRects,
-      text: "",
-      style: {
-        ...this._style,
-        fillOpacity: (this._style.fillOpacity ?? 0.4) * 0.7,
-      },
-    } as TextHighlightShape;
   }
 }
 
