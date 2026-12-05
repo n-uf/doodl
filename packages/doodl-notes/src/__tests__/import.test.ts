@@ -21,6 +21,15 @@ describe("mergeNotes", () => {
     expect(result.document.notes.every((note) => note.status === undefined)).toBe(true);
   });
 
+  it("keeps a note's pin offset, and drops an invalid one without refusing the file", () => {
+    const raw = JSON.parse(text);
+    raw.notes[0].pin = { dx: 5, dy: -7 };
+    raw.notes[1].pin = { dx: "far", dy: 1 };
+    const result = mergeNotes(empty(), JSON.stringify(raw));
+    expect(result.ok).toBe(true);
+    expect(result.document.notes.map((note) => note.pin)).toEqual([{ dx: 5, dy: -7 }, undefined, undefined]);
+  });
+
   it("adds new ids after the notes already there, and leaves the same note alone", () => {
     const first = full.notes[0]!;
     const current = { ...empty(), notes: [first] };

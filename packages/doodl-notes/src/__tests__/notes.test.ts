@@ -248,6 +248,42 @@ describe("color: an optional colour per note", () => {
   });
 });
 
+describe("pin: an optional offset of the pin from its mark", () => {
+  it("is absent in a file without one (older files and links), and stays absent when written", () => {
+    const doc = parseNotes(fixtureText);
+    expect(doc.notes.every((note) => !("pin" in note))).toBe(true);
+    expect(JSON.parse(serializeNotes(doc)).notes[0]).not.toHaveProperty("pin");
+  });
+
+  it("is kept as two numbers and round-trips, in the file and through a second read", () => {
+    const raw = fixture();
+    raw.notes[1].pin = { dx: 12.5, dy: -30 };
+    const doc = parseNotes(raw);
+    expect(doc.notes.map((note) => note.pin)).toEqual([undefined, { dx: 12.5, dy: -30 }, undefined]);
+    expect(parseNotes(serializeNotes(doc)).notes[1]!.pin).toEqual({ dx: 12.5, dy: -30 });
+  });
+
+  it("drops anything that is not two sane numbers without throwing, and keeps no leftover of it as an extra field", () => {
+    const bad: unknown[] = [
+      "left", 7, null, [], {}, { dx: 1 }, { dy: 1 }, { dx: "1", dy: 2 }, { dx: null, dy: 2 }, { dx: NaN, dy: 0 }, { dx: Infinity, dy: 0 },
+      { dx: 1e9, dy: 0 }, { dx: 0, dy: -1e9 }, { dx: true, dy: false },
+    ];
+    for (const value of bad) {
+      const raw = fixture();
+      raw.notes[0].pin = value;
+      const note = parseNotes(JSON.stringify(raw)).notes[0]!;
+      expect("pin" in note, JSON.stringify(value)).toBe(false);
+      expect(JSON.parse(serializeNotes(parseNotes(raw))).notes[0]).not.toHaveProperty("pin");
+    }
+  });
+
+  it("writes only dx and dy of a pin read with more", () => {
+    const raw = fixture();
+    raw.notes[0].pin = { dx: 3, dy: 4, spin: 90 };
+    expect(parseNotes(raw).notes[0]!.pin).toEqual({ dx: 3, dy: 4 });
+  });
+});
+
 describe("unknown fields", () => {
   /** A copy of the fixture with an unknown field at every level the reader builds. */
   function withExtras(): Record<string, any> {
@@ -362,7 +398,7 @@ describe("unknown fields", () => {
     const target: Required<NoteTarget> = { selectors: [], fingerprint: "f", box, element };
     const note: Required<Note> = {
       id: "a", kind: "drawing", comment: "", createdAt: "", viewport, mode: "document", target,
-      shapes: [], words: "w", status: "exact", color: "#e5484d",
+      shapes: [], words: "w", status: "exact", color: "#e5484d", pin: { dx: 1, dy: 2 },
     };
     const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
     const doc: Required<NotesDocument> = {
