@@ -76,6 +76,16 @@ class ClosedField extends HTMLElement {
 }
 if (!customElements.get("closed-field")) customElements.define("closed-field", ClosedField);
 
+/** The closed shadow roots of the `closed-board` elements (a closed root is not reachable otherwise). */
+const closedRoots = new WeakMap<Element, ShadowRoot>();
+class ClosedBoard extends HTMLElement {
+  constructor() {
+    super();
+    closedRoots.set(this, this.attachShadow({ mode: "closed" }));
+  }
+}
+if (!customElements.get("closed-board")) customElements.define("closed-board", ClosedBoard);
+
 /** The host page's own focusable things, all outside the instance's container. */
 function hostElements(): {
   link: HTMLElement;
@@ -156,14 +166,22 @@ describe("Escape is the instance's only when it cancelled something", () => {
     expect(press(document.body, "Escape")).toBe(false);
   });
 
-  test("a selection is cleared by Escape (prevented), then Escape is left alone", () => {
+  test("a selection alone is not cleared by Escape, and Escape is left alone", () => {
     const { doodl } = create();
     doodl.addShape(rectShape(doodl));
     doodl.select(["a"]);
 
-    expect(press(document.body, "Escape")).toBe(true);
-    expect(doodl.getSelectedIds()).toEqual([]);
     expect(press(document.body, "Escape")).toBe(false);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
+  });
+
+  test("a gesture's cancel keeps the selection", () => {
+    const { doodl, canvas } = create({ initialTool: "rect" });
+    doodl.addShape(rectShape(doodl));
+    doodl.select(["a"]);
+    down(canvas, 200, 200);
+    expect(press(document.body, "Escape")).toBe(true);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
   });
 });
 
@@ -244,7 +262,7 @@ describe("keys aimed at the host page's own elements are left completely alone",
     expect(press(host.button, "Escape")).toBe(false);
   });
 
-  test("Escape that would only clear a selection stays with a host element", () => {
+  test("Escape with only a selection stays with a host element, and with the page", () => {
     const { doodl } = create();
     doodl.addShape(rectShape(doodl));
     doodl.select(["a"]);
@@ -269,6 +287,73 @@ describe("keys aimed at the host page's own elements are left completely alone",
     doodl.select(["a"]);
     expect(press(inside, "Backspace")).toBe(true);
     expect(doodl.getShapes()).toHaveLength(0);
+  });
+
+  describe("a focusable container of the canvas keeps its Delete, Ctrl+Z and Escape", () => {
+    function setup(wrapper: HTMLElement, mountCanvas: (c: HTMLCanvasElement) => void) {
+      const canvas = document.createElement("canvas");
+      canvas.getContext = (() => fakeContext()) as unknown as typeof canvas.getContext;
+      canvas.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+      document.body.appendChild(wrapper);
+      mountCanvas(canvas);
+      const doodl = new Doodl(canvas, { initialTool: "rect" });
+      instances.push(doodl);
+      doodl.addShape(rectShape(doodl));
+      return { doodl, canvas };
+    }
+
+    function check(target: HTMLElement, doodl: Doodl, canvas: HTMLCanvasElement) {
+      doodl.select(["a"]);
+      expect(press(target, "Delete")).toBe(true);
+      expect(doodl.getShapes()).toHaveLength(0);
+      expect(press(target, "z", { ctrlKey: true })).toBe(true);
+      expect(doodl.getShapes()).toHaveLength(1);
+      down(canvas, 200, 200);
+      expect(press(target, "Escape")).toBe(true);
+    }
+
+    test("a plain focusable div (control)", () => {
+      const wrapper = document.createElement("div");
+      wrapper.tabIndex = 0;
+      const { doodl, canvas } = setup(wrapper, (c) => wrapper.appendChild(c));
+      check(wrapper, doodl, canvas);
+    });
+
+    test("a focusable light-DOM custom element", () => {
+      const wrapper = document.createElement("my-board");
+      wrapper.tabIndex = 0;
+      const { doodl, canvas } = setup(wrapper, (c) => wrapper.appendChild(c));
+      check(wrapper, doodl, canvas);
+    });
+
+    test("a custom element with the canvas in its closed shadow root", () => {
+      const wrapper = document.createElement("closed-board");
+      wrapper.tabIndex = 0;
+      const { doodl, canvas } = setup(wrapper, (c) => {
+        // the target a window listener sees is the host
+        (closedRoots.get(wrapper) as ShadowRoot).appendChild(c);
+      });
+      check(wrapper, doodl, canvas);
+    });
+
+    test("a custom element with the canvas in an open shadow root", () => {
+      const wrapper = document.createElement("open-board");
+      wrapper.tabIndex = 0;
+      const { doodl, canvas } = setup(wrapper, (c) => wrapper.attachShadow({ mode: "open" }).appendChild(c));
+      check(wrapper, doodl, canvas);
+    });
+
+    test("a custom element beside the canvas, not around it, is still the page's", () => {
+      const { doodl } = create();
+      doodl.addShape(rectShape(doodl));
+      doodl.select(["a"]);
+      const other = document.createElement("closed-board");
+      other.tabIndex = 0;
+      document.body.appendChild(other);
+      expect(press(other, "Delete")).toBe(false);
+      expect(doodl.getShapes()).toHaveLength(1);
+    });
   });
 
   test("a canvas placed straight in the body: the rest of the page is not its container", () => {
