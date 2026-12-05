@@ -89,7 +89,8 @@ export function mergeNotes(current: NotesDocument, text: string): MergeResult {
 
 export interface ImportPanelOptions {
   doc: Document;
-  root: ShadowRoot;
+  /** Where the panel goes: the overlay's stack of panels above the dock. */
+  root: ParentNode;
   /** Gets the text of the file or the paste. Returns whether it worked, and what to tell the person. */
   onText(text: string): { ok: boolean; message: string };
   /** Closes the panel (after a successful import, or "Close"). */
