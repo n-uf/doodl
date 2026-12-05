@@ -250,8 +250,8 @@ for (const dpr of [1, 2]) {
 
       const before = requests.length;
       await page.locator(".copy").click();
-      // The button says it (no toast for a success), and a screen reader is told.
-      await page.locator(".copy", { hasText: "Copied" }).waitFor();
+      // The button says it (its icon is a check; no toast for a success), and a screen reader is told.
+      await page.locator(".copy[data-copied]").waitFor();
       expect(await page.locator('.sr[role="status"]').textContent()).toBe("Copied the brief for 2 notes");
       expect(await page.locator(".toast:not([hidden])").count()).toBe(0);
       const clip = await page.evaluate(() => navigator.clipboard.readText());

@@ -49,8 +49,11 @@ describe("dragging", () => {
   });
 
   /** A page with the overlay, in a fresh context (its own storage). The hint is marked seen, as for a returning person. */
-  async function open(query = "", { size = VIEW, reducedMotion = "no-preference" as "reduce" | "no-preference", seen = true } = {}) {
-    const context = await browser.newContext({ viewport: size, reducedMotion });
+  async function open(
+    query = "",
+    { size = VIEW, reducedMotion = "no-preference" as "reduce" | "no-preference", seen = true, colorScheme = "light" as "light" | "dark" } = {},
+  ) {
+    const context = await browser.newContext({ viewport: size, reducedMotion, colorScheme });
     contexts.push(context);
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
     if (seen) {
@@ -444,6 +447,49 @@ describe("dragging", () => {
       await page.keyboard.press("Control+Enter");
       await waitState(page, "drawing");
       expect((await notes(page)).map((n) => n.comment)).toEqual(["From the top"]);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  describe("the compact dock", () => {
+    it("has icons only, in order: the grip, Add note, the list with its count, Copy share link, Copy for agent, and the arrow; share and copy wait for a note", async () => {
+      const { page, errors } = await open();
+      const names = () =>
+        page.evaluate(() =>
+          [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".dock > .grip, .dock .group button")]
+            .filter((element) => (element as HTMLElement).checkVisibility())
+            .map((element) => element.getAttribute("aria-label")),
+        );
+      // No notes: the grip, Add note and the "⋯".
+      expect(await page.locator(".dock .share").isVisible()).toBe(false);
+      expect(await page.locator(".dock .copy").isVisible()).toBe(false);
+      await addNote(page, testid(page, "pricing-cta"), "Compact");
+      expect(await names()).toEqual(["Move the notes bar", "Add note", "1 note", "Copy share link", "Copy for agent", "More ways to share"]);
+      // No text in any of them: icons, and the count's number.
+      expect(await page.locator(".dock .launcher, .dock .share, .dock .copy, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", "", ""]);
+      expect(await page.locator(".dock .notes-list").textContent()).toBe("1");
+      // The share glyph is three circles joined by two lines; the copy glyph has the sparkle (a filled path).
+      expect(await page.locator(".dock .share circle").count()).toBe(3);
+      expect(await page.locator(".dock .copy path[fill='currentColor']").count()).toBe(1);
+      expect(await page.locator(".dock .share").getAttribute("title")).toBe("Copy share link");
+      expect(await page.locator(".dock .copy").getAttribute("title")).toBe("Copy for agent");
+      // The share button copies the link, with the message the menu item gives.
+      await page.locator(".dock .share").click();
+      await page.locator(".toast:not([hidden])").waitFor();
+      expect(await page.locator(".toast").textContent()).toMatch(/^Copied the link\./);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("#doodl=");
+      // The menu still has the item.
+      await page.locator(".dock .handoff").click();
+      expect(await page.locator(".menu .copy-link").count()).toBe(1);
+      await shot(page, "dock-compact-light");
+      expect(errors).toEqual([]);
+    });
+
+    it("reads in the dark scheme too", async () => {
+      const { page, errors } = await open("", { colorScheme: "dark" });
+      await addNote(page, testid(page, "pricing-cta"), "Dark");
+      await page.locator(".dock .notes-list").hover();
+      await shot(page, "dock-compact-dark");
       expect(errors).toEqual([]);
     });
   });

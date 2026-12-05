@@ -322,7 +322,7 @@ describe("the overlay's keys and the site's inputs", () => {
       // The toggle key does nothing; the button starts adding.
       await page.keyboard.press("Alt+Shift+D");
       expect(await state(page)).toBe("idle");
-      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add a note");
+      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add note");
       expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBeNull();
 
       await page.locator(".launcher").click();
@@ -391,7 +391,7 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Alt+Shift+D");
       expect(await state(page)).toBe("idle");
-      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add a note");
+      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add note");
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).keys)).toBe(false);
 
       // Across a reload: still off, with no listener from the start.

@@ -25,6 +25,19 @@ const PARTS = {
     { tag: "rect", x: "7", y: "7", width: "10", height: "10", rx: "2" },
     path("M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"),
   ],
+  // The copy glyph with a small four-point sparkle at its top-right corner: "copy for the agent".
+  copyAgent: [
+    { tag: "rect", x: "7", y: "8", width: "10", height: "9", rx: "2" },
+    path("M13 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"),
+    { tag: "path", d: "M16.6 1.2c.28 1.5 1.05 2.3 2.6 2.7-1.55.4-2.32 1.2-2.6 2.7-.28-1.5-1.05-2.3-2.6-2.7 1.55-.4 2.32-1.2 2.6-2.7z", fill: "currentColor", stroke: "none" },
+  ],
+  // The standard share glyph: three connected circles.
+  share: [
+    { tag: "circle", cx: "5", cy: "10", r: "2.3" },
+    { tag: "circle", cx: "15", cy: "4.8", r: "2.3" },
+    { tag: "circle", cx: "15", cy: "15.2", r: "2.3" },
+    path("M7.1 8.9l5.8-3M7.1 11.1l5.8 3"),
+  ],
   check: [path("M5 10.5l3 3 7-7")],
   chevron: [path("M6 8l4 4 4-4")],
   more: [dot(5, 10, 1.3), dot(10, 10, 1.3), dot(15, 10, 1.3)],

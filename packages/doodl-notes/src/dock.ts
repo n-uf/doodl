@@ -2,8 +2,10 @@
  * The dock: one small bar at the bottom right that holds the overlay's controls, and turns into the drawing bar in
  * place while notes are being added.
  *
- * - idle: `[+ Add note]` (the one filled button), `[≡ N notes]` (hidden at 0, with an amber dot when a note is not
- *   found), and the hand-off, `[⧉ Copy for agent | ▾]` (replaced by `⋯` when there are no notes);
+ * - idle, icons only (each control a square with its name as the accessible name and the tooltip): the grip, `[+]`
+ *   (Add note, the one filled button), `[≡ N]` (the list, the count a small number on the icon; hidden at 0, with an
+ *   amber dot when a note is not found), then, once there are notes, share (Copy share link), Copy for agent (the copy
+ *   glyph with a sparkle; a check for a moment after a click) and `[▾]` for the rest (replaced by `⋯` when there are no notes);
  * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
  *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
@@ -44,6 +46,8 @@ export interface DockHandlers {
   add(): void;
   list(): void;
   copy(): void;
+  /** The share button: copy the share link (the menu item does the same). */
+  share(): void;
   /** The arrow (or the `⋯`) was pressed: open or close the hand-off menu. */
   menu(): void;
   done(): void;
@@ -122,23 +126,27 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     return made;
   };
 
-  // ── Idle ──
-  const launcher = action(doc, "Add note", { kind: "primary", name: "launcher", onclick: handlers.add });
-  launcher.prepend(icon(doc, "plus"));
-  const listText = el<HTMLSpanElement>(doc, "span");
+  // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip ──
+  const launcher = button("primary launcher", "Add note", [icon(doc, "plus")], handlers.add);
+  // The count is a small number on the list icon; the amber dot at the other corner says a note is not found.
+  const listText = el<HTMLSpanElement>(doc, "span", { className: "count" });
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
   const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
-  const copyIcon = el<HTMLSpanElement>(doc, "span", { className: "ico" }, icon(doc, "copy"));
-  const copyText = el<HTMLSpanElement>(doc, "span", { textContent: "Copy for agent" });
-  const copy = button("quiet copy", "", [copyIcon, copyText], handlers.copy);
+  list.title = "Notes on this page";
+  const share = button("quiet share", "Copy share link", [icon(doc, "share")], handlers.share);
+  share.title = "Copy share link";
+  const copy = button("quiet copy", "Copy for agent", [icon(doc, "copyAgent")], handlers.copy);
+  copy.title = "Copy for agent";
   const handoff = button("quiet handoff", "More ways to share", [icon(doc, "chevron")], handlers.menu);
+  handoff.title = "More ways to share";
   const split = el<HTMLDivElement>(doc, "div", { className: "split" }, copy, handoff);
   const more = button("quiet more", "More", [icon(doc, "more")], handlers.menu);
+  more.title = "More";
   for (const opener of [handoff, more]) {
     opener.setAttribute("aria-haspopup", "menu");
     opener.setAttribute("aria-expanded", "false");
   }
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, list, split, more);
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, list, share, split, more);
 
   // ── Adding ──
   const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
@@ -307,11 +315,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       idle.hidden = view.adding;
       adding.hidden = !view.adding;
       bar.setAttribute("aria-label", view.adding ? "Add a note" : "Notes");
-      listText.textContent = count(view.total);
+      listText.textContent = view.total > 99 ? "99+" : String(view.total);
       list.hidden = view.total === 0;
-      list.setAttribute("aria-label", `${count(view.total)} on this page${view.lost ? `, ${view.lost} not found` : ""}`);
+      list.setAttribute("aria-label", `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`);
       warn.hidden = view.lost === 0;
-      split.hidden = view.own === 0;
+      // Sharing and copying need the person's own notes.
+      share.hidden = split.hidden = view.own === 0;
       more.hidden = view.own > 0;
       for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
       for (const made of tools) {
@@ -335,7 +344,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       reclamp();
     },
     setKeys(on, toggle) {
-      launcher.title = on && toggle ? `Add a note (${toggle.label})` : "Add a note";
+      launcher.title = on && toggle ? `Add note (${toggle.label})` : "Add note";
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
       ADD_TOOLS.forEach(({ label, key }, at) => {
@@ -360,12 +369,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       tools.find((made) => made.dataset.tool === tool)?.focus({ preventScroll: true });
     },
     flashCopied() {
-      copyText.textContent = "Copied";
-      copyIcon.replaceChildren(icon(doc, "check"));
+      // The button's icon is a check for a moment (the name stays "Copy for agent"; the live region says it was copied).
+      copy.replaceChildren(icon(doc, "check"));
+      copy.dataset.copied = "";
       if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
       copiedTimer = win.setTimeout(() => {
-        copyText.textContent = "Copy for agent";
-        copyIcon.replaceChildren(icon(doc, "copy"));
+        copy.replaceChildren(icon(doc, "copyAgent"));
+        delete copy.dataset.copied;
         copiedTimer = undefined;
       }, 1500);
     },
