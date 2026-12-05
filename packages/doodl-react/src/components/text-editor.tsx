@@ -9,6 +9,7 @@
  * - Commits on blur, Enter (without Shift), or explicit commit
  * - Cancels on Escape
  * - Supports multiline with Shift+Enter
+ * - Home, End, PageUp and PageDown move the caret and never scroll the page
  */
 
 import type { Point, ShapeStyle } from "@n-uf/doodl";
@@ -72,6 +73,84 @@ export interface TextEditorState {
   editingShapeId?: string;
   /** Initial text content (for editing existing) */
   initialText?: string;
+}
+
+// =============================================================================
+// CARET KEYS
+// =============================================================================
+
+const CARET_KEYS = new Set(["Home", "End", "PageUp", "PageDown"]);
+
+/**
+ * Home, End, PageUp and PageDown move the caret inside the editor and never
+ * scroll anything. Left to the browser they can scroll an ancestor instead:
+ * Chrome takes the first End after a select-all (the editor opens with its
+ * text selected) as a scroll command and the page jumps to its end.
+ *
+ * - Home and End go to the start or end of the line, with Ctrl or Cmd to the
+ *   start or end of the whole text;
+ * - PageUp and PageDown go to the start or end of the whole text;
+ * - Shift extends the selection instead of moving the caret.
+ */
+function moveCaret(
+  editor: HTMLElement,
+  key: string,
+  shift: boolean,
+  wholeText: boolean
+): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const forward = key === "End" || key === "PageDown";
+  const toDocument = wholeText || key === "PageUp" || key === "PageDown";
+
+  // A selection that is not in the editor starts from the editor's text
+  if (!selection.focusNode || !editor.contains(selection.focusNode)) {
+    const start = document.createRange();
+    start.selectNodeContents(editor);
+    start.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(start);
+  }
+
+  if (typeof selection.modify === "function") {
+    const direction = forward ? "forward" : "backward";
+    const granularity = toDocument ? "documentboundary" : "lineboundary";
+    const { anchorNode, anchorOffset } = selection;
+    // Chrome's "extend" moves the start for a backward step and the end for a
+    // forward one, wherever the anchor is: with the anchor in the middle,
+    // Shift+Home after Shift+End would not turn the selection around. So move
+    // the caret from the focus, then select from the anchor to where it went
+    if (selection.focusNode) {
+      selection.collapse(selection.focusNode, selection.focusOffset);
+    }
+    selection.modify("move", direction, granularity);
+    if (shift && anchorNode && selection.focusNode) {
+      selection.setBaseAndExtent(
+        anchorNode,
+        anchorOffset,
+        selection.focusNode,
+        selection.focusOffset
+      );
+    }
+    return;
+  }
+
+  // No `Selection.modify`: the start or end of the editor's text (for a line
+  // boundary too, which is the whole line on a single line of text)
+  const target = document.createRange();
+  target.selectNodeContents(editor);
+  target.collapse(!forward);
+  if (shift && selection.anchorNode && editor.contains(selection.anchorNode)) {
+    selection.setBaseAndExtent(
+      selection.anchorNode,
+      selection.anchorOffset,
+      target.startContainer,
+      target.startOffset
+    );
+  } else {
+    selection.removeAllRanges();
+    selection.addRange(target);
+  }
 }
 
 // =============================================================================
@@ -192,6 +271,18 @@ export function TextEditor({
         e.stopPropagation();
         handleCommit();
         return;
+      }
+
+      // Home, End, PageUp and PageDown move the caret here and never scroll
+      // the page (not while an IME composes: it owns the keys then)
+      if (
+        CARET_KEYS.has(e.key) &&
+        !e.altKey &&
+        !isComposing &&
+        !e.nativeEvent.isComposing
+      ) {
+        e.preventDefault();
+        moveCaret(e.currentTarget, e.key, e.shiftKey, e.ctrlKey || e.metaKey);
       }
 
       // Prevent event from bubbling to canvas handlers
