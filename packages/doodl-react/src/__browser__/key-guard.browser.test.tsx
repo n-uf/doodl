@@ -273,16 +273,34 @@ describe("a closed web component with the canvas and an input in the same root",
 
       input.focus();
       input.setSelectionRange(3, 3);
+      // the input really has focus (the closed root is reachable here), so the
+      // keys below are typed in it
+      expect(root.activeElement).toBe(input);
+      // the keydowns that reach the input itself, with defaultPrevented read
+      // after every listener has run
+      const atInput: KeyboardEvent[] = [];
+      const onInput = (e: KeyboardEvent): void => void atInput.push(e);
+      input.addEventListener("keydown", onInput);
       late.length = 0;
+
       await userEvent.keyboard("{Backspace}");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Read right after the Backspace, before Ctrl+Z below: the browser's own
+      // undo (CI's Chromium applies it, the cached local one does not) would put
+      // "abc" back and make this depend on the build.
+      expect(input.value).toBe("ab");
+
       await userEvent.keyboard("{Delete}");
       await userEvent.keyboard("{Control>}z{/Control}");
       await userEvent.keyboard("{Escape}");
       await new Promise((resolve) => setTimeout(resolve, 0));
+      input.removeEventListener("keydown", onInput);
+      expect(atInput.map((e) => e.key)).toEqual(["Backspace", "Delete", "Control", "z", "Escape"]);
+      expect(atInput.every((e) => !e.defaultPrevented)).toBe(true);
       expect(late.map((s) => s.key)).toEqual(["Backspace", "Delete", "Control", "z", "Escape"]);
       expect(late.every((s) => !s.prevented)).toBe(true);
-      expect(input.value).toBe("ab"); // the Backspace erased a character
       expect(d.getShapes()).toHaveLength(1);
+      expect(d.getSelectedIds()).toEqual(["r"]);
 
       // with focus on the canvas the same key is the instance's
       canvas2.focus();
