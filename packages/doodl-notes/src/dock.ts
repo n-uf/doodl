@@ -1,0 +1,247 @@
+/**
+ * The dock: one small bar at the bottom right that holds the overlay's controls, and turns into the drawing bar in
+ * place while notes are being added.
+ *
+ * - idle: a grip, `[+ Add note]` (the one filled button), `[≡ N notes]` (hidden at 0, with an amber dot when a note is
+ *   not found), and the hand-off, `[⧉ Copy for agent | ▾]` (replaced by `⋯` when there are no notes);
+ * - adding: the grip, the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one
+ *   pressed, the colour of the tool chosen) and `[Done]`; the hint above says what to do.
+ *
+ * This module is the look and the buttons; what they do is the overlay's (`DockHandlers`). `update` takes the whole
+ * state to show, so the bar never drifts from it.
+ */
+
+import { el } from "./dom";
+import { icon } from "./icons";
+import type { IconName } from "./icons";
+import { COLORS } from "./palette";
+import { ESCAPE_KEY, action } from "./ui";
+
+export type AddTool = "freehand" | "ellipse" | "rect" | "highlight";
+
+/** The tools, in bar order, each with the key that picks it while adding. */
+export const ADD_TOOLS: readonly { tool: AddTool; label: string; key: string; icon: IconName }[] = [
+  { tool: "freehand", label: "Pen", key: "p", icon: "pen" },
+  { tool: "ellipse", label: "Oval", key: "o", icon: "oval" },
+  { tool: "rect", label: "Box", key: "b", icon: "box" },
+  { tool: "highlight", label: "Highlight", key: "h", icon: "highlight" },
+];
+
+export interface DockHandlers {
+  add(): void;
+  list(): void;
+  copy(): void;
+  /** The arrow (or the `⋯`) was pressed: open or close the hand-off menu. */
+  menu(): void;
+  done(): void;
+  tool(tool: AddTool): void;
+  color(color: string): void;
+  dismissHint(): void;
+}
+
+/** What the bar shows. */
+export interface DockView {
+  adding: boolean;
+  /** A comment box is open: the tools and colours wait. */
+  busy: boolean;
+  tool: AddTool;
+  /** The colour of the tool chosen. */
+  color: string;
+  /** The notes of this page that can be copied (the person's own). */
+  own: number;
+  /** Every note shown, shared and unsupported ones too. */
+  total: number;
+  /** How many are not found on the page. */
+  lost: number;
+  menuOpen: boolean;
+}
+
+export interface Dock {
+  readonly bar: HTMLDivElement;
+  /** The line above the bar (what to do while adding; a short message). */
+  readonly tip: HTMLDivElement;
+  /** The first-contact hint. */
+  readonly hint: HTMLDivElement;
+  readonly launcher: HTMLButtonElement;
+  readonly list: HTMLButtonElement;
+  readonly handoff: HTMLButtonElement;
+  readonly more: HTMLButtonElement;
+  update(view: DockView): void;
+  /** Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and as `aria-keyshortcuts` writes it. */
+  setKeys(on: boolean, toggle?: { label: string; aria: string }): void;
+  /** The pressed tool button takes the focus (the keys work from there). */
+  focusTool(tool: AddTool): void;
+  /** "Copy for agent" says "Copied" for a moment. */
+  flashCopied(): void;
+  /** Say something above the bar for `ms`. */
+  message(text: string, ms?: number): void;
+  destroy(): void;
+}
+
+const TIPS: Record<"draw" | "highlight", string> = {
+  draw: "Draw around what should change · Esc to finish",
+  highlight: "Select text to highlight · Esc to finish",
+};
+
+const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
+
+export function createDock(doc: Document, handlers: DockHandlers): Dock {
+  const win = doc.defaultView as Window;
+  const button = (className: string, label: string, children: Node[], onclick: () => void): HTMLButtonElement => {
+    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className, onclick }, ...children);
+    if (label) made.setAttribute("aria-label", label);
+    return made;
+  };
+
+  // ── Idle ──
+  const launcher = action(doc, "Add note", { kind: "primary", name: "launcher", onclick: handlers.add });
+  launcher.prepend(icon(doc, "plus"));
+  const listText = el<HTMLSpanElement>(doc, "span");
+  const warn = el<HTMLElement>(doc, "i", { className: "warn" });
+  const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
+  const copyIcon = el<HTMLSpanElement>(doc, "span", { className: "ico" }, icon(doc, "copy"));
+  const copyText = el<HTMLSpanElement>(doc, "span", { textContent: "Copy for agent" });
+  const copy = button("quiet copy", "", [copyIcon, copyText], handlers.copy);
+  const handoff = button("quiet handoff", "More ways to share", [icon(doc, "chevron")], handlers.menu);
+  const split = el<HTMLDivElement>(doc, "div", { className: "split" }, copy, handoff);
+  const more = button("quiet more", "More", [icon(doc, "more")], handlers.menu);
+  for (const opener of [handoff, more]) {
+    opener.setAttribute("aria-haspopup", "menu");
+    opener.setAttribute("aria-expanded", "false");
+  }
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, list, split, more);
+
+  // ── Adding ──
+  const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
+    const made = button("tool", "", [icon(doc, name)], () => handlers.tool(tool));
+    made.dataset.tool = tool;
+    return made;
+  });
+  const dots = COLORS.map(({ value }) => {
+    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className: "swatch", onclick: () => handlers.color(value) });
+    made.style.setProperty("--c", value);
+    made.dataset.color = value;
+    return made;
+  });
+  const done = action(doc, "Done", { kind: "primary", name: "done", onclick: handlers.done });
+  done.dataset.action = "done";
+  const rule = (): HTMLElement => el(doc, "i", { className: "rule" });
+  const colors = el<HTMLDivElement>(doc, "div", { className: "swatches" }, ...dots);
+  colors.setAttribute("role", "group");
+  colors.setAttribute("aria-label", "Colour");
+  const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), done);
+
+  const grip = el<HTMLSpanElement>(doc, "span", { className: "grip" }, icon(doc, "grip"));
+  grip.setAttribute("aria-hidden", "true");
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
+  bar.setAttribute("role", "toolbar");
+
+  const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
+  const hint = el<HTMLDivElement>(doc, "div", { className: "hint", hidden: true }, el(doc, "span", { textContent: "Mark what should change on this page, then copy it for your coding agent." }));
+  hint.setAttribute("role", "region");
+  hint.setAttribute("aria-label", "First steps");
+  hint.append(action(doc, "Got it", { name: "got-it", onclick: handlers.dismissHint }));
+
+  let said: string | undefined;
+  let messageTimer: number | undefined;
+  let copiedTimer: number | undefined;
+  let tipText = "";
+  const showTip = (): void => {
+    tip.textContent = said ?? tipText;
+    tip.hidden = !tip.textContent;
+  };
+
+  const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  let lastAdding = false;
+
+  return {
+    bar,
+    tip,
+    hint,
+    launcher,
+    list,
+    handoff,
+    more,
+    update(view) {
+      const before = bar.offsetWidth;
+      idle.hidden = view.adding;
+      adding.hidden = !view.adding;
+      bar.setAttribute("aria-label", view.adding ? "Add a note" : "Notes");
+      listText.textContent = count(view.total);
+      list.hidden = view.total === 0;
+      list.setAttribute("aria-label", `${count(view.total)} on this page${view.lost ? `, ${view.lost} not found` : ""}`);
+      warn.hidden = view.lost === 0;
+      split.hidden = view.own === 0;
+      more.hidden = view.own > 0;
+      for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
+      for (const made of tools) {
+        made.setAttribute("aria-pressed", String(made.dataset.tool === view.tool));
+        made.disabled = view.busy;
+      }
+      for (const made of dots) {
+        made.setAttribute("aria-pressed", String(made.dataset.color === view.color));
+        made.disabled = view.busy;
+      }
+      tipText = view.adding && !view.busy ? TIPS[view.tool === "highlight" ? "highlight" : "draw"] : "";
+      showTip();
+      // The bar grows to the left in place (the dock sits at the right edge), unless the person asks for less motion.
+      const after = bar.offsetWidth;
+      if (view.adding !== lastAdding && before && after && before !== after && !reduced() && bar.animate) {
+        bar.style.overflow = "hidden";
+        bar.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 200, easing: "ease-out" }).onfinish = () => (bar.style.overflow = "");
+      }
+      lastAdding = view.adding;
+    },
+    setKeys(on, toggle) {
+      launcher.title = on && toggle ? `Add a note (${toggle.label})` : "Add a note";
+      if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
+      else launcher.removeAttribute("aria-keyshortcuts");
+      ADD_TOOLS.forEach(({ label, key }, at) => {
+        const made = tools[at] as HTMLButtonElement;
+        made.title = on ? `${label} (${key.toUpperCase()})` : label;
+        made.setAttribute("aria-label", label);
+        if (on) made.setAttribute("aria-keyshortcuts", key.toUpperCase());
+        else made.removeAttribute("aria-keyshortcuts");
+      });
+      COLORS.forEach(({ name }, at) => {
+        const made = dots[at] as HTMLButtonElement;
+        made.title = on ? `${name} (${at + 1})` : name;
+        made.setAttribute("aria-label", name);
+        if (on) made.setAttribute("aria-keyshortcuts", String(at + 1));
+        else made.removeAttribute("aria-keyshortcuts");
+      });
+      done.title = on ? "Done (Esc)" : "Done";
+      if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
+      else done.removeAttribute("aria-keyshortcuts");
+    },
+    focusTool(tool) {
+      tools.find((made) => made.dataset.tool === tool)?.focus({ preventScroll: true });
+    },
+    flashCopied() {
+      copyText.textContent = "Copied";
+      copyIcon.replaceChildren(icon(doc, "check"));
+      if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
+      copiedTimer = win.setTimeout(() => {
+        copyText.textContent = "Copy for agent";
+        copyIcon.replaceChildren(icon(doc, "copy"));
+        copiedTimer = undefined;
+      }, 1500);
+    },
+    message(text, ms = 4000) {
+      said = text;
+      showTip();
+      if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+      messageTimer = win.setTimeout(() => {
+        said = undefined;
+        showTip();
+      }, ms);
+    },
+    destroy() {
+      if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
+      if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+      bar.remove();
+      tip.remove();
+      hint.remove();
+    },
+  };
+}
