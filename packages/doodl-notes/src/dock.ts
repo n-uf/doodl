@@ -8,8 +8,11 @@
  *   icon: they do the same thing), Copy for agent (the copy icon and "AI" on a tint, so it stands out as the hand-off
  *   without competing with the filled +; a check and "AI" for a moment after a click) and `[▾]` for the rest (replaced
  *   by `⋯` when there are no notes);
- * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
- *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
+ * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
+ *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
+ *   and named for the step they act on ("Undo: delete note 3");
+ * - adding: the tools Select, Highlight, Box, Oval and Pen (icon buttons, one pressed), the six colour dots (one
+ *   pressed, the colour of the tool chosen), undo and redo, and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
  *   dividers), never by a button. On release it snaps to a corner: a bar within 48 px of that corner's default margin
  *   (16 px) on BOTH sides goes to the margin, and otherwise stays where it was dropped, remembered as the nearest corner
@@ -28,24 +31,27 @@ import { icon } from "./icons";
 import type { IconName } from "./icons";
 import { COLORS } from "./palette";
 import type { DockSpot } from "./settings";
-import { ESCAPE_KEY, action } from "./ui";
+import { ESCAPE_KEY, action, isApple } from "./ui";
 
 /** The default margin of a corner (px), and how near to it a dropped bar is pulled to it. */
 const MARGIN = 16;
 const SNAP = 48;
 
-export type AddTool = "freehand" | "ellipse" | "rect" | "highlight";
+export type AddTool = "select" | "highlight" | "rect" | "ellipse" | "freehand";
 
 /** The tools, in bar order, each with the key that picks it while adding. */
 export const ADD_TOOLS: readonly { tool: AddTool; label: string; key: string; icon: IconName }[] = [
-  { tool: "freehand", label: "Pen", key: "p", icon: "pen" },
-  { tool: "ellipse", label: "Oval", key: "o", icon: "oval" },
-  { tool: "rect", label: "Box", key: "b", icon: "box" },
+  { tool: "select", label: "Select", key: "v", icon: "select" },
   { tool: "highlight", label: "Highlight", key: "h", icon: "highlight" },
+  { tool: "rect", label: "Box", key: "b", icon: "box" },
+  { tool: "ellipse", label: "Oval", key: "o", icon: "oval" },
+  { tool: "freehand", label: "Pen", key: "p", icon: "pen" },
 ];
 
 export interface DockHandlers {
   add(): void;
+  undo(): void;
+  redo(): void;
   list(): void;
   copy(): void;
   /** The share button: copy the share link (the menu item does the same). */
@@ -73,6 +79,9 @@ export interface DockView {
   /** How many are not found on the page. */
   lost: number;
   menuOpen: boolean;
+  /** The step Undo would undo and the step Redo would redo, named ("delete note 3"); undefined when there is none, or when it cannot be done now. */
+  undo: string | undefined;
+  redo: string | undefined;
 }
 
 /** Where the dock is, and what follows it. */
@@ -113,9 +122,10 @@ export interface Dock {
   destroy(): void;
 }
 
-const TIPS: Record<"draw" | "highlight", string> = {
+const TIPS: Record<"draw" | "highlight" | "select", string> = {
   draw: "Draw around what should change · Esc to finish",
   highlight: "Select text to highlight · Esc to finish",
+  select: "Click a mark to move or resize it · Esc to finish",
 };
 
 const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
@@ -130,6 +140,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
 
   // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip ──
   const launcher = button("primary launcher", "Add note", [icon(doc, "plus")], handlers.add);
+  // Undo and redo, one pair in the idle bar and one in the adding bar. Greyed with `aria-disabled` (not `disabled`): they
+  // stay focusable and keep their tooltip, and a press does nothing.
+  const historyButton = (name: "undo" | "redo", press: () => void): HTMLButtonElement => {
+    const made: HTMLButtonElement = button(`quiet ${name}`, "", [icon(doc, name)], () => {
+      if (made.getAttribute("aria-disabled") !== "true") press();
+    });
+    return made;
+  };
+  const history = [
+    { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
+    { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
+  ] as const;
+  const undoButtons = history.map((pair) => pair.undo);
+  const redoButtons = history.map((pair) => pair.redo);
   // The count is a small number on the list icon; the amber dot at the other corner says a note is not found.
   const listText = el<HTMLSpanElement>(doc, "span", { className: "count" });
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
@@ -152,7 +176,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     opener.setAttribute("aria-haspopup", "menu");
     opener.setAttribute("aria-expanded", "false");
   }
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, list, share, split, more);
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, history[0].undo, history[0].redo, list, share, split, more);
 
   // ── Adding ──
   const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
@@ -172,7 +196,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const colors = el<HTMLDivElement>(doc, "div", { className: "swatches" }, ...dots);
   colors.setAttribute("role", "group");
   colors.setAttribute("aria-label", "Colour");
-  const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), done);
+  const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
   const grip = gripFor(doc, "Move the notes bar", true);
   const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
@@ -340,7 +364,18 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         made.setAttribute("aria-pressed", String(made.dataset.color === view.color));
         made.disabled = view.busy;
       }
-      tipText = view.adding && !view.busy ? TIPS[view.tool === "highlight" ? "highlight" : "draw"] : "";
+      for (const [buttons, step, verb] of [
+        [undoButtons, view.undo, "Undo"],
+        [redoButtons, view.redo, "Redo"],
+      ] as const) {
+        const name = step ? `${verb}: ${step}` : verb;
+        for (const made of buttons) {
+          made.setAttribute("aria-disabled", String(!step));
+          made.setAttribute("aria-label", name);
+          made.title = name;
+        }
+      }
+      tipText = view.adding && !view.busy ? TIPS[view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw"] : "";
       showTip();
       // The bar grows to the left in place (the dock sits at the right edge), unless the person asks for less motion.
       const after = bar.offsetWidth;
@@ -380,6 +415,18 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         if (on) made.setAttribute("aria-keyshortcuts", String(at + 1));
         else made.removeAttribute("aria-keyshortcuts");
       });
+      // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
+      const undoKeys = "Control+Z Meta+Z";
+      const redoKeys = `Control+Shift+Z Meta+Shift+Z${isApple(win) ? "" : " Control+Y"}`;
+      for (const [buttons, keys] of [
+        [undoButtons, undoKeys],
+        [redoButtons, redoKeys],
+      ] as const) {
+        for (const made of buttons) {
+          if (on) made.setAttribute("aria-keyshortcuts", keys);
+          else made.removeAttribute("aria-keyshortcuts");
+        }
+      }
       done.title = on ? "Done (Esc)" : "Done";
       if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
       else done.removeAttribute("aria-keyshortcuts");

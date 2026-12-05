@@ -1,6 +1,6 @@
 /**
  * An open note: the box that opens when a note's badge is clicked (or picked in the list). It shows the note's
- * number, colour dot and status, its comment, the colours, and Delete and Done. The comment is edited in place:
+ * number, colour dot and status, its comment, the colours, and Delete, Adjust mark and Done. The comment is edited in place:
  * clicking it (or Enter on it, with the keyboard) turns it into a field in the same spot, with a small Save button in
  * its corner; Ctrl/⌘+Enter saves, and Esc cancels. "Done" saves an edit in progress, then closes. A read-only note
  * (from a share link) shows the text as plain text, with no colours and only "Close": nothing there is saved.
@@ -32,13 +32,17 @@ export interface NoteViewOptions {
   /** Shared notes can be read, not changed. */
   readOnly: boolean;
   /** Where the note's badge is now, in viewport px (asked again as the page scrolls). Undefined, or empty when the badge is hidden: the box goes in the middle. */
-  near(): DOMRect | undefined;
+  near(): { x: number; y: number; width: number; height: number } | undefined;
   /** Where the list of notes is, while it is open (viewport px): the box does not sit on it. */
   avoid?(): DOMRect | undefined;
   onSave(comment: string): void;
   onColor(color: string): void;
   onDelete(): void;
   onClose(): void;
+  /** "Adjust mark" (left of Done): select the note's mark to move or resize it. Without it the button is not there. */
+  onAdjust?(): void;
+  /** Take the focus when the box opens (default true); a box that opens beside a selected mark leaves it where it is. */
+  focus?: boolean;
 }
 
 export interface NoteView {
@@ -85,7 +89,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     },
   });
   const remove = action(doc, "Delete", { kind: "quiet", name: "danger", onclick: options.onDelete });
-  const buttons = readOnly ? [done] : [remove, done];
+  const adjust = options.onAdjust && !readOnly ? action(doc, "Adjust mark", { name: "adjust", onclick: options.onAdjust }) : undefined;
+  const buttons = readOnly ? [done] : [remove, ...(adjust ? [adjust] : []), done];
   for (const button of buttons) guardKeys(button);
   const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
   // The colours are made once, and keep their own pressed mark.
@@ -111,7 +116,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
    * right or the left of it, and when none of those is clear of the list the box is clamped to the list's free side.
    * (A box the person moved stays where they put it.)
    */
-  function clearOfList(near: DOMRect | undefined): void {
+  function clearOfList(near: { x: number; y: number; width: number; height: number } | undefined): void {
     const list = options.avoid?.();
     const shifted = move.shift();
     if (!list || shifted.x || shifted.y || !overlapsList(list)) return;
@@ -210,7 +215,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   paint();
   root.append(card);
   show();
-  (readOnly ? done : text).focus({ preventScroll: true });
+  if (options.focus !== false) (readOnly ? done : text).focus({ preventScroll: true });
   let frame = 0;
   const onScroll = (): void => {
     if (!frame) frame = win.requestAnimationFrame(() => ((frame = 0), place()));

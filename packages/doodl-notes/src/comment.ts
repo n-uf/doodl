@@ -71,6 +71,8 @@ export interface CommentField {
   value(): string;
   /** Put the cursor in the field. */
   focus(): void;
+  /** The mark moved or was resized: the box goes beside its new place (a box that is not beside a mark does nothing). */
+  follow(box: { x: number; y: number; width: number; height: number }): void;
   /** The form, for the caller to put on the page. */
   readonly form: HTMLFormElement;
   destroy(): void;
@@ -128,6 +130,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
       field.focus({ preventScroll: true });
       if (inline) grow();
     },
+    follow() {},
     destroy: () => form.remove(),
   };
 }
@@ -161,8 +164,9 @@ export function openCommentField(options: CommentOptions): CommentField {
   options.root.append(form);
   const move = movable(form, { grip, handles: [head] });
   // Beside the mark, inside the window; the person's move is kept on top of that, and the window's size is minded again.
+  let box = options.box;
   const place = (): void => {
-    placeNear(doc, form, options.box, WIDTH);
+    placeNear(doc, form, box, WIDTH);
     move.clamp();
   };
   place();
@@ -170,6 +174,10 @@ export function openCommentField(options: CommentOptions): CommentField {
   made.focus();
   return {
     ...made,
+    follow(next) {
+      box = next;
+      place();
+    },
     destroy() {
       win.removeEventListener("resize", place);
       move.destroy();

@@ -11,6 +11,10 @@ const path = (d: string): Part => ({ tag: "path", d });
 const dot = (cx: number, cy: number, r: number): Part => ({ tag: "circle", cx: String(cx), cy: String(cy), r: String(r), fill: "currentColor", stroke: "none" });
 
 const PARTS = {
+  // The pointer arrow: Select.
+  select: [path("M5 3.5l10 6.3-4.4 1.2 2.7 4.6-1.9 1.1-2.7-4.6L5 15.4z")],
+  undo: [path("M7.5 4.5L4 8l3.5 3.5M4 8h7a4.5 4.5 0 0 1 0 9H8")],
+  redo: [path("M12.5 4.5L16 8l-3.5 3.5M16 8H9a4.5 4.5 0 0 0 0 9h3")],
   pen: [path("M4 16l.8-3.6L13.6 3.6a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1L7.6 15.2z"), path("M12 5.2l2.8 2.8")],
   oval: [{ tag: "ellipse", cx: "10", cy: "10", rx: "7.5", ry: "5" }],
   box: [{ tag: "rect", x: "3", y: "5", width: "14", height: "10", rx: "2" }],
