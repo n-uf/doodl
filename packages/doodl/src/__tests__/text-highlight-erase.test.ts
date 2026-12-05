@@ -321,6 +321,14 @@ describe("a partly erased highlight on text without spaces (CJK)", () => {
     ["東京は、日本の首都です。", "日本", ["東京は", "の首都です"]],
     ["我们今天去公园，然后回家吃饭。", "公园", ["我们今天去", "然后回家吃饭"]],
     ["他说「你好」然后走了", "然后", ["他说「你好」", "走了"]],
+    // The katakana middle dot separates the words of a list or a name.
+    ["りんご・みかん・ぶどう", "みかん", ["りんご", "ぶどう"]],
+    ["スティーブ・ジョブズが来た", "ジョブズ", ["スティーブ", "が来た"]],
+    // An opening mark belongs to the word after it.
+    ["彼は「ありがとう」と言った", "ありがとう", ["彼は", "と言った"]],
+    ["iPhone（新型）を買う", "新型", ["iPhone", "を買う"]],
+    // ASCII punctuation inside CJK text.
+    ["我们今天去公园,然后回家吃饭", "公园", ["我们今天去", "然后回家吃饭"]],
   ])("%s: erasing %s leaves the words on each side", (sentence, word, expected) => {
     mount(sentence);
     highlight([chars(0, sentence.length)]);
