@@ -31,6 +31,47 @@ The component positions everything with inline styles, so it needs no Tailwind
 and no stylesheet. `ref.current.doodl` is the live instance from the parent's
 first `useEffect` on.
 
+## Annotate an image
+
+`<ImageAnnotation>` draws marks (rectangles, ellipses, freehand, text) over an `<img>`. Give it the image and keep the shapes in your state:
+
+```tsx
+import { useState } from "react";
+import type { DrawShape, DrawTool } from "@n-uf/doodl";
+import { ImageAnnotation } from "@n-uf/doodl-react";
+
+export function Photo({ tool }: { tool: DrawTool }) {
+  const [shapes, setShapes] = useState<DrawShape[]>([]); // load a saved file here
+  return (
+    <ImageAnnotation
+      src="/photo.jpg"
+      alt="The kitchen, seen from the door"
+      shapes={shapes}
+      onShapesChange={setShapes} // save these, e.g. JSON.stringify(shapes)
+      tool={tool} // "rect", "ellipse", "freehand", "text", "select", ...
+    />
+  );
+}
+```
+
+**Coordinates are image pixels**, the image's natural size (`naturalWidth` × `naturalHeight`),
+not screen pixels. The component fits the image to its container (`width` defaults to
+`"100%"`, the height follows the aspect ratio) and redraws the marks when the container
+is resized, when `zoom` changes (a multiplier on the fitted size, for hosts that zoom;
+the image then overflows its box, so scroll it) and at any device pixel ratio, so a mark
+stays on the same image pixel. A saved file is therefore independent of the display size:
+shapes drawn on a phone load correctly on a 4K screen. Sizes in a shape's style (stroke
+width, font size) are image pixels as well.
+
+`alt` is required. Until the image has loaded only the image is shown; if it fails, the
+`alt` text is shown, no layer is mounted and `onError` is called (`onLoad` gets the
+natural size). `readOnly` makes it selection-only, `enabled={false}` shows the plain
+image, and `controllerRef` gives the page controller (undo, redo, `setTool`, ...) as on
+`PageAnnotationLayer`, which this is built on. Limits: the image is a plain `<img>` filling its
+box (no `object-fit`; an EXIF-rotated photo is oriented by the browser and its natural
+size is the oriented one), and a CSS `transform` on an ancestor is not tested: zoom with
+`zoom`.
+
 ## Toolbar items
 
 `toToolItems()` maps doodl's annotation tool definitions to generic toolbar items
