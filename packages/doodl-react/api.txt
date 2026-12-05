@@ -48,6 +48,7 @@ type AnnotationToolDefinition
 type Bounds <- @n-uf/doodl
 type BoxFormat
 type BoxMap
+type BoxesLayout
 type CanvasPoolOptions
 type CocoBox
 type DocumentAnnotationData
@@ -58,7 +59,6 @@ type DoodlProps
 type DoodlRef
 type DrawShape <- @n-uf/doodl
 type DrawTool <- @n-uf/doodl
-type ExportSpace
 type GlobalHistoryEntry
 type HistoryConfig
 type HistoryMode
