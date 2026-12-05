@@ -186,23 +186,23 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const finishStroke = (): void => {
     const started = stroke;
     stroke = null;
-    win.removeEventListener("mouseup", onMouseUp, true);
+    win.removeEventListener("mouseup", onMouseUp);
     if (!started) return;
-    // Wait one task: the core finishes the stroke in its own mouse-up listener.
-    setTimeout(() => {
-      if (destroyed) return;
-      if (win.scrollX !== started.scroll.x || win.scrollY !== started.scroll.y) {
-        // Marks are still in the frame they had when the stroke began.
-        doodl.setShapes(started.before);
-        doodl.clearHistory();
-        message(STROKE_CANCELLED);
-      }
-      strokeActive = false;
-      syncToScroll();
-      hold();
-      // One note is one mark: the stroke that ended is it.
-      if (doodl.getAllShapes().length > 0) options.onDone();
-    }, 0);
+    if (destroyed) return;
+    if (win.scrollX !== started.scroll.x || win.scrollY !== started.scroll.y) {
+      // Marks are still in the frame they had when the stroke began.
+      doodl.setShapes(started.before);
+      doodl.clearHistory();
+      message(STROKE_CANCELLED);
+    }
+    strokeActive = false;
+    syncToScroll();
+    hold();
+    // One note is one mark: the stroke that ended is it. This runs inside the mouse-up itself, after the core's own
+    // listener (it is on the window too, registered before this one, in the same phase) has finished the stroke, so the
+    // comment box is open, with the focus, before any key typed after the mouse-up is dispatched: none is lost. (`onMouseUp`
+    // is added by `onMouseDownLate`, after the core's own, so it is the second on the window.)
+    if (doodl.getAllShapes().length > 0) options.onDone();
   };
   function onMouseUp(): void {
     finishStroke();
@@ -215,9 +215,15 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     syncToScroll();
     strokeActive = true;
     stroke = { scroll: { x: win.scrollX, y: win.scrollY }, before: doodl.getAllShapes() };
-    win.addEventListener("mouseup", onMouseUp, true);
   };
   canvas.addEventListener("mousedown", onMouseDown, true);
+  // The core puts its own mouse-up listener on the window while it handles the mouse-down (a bubble listener on the
+  // canvas). This is another one on the canvas, made after the core's, so it runs after it: the listener it adds here is
+  // behind the core's on the window, and runs second when the button is released. The stroke is finished by then.
+  const onMouseDownLate = (): void => {
+    if (strokeActive) win.addEventListener("mouseup", onMouseUp);
+  };
+  canvas.addEventListener("mousedown", onMouseDownLate);
 
   const onResize = (): void => {
     const next = viewportSize(doc);
@@ -240,7 +246,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (frame) win.cancelAnimationFrame(frame);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDown, true);
-      win.removeEventListener("mouseup", onMouseUp, true);
+      canvas.removeEventListener("mousedown", onMouseDownLate);
+      win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("resize", onResize);
       doodl.destroy();

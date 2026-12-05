@@ -127,6 +127,35 @@ describe("the dock and the adding session", () => {
     expect(errors).toEqual([]);
   });
 
+  it("loses no key typed right after the mark: the comment box is open and focused by the mouse-up itself, and a letter like o goes into the comment, not to the tools", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await page.keyboard.press("b");
+    expect(await pressed(page, "rect")).toBe("true");
+    const targets = ["free-cta", "pricing-cta", "team-cta"];
+    const texts = ["one fast", "two over eight", "bop 123"];
+    for (const [at, id] of targets.entries()) {
+      const target = testid(page, id);
+      await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x - 8, box.y - 8);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width + 8, box.y + box.height + 8, { steps: 6 });
+      // The mouse-up and the first keys go out together, with no wait between them (what a fast typist does).
+      const up = page.mouse.up();
+      const typed = page.keyboard.type(texts[at]!);
+      await Promise.all([up, typed]);
+      await page.keyboard.press("Control+Enter");
+      await waitState(page, "drawing");
+      // The letters "o", "b" and "p" typed right after the mark are text, not tool keys: the box is still the tool.
+      expect(await pressed(page, "rect"), texts[at]).toBe("true");
+      expect(await pressed(page, "ellipse"), texts[at]).toBe("false");
+      expect((await notes(page)).map((note) => note.comment)).toEqual(texts.slice(0, at + 1));
+    }
+    expect(errors).toEqual([]);
+  });
+
   it("steps back one level at a time with Esc: the comment box, then the session", async () => {
     const { page, errors } = await open();
     await page.keyboard.press("Alt+Shift+D");
