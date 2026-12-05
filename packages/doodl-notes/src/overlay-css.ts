@@ -26,7 +26,10 @@
  *   page gets shorter;
  * - `.fix` is a note of the `fixed` placement mode (viewport px, outside the page's flow);
  * - `.badge` numbers a note, `.tag` says "page changed here" or "drawn at 1440 px",
- *   `.note.lost` is a note whose anchor was not found (drawn dashed);
+ *   `.note.lost` is a note whose anchor was not found (drawn dashed); `.notes.adding` is the layer while notes are added
+ *   (a pin shows the pointer: it is not dragged then), and `.notes.select` while Select is on: the layer is above the
+ *   draw canvas, so a press on a pin is the pin's (it opens the note's box), and the pins sit a little way out from the
+ *   mark's corner, clear of its top-left handle;
  * - `.toast` is the status line: its text (`.msg`, the live region), a button when there is one (`.act`) and a small `.x`
  *   to close it; it slides in only when the person has not asked for reduced motion (see toast.ts for how long it stays);
  * - in the `.list`, a `.row` is the note's button (`.pick`) and its `.trash` button, which shows on hover and focus (always
@@ -127,6 +130,9 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
+.notes.adding .badge{cursor:pointer}
+.notes.select{z-index:2}
+.notes.select .badge{margin:-12px 0 0 -12px}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}
