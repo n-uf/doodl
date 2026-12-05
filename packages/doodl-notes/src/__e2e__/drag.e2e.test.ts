@@ -448,6 +448,246 @@ describe("dragging", () => {
     });
   });
 
+  describe("the pin", () => {
+    const badge = (page: Page, n = 1) => page.locator(`.badge[aria-label="Open note ${n}"]`);
+    const mark = (page: Page) => page.locator(".note canvas").first();
+    /** The pin's centre minus the mark's top-left: where the pin is from where it sits by default (0, 0). */
+    async function pinAt(page: Page, n = 1): Promise<{ x: number; y: number }> {
+      const [b, m] = [await box(badge(page, n)), await box(page.locator(".note canvas").nth(n - 1))];
+      return { x: b.x + b.width / 2 - m.x, y: b.y + b.height / 2 - m.y };
+    }
+    const pinOf = async (page: Page, n = 0) => (await notes(page))[n]!.pin as { dx: number; dy: number } | undefined;
+    const centre = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: 0, height: 0 });
+
+    /** A page with one note on the Pro button, idle, the mark in the middle of the window. */
+    async function withNote(query = "") {
+      const opened = await open(query);
+      await addNote(opened.page, testid(opened.page, "pricing-cta"), "Pin test");
+      await opened.page.waitForTimeout(100);
+      return opened;
+    }
+
+    it("sits at the mark's top-left until it is moved, and has no pin field in the notes", async () => {
+      const { page, errors } = await withNote();
+      const at = await pinAt(page);
+      near(at.x, 0, 1);
+      near(at.y, 0, 1);
+      expect((await notes(page))[0]).not.toHaveProperty("pin");
+      expect(await badge(page).evaluate((element) => element.classList.contains("movable"))).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    it("drags inside the zone and stays there, as an offset stored with the note, kept across a reload", async () => {
+      const { page, errors } = await withNote();
+      const from = await box(badge(page));
+      await dragTo(page, from, { x: centre(from).x + 30, y: centre(from).y + 20 });
+      const at = await pinAt(page);
+      near(at.x, 30, 1.5);
+      near(at.y, 20, 1.5);
+      expect(await pinOf(page)).toEqual({ dx: 30, dy: 20 });
+      // The drag did not open the note.
+      expect(await page.locator(".card").count()).toBe(0);
+      expect(await state(page)).toBe("idle");
+      if (shots) {
+        const m = await box(mark(page));
+        await page.screenshot({ path: join(shots, "pin-dragged.png"), clip: { x: Math.max(0, m.x - 120), y: Math.max(0, m.y - 90), width: 520, height: 260 } });
+      }
+      // Reload: the same place (the notes come back from storage with the pin).
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      await page.waitForSelector(".badge");
+      await page.waitForTimeout(150);
+      const again = await pinAt(page);
+      near(again.x, 30, 1.5);
+      near(again.y, 20, 1.5);
+      expect(await pinOf(page)).toEqual({ dx: 30, dy: 20 });
+      expect(errors).toEqual([]);
+    });
+
+    it("is held to the zone around its mark, 48 px past its box on every side, when dragged far away", async () => {
+      const { page, errors } = await withNote();
+      const m = await box(mark(page));
+      const from = await box(badge(page));
+      // Far down and to the right: the box's far corner, and 48 px more.
+      await dragTo(page, from, { x: centre(from).x + 900, y: centre(from).y + 500 });
+      let at = await pinAt(page);
+      near(at.x, m.width + 48, 1.5);
+      near(at.y, m.height + 48, 1.5);
+      expect(await pinOf(page)).toEqual({ dx: Math.round(m.width + 48), dy: Math.round(m.height + 48) });
+      // And back up and to the left of the top-left corner: 48 px short of it.
+      await page.waitForTimeout(80);
+      const now = await box(badge(page));
+      await dragTo(page, now, { x: centre(now).x - 1200, y: centre(now).y - 700 });
+      at = await pinAt(page);
+      near(at.x, -48, 1.5);
+      near(at.y, -48, 1.5);
+      expect(await pinOf(page)).toEqual({ dx: -48, dy: -48 });
+      expect(errors).toEqual([]);
+    });
+
+    it("stays on screen too: a mark at the top edge keeps its pin in the window", async () => {
+      const { page, errors } = await withNote();
+      // Scroll so that the mark's top is 20 px from the top of the window: 48 px above it would be off screen.
+      await page.evaluate(() => {
+        const canvas = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note canvas")!;
+        window.scrollBy(0, canvas.getBoundingClientRect().top - 20);
+      });
+      await page.waitForTimeout(100);
+      const from = await box(badge(page));
+      await dragTo(page, from, { x: centre(from).x, y: centre(from).y - 300 });
+      const b = await box(badge(page));
+      // The pin's centre is at least its radius (9 px) from the top of the window: its whole badge is visible.
+      expect(b.y).toBeGreaterThanOrEqual(-0.5);
+      const at = await pinAt(page);
+      expect(at.y).toBeLessThan(-5);
+      expect(errors).toEqual([]);
+    });
+
+    it("is a click under 4 px: it opens the note and moves nothing", async () => {
+      const { page, errors } = await withNote();
+      const from = await box(badge(page));
+      await page.mouse.move(centre(from).x, centre(from).y);
+      await page.mouse.down();
+      await page.mouse.move(centre(from).x + 2, centre(from).y + 1);
+      await page.mouse.up();
+      await page.locator(".card").waitFor();
+      expect(await pinOf(page)).toBeUndefined();
+      near((await pinAt(page)).x, 0, 1);
+      // An ordinary click opens it too.
+      await page.locator(".card .primary").click();
+      await badge(page).click();
+      await page.locator(".card").waitFor();
+      expect(errors).toEqual([]);
+    });
+
+    it("goes back where it was on Esc mid-drag, and the drag leaves the note closed and the page unscrolled and unselected", async () => {
+      const { page, errors } = await withNote();
+      const from = await box(badge(page));
+      const scroll = await page.evaluate(() => window.scrollY);
+      await page.mouse.move(centre(from).x, centre(from).y);
+      await page.mouse.down();
+      await page.mouse.move(centre(from).x + 40, centre(from).y + 10, { steps: 5 });
+      near((await pinAt(page)).x, 40, 1.5);
+      // The wheel does not scroll the page under a drag; no text is selected by it.
+      await page.mouse.wheel(0, 300);
+      await page.mouse.move(centre(from).x + 20, centre(from).y + 400, { steps: 6 });
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+      expect(await page.evaluate(() => (getSelection() ?? { toString: () => "" }).toString())).toBe("");
+      await page.keyboard.press("Escape");
+      const back = await box(badge(page));
+      near(back.x, from.x, 0.5);
+      near(back.y, from.y, 0.5);
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+      expect(await pinOf(page)).toBeUndefined();
+      expect(await page.locator(".card").count()).toBe(0);
+      near((await box(badge(page))).x, from.x, 0.5);
+      expect(errors).toEqual([]);
+    });
+
+    it("is in the notes file, in an import of it, and in a share link, and old notes without it load as before", async () => {
+      const { page, errors } = await withNote();
+      const from = await box(badge(page));
+      await dragTo(page, from, { x: centre(from).x + 33, y: centre(from).y - 17 });
+      expect(await pinOf(page)).toEqual({ dx: 33, dy: -17 });
+      const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+      const link = await page.evaluate(() => (window as W).overlay!.getLink());
+      expect(link).toContain("#doodl=");
+
+      // Another person's browser: a note file made without any pin still loads, the one with it brings it back.
+      const other = await open();
+      const without = JSON.parse(JSON.stringify(doc));
+      delete without.notes[0].pin;
+      without.notes[0].id = "old-note";
+      const result = await other.page.evaluate((text) => (window as any).overlay.importNotes(text), JSON.stringify(without));
+      expect(result.ok).toBe(true);
+      expect(await pinOf(other.page, 0)).toBeUndefined();
+      const withPin = await other.page.evaluate((text) => (window as any).overlay.importNotes(text), JSON.stringify(doc));
+      expect(withPin.ok).toBe(true);
+      expect(await pinOf(other.page, 1)).toEqual({ dx: 33, dy: -17 });
+      await other.page.waitForTimeout(150);
+      const imported = await pinAt(other.page, 2);
+      near(imported.x, 33, 1.5);
+      near(imported.y, -17, 1.5);
+      // A pin with nonsense in a file is dropped, the note still loads.
+      const broken = JSON.parse(JSON.stringify(doc));
+      broken.notes[0].id = "broken";
+      broken.notes[0].pin = { dx: "left", dy: null };
+      expect((await other.page.evaluate((text) => (window as any).overlay.importNotes(text), JSON.stringify(broken))).ok).toBe(true);
+      expect(await pinOf(other.page, 2)).toBeUndefined();
+      expect(other.errors).toEqual([]);
+
+      // The share link: the read-only view shows the pin where it was put, and does not let it be moved.
+      const shared = await open(link!.slice(link!.indexOf("#")));
+      await shared.page.waitForSelector(".note canvas", { state: "attached" });
+      await shared.page.waitForTimeout(200);
+      const there = await pinAt(shared.page);
+      near(there.x, 33, 1.5);
+      near(there.y, -17, 1.5);
+      // (The mark is down the page: bring it into the window before the press.)
+      await badge(shared.page).scrollIntoViewIfNeeded();
+      await shared.page.waitForTimeout(100);
+      const sharedBadge = await box(badge(shared.page));
+      expect(await badge(shared.page).evaluate((element) => element.classList.contains("movable"))).toBe(false);
+      await dragTo(shared.page, sharedBadge, { x: centre(sharedBadge).x + 60, y: centre(sharedBadge).y + 40 });
+      await shared.page.waitForTimeout(100);
+      const stays = await box(badge(shared.page));
+      near(stays.x, sharedBadge.x, 0.5);
+      near(stays.y, sharedBadge.y, 0.5);
+      // (Its click still opens the read-only note.)
+      await badge(shared.page).click();
+      await shared.page.locator(".card").waitFor();
+      expect(await shared.page.locator(".card .actions .primary, .card .actions .quiet").first().textContent()).toMatch(/Close/);
+      // Import to edit: the pin comes with the note, and it can be moved there.
+      await shared.page.locator(".card .actions button").first().click();
+      await shared.page.locator(".import-shared").click();
+      await shared.page.waitForTimeout(200);
+      expect(await pinOf(shared.page)).toEqual({ dx: 33, dy: -17 });
+      const mine = await box(badge(shared.page));
+      await dragTo(shared.page, mine, { x: centre(mine).x + 10, y: centre(mine).y + 10 });
+      expect(await pinOf(shared.page)).toEqual({ dx: 43, dy: -7 });
+      expect(shared.errors).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps a stored offset far outside the zone inside it when drawn, without changing the note, and lets the pin be pulled back", async () => {
+      const { page, errors } = await withNote();
+      const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+      const m = await box(mark(page));
+      const far = JSON.parse(JSON.stringify(doc));
+      far.notes[0].id = "far";
+      far.notes[0].pin = { dx: 9000, dy: -9000 };
+      expect((await page.evaluate((text) => (window as any).overlay.importNotes(text), JSON.stringify(far))).ok).toBe(true);
+      await page.waitForTimeout(200);
+      const at = await pinAt(page, 2);
+      // (The second note has the same mark, drawn on the same place.)
+      near(at.x, m.width + 48, 1.5);
+      near(at.y, -48, 1.5);
+      expect((await pinOf(page, 1))!.dx).toBe(9000);
+      expect(errors).toEqual([]);
+    });
+
+    it("does not start from a mark, and not while a session is on", async () => {
+      const { page, errors } = await withNote();
+      const m = await box(mark(page));
+      // A press on the mark itself (idle) goes through to the page: the dragged-over page is not moved or selected.
+      const before = await box(badge(page));
+      await dragTo(page, { x: m.x + m.width / 2, y: m.y + m.height / 2, width: 0, height: 0 }, { x: m.x + m.width / 2 + 80, y: m.y + m.height / 2 + 40 });
+      near((await box(badge(page))).x, before.x, 0.5);
+      expect(await pinOf(page)).toBeUndefined();
+      // During an adding session a press on the badge is not a drag either.
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      const b = await box(badge(page));
+      await page.mouse.move(centre(b).x, centre(b).y);
+      await page.mouse.down();
+      await page.mouse.move(centre(b).x + 40, centre(b).y + 40, { steps: 4 });
+      await page.mouse.up();
+      expect(await pinOf(page)).toBeUndefined();
+      expect(errors).toEqual([]);
+    });
+  });
+
   describe("the comment box, the open note, the list and the import panel", () => {
     const offscreen = (r: Rect, size = VIEW) => r.x < 7.5 || r.y < 7.5 || r.x + r.width > size.width - 7.5 || r.y + r.height > size.height - 7.5;
 
