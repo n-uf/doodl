@@ -17,6 +17,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ImageAnnotation,
+  type ImageAnnotationLayout,
   type ImageAnnotationProps,
 } from "../image-annotation";
 import type { PageAnnotationController } from "../page-annotation-controller";
@@ -103,6 +104,7 @@ interface Harness {
   log: DrawShape[][];
   errors: number[];
   loads: Array<{ width: number; height: number }>;
+  layouts: ImageAnnotationLayout[];
   controllerRef: React.MutableRefObject<PageAnnotationController | null>;
   rerender(next?: Partial<ImageAnnotationProps>): void;
   /** Resize the container the image fits. */
@@ -134,32 +136,59 @@ function Controlled(props: Partial<ImageAnnotationProps> & { log: DrawShape[][] 
   );
 }
 
+interface MountOptions {
+  containerWidth?: number;
+  /** The host's CSS instead of a plain width (a shrink-to-fit parent, ...). */
+  hostCss?: string;
+  /** No `shapes` prop: the layer keeps the shapes itself. */
+  uncontrolled?: boolean;
+}
+
 function mount(
-  initial: Partial<ImageAnnotationProps> & { containerWidth?: number } = {},
+  initial: Partial<ImageAnnotationProps> & MountOptions = {},
 ): Harness {
   const host = document.createElement("div");
-  host.style.width = `${initial.containerWidth ?? 400}px`;
+  if (initial.hostCss) host.style.cssText = initial.hostCss;
+  else host.style.width = `${initial.containerWidth ?? 400}px`;
   document.body.appendChild(host);
   const root = createRoot(host);
   const log: DrawShape[][] = [];
   const errors: number[] = [];
   const loads: Array<{ width: number; height: number }> = [];
+  const layouts: ImageAnnotationLayout[] = [];
   const controllerRef: React.MutableRefObject<PageAnnotationController | null> = {
     current: null,
   };
+  const uncontrolled = initial.uncontrolled === true;
   let props: Partial<ImageAnnotationProps> = { ...initial };
-  delete (props as { containerWidth?: number }).containerWidth;
+  delete (props as MountOptions).containerWidth;
+  delete (props as MountOptions).hostCss;
+  delete (props as MountOptions).uncontrolled;
 
   const render = (): void => {
     flushSync(() =>
       root.render(
-        <Controlled
-          log={log}
-          controllerRef={controllerRef}
-          onError={() => errors.push(1)}
-          onLoad={(size) => loads.push(size)}
-          {...props}
-        />,
+        uncontrolled ? (
+          <ImageAnnotation
+            src={SRC}
+            alt="A grid"
+            controllerRef={controllerRef}
+            onError={() => errors.push(1)}
+            onLoad={(size) => loads.push(size)}
+            onLayout={(layout) => layouts.push(layout)}
+            onShapesChange={(next) => log.push(next)}
+            {...props}
+          />
+        ) : (
+          <Controlled
+            log={log}
+            controllerRef={controllerRef}
+            onError={() => errors.push(1)}
+            onLoad={(size) => loads.push(size)}
+            onLayout={(layout) => layouts.push(layout)}
+            {...props}
+          />
+        ),
       ),
     );
   };
@@ -170,6 +199,7 @@ function mount(
     log,
     errors,
     loads,
+    layouts,
     controllerRef,
     rerender: (next) => {
       props = { ...props, ...next };
@@ -502,5 +532,314 @@ describe("ImageAnnotation: modes", () => {
     await nextFrames();
     expect(canvasOf(h)).toBeNull();
     expect(imgOf(h).getBoundingClientRect().width).toBeCloseTo(200, 1);
+  });
+});
+
+/** Sample the image's width over several frames: the size must not drift. */
+async function widthsOverFrames(h: Harness, frames = 8): Promise<number[]> {
+  const seen: number[] = [];
+  for (let i = 0; i < frames; i++) {
+    await nextFrames(2);
+    seen.push(imgOf(h).getBoundingClientRect().width);
+  }
+  return seen;
+}
+
+describe("ImageAnnotation: parents that shrink to their content, zoom is stable", () => {
+  // The natural width is the fit where the parent sizes itself to its content
+  const SHRINK: Array<[string, string]> = [
+    ["inline-block", "display:inline-block"],
+    ["float", "float:left"],
+    ["absolute, no width", "position:absolute;left:0;top:0"],
+    ["inline-flex column, centred", "display:inline-flex;flex-direction:column;align-items:center"],
+    ["table cell", "display:table-cell"],
+    ["fit-content", "width:fit-content"],
+  ];
+  for (const [name, css] of SHRINK) {
+    for (const zoom of [2, 0.5]) {
+      it(`${name}, zoom ${zoom}: the image is natural width x zoom and stays there`, async () => {
+        const h = mount({ hostCss: css, zoom, shapes: [redRect(100, 75, 100, 50)] });
+        await ready(h);
+        const expected = NAT_W * zoom;
+        const seen = await widthsOverFrames(h);
+        for (const w of seen) expect(w).toBeCloseTo(expected, 1);
+        expectSameBox(h);
+        expectRedRectAligned(canvasOf(h)!);
+        // the fit box is the natural width: only the zoomed stage differs
+        expect(h.layouts.at(-1)?.scale).toBeCloseTo(zoom, 3);
+        expect(h.layouts.length).toBeLessThanOrEqual(3);
+      });
+    }
+  }
+
+  it("a centred flex column that fills its parent: the fit is the parent's width", async () => {
+    const h = mount({
+      hostCss: "width:500px;display:flex;flex-direction:column;align-items:center",
+      zoom: 2,
+    });
+    await ready(h);
+    for (const w of await widthsOverFrames(h)) expect(w).toBeCloseTo(1000, 1);
+  });
+
+  it("zoom 1 in an inline-block parent is the natural width", async () => {
+    const h = mount({ hostCss: "display:inline-block" });
+    await ready(h);
+    for (const w of await widthsOverFrames(h, 4)) expect(w).toBeCloseTo(NAT_W, 1);
+  });
+});
+
+describe("ImageAnnotation: a hidden container", () => {
+  it("keeps the layer, its shapes, undo and the controller while hidden and shown again", async () => {
+    const h = mount({ containerWidth: 300, tool: "rect", uncontrolled: true });
+    await ready(h);
+    const controller = h.controllerRef.current!;
+    expect(controller).toBeTruthy();
+    await drag(h, { x: 30, y: 20 }, { x: 150, y: 100 });
+    expect(controller.getShapes()).toHaveLength(1);
+    expect(controller.canUndo()).toBe(true);
+
+    h.host.style.display = "none";
+    await nextFrames(5);
+    expect(h.controllerRef.current).toBe(controller);
+    expect(canvasOf(h)).not.toBeNull();
+    expect(controller.getShapes()).toHaveLength(1);
+
+    h.host.style.display = "";
+    await nextFrames(5);
+    expect(h.controllerRef.current).toBe(controller);
+    expect(controller.getShapes()).toHaveLength(1);
+    expect(controller.canUndo()).toBe(true);
+    expectSameBox(h);
+
+    // undo still works after being shown again
+    expect(controller.undo()).toBe(true);
+    expect(controller.getShapes()).toHaveLength(0);
+    expect(controller.redo()).toBe(true);
+
+    // shown at another width: it follows, the controller and shapes are the same
+    // (a size change re-attaches the canvas, as a PDF zoom does, which starts a
+    // fresh undo history: that is the page layer's behaviour, not this test's subject)
+    h.setWidth(150);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 150);
+    expect(h.controllerRef.current).toBe(controller);
+    expect(controller.getShapes()).toHaveLength(1);
+  });
+
+  it("hidden from the start: the layer mounts at the natural width, then follows the real width", async () => {
+    const h = mount({ hostCss: "width:200px;display:none", uncontrolled: true });
+    const canvas = await until(() => canvasOf(h));
+    expect(canvas).toBeTruthy();
+    const controller = h.controllerRef.current;
+    expect(controller).toBeTruthy();
+    expect(h.layouts.at(-1)?.width).toBe(NAT_W);
+
+    h.host.style.display = "";
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 200);
+    expect(h.controllerRef.current).toBe(controller);
+    expectSameBox(h);
+  });
+});
+
+describe("ImageAnnotation: maxHeight", () => {
+  it("fits both the width and a pixel maxHeight, keeping the aspect ratio", async () => {
+    const h = mount({ containerWidth: 600, maxHeight: 150 });
+    await ready(h);
+    await until(() => Math.abs(imgOf(h).getBoundingClientRect().width - 200) < 0.5);
+    const img = imgOf(h).getBoundingClientRect();
+    expect(img.width).toBeCloseTo(200, 0);
+    expect(img.height).toBeCloseTo(150, 0);
+    expectSameBox(h);
+    expect(h.layouts.at(-1)).toMatchObject({ width: 200, height: 150 });
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.5, 3);
+  });
+
+  it("the width wins when it is the smaller one, and a CSS length works", async () => {
+    const h = mount({ containerWidth: 100, maxHeight: 500 });
+    await ready(h);
+    expect(imgOf(h).getBoundingClientRect().width).toBeCloseTo(100, 0);
+    // 20vh at 400:300 is 4/3 of that wide; the container is 100, so the width wins
+    const vh = window.innerHeight / 5;
+    h.rerender({ maxHeight: "20vh" });
+    await nextFrames(4);
+    expect(imgOf(h).getBoundingClientRect().width).toBeCloseTo(100, 0);
+    // a wide container: the height limit wins
+    h.setWidth(1000);
+    await until(() =>
+      Math.abs(imgOf(h).getBoundingClientRect().height - vh) < 1.5,
+    );
+    expect(imgOf(h).getBoundingClientRect().width).toBeCloseTo((vh * 4) / 3, 0);
+  });
+
+  it("combines with zoom and still draws in image pixels", async () => {
+    const h = mount({ containerWidth: 600, maxHeight: 150, zoom: 2, tool: "rect" });
+    await ready(h);
+    await until(() => Math.abs(imgOf(h).getBoundingClientRect().width - 400) < 1);
+    await ready(h);
+    await drag(h, { x: 40, y: 30 }, { x: 200, y: 150 });
+    const r = rectOf(h.log.at(-1)![0]);
+    expect(r.x).toBeCloseTo(40, 0);
+    expect(r.y).toBeCloseTo(30, 0);
+    expect(r.width).toBeCloseTo(160, 0);
+    expect(r.height).toBeCloseTo(120, 0);
+  });
+});
+
+describe("ImageAnnotation: onLayout and children", () => {
+  it("reports the scale and the stage size when the size changes", async () => {
+    const h = mount({ containerWidth: 200 });
+    await ready(h);
+    expect(h.layouts.at(-1)).toMatchObject({ width: 200, height: 150 });
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.5, 3);
+
+    h.setWidth(400);
+    await until(() => h.layouts.at(-1)?.width === 400);
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(1, 3);
+    h.rerender({ zoom: 2 });
+    await until(() => h.layouts.at(-1)?.width === 800);
+    expect(h.layouts.at(-1)).toMatchObject({ width: 800, height: 600 });
+    const count = h.layouts.length;
+    await nextFrames(4);
+    expect(h.layouts.length).toBe(count); // no change, no call
+  });
+
+  it("children sit in the stage's box above the canvas and do not block drawing", async () => {
+    const h = mount({
+      containerWidth: 200,
+      tool: "rect",
+      children: (
+        <div
+          data-testid="pin"
+          style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+        >
+          <div
+            data-testid="hotspot"
+            style={{
+              position: "absolute",
+              left: 150,
+              top: 100,
+              width: 30,
+              height: 30,
+              pointerEvents: "auto",
+            }}
+          />
+        </div>
+      ),
+    });
+    const canvas = await ready(h);
+    const box = canvas.getBoundingClientRect();
+    const pin = h.host.querySelector('[data-testid="pin"]') as HTMLElement;
+    expect(pin.getBoundingClientRect().width).toBeCloseTo(box.width, 1);
+    expect(pin.getBoundingClientRect().left).toBeCloseTo(box.left, 1);
+    // the pin covers the image but the click goes to the canvas...
+    expect(document.elementFromPoint(box.left + 50, box.top + 50)).toBe(canvas);
+    // ...except on a child that opts in
+    expect(
+      document.elementFromPoint(box.left + 160, box.top + 110),
+    ).toBe(h.host.querySelector('[data-testid="hotspot"]'));
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    expect(rectOf(h.log.at(-1)![0]).width).toBeCloseTo(160, 0);
+  });
+});
+
+describe("ImageAnnotation: images with no natural size", () => {
+  const origW = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth")!;
+  const origH = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalHeight")!;
+  beforeEach(() => {
+    // Firefox (and the spec) report 0 for an SVG with no width and height
+    const zeroForSvg = (orig: PropertyDescriptor) => ({
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return this.src.startsWith("data:image/svg") ? 0 : orig.get!.call(this);
+      },
+    });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", zeroForSvg(origW));
+    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", zeroForSvg(origH));
+  });
+  afterEach(() => {
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", origW);
+    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", origH);
+  });
+
+  const svg = (attrs: string): string =>
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" ${attrs}><rect width="100%" height="100%" fill="#9cf"/></svg>`,
+    );
+
+  it("uses the viewBox when it can be read, and it is not an error", async () => {
+    const h = mount({ containerWidth: 300, src: svg('viewBox="0 0 200 100"') });
+    await ready(h);
+    expect(h.errors).toHaveLength(0);
+    expect(h.loads).toEqual([{ width: 200, height: 100 }]);
+    expect(imgOf(h).getBoundingClientRect().height).toBeCloseTo(150, 0);
+    expectSameBox(h);
+  });
+
+  it("falls back to 300 x 150 with no viewBox", async () => {
+    const h = mount({ containerWidth: 300, src: svg("") });
+    await ready(h);
+    expect(h.errors).toHaveLength(0);
+    expect(h.loads).toEqual([{ width: 300, height: 150 }]);
+    expectSameBox(h);
+  });
+
+  it("a real failure is still an error", async () => {
+    const h = mount({ src: "data:image/png;base64,AAAA" });
+    await until(() => h.errors.length > 0);
+    expect(canvasOf(h)).toBeNull();
+  });
+});
+
+describe("ImageAnnotation: accessibility and img attributes", () => {
+  it("an empty alt that fails to load shows nothing exposed to assistive technology", async () => {
+    const h = mount({ src: "data:image/png;base64,AAAA", alt: "" });
+    await until(() => h.errors.length > 0);
+    await nextFrames();
+    const box = h.host.querySelector("[data-doodl-image-error]")!;
+    expect(box.getAttribute("aria-hidden")).toBe("true");
+    expect(box.getAttribute("role")).toBeNull();
+    expect(h.host.querySelector('[role="img"]')).toBeNull();
+  });
+
+  it("annotationsLabel names the stage as a group", async () => {
+    const h = mount({ containerWidth: 200, annotationsLabel: "Photo with 0 marks" });
+    await ready(h);
+    const group = h.host.querySelector('[role="group"]')!;
+    expect(group.getAttribute("aria-label")).toBe("Photo with 0 marks");
+    expect(group.contains(imgOf(h))).toBe(true);
+    expect(group.contains(canvasOf(h))).toBe(true);
+  });
+
+  it("passes crossOrigin, referrerPolicy, loading and decoding to the img", async () => {
+    const h = mount({
+      containerWidth: 200,
+      crossOrigin: "anonymous",
+      referrerPolicy: "no-referrer",
+      loading: "eager",
+      decoding: "async",
+    });
+    await ready(h);
+    const img = imgOf(h);
+    expect(img.crossOrigin).toBe("anonymous");
+    expect(img.referrerPolicy).toBe("no-referrer");
+    expect(img.loading).toBe("eager");
+    expect(img.decoding).toBe("async");
+  });
+
+  it("className and style go to the wrapper, shapeStyle to new shapes", async () => {
+    const h = mount({
+      containerWidth: 200,
+      tool: "rect",
+      className: "wrap-me",
+      style: { outline: "1px solid red" },
+      shapeStyle: { fill: "#00ff00", stroke: "#00ff00", strokeWidth: 3 },
+    });
+    await ready(h);
+    const wrapper = h.host.querySelector("[data-doodl-image-annotation]") as HTMLElement;
+    expect(wrapper.className).toBe("wrap-me");
+    expect(wrapper.style.outline).toContain("red");
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const shape = h.log.at(-1)![0] as unknown as { style: { fill: string } };
+    expect(shape.style.fill).toBe("#00ff00");
   });
 });
