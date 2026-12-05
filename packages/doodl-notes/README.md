@@ -77,9 +77,12 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 ## Use it
 
-The overlay is one small bar, the **dock**, at the bottom right of the page: **Add note** (the one filled
-button), "N notes" (hidden at 0, with an amber dot when a note is not found) and, once there are notes, **Copy for
-agent** with an arrow for the rest (a "⋯" menu when there are none).
+The overlay is one small bar, the **dock**, at the bottom right of the page (it can be moved, see below). It is icons
+only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
+dots) that moves it; **+** (Add note, the one filled button; its tooltip names the key); the notes list, a list icon
+with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
+notes, **share** (the three connected circles: Copy share link), **Copy for agent** (the copy icon with a sparkle) and
+**▾** for the rest (a "⋯" menu when there are none).
 
 1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
    the drawing bar, with the tools Pen, Oval, Box and Highlight (P, O, B and H), six colour dots (1 to 6: red, orange,
@@ -100,10 +103,11 @@ agent** with an arrow for the rest (a "⋯" menu when there are none).
    opened and read (its button says Close), not changed. The "N notes" button lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
-4. Once there are notes, "Copy for agent" copies the brief to the clipboard (the button says "Copied" for a moment).
-   Its arrow opens the rest: "Download brief (.md)", "Copy share link" (see "Share by a link"), "Download notes file
-   (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the "Keyboard
-   shortcuts" switch.
+4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check for a moment, and a
+   screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
+   messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
+   "Download notes file (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
+   "Keyboard shortcuts" switch.
 5. "Import notes…" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or

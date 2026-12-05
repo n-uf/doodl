@@ -16,8 +16,9 @@
  *   !important one. (`all` leaves custom properties alone; the colours and the
  *   font are set !important too, or the reset would win over them.);
  * - the `@media print` rule comes after the display rule, so it wins at equal weight;
- * - `.dock` is the bar at the bottom right (`.group`s of buttons: `.launcher`, `.notes-list` with its `.warn`
- *   dot, the `.split` of `.copy` and `.handoff`, `.more`; while adding the `.tool`s, the `.swatch`es and `.done`),
+ * - `.dock` is the bar, by default at the bottom right (a `.grip`, then `.group`s of square icon buttons: `.launcher`,
+ *   `.notes-list` with its `.count` and `.warn` dot, `.share`, the `.split` of `.copy` and `.handoff`, `.more`; while
+ *   adding the `.tool`s, the `.swatch`es and `.done`); `.grip` is the handle of the dock and of each box, `.head` a box's header,
  *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. Those, the list, the import panel and the toast are in `.stack`, one column 8 px above the dock (the toast on top), so none covers another; `--doodl-notes-ring` is the 1 px ring of a colour dot (it brings the yellow to 3:1 on the light dock);
  * - `.notes`: the layer sets the width to the page's own scroll width, so notes
  *   never add a horizontal scrollbar. The height stays 0 and is never clipped:
@@ -80,7 +81,9 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .quiet{color:var(--doodl-notes-fg)}
 .split{display:flex}
 .split .copy{border-radius:8px 0 0 8px}
-.split .handoff{width:28px;padding:0;border-radius:0 8px 8px 0}
+.dock .launcher,.dock .notes-list,.dock .share,.dock .copy,.dock .more{width:36px;padding:0}
+.split .handoff{width:32px;padding:0;border-radius:0 8px 8px 0}
+.count{position:absolute;right:1px;bottom:1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);font:700 10px/15px system-ui,sans-serif;text-align:center}
 .warn{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--doodl-notes-warn);box-shadow:0 0 0 2px var(--doodl-notes-bg)}
 .dock .tool{width:36px;padding:0;background:transparent;color:var(--doodl-notes-fg)}
 .dock .tool:hover{background:rgba(128,128,128,.16)}

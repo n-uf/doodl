@@ -177,7 +177,7 @@ describe("the note's everyday use", () => {
 
   it("writes the shortcuts on the buttons and in the tooltips", async () => {
     const { page } = await open();
-    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add a note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add note \((Alt\+Shift\+D|⌥⇧D)\)$/);
     await startDrawing(page);
     expect(await page.locator('[data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
     expect(await page.locator('[data-tool="ellipse"]').getAttribute("title")).toBe("Oval (O)");
@@ -192,7 +192,7 @@ describe("the note's everyday use", () => {
       (window as any).doodlNotesApi.mount({ toggleKey: "Ctrl+." });
       return document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".launcher")!.getAttribute("title");
     });
-    expect(label).toMatch(/^Add a note \((Ctrl\+\.|⌃\.)\)$/);
+    expect(label).toMatch(/^Add note \((Ctrl\+\.|⌃\.)\)$/);
   });
 
   it("names everything a person using a screen reader or the keyboard meets", async () => {
