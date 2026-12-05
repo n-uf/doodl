@@ -1776,6 +1776,32 @@ export class Doodl {
   }
 
   /**
+   * Change the cap on the device pixel ratio the canvas buffer is sized by (the
+   * `performanceConfig.rendering.maxDevicePixelRatio` option; `undefined` or a
+   * value that is not a positive finite number: no cap). The buffer is resized
+   * and everything is redrawn at once; the shapes, the selection and the
+   * history are untouched, and so are the CSS size and pointer input.
+   */
+  setMaxDevicePixelRatio(ratio: number | undefined): void {
+    this._renderDriver.setMaxDevicePixelRatio(ratio);
+  }
+
+  /**
+   * Change the thinnest a stroke is drawn, in CSS pixels (the `minStrokePx`
+   * option; `undefined`, 0 or a value that is not a positive finite number: no
+   * floor). Display only: stored widths are not changed. The marks are redrawn
+   * and hit tests use the new width.
+   */
+  setMinStrokePx(px: number | undefined): void {
+    this._minStrokePx =
+      px !== undefined && Number.isFinite(px) && px > 0 ? px : 0;
+    this._renderDriver.setMinStrokePx(this._minStrokePx);
+    // Drawn stroke widths changed: so did the indexed bounds (as in `setScale`)
+    this._spatialIndex.rebuild(this._shapes);
+    this._requestRender();
+  }
+
+  /**
    * Set canvas dimensions (logical CSS pixels)
    *
    * This properly handles DPR for crisp Retina rendering.
