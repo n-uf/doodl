@@ -31,8 +31,6 @@ export type GetBoundsFunc<T extends SpatialItem> = (item: T) => Bounds;
 export interface SpatialIndexOptions {
   /** Cell size in pixels (default: 100) */
   cellSize?: number;
-  /** Rebuild index after this many incremental updates (default: 50) */
-  rebuildThreshold?: number;
 }
 
 // =============================================================================
@@ -48,13 +46,10 @@ export class SpatialIndex<T extends SpatialItem> {
   private _itemCells = new Map<string, string[]>();
   private _cellSize: number;
   private _getBounds: GetBoundsFunc<T>;
-  private _updateCount = 0;
-  private _rebuildThreshold: number;
 
   constructor(getBounds: GetBoundsFunc<T>, options: SpatialIndexOptions = {}) {
     this._getBounds = getBounds;
     this._cellSize = options.cellSize ?? 100;
-    this._rebuildThreshold = options.rebuildThreshold ?? 50;
   }
 
   // ===========================================================================
@@ -85,8 +80,6 @@ export class SpatialIndex<T extends SpatialItem> {
       }
       cell.add(item.id);
     }
-
-    this._updateCount++;
   }
 
   /**
@@ -117,16 +110,10 @@ export class SpatialIndex<T extends SpatialItem> {
    * Rebuild entire index from items array
    */
   rebuild(items: T[]): void {
-    this._cells.clear();
-    this._items.clear();
-    this._itemCells.clear();
-    this._updateCount = 0;
-
+    this.clear();
     for (const item of items) {
       this.upsert(item);
     }
-    // Reset update count since we just rebuilt
-    this._updateCount = 0;
   }
 
   /**
@@ -136,7 +123,6 @@ export class SpatialIndex<T extends SpatialItem> {
     this._cells.clear();
     this._items.clear();
     this._itemCells.clear();
-    this._updateCount = 0;
   }
 
   // ===========================================================================
@@ -159,33 +145,6 @@ export class SpatialIndex<T extends SpatialItem> {
         results.push(item);
       }
     }
-    return results;
-  }
-
-  /**
-   * Query items that might intersect a rectangle
-   * Returns candidate items - caller should do precise intersection testing
-   */
-  queryRect(rect: Bounds): T[] {
-    const cellKeys = this._getCellsForBounds(rect);
-    const seen = new Set<string>();
-    const results: T[] = [];
-
-    for (const key of cellKeys) {
-      const cell = this._cells.get(key);
-      if (!cell) continue;
-
-      for (const id of cell) {
-        if (seen.has(id)) continue;
-        seen.add(id);
-
-        const item = this._items.get(id);
-        if (item) {
-          results.push(item);
-        }
-      }
-    }
-
     return results;
   }
 
@@ -215,44 +174,6 @@ export class SpatialIndex<T extends SpatialItem> {
    */
   get size(): number {
     return this._items.size;
-  }
-
-  // ===========================================================================
-  // PUBLIC API - MAINTENANCE
-  // ===========================================================================
-
-  /**
-   * Check if rebuild is recommended based on update count
-   */
-  shouldRebuild(): boolean {
-    return this._updateCount >= this._rebuildThreshold;
-  }
-
-  /**
-   * Get current update count since last rebuild
-   */
-  getUpdateCount(): number {
-    return this._updateCount;
-  }
-
-  /**
-   * Get number of cells currently in use
-   */
-  getCellCount(): number {
-    return this._cells.size;
-  }
-
-  /**
-   * Set cell size (triggers rebuild if items exist)
-   */
-  setCellSize(size: number): void {
-    if (size === this._cellSize) return;
-    this._cellSize = size;
-
-    if (this._items.size > 0) {
-      const items = this.getAll();
-      this.rebuild(items);
-    }
   }
 
   // ===========================================================================
