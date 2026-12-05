@@ -178,6 +178,31 @@ export interface Note {
    * is not `#rrggbb` is dropped on reading, so the note reads as red.
    */
   color?: string;
+  /**
+   * Where the person dragged the pin (the numbered badge), as an offset from where it sits by default (the mark's
+   * top-left corner), in anchor px like the marks (the overlay scales it with them). Optional and additive: a note
+   * without one has its pin at the default place, and a value that is not two finite numbers of sane size is dropped
+   * on reading, so an older file or link, and one that was edited by hand, still loads. The overlay keeps the pin
+   * within 48 px of the mark's box and on screen.
+   */
+  pin?: NotePin;
+}
+
+/** The offset of a note's pin from its default place, in anchor px. */
+export interface NotePin {
+  dx: number;
+  dy: number;
+}
+
+/** The largest offset read from a file: the overlay keeps a pin within 48 px of its mark, so anything far bigger is not from it. */
+const MAX_PIN_OFFSET = 10_000;
+
+/** A pin offset from a file: two finite numbers within `MAX_PIN_OFFSET`, else nothing (never an error). */
+function readPin(value: unknown): NotePin | undefined {
+  if (!isRecord(value)) return undefined;
+  const { dx, dy } = value;
+  const sane = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_PIN_OFFSET;
+  return sane(dx) && sane(dy) ? { dx, dy } : undefined;
 }
 
 export interface NotesPage {
@@ -450,7 +475,7 @@ function requireArray(value: unknown, path: string): unknown[] {
 export const FORMAT_KEYS = {
   document: ["format", "version", "shapeVersion", "page", "notes", "unsupported"],
   page: ["url", "title", "exportedAt"],
-  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color"],
+  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color", "pin"],
   viewport: ["width", "height", "dpr", "scrollY"],
   target: ["selectors", "fingerprint", "box", "element"],
   box: ["x", "y", "width", "height"],
@@ -584,6 +609,9 @@ function validateNote(value: unknown, path: string): Note {
   }
   // The colour goes into styles, so only `#rrggbb` is kept; anything else reads as the default, like `status`.
   if (typeof raw.color === "string" && /^#[0-9a-f]{6}$/i.test(raw.color)) note.color = raw.color;
+  // The pin's offset is cosmetic: a value that is not two sane numbers is dropped, and the pin sits at its default place.
+  const pin = readPin(raw.pin);
+  if (pin) note.pin = pin;
   return { ...note, ...extras(raw, FORMAT_KEYS.note) };
 }
 
