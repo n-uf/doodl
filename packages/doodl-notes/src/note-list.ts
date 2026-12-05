@@ -35,6 +35,8 @@ export interface NoteListOptions extends NoteListData {
   onPick(id: string): void;
   /** The × button was pressed. */
   onClose(): void;
+  /** The person is moving the panel (at every step of a drag, and when it ends): what keeps clear of it is placed again. */
+  onMoved?(): void;
 }
 
 export interface NoteList {
@@ -49,7 +51,7 @@ export interface NoteList {
   rect(): DOMRect;
 }
 
-export function openNoteList({ doc, root, onPick, onClose, ...first }: NoteListOptions): NoteList {
+export function openNoteList({ doc, root, onPick, onClose, onMoved, ...first }: NoteListOptions): NoteList {
   let rows: HTMLButtonElement[] = [];
   const count = el<HTMLSpanElement>(doc, "span", { className: "muted" });
   const grip = gripFor(doc, "Move the list of notes");
@@ -86,7 +88,7 @@ export function openNoteList({ doc, root, onPick, onClose, ...first }: NoteListO
   render(first);
   root.append(list);
   // (The list scrolls, and its scrollbar is its own edge: only the header moves it.)
-  const move = movable(list, { grip, handles: [head], frame: false });
+  const move = movable(list, { grip, handles: [head], frame: false, moved: () => onMoved?.() });
   (rows[0] ?? close).focus({ preventScroll: true });
   return {
     destroy() {
