@@ -20,7 +20,9 @@ interface Handle {
 }
 type W = Window & {
   overlay?: Handle;
-  __keys: Array<{ key: string; code: string; prevented: boolean; target: string }>;
+  __keys: unknown[];
+  /** What the site's window listener saw, with `prevented` read now (after every listener has run). */
+  __keyLog(): Array<{ key: string; code: string; prevented: boolean; target: string }>;
   __captured: number;
   __slash: number;
   __help: number;
@@ -149,6 +151,12 @@ describe("the overlay's keys and the site's inputs", () => {
       read: (p) => p.evaluate(() => (document.getElementById("closed") as unknown as { input: HTMLInputElement }).input.value),
       accepts: /./,
     },
+    {
+      name: "input in a closed shadow root inside an open one",
+      focus: (p) => p.evaluate(() => (document.getElementById("nested") as unknown as { inner: { input: HTMLElement } }).inner.input.focus()),
+      read: (p) => p.evaluate(() => (document.getElementById("nested") as unknown as { inner: { input: HTMLInputElement } }).inner.input.value),
+      accepts: /./,
+    },
     { name: "input in an iframe", focus: (p) => p.frameLocator("#frame").locator("#inner").focus(), read: (p) => p.frameLocator("#frame").locator("#inner").inputValue(), accepts: /./ },
   ];
   const KEYS = ["p", "o", "b", "h", "1", "2", "3", "4", "5", "6", "?", "/"];
@@ -200,35 +208,68 @@ describe("the overlay's keys and the site's inputs", () => {
     },
   ];
 
+  /**
+   * Cells where the CORE's keyboard driver prevents Escape. While a draw session lives, the core listens on the window
+   * for undo, delete and Escape, and its own guard does not know a `role="textbox"`, a field in a closed shadow root or
+   * a link, so it calls `preventDefault` on an Esc the page should have had untouched. The overlay does nothing wrong
+   * there: its own checks (the matrix below) hold in those cells too, and only the "nobody prevented Esc" check is a
+   * separate test that is marked `it.fails`. When the core follow-up (the same guard as the overlay's, filed for lane C)
+   * lands, those turn red ("expected to fail") and the entries are removed. The event's `defaultPrevented` is read
+   * after every listener has run (the page's log keeps the events), which is what makes the core's prevention visible.
+   */
+  const CORE_PREVENTS_ESCAPE = new Set<string>([
+    'adding | role="textbox"',
+    "adding | input in a closed shadow root",
+    "adding | input in a closed shadow root inside an open one",
+  ]);
+
+  /** Focus the target, press every key of the matrix, and say what the site saw. */
+  async function typeAt(page: Page, target: (typeof TARGETS)[number]) {
+    await target.focus(page);
+    if (target.accepts) {
+      // (Start from an empty field.)
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Delete");
+    }
+    const keys = [...KEYS, "Alt+Shift+D", ...(target.noEscape ? [] : ["Escape"])];
+    await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+    for (const key of keys) await page.keyboard.press(key);
+    return page.evaluate(() => (window as unknown as W).__keyLog());
+  }
+
   for (const { name: stateName, enter } of STATES) {
-    it(`leaves a site's inputs alone while the overlay is ${stateName}: keys arrive, are not prevented, type what was typed, change nothing`, async () => {
-      const { page, errors } = await open();
-      await enter(page);
-      const before = await snapshot(page);
-      for (const target of TARGETS) {
-        await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
-        await target.focus(page);
+    for (const target of TARGETS) {
+      const cell = `${stateName} | ${target.name}`;
+      it(`${cell}: the overlay leaves the site's input alone (keys arrive, type what was typed, change nothing, the overlay prevents nothing)`, async () => {
+        const { page, errors } = await open();
+        await enter(page);
+        const before = await snapshot(page);
+        const seen = await typeAt(page, target);
+        expect(await snapshot(page), "the overlay").toEqual(before);
         if (target.accepts) {
-          // (Start from an empty field.)
-          await page.keyboard.press("Control+A");
-          await page.keyboard.press("Delete");
+          expect(await target.read(page), "the value").toBe(KEYS.filter((key) => target.accepts?.test(key)).join(""));
         }
-        const keys = [...KEYS, "Alt+Shift+D", ...(target.noEscape ? [] : ["Escape"])];
-        const typed = KEYS.filter((key) => target.accepts?.test(key)).join("");
-        await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
-        for (const key of keys) await page.keyboard.press(key);
-        expect(await snapshot(page), `${target.name}: the overlay`).toEqual(before);
-        if (target.accepts) expect(await target.read(page), `${target.name}: the value`).toBe(typed);
         // The iframe's keys never reach this document at all (and nothing threw); everything else reached the page.
         if (target.name !== "input in an iframe") {
-          const seen = await page.evaluate(() => (window as unknown as W).__keys);
-          for (const key of KEYS) expect(seen.some((entry) => entry.key === key), `${target.name}: the page saw "${key}"`).toBe(true);
-          expect(seen.some((entry) => entry.code === "KeyD" && entry.key.toLowerCase() === "d"), `${target.name}: the page saw Alt+Shift+D`).toBe(true);
-          expect(seen.filter((entry) => entry.prevented).map((entry) => entry.key), `${target.name}: nothing was prevented`).toEqual([]);
+          for (const key of KEYS) expect(seen.some((entry) => entry.key === key), `the page saw "${key}"`).toBe(true);
+          expect(seen.some((entry) => entry.code === "KeyD" && entry.key.toLowerCase() === "d"), "the page saw Alt+Shift+D").toBe(true);
+          // Everything but the one thing the core does (Esc, where it is listed above): the overlay's keys are never prevented.
+          const prevented = seen.filter((entry) => entry.prevented && !(CORE_PREVENTS_ESCAPE.has(cell) && entry.key === "Escape")).map((entry) => entry.key);
+          expect(prevented, "nothing but the core's Esc was prevented").toEqual([]);
         }
-      }
-      expect(await snapshot(page)).toEqual(before);
-      expect(errors).toEqual([]);
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+
+  // Expected failures: the core prevents Esc in these cells (see CORE_PREVENTS_ESCAPE).
+  for (const cell of CORE_PREVENTS_ESCAPE) {
+    const [stateName, targetName] = cell.split(" | ") as [string, string];
+    it.fails(`${cell}: nobody prevents Esc (CORE FOLLOW-UP: its keyboard driver does while a draw session lives)`, async () => {
+      const { page } = await open();
+      await STATES.find((state) => state.name === stateName)!.enter(page);
+      const seen = await typeAt(page, TARGETS.find((target) => target.name === targetName)!);
+      expect(seen.filter((entry) => entry.key === "Escape" && entry.prevented)).toEqual([]);
     });
   }
 
@@ -253,7 +294,7 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.locator(selector).focus();
       for (const key of ["p", "1", "?", "Escape"]) await page.keyboard.press(key);
       expect(await state(page)).toBe("idle");
-      const seen = await page.evaluate(() => (window as unknown as W).__keys.filter((entry) => !entry.prevented).map((entry) => entry.key));
+      const seen = await page.evaluate(() => (window as unknown as W).__keyLog().filter((entry) => !entry.prevented).map((entry) => entry.key));
       for (const key of ["p", "1", "?", "Escape"]) expect(seen).toContain(key);
 
       await page.keyboard.press("Alt+Shift+D");
@@ -270,6 +311,29 @@ describe("the overlay's keys and the site's inputs", () => {
       await waitState(page, "idle");
     });
   }
+
+  // Expected failure: with a draw session live, the core prevents Esc on a link too (CORE FOLLOW-UP, see CORE_PREVENTS_ESCAPE).
+  it.fails("adding | link: nobody prevents Esc (CORE FOLLOW-UP: its keyboard driver does while a draw session lives)", async () => {
+    const { page } = await open();
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+    await page.locator("#link").focus();
+    await page.keyboard.press("Escape");
+    const seen = await page.evaluate(() => (window as unknown as W).__keyLog());
+    expect(seen.filter((entry) => entry.key === "Escape" && entry.prevented)).toEqual([]);
+  });
+
+  // The overlay's side of the same: with the focus on a link, Esc is the page's. The overlay does not end the session.
+  it("adding | link: Esc is the page's, and the overlay keeps the session", async () => {
+    const { page } = await open();
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    await page.locator("#link").focus();
+    await page.keyboard.press("Escape");
+    expect(await state(page)).toBe("drawing");
+    expect((await page.evaluate(() => (window as unknown as W).__keyLog())).some((entry) => entry.key === "Escape")).toBe(true);
+  });
 
   // ── The switch: the site's, and the person's ──
   describe("with the shortcuts off", () => {

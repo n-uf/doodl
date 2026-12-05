@@ -273,18 +273,24 @@ describe("the note's everyday use", () => {
     const text = page.locator(".card .text");
     const before = (await text.boundingBox())!;
     await text.click();
-    // The field is in the same spot, as wide as the text, with a small Save button in its corner and no Cancel.
+    // The field is in the same spot, as wide as the text, with small Cancel (Esc) and Save buttons in its corner.
     const field = page.locator(".card textarea");
     expect(await field.inputValue()).toBe("Old words");
     const at = (await field.boundingBox())!;
     expect(Math.abs(at.x - before.x)).toBeLessThan(2);
     expect(Math.abs(at.width - before.width)).toBeLessThan(2);
     expect(Math.abs(at.y - before.y)).toBeLessThan(2);
-    const save = (await page.locator(".card .inline button").boundingBox())!;
+    const save = (await page.locator(".card .inline .primary").boundingBox())!;
+    const cancel = (await page.locator(".card .inline .quiet").boundingBox())!;
     expect(save.x + save.width).toBeLessThanOrEqual(at.x + at.width);
     expect(save.y + save.height).toBeLessThanOrEqual(at.y + at.height);
-    expect(await page.locator(".card .inline button").textContent()).toMatch(/^Save(⌘↵|Ctrl\+Enter)$/);
-    expect(await page.getByRole("button", { name: /^Cancel/ }).count()).toBe(0);
+    // Cancel is to the left of Save, in the same row, and quiet; the DOM order (the tab order) is the same.
+    expect(cancel.x + cancel.width).toBeLessThanOrEqual(save.x);
+    expect(Math.abs(cancel.y - save.y)).toBeLessThan(3);
+    expect(await page.locator(".card .inline .primary").textContent()).toMatch(/^Save(⌘↵|Ctrl\+Enter)$/);
+    expect(await page.locator(".card .inline .quiet").textContent()).toBe("CancelEsc");
+    expect(await page.locator(".card .inline .quiet").getAttribute("aria-keyshortcuts")).toBe("Escape");
+    expect(await page.locator(".card .inline button").evaluateAll((all) => all.map((b) => b.textContent!.replace(/(Esc|⌘↵|Ctrl\+Enter)$/, "")))).toEqual(["Cancel", "Save"]);
     expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "DoneEsc"]);
 
     // It grows with what is typed.
@@ -297,6 +303,15 @@ describe("the note's everyday use", () => {
     expect(await text.textContent()).toBe("Old words");
     expect((await notes(page))[0]!.comment).toBe("Old words");
     expect(await focused(page)).toBe("button.text");
+    // Cancel (the button) does the same as Esc: the edit is dropped, the text is as it was, and the focus is on it.
+    await text.click();
+    await page.locator(".card textarea").fill("Typed, then cancelled");
+    await page.locator(".card .inline .quiet").click();
+    expect(await text.textContent()).toBe("Old words");
+    expect((await notes(page))[0]!.comment).toBe("Old words");
+    expect(await page.locator(".card textarea").count()).toBe(0);
+    expect(await state(page)).toBe("viewing");
+    expect(await focused(page)).toBe("button.text");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
 
@@ -304,7 +319,7 @@ describe("the note's everyday use", () => {
     await page.locator(".badge").click();
     await page.keyboard.press("Enter");
     await page.locator(".card textarea").fill("New words");
-    await page.locator(".card .inline button").click();
+    await page.locator(".card .inline .primary").click();
     expect(await text.textContent()).toBe("New words");
     expect(await focused(page)).toBe("button.text");
 
@@ -842,7 +857,7 @@ describe("the note's everyday use", () => {
     expect(await done.locator("kbd").isVisible()).toBe(false);
     expect(await done.getAttribute("aria-keyshortcuts")).toBeNull();
     // Save has its own key, the comment box's buttons say theirs to a screen reader too.
-    expect(await page.locator(".card .inline button").getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
+    expect(await page.locator(".card .inline .primary").getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
     await page.keyboard.press("Escape");
     expect(await done.locator("kbd").isVisible()).toBe(true);
     await page.keyboard.press("Escape");
