@@ -132,9 +132,10 @@ describe("share links", () => {
 
   async function startDrawing(page: Page, tool?: "ellipse" | "rect"): Promise<void> {
     await page.keyboard.press("Alt+Shift+D");
-    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
-    // The tool chosen for one note stays chosen for the next: say which ("freehand" is the pen).
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state !== "idle");
+    // The tool chosen for one note stays chosen for the next (also Highlight): say which ("freehand" is the pen).
     await page.locator(`[data-tool="${tool ?? "freehand"}"]`).click();
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
   }
 
   /** One real note on the pricing button, and the link to it, copied with the "Copy link" button. */
