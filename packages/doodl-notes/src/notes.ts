@@ -173,6 +173,11 @@ export interface Note {
    * and resolves again. "unchecked" when absent.
    */
   status?: NoteStatus;
+  /**
+   * The colour of the marks and the badge, as `#rrggbb`. Optional: a note without one is red (`#e5484d`). A value that
+   * is not `#rrggbb` is dropped on reading, so the note reads as red.
+   */
+  color?: string;
 }
 
 export interface NotesPage {
@@ -445,7 +450,7 @@ function requireArray(value: unknown, path: string): unknown[] {
 export const FORMAT_KEYS = {
   document: ["format", "version", "shapeVersion", "page", "notes", "unsupported"],
   page: ["url", "title", "exportedAt"],
-  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status"],
+  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color"],
   viewport: ["width", "height", "dpr", "scrollY"],
   target: ["selectors", "fingerprint", "box", "element"],
   box: ["x", "y", "width", "height"],
@@ -577,6 +582,8 @@ function validateNote(value: unknown, path: string): Note {
   if (status !== undefined && (NOTE_STATUSES as readonly string[]).includes(status)) {
     note.status = status as NoteStatus;
   }
+  // The colour goes into styles, so only `#rrggbb` is kept; anything else reads as the default, like `status`.
+  if (typeof raw.color === "string" && /^#[0-9a-f]{6}$/i.test(raw.color)) note.color = raw.color;
   return { ...note, ...extras(raw, FORMAT_KEYS.note) };
 }
 
