@@ -1307,15 +1307,21 @@ export class Doodl {
 
   /** Remove a shape */
   removeShape(id: string): void {
-    const shapeToRemove = this._shapes.find((s) => s.id === id);
-    if (shapeToRemove) {
-      this._markShapeDirty(shapeToRemove);
+    this._removeShapes([id]);
+  }
+
+  /** Remove shapes as one undo step: what `removeShape` and `deleteSelected` share */
+  private _removeShapes(ids: string[]): void {
+    // Mark the shapes as dirty before removal and take them out of the spatial index
+    for (const id of ids) {
+      this._markShapeDirty(id);
       this._spatialIndex.remove(id);
     }
 
     this._pushUndo();
-    this._shapes = this._shapes.filter((s) => s.id !== id);
-    this._selectedIds.delete(id);
+    const removed = new Set(ids);
+    this._shapes = this._shapes.filter((s) => !removed.has(s.id));
+    for (const id of removed) this._selectedIds.delete(id);
     this._emit("shapesChange", this._shapes);
     this._emit("selectionChange", Array.from(this._selectedIds));
     this._emitStateChange();
@@ -1341,20 +1347,7 @@ export class Doodl {
   deleteSelected(): void {
     if (this._readOnly) return;
     if (this._selectedIds.size === 0) return;
-
-    // Mark selected shapes as dirty before removal and remove from spatial index
-    for (const id of this._selectedIds) {
-      this._markShapeDirty(id);
-      this._spatialIndex.remove(id);
-    }
-
-    this._pushUndo();
-    this._shapes = this._shapes.filter((s) => !this._selectedIds.has(s.id));
-    this._selectedIds.clear();
-    this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", []);
-    this._emitStateChange();
-    this._requestRender();
+    this._removeShapes([...this._selectedIds]);
   }
 
   // ===========================================================================
