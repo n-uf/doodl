@@ -16,7 +16,7 @@
  */
 
 import { cdp, userEvent } from "@vitest/browser/context";
-import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
+import { createDoodl, registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -241,6 +241,60 @@ describe("a gesture under way", () => {
     expect(await pressOn(h.link, "Backspace")).toBe(false);
     await endGesture();
     expect(shapes()).toHaveLength(1);
+  });
+});
+
+describe("a closed web component with the canvas and an input in the same root", () => {
+  it("Backspace, Delete and Ctrl+Z typed in the input edit the input and leave the drawing alone", async () => {
+    let root!: ShadowRoot;
+    class Board extends HTMLElement {
+      constructor() {
+        super();
+        root = this.attachShadow({ mode: "closed" });
+      }
+    }
+    if (!customElements.get("key-guard-board")) customElements.define("key-guard-board", Board);
+    const board = document.createElement("key-guard-board");
+    page.appendChild(board);
+    const canvas2 = document.createElement("canvas");
+    canvas2.tabIndex = 0;
+    const input = document.createElement("input");
+    input.value = "abc";
+    root.append(canvas2, input);
+    const d = createDoodl(canvas2);
+    // this instance's window listener came after the shared one: read the
+    // final state with one added after it
+    const late: { key: string; prevented: boolean }[] = [];
+    const onLate = (e: KeyboardEvent): void => void late.push({ key: e.key, prevented: e.defaultPrevented });
+    window.addEventListener("keydown", onLate);
+    try {
+      d.addShape({ id: "r", type: "rect", x: 10, y: 10, width: 40, height: 40, style: d.getStyle() } as never);
+      d.select(["r"]);
+
+      input.focus();
+      input.setSelectionRange(3, 3);
+      late.length = 0;
+      await userEvent.keyboard("{Backspace}");
+      await userEvent.keyboard("{Delete}");
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await userEvent.keyboard("{Escape}");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(late.map((s) => s.key)).toEqual(["Backspace", "Delete", "Control", "z", "Escape"]);
+      expect(late.every((s) => !s.prevented)).toBe(true);
+      expect(input.value).toBe("ab"); // the Backspace erased a character
+      expect(d.getShapes()).toHaveLength(1);
+
+      // with focus on the canvas the same key is the instance's
+      canvas2.focus();
+      late.length = 0;
+      await userEvent.keyboard("{Delete}");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(late.find((s) => s.key === "Delete")?.prevented).toBe(true);
+      expect(d.getShapes()).toHaveLength(0);
+    } finally {
+      window.removeEventListener("keydown", onLate);
+      d.destroy();
+    }
   });
 });
 
