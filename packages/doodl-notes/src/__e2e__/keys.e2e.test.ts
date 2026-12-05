@@ -208,20 +208,8 @@ describe("the overlay's keys and the site's inputs", () => {
     },
   ];
 
-  /**
-   * Cells where the CORE's keyboard driver prevents Escape. While a draw session lives, the core listens on the window
-   * for undo, delete and Escape, and its own guard does not know a `role="textbox"`, a field in a closed shadow root or
-   * a link, so it calls `preventDefault` on an Esc the page should have had untouched. The overlay does nothing wrong
-   * there: its own checks (the matrix below) hold in those cells too, and only the "nobody prevented Esc" check is a
-   * separate test that is marked `it.fails`. When the core follow-up (the same guard as the overlay's, filed for lane C)
-   * lands, those turn red ("expected to fail") and the entries are removed. The event's `defaultPrevented` is read
-   * after every listener has run (the page's log keeps the events), which is what makes the core's prevention visible.
-   */
-  const CORE_PREVENTS_ESCAPE = new Set<string>([
-    'adding | role="textbox"',
-    "adding | input in a closed shadow root",
-    "adding | input in a closed shadow root inside an open one",
-  ]);
+  // (Whether an event was prevented is read after every listener has run: the page's log keeps the events. While a draw
+  // session lives the core's keyboard driver listens on the window too, so its prevention would show here.)
 
   /** Focus the target, press every key of the matrix, and say what the site saw. */
   async function typeAt(page: Page, target: (typeof TARGETS)[number]) {
@@ -253,24 +241,13 @@ describe("the overlay's keys and the site's inputs", () => {
         if (target.name !== "input in an iframe") {
           for (const key of KEYS) expect(seen.some((entry) => entry.key === key), `the page saw "${key}"`).toBe(true);
           expect(seen.some((entry) => entry.code === "KeyD" && entry.key.toLowerCase() === "d"), "the page saw Alt+Shift+D").toBe(true);
-          // Everything but the one thing the core does (Esc, where it is listed above): the overlay's keys are never prevented.
-          const prevented = seen.filter((entry) => entry.prevented && !(CORE_PREVENTS_ESCAPE.has(cell) && entry.key === "Escape")).map((entry) => entry.key);
-          expect(prevented, "nothing but the core's Esc was prevented").toEqual([]);
+          // Nobody prevents anything: not the overlay, and not the core's driver, which is on the window while a draw
+          // session lives (its guard leaves a role=textbox, a field in a closed shadow root and a link alone, Esc included).
+          expect(seen.filter((entry) => entry.prevented).map((entry) => entry.key), "nothing was prevented").toEqual([]);
         }
         expect(errors).toEqual([]);
       });
     }
-  }
-
-  // Expected failures: the core prevents Esc in these cells (see CORE_PREVENTS_ESCAPE).
-  for (const cell of CORE_PREVENTS_ESCAPE) {
-    const [stateName, targetName] = cell.split(" | ") as [string, string];
-    it.fails(`${cell}: nobody prevents Esc (CORE FOLLOW-UP: its keyboard driver does while a draw session lives)`, async () => {
-      const { page } = await open();
-      await STATES.find((state) => state.name === stateName)!.enter(page);
-      const seen = await typeAt(page, TARGETS.find((target) => target.name === targetName)!);
-      expect(seen.filter((entry) => entry.key === "Escape" && entry.prevented)).toEqual([]);
-    });
   }
 
   it("leaves the site's own / and ? shortcuts to the page with the focus on the body: idle, and adding (where ? is the page's until the cheat sheet)", async () => {
@@ -312,8 +289,8 @@ describe("the overlay's keys and the site's inputs", () => {
     });
   }
 
-  // Expected failure: with a draw session live, the core prevents Esc on a link too (CORE FOLLOW-UP, see CORE_PREVENTS_ESCAPE).
-  it.fails("adding | link: nobody prevents Esc (CORE FOLLOW-UP: its keyboard driver does while a draw session lives)", async () => {
+  // During a draw session the core's keyboard driver is on the window too: it leaves a link's Esc alone (the core's guard).
+  it("adding | link: nobody prevents Esc, the core's driver included", async () => {
     const { page } = await open();
     await page.locator(".launcher").click();
     await waitState(page, "drawing");
@@ -321,6 +298,7 @@ describe("the overlay's keys and the site's inputs", () => {
     await page.locator("#link").focus();
     await page.keyboard.press("Escape");
     const seen = await page.evaluate(() => (window as unknown as W).__keyLog());
+    expect(seen.some((entry) => entry.key === "Escape")).toBe(true);
     expect(seen.filter((entry) => entry.key === "Escape" && entry.prevented)).toEqual([]);
   });
 
@@ -355,8 +333,9 @@ describe("the overlay's keys and the site's inputs", () => {
       expect(await page.locator('.dock .swatch[aria-label="Blue"]').getAttribute("title")).toBe("Blue");
       for (const key of ["o", "b", "h", "5"]) await page.keyboard.press(key);
       expect(await snapshot(page)).toMatchObject({ pressed: expect.arrayContaining(["freehand", "Red"]) });
-      // A draw session is the core's: its own driver listens for keys (undo, delete) while it lives. The overlay adds none.
-      expect(await listeners(page), "drawing (the core's own listener)").toBeLessThanOrEqual(base + 1);
+      // A draw session is the core's, and the overlay asks it for no keyboard (`keyboard: false`): not one listener on
+      // the window or the document, even while a stroke can be drawn.
+      expect(await listeners(page), "drawing").toBe(base);
 
       // The highlight tool has no core: nothing at all.
       await page.locator('.dock [data-tool="highlight"]').click();
@@ -421,6 +400,12 @@ describe("the overlay's keys and the site's inputs", () => {
       expect(await listeners(page), "after a reload").toBe(base);
       await page.keyboard.press("Alt+Shift+D");
       expect(await state(page)).toBe("idle");
+      // A draw session adds none either: the core is asked for no keyboard.
+      await page.locator(".launcher").click();
+      await waitState(page, "drawing");
+      expect(await listeners(page), "drawing, keys off by the switch").toBe(base);
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
 
       // Turned on again: the keys work at once.
       await page.locator(".dock .more").click();
@@ -449,6 +434,10 @@ describe("the overlay's keys and the site's inputs", () => {
       expect(await listeners(page)).toBe(base);
       await page.keyboard.press("Alt+Shift+D");
       expect(await page.evaluate(() => (window as unknown as { __ov: Handle }).__ov.state)).toBe("idle");
+      // A draw session adds none either: the core is asked for no keyboard.
+      await page.evaluate(() => (window as unknown as { __ov: { startDrawing(): void } }).__ov.startDrawing());
+      await page.waitForFunction(() => (window as unknown as { __ov: Handle }).__ov.state === "drawing");
+      expect(await listeners(page), "drawing, keys: false").toBe(base);
       await page.evaluate(() => {
         (window as unknown as W).doodlNotesApi!.unmount();
         (window as unknown as W).doodlNotesApi!.mount({});
