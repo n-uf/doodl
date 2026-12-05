@@ -83,7 +83,12 @@ export interface PageAnnotationLayerProps {
   pageWidth: number;
   /** Page height in native units */
   pageHeight: number;
-  /** Current scale factor */
+  /**
+   * Current scale factor. A change (a zoom, a window resize) resizes the canvas
+   * in place and redraws it: the selection and the undo history are kept. A
+   * change of `pageWidth` or `pageHeight` is another page: the controller is
+   * made anew, with a fresh history.
+   */
   scale: number;
   /** Ref to text layer element (for text-highlight tool) */
   textLayerRef?: React.RefObject<HTMLElement | null>;
@@ -131,7 +136,8 @@ export interface PageAnnotationLayerProps {
    * below the display's ratio, even below 1, keeps a very large canvas inside
    * a browser's size limits: marks are softer, never wrong. Hit tests and
    * pointer input are in CSS pixels and do not change. Changing it re-attaches
-   * the canvas, which starts a fresh undo history (as a zoom does).
+   * the canvas, which starts a fresh undo history and clears the selection (a
+   * zoom or a size change does neither: the canvas is resized in place).
    */
   maxDevicePixelRatio?: number;
   /**
@@ -139,7 +145,8 @@ export interface PageAnnotationLayerProps {
    * no floor): the core's `minStrokePx`. A mark drawn at a small `scale` keeps
    * a visible stroke; stored widths are not changed, and a
    * `screenSpaceStroke` stroke keeps its own width. Changing it re-attaches the
-   * canvas, which starts a fresh undo history (as a zoom does).
+   * canvas, which starts a fresh undo history and clears the selection (a zoom
+   * or a size change does neither: the canvas is resized in place).
    */
   minStrokePx?: number;
   /** Callback when shapes change (receives page coordinates) */
@@ -364,7 +371,11 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidth, pageHeight, enabled, handleShapesChange, handleHistoryChange]);
 
-  // Acquire canvas from pool and attach to container
+  // Acquire canvas from pool and attach to container. A zoom or a size change
+  // is not a dependency: the attached canvas is resized in place (the scale
+  // effect below), so the engine instance, with its selection and undo
+  // history, stays. The text layer is not one either: `setTextLayer` hands the
+  // engine a new element. A new controller (the page size changed) is.
   useEffect(() => {
     const container = containerRef.current;
     const controller = controllerRef.current;
@@ -403,8 +414,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     // Attach controller to canvas
     controller.attach(canvas, resolvedTextLayer ?? undefined);
 
-    // Pointer events by the current tool: a canvas made by a zoom or a size
-    // change is new (or a pooled one with another tool's value)
+    // Pointer events by the current tool: a new canvas (a re-attach) may be a
+    // pooled one with another tool's value
     canvas.style.pointerEvents = canvasPointerEvents(tool, readOnly);
 
     return () => {
@@ -423,20 +434,27 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
       canvasRef.current = null;
     };
+    // canvasWidth/canvasHeight and the text layer are read at attach only (see above)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    canvasWidth,
-    canvasHeight,
+    pageWidth,
+    pageHeight,
     enabled,
-    resolvedTextLayer,
     usePool,
     maxDevicePixelRatio,
     minStrokePx,
   ]);
 
-  // Sync scale
+  // Sync scale: the attached canvas is resized in place and redrawn, the
+  // selection and the undo history are kept
   useEffect(() => {
     controllerRef.current?.setScale(scale);
-  }, [scale]);
+    const canvas = canvasRef.current;
+    if (canvas && usePool) {
+      // The core sized the pooled canvas; the pool's book-keeping follows
+      annotationCanvasPool.resized(canvas, canvasWidth, canvasHeight);
+    }
+  }, [scale, canvasWidth, canvasHeight, usePool]);
 
   // Sync tool
   useEffect(() => {
