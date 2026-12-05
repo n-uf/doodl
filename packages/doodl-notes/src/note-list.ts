@@ -6,40 +6,35 @@
  */
 
 import { el } from "./dom";
-
-export interface ListItem {
-  id: string;
-  /** 1-based, as on the badge. */
-  number: number;
-  comment: string;
-  color?: string;
-  /** "not found", "page changed here", "shared", or nothing. */
-  state?: string;
-}
+import type { Note } from "./notes";
+import { colorOf } from "./palette";
 
 export interface NoteListOptions {
   doc: Document;
   root: ShadowRoot;
-  items: readonly ListItem[];
+  /** Every note shown, in badge order. */
+  notes: readonly Note[];
+  /** What is wrong with a note ("not found", "page changed here", "shared, read-only"), or nothing. */
+  stateOf(note: Note): string | undefined;
   /** What to say of the notes of a newer kind (their comments, as written). */
   unsupported: readonly string[];
   onPick(id: string): void;
 }
 
-export function openNoteList({ doc, root, items, unsupported, onPick }: NoteListOptions): { destroy(): void } {
-  const rows = items.map((item) => {
+export function openNoteList({ doc, root, notes, stateOf, unsupported, onPick }: NoteListOptions): { destroy(): void } {
+  const rows = notes.map((note, index) => {
     const dot = el<HTMLElement>(doc, "i", { className: "dot" });
-    if (item.color) dot.style.setProperty("--c", item.color);
-    const row = el<HTMLButtonElement>(
+    dot.style.setProperty("--c", colorOf(note));
+    const state = stateOf(note);
+    return el<HTMLButtonElement>(
       doc,
       "button",
-      { type: "button", onclick: () => onPick(item.id) },
+      { type: "button", className: "quiet", onclick: () => onPick(note.id) },
       dot,
-      el(doc, "b", { textContent: String(item.number) }),
-      el(doc, "span", { className: "snip", textContent: item.comment || "(no comment)" }),
-      ...(item.state ? [el(doc, "span", { className: "state", textContent: item.state })] : []),
+      el(doc, "b", { textContent: String(index + 1) }),
+      el(doc, "span", { className: "snip", textContent: note.comment || "(no comment)" }),
+      ...(state ? [el(doc, "span", { className: "muted", textContent: state })] : []),
     );
-    return row;
   });
   const list = el<HTMLDivElement>(
     doc,
@@ -47,7 +42,7 @@ export function openNoteList({ doc, root, items, unsupported, onPick }: NoteList
     { className: "list" },
     ...rows,
     // The comment is cut short by the style sheet, whatever its length; a note of a newer kind may hold anything, and only a string is shown.
-    ...unsupported.map((textContent) => el(doc, "p", { textContent })),
+    ...unsupported.map((textContent) => el(doc, "p", { className: "muted", textContent })),
   );
   list.setAttribute("role", "dialog");
   list.setAttribute("aria-label", "Notes");

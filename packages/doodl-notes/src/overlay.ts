@@ -52,10 +52,10 @@ import { openNoteList } from "./note-list";
 import { openNoteView } from "./note-view";
 import type { NoteView } from "./note-view";
 import { OVERLAY_CSS } from "./overlay-css";
-import { DEFAULT_COLOR } from "./palette";
+import { DEFAULT_COLOR, colorOf, defaultColor } from "./palette";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
-import { LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
+import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
@@ -68,9 +68,6 @@ export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
 /** What a person should know before sending a share link (the button's tooltip, and said again when it is copied). */
 const SHARE_NOTE =
   "Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link can end up in chat logs and browser history, and scripts on the page may record the address.";
-
-/** The size limit, said in the Copy link button's tooltip. */
-const LIMIT_NOTE = `A link may have at most ${MAX_LINK_CHARS.toLocaleString("en-US")} characters, or chat and email apps cut it; with more notes, download them as a file.`;
 
 export interface MountOptions {
   /**
@@ -297,6 +294,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let opener: HTMLElement | undefined;
   /** The note deleted last, for "Undo" (kept with the path it was on). */
   let deleted: { note: Note; index: number; path: string } | undefined;
+  /** The ids of the notes this tab deleted from this path (see `writeNow`). */
+  const removed = new Set<string>();
   /** Set by `unmount()`: after it, the handle does nothing and nothing is added back. */
   let unmounted = false;
 
@@ -315,20 +314,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── The dock: the launcher and, once there are notes, the ways to hand them over ──
   const dock = el<HTMLDivElement>(doc, "div", { className: "dock" });
-  const button = (className: string, textContent: string, onclick: () => void): HTMLButtonElement =>
-    el<HTMLButtonElement>(doc, "button", { type: "button", className, textContent, onclick });
-  const apple = isApple(win);
-  const launcher = button("launcher primary", "Add a note", () => overlay.startDrawing());
-  launcher.title = combo ? `Add a note (${comboLabel(toggleKey as string, apple)})` : "Add a note";
-  const highlightButton = button("highlight", "Highlight text", () => startHighlighting());
+  const launcher = action(doc, "Add a note", { kind: "primary", name: "launcher", onclick: () => overlay.startDrawing() });
+  launcher.title = combo ? `Add a note (${comboLabel(toggleKey as string, isApple(win))})` : "Add a note";
+  const highlightButton = action(doc, "Highlight text", { name: "highlight", onclick: () => startHighlighting() });
   highlightButton.title = "Select text on the page to highlight it (Esc leaves)";
-  const notesButton = button("notes-list", "Notes", () => toggleList());
-  const copyButton = button("copy", "Copy for agent", () => void overlay.copyForAgent());
-  const linkButton = button("copy-link", "Copy link", () => void overlay.copyLink());
-  linkButton.title = `${LIMIT_NOTE} ${SHARE_NOTE}`;
-  const briefButton = button("download-brief", "Download brief", () => overlay.downloadBrief());
-  const fileButton = button("download-notes", "Download notes", () => overlay.downloadNotes());
-  const importButton = button("import-notes", "Import notes", () => openImport());
+  const notesButton = action(doc, "Notes", { name: "notes-list", onclick: () => toggleList() });
+  const copyButton = action(doc, "Copy for agent", { name: "copy", onclick: () => void overlay.copyForAgent() });
+  const linkButton = action(doc, "Copy link", { name: "copy-link", onclick: () => void overlay.copyLink() });
+  linkButton.title = `Copy a link to these notes (${LIMIT_NOTE}). ${SHARE_NOTE}`;
+  const briefButton = action(doc, "Download brief", { name: "download-brief", onclick: () => overlay.downloadBrief() });
+  const fileButton = action(doc, "Download notes", { name: "download-notes", onclick: () => overlay.downloadNotes() });
+  const importButton = action(doc, "Import notes", { name: "import-notes", onclick: () => openImport() });
   dock.append(launcher, highlightButton, notesButton, copyButton, linkButton, briefButton, fileButton, importButton);
   if (options.launcher !== false) root.append(dock);
 
@@ -358,7 +354,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   root.append(sharedBar);
   function closeShared(): void {
     shared = undefined;
-    showNotes();
+    // An open shared note (or the list, which names them) goes with them; a note being edited stays.
+    if (state === "viewing" && !viewer?.editing) stop();
+    else showNotes();
   }
 
   /** A short message in the overlay (a restore problem, "storage is full", the result of a copy). */
@@ -369,7 +367,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Say something in the status line for `ms` (8 s; 0 keeps it until it is clicked), with a button that does `act.run`. */
   function notify(message: string, act?: { label: string; run(): void }, ms = 8000): void {
     if (unmounted) return;
-    toast.replaceChildren(message, ...(act ? [button("", act.label, act.run)] : []));
+    toast.replaceChildren(message, ...(act ? [action(doc, act.label, { onclick: act.run })] : []));
     toast.hidden = false;
     if (toastTimer !== undefined) win.clearTimeout(toastTimer);
     toastTimer = ms
@@ -419,10 +417,20 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Autosave: the notes JSON, 500 ms after the last change, never with `status` ──
   let saveTimer: number | undefined;
   let storageWarned = false;
-  /** `changed`: a save that was waiting, so a page whose last note was deleted is written empty (and not read back as it was). */
+  /**
+   * `changed`: a save that was waiting. A page whose last note was deleted has nothing of its own to write: what is
+   * stored loses the notes this tab deleted, and nothing else, so notes another tab added to the page are not wiped.
+   */
   const writeNow = (changed = false): void => {
-    if (!changed && notes.length === 0 && !document_.unsupported?.length) return;
-    if (saveNotes(win, path, overlay.getDocument()) || storageWarned) return;
+    let document = overlay.getDocument();
+    if (notes.length === 0 && !document_.unsupported?.length) {
+      const stored = changed ? loadNotes(win, path) : undefined;
+      if (stored?.kind !== "ok") return;
+      const kept = stored.document.notes.filter((note) => !removed.has(note.id));
+      if (kept.length === stored.document.notes.length) return;
+      document = { ...stored.document, page: document.page, notes: kept };
+    }
+    if (saveNotes(win, path, document) || storageWarned) return;
     storageWarned = true;
     notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.");
   };
@@ -454,6 +462,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (next === path) return;
     stop();
     flushSave();
+    // A deletion on the page left behind cannot be undone from the next one.
+    if (deleted) {
+      deleted = undefined;
+      toast.hidden = true;
+    }
+    removed.clear();
     openPath(next);
     shared = undefined;
     showNotes();
@@ -550,12 +564,21 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const stateText = (id: string, own: boolean): string | undefined =>
     states.get(id) === "lost" ? "not found" : states.get(id) === "moved" ? "page changed here" : own ? undefined : "shared, read-only";
 
+  /**
+   * Leave the list or the open note for something else. False, and nothing done, while a comment is being edited:
+   * what was typed is not thrown away by another button, another badge, or a key. (Highlight mode is left too: the
+   * list and the badges work from it.)
+   */
+  function leaveView(): boolean {
+    if (viewer?.editing) return false;
+    if (state === "viewing" || state === "highlighting") stop();
+    return true;
+  }
+
   /** Open the note `id` beside its badge (`from`: what to give the focus back to). Only from rest, or from another view. */
   function openNote(id: string, from?: HTMLElement): void {
-    if (unmounted || (state !== "idle" && state !== "viewing")) return;
     const note = shownNotes().find((item) => item.id === id);
-    if (!note) return;
-    closeView();
+    if (unmounted || !note || (state !== "idle" && state !== "viewing" && state !== "highlighting") || !leaveView()) return;
     opener = from ?? opener;
     setState("viewing");
     const own = notes.includes(note);
@@ -565,7 +588,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       note,
       number: shownNotes().indexOf(note) + 1,
       readOnly: !own,
-      near: layer.badge(id)?.getBoundingClientRect(),
+      near: () => layer.badge(id)?.getBoundingClientRect(),
       ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
       onSave: (comment) => change(id, (item) => ({ ...item, comment })),
       onColor: (color) => change(id, (item) => withColor(item, color)),
@@ -585,12 +608,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     viewer?.update(notes[index]!);
   }
 
-  /** The note in `color`: the field is left out for the default red, and the marks carry the stroke too. */
+  /**
+   * The note in `color`, in the one place a colour is applied: the field is left out for the default of the kind of
+   * note (red for a drawing, yellow for a highlight; an explicit red on a highlight is kept), and the marks carry the
+   * stroke, which is how the layer draws them.
+   */
   function withColor(note: Note, color: string): Note {
     const { color: _old, ...rest } = note;
     return {
       ...rest,
-      ...(color === DEFAULT_COLOR ? {} : { color }),
+      ...(color === defaultColor(note.kind) ? {} : { color }),
       shapes: note.shapes.map((shape) => ({ ...shape, style: { ...shape.style, stroke: color } })),
     };
   }
@@ -600,6 +627,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
     deleted = { note: notes.splice(index, 1)[0]!, index, path };
+    removed.add(id);
     // Saved before the view closes: closing may carry out a route change that waited, and that swaps the notes.
     scheduleSave();
     options.onChange?.(overlay.getDocument());
@@ -612,6 +640,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Not on another path (a route change since), and not after the overlay went.
     if (!gone || unmounted || gone.path !== path) return;
     notes.splice(Math.min(gone.index, notes.length), 0, gone.note);
+    removed.delete(gone.note.id);
     showNotes();
     scheduleSave();
     options.onChange?.(overlay.getDocument());
@@ -621,31 +650,26 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function toggleList(): void {
     if (unmounted) return;
     if (listPanel) return stop();
-    if (state !== "idle" && state !== "viewing") return;
-    closeView();
+    if (!leaveView() || state !== "idle") return;
     opener = notesButton;
     setState("viewing");
     const own = new Set(notes);
     listPanel = openNoteList({
       doc,
       root,
-      items: shownNotes().map((note, index) => {
-        const status = stateText(note.id, own.has(note));
-        return { id: note.id, number: index + 1, comment: note.comment, ...(note.color ? { color: note.color } : {}), ...(status ? { state: status } : {}) };
-      }),
+      notes: shownNotes(),
+      stateOf: (note) => stateText(note.id, own.has(note)),
       unsupported: unsupportedTexts(),
       onPick(id) {
-        closeView();
+        // `reveal` scrolls at once and brings the pinned notes up to date, so the box opens where the badge is now.
         layer.reveal(id);
-        // After the scroll is placed (pinned notes follow the scroll on the next frame).
-        win.requestAnimationFrame(() => state === "viewing" && !viewer && openNote(id, notesButton));
+        openNote(id, notesButton);
       },
     });
   }
 
   function openImport(): void {
-    if (state === "viewing") stop();
-    if (unmounted || state !== "idle") return;
+    if (!leaveView() || state !== "idle") return;
     importPanel = openImportPanel({
       doc,
       root,
@@ -669,13 +693,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     showNotes();
     setState("idle");
     applyDeferredPath();
-    // The focus goes back to where the view was opened from (the badge, the Notes button), or to the launcher.
-    if (wasViewing) (opener?.isConnected ? opener : launcher).focus({ preventScroll: true });
+    // The focus goes back to where the view was opened from (the badge, the Notes button), or to the next of these that is shown.
+    if (wasViewing) [opener, notesButton, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
   }
 
   function startDrawing(): void {
-    if (state === "viewing") stop();
-    if (unmounted || state !== "idle") return;
+    if (!leaveView() || unmounted || state !== "idle") return;
     // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is drawn on.
     changePath(pagePath(win.location));
     session = startDrawSession({
@@ -691,7 +714,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Start highlight mode, or leave it (the dock's button is pressed while it is on). */
   function startHighlighting(): void {
     if (state === "highlighting") return stop();
-    if (state === "viewing") stop();
+    if (state === "viewing" && !leaveView()) return;
     if (unmounted || state !== "idle") return;
     setState("highlighting");
   }
@@ -750,6 +773,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       doc,
       root,
       box,
+      color: colorOf(note),
       onSave(comment) {
         note.comment = comment;
         notes.push(note);

@@ -82,9 +82,12 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 5. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 A note has one of six colours (red, orange, green, blue, purple, pink), chosen in the draw bar before drawing or changed
-in the open note. It is the optional `color` field of the note in the notes JSON, as `#rrggbb`: a note without one (an
-older file, an older share link) is red, and a value that is not `#rrggbb` reads as red. It is kept by export, import
-and share links. (The agent brief does not mention it.)
+in the open note (a highlight's row also has its own yellow). It is the optional `color` field of the note in the notes
+JSON, as `#rrggbb`. A note without one (an older file, an older share link) has the default of its kind, shown the same
+everywhere (the marks, the badge, the colour dots, the swatches): red for a drawing, yellow for a highlight. An explicit
+colour is kept as it is, red on a highlight included, and a value that is not `#rrggbb` reads as no colour. The
+colour is kept by export, import and share links. (The agent brief does not mention it.) The comment box and the open
+note have their frame and focus ring in the note's colour.
 
 To note a piece of text instead of drawing, press "Highlight text" (the button stays pressed while the mode is on),
 select the words on the page as you always do, and let go of the mouse: the selection becomes a **highlight note**
@@ -157,6 +160,10 @@ or pasted JSON, through `parseNotes`, and merges it into the notes of the curren
   message says why. The same goes for `overlay.importNotes(text)`, which returns `{ ok, added, message }`.
 
 Imported notes are autosaved like any other.
+
+Several tabs on one page share one saved copy, and the last tab to save wins, as before. One case is handled with
+care: when you delete the last note of a page, the saved copy loses only the notes that tab deleted, so notes another
+tab added to the page in the meantime are not wiped.
 
 ### Share by a link
 

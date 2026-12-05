@@ -149,7 +149,7 @@ describe("share links", () => {
     // Under the near mark: nothing said about the size. The tooltip names the limit, and keeps the privacy words.
     expect(await toast(page).textContent()).toMatch(/^Copied the link\. Anyone/);
     const title = (await page.locator(".dock .copy-link").getAttribute("title"))!;
-    expect(title).toContain("at most 8,000 characters");
+    expect(title).toContain("links are limited to 8,000 so chat and email apps don't cut them");
     expect(title.endsWith(WORDING)).toBe(true);
     // The payload is the notes JSON, as v1.
     const payload = link.slice(link.indexOf("#doodl=") + 7);

@@ -4,6 +4,8 @@
  * comment into the comment field in the same box ("Cancel" on the left, "Save" on the right). A read-only note (from
  * a share link) has only "Close".
  *
+ * The box sits beside the note's badge and follows it while the page (or a panel) scrolls, staying inside the window.
+ *
  * Esc is the dismiss of whatever the box shows: it leaves the edit, or closes the note (`dismiss`, called by the
  * overlay's own key listener, which sees Escape first).
  */
@@ -12,8 +14,8 @@ import { commentForm, guardKeys } from "./comment";
 import type { CommentField } from "./comment";
 import { el } from "./dom";
 import type { Note } from "./notes";
-import { swatches, DEFAULT_COLOR } from "./palette";
-import { action } from "./ui";
+import { colorOf, swatches } from "./palette";
+import { action, placeNear } from "./ui";
 
 export interface NoteViewOptions {
   doc: Document;
@@ -21,12 +23,12 @@ export interface NoteViewOptions {
   note: Note;
   /** The note's number in the list (1-based). */
   number: number;
-  /** What to say beside the number: "not found on the page", "page changed here", "shared, read-only", or nothing. */
+  /** What to say beside the number: "not found", "page changed here", "shared, read-only", or nothing. */
   status?: string;
   /** Shared notes can be read, not changed. */
   readOnly: boolean;
-  /** Where the box opens beside: the note's badge, in viewport px. */
-  near?: DOMRect;
+  /** Where the note's badge is now, in viewport px (asked again as the page scrolls). Undefined, or empty when the badge is hidden: the box goes in the middle. */
+  near(): DOMRect | undefined;
   onSave(comment: string): void;
   onColor(color: string): void;
   onDelete(): void;
@@ -46,7 +48,6 @@ export interface NoteView {
 }
 
 const WIDTH = 288;
-const GAP = 8;
 
 export function openNoteView(options: NoteViewOptions): NoteView {
   const { doc, root, readOnly } = options;
@@ -56,35 +57,38 @@ export function openNoteView(options: NoteViewOptions): NoteView {
 
   const dot = el<HTMLElement>(doc, "i", { className: "dot" });
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, dot, doc.createTextNode(`Note ${options.number}`));
-  if (options.status) head.append(el(doc, "span", { textContent: options.status }));
+  if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status }));
   const text = el<HTMLParagraphElement>(doc, "p");
-  const body = el<HTMLDivElement>(doc, "div");
-  body.style.cssText = "display:flex;flex-direction:column;gap:8px";
 
   const edit = action(doc, "Edit", { kind: "primary", onclick: () => startEdit() });
   const close = action(doc, "Close", { kind: "quiet", hint: "Esc", onclick: options.onClose });
-  const remove = action(doc, "Delete", { kind: "quiet", onclick: options.onDelete });
-  remove.classList.add("danger");
+  const remove = action(doc, "Delete", { kind: "quiet", name: "danger", onclick: options.onDelete });
   const buttons = readOnly ? [close] : [remove, close, edit];
   for (const button of buttons) guardKeys(button);
   const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
+  // The colours are made once, and keep their own pressed mark.
+  const colors = swatches(doc, colorOf(note), options.onColor, note.kind);
 
-  const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head, body);
+  const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head);
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", `Note ${options.number}`);
+  card.style.width = `${WIDTH}px`;
+  // Beside the badge, inside the window: again whenever the box changes its height, or the page scrolls.
+  const place = (): void => placeNear(doc, card, options.near(), WIDTH);
 
   function show(): void {
     form?.destroy();
     form = undefined;
     text.textContent = note.comment || "(no comment)";
-    text.style.opacity = note.comment ? "" : ".6";
-    // The colours are made once, for the colour the note has now, and keep their own pressed mark.
-    body.replaceChildren(text, ...(readOnly ? [] : [colors]), actions);
+    text.classList.toggle("muted", !note.comment);
+    card.replaceChildren(head, text, ...(readOnly ? [] : [colors]), actions);
+    place();
   }
-  const colors = swatches(doc, note.color ?? DEFAULT_COLOR, (color) => {
-    options.onColor(color);
-  });
   function startEdit(): void {
+    const leave = (): void => {
+      show();
+      edit.focus();
+    };
     form = commentForm({
       doc,
       value: note.comment,
@@ -92,35 +96,25 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       cancelLabel: "Cancel",
       onSave(comment) {
         options.onSave(comment);
-        show();
-        edit.focus();
+        leave();
       },
-      onCancel() {
-        show();
-        edit.focus();
-      },
+      onCancel: leave,
     });
-    body.replaceChildren(form.form);
+    card.replaceChildren(head, form.form);
+    place();
     form.focus();
   }
-  function paint(): void {
-    if (note.color) card.style.setProperty("--c", note.color);
-    else card.style.removeProperty("--c");
-  }
+  const paint = (): void => card.style.setProperty("--c", colorOf(note));
   paint();
-  show();
-
-  // ── Where it goes: beside the badge, kept inside the window ──
-  const vw = doc.documentElement.clientWidth || win.innerWidth;
-  const vh = doc.documentElement.clientHeight || win.innerHeight;
-  const near = options.near;
-  card.style.left = `${Math.max(GAP, Math.min(vw - WIDTH - GAP, (near?.left ?? vw / 2) - 9))}px`;
-  card.style.top = `${near ? near.bottom + GAP : GAP}px`;
   root.append(card);
-  // Now its height is known: above the badge when there is no room below.
-  const height = card.offsetHeight;
-  if (near && near.bottom + GAP + height > vh) card.style.top = `${Math.max(GAP, near.top - GAP - height)}px`;
+  show();
   (readOnly ? close : edit).focus({ preventScroll: true });
+  let frame = 0;
+  const onScroll = (): void => {
+    if (!frame) frame = win.requestAnimationFrame(() => ((frame = 0), place()));
+  };
+  // Capturing: a panel's scroll does not bubble, but the window sees it.
+  win.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
   return {
     get editing() {
@@ -137,6 +131,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       show();
       edit.focus();
     },
-    destroy: () => card.remove(),
+    destroy() {
+      if (frame) win.cancelAnimationFrame(frame);
+      win.removeEventListener("scroll", onScroll, true);
+      card.remove();
+    },
   };
 }
