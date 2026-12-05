@@ -57,6 +57,7 @@ type HistoryMode
 type HistoryState
 type ImageAnnotationLayout
 type ImageAnnotationProps
+type ImageCoordinateSpace
 type PageAnnotationControllerOptions
 type PageAnnotationEventName
 type PageAnnotationEvents

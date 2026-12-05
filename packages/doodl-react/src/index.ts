@@ -65,6 +65,7 @@ export { ImageAnnotation } from "./image-annotation";
 export type {
   ImageAnnotationLayout,
   ImageAnnotationProps,
+  ImageCoordinateSpace,
 } from "./image-annotation";
 
 // =============================================================================
