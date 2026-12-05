@@ -62,6 +62,33 @@ export function clampShape(shape: DrawShape, width: number, height: number): Dra
   }
 }
 
+/**
+ * A shape scaled by `scale` and moved by (dx, dy): a note's mark in anchor px put where it is on the screen. The stroke
+ * is scaled with it (the layer draws marks through a scaled canvas). Shape types the overlay does not draw pass through.
+ */
+export function placeShape(shape: DrawShape, scale: number, dx: number, dy: number): DrawShape {
+  const at = (x: number, y: number): { x: number; y: number } => ({ x: x * scale + dx, y: y * scale + dy });
+  const style = scale === 1 || shape.style.strokeWidth === undefined ? shape.style : { ...shape.style, strokeWidth: shape.style.strokeWidth * scale };
+  switch (shape.type) {
+    case "rect": {
+      const rect = shape as RectShape;
+      return { ...rect, ...at(rect.x, rect.y), width: rect.width * scale, height: rect.height * scale, style } as RectShape;
+    }
+    case "ellipse": {
+      const ellipse = shape as EllipseShape;
+      const c = at(ellipse.cx, ellipse.cy);
+      return { ...ellipse, cx: c.x, cy: c.y, rx: ellipse.rx * scale, ry: ellipse.ry * scale, style } as EllipseShape;
+    }
+    case "freehand":
+    case "polygon": {
+      const path = shape as FreehandShape | PolygonShape;
+      return { ...path, points: path.points.map((p) => at(p.x, p.y)), style } as FreehandShape | PolygonShape;
+    }
+    default:
+      return shape;
+  }
+}
+
 /** The box that holds all shapes (their geometry, not their stroke), or null for none. */
 export function shapesBox(shapes: readonly DrawShape[]): NoteBox | null {
   let left = Infinity;

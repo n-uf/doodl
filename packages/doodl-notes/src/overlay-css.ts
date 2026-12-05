@@ -93,7 +93,9 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .tool{width:36px;padding:0;background:transparent;color:var(--doodl-notes-fg)}
 .dock .tool:hover{background:rgba(128,128,128,.16)}
 .dock .tool[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
-.dock :disabled{opacity:.5;cursor:default}
+.dock :disabled,.dock [aria-disabled="true"]{opacity:.5;cursor:default}
+.dock .undo,.dock .redo{width:36px;padding:0}
+.dock [aria-disabled="true"]:hover{background:transparent}
 .rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--doodl-notes-line)}
 .dock .swatches{gap:10px;padding:0 4px}
 .dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--doodl-notes-ring)}
@@ -113,6 +115,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .note{position:absolute;pointer-events:none}
 .fix{position:fixed}
 .note canvas{display:block}
+.note.bare canvas{visibility:hidden}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
