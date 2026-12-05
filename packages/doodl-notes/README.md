@@ -102,13 +102,21 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    selection does not fire. One note is one mark; a notes file with several marks in a note still loads and is drawn.
    **Select** is for the notes already there: with it on, click a note's mark to select it (a click on empty page does
    nothing to the page). Drag it to move it, drag a handle to resize it (the handles stay one size on screen, at any
-   zoom of the mark); the pin and the note's box (which opens beside the selected mark, with its comment and colours)
-   follow as you drag. The note is anchored where its mark is when you let go, so it is found there again, and a
-   change survives a reload. Escape deselects (a second Escape ends the session). While nothing is being added the
-   marks never take a click: the page gets it.
+   zoom of the mark); the pin follows as you drag. **Selecting a mark never opens the note's box**: click its pin (the
+   numbered circle) to open it, beside the mark, with its comment and colours (the pins sit a little way out from the
+   mark's corner while Select is on, clear of the top-left handle); picking another mark, or Escape, closes it. The note
+   is anchored where its mark is when you let go, so it is found there again, and a change survives a reload. Escape
+   deselects (a second Escape ends the session). While nothing is being added the marks never take a click: the page
+   gets it.
+   **The cursor** says what a press would do. With Select: the arrow over empty page (the canvas covers it), `move` over
+   a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is
+   moved (a resize keeps its handle's) and the pointer over a pin. Pen, Box and Oval: the crosshair. Highlight: the page's
+   own cursors (nothing of the overlay is over the page: the text cursor over text). At rest the page's own cursors are
+   untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
+   the pointer. While a note is being written the page keeps its own cursors, and `move` is over the mark.
 3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
    the status line for a few seconds), **Adjust mark** and Done (Escape). Adjust mark closes the box and starts Select
-   with that note's mark selected, the box beside it; Done or Escape ends it. Moving or resizing the mark anchors the
+   with that note's mark selected (its box opens from its pin, as with any selected mark); Done or Escape ends it. Moving or resizing the mark anchors the
    note to what it encloses or touches now, and so does Done when the mark was left where it was, if the note was not
    found (or the page had changed there): the status clears when that works, and the note is found again. Click the comment (or press Enter on it) to edit it in place:
    it becomes a field that grows with the text, with small Cancel (Escape) and Save buttons in its corner; Ctrl/⌘+Enter
@@ -123,6 +131,17 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    beside the pin only when the scroll has ended (`scrollend`, or a pause in `scroll` events where a browser has none),
    so no box waits at a stale place on the way, and its mark pulses once (about 400 ms, not with reduced motion). The
    box is put clear of the list: on the other side of the pin, or beside the list, which keeps its place.
+   **Deleting from the list:** each of your own notes has a trash button on its row ("Delete note N", shown on hover and
+   focus, always there for Tab; a click on it does not open the note) and the header has **Delete all** ("Delete all
+   notes", greyed with none of your own). Each is one step of the history with the usual message and Undo, and the list
+   updates as notes go: the focus goes to the next row (the one before when the last went), or to the × when none is
+   left. Notes from a share link are read-only and have no trash button.
+   **Messages** (the status line above the dock) go away on their own: a plain one after about 5 s (4 s and 50 ms a word,
+   at most 10 s), an error after 10 s, "Note N deleted. Undo" after 6 s, "All notes deleted. Undo" after 8 s and the
+   share-link limit's "Download notes" after 10 s. The time stops while the pointer is over a message or the focus is in
+   it, and runs on when both have left; a small × closes it now (so does a click on its text). A screen reader is told the
+   text once. The history keeps a step after its message is gone, so Undo stays in the dock (↶) and on Ctrl/⌘+Z. The
+   message slides in only when you have not asked for reduced motion.
 4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check, beside "AI", for a moment, and a
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
@@ -283,7 +302,7 @@ with the mouse) comes to about 4,000 characters.
 
 (The button's tooltip says this, and so does the message after the copy. The tooltip also names the size limit.) A link
 over 8,000 characters is refused: the message names both numbers and carries a "Download notes" button (the file
-export), and it stays until it is clicked away. A link over 6,000 characters is still copied, and the message says how
+export), and it goes after 10 s like the others (the file is always in the menu). A link over 6,000 characters is still copied, and the message says how
 close it is to the 8,000. It carries the page's full address, query string included, so read it before you send it.
 
 Opening a link:
