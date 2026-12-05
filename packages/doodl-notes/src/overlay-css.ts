@@ -27,6 +27,8 @@
  * - `.fix` is a note of the `fixed` placement mode (viewport px, outside the page's flow);
  * - `.badge` numbers a note, `.tag` says "page changed here" or "drawn at 1440 px",
  *   `.note.lost` is a note whose anchor was not found (drawn dashed);
+ * - `.toast` is the status line: its text (`.msg`, the live region), a button when there is one (`.act`) and a small `.x`
+ *   to close it; it slides in only when the person has not asked for reduced motion (see toast.ts for how long it stays);
  * - `.comment`, `.import`, `.card` and `.list` are the comment field, the import panel, an open note and the list
  *   of notes;
  * - `--c` is a note's colour (set on every `.note`, on a swatch, a dot, an open note and a comment box), and `--c-fg`
@@ -65,7 +67,11 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock,.stack{direction:ltr}
 .stack>.import{width:340px}
 .stack>.toast{order:1}
-.toast{padding:8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.toast{padding:8px 8px 8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.toast .x{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;margin-left:auto;padding:0;border:0;background:transparent}
+.toast .x:hover{background:rgba(128,128,128,.2)}
+@media (prefers-reduced-motion:no-preference){.toast{animation:toast-in .16s ease-out}}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}

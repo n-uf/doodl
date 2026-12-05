@@ -277,11 +277,10 @@ describe("share links", () => {
       /^This link would be [\d,]+ characters; links are limited to 8,000 so chat and email apps don't cut them\.Download notes$/,
     );
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("nothing copied");
-    // The message carries the way out, and stays (no timer) until it is clicked away.
-    await page.waitForTimeout(8500);
+    // The message carries the way out, for a longer window than a plain one (it goes by itself: see toast.e2e.test.ts).
     expect(await toast(page).isVisible()).toBe(true);
     const download = page.waitForEvent("download");
-    await toast(page).locator("button").click();
+    await toast(page).locator(".act").click();
     expect((await download).suggestedFilename()).toMatch(/\.doodl-notes\.json$/);
     expect(await toast(page).isHidden()).toBe(true);
     expect(errors).toEqual([]);
@@ -302,7 +301,7 @@ describe("share links", () => {
     const said = (await toast(page).textContent())!;
     expect(said).toContain(`It's ${link.length.toLocaleString("en-US")} of the 8,000 characters a link may have; some chat and email apps cut long links.`);
     expect(said).toContain(WORDING);
-    expect(await toast(page).locator("button").count()).toBe(0);
+    expect(await toast(page).locator(".act").count()).toBe(0);
     expect(errors).toEqual([]);
   });
 

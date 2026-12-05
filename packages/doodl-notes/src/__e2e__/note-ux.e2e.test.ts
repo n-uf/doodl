@@ -770,7 +770,7 @@ describe("the note's everyday use", () => {
     await addNote(page, cta(page), "On the pricing route");
     await page.locator(".badge").click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    expect(await page.locator(".toast button").count()).toBe(1);
+    expect(await page.locator(".toast .act").count()).toBe(1);
     await page.locator("a[data-link]", { hasText: "About" }).click();
     await page.waitForFunction(() => location.pathname === "/spa/about");
     await page.waitForTimeout(900);
