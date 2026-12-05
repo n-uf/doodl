@@ -43,6 +43,7 @@ import { renderShapes } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import type { Note } from "./notes";
+import { colorOf } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
 import { pinOf, resolvable } from "./scroll";
 import type { Pin } from "./scroll";
@@ -85,7 +86,7 @@ interface Entry {
   /** When the note was first shown (see the grace period); minus infinity once its anchor was found. */
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
-  drawn?: { scale: number; dpr: number; lost: boolean; color: string | undefined };
+  drawn?: { scale: number; dpr: number; lost: boolean; note: Note };
 }
 
 export interface NotesLayer {
@@ -262,9 +263,9 @@ export function createNotesLayer(
   function draw(entry: Entry, scale: number, lost = false): void {
     const dpr = win.devicePixelRatio || 1;
     const last = entry.drawn;
-    const { color } = entry.note;
-    // A highlight's rectangles can change with the page's layout: it is drawn again at every placement.
-    if (!entry.rects && last && last.scale === scale && last.dpr === dpr && last.lost === lost && last.color === color) return;
+    // A highlight's rectangles can change with the page's layout: it is drawn again at every placement. A note that
+    // was replaced (its colour or marks changed) is drawn again too.
+    if (!entry.rects && last && last.scale === scale && last.dpr === dpr && last.lost === lost && last.note === entry.note) return;
     const cssWidth = entry.bounds.width * scale;
     const cssHeight = entry.bounds.height * scale;
     const k = Math.min(dpr * scale, MAX_BUFFER / Math.max(entry.bounds.width, entry.bounds.height, 1));
@@ -278,21 +279,19 @@ export function createNotesLayer(
     ctx.setTransform(k, 0, 0, k, -entry.bounds.x * k, -entry.bounds.y * k);
     if (entry.rects) {
       // One path, filled once: rectangles that overlap (nested inline boxes) do not darken.
-      ctx.fillStyle = color ?? "rgb(255,200,0)"; // yellow unless the note has a colour
+      ctx.fillStyle = colorOf(entry.note); // yellow unless the note has a colour
       ctx.globalAlpha = 0.4; // translucent, so the text shows through
       ctx.beginPath();
       for (const rect of entry.rects) ctx.rect(...rect);
       ctx.fill();
     } else {
-      // The note's colour wins over the stroke the shapes carry; a lost note is dashed.
+      // The marks are drawn as they are stored (their stroke is the note's colour: the overlay writes both together); a lost note is dashed.
       renderShapes(
         ctx,
-        color || lost
-          ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, ...(color ? { stroke: color } : {}), ...(lost ? { strokeDash: LOST_DASH } : {}) } }))
-          : entry.note.shapes,
+        lost ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, strokeDash: LOST_DASH } })) : entry.note.shapes,
       );
     }
-    entry.drawn = { scale, dpr, lost, color };
+    entry.drawn = { scale, dpr, lost, note: entry.note };
   }
 
   function place(): void {
@@ -458,9 +457,7 @@ export function createNotesLayer(
         entry.badge.textContent = String(index + 1);
         entry.badge.title = note.comment;
         entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);
-        // The badge (and a highlight's fill) take the note's colour; without one the style sheet's red stays.
-        if (note.color) entry.element.style.setProperty("--c", note.color);
-        else entry.element.style.removeProperty("--c");
+        entry.element.style.setProperty("--c", colorOf(note));
         entry.element.setAttribute("aria-label", note.comment ? `Note ${index + 1}: ${note.comment}` : `Note ${index + 1}`);
       });
       if (entries.size > 0) {
@@ -473,15 +470,20 @@ export function createNotesLayer(
         container.style.width = "0";
       }
     },
-    badge: (id) => entries.get(id)?.badge,
+    badge(id) {
+      // A pinned note follows its scroller on the next frame: bring it up to date, so the badge is where it is now.
+      follow();
+      return entries.get(id)?.badge;
+    },
     reveal(id) {
       const entry = entries.get(id);
       if (!entry) return;
       // The anchor (or the highlight's text) scrolls every scroller around it into view; a lost note has none, and is
-      // drawn where it was recorded.
+      // drawn where it was recorded. `instant`: a page with `scroll-behavior: smooth` must have arrived when this returns.
       const { subject } = entry;
       const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
-      (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest" });
+      (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      follow();
     },
     refresh: schedule,
     destroy() {

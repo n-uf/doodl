@@ -12,6 +12,9 @@ interface Handle {
   getDocument(): { notes: Array<Record<string, any>> };
   getLink(): Promise<string | undefined>;
   importNotes(text: string): { ok: boolean; added: number; message: string };
+  startHighlighting(): void;
+  startDrawing(): void;
+  toggle(): void;
 }
 /** (The handle is typed here, not on `Window`: the other e2e files declare theirs, and the declarations would clash.) */
 type W = Window & { overlay?: Handle };
@@ -115,6 +118,10 @@ describe("the note's everyday use", () => {
     // No "Save note" step: the box is open, and there is no such button.
     await waitState(page, "commenting");
     expect(await page.locator('button[data-action="done"]').count()).toBe(0);
+    // The frame and the focus ring of the box take the note's colour (blue), not red.
+    const frame = await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor);
+    const ring = await page.locator(".comment textarea").evaluate((field) => getComputedStyle(field).outlineColor);
+    expect([frame, ring]).toEqual(["rgb(0, 144, 255)", "rgb(0, 144, 255)"]);
     await page.keyboard.type("Frame it");
     await page.keyboard.press("Control+Enter");
     await waitState(page, "idle");
@@ -320,7 +327,7 @@ describe("the note's everyday use", () => {
     expect(await rows.nth(1).locator(".dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(142, 78, 198)");
     // The long comment is cut by the style sheet, not wrapped.
     expect(await rows.nth(1).locator(".snip").evaluate((s) => s.scrollWidth > s.clientWidth)).toBe(true);
-    expect(await focused(page)).toBe("button.");
+    expect(await focused(page)).toBe("button.quiet");
     // The button again closes it.
     await button.click();
     await waitState(page, "idle");
@@ -346,7 +353,7 @@ describe("the note's everyday use", () => {
     await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
     await page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
     await page.locator(".notes-list").click();
-    expect(await page.locator(".list button .state").textContent()).toBe("not found");
+    expect(await page.locator(".list button .muted").textContent()).toBe("not found");
     await page.locator(".list button").click();
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head").textContent()).toBe("Note 1not found");
@@ -418,6 +425,243 @@ describe("the note's everyday use", () => {
     expect(await state(page)).toBe("viewing");
     expect(await page.locator(".card textarea").inputValue()).toBe("half typed");
     expect(errors).toEqual([]);
+  });
+
+  /** The box of the open note is beside the badge (below it, or above), whole inside the window, and not at the corner. */
+  async function cardBesideBadge(page: Page): Promise<{ gap: number }> {
+    const card = (await page.locator(".card").boundingBox())!;
+    const number = (await page.locator(".card .head").textContent())!.match(/\d+/)![0];
+    const badge = (await page.locator(".badge", { hasText: new RegExp(`^${number}$`) }).boundingBox())!;
+    const size = page.viewportSize()!;
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.y).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(size.width);
+    expect(card.y + card.height).toBeLessThanOrEqual(size.height);
+    expect(badge.y).toBeGreaterThanOrEqual(0);
+    expect(badge.y + badge.height).toBeLessThanOrEqual(size.height);
+    const below = card.y - (badge.y + badge.height);
+    const above = badge.y - (card.y + card.height);
+    expect(Math.max(below, above)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...[below, above].filter((gap) => gap >= 0))).toBeLessThan(40);
+    return { gap: below >= 0 ? below : above };
+  }
+
+  it("opens a note picked from the list beside its badge on a page with smooth scrolling, and the box follows the scroll", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator("h1"), "Near the top");
+    await addNote(page, page.locator("p", { hasText: "Closing paragraph 4." }), "Near the bottom");
+    await page.addStyleTag({ content: "html{scroll-behavior:smooth}" });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.locator(".notes-list").click();
+    await page.locator(".list button").nth(1).click();
+    await page.locator(".card").waitFor();
+    // At once, though the page scrolls smoothly of its own accord: no waiting for an animation.
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(300);
+    await cardBesideBadge(page);
+
+    // The box keeps its place beside the badge as the page scrolls.
+    const before = await cardBesideBadge(page);
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(400);
+    const after = await cardBesideBadge(page);
+    expect(Math.abs(after.gap - before.gap)).toBeLessThan(3);
+    expect(errors).toEqual([]);
+  });
+
+  it("opens a note picked from the list beside its badge for a note in a scrolling panel and for one on a fixed element", async () => {
+    const { page, errors } = await open("panel.html");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const row = page.locator('[data-testid="rowbtn-25"]');
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await startDrawing(page);
+    await loop(page, row, 6);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill("Row 25");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+    expect((await notes(page))[0]!.mode).toBe("scroller");
+
+    const tag = page.locator('[data-testid="fixed-tag"]');
+    await tag.scrollIntoViewIfNeeded();
+    await startDrawing(page);
+    await loop(page, tag, 6);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill("The fixed tag");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+    expect((await notes(page))[1]!.mode).toBe("fixed");
+
+    for (const index of [0, 1, 0]) {
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.getElementById("panel")!.scrollTop = 0;
+      });
+      await page.waitForTimeout(100);
+      await page.locator(".notes-list").click();
+      await page.locator(".list button").nth(index).click();
+      await page.locator(".card").waitFor();
+      await page.waitForTimeout(100);
+      await cardBesideBadge(page);
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it("puts the box in the middle of the window, not at the corner, when the badge is hidden", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Waiting for its button");
+    // The button has no size for now (hidden by the page): its note is hidden with it, and so is its badge.
+    await cta(page).evaluate((button) => (button.style.display = "none"));
+    await page.locator(".note[hidden]").waitFor({ state: "attached" });
+    await page.locator(".notes-list").click();
+    await page.locator(".list button").click();
+    const card = (await page.locator(".card").boundingBox())!;
+    expect(card.x).toBeGreaterThan(300);
+    expect(card.y).toBeGreaterThan(50);
+    expect(card.y).toBeLessThan(450);
+    expect(errors).toEqual([]);
+  });
+
+  it("shows a highlight's colour the same everywhere: yellow by default, and an explicit red stays red", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => (window as W).overlay!.startHighlighting());
+    await page.evaluate(() => {
+      const text = document.querySelector("article p")!.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 40);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await waitState(page, "commenting");
+    // The box takes the highlight's colour, too.
+    expect(await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor)).toBe("rgb(255, 200, 0)");
+    await page.locator(".comment textarea").fill("A phrase");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+    expect("color" in (await notes(page))[0]!).toBe(false);
+
+    const badge = page.locator(".note .badge");
+    const background = () => badge.evaluate((b) => getComputedStyle(b).backgroundColor);
+    expect(await background()).toBe("rgb(255, 200, 0)");
+    await page.locator(".notes-list").click();
+    expect(await page.locator(".list .dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(255, 200, 0)");
+    await page.keyboard.press("Escape");
+
+    await badge.click();
+    // Its row starts with yellow, pressed; picking red stores red, and yellow takes the field away again.
+    expect(await page.locator(".card .swatch").first().getAttribute("title")).toBe("Yellow");
+    expect(await page.locator('.card .swatch[aria-pressed="true"]').getAttribute("title")).toBe("Yellow");
+    await page.locator('.card .swatch[title="Red"]').click();
+    expect((await notes(page))[0]!.color).toBe("#e5484d");
+    expect(await background()).toBe("rgb(229, 72, 77)");
+    await page.locator('.card .swatch[title="Yellow"]').click();
+    expect("color" in (await notes(page))[0]!).toBe(false);
+    expect(await background()).toBe("rgb(255, 200, 0)");
+    expect(errors).toEqual([]);
+  });
+
+  it("does not throw away a comment being edited: the other buttons, badges and keys wait", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "First");
+    await addNote(page, page.locator("h1"), "Second");
+    await page.locator(".badge").first().click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card textarea").fill("half typed");
+    const intact = async () => {
+      expect(await state(page)).toBe("viewing");
+      expect(await page.locator(".card textarea").inputValue()).toBe("half typed");
+    };
+    for (const name of [".launcher", ".highlight", ".notes-list", ".import-notes"]) {
+      await page.locator(name).click();
+      await intact();
+    }
+    await page.locator(".badge").nth(1).click();
+    await intact();
+    await page.evaluate(() => {
+      const overlay = (window as W).overlay!;
+      overlay.toggle();
+      overlay.startDrawing();
+      overlay.startHighlighting();
+    });
+    await intact();
+    await page.keyboard.press("Alt+Shift+D");
+    await intact();
+    expect(await page.locator(".card .head").textContent()).toBe("Note 1");
+    expect(errors).toEqual([]);
+  });
+
+  it("works the list and the badges from highlight mode", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "A note");
+    await page.locator(".highlight").click();
+    await waitState(page, "highlighting");
+    await page.locator(".notes-list").click();
+    await waitState(page, "viewing");
+    expect(await page.locator(".list button").count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.locator(".highlight").click();
+    await page.locator(".badge").click();
+    await page.locator(".card").waitFor();
+    expect(await state(page)).toBe("viewing");
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves no Undo behind after a route change, and the shared bar closes the box and the list that name shared notes", async () => {
+    const { page, errors } = await open("spa/pricing");
+    await addNote(page, cta(page), "On the pricing route");
+    await page.locator(".badge").click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    expect(await page.locator(".toast button").count()).toBe(1);
+    await page.locator("a[data-link]", { hasText: "About" }).click();
+    await page.waitForFunction(() => location.pathname === "/spa/about");
+    await page.waitForTimeout(900);
+    expect(await page.locator(".toast").isHidden()).toBe(true);
+
+    const maker = await open();
+    await addNote(maker.page, cta(maker.page), "Shared");
+    const link = (await maker.page.evaluate(() => (window as W).overlay!.getLink()))!;
+    const reader = await open(link.slice(tryout.url.length));
+    await reader.page.locator(".shared").waitFor();
+    await reader.page.locator(".badge").click();
+    await reader.page.locator(".card").waitFor();
+    await reader.page.locator(".close-shared").click();
+    await waitState(reader.page, "idle");
+    expect(await reader.page.locator(".card").count()).toBe(0);
+    expect(await reader.page.locator(".badge").count()).toBe(0);
+    expect(errors).toEqual([]);
+    expect(maker.errors).toEqual([]);
+    expect(reader.errors).toEqual([]);
+  });
+
+  it("deleting the last note does not wipe the notes another tab added to the page", async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    contexts.push(context);
+    const one = await context.newPage();
+    const two = await context.newPage();
+    for (const page of [one, two]) {
+      await page.goto(tryout.url);
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+    }
+    await addNote(one, cta(one), "Tab one");
+    await savedWhere(one, (stored) => stored.length === 1);
+    // The second tab opens after that, sees it, and adds its own.
+    await two.reload();
+    await two.waitForFunction(() => (window as W).overlay !== undefined);
+    await addNote(two, two.locator("h1"), "Tab two");
+    await savedWhere(two, (stored) => stored.length === 2);
+
+    // The first tab deletes its only note: the stored notes lose that one, and keep the other tab's.
+    await one.locator(".badge").click();
+    await one.getByRole("button", { name: "Delete" }).click();
+    expect(await notes(one)).toHaveLength(0);
+    await one.waitForTimeout(900);
+    const stored = JSON.parse((await one.evaluate(() => localStorage.getItem("doodl-notes:notes:/")))!);
+    expect(stored.notes.map((n: { comment: string }) => n.comment)).toEqual(["Tab two"]);
   });
 
   for (const scheme of ["light", "dark"] as const) {
