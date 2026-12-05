@@ -1,0 +1,514 @@
+/**
+ * The dock and the adding session, in real Chromium with real input: several notes in a row, Esc one level at a time,
+ * the tool and colour memory, the hand-off split button and its menu, the first-contact hint, a page click in idle,
+ * and the names and keys the bar carries. With `DOODL_SHOTS_DIR` set it also saves screenshots of the idle, adding,
+ * menu and first-contact states, light and dark. See `vitest.e2e.config.ts` for how to run it.
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+interface Handle {
+  state: string;
+  adding: boolean;
+  getDocument(): { notes: Array<Record<string, any>> };
+  getBrief(): string;
+  startHighlighting(): void;
+}
+type W = Window & { overlay?: Handle; __clicks?: number };
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+describe("the dock and the adding session", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(colorScheme: "light" | "dark" = "light", seen = true) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
+    contexts.push(context);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
+    // Most checks are not about the first-contact hint: it is marked seen, as a returning person would have it.
+    if (seen) await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto(tryout.url);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    return { page, context, errors };
+  }
+
+  const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
+  const adding = (page: Page) => page.evaluate(() => (window as W).overlay!.adding);
+  const notes = (page: Page) => page.evaluate(() => (window as W).overlay!.getDocument().notes);
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
+  const testid = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
+  const pressed = (page: Page, tool: string) => page.locator(`.dock [data-tool="${tool}"]`).getAttribute("aria-pressed");
+  const dockFocus = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement;
+      return active ? `${active.localName}.${active.className || active.getAttribute("data-tool") || ""}` : null;
+    });
+
+  /** A pen loop round an element. */
+  async function loop(page: Page, target: Locator, pad = 14): Promise<void> {
+    await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const box = (await target.boundingBox())!;
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    const [rx, ry] = [box.width / 2 + pad, box.height / 2 + pad];
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+    }
+    await page.mouse.up();
+  }
+
+  /** A drag from corner to corner (the oval and the box tools). */
+  async function drag(page: Page, target: Locator): Promise<void> {
+    await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x - 8, box.y - 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 8, box.y + box.height + 8, { steps: 6 });
+    await page.mouse.up();
+  }
+
+  /** Draw round `target`, type the comment and add the note with the key: the session goes on. */
+  async function addNext(page: Page, target: Locator, comment: string, draw = loop): Promise<void> {
+    await draw(page, target);
+    await waitState(page, "commenting");
+    await page.keyboard.type(comment);
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+  }
+
+  it("adds three notes in a row without touching the dock between them, and Done ends the session", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await adding(page)).toBe(true);
+
+    // No click on the dock from here to the end of the three notes: the session stays on, with the pen.
+    await addNext(page, testid(page, "free-cta"), "First");
+    expect(await adding(page)).toBe(true);
+    expect(await pressed(page, "freehand")).toBe("true");
+    await addNext(page, testid(page, "pricing-cta"), "Second");
+    await addNext(page, testid(page, "team-cta"), "Third");
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["First", "Second", "Third"]);
+    expect(await adding(page)).toBe(true);
+
+    await page.locator(".dock .done").click();
+    await waitState(page, "idle");
+    expect(await adding(page)).toBe(false);
+    expect(await page.locator(".dock .launcher").isVisible()).toBe(true);
+    expect(await page.locator(".dock .done").isVisible()).toBe(false);
+    expect((await page.locator(".notes-list").textContent())!.trim()).toBe("3 notes");
+    expect(errors).toEqual([]);
+  });
+
+  it("steps back one level at a time with Esc: the comment box, then the session", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await loop(page, testid(page, "pricing-cta"));
+    await waitState(page, "commenting");
+    await page.keyboard.type("A draft");
+
+    // First Esc: the mark is dropped and the session goes on, ready for the next mark.
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    expect(await adding(page)).toBe(true);
+    expect(await page.locator(".comment").count()).toBe(0);
+    expect(await notes(page)).toEqual([]);
+    expect(await pressed(page, "freehand")).toBe("true");
+
+    // Second Esc: the session ends, and the dock is the idle bar again.
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await adding(page)).toBe(false);
+    expect(await page.locator(".dock .launcher").isVisible()).toBe(true);
+
+    // The menu is a level of its own: Esc closes it and nothing else.
+    await page.locator(".dock .more").click();
+    expect(await page.locator(".menu").isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".menu").count()).toBe(0);
+    expect(await dockFocus(page)).toBe("button.quiet more");
+    expect(errors).toEqual([]);
+  });
+
+  it("starts with the pen and red, keeps each tool's own colour (Highlight stays yellow), and picks both by key", async () => {
+    const { page, errors } = await open();
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    expect(await pressed(page, "freehand")).toBe("true");
+    const colour = (name: string) => page.locator(`.dock .swatch[aria-label="${name}"]`).getAttribute("aria-pressed");
+    expect(await colour("Red")).toBe("true");
+
+    // The focus moved to the dock, so the keys work: 5 is Blue for the pen; the box has its own colour (red).
+    expect(await dockFocus(page)).toBe("button.tool");
+    await page.keyboard.press("5");
+    expect(await colour("Blue")).toBe("true");
+    await page.keyboard.press("b");
+    expect(await pressed(page, "rect")).toBe("true");
+    expect(await colour("Red")).toBe("true");
+    await page.keyboard.press("h");
+    expect(await pressed(page, "highlight")).toBe("true");
+    expect(await colour("Yellow")).toBe("true");
+    expect(await state(page)).toBe("highlighting");
+    // Back to the pen: its blue.
+    await page.keyboard.press("p");
+    expect(await colour("Blue")).toBe("true");
+    expect(await state(page)).toBe("drawing");
+    // An ordinary click does the same as the key.
+    await page.locator('.dock [data-tool="ellipse"]').click();
+    expect(await pressed(page, "ellipse")).toBe("true");
+    await page.locator('.dock .swatch[aria-label="Purple"]').click();
+    expect(await colour("Purple")).toBe("true");
+
+    // The next note starts with the tool and colour as they were left, also after Done.
+    await addNext(page, testid(page, "pricing-cta"), "Purple oval", drag);
+    const [note] = await notes(page);
+    expect(note!.shapes[0].type).toBe("ellipse");
+    expect(note!.color).toBe("#8e4ec6");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await colour("Purple")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("highlights text as a tool of the bar, and the session goes on after the note", async () => {
+    const { page, errors } = await open();
+    await page.locator(".launcher").click();
+    await page.locator('.dock [data-tool="highlight"]').click();
+    await waitState(page, "highlighting");
+    expect(await page.locator(".tip").textContent()).toBe("Select text to highlight · Esc to finish");
+    await page.evaluate(() => {
+      const text = document.querySelector("article p")!.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 30);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await waitState(page, "commenting");
+    await page.keyboard.type("A phrase");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "highlighting");
+    const [note] = await notes(page);
+    expect(note!.kind).toBe("highlight");
+    expect("color" in note!).toBe(false);
+    expect(await adding(page)).toBe(true);
+    // The pen's own tip comes back with the pen.
+    await page.keyboard.press("p");
+    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
+    expect(errors).toEqual([]);
+  });
+
+  it("copies for agent the same brief the overlay builds, and says Copied for a moment", async () => {
+    const { page, errors } = await open();
+    expect(await page.locator(".dock .copy").isVisible()).toBe(false);
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "Make this button stand out");
+    await addNext(page, testid(page, "team-cta"), "Rename it");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+
+    expect(await page.locator(".dock .copy").isVisible()).toBe(true);
+    expect(await page.locator(".dock .more").isVisible()).toBe(false);
+    await page.locator(".dock .copy").click();
+    await page.locator(".dock .copy", { hasText: "Copied" }).waitFor();
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    // (The time of the export moves on between the two.)
+    const noTime = (text: string) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
+    const brief = await page.evaluate(() => (window as W).overlay!.getBrief());
+    expect(noTime(clip)).toBe(noTime(brief));
+    expect(clip).toMatch(/^# Review notes: /);
+    expect(clip).toContain("Make this button stand out");
+    // No toast for a success (it is the button that says it), and the label goes back.
+    expect(await page.locator(".toast:not([hidden])").count()).toBe(0);
+    await page.locator(".dock .copy", { hasText: "Copy for agent" }).waitFor();
+    expect(errors).toEqual([]);
+  });
+
+  it("holds the hand-off in a menu: the notes file, the brief, a link, import, delete all with Undo, and the keyboard switch", async () => {
+    const { page, errors } = await open();
+    // No notes: the arrow is a "⋯" with the import and the switch only.
+    await page.locator(".dock .more").click();
+    const empty = await page.locator(".menu [role^=menuitem]").allTextContents();
+    expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Keyboard shortcuts"]);
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "One");
+    await addNext(page, testid(page, "team-cta"), "Two");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+
+    // The arrow: a menu button with its state, and a menu whose first item has the focus.
+    const arrow = page.locator(".dock .handoff");
+    expect(await arrow.getAttribute("aria-label")).toBe("More ways to share");
+    expect(await arrow.getAttribute("aria-haspopup")).toBe("menu");
+    expect(await arrow.getAttribute("aria-expanded")).toBe("false");
+    await arrow.click();
+    expect(await arrow.getAttribute("aria-expanded")).toBe("true");
+    expect(await page.getByRole("menu", { name: "More ways to share" }).count()).toBe(1);
+    const labels = (await page.locator(".menu [role^=menuitem]").allTextContents()).map((text) => text.replace(/(On|Off)$/, "").trim());
+    expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Delete all notes…", "Keyboard shortcuts"]);
+    expect(await dockFocus(page)).toBe("button.item quiet download-brief");
+    await page.keyboard.press("ArrowDown");
+    expect(await dockFocus(page)).toBe("button.item quiet copy-link");
+    await page.keyboard.press("End");
+    expect(await dockFocus(page)).toBe("button.item quiet keys-switch sep");
+
+    // Download brief, Download notes file: files, and the menu closes.
+    const [brief] = await Promise.all([page.waitForEvent("download"), page.locator(".menu .download-brief").click()]);
+    expect(brief.suggestedFilename()).toMatch(/\.agent-brief\.md$/);
+    expect(await page.locator(".menu").count()).toBe(0);
+    await arrow.click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator(".menu .download-notes").click()]);
+    expect(file.suggestedFilename()).toMatch(/\.doodl-notes\.json$/);
+
+    // Copy share link puts a #doodl= link on the clipboard.
+    await arrow.click();
+    await page.locator(".menu .copy-link").click();
+    await page.waitForFunction(() => navigator.clipboard.readText().then((text) => text.includes("#doodl=")));
+
+    // Import opens the panel above the dock, with the dock out of the way.
+    await arrow.click();
+    await page.locator(".menu .import-notes").click();
+    expect(await page.locator(".import").isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".import").count()).toBe(0);
+
+    // Delete all: at once, with Undo.
+    await arrow.click();
+    await page.locator(".menu .delete-all").click();
+    expect(await notes(page)).toEqual([]);
+    expect((await page.locator(".toast").textContent())!).toContain("All notes deleted.");
+    expect(await page.locator(".dock .more").isVisible()).toBe(true);
+    await page.locator(".toast button", { hasText: "Undo" }).click();
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["One", "Two"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("closes the menu when the page is pressed, and when another panel opens", async () => {
+    const { page } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "One");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await page.locator(".dock .handoff").click();
+    await page.mouse.click(300, 300);
+    expect(await page.locator(".menu").count()).toBe(0);
+    await page.locator(".dock .handoff").click();
+    await page.locator(".dock .notes-list").click();
+    expect(await page.locator(".menu").count()).toBe(0);
+    expect(await page.locator(".list").isVisible()).toBe(true);
+  });
+
+  it("lets a page click in idle reach the page, and takes it while adding", async () => {
+    const { page } = await open();
+    await page.evaluate(() => {
+      (window as W).__clicks = 0;
+      // (A click on the overlay reaches the document too, with the host as its target: only the page's own count.)
+      document.addEventListener("click", (event) => {
+        if ((event.target as Element).localName !== "doodl-notes") (window as W).__clicks!++;
+      });
+    });
+    await page.mouse.click(300, 300);
+    expect(await page.evaluate(() => (window as W).__clicks)).toBe(1);
+    // The dock's own click is not the page's.
+    await page.locator(".dock .launcher").click();
+    await waitState(page, "drawing");
+    expect(await page.evaluate(() => (window as W).__clicks)).toBe(1);
+    await page.mouse.click(300, 300);
+    expect(await page.evaluate(() => (window as W).__clicks)).toBe(1);
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await page.mouse.click(300, 300);
+    expect(await page.evaluate(() => (window as W).__clicks)).toBe(2);
+  });
+
+  it("moves the focus to the dock when adding starts, and gives it back to the page element that had it", async () => {
+    const { page } = await open();
+    await page.locator("a").first().focus();
+    const link = await page.evaluate(() => document.activeElement!.outerHTML);
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await dockFocus(page)).toBe("button.tool");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await page.evaluate(() => document.activeElement!.outerHTML)).toBe(link);
+  });
+
+  it("names the parts: a toolbar, tools that say if they are pressed, colours by name, the keys in tooltips and aria-keyshortcuts", async () => {
+    const { page } = await open();
+    const dock = page.getByRole("toolbar", { name: "Notes" });
+    expect(await dock.count()).toBe(1);
+    expect(await page.locator(".launcher").textContent()).toContain("Add note");
+    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add a note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
+
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    const bar = page.getByRole("toolbar", { name: "Add a note" });
+    expect(await bar.count()).toBe(1);
+    for (const [name, key] of [["Pen", "P"], ["Oval", "O"], ["Box", "B"], ["Highlight", "H"]] as const) {
+      const tool = bar.getByRole("button", { name, exact: true });
+      expect(await tool.getAttribute("title"), name).toBe(`${name} (${key})`);
+      expect(await tool.getAttribute("aria-keyshortcuts"), name).toBe(key);
+      expect(await tool.getAttribute("aria-pressed"), name).toBe(name === "Pen" ? "true" : "false");
+    }
+    const colours = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"];
+    for (const [at, name] of colours.entries()) {
+      const dot = bar.getByRole("group", { name: "Colour" }).getByRole("button", { name, exact: true });
+      expect(await dot.getAttribute("title"), name).toBe(`${name} (${at + 1})`);
+      expect(await dot.getAttribute("aria-keyshortcuts"), name).toBe(String(at + 1));
+    }
+    const done = bar.getByRole("button", { name: "Done", exact: true });
+    expect(await done.getAttribute("title")).toBe("Done (Esc)");
+    // The hint above the bar says what to do.
+    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
+    // The tools wait while a comment is open.
+    await loop(page, testid(page, "pricing-cta"));
+    await waitState(page, "commenting");
+    expect(await page.locator('.dock [data-tool="rect"]').isDisabled()).toBe(true);
+    expect(await page.locator(".tip").isVisible()).toBe(false);
+  });
+
+  it("tells a screen reader a note was added", async () => {
+    const { page } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "Live");
+    expect(await page.locator('.sr[role="status"]').textContent()).toBe("Note 1 added");
+  });
+
+  it("shows the notes count with an amber dot when a note is not found, and nothing at 0 notes", async () => {
+    const { page } = await open();
+    expect(await page.locator(".dock .notes-list").isVisible()).toBe(false);
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "Will be lost");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    const count = page.locator(".dock .notes-list");
+    expect((await count.textContent())!.trim()).toBe("1 note");
+    expect(await count.getAttribute("aria-label")).toBe("1 note on this page");
+    expect(await count.locator(".warn").isVisible()).toBe(false);
+    await testid(page, "pricing-cta").evaluate((button) => button.remove());
+    await count.locator(".warn").waitFor({ state: "visible" });
+    expect(await count.getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
+  });
+
+  describe("the first-contact hint", () => {
+    it("shows once per origin: until Got it, and not again after a reload", async () => {
+      const { page, errors } = await open("light", false);
+      const hint = page.locator(".hint");
+      expect(await hint.isVisible()).toBe(true);
+      expect(await hint.textContent()).toContain("Mark what should change on this page, then copy it for your coding agent.");
+      await hint.getByRole("button", { name: "Got it" }).click();
+      expect(await hint.isVisible()).toBe(false);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).hint)).toBe(true);
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      expect(await page.locator(".hint").isVisible()).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    it("is over once the person starts adding a note", async () => {
+      const { page } = await open("light", false);
+      expect(await page.locator(".hint").isVisible()).toBe(true);
+      await page.locator(".launcher").click();
+      await waitState(page, "drawing");
+      expect(await page.locator(".hint").isVisible()).toBe(false);
+      await page.keyboard.press("Escape");
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      expect(await page.locator(".hint").isVisible()).toBe(false);
+    });
+
+    it("works when storage is blocked: it is shown, and Got it hides it for the visit", async () => {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      contexts.push(context);
+      await context.addInitScript(() => {
+        Object.defineProperty(window, "localStorage", {
+          get() {
+            throw new Error("blocked");
+          },
+        });
+      });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(tryout.url);
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      expect(await page.locator(".hint").isVisible()).toBe(true);
+      await page.locator(".hint").getByRole("button", { name: "Got it" }).click();
+      expect(await page.locator(".hint").isVisible()).toBe(false);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  const SHOTS = process.env.DOODL_SHOTS_DIR;
+  for (const scheme of ["light", "dark"] as const) {
+    it.runIf(SHOTS)(`saves screenshots of first contact, idle, adding and the hand-off menu, ${scheme}`, async () => {
+      mkdirSync(SHOTS!, { recursive: true });
+      const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS!, `${scheme}-${name}.png`) });
+      // The dock's corner, larger, for a closer look.
+      const corner = (page: Page, name: string) =>
+        page.screenshot({ path: join(SHOTS!, `${scheme}-${name}-corner.png`), clip: { x: 1040, y: 640, width: 400, height: 260 } });
+      const first = await open(scheme, false);
+      await first.page.waitForTimeout(300);
+      await shot(first.page, "1-first-contact");
+      await corner(first.page, "1-first-contact");
+      await first.context.close();
+
+      const { page } = await open(scheme);
+      await page.keyboard.press("Alt+Shift+D");
+      await addNext(page, testid(page, "pricing-cta"), "Make this stand out");
+      await addNext(page, testid(page, "team-cta"), "Rename to Contact sales");
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await testid(page, "free-cta").evaluate((button) => button.remove());
+      await page.waitForTimeout(500);
+      await shot(page, "2-idle");
+      await corner(page, "2-idle");
+      await page.locator(".launcher").click();
+      await waitState(page, "drawing");
+      await page.waitForTimeout(400);
+      await shot(page, "3-adding");
+      await corner(page, "3-adding");
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await page.locator(".dock .handoff").click();
+      await page.waitForTimeout(200);
+      await shot(page, "4-handoff-menu");
+      await corner(page, "4-handoff-menu");
+    });
+  }
+});

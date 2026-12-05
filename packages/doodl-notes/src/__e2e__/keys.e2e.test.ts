@@ -1,0 +1,395 @@
+/**
+ * The keys of the overlay, in real Chromium with real input (design 2e and 2f):
+ * - doodl's keys never interfere with the site's own inputs: with the focus in a field of the page (an input, a
+ *   textarea, a select, an editable region, a role="textbox", a field inside an open or a closed shadow root, a field
+ *   in an iframe), P O B H, 1 to 6, ? / Esc and Alt+Shift+D reach the page, are not prevented, type what was typed,
+ *   and change nothing in the overlay, in every state of the overlay;
+ * - a link or a button of the page may start adding (the toggle), and anything else it does not take;
+ * - with the shortcuts off, by the site (`data-keys="off"`, `keys: false`) or by the person (the switch in the menu),
+ *   no `keydown` listener is attached to the window or the document by the overlay, and what is read on its own
+ *   elements still works.
+ * See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+interface Handle {
+  state: string;
+  adding: boolean;
+}
+type W = Window & {
+  overlay?: Handle;
+  __keys: Array<{ key: string; code: string; prevented: boolean; target: string }>;
+  __captured: number;
+  __slash: number;
+  __help: number;
+  __keydownListeners(): number;
+  doodlNotesApi?: { mount(options?: object): unknown; unmount(): void };
+};
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+/** Counts the `keydown` listeners on the window and the document (wraps `addEventListener` before the page's own scripts run). */
+const COUNT_KEYDOWN = () => {
+  const live = new Set<string>();
+  const ids = new WeakMap<object, number>();
+  let next = 1;
+  const proto = EventTarget.prototype;
+  const add = proto.addEventListener;
+  const remove = proto.removeEventListener;
+  const key = (target: EventTarget, fn: unknown, capture: unknown): string => {
+    const id = fn as object;
+    if (!ids.has(id)) ids.set(id, next++);
+    const useCapture = typeof capture === "boolean" ? capture : Boolean((capture as { capture?: boolean } | undefined)?.capture);
+    return `${target === window ? "window" : "document"}:${ids.get(id)}:${useCapture}`;
+  };
+  const watched = (target: EventTarget): boolean => target === window || target === document;
+  proto.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) {
+    if (type === "keydown" && fn && watched(this)) live.add(key(this, fn, opts));
+    return add.call(this, type, fn, opts);
+  } as typeof proto.addEventListener;
+  proto.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) {
+    if (type === "keydown" && fn && watched(this)) live.delete(key(this, fn, opts));
+    return remove.call(this, type, fn, opts);
+  } as typeof proto.removeEventListener;
+  (window as unknown as W).__keydownListeners = () => live.size;
+};
+
+describe("the overlay's keys and the site's inputs", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(path = "/inputs.html", { seen = true, origin = tryout.url } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    contexts.push(context);
+    // (Only when nothing is stored yet: a reload must keep what the person set.)
+    if (seen) {
+      await context.addInitScript(() => {
+        if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true }));
+      });
+    }
+    await context.addInitScript(COUNT_KEYDOWN);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto(new URL(path, origin).href);
+    if (!/nomount/.test(path)) await page.waitForFunction(() => (window as unknown as W).overlay !== undefined);
+    return { page, context, errors };
+  }
+
+  const state = (page: Page) => page.evaluate(() => (window as unknown as W).overlay!.state);
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as unknown as W).overlay?.state === s, want);
+  const listeners = (page: Page) => page.evaluate(() => (window as unknown as W).__keydownListeners());
+  /** The keydown listeners of a page with no overlay: the site's own. */
+  async function baseline(path: string, origin = tryout.url): Promise<number> {
+    const { page } = await open(path, { origin });
+    return listeners(page);
+  }
+  /** What can change in the overlay: its state, the tool pressed, the panels and the comment box. */
+  const snapshot = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      return {
+        state: (window as unknown as W).overlay!.state,
+        adding: (window as unknown as W).overlay!.adding,
+        pressed: [...root.querySelectorAll(".dock [aria-pressed='true']")].map((node) => node.getAttribute("data-tool") ?? node.getAttribute("aria-label")),
+        panels: ["list", "card", "comment", "menu", "import"].filter((name) => root.querySelector(`.${name}`)),
+      };
+    });
+
+  /** A pen loop round the page's heading, then the comment, then the key that adds it. */
+  async function addNote(page: Page, comment: string): Promise<void> {
+    const box = (await page.locator("h1").boundingBox())!;
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(cx + box.width / 2 + 12, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + (box.width / 2 + 12) * Math.cos(angle), cy + (box.height / 2 + 12) * Math.sin(angle));
+    }
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    await page.keyboard.type(comment);
+  }
+
+  // ── The matrix: every place a site types into, in every state of the overlay ──
+  const TARGETS: { name: string; focus(page: Page): Promise<void>; read(page: Page): Promise<string | null>; accepts: RegExp | null; noEscape?: boolean }[] = [
+    { name: "input type=text", focus: (p) => p.locator("#text").focus(), read: (p) => p.locator("#text").inputValue(), accepts: /./ },
+    { name: "input type=search", focus: (p) => p.locator("#search").focus(), read: (p) => p.locator("#search").inputValue(), accepts: /./, noEscape: true },
+    { name: "input type=number", focus: (p) => p.locator("#number").focus(), read: (p) => p.locator("#number").inputValue(), accepts: /[0-9]/ },
+    { name: "textarea", focus: (p) => p.locator("#area").focus(), read: (p) => p.locator("#area").inputValue(), accepts: /./ },
+    { name: "select", focus: (p) => p.locator("#select").focus(), read: async () => null, accepts: null },
+    { name: "contenteditable", focus: (p) => p.locator("#editable").focus(), read: (p) => p.locator("#editable").textContent(), accepts: /./ },
+    { name: "contenteditable plaintext-only", focus: (p) => p.locator("#plain").focus(), read: (p) => p.locator("#plain").textContent(), accepts: /./ },
+    // (A div with role=textbox is not editable for the browser: the keys are not typed, but still go to the page.)
+    { name: 'role="textbox"', focus: (p) => p.locator("#role-box").focus(), read: async () => null, accepts: null },
+    { name: "input in an open shadow root", focus: (p) => p.locator("open-field input").focus(), read: (p) => p.locator("open-field input").inputValue(), accepts: /./ },
+    {
+      name: "input in a closed shadow root",
+      focus: (p) => p.evaluate(() => (document.getElementById("closed") as unknown as { input: HTMLElement }).input.focus()),
+      read: (p) => p.evaluate(() => (document.getElementById("closed") as unknown as { input: HTMLInputElement }).input.value),
+      accepts: /./,
+    },
+    { name: "input in an iframe", focus: (p) => p.frameLocator("#frame").locator("#inner").focus(), read: (p) => p.frameLocator("#frame").locator("#inner").inputValue(), accepts: /./ },
+  ];
+  const KEYS = ["p", "o", "b", "h", "1", "2", "3", "4", "5", "6", "?", "/"];
+
+  const STATES: { name: string; enter(page: Page): Promise<void> }[] = [
+    { name: "idle", enter: async () => undefined },
+    {
+      name: "adding",
+      enter: async (page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+      },
+    },
+    {
+      name: "adding, comment open",
+      enter: async (page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+        await addNote(page, "A draft");
+      },
+    },
+    {
+      name: "list open",
+      enter: async (page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+        await addNote(page, "One");
+        await page.keyboard.press("Control+Enter");
+        await waitState(page, "drawing");
+        await page.keyboard.press("Escape");
+        await waitState(page, "idle");
+        await page.locator(".notes-list").click();
+        await waitState(page, "viewing");
+      },
+    },
+    {
+      name: "card open",
+      enter: async (page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+        await addNote(page, "One");
+        await page.keyboard.press("Control+Enter");
+        await waitState(page, "drawing");
+        await page.keyboard.press("Escape");
+        await waitState(page, "idle");
+        await page.locator(".badge").click();
+        await waitState(page, "viewing");
+      },
+    },
+  ];
+
+  for (const { name: stateName, enter } of STATES) {
+    it(`leaves a site's inputs alone while the overlay is ${stateName}: keys arrive, are not prevented, type what was typed, change nothing`, async () => {
+      const { page, errors } = await open();
+      await enter(page);
+      const before = await snapshot(page);
+      for (const target of TARGETS) {
+        await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+        await target.focus(page);
+        if (target.accepts) {
+          // (Start from an empty field.)
+          await page.keyboard.press("Control+A");
+          await page.keyboard.press("Delete");
+        }
+        const keys = [...KEYS, "Alt+Shift+D", ...(target.noEscape ? [] : ["Escape"])];
+        const typed = KEYS.filter((key) => target.accepts?.test(key)).join("");
+        await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+        for (const key of keys) await page.keyboard.press(key);
+        expect(await snapshot(page), `${target.name}: the overlay`).toEqual(before);
+        if (target.accepts) expect(await target.read(page), `${target.name}: the value`).toBe(typed);
+        // The iframe's keys never reach this document at all (and nothing threw); everything else reached the page.
+        if (target.name !== "input in an iframe") {
+          const seen = await page.evaluate(() => (window as unknown as W).__keys);
+          for (const key of KEYS) expect(seen.some((entry) => entry.key === key), `${target.name}: the page saw "${key}"`).toBe(true);
+          expect(seen.some((entry) => entry.code === "KeyD" && entry.key.toLowerCase() === "d"), `${target.name}: the page saw Alt+Shift+D`).toBe(true);
+          expect(seen.filter((entry) => entry.prevented).map((entry) => entry.key), `${target.name}: nothing was prevented`).toEqual([]);
+        }
+      }
+      expect(await snapshot(page)).toEqual(before);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("leaves the site's own / and ? shortcuts to the page with the focus on the body: idle, and adding (where ? is the page's until the cheat sheet)", async () => {
+    const { page } = await open();
+    await page.keyboard.press("/");
+    await page.keyboard.press("?");
+    expect(await page.evaluate(() => [(window as unknown as W).__slash, (window as unknown as W).__help])).toEqual([1, 1]);
+    expect(await state(page)).toBe("idle");
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("/");
+    await page.keyboard.press("?");
+    expect(await page.evaluate(() => [(window as unknown as W).__slash, (window as unknown as W).__help])).toEqual([2, 2]);
+    expect(await state(page)).toBe("drawing");
+  });
+
+  for (const [name, selector] of [["link", "#link"], ["button", "#button"]] as const) {
+    it(`lets Alt+Shift+D start adding from a page ${name}, and gives it only that: P, 1, ? and Esc there are the page's`, async () => {
+      const { page } = await open();
+      await page.locator(selector).focus();
+      for (const key of ["p", "1", "?", "Escape"]) await page.keyboard.press(key);
+      expect(await state(page)).toBe("idle");
+      const seen = await page.evaluate(() => (window as unknown as W).__keys.filter((entry) => !entry.prevented).map((entry) => entry.key));
+      for (const key of ["p", "1", "?", "Escape"]) expect(seen).toContain(key);
+
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "drawing");
+      // The focus is the dock's now, so the tool keys work; while it was on the page element they did not.
+      await page.keyboard.press("o");
+      expect(await snapshot(page)).toMatchObject({ pressed: expect.arrayContaining(["ellipse"]) });
+      // With the focus back on a page element (the page moved it), the tool keys are the page's again.
+      await page.locator(selector).focus();
+      await page.keyboard.press("b");
+      expect(await snapshot(page)).toMatchObject({ pressed: expect.arrayContaining(["ellipse"]) });
+      // The toggle still ends the session from there, and the focus goes back where it was.
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "idle");
+    });
+  }
+
+  // ── The switch: the site's, and the person's ──
+  describe("with the shortcuts off", () => {
+    it("by data-keys=off: the overlay attaches no keydown listener to the window or the document, in any state, and the keys inside its own parts still work", async () => {
+      const base = await baseline("/inputs.html?nomount");
+      const { page, errors } = await open("/inputs.html?keys=off");
+      expect(await listeners(page), "idle").toBe(base);
+      // The toggle key does nothing; the button starts adding.
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await state(page)).toBe("idle");
+      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add a note");
+      expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBeNull();
+
+      await page.locator(".launcher").click();
+      await waitState(page, "drawing");
+      // Tooltips name no key, and the tool keys do nothing.
+      expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("title")).toBe("Pen");
+      expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("aria-keyshortcuts")).toBeNull();
+      expect(await page.locator('.dock .swatch[aria-label="Blue"]').getAttribute("title")).toBe("Blue");
+      for (const key of ["o", "b", "h", "5"]) await page.keyboard.press(key);
+      expect(await snapshot(page)).toMatchObject({ pressed: expect.arrayContaining(["freehand", "Red"]) });
+      // A draw session is the core's: its own driver listens for keys (undo, delete) while it lives. The overlay adds none.
+      expect(await listeners(page), "drawing (the core's own listener)").toBeLessThanOrEqual(base + 1);
+
+      // The highlight tool has no core: nothing at all.
+      await page.locator('.dock [data-tool="highlight"]').click();
+      await waitState(page, "highlighting");
+      expect(await listeners(page), "highlighting").toBe(base);
+      await page.locator('.dock [data-tool="freehand"]').click();
+      await waitState(page, "drawing");
+
+      // Comment open: Esc in the box drops the mark, Ctrl+Enter adds the note: both are read on the overlay's own elements.
+      await addNote(page, "First");
+      expect(await listeners(page), "commenting").toBe(base);
+      await page.keyboard.press("Escape");
+      await waitState(page, "drawing");
+      await addNote(page, "Second");
+      await page.keyboard.press("Control+Enter");
+      await waitState(page, "drawing");
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length)).toBe(1);
+      // Esc on the dock leaves the session.
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+
+      // Menu, list: no listener either, and Esc in them closes them.
+      await page.locator(".dock .handoff").click();
+      expect(await listeners(page), "menu open").toBe(base);
+      expect(await page.locator(".menu .keys-switch").getAttribute("aria-disabled")).toBe("true");
+      expect(await page.locator(".menu .keys-switch").textContent()).toContain("Turned off by this site");
+      // (Disabled: a press changes nothing.)
+      await page.locator(".menu .keys-switch").click({ force: true });
+      expect(await page.locator(".menu .keys-switch").getAttribute("aria-checked")).toBe("false");
+      await page.keyboard.press("Escape");
+      expect(await page.locator(".menu").count()).toBe(0);
+      await page.locator(".dock .notes-list").click();
+      await waitState(page, "viewing");
+      expect(await listeners(page), "list open").toBe(base);
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      expect(await listeners(page), "idle again").toBe(base);
+      expect(errors).toEqual([]);
+    });
+
+    it("by the person's switch in the menu: no listener, remembered on this origin across a reload, and not on another origin", async () => {
+      const base = await baseline("/inputs.html?nomount");
+      const { page, errors } = await open();
+      expect(await listeners(page), "on by default: the toggle's listener").toBe(base + 1);
+      await page.locator(".dock .more").click();
+      const switchItem = page.locator(".menu .keys-switch");
+      expect(await switchItem.getAttribute("role")).toBe("menuitemcheckbox");
+      expect(await switchItem.getAttribute("aria-checked")).toBe("true");
+      await switchItem.click();
+      expect(await switchItem.getAttribute("aria-checked")).toBe("false");
+      expect(await page.locator(".menu").count()).toBe(1);
+      expect(await listeners(page), "turned off").toBe(base);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await state(page)).toBe("idle");
+      expect(await page.locator(".launcher").getAttribute("title")).toBe("Add a note");
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).keys)).toBe(false);
+
+      // Across a reload: still off, with no listener from the start.
+      await page.reload();
+      await page.waitForFunction(() => (window as unknown as W).overlay !== undefined);
+      expect(await listeners(page), "after a reload").toBe(base);
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await state(page)).toBe("idle");
+
+      // Turned on again: the keys work at once.
+      await page.locator(".dock .more").click();
+      await page.locator(".menu .keys-switch").click();
+      await page.keyboard.press("Escape");
+      expect(await listeners(page), "turned on again").toBe(base + 1);
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "drawing");
+      expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
+      expect(errors).toEqual([]);
+
+      // Another origin has its own switch (localhost is not 127.0.0.1): there the keys are on.
+      const other = await open("/inputs.html", { origin: tryout.url.replace("127.0.0.1", "localhost") });
+      await other.page.locator(".dock .more").click();
+      expect(await other.page.locator(".menu .keys-switch").getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("by keys: false in mount(): the same", async () => {
+      const { page } = await open("/?nomount");
+      const base = await listeners(page);
+      await page.addScriptTag({ url: "/overlay.js" });
+      await page.evaluate(() => {
+        (window as unknown as { __ov: Handle }).__ov = (window as unknown as W).doodlNotesApi!.mount({ keys: false }) as unknown as Handle;
+      });
+      await page.waitForFunction(() => document.querySelector("doodl-notes") !== null);
+      expect(await listeners(page)).toBe(base);
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await page.evaluate(() => (window as unknown as { __ov: Handle }).__ov.state)).toBe("idle");
+      await page.evaluate(() => {
+        (window as unknown as W).doodlNotesApi!.unmount();
+        (window as unknown as W).doodlNotesApi!.mount({});
+      });
+      expect(await listeners(page)).toBe(base + 1);
+    });
+  });
+});
