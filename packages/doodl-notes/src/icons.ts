@@ -28,7 +28,6 @@ const PARTS = {
   check: [path("M5 10.5l3 3 7-7")],
   chevron: [path("M6 8l4 4 4-4")],
   more: [dot(5, 10, 1.3), dot(10, 10, 1.3), dot(15, 10, 1.3)],
-  grip: [7, 13].flatMap((x) => [5, 10, 15].map((y) => dot(x, y, 1.1))),
   trash: [path("M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10")],
   download: [path("M10 3v10M6 9l4 4 4-4M4 17h12")],
   import: [path("M10 13V3M6 7l4-4 4 4M4 17h12")],
