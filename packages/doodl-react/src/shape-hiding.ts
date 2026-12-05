@@ -11,8 +11,10 @@
  * past the page edge).
  *
  * If the shapes were replaced meanwhile (a `setShapes` or a load of another
- * drawing, which leaves none of the shapes that were there), the hidden shape
- * belongs to the old drawing and is dropped: `showShape` returns false.
+ * drawing, which leaves none of the persisted shapes that were there), the
+ * hidden shape belongs to the old drawing and is dropped: `showShape` returns
+ * false. Temporary shapes (find matches, backdrops) never count, and a text
+ * that was the only persisted shape is always kept.
  *
  * Known limit: an undo step that a host makes while the editor is open (any
  * call that pushes history, such as `addShape` or `updateShapes`) snapshots the
@@ -20,7 +22,7 @@
  * proper fix is a hidden-ids concept in the core, a follow-up.
  */
 
-import type { Doodl, DrawShape } from "@n-uf/doodl";
+import { isPersisted, type Doodl, type DrawShape } from "@n-uf/doodl";
 
 /** A shape taken off the canvas by `hideShape`: what `showShape` puts back */
 export interface HiddenShape {
@@ -44,11 +46,14 @@ export function placeHiddenShape(
   shapes: DrawShape[],
   hidden: HiddenShape
 ): DrawShape[] | null {
-  // None of the shapes that were there is left, and there is a drawing: replaced.
-  // (When the text was the only shape, any shape that shows up counts.)
+  // The drawing is its persisted shapes: a find match or a backdrop (temporary,
+  // they come and go while a note is edited) says nothing about it. When there
+  // were other persisted shapes and none of them is left, the drawing was
+  // replaced. When the text was the only one nothing can tell, and a person's
+  // text is never dropped on a guess: it stays.
   if (
-    (hidden.rest.length || shapes.length) &&
-    !shapes.some((s) => hidden.rest.includes(s.id))
+    hidden.rest.length &&
+    !shapes.some((s) => isPersisted(s.behavior) && hidden.rest.includes(s.id))
   ) {
     return null;
   }
