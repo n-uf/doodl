@@ -71,9 +71,11 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 2. The mark is the note: the comment box opens as soon as the stroke ends. Type a comment and press "Add note" (the
    main button, on the right; or Ctrl/Cmd+Enter). "Discard" (on the left; or Escape) drops the mark. One note is one
    mark; a notes file with several marks in a note still loads and is drawn.
-3. Click a note's numbered badge to open it: its comment and status, its colour, and Edit (the comment box, with
-   "Cancel" on the left and "Save" on the right), Delete (at once, with an "Undo" in the status line for a few seconds)
-   and Close (Escape). A note from a share link can be opened and read, not changed. The "Notes (N)" button lists every
+3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
+   the status line for a few seconds) and Done (Escape). Click the comment (or press Enter on it) to edit it in place:
+   it becomes a field that grows with the text, with a small Save button in its corner; Ctrl/⌘+Enter saves, Escape
+   cancels, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
+   opened and read (its button says Close), not changed. The "Notes (N)" button lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
 4. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
