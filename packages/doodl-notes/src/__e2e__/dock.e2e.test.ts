@@ -481,7 +481,7 @@ describe("the dock and the adding session", () => {
       const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS!, `${scheme}-${name}.png`) });
       // The dock's corner, larger, for a closer look.
       const corner = (page: Page, name: string) =>
-        page.screenshot({ path: join(SHOTS!, `${scheme}-${name}-corner.png`), clip: { x: 1040, y: 640, width: 400, height: 260 } });
+        page.screenshot({ path: join(SHOTS!, `${scheme}-${name}-corner.png`), clip: { x: 960, y: 600, width: 480, height: 300 } });
       const first = await open(scheme, false);
       await first.page.waitForTimeout(300);
       await shot(first.page, "1-first-contact");
@@ -494,7 +494,8 @@ describe("the dock and the adding session", () => {
       await addNext(page, testid(page, "team-cta"), "Rename to Contact sales");
       await page.keyboard.press("Escape");
       await waitState(page, "idle");
-      await testid(page, "free-cta").evaluate((button) => button.remove());
+      // One note loses its anchor: the amber dot on the count.
+      await testid(page, "pricing-cta").evaluate((button) => button.remove());
       await page.waitForTimeout(500);
       await shot(page, "2-idle");
       await corner(page, "2-idle");
