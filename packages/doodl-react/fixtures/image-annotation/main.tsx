@@ -6,7 +6,7 @@
 import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ImageAnnotation } from "../../src/image-annotation";
+import { ImageAnnotation, type ImageAnnotationLayout } from "../../src/image-annotation";
 
 const NAT_W = 1200;
 const NAT_H = 800;
@@ -51,6 +51,9 @@ function App(): React.ReactElement {
   const [boxWidth, setBoxWidth] = useState(600);
   const [zoom, setZoom] = useState(1);
   const [readOnly, setReadOnly] = useState(false);
+  const [capHeight, setCapHeight] = useState(false);
+  const [layout, setLayout] = useState<ImageAnnotationLayout | null>(null);
+  const [pinClicks, setPinClicks] = useState(0);
 
   return (
     <>
@@ -95,20 +98,55 @@ function App(): React.ReactElement {
         <label>
           <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> read only
         </label>
+        <label>
+          <input type="checkbox" checked={capHeight} onChange={(e) => setCapHeight(e.target.checked)} /> maxHeight 250
+        </label>
         <button onClick={() => setShapes([])}>clear</button>
       </p>
       <div style={{ width: boxWidth, overflow: "auto", background: "#fff", outline: "1px solid #bbb" }}>
         <ImageAnnotation
           src={src}
           alt="A labelled grid, 1200 by 800 pixels"
+          annotationsLabel="Grid with your marks"
           shapes={shapes}
           onShapesChange={setShapes}
           tool={tool}
           readOnly={readOnly}
           zoom={zoom}
-          style={{ stroke: "#e11d48", strokeWidth: 4, fill: "none" }}
-        />
+          maxHeight={capHeight ? 250 : undefined}
+          onLayout={setLayout}
+          shapeStyle={{ stroke: "#e11d48", strokeWidth: 4, fill: "none" }}
+        >
+          {/* A pin at image pixel (600, 400): children are placed with the scale
+              onLayout reports. The container takes no pointer events (so drawing
+              goes through); the pin opts in. */}
+          {layout ? (
+            <button
+              data-testid="pin"
+              title="Pin at image pixel (600, 400)"
+              onClick={() => setPinClicks((n) => n + 1)}
+              style={{
+                position: "absolute",
+                left: 600 * layout.scale,
+                top: 400 * layout.scale,
+                width: 16,
+                height: 16,
+                padding: 0,
+                borderRadius: "50%",
+                border: "2px solid #fff",
+                background: "#2563eb",
+                transform: "translate(-50%, -50%)",
+                pointerEvents: "auto",
+                cursor: "pointer",
+              }}
+            />
+          ) : null}
+        </ImageAnnotation>
       </div>
+      <p data-testid="layout">
+        onLayout: scale {layout ? layout.scale.toFixed(4) : "-"}, stage {layout ? `${layout.width}x${layout.height}` : "-"} CSS
+        px; pin clicked {pinClicks} times
+      </p>
       <pre data-testid="shapes" style={{ maxHeight: 220, overflow: "auto", background: "#fff", padding: 8 }}>
         {JSON.stringify(
           shapes.map((s) => {
