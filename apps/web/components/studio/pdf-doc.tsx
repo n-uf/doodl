@@ -5,8 +5,6 @@
  * page; scroll view lists every page but only mounts the ones near the viewport (a 122-page file stays light).
  */
 
-import { createTextShape, DEFAULT_TEXT_STYLE } from "@n-uf/doodl";
-import { TextEditor } from "@n-uf/doodl-react";
 import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { StudioApi } from "./types";
@@ -64,29 +62,6 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
     };
   }, [n, getPageRef, onPageHistory]);
 
-  // The PDF page layer has no note editor of its own (the Text tool does nothing on a page), so with the Text tool the
-  // studio puts a plain layer over the page: a click opens the library's inline editor there, Enter adds the note in
-  // the page's coordinates, Esc drops it. STOPGAP until PdfAnnotationPage takes the editor over.
-  // The editor stays until it commits or cancels itself (Enter, Esc, or blur, which commits what was typed): picking
-  // another tool with a note half typed must keep the words, so the tool does not close it.
-  const [note, setNote] = useState<{ x: number; y: number } | null>(null);
-  // where the press began: the editor opens when it ends in about the same place, so a swipe that scrolls the page
-  // (touch) never opens one
-  const press = useRef<{ x: number; y: number; id: number } | null>(null);
-  const commitNote = (text: string) => {
-    const at = note;
-    setNote(null);
-    if (!at) return;
-    const fill = api.style.fill && api.style.fill !== "none" ? api.style.fill : DEFAULT_TEXT_STYLE.fill;
-    getPageRef(n).current?.addShape(
-      createTextShape(text, at.x, at.y, {
-        fontSize: api.textStyle.size,
-        fontFamily: api.textStyle.family,
-        style: { ...DEFAULT_TEXT_STYLE, fill },
-      }),
-    );
-  };
-
   const own = annotations.get(n);
   const overlay = getOverlayShapes(n);
   const shapes = useMemo(() => [...(own ?? []), ...overlay], [own, overlay]);
@@ -102,6 +77,8 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
             scale={pdfScale}
             tool={api.tool}
             style={api.style}
+            // the Text tool's editor is the library's; the picker's font and size are its text style for the next note
+            textStyle={{ fontFamily: api.textStyle.family, fontSize: api.textStyle.size }}
             shapes={shapes}
             mergeHighlights={internal.mergeHighlights}
             onShapesChange={(s) => internal.onPageShapes(n, s)}
@@ -111,42 +88,6 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
             controllerRef={getPageRef(n)}
           />
         </Suspense>
-      )}
-      {vis && api.tool === "text" && !note && (
-        <div
-          className="pnote-hit"
-          data-testid="pdf-note-hit"
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            press.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-          }}
-          onPointerCancel={() => {
-            press.current = null; // the browser took the gesture (a touch scroll)
-          }}
-          onPointerLeave={() => {
-            press.current = null; // released outside the page: not a tap
-          }}
-          onPointerUp={(e) => {
-            const p = press.current;
-            press.current = null;
-            if (!p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            setNote({ x: (e.clientX - r.left) / pdfScale, y: (e.clientY - r.top) / pdfScale });
-          }}
-        />
-      )}
-      {vis && note && (
-        <TextEditor
-          position={note}
-          style={api.style}
-          fontSize={api.textStyle.size}
-          fontFamily={api.textStyle.family}
-          scale={pdfScale}
-          zIndex={40}
-          onCommit={commitNote}
-          onCancel={() => setNote(null)}
-        />
       )}
     </div>
   );
