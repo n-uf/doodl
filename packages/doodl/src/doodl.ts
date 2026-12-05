@@ -376,7 +376,13 @@ export class Doodl {
                 this._modifiers = modifiers;
               },
             },
-            { disabled: false, surface: canvas }
+            {
+              disabled: false,
+              surface: canvas,
+              // Escape cancels a gesture under way wherever focus is (a
+              // toolbar button the user just clicked keeps it)
+              isBusy: () => this._gestureInProgress(),
+            }
           );
 
     // Create history driver
@@ -936,10 +942,7 @@ export class Doodl {
         // press, a drag), a preview (a polygon under way) or a selection.
         // Otherwise it belongs to the page (a dialog, a menu), so we report
         // false and the driver leaves the event alone.
-        const gesture =
-          this._mouseDriver.isActive() ||
-          this._dragging ||
-          this._previewShape !== null;
+        const gesture = this._gestureInProgress();
         this._cancelCurrentOperation();
         if (gesture) return true; // the selection stays, as it always did
         if (this._selectedIds.size > 0) {
@@ -949,6 +952,15 @@ export class Doodl {
         return false;
       }
     }
+  }
+
+  /** A pointer press or drag, or a preview (a polygon under way), is running */
+  private _gestureInProgress(): boolean {
+    return (
+      this._mouseDriver.isActive() ||
+      this._dragging ||
+      this._previewShape !== null
+    );
   }
 
   /**

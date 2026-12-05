@@ -198,10 +198,60 @@ describe("keys aimed at the host page's own elements are left completely alone",
     expect(doodl.getSelectedIds()).toEqual(["a"]);
     expect(doodl.getShapes()).toHaveLength(1);
 
-    // and a gesture in progress is not cancelled by a key aimed at the page
+    // Delete, Backspace and Ctrl+Z stay with the page mid-gesture too
     down(canvas, 200, 200);
+    expect(press(host.link, "Delete")).toBe(false);
+    expect(press(host.button, "Backspace")).toBe(false);
+    expect(press(host.link, "z", { ctrlKey: true })).toBe(false);
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+
+  test("Escape mid-gesture is the instance's wherever focus is, unless the target is editable", () => {
+    const { doodl, canvas } = create({ initialTool: "rect" });
+    const host = hostElements();
+
+    for (const name of ["link", "button", "dialogButton"] as const) {
+      down(canvas, 50, 50);
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 100 }));
+      expect(press(host[name], "Escape"), `Escape on ${name}`).toBe(true);
+      window.dispatchEvent(new MouseEvent("mouseup", { clientX: 120, clientY: 100 }));
+      expect(doodl.getShapes(), name).toHaveLength(0);
+    }
+
+    // an editable target keeps its Escape and the gesture goes on
+    for (const name of ["textbox", "combobox", "closedInner", "closed", "plain"] as const) {
+      down(canvas, 50, 50);
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 100 }));
+      expect(press(host[name], "Escape"), `Escape on ${name}`).toBe(false);
+      window.dispatchEvent(new MouseEvent("mouseup", { clientX: 120, clientY: 100 }));
+      expect(doodl.getShapes(), name).toHaveLength(1);
+      doodl.setShapes([]);
+    }
+
+    // nothing under way: Escape on a host link is untouched again
     expect(press(host.link, "Escape")).toBe(false);
-    expect(press(host.closedInner, "Escape")).toBe(false);
+  });
+
+  test("a polygon under way: Escape on a host button cancels it", () => {
+    const { doodl, canvas } = create({ initialTool: "polygon" });
+    const host = hostElements();
+    down(canvas, 50, 50);
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 50, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 60 }));
+
+    expect(press(host.button, "Escape")).toBe(true);
+    expect(doodl.getShapes()).toHaveLength(0);
+    expect(press(host.button, "Escape")).toBe(false);
+  });
+
+  test("Escape that would only clear a selection stays with a host element", () => {
+    const { doodl } = create();
+    doodl.addShape(rectShape(doodl));
+    doodl.select(["a"]);
+    const host = hostElements();
+
+    expect(press(host.button, "Escape")).toBe(false);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
   });
 
   test("a key aimed at the canvas, the body or an element in the container still works", () => {
