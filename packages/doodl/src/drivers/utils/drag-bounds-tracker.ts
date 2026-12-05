@@ -130,13 +130,6 @@ export class DragBoundsTracker {
 
     return true;
   }
-
-  /**
-   * @deprecated The tracker no longer logs; this is a no-op kept for
-   * compatibility.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for API compatibility
-  setLogging(_enabled: boolean): void {}
 }
 
 /**
