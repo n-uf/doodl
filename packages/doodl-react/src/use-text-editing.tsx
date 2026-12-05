@@ -5,7 +5,8 @@
  * `PageAnnotationLayer` share.
  *
  * With the text tool a click opens the editor at the click point (new text, in
- * the instance's text style as of that click). A mouse click opens it on
+ * the instance's text style as of that click), or on the placed text under it
+ * (an editable text: see below). A mouse click opens it on
  * pointerdown; a touch or pen tap on the click the browser sends after it, at
  * the pointerdown point, when the pointer moved 8 px or less (a swipe that
  * scrolls the page, a long press, or a touch that stops a scrolling page sends
@@ -221,13 +222,22 @@ export function useTextEditing(
     });
   }, []);
 
-  // Open the editor for new text at `point`, in the text style as of now
-  const openNewText = useCallback((point: Point) => {
-    setTextEditState({
-      position: point,
-      textStyle: optionsRef.current.getTextStyle(),
-    });
-  }, []);
+  // Open the editor for a click of the text tool at `point`: on the editable
+  // text under it, else for new text in the text style as of now
+  const openAt = useCallback(
+    (point: Point) => {
+      const existing = findEditableText(point);
+      if (existing) {
+        openShape(existing);
+        return;
+      }
+      setTextEditState({
+        position: point,
+        textStyle: optionsRef.current.getTextStyle(),
+      });
+    },
+    [findEditableText, openShape]
+  );
 
   // A touch or pen press that may become a tap (see `handleClick`)
   const pressRef = useRef<TextPress | null>(null);
@@ -250,7 +260,7 @@ export function useTextEditing(
         // `pointerType` is treated as the mouse, as it was before.)
         e.preventDefault();
         pressRef.current = null;
-        openNewText(getCanvasPoint(e));
+        openAt(getCanvasPoint(e));
         return;
       }
 
@@ -281,7 +291,7 @@ export function useTextEditing(
         // an unknown or released pointer: its events still reach the overlay
       }
     },
-    [isTextTool, textEditState, getCanvasPoint, openNewText]
+    [isTextTool, textEditState, getCanvasPoint, openAt]
   );
 
   // A press that strays too far is a swipe: no tap
@@ -311,9 +321,9 @@ export function useTextEditing(
       const press = pressRef.current;
       if (!press?.up) return;
       pressRef.current = null;
-      if (!strayed(press, e)) openNewText(press.point);
+      if (!strayed(press, e)) openAt(press.point);
     },
-    [openNewText]
+    [openAt]
   );
 
   // The browser took the touch (to scroll, say): no tap
