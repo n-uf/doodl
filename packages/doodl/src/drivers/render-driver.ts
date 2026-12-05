@@ -312,6 +312,29 @@ export class RenderDriver {
   }
 
   /**
+   * Change the cap on the device pixel ratio (`undefined`, or a value that is
+   * not a positive finite number: no cap). The buffer is resized to the new
+   * ratio at once and everything is redrawn; the CSS size does not change.
+   */
+  setMaxDevicePixelRatio(ratio: number | undefined): void {
+    this._maxDpr =
+      ratio !== undefined && Number.isFinite(ratio) && ratio > 0
+        ? ratio
+        : Number.POSITIVE_INFINITY;
+    if (!this._enableHighDPI || this._effectiveDpr() === this._dpr) return;
+    this._configureHighDPI();
+    // The buffer was resized: its context is reset
+    configureSharpRendering(this._ctx, this._imageSmoothingMode);
+    this.forceFullRedraw();
+  }
+
+  /** Change the thinnest stroke drawn, in CSS pixels (0: no floor) and redraw */
+  setMinStrokePx(px: number): void {
+    this._minStrokePx = px;
+    this.forceFullRedraw();
+  }
+
+  /**
    * Get logical dimensions (CSS pixels)
    */
   getDimensions(): { width: number; height: number } {
