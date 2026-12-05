@@ -704,9 +704,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (focus && notesButton.checkVisibility?.() !== false) notesButton.focus({ preventScroll: true });
   }
   /** What the list shows now (it is made again whenever the notes, their colours or their statuses change). */
-  function listData(): { notes: Note[]; stateOf(note: Note): string | undefined; unsupported: string[] } {
+  function listData(): { notes: Note[]; stateOf(note: Note): string | undefined; deletable(note: Note): boolean; unsupported: string[] } {
     const own = new Set(notes);
-    return { notes: shownNotes(), stateOf: (note) => stateText(note.id, own.has(note)), unsupported: unsupportedTexts() };
+    // (Shared notes are read-only: no trash button for them.)
+    return { notes: shownNotes(), stateOf: (note) => stateText(note.id, own.has(note)), deletable: (note) => own.has(note), unsupported: unsupportedTexts() };
   }
   function refreshList(): void {
     if (!listPanel) return;
@@ -870,20 +871,25 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     toastStep = step;
     announce(`Note ${index + 1} deleted`);
   }
-  /** "Delete all notes…" in the menu: at once, with "Undo" for 10 s. */
-  function removeAll(): void {
+  /** "Delete all notes…" in the menu, or "Delete all" in the list (`fromList`): at once, with "Undo" for 8 s. */
+  function removeAll(fromList = false): void {
     if (notes.length === 0) return;
     const before = [...notes];
     for (const { id } of notes.splice(0)) removed.add(id);
     const step = record("delete all notes", before);
     scheduleSave();
     options.onChange?.(overlay.getDocument());
-    stop();
+    if (adding) {
+      // (From the list, while notes are added: the session goes on without them.)
+      closeSelCard();
+      showNotes();
+      reloadMarks();
+    } else stop();
     notify("All notes deleted.", { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_ALL_TOAST_MS });
     toastStep = step;
     announce("All notes deleted");
-    // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control.
-    dock.more.focus({ preventScroll: true });
+    // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control. (The list looks after its own focus.)
+    if (!fromList) dock.more.focus({ preventScroll: true });
   }
 
   /** "N notes": open the list, or close it. It then stays open (through a pick, a page click, an open note, adding, scrolling) until it is closed on purpose. */
@@ -899,6 +905,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       root: stack,
       ...listData(),
       onPick: (id) => void pickNote(id),
+      // Deleting from the list is the same step as everywhere else (one step of the history, the message with Undo); not while a note is being written or edited.
+      onDelete: (id) => stepAllowed() && remove(id),
+      onDeleteAll: () => stepAllowed() && removeAll(true),
       onClose: () => closeList(true),
       // An open note keeps clear of the list as it is moved.
       onMoved: () => viewer?.place(),
@@ -961,9 +970,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     setState("idle");
     applyDeferredPath();
     // The focus goes back to where the view was opened from (the badge, the list button), or to the next of these that is shown.
-    if (wasViewing) [opener, notesButton, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    // (Not when the focus is in the list already: a note was deleted there, and the list has put it on the next row.)
+    const inList = focusInList();
+    if (wasViewing && !inList) [opener, notesButton, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
     // After adding: to what had it before the session (or, when that is gone, the Add note button).
-    else if (wasAdding) [returnFocus, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    else if (wasAdding && !inList) [returnFocus, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
     if (wasAdding) returnFocus = undefined;
   }
 

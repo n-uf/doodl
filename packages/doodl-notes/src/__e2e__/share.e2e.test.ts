@@ -213,6 +213,24 @@ describe("share links", () => {
     logsNoPayload(messages, link);
   });
 
+  it("lists shared notes with no delete button, and 'Delete all' is greyed until they are imported", async () => {
+    const { link } = await makeLink();
+    const { page, errors } = await open(link.slice(tryout.url.length));
+    await bar(page).waitFor();
+    await page.locator(".dock .notes-list").click();
+    await page.locator(".list").waitFor();
+    expect(await page.locator(".list .pick").count()).toBe(1);
+    expect(await page.locator(".list .pick .muted").textContent()).toBe("shared, read-only");
+    expect(await page.locator(".list .trash").count()).toBe(0);
+    expect(await page.locator(".list .delete-all").isDisabled()).toBe(true);
+    // Imported, they are the page's own: now they can be deleted.
+    await bar(page).locator(".import-shared").click();
+    await page.locator(".list .trash").waitFor();
+    expect(await page.locator(".list .trash").getAttribute("aria-label")).toBe("Delete note 1");
+    expect(await page.locator(".list .delete-all").isDisabled()).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
   it('"Close" drops the read-only notes without importing them', async () => {
     const { link } = await makeLink();
     const { page } = await open(link.slice(tryout.url.length));

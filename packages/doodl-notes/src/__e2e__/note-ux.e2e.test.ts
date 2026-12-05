@@ -427,14 +427,14 @@ describe("the note's everyday use", () => {
     expect(await button.getAttribute("aria-label")).toBe("2 notes");
     await button.click();
     await waitState(page, "viewing");
-    const rows = page.locator(".list > button");
+    const rows = page.locator(".list .pick");
     expect(await rows.count()).toBe(2);
     expect(await rows.nth(0).locator("b").textContent()).toBe("1");
     expect(await rows.nth(0).locator(".snip").textContent()).toBe("Make the button stand out");
     expect(await rows.nth(1).locator(".dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(142, 78, 198)");
     // The long comment is cut by the style sheet, not wrapped.
     expect(await rows.nth(1).locator(".snip").evaluate((s) => s.scrollWidth > s.clientWidth)).toBe(true);
-    expect(await focused(page)).toBe("button.quiet");
+    expect(await focused(page)).toBe("button.quiet pick");
     // The button again closes it.
     await button.click();
     await waitState(page, "idle");
@@ -465,8 +465,8 @@ describe("the note's everyday use", () => {
     await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
     await page.locator(".notes-list .warn").waitFor();
     await page.locator(".notes-list").click();
-    expect(await page.locator(".list > button .muted").textContent()).toBe("not found");
-    await page.locator(".list > button").click();
+    expect(await page.locator(".list .pick .muted").textContent()).toBe("not found");
+    await page.locator(".list .pick").click();
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head").textContent()).toBe("Note 1not found");
     expect(errors).toEqual([]);
@@ -570,7 +570,7 @@ describe("the note's everyday use", () => {
     await page.addStyleTag({ content: "html{scroll-behavior:smooth}" });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await page.locator(".notes-list").click();
-    await page.locator(".list > button").nth(1).click();
+    await page.locator(".list .pick").nth(1).click();
     // (The page slides there, and the box opens once it has arrived, however the page's own scroll-behavior is set.)
     await page.locator(".card").waitFor();
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(300);
@@ -604,7 +604,7 @@ describe("the note's everyday use", () => {
 
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await page.locator(".notes-list").click();
-    await page.locator(".list > button").first().click();
+    await page.locator(".list .pick").first().click();
     await page.locator(".card").waitFor();
     await page.waitForTimeout(150);
     const size = page.viewportSize()!;
@@ -650,7 +650,7 @@ describe("the note's everyday use", () => {
       });
       await page.waitForTimeout(100);
       await page.locator(".notes-list").click();
-      await page.locator(".list > button").nth(index).click();
+      await page.locator(".list .pick").nth(index).click();
       await page.locator(".card").waitFor();
       await page.waitForTimeout(100);
       await cardBesideBadge(page);
@@ -670,7 +670,7 @@ describe("the note's everyday use", () => {
     await cta(page).evaluate((button) => (button.style.display = "none"));
     await page.locator(".note[hidden]").waitFor({ state: "attached" });
     await page.locator(".notes-list").click();
-    await page.locator(".list > button").click();
+    await page.locator(".list .pick").click();
     await page.locator(".card").waitFor();
     const card = (await page.locator(".card").boundingBox())!;
     expect(card.x).toBeGreaterThan(300);

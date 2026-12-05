@@ -60,7 +60,7 @@ describe("the list of notes and the way to a note", () => {
   const notes = (page: Page) => page.evaluate(() => (window as W).overlay!.getDocument().notes);
   const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
   const list = (page: Page) => page.locator(".list");
-  const rows = (page: Page) => page.locator(".list > button");
+  const rows = (page: Page) => page.locator(".list .pick");
   const card = (page: Page) => page.locator(".card");
   const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
@@ -407,7 +407,7 @@ describe("the list of notes and the way to a note", () => {
     // Added, while the list is open: a second row.
     await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Second");
     expect(await list(page).count()).toBe(1);
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button").length === 2);
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list .pick").length === 2);
     expect(await list(page).locator(".head .muted").textContent()).toBe("2");
     expect(await rows(page).nth(1).textContent()).toContain("Second");
     // Recoloured in the open box: the dot of the row follows.
@@ -422,13 +422,13 @@ describe("the list of notes and the way to a note", () => {
     await card(page).locator("button.text").click();
     await card(page).locator("textarea").fill("Second, edited");
     await page.keyboard.press("Control+Enter");
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button")[1]?.textContent?.includes("Second, edited"));
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list .pick")[1]?.textContent?.includes("Second, edited"));
     // A note that is not on the page any more gets its status.
     await page.locator('[data-testid="pricing-cta"]').evaluate((element) => element.remove());
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button")[1]?.textContent?.includes("not found"));
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list .pick")[1]?.textContent?.includes("not found"));
     // Deleted from the open box: one row, the list still open.
     await card(page).locator(".danger").click();
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button").length === 1);
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list .pick").length === 1);
     expect(await list(page).count()).toBe(1);
     expect(await list(page).locator(".head .muted").textContent()).toBe("1");
     expect((await notes(page)).length).toBe(1);
@@ -494,6 +494,129 @@ describe("the list of notes and the way to a note", () => {
     expect(await box(list(page))).toEqual(before);
     await close.click();
     expect(await list(page).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  // ── Delete from the list ──
+  const where = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement;
+      return { cls: active?.className ?? null, row: active?.closest(".row")?.querySelector("b")?.textContent ?? null };
+    });
+  const trash = (page: Page, n: number) => page.locator(".list .row").nth(n - 1).locator(".trash");
+  const comments = async (page: Page) => (await notes(page)).map((note) => note.comment);
+
+  it("has a trash button on each row (Delete note N) that shows on hover and focus, deletes that note as one step with the usual Undo, and does not open the note", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    expect(await page.locator(".list .trash").count()).toBe(3);
+    expect(await trash(page, 2).getAttribute("aria-label")).toBe("Delete note 2");
+    expect(await trash(page, 2).getAttribute("title")).toBe("Delete");
+    const opacity = (n: number) => trash(page, n).evaluate((button) => getComputedStyle(button).opacity);
+    // Quiet until the row is hovered or has the focus (and always there for the keyboard).
+    await page.mouse.move(700, 400);
+    expect(await opacity(2)).toBe("0");
+    await page.locator(".list .row").nth(1).hover();
+    expect(await opacity(2)).toBe("1");
+    await page.mouse.move(700, 400);
+    await trash(page, 3).focus();
+    expect(await opacity(3)).toBe("1");
+
+    // A note is open (picked from the list); the trash of another row deletes that one, the box goes with the view,
+    // the list stays, and the focus stays in it.
+    await rows(page).nth(0).click();
+    await card(page).waitFor();
+    await trash(page, 2).click();
+    expect(await comments(page)).toEqual(["Top", "Lower"]);
+    expect(await card(page).count()).toBe(0);
+    expect(await list(page).count()).toBe(1);
+    expect(await rows(page).count()).toBe(2);
+    expect((await where(page)).cls).toContain("trash");
+    expect(await page.locator(".toast").textContent()).toBe("Note 2 deleted.Undo");
+    expect(await page.locator(".dock .undo:visible").getAttribute("aria-label")).toBe("Undo: delete note 2");
+    // The toast's Undo puts it back, in its place, and the list shows it again.
+    await page.locator(".toast .act").click();
+    expect(await comments(page)).toEqual(["Top", "Middle", "Lower"]);
+    expect(await rows(page).count()).toBe(3);
+    expect(await rows(page).nth(1).locator(".snip").textContent()).toBe("Middle");
+    // One step: one Undo more does not touch the others (the dock's Redo deletes it again).
+    await page.locator(".dock .redo:visible").click();
+    expect(await comments(page)).toEqual(["Top", "Lower"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("has 'Delete all' in the header (Delete all notes): one step with Undo, greyed with no notes, the focus goes to the × then", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    const all = page.locator(".list .delete-all");
+    expect(await all.getAttribute("aria-label")).toBe("Delete all notes");
+    expect(await all.textContent()).toBe("Delete all");
+    expect(await all.isDisabled()).toBe(false);
+    expect(await all.evaluate((button) => button.closest(".head") !== null)).toBe(true);
+    await all.click();
+    expect(await comments(page)).toEqual([]);
+    expect(await rows(page).count()).toBe(0);
+    expect(await all.isDisabled()).toBe(true);
+    expect((await where(page)).cls).toContain("close-list");
+    expect(await list(page).count()).toBe(1);
+    expect(await page.locator(".toast").textContent()).toBe("All notes deleted.Undo");
+    expect(await page.locator(".dock .undo:visible").getAttribute("aria-label")).toBe("Undo: delete all notes");
+    await page.locator(".toast .act").click();
+    expect(await comments(page)).toEqual(["Top", "Middle", "Lower"]);
+    expect(await rows(page).count()).toBe(3);
+    expect(await all.isDisabled()).toBe(false);
+    // The same from the keys, with the focus in the list.
+    await all.click();
+    await page.keyboard.press("Control+z");
+    expect(await comments(page)).toEqual(["Top", "Middle", "Lower"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("deletes from the keyboard: Tab reaches each trash button, Enter deletes, and the focus goes to the next row, the one before for the last, and the × when none is left", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    expect(await where(page)).toEqual({ cls: "quiet pick", row: "1" });
+    // pick 1, trash 1, pick 2, trash 2, pick 3, trash 3
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+    expect(await where(page)).toEqual({ cls: "quiet trash", row: "3" });
+    await page.keyboard.press("Enter");
+    expect(await comments(page)).toEqual(["Top", "Middle"]);
+    // The last row went: the focus is on the one before it.
+    expect(await where(page)).toEqual({ cls: "quiet trash", row: "2" });
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    expect(await where(page)).toEqual({ cls: "quiet trash", row: "1" });
+    await page.keyboard.press("Enter");
+    expect(await comments(page)).toEqual(["Middle"]);
+    expect(await where(page)).toEqual({ cls: "quiet trash", row: "1" });
+    await page.keyboard.press("Enter");
+    expect(await comments(page)).toEqual([]);
+    expect((await where(page)).cls).toContain("close-list");
+    // Each was its own step: Undo from the keys brings back the last one.
+    await page.keyboard.press("Control+z");
+    expect(await comments(page)).toEqual(["Middle"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("deletes from the list while notes are being added, and the session goes on", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await trash(page, 1).click();
+    expect(await comments(page)).toEqual(["Middle", "Lower"]);
+    expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("drawing");
+    await page.locator(".list .delete-all").click();
+    expect(await comments(page)).toEqual([]);
+    expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("drawing");
     expect(errors).toEqual([]);
   });
 });
