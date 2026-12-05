@@ -17,6 +17,8 @@
 - Fix: `Doodl` and `PageAnnotationLayer` position their boxes with inline styles instead of Tailwind classes (`relative`, `absolute`, `inset-0`), so they work without Tailwind. The `className` and `textLayerClassName` props still apply, for looks only. Inline styles beat an ordinary stylesheet rule, which the classes did not: a host that overrode `position`, `inset` or `overflow` of the text layer (or the canvas or wrapper) with its own rule must now mark that rule `!important` or pass the `textLayerStyle` / `style` props.
 - Change: `PageAnnotationLayer` no longer imports `text-layer.css`, which restyled every `.textLayer` on the page. The stylesheet moved to `@n-uf/doodl-react-pdf/styles/text-layer.css`, scoped to `[data-doodl-page]`. `@n-uf/doodl-react/styles/text-layer.css` stays for this release as a deprecated, unchanged global copy for page-layer use without react-pdf, and is removed in the next release.
 
+- Fix: with the Text tool, a touch or pen opens the inline editor on a tap, not at the start of a swipe (`<Doodl>` and `PageAnnotationLayer`). Before, the editor opened and took focus on pointerdown, so a phone's keyboard rose while the person was only scrolling the page. Now it opens on pointerup, at the pointerdown point, when the pointer moved 8 px or less, and takes focus in that event (so the keyboard still opens on a real tap); a longer move, a `pointercancel` (the browser taking the touch to scroll) or a second finger opens nothing. The mouse is unchanged: it opens the editor on pointerdown. Double-click editing of placed text is unchanged.
+
 ## 26.11.1 — 2026-11-13
 
 - No changes of its own; follows `@n-uf/doodl` 26.11.1 (whole-word text under marks, better text search).

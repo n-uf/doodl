@@ -7,6 +7,8 @@
 - Fix: `PdfAnnotationPage` and the viewer's scroll column position with inline styles instead of Tailwind classes, so the annotation layer sits exactly over the page without Tailwind. `PdfAnnotationPage` sets `data-doodl-page` on its wrapper.
 - Change: the text-layer stylesheet (pdfjs-5 font scaling, invisible glyphs, selection colours) moved here from `@n-uf/doodl-react`, as `@n-uf/doodl-react-pdf/styles/text-layer.css`. It is scoped to `[data-doodl-page]`, so another `.textLayer` on the page keeps its own styles, and the `components` entry imports it (the published build keeps a side-effect import of that subpath, and `sideEffects` lists the entry and the CSS). Only where CSS imports from packages are not handled (Node SSR with no CSS loader) import it yourself.
 
+- Fix: with the Text tool on a PDF page, a touch or pen opens the inline editor on a tap, not at the start of a swipe (it follows `@n-uf/doodl-react`). Before, scrolling the page with a finger opened the editor and raised a phone's keyboard. A tap opens it on pointerup, at the touch point, with focus; a move of more than 8 px, a cancelled touch or a second finger opens nothing. The mouse is unchanged.
+
 ## 26.11.1 — 2026-11-13
 
 - No changes of its own; follows `@n-uf/doodl` 26.11.1. `usePdfFind` gets the improved text search (normalisation, no duplicate overlapping matches).
