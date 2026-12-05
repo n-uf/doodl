@@ -195,8 +195,9 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     getTextStyle: () =>
       controllerRef.current?.getTextStyle() ?? initialTextStyle(textStyle),
     addShape: (shape) => controllerRef.current?.addShape(shape, { asEdit: true }),
-    restoreShape: (shape) => controllerRef.current?.restoreShape(shape),
-    removeShape: (id) => controllerRef.current?.removeShape(id),
+    updateShape: (id, patch) => controllerRef.current?.updateShape(id, patch),
+    hideShape: (id) => controllerRef.current?.hideShape(id) ?? null,
+    showShape: (hidden) => controllerRef.current?.showShape(hidden),
     // The layer's box does not take pointer events, its children opt in
     overlayStyle: { pointerEvents: "auto" },
     disabled: readOnly,
