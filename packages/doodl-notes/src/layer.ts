@@ -43,7 +43,7 @@ import { renderShapes } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import type { Note } from "./notes";
-import { colorOf } from "./palette";
+import { colorOf, inkOn } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
 import { pinOf, resolvable } from "./scroll";
 import type { Pin } from "./scroll";
@@ -285,10 +285,14 @@ export function createNotesLayer(
       for (const rect of entry.rects) ctx.rect(...rect);
       ctx.fill();
     } else {
-      // The marks are drawn as they are stored (their stroke is the note's colour: the overlay writes both together); a lost note is dashed.
+      // A note with a colour draws its marks in it, so a file whose strokes differ stays in step with the badge (the
+      // overlay writes both together); a note without one is drawn as stored. A lost note is dashed.
+      const { color } = entry.note;
       renderShapes(
         ctx,
-        lost ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, strokeDash: LOST_DASH } })) : entry.note.shapes,
+        color || lost
+          ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, ...(color ? { stroke: color } : {}), ...(lost ? { strokeDash: LOST_DASH } : {}) } }))
+          : entry.note.shapes,
       );
     }
     entry.drawn = { scale, dpr, lost, note: entry.note };
@@ -458,6 +462,8 @@ export function createNotesLayer(
         entry.badge.title = note.comment;
         entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);
         entry.element.style.setProperty("--c", colorOf(note));
+        // The badge's digits: black or white, whichever reads on the colour.
+        entry.element.style.setProperty("--c-fg", inkOn(colorOf(note)));
         entry.element.setAttribute("aria-label", note.comment ? `Note ${index + 1}: ${note.comment}` : `Note ${index + 1}`);
       });
       if (entries.size > 0) {

@@ -28,6 +28,18 @@ export const defaultColor = (kind: NoteKind): string => (kind === "highlight" ? 
 /** The colour a note is shown in. */
 export const colorOf = (note: Pick<Note, "kind" | "color">): string => note.color ?? defaultColor(note.kind);
 
+/**
+ * The ink for text on a note colour, black or white, whichever reads better (the WCAG contrast of the better one is at
+ * least 4.58 for any colour, so the badge's digits pass 4.5). The crossover is the relative luminance 0.179.
+ */
+export function inkOn(color: string): string {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const c = parseInt(color.slice(at, at + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
 /** A row of round swatches, one pressed (`current`). A highlight's row starts with its own yellow. `onPick` gets the chosen `#rrggbb`. */
 export function swatches(doc: Document, current: string, onPick: (color: string) => void, kind: NoteKind = "drawing"): HTMLDivElement {
   const row = el<HTMLDivElement>(doc, "div", { className: "swatches" });
