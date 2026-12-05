@@ -754,7 +754,7 @@ describe("the dock and the adding session", () => {
       }
       expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(34);
       await page.locator(".dock .grip").focus();
-      for (const selector of [".grip", ".launcher", ".notes-list", ".share", ".copy", ".handoff"]) {
+      for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".share", ".copy", ".handoff"]) {
         const ring = await page.evaluate(() => {
           const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement;
           const style = getComputedStyle(active);

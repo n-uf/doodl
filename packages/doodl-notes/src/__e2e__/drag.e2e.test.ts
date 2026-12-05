@@ -633,7 +633,7 @@ describe("dragging", () => {
       expect(await page.locator(".dock .share").isVisible()).toBe(false);
       expect(await page.locator(".dock .copy").isVisible()).toBe(false);
       await addNote(page, testid(page, "pricing-cta"), "Compact");
-      expect(await names()).toEqual(["Move the notes bar", "Add note", "1 note", "Copy share link", "Copy for agent", "More ways to share"]);
+      expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Copy share link", "Copy for agent", "More ways to share"]);
       // No text in any of them: icons, and the count's number.
       expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", ""]);
       // Copy for agent is the copy icon and the word "AI", which a screen reader does not hear (the name is "Copy for agent").

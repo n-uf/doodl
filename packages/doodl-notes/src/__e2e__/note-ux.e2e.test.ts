@@ -248,6 +248,7 @@ describe("the note's everyday use", () => {
     // Delete is on the far left, Done (filled, Esc) on the right: no Edit and no Cancel button.
     expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([
       ["quiet danger", "Delete"],
+      ["adjust", "Adjust mark"],
       ["primary", "DoneEsc"],
     ]);
     // The text is the way to edit: it says so, and has the focus.
@@ -291,7 +292,7 @@ describe("the note's everyday use", () => {
     expect(await page.locator(".card .inline .quiet").textContent()).toBe("CancelEsc");
     expect(await page.locator(".card .inline .quiet").getAttribute("aria-keyshortcuts")).toBe("Escape");
     expect(await page.locator(".card .inline button").evaluateAll((all) => all.map((b) => b.textContent!.replace(/(Esc|⌘↵|Ctrl\+Enter)$/, "")))).toEqual(["Cancel", "Save"]);
-    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "DoneEsc"]);
+    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "Adjust mark", "DoneEsc"]);
 
     // It grows with what is typed.
     await field.fill("one\ntwo\nthree\nfour\nfive\nsix");
@@ -385,7 +386,7 @@ describe("the note's everyday use", () => {
     expect((await notes(page)).map((n) => n.comment)).toEqual(["First", "Second"]);
 
     await page.locator(".badge").first().click();
-    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     // No confirm box: the note is gone, the box is closed, and the status line says so.
     expect(await page.locator(".card").count()).toBe(0);
     expect((await notes(page)).map((n) => n.comment)).toEqual(["Second"]);
@@ -400,9 +401,9 @@ describe("the note's everyday use", () => {
 
     // The last note too: nothing comes back after a reload.
     await page.locator(".badge").first().click();
-    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.locator(".badge").first().click();
-    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     expect(await notes(page)).toHaveLength(0);
     await savedWhere(page, (stored) => stored.length === 0);
     await page.reload();
@@ -768,7 +769,7 @@ describe("the note's everyday use", () => {
     const { page, errors } = await open("spa/pricing");
     await addNote(page, cta(page), "On the pricing route");
     await page.locator(".badge").click();
-    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     expect(await page.locator(".toast button").count()).toBe(1);
     await page.locator("a[data-link]", { hasText: "About" }).click();
     await page.waitForFunction(() => location.pathname === "/spa/about");
@@ -810,7 +811,7 @@ describe("the note's everyday use", () => {
 
     // The first tab deletes its only note: the stored notes lose that one, and keep the other tab's.
     await one.locator(".badge").click();
-    await one.getByRole("button", { name: "Delete" }).click();
+    await one.getByRole("button", { name: "Delete", exact: true }).click();
     expect(await notes(one)).toHaveLength(0);
     await one.waitForTimeout(900);
     const stored = JSON.parse((await one.evaluate(() => localStorage.getItem("doodl-notes:notes:/")))!);

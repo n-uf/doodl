@@ -159,7 +159,7 @@ describe("the overlay's keys and the site's inputs", () => {
     },
     { name: "input in an iframe", focus: (p) => p.frameLocator("#frame").locator("#inner").focus(), read: (p) => p.frameLocator("#frame").locator("#inner").inputValue(), accepts: /./ },
   ];
-  const KEYS = ["p", "o", "b", "h", "1", "2", "3", "4", "5", "6", "?", "/"];
+  const KEYS = ["p", "o", "b", "h", "v", "1", "2", "3", "4", "5", "6", "?", "/"];
 
   const STATES: { name: string; enter(page: Page): Promise<void> }[] = [
     { name: "idle", enter: async () => undefined },
@@ -249,6 +249,106 @@ describe("the overlay's keys and the site's inputs", () => {
       });
     }
   }
+
+  // ── Undo and redo follow the same rule: never into a field of the site, whatever the overlay is doing ──
+  /** What undo and redo would do, and the notes there are. */
+  const historyNow = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const visible = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].find((node) => node.checkVisibility())!;
+      return {
+        undo: visible(".dock .undo").getAttribute("aria-label"),
+        redo: visible(".dock .redo").getAttribute("aria-label"),
+        notes: (window as unknown as { overlay: { getDocument(): { notes: unknown[] } } }).overlay.getDocument().notes.length,
+        state: (window as unknown as W).overlay!.state,
+      };
+    });
+  const HISTORY_KEYS = ["Control+z", "Control+Shift+z", "Control+y", "Meta+z", "Meta+Shift+z"];
+
+  for (const [stateName, enter] of [
+    [
+      "idle, with a step to undo",
+      async (page: Page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+        await addNote(page, "One");
+        await page.keyboard.press("Control+Enter");
+        await waitState(page, "drawing");
+        await page.keyboard.press("Escape");
+        await waitState(page, "idle");
+      },
+    ],
+    [
+      "adding, with a step to undo",
+      async (page: Page) => {
+        await page.locator(".launcher").click();
+        await waitState(page, "drawing");
+        await addNote(page, "One");
+        await page.keyboard.press("Control+Enter");
+        await waitState(page, "drawing");
+      },
+    ],
+  ] as const) {
+    for (const target of TARGETS) {
+      it(`${stateName} | ${target.name}: Ctrl/⌘+Z, Shift+Ctrl/⌘+Z and Ctrl+Y are the site's (not prevented, nothing undone), and V is just a letter`, async () => {
+        const { page, errors } = await open();
+        await enter(page);
+        const before = await historyNow(page);
+        expect(before.undo).toBe("Undo: add note 1");
+        await target.focus(page);
+        await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+        for (const key of HISTORY_KEYS) await page.keyboard.press(key);
+        expect(await historyNow(page), "the overlay").toEqual(before);
+        const seen = await page.evaluate(() => (window as unknown as W).__keyLog());
+        if (target.name !== "input in an iframe") {
+          expect(seen.filter((entry) => entry.key.toLowerCase() === "z" || entry.key.toLowerCase() === "y").length, "the page saw them").toBeGreaterThanOrEqual(HISTORY_KEYS.length);
+          expect(seen.filter((entry) => entry.prevented).map((entry) => entry.key), "nothing was prevented").toEqual([]);
+        }
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+
+  it("undoes and redoes with the focus on the body, and leaves the keys to the page with the focus on a link, a button or any field", async () => {
+    const { page } = await open();
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    await addNote(page, "One");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    for (const selector of ["#link", "#button"]) {
+      await page.locator(selector).focus();
+      await page.keyboard.press("Control+z");
+      expect((await historyNow(page)).notes, `the focus on ${selector}`).toBe(1);
+    }
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Control+z");
+    expect((await historyNow(page)).notes).toBe(0);
+    await page.keyboard.press("Control+Shift+z");
+    expect((await historyNow(page)).notes).toBe(1);
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+Shift+z");
+    expect((await historyNow(page)).notes).toBe(1);
+  });
+
+  it("leaves Ctrl+Z to the text of doodl's own comment box", async () => {
+    const { page } = await open();
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    await addNote(page, "One");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+    await addNote(page, "typing");
+    await page.evaluate(() => ((window as unknown as W).__keys.length = 0));
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+Shift+z");
+    expect(await state(page)).toBe("commenting");
+    expect((await historyNow(page)).notes).toBe(1);
+    // The page's capture and window listeners never see a key typed in the overlay's own field.
+    expect(await page.evaluate(() => (window as unknown as W).__keyLog().filter((entry) => entry.key.toLowerCase() === "z").length)).toBe(0);
+  });
 
   it("leaves the site's own / and ? shortcuts to the page with the focus on the body: idle, and adding (where ? is the page's until the cheat sheet)", async () => {
     const { page } = await open();
@@ -413,6 +513,25 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.keyboard.press("Escape");
       await waitState(page, "idle");
       expect(await listeners(page), "idle again").toBe(base);
+
+      // Select and undo, with the shortcuts off: the buttons work, nothing listens on the window or the document, and
+      // Ctrl+Z is not read.
+      const marks = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length);
+      expect(await page.locator(".dock .undo:visible").getAttribute("aria-keyshortcuts")).toBeNull();
+      await page.locator(".launcher").click();
+      await waitState(page, "drawing");
+      await page.locator('.dock [data-tool="select"]').click();
+      expect(await listeners(page), "select").toBe(base);
+      await page.keyboard.press("Control+z");
+      expect(await marks()).toBe(1);
+      await page.locator(".dock .undo:visible").click();
+      expect(await marks()).toBe(0);
+      expect(await listeners(page), "after undo").toBe(base);
+      await page.locator(".dock .redo:visible").click();
+      expect(await marks()).toBe(1);
+      await page.locator(".dock .done").click();
+      await waitState(page, "idle");
+      expect(await listeners(page), "idle after Select").toBe(base);
       expect(errors).toEqual([]);
     });
 
