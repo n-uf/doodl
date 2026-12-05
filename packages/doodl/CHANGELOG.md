@@ -44,6 +44,10 @@ Behaviour changes first.
   - `Doodl` gains the option `initialTextStyle`, the methods `getTextStyle()` and `setTextStyle(partial)`, and the event `textStyleChange` (fired only when the style changed; a `fontWeight` outside 1-1000 is ignored). Like `setStyle`, `setTextStyle` affects new text only; change placed text with `updateShape`.
   - The colour is not a new shape field: at creation it becomes the shape's `style.fill`, and `opacity` its `fillOpacity`. Saved drawings are unchanged (`SHAPE_VERSION` stays).
   - The library loads no fonts. Load a web font first (`document.fonts.load`), then call `remeasureText()` on `Doodl` if text that uses it is already placed.
+- New: `Doodl.updateShapes(patches)` and the type `ShapePatch` (`{ id, patch }`): change several shapes as ONE undo step, with one `shapesChange` and the selection kept. A style bar restyling a selection no longer makes one step per shape.
+  - An unknown id is skipped. A call that changes no shape makes no step and fires nothing, and a change to shapes that are not tracked makes no step either.
+  - A shape whose bounds the patch changes is held to the canvas by the bounds policy (`"reject"` keeps it as it was); a patch that only restyles leaves a shape past the edge where it is. (`updateShape` applies no policy.)
+  - Mid-drag, the drag so far settles as its own step first, as `updateShape` does.
 - Optional canvas context for measuring text: `getShapeBounds`, `hitTestShape`, `isPointInShape`, `findShapesAtPoint`, `findTopmostShapeAtPoint`, `enforceShapeBounds`, `applyTransform`, `applyTransformToShapes`, `applyScale` and `getCombinedBounds` take an optional last `ctx` argument; `ShapeModule.getBounds`, `hitTestFill` and `hitTestStroke` receive it; `ControllerContext` has an optional `ctx`.
 
 ## 26.11.1 — 2026-11-13

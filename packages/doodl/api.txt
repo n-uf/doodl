@@ -290,6 +290,7 @@ type ShapeModule
 type ShapeOutline
 type ShapeOutlineGlow
 type ShapeOutlineStyle
+type ShapePatch
 type ShapeShadow
 type ShapeStyle
 type ShapeStyleMode
