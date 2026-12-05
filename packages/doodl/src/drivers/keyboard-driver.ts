@@ -75,10 +75,16 @@ const TEXT_ROLES = new Set(["textbox", "searchbox", "combobox"]);
  * an element with role textbox, searchbox or combobox, and a custom element
  * with a shadow root we cannot see into (a closed one: `shadowRoot` is null),
  * since the event is retargeted to that host and the field inside is hidden.
+ * That last rule never applies to the `surface` or one of its ancestors
+ * (walking up through shadow hosts): a focusable `<my-board>` that holds the
+ * canvas is the drawing's own container, not a hidden field.
  *
  * Duck-typed so unit tests can run without a full DOM implementation.
  */
-export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+export function isEditableKeyboardTarget(
+  target: EventTarget | null,
+  surface?: Element
+): boolean {
   if (target === null || typeof target !== "object") return false;
   const el = target as {
     tagName?: string;
@@ -100,7 +106,18 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (role && TEXT_ROLES.has(role)) return true;
   // A custom element whose shadow root is closed (or absent): its inner field
   // is out of sight, so treat the host as the field.
-  return tag !== undefined && tag.includes("-") && el.shadowRoot === null;
+  if (tag === undefined || !tag.includes("-") || el.shadowRoot !== null) {
+    return false;
+  }
+  return !(surface && isSelfOrAncestor(target, surface));
+}
+
+/** True when `node` is `of` or one of its ancestors, through shadow hosts. */
+function isSelfOrAncestor(node: EventTarget, of: Node): boolean {
+  for (let cur: Node | null = of; cur; cur = parentOrHost(cur)) {
+    if (cur === node) return true;
+  }
+  return false;
 }
 
 /**
@@ -125,10 +142,21 @@ export function isKeyboardEventInScope(
   if (tag === undefined || tag === "BODY" || tag === "HTML") return true;
   const container = surface.parentElement;
   const containerTag = container?.tagName.toUpperCase();
-  if (!container || containerTag === "BODY" || containerTag === "HTML") {
-    return false;
+  if (container && containerTag !== "BODY" && containerTag !== "HTML") {
+    if (path.includes(container)) return true;
   }
-  return path.includes(container);
+  // An element whose shadow root holds the canvas (a closed one, say): the key
+  // is retargeted to that host, which is the drawing's own.
+  for (let n: Node | null = surface; n; n = parentOrHost(n)) {
+    if (n.nodeType === 11 && (n as ShadowRoot).host === target) return true;
+  }
+  return false;
+}
+
+/** The parent node, or the host when the node is a shadow root. */
+function parentOrHost(node: Node): Node | null {
+  if (node.parentNode) return node.parentNode;
+  return node.nodeType === 11 ? (node as ShadowRoot).host ?? null : null;
 }
 
 /**
@@ -240,7 +268,7 @@ export class KeyboardDriver {
 
     // Leave text editing alone — preventDefault on Backspace/Esc/Ctrl+Z here
     // would break find bars and every other input while a canvas is mounted.
-    if (isEditableKeyboardTarget(getKeyboardEventTarget(event))) {
+    if (isEditableKeyboardTarget(getKeyboardEventTarget(event), this._surface)) {
       return;
     }
 

@@ -147,6 +147,32 @@ describe("text roles and closed shadow roots", () => {
     expect(isEditableKeyboardTarget(document.createElement("a"))).toBe(false);
   });
 
+  test("the closed-shadow rule never applies to the surface or its ancestors, through shadow hosts", () => {
+    const board = document.createElement("my-board-a");
+    const inner = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    inner.appendChild(canvas);
+    board.appendChild(inner);
+    const other = document.createElement("my-board-b");
+    document.body.append(board, other);
+
+    // no surface: a light-DOM custom element reads as a hidden field
+    expect(isEditableKeyboardTarget(board)).toBe(true);
+    expect(isEditableKeyboardTarget(board, canvas)).toBe(false);
+    expect(isEditableKeyboardTarget(inner, canvas)).toBe(false);
+    // an unrelated one still is
+    expect(isEditableKeyboardTarget(other, canvas)).toBe(true);
+
+    // canvas inside an (open) shadow root of a host: the host is an ancestor too
+    class Holder extends HTMLElement {}
+    customElements.define("holder-a", Holder);
+    const holder = document.createElement("holder-a");
+    const c2 = document.createElement("canvas");
+    holder.attachShadow({ mode: "open" }).appendChild(c2);
+    document.body.appendChild(holder);
+    expect(isEditableKeyboardTarget(holder, c2)).toBe(false);
+  });
+
   test("Backspace / Escape / Ctrl+Z from an input in a closed shadow root are not prevented", () => {
     class ClosedHost2 extends HTMLElement {
       inner: HTMLInputElement;
