@@ -15,7 +15,7 @@ const DESKTOP = "(min-width: 901px)";
  */
 export function PanelScroll(): null {
   const path = usePathname();
-  const popped = useRef(false);
+  const popped = useRef<string | null>(null); // the path a Back/Forward arrived at
   const first = useRef(true);
 
   useEffect(() => {
@@ -44,11 +44,16 @@ export function PanelScroll(): null {
       clearTimeout(timer);
       timer = setTimeout(() => {
         const el = body();
-        if (el && mq.matches) sessionStorage.setItem(KEY + location.pathname, String(el.scrollTop));
+        if (!el || !mq.matches) return;
+        try {
+          sessionStorage.setItem(KEY + location.pathname, String(el.scrollTop));
+        } catch {
+          /* storage blocked: the position is simply not remembered */
+        }
       }, 150);
     };
     const onPop = (): void => {
-      popped.current = true;
+      popped.current = location.pathname;
     };
     const el = body();
     window.addEventListener("keydown", onKey);
@@ -65,15 +70,20 @@ export function PanelScroll(): null {
   useEffect(() => {
     const el = document.getElementById("ds-body");
     if (!el || !window.matchMedia(DESKTOP).matches) return;
-    // a link in the navigation keeps the focus; drop it so the keys above reach the panel
+    // a link in the navigation keeps the focus; hand it to the page's content so the keys scroll the panel
     const a = document.activeElement;
-    if (a instanceof HTMLElement && a.closest(".ds-nav")) a.blur();
+    if (a instanceof HTMLElement && a.closest(".ds-nav")) document.getElementById("main")?.focus({ preventScroll: true });
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    const restore = popped.current || (first.current && (nav?.type === "reload" || nav?.type === "back_forward"));
-    popped.current = false;
+    const restore = popped.current === location.pathname || (first.current && (nav?.type === "reload" || nav?.type === "back_forward"));
+    popped.current = null;
     first.current = false;
     if (!restore || location.hash) return;
-    const saved = Number(sessionStorage.getItem(KEY + location.pathname));
+    let saved = 0;
+    try {
+      saved = Number(sessionStorage.getItem(KEY + location.pathname));
+    } catch {
+      return;
+    }
     if (saved > 0) requestAnimationFrame(() => el.scrollTo({ top: saved }));
   }, [path]);
 
