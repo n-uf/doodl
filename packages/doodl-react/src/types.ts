@@ -92,13 +92,15 @@ export interface PageAnnotationControllerOptions {
    * cap): the core's `performanceConfig.rendering.maxDevicePixelRatio`. A value
    * below the display's ratio, even below 1, keeps a very large canvas inside
    * a browser's size limits: marks are softer, never wrong. It is read at
-   * attach (a change takes effect on the next attach).
+   * attach (a change takes effect on the next attach; `PageAnnotationLayer`
+   * re-attaches, which starts a fresh undo history).
    */
   maxDevicePixelRatio?: number;
   /**
    * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
    * no floor): the core's `minStrokePx`. Display only: stored widths are not
-   * changed. It is read at attach.
+   * changed. It is read at attach (`PageAnnotationLayer` re-attaches when it
+   * changes, which starts a fresh undo history).
    */
   minStrokePx?: number;
 }
