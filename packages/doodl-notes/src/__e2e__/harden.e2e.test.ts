@@ -190,9 +190,9 @@ for (const dpr of [1, 2]) {
       await page.locator(".notes-list .warn").waitFor();
       expect(await page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note, 1 not found");
       await page.locator(".notes-list").click();
-      await waitCount(page, ".list > button", 1);
-      expect(await page.locator(".list > button").textContent()).toContain("Make this stand out");
-      expect(await page.locator(".list > button").textContent()).toContain("not found");
+      await waitCount(page, ".list .pick", 1);
+      expect(await page.locator(".list .pick").textContent()).toContain("Make this stand out");
+      expect(await page.locator(".list .pick").textContent()).toContain("not found");
       await page.keyboard.press("Escape");
       // Drawn dashed, at the position it was recorded at.
       expect(await dashes(page)).toBeGreaterThan(0);
@@ -240,7 +240,7 @@ for (const dpr of [1, 2]) {
       await waitCount(page, ".list p", 2);
       expect(await page.locator(".list p").first().textContent()).toContain("made by a newer doodl, can't show");
       expect(await page.locator(".list p").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
-      expect(await page.locator(".list > button").count()).toBe(1);
+      expect(await page.locator(".list .pick").count()).toBe(1);
       await page.keyboard.press("Escape");
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       // The overlay still works: it takes another note, and its dock and state are intact.

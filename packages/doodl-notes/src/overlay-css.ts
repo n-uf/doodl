@@ -29,6 +29,8 @@
  *   `.note.lost` is a note whose anchor was not found (drawn dashed);
  * - `.toast` is the status line: its text (`.msg`, the live region), a button when there is one (`.act`) and a small `.x`
  *   to close it; it slides in only when the person has not asked for reduced motion (see toast.ts for how long it stays);
+ * - in the `.list`, a `.row` is the note's button (`.pick`) and its `.trash` button, which shows on hover and focus (always
+ *   where there is no hover); the header has "Delete all" (`.delete-all`, greyed with no note of the person's own);
  * - `.comment`, `.import`, `.card` and `.list` are the comment field, the import panel, an open note and the list
  *   of notes;
  * - `--c` is a note's colour (set on every `.note`, on a swatch, a dot, an open note and a comment box), and `--c-fg`
@@ -151,6 +153,14 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .import{width:100%}
 .list{width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
 .list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left}
+.list .row{display:flex;align-items:center;gap:2px}
+.list .pick{flex:1;min-width:0;width:auto}
+.list .trash{flex:none;justify-content:center;width:28px;height:28px;padding:0;color:var(--doodl-notes-quiet);opacity:0}
+.list .row:hover .trash,.list .row:focus-within .trash,.list .trash:focus-visible{opacity:1}
+.list .trash:hover{color:var(--doodl-notes-danger)}
+@media (hover:none){.list .trash{opacity:1}}
+.list .head .delete-all{flex:none;width:auto;padding:2px 8px;font-size:12px;font-weight:400}
+.list :disabled{opacity:.5;cursor:default}
 .list .snip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .list p{margin:0;padding:4px 10px}
 `;
