@@ -174,6 +174,66 @@ describe("stroke hit tolerance is constant on screen", () => {
     click(canvas, 50, 101); // shape (200, 404)
     expect(doodl.getSelectedIds()).toEqual(["line"]);
   });
+
+  // The indexed bounds are the geometry; a thick stroke reaches half its drawn
+  // width past them, across a 100-unit cell edge. The line is in cell row 0
+  // (y = 96); the click is on the visible stroke, in row 1.
+  for (const scale of [0.5, 1, 2]) {
+    test(`at scale ${scale}: a click on a thick scaled stroke across a cell edge selects it`, () => {
+      const { doodl, canvas } = make({ scale });
+      doodl.setShapes([
+        {
+          id: "line",
+          type: "freehand",
+          points: [
+            { x: 20, y: 96 },
+            { x: 250, y: 96 },
+          ],
+          closed: false,
+          style: { stroke: "#000", strokeWidth: 30, fill: "none" }, // 15 units each side
+        } as never,
+      ]);
+      click(canvas, 100 * scale, 109 * scale); // 13 units below the centre: on the stroke
+      expect(doodl.getSelectedIds()).toEqual(["line"]);
+    });
+
+    test(`at scale ${scale}: a click on a thick screenSpaceStroke across a cell edge selects it`, () => {
+      const { doodl, canvas } = make({ scale });
+      doodl.setShapes([
+        {
+          id: "line",
+          type: "freehand",
+          points: [
+            { x: 20, y: 96 },
+            { x: 250, y: 96 },
+          ],
+          closed: false,
+          style: { stroke: "#000", strokeWidth: 30, fill: "none", screenSpaceStroke: true }, // 15 px each side
+        } as never,
+      ]);
+      click(canvas, 100 * scale, 96 * scale + 14); // 14 px below the centre: on the stroke
+      expect(doodl.getSelectedIds()).toEqual(["line"]);
+    });
+  }
+
+  test("a scale change re-indexes: the stroke width on screen follows the new scale", () => {
+    const { doodl, canvas } = make({ scale: 1 });
+    doodl.setShapes([
+      {
+        id: "line",
+        type: "freehand",
+        points: [
+          { x: 20, y: 96 },
+          { x: 250, y: 96 },
+        ],
+        closed: false,
+        style: { stroke: "#000", strokeWidth: 30, fill: "none", screenSpaceStroke: true },
+      } as never,
+    ]);
+    doodl.setScale(0.5); // 30 px is now 60 units: 30 each side
+    click(canvas, 50, 62.5); // shape y 125: on the stroke, in row 1
+    expect(doodl.getSelectedIds()).toEqual(["line"]);
+  });
 });
 
 describe("a screenSpaceStroke freehand is hit along its visible width", () => {
