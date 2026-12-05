@@ -305,6 +305,99 @@ describe("the list of notes and the way to a note", () => {
     expect(errors).toEqual([]);
   });
 
+  describe("an open note keeps clear of the list when either moves", () => {
+    const bar = (page: Page) => page.locator(".dock");
+    const onScreen = (r: Rect) => r.x >= 0 && r.y >= 0 && r.x + r.width <= VIEW.width && r.y + r.height <= VIEW.height;
+    /** Press on `from` (its centre) and drag to `to` (the button is let go unless `release` is false). */
+    async function dragBy(page: Page, from: Rect, to: { x: number; y: number }): Promise<void> {
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    }
+    /** A note on the pricing button, the list open, the note picked: the box is open beside its pin and clear of the list. */
+    async function withBoxAndList() {
+      const opened = await open();
+      await addNote(opened.page, opened.page.locator('[data-testid="pricing-cta"]'), "Clear of the list");
+      await opened.page.locator(".dock .notes-list").click();
+      await list(opened.page).waitFor();
+      await rows(opened.page).first().click();
+      await card(opened.page).waitFor();
+      await opened.page.waitForTimeout(500);
+      expect(overlaps(await box(card(opened.page)), await box(list(opened.page)))).toBe(false);
+      return opened;
+    }
+    const clear = async (page: Page, what: string) => {
+      const [c, l] = [await box(card(page)), await box(list(page))];
+      expect(overlaps(c, l), `${what}: the box ${JSON.stringify(c)} over the list ${JSON.stringify(l)}`).toBe(false);
+      expect(onScreen(c), `${what}: the box on screen`).toBe(true);
+      expect(onScreen(l), `${what}: the list on screen`).toBe(true);
+    };
+
+    it("after the dock is dragged to each corner (the list follows it)", async () => {
+      const { page, errors } = await withBoxAndList();
+      for (const [name, left, top] of [
+        ["top-left", 30, 30],
+        ["top-right", VIEW.width - 220, 30],
+        ["bottom-left", 30, VIEW.height - 80],
+        ["middle", 500, 350],
+        ["bottom-right", VIEW.width - 220, VIEW.height - 80],
+      ] as const) {
+        const rect = await box(bar(page));
+        const grip = await box(page.locator(".dock .grip"));
+        await dragBy(page, grip, { x: grip.x + grip.width / 2 + (left - rect.x), y: grip.y + grip.height / 2 + (top - rect.y) });
+        expect(await list(page).count(), `${name}: the list stays open`).toBe(1);
+        expect(await card(page).count(), `${name}: the box stays open`).toBe(1);
+        await clear(page, name);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    it("after the list is dragged onto the box, and after the box is dragged onto the list", async () => {
+      const { page, errors } = await withBoxAndList();
+      // The list, by its header, onto the box.
+      let c = await box(card(page));
+      let head = await box(list(page).locator(".head"));
+      await dragBy(page, { x: head.x + 60, y: head.y + 10, width: 0, height: 0 }, { x: c.x + c.width / 2, y: c.y + c.height / 2 });
+      await clear(page, "the list dropped on the box");
+      // The box, by its header, onto the list: its place is its own, but not on the list.
+      const l = await box(list(page));
+      c = await box(card(page));
+      head = await box(card(page).locator(".head"));
+      await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, { x: l.x + l.width / 2, y: l.y + l.height / 2 });
+      await clear(page, "the box dropped on the list");
+      // The box a person put somewhere clear stays there (it is not pulled back to the pin).
+      c = await box(card(page));
+      head = await box(card(page).locator(".head"));
+      const l2 = await box(list(page));
+      const free = l2.x > 500 ? { x: 120, y: 120 } : { x: VIEW.width - 400, y: 120 };
+      await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, free);
+      const placed = await box(card(page));
+      await clear(page, "the box dropped clear");
+      expect(Math.abs(placed.x - c.x) + Math.abs(placed.y - c.y)).toBeGreaterThan(100);
+      expect(errors).toEqual([]);
+    });
+
+    it("after the window is resized and after the list changes size", async () => {
+      const { page, errors } = await withBoxAndList();
+      await page.setViewportSize({ width: 1100, height: 760 });
+      await page.waitForTimeout(300);
+      const size = { width: 1100, height: 760 };
+      const [c, l] = [await box(card(page)), await box(list(page))];
+      expect(overlaps(c, l), "after a resize").toBe(false);
+      expect(c.x + c.width <= size.width && c.y + c.height <= size.height).toBe(true);
+      // More rows make the list taller: the box still keeps clear of it.
+      await page.setViewportSize(VIEW);
+      for (const text of ["Two", "Three", "Four"]) await addNote(page, page.locator("h1"), text);
+      await rows(page).first().click();
+      await card(page).waitFor();
+      await page.waitForTimeout(500);
+      await clear(page, "after the list grew");
+      expect(errors).toEqual([]);
+    });
+  });
+
   it("follows the notes live: added, recoloured, deleted and not found show in the open list, and the focus stays on its row", async () => {
     const { page, errors } = await open();
     await addNote(page, page.locator("h1"), "First");
