@@ -585,6 +585,40 @@ describe("the note's everyday use", () => {
     expect(errors).toEqual([]);
   });
 
+  it("brings the mark into view, not its anchor, when a note on a tall element is picked in the list", async () => {
+    const { page, errors } = await open();
+    // Far down inside the 3000 px block, a small box: its anchor is the block, which is taller than the window.
+    await page.evaluate(() => window.scrollTo({ top: document.getElementById("tall")!.getBoundingClientRect().top + scrollY + 2300, behavior: "instant" }));
+    await startDrawing(page);
+    await page.locator('[data-tool="rect"]').click();
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(720, 380, { steps: 6 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill("Deep in the block");
+    await page.locator('.comment button[type="submit"]').click();
+    await endSession(page);
+    expect(JSON.stringify((await notes(page))[0]!.target.selectors)).toContain("tall");
+
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.locator(".notes-list").click();
+    await page.locator(".list > button").first().click();
+    await page.locator(".card").waitFor();
+    await page.waitForTimeout(150);
+    const size = page.viewportSize()!;
+    const mark = (await page.locator(".note canvas").boundingBox())!;
+    const badge = (await page.locator(".badge").boundingBox())!;
+    // The whole mark and its pin are on screen, around the middle of the window (the anchor's middle would be 600 px lower).
+    for (const part of [mark, badge]) {
+      expect(part.y).toBeGreaterThanOrEqual(0);
+      expect(part.y + part.height).toBeLessThanOrEqual(size.height);
+    }
+    expect(Math.abs(mark.y + mark.height / 2 - size.height / 2)).toBeLessThan(80);
+    await cardBesideBadge(page);
+    expect(errors).toEqual([]);
+  });
+
   it("opens a note picked from the list beside its badge for a note in a scrolling panel and for one on a fixed element", async () => {
     const { page, errors } = await open("panel.html");
     await page.evaluate(() => window.scrollTo(0, 0));
