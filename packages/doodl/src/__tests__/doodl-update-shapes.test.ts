@@ -42,7 +42,7 @@ type Rect = { x: number; y: number; width: number; height: number; style: { fill
 
 /** `DrawShape` has no geometry fields, so a patch of `x` needs this wider overload */
 type LooseDoodl = Doodl & {
-  updateShapes(patches: { id: string; patch: Record<string, unknown> }[]): void;
+  updateShapes(patches: { id: string; updates: Record<string, unknown> }[]): void;
 };
 
 const instances: Doodl[] = [];
@@ -80,9 +80,9 @@ describe("updateShapes", () => {
   test("several shapes change as one undo step; one undo and one redo cover them all", () => {
     const { doodl } = setup();
     doodl.updateShapes([
-      { id: "a", patch: { x: 10 } },
-      { id: "b", patch: { x: 20, y: 30 } },
-      { id: "c", patch: { y: 160 } },
+      { id: "a", updates: { x: 10 } },
+      { id: "b", updates: { x: 20, y: 30 } },
+      { id: "c", updates: { y: 160 } },
     ]);
     expect(rect(doodl, "a").x).toBe(10);
     expect(rect(doodl, "b")).toMatchObject({ x: 20, y: 30 });
@@ -103,8 +103,8 @@ describe("updateShapes", () => {
   test("two patches of one shape both apply, in order", () => {
     const { doodl } = setup();
     doodl.updateShapes([
-      { id: "a", patch: { x: 11 } },
-      { id: "a", patch: { y: 22 } },
+      { id: "a", updates: { x: 11 } },
+      { id: "a", updates: { y: 22 } },
     ]);
     expect(rect(doodl, "a")).toMatchObject({ x: 11, y: 22 });
     doodl.undo();
@@ -117,8 +117,8 @@ describe("updateShapes", () => {
     const onSelection = vi.fn();
     doodl.on("selectionChange", onSelection);
     doodl.updateShapes([
-      { id: "a", patch: { x: 10 } },
-      { id: "c", patch: { x: 10 } },
+      { id: "a", updates: { x: 10 } },
+      { id: "c", updates: { x: 10 } },
     ]);
     expect(doodl.getSelectedIds().sort()).toEqual(["a", "b"]);
     expect(onSelection).not.toHaveBeenCalled();
@@ -129,9 +129,9 @@ describe("updateShapes", () => {
     const onChange = vi.fn();
     doodl.on("shapesChange", onChange);
     doodl.updateShapes([
-      { id: "a", patch: { x: 10 } },
-      { id: "b", patch: { x: 20 } },
-      { id: "c", patch: { x: 30 } },
+      { id: "a", updates: { x: 10 } },
+      { id: "b", updates: { x: 20 } },
+      { id: "c", updates: { x: 30 } },
     ]);
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -141,8 +141,8 @@ describe("updateShapes", () => {
     const onChange = vi.fn();
     doodl.on("shapesChange", onChange);
     doodl.updateShapes([
-      { id: "a", patch: { x: 50 } }, // the value it has
-      { id: "nope", patch: { x: 1 } }, // unknown
+      { id: "a", updates: { x: 50 } }, // the value it has
+      { id: "nope", updates: { x: 1 } }, // unknown
     ]);
     doodl.updateShapes([]);
     expect(doodl.canUndo()).toBe(false);
@@ -152,8 +152,8 @@ describe("updateShapes", () => {
   test("an unknown id is skipped; the rest still apply", () => {
     const { doodl } = setup();
     doodl.updateShapes([
-      { id: "nope", patch: { x: 1 } },
-      { id: "b", patch: { x: 25 } },
+      { id: "nope", updates: { x: 1 } },
+      { id: "b", updates: { x: 25 } },
     ]);
     expect(rect(doodl, "b").x).toBe(25);
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "b", "c"]);
@@ -163,7 +163,7 @@ describe("updateShapes", () => {
 
   test("the shape's id cannot be changed by a patch", () => {
     const { doodl } = setup();
-    doodl.updateShapes([{ id: "a", patch: { id: "z", x: 12 } }]);
+    doodl.updateShapes([{ id: "a", updates: { id: "z", x: 12 } }]);
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "b", "c"]);
     expect(rect(doodl, "a").x).toBe(12);
   });
@@ -172,8 +172,8 @@ describe("updateShapes", () => {
     const { doodl } = setup();
     const style = rect(doodl, "a").style;
     doodl.updateShapes([
-      { id: "a", patch: { style: { ...style, fill: "#ff0000" } } },
-      { id: "b", patch: { style: { ...style, fill: "#00ff00" } } },
+      { id: "a", updates: { style: { ...style, fill: "#ff0000" } } },
+      { id: "b", updates: { style: { ...style, fill: "#00ff00" } } },
     ]);
     expect(rect(doodl, "a").style.fill).toBe("#ff0000");
     expect(rect(doodl, "b").style.fill).toBe("#00ff00");
@@ -184,7 +184,7 @@ describe("updateShapes", () => {
 
   test("the bounds policy applies: constrain moves a shape back onto the canvas", () => {
     const { doodl } = setup();
-    doodl.updateShapes([{ id: "a", patch: { x: 900 } }]); // 100 wide on a 400 canvas
+    doodl.updateShapes([{ id: "a", updates: { x: 900 } }]); // 100 wide on a 400 canvas
     expect(rect(doodl, "a").x).toBe(W - 100);
   });
 
@@ -193,8 +193,8 @@ describe("updateShapes", () => {
     doodl.setBoundsPolicy("reject");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     doodl.updateShapes([
-      { id: "a", patch: { x: 900 } },
-      { id: "b", patch: { x: 210 } },
+      { id: "a", updates: { x: 900 } },
+      { id: "b", updates: { x: 210 } },
     ]);
     warn.mockRestore();
     expect(rect(doodl, "a").x).toBe(50);
@@ -217,7 +217,7 @@ describe("updateShapes", () => {
       behavior: "transient",
     } as never);
     doodl.clearHistory();
-    doodl.updateShapes([{ id: "t", patch: { x: 40 } }]);
+    doodl.updateShapes([{ id: "t", updates: { x: 40 } }]);
     expect(rect(doodl, "t").x).toBe(40);
     expect(doodl.canUndo()).toBe(false);
   });
@@ -228,7 +228,7 @@ describe("updateShapes", () => {
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 130, clientY: 120 }));
     expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
 
-    doodl.updateShapes([{ id: "c", patch: { x: 300 } }]);
+    doodl.updateShapes([{ id: "c", updates: { x: 300 } }]);
 
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 140, clientY: 130 }));
     window.dispatchEvent(new MouseEvent("mouseup", { clientX: 140, clientY: 130 }));
@@ -251,10 +251,62 @@ describe("updateShapes", () => {
     const { doodl, canvas } = setup();
     canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 90, bubbles: true }));
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 130, clientY: 120 }));
-    doodl.updateShapes([{ id: "c", patch: { x: 200 } }]);
+    doodl.updateShapes([{ id: "c", updates: { x: 200 } }]);
     window.dispatchEvent(new MouseEvent("mouseup", { clientX: 130, clientY: 120 }));
     doodl.undo();
     expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
     expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("an update cannot change the type", () => {
+    const { doodl } = setup();
+    doodl.updateShapes([{ id: "a", updates: { type: "ellipse", x: 12 } }]);
+    const a = doodl.getAllShapes().find((s) => s.id === "a")!;
+    expect(a.type).toBe("rect");
+    expect(rect(doodl, "a").x).toBe(12);
+  });
+
+  test("the text a shape covers is read after the bounds policy has placed it", () => {
+    const { doodl } = setup();
+    doodl.setTextLayer(document.createElement("div"));
+    const extract = vi
+      .spyOn(doodl as unknown as { _extractAndStoreText: (s: unknown) => unknown }, "_extractAndStoreText")
+      .mockImplementation((s) => s);
+    doodl.updateShapes([{ id: "a", updates: { x: 900 } }]); // held to x = 300
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect((extract.mock.calls[0]![0] as { x: number }).x).toBe(W - 100);
+  });
+});
+
+describe("updateShape is updateShapes of one", () => {
+  test("an unknown id makes no step and fires nothing", () => {
+    const { doodl } = setup();
+    const onChange = vi.fn();
+    doodl.on("shapesChange", onChange);
+    doodl.updateShape("nope", { x: 1 } as never);
+    expect(doodl.canUndo()).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("an update that changes nothing makes no step", () => {
+    const { doodl } = setup();
+    doodl.updateShape("a", { x: 50 } as never);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a change is one step and keeps the selection", () => {
+    const { doodl } = setup();
+    doodl.updateShape("a", { x: 20 } as never);
+    expect(rect(doodl, "a").x).toBe(20);
+    expect(doodl.getSelectedIds().sort()).toEqual(["a", "b"]);
+    doodl.undo();
+    expect(rect(doodl, "a").x).toBe(50);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a change of bounds goes through the bounds policy", () => {
+    const { doodl } = setup();
+    doodl.updateShape("a", { x: 900 } as never);
+    expect(rect(doodl, "a").x).toBe(W - 100);
   });
 });
