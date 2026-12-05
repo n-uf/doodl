@@ -3,7 +3,7 @@
 - url: `/`
 - main keyword: react annotation library (variants allowed only here: react pdf annotation library)
 - jsonld: WebSite, SoftwareSourceCode, Organization `https://n-uf.com/#org`, FAQPage
-- title: React annotation library: draw, mark and export JSON [52]
+- title: React annotation library: draw, mark, save JSON | doodl [55]
 - description: doodl is a React annotation library: draw shapes and highlight text on a canvas, PDF pages or HTML, and save the marks as JSON. Source-available. [145]
 - h1: A React annotation library for drawing, highlights and JSON
 
