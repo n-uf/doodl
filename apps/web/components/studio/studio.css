@@ -812,7 +812,7 @@
 .dl .swb{min-width:36px;height:36px}
 .dl input[type=range],.dl .bg input[type=range]{height:36px}
 .dl input[type=range]::-webkit-slider-runnable-track{height:36px}
-.dl input[type=range]::-webkit-slider-thumb{margin-top:9px}
-.dl .docs .tag{font-size:10.5px}
-.dl .sdoc .ds-contents a{padding:12px 12px}
+.dl input[type=range]::-webkit-slider-thumb{margin-top:9px}.dl .sdoc .ds-contents a{padding:12px 12px}
 }
+/* 641-900px: the horizontal PDF bar is a 30px pill, so it grows with its 36px buttons (the vertical bar has its own rules) */
+@media (min-width:641px) and (max-width:900px){.dl .pdfbar:not([data-vert]){height:40px;border-radius:20px}}
