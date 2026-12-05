@@ -91,6 +91,9 @@ export interface PageAnnotationControllerOptions {
    * Size the canvas buffer at the device pixel ratio (default: true). Off, the
    * buffer is one pixel per CSS pixel: softer marks, and the only way to keep
    * a very large canvas inside a browser's size limits.
+   *
+   * @internal Used by `ImageAnnotation`; not public API. It will be replaced
+   * by the core's `maxDevicePixelRatio` and removed.
    */
   enableHighDPI?: boolean;
 }
