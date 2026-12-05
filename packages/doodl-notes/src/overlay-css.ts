@@ -19,8 +19,12 @@
  * - `.fix` is a note of the `fixed` placement mode (viewport px, outside the page's flow);
  * - `.badge` numbers a note, `.tag` says "page changed here" or "drawn at 1440 px",
  *   `.note.lost` is a note whose anchor was not found (drawn dashed);
- * - `.comment`, `.import` and `.missing` are the comment field, the import panel
- *   and the list of notes that are not shown.
+ * - `.comment`, `.import`, `.card` and `.list` are the comment field, the import panel, an open note and the list
+ *   of notes;
+ * - `--c` is a note's colour (set on `.note` when it has one, on a swatch always): the badge, a swatch and a dot
+ *   read it, and fall back to the accent red;
+ * - `.primary` and `.quiet` are the two kinds of button in a box: the main action (filled, right) and the dismiss
+ *   (no outline, left); `kbd` is the shortcut written on it.
  */
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;color-scheme:light dark!important;--doodl-notes-bg:#ffffff;--doodl-notes-fg:#1b1b1f;--doodl-notes-line:#c9c9d1;--doodl-notes-accent:#e5484d;--doodl-notes-accent-fg:#ffffff;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
@@ -36,9 +40,14 @@ textarea{padding:6px;resize:vertical;width:100%}
 button[aria-pressed="true"]{background:var(--doodl-notes-fg);color:var(--doodl-notes-bg)}
 button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-accent);outline-offset:2px}
 .dock{position:fixed;right:16px;bottom:16px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100vw - 32px);pointer-events:none}
-.toast,.bar,.comment,.import,.missing{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:auto}
-.toast,.import,.missing{max-width:min(340px,calc(100vw - 32px))}
-.toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer}
+.primary{background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);border-color:var(--doodl-notes-fg)}
+.quiet{background:transparent;border-color:transparent}
+.quiet:hover{background:rgba(128,128,128,.2)}
+.danger{color:var(--doodl-notes-accent)}
+kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
+.toast,.bar,.comment,.import,.card,.list{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:auto}
+.toast,.import,.list{max-width:min(340px,calc(100vw - 32px))}
+.toast{right:16px;bottom:56px;padding:8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-accent)}
@@ -46,14 +55,26 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--doodl-notes-
 .note{position:absolute;pointer-events:none}
 .fix{position:fixed}
 .note canvas{display:block}
-.badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--doodl-notes-accent)}
-.badge{width:18px;background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);pointer-events:auto}
+.badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c,var(--doodl-notes-accent))}
+.badge{width:18px;padding:0;background:var(--c,var(--doodl-notes-accent));color:var(--doodl-notes-accent-fg);pointer-events:auto}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
-.lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-accent);border-style:dashed}
-.comment,.import{display:flex;flex-direction:column;gap:8px}
+.lost .badge{background:var(--doodl-notes-bg);color:var(--c,var(--doodl-notes-accent));border-style:dashed}
+.comment,.import,.card form{display:flex;flex-direction:column;gap:8px}
+.card{display:flex;flex-direction:column;gap:8px;width:288px;max-width:calc(100vw - 16px)}
+.card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+.head{display:flex;gap:6px;align-items:center;font-weight:600}
+.head span{margin-left:auto;font-weight:400;opacity:.75}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c,var(--doodl-notes-accent))}
 .actions{display:flex;gap:6px;justify-content:flex-end}
+.actions .danger{margin-right:auto}
+.swatches{display:flex;gap:6px;align-items:center;padding:0 4px}
+.swatch{width:18px;height:18px;padding:0;border-radius:50%;border:2px solid var(--doodl-notes-bg);background:var(--c)}
+.swatch[aria-pressed="true"]{background:var(--c);box-shadow:0 0 0 2px var(--doodl-notes-fg)}
 .import{right:16px;bottom:56px;width:100%}
-.missing{left:16px;bottom:16px;max-height:40vh;overflow:auto}
-.missing ul{margin:6px 0 0;padding:0;list-style:none}
-.missing li{max-height:2.8em;overflow:hidden;overflow-wrap:anywhere}
+.list{right:16px;bottom:56px;width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
+.list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;border-color:transparent;background:transparent}
+.list button:hover{background:rgba(128,128,128,.2)}
+.list .snip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.list .state{opacity:.75;font-size:12px}
+.list p{margin:0;padding:4px 10px;opacity:.75}
 `;

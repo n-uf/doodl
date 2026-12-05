@@ -87,6 +87,8 @@ for (const dpr of [1, 2]) {
     /** How many notes of this kind the overlay shows. */
     const count = (page: Page, selector: string) =>
       page.evaluate((s) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s).length, selector);
+    /** The "Notes (N)" button: its label counts the notes, and says how many are not on the page. */
+    const notesLabel = (page: Page) => page.locator(".notes-list").textContent();
     const waitCount = (page: Page, selector: string, n: number) =>
       page.waitForFunction(([s, want]) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s as string).length === want, [selector, n] as const);
     const tagText = (page: Page) =>
@@ -104,6 +106,8 @@ for (const dpr of [1, 2]) {
       const cy = box.y + box.height / 2;
       const rx = (box.width / 2) * grow;
       const ry = (box.height / 2) * grow;
+      // (The tool chosen for one note stays chosen for the next: say which.)
+      await page.locator(`button[data-tool="${tool === "pen" ? "freehand" : tool}"]`).click();
       if (tool === "pen") {
         await page.mouse.move(cx + rx, cy);
         await page.mouse.down();
@@ -113,7 +117,6 @@ for (const dpr of [1, 2]) {
         }
         await page.mouse.up();
       } else {
-        await page.locator(`button[data-tool="${tool}"]`).click();
         // A drag cannot start outside the window (a button near the left edge of a phone-width page).
         const width = page.viewportSize()!.width;
         await page.mouse.move(Math.max(4, cx - rx), cy - ry);
@@ -129,7 +132,6 @@ for (const dpr of [1, 2]) {
       await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await startDrawing(page);
       await drawAround(page, target, tool, grow);
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
@@ -155,7 +157,7 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note .tag:not([hidden])")?.textContent === "page changed here");
       // Still on the button, not listed as missing, not dashed.
       expect(await count(page, ".note.lost")).toBe(0);
-      expect(await count(page, ".missing:not([hidden])")).toBe(0);
+      expect(await notesLabel(page)).toBe("Notes (1)");
       const note = (await page.locator(".note canvas").boundingBox())!;
       const button = (await cta.boundingBox())!;
       expect(button.x + button.width / 2).toBeGreaterThan(note.x);
@@ -173,10 +175,13 @@ for (const dpr of [1, 2]) {
 
       await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
       await waitCount(page, ".note.lost:not([hidden])", 1);
-      await waitCount(page, ".missing li", 1);
-      expect(await page.locator(".missing").isVisible()).toBe(true);
-      expect(await page.locator(".missing li").textContent()).toContain("Make this stand out");
-      expect(await page.locator(".missing li").textContent()).toContain("not found");
+      // The Notes button says so, and the list tells which.
+      await page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
+      await page.locator(".notes-list").click();
+      await waitCount(page, ".list button", 1);
+      expect(await page.locator(".list button").textContent()).toContain("Make this stand out");
+      expect(await page.locator(".list button").textContent()).toContain("not found");
+      await page.keyboard.press("Escape");
       // Drawn dashed, at the position it was recorded at.
       expect(await dashes(page)).toBeGreaterThan(0);
       const after = (await page.locator(".note.lost canvas").boundingBox())!;
@@ -199,7 +204,7 @@ for (const dpr of [1, 2]) {
         document.querySelector(".plan:nth-child(2)")!.append(b);
       });
       await waitCount(page, ".note.lost", 0);
-      await waitCount(page, ".missing:not([hidden])", 0);
+      await page.locator(".notes-list", { hasText: /^Notes \(1\)$/ }).waitFor();
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       expect(errors).toEqual([]);
     });
@@ -217,9 +222,13 @@ for (const dpr of [1, 2]) {
       });
       await page.reload();
       await page.waitForFunction(() => window.overlay !== undefined);
-      await waitCount(page, ".missing li", 2);
-      expect(await page.locator(".missing li").first().textContent()).toContain("made by a newer doodl, can't show");
-      expect(await page.locator(".missing li").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
+      // One note of ours and two of a newer kind: all three are counted, and the two are told in the list (not clickable).
+      await page.locator(".notes-list", { hasText: /^Notes \(3\)$/ }).click();
+      await waitCount(page, ".list p", 2);
+      expect(await page.locator(".list p").first().textContent()).toContain("made by a newer doodl, can't show");
+      expect(await page.locator(".list p").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
+      expect(await page.locator(".list button").count()).toBe(1);
+      await page.keyboard.press("Escape");
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       // The overlay still works: it takes another note, and its dock and state are intact.
       expect(await state(page)).toBe("idle");
@@ -239,10 +248,10 @@ for (const dpr of [1, 2]) {
       expect(await testid(late.page, "pricing-cta").count()).toBe(0);
       await waitCount(late.page, ".note", 1);
       expect(await count(late.page, ".note:not([hidden])")).toBe(0);
-      expect(await count(late.page, ".missing:not([hidden])")).toBe(0);
+      expect(await notesLabel(late.page)).toBe("Notes (1)");
       await waitCount(late.page, ".note:not([hidden])", 1);
       expect(await count(late.page, ".note.lost")).toBe(0);
-      expect(await count(late.page, ".missing:not([hidden])")).toBe(0);
+      expect(await notesLabel(late.page)).toBe("Notes (1)");
       expect(await brief(late.page)).toContain("- Status: exact");
       const note = (await late.page.locator(".note canvas").boundingBox())!;
       const button = (await testid(late.page, "pricing-cta").boundingBox())!;
@@ -254,10 +263,10 @@ for (const dpr of [1, 2]) {
       // After about 2 s it counts as lost (listed, dashed); when the button finally arrives it is found again.
       const later = await open("?late=3500", undefined, context);
       await waitCount(later.page, ".note.lost:not([hidden])", 1);
-      await waitCount(later.page, ".missing li", 1);
+      await later.page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
       expect(await dashes(later.page)).toBeGreaterThan(0);
       await waitCount(later.page, ".note.lost", 0);
-      await waitCount(later.page, ".missing:not([hidden])", 0);
+      await later.page.locator(".notes-list", { hasText: /^Notes \(1\)$/ }).waitFor();
       expect(await count(later.page, ".note:not([hidden])")).toBe(1);
       expect(later.errors).toEqual([]);
     }, 60_000);

@@ -109,7 +109,7 @@ for (const dpr of [1, 2]) {
     }
 
     async function save(page: Page, comment: string): Promise<void> {
-      if ((await page.evaluate(() => window.overlay!.state)) === "drawing") await page.locator('button[data-action="done"]').click();
+      // The stroke just drawn has opened the comment box.
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").fill(comment);
       await page.locator('.comment button[type="submit"]').click();
@@ -561,7 +561,7 @@ for (const dpr of [1, 2]) {
         await page.waitForTimeout(500);
         expect(await ink(page)).toBe(0);
         expect(await page.locator(".note .badge").first().isVisible()).toBe(true);
-        expect(await page.locator(".missing").textContent()).toContain("not found");
+        expect(await page.locator(".notes-list").textContent()).toContain("1 not found");
       });
 
       it("never reads a selection inside a field or an editable region, nor their text in one that passes by", async () => {

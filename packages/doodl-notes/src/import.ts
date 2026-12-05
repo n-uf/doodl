@@ -20,6 +20,7 @@ import { el } from "./dom";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { withoutStatus } from "./storage";
+import { action } from "./ui";
 
 export interface MergeResult {
   /** The notes after the merge (the same document, when the text was not a notes file). */
@@ -110,8 +111,8 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
       doc,
       "div",
       { className: "actions" },
-      el<HTMLButtonElement>(doc, "button", { type: "submit", textContent: "Import" }),
-      el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Close", onclick: () => onClose() }),
+      action(doc, "Close", { kind: "quiet", hint: "Esc", onclick: () => onClose() }),
+      action(doc, "Import", { kind: "primary", type: "submit" }),
     ),
   );
   form.setAttribute("aria-label", "Import notes");
