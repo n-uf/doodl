@@ -161,6 +161,21 @@ describe("readImageDocument", () => {
     expect(out[1]).toMatchObject({ x: 50, y: 100, fontSize: 10, maxWidth: 150, text: "hello" });
   });
 
+  it("leaves a shadow and a glow alone (CSS pixels), and scales an outline's width", () => {
+    const styled = createRectShape(10, 10, 20, 20, {
+      fill: "none",
+      stroke: "#000",
+      strokeWidth: 4,
+      shadow: { color: "#000", blur: 8, offsetX: 3, offsetY: 3 },
+      outline: { stroke: "#f00", strokeWidth: 6, offset: 4, glow: { color: "#ff0", blur: 10 } },
+    }) as DrawShape;
+    const [out] = rescaleShapes([styled], { width: 1000, height: 750 }, { width: 500, height: 375 });
+    const style = (out as unknown as { style: Record<string, Record<string, unknown> | number> }).style;
+    expect(style.strokeWidth).toBe(2);
+    expect(style.shadow).toEqual({ color: "#000", blur: 8, offsetX: 3, offsetY: 3 });
+    expect(style.outline).toMatchObject({ strokeWidth: 3, offset: 2, glow: { color: "#ff0", blur: 10 } });
+  });
+
   it("a file with no space is read as it is, for the current space", () => {
     const read = readImageDocument(JSON.stringify({ shapes: [rect()] }), { width: 1200, height: 800 });
     expect(read.space).toBeNull();
