@@ -10,6 +10,7 @@
  * - Vertex dragging in edit mode
  */
 
+import { HANDLE_HIT_TOLERANCE } from "../../config";
 import type { Bounds, DrawModifiers, Point, ShapeStyle } from "../../types";
 import type {
   ControllerAction,
@@ -19,6 +20,7 @@ import type {
 import { getShapeBounds, isShapeEditable } from "../common/dispatch";
 import type { DrawShape } from "../common/registry";
 import { mergeBounds } from "../common/utils/geometry";
+import { pxToUnits } from "../common/utils/scale";
 import type { PolygonShape } from "../polygon/types";
 import { type HandlePosition, hitTestHandle } from "./selection-ui";
 import {
@@ -32,11 +34,13 @@ import {
   addVertexAtEdge,
   createVertexEditState,
   deleteVertex,
+  EDGE_HIT_TOLERANCE,
   hitTestEdge,
   hitTestVertex,
   isVertexEditable,
   moveVertex,
   type VertexEditState,
+  VERTEX_HIT_TOLERANCE,
 } from "./vertex-edit";
 
 // =============================================================================
@@ -114,13 +118,21 @@ export class SelectController implements DrawingController<DrawShape> {
       const shape = context.getShape(this._state.vertexEdit.shapeId);
       if (shape && isVertexEditable(shape)) {
         // Check vertex hit first (higher priority than edge)
-        const vertexHit = hitTestVertex(point, shape);
+        const vertexHit = hitTestVertex(
+          point,
+          shape,
+          pxToUnits(VERTEX_HIT_TOLERANCE, context.scale)
+        );
         if (vertexHit) {
           return this._beginVertexDrag(point, vertexHit.vertexIndex, shape);
         }
 
         // Check edge hit - add new vertex at click position
-        const edgeHit = hitTestEdge(point, shape);
+        const edgeHit = hitTestEdge(
+          point,
+          shape,
+          pxToUnits(EDGE_HIT_TOLERANCE, context.scale)
+        );
         if (edgeHit) {
           return this._addVertexAtEdge(shape, edgeHit.edgeStartIndex, point);
         }
@@ -138,7 +150,12 @@ export class SelectController implements DrawingController<DrawShape> {
     ) {
       const bounds = this._getSelectionBounds(context);
       if (bounds) {
-        const handle = hitTestHandle(point, bounds, 4);
+        const handle = hitTestHandle(
+          point,
+          bounds,
+          HANDLE_HIT_TOLERANCE,
+          context.scale
+        );
         if (handle) {
           return this._beginTransform("scale", point, handle, context);
         }
@@ -528,8 +545,15 @@ export class SelectController implements DrawingController<DrawShape> {
     }
 
     // A vertex hit wins over an edge hit; no hit clears the hover
-    const vertexHit = hitTestVertex(point, shape);
-    const edgeHit = vertexHit ? null : hitTestEdge(point, shape);
+    const scale = this._context.scale;
+    const vertexHit = hitTestVertex(
+      point,
+      shape,
+      pxToUnits(VERTEX_HIT_TOLERANCE, scale)
+    );
+    const edgeHit = vertexHit
+      ? null
+      : hitTestEdge(point, shape, pxToUnits(EDGE_HIT_TOLERANCE, scale));
     const vertex = vertexHit ? vertexHit.vertexIndex : null;
     const edge = edgeHit ? edgeHit.edgeStartIndex : null;
 

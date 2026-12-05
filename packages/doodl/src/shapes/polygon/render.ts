@@ -9,7 +9,7 @@ import { getShapeRenderContext } from "../common/utils/render-context";
 import {
   applyShapeShadow,
   applyStrokePaint,
-  resolveStyleLength,
+  resolveStrokeWidth,
 } from "../common/utils/stroke";
 
 // =============================================================================
@@ -67,11 +67,10 @@ function renderClosedPolygon(
   const renderContext = getShapeRenderContext();
   const style = polygon.style;
   const scale = renderContext.scale;
-  const screenSpace = style.screenSpaceStroke ?? false;
-  const strokeWidth = resolveStyleLength(
-    style.strokeWidth ?? 2,
-    screenSpace,
-    scale
+  const strokeWidth = resolveStrokeWidth(
+    style,
+    scale,
+    renderContext.minStrokePx
   );
 
   ctx.beginPath();

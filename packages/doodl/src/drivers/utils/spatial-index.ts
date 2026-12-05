@@ -132,18 +132,51 @@ export class SpatialIndex<T extends SpatialItem> {
   /**
    * Query items that might contain a point
    * Returns candidate items - caller should do precise hit testing
+   *
+   * `radius` widens the query to every cell within that distance of the
+   * point (default 0: the point's own cell). A hit test that has a tolerance
+   * must pass it, or a stroke just across a cell edge is never a candidate.
    */
-  queryPoint(point: Point): T[] {
-    const cellKey = this._getCellKey(point.x, point.y);
-    const cell = this._cells.get(cellKey);
-    if (!cell) return [];
+  queryPoint(point: Point, radius: number = 0): T[] {
+    if (radius <= 0 || !Number.isFinite(radius)) {
+      const cellKey = this._getCellKey(point.x, point.y);
+      const cell = this._cells.get(cellKey);
+      if (!cell) return [];
+
+      const results: T[] = [];
+      for (const id of cell) {
+        const item = this._items.get(id);
+        if (item) {
+          results.push(item);
+        }
+      }
+      return results;
+    }
+
+    const minCellX = Math.floor((point.x - radius) / this._cellSize);
+    const maxCellX = Math.floor((point.x + radius) / this._cellSize);
+    const minCellY = Math.floor((point.y - radius) / this._cellSize);
+    const maxCellY = Math.floor((point.y + radius) / this._cellSize);
+
+    // A huge radius (a far zoom-out): every item is a candidate
+    if ((maxCellX - minCellX + 1) * (maxCellY - minCellY + 1) > this._cells.size) {
+      return this.getAll();
+    }
+
+    const ids = new Set<string>();
+    for (let cx = minCellX; cx <= maxCellX; cx++) {
+      for (let cy = minCellY; cy <= maxCellY; cy++) {
+        const cell = this._cells.get(`${cx},${cy}`);
+        if (cell) {
+          for (const id of cell) ids.add(id);
+        }
+      }
+    }
 
     const results: T[] = [];
-    for (const id of cell) {
+    for (const id of ids) {
       const item = this._items.get(id);
-      if (item) {
-        results.push(item);
-      }
+      if (item) results.push(item);
     }
     return results;
   }
