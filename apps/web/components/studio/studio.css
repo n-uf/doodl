@@ -791,3 +791,27 @@
 .dl .stage{padding-left:20px;padding-right:20px}
 }
 .dl .site .ds-sheet{border-radius:16px;background:var(--ds-solid);box-shadow:0 0 0 1px rgba(0,0,0,.07),0 2px 5px rgba(0,0,0,.14),0 12px 30px rgba(0,0,0,.12)}
+
+/* phones and tablets (up to 900px): every control a finger reaches is at least 36px in both directions; the drawer's colour
+   dots keep their 13px look inside a 34px hit box, the sliders keep their thumb inside a 36px band */
+@media (max-width:900px){
+.dl .gb{width:36px;height:36px}
+.dl .wm{min-height:36px}
+.dl .sh .clr{min-height:36px;padding:3px 12px}
+.dl .sblinks a{min-height:36px}
+.dl .dots{gap:0}
+.dl .spd{width:34px;height:36px;border-radius:10px;background:none;box-shadow:none;display:grid;place-items:center}
+.dl .spd::after{content:"";width:13px;height:13px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px rgba(255,255,255,.3)}
+.dl .spd.on::after{box-shadow:0 0 0 2px rgba(255,255,255,.95)}
+.dl .spd:focus-visible{outline:none}
+.dl .spd:focus-visible::after{box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(255,255,255,.55)}
+.dl .pdfbar .ib{width:36px;height:36px}
+.dl .pdfbar .pg,.dl .pdfbar .zp,.dl .pdfbar .tx{height:36px}
+.dl .pdfbar .tx{min-width:36px}
+.dl .swb{min-width:36px;height:36px}
+.dl input[type=range],.dl .bg input[type=range]{height:36px}
+.dl input[type=range]::-webkit-slider-runnable-track{height:36px}
+.dl input[type=range]::-webkit-slider-thumb{margin-top:9px}
+.dl .docs .tag{font-size:10.5px}
+.dl .sdoc .ds-contents a{padding:12px 12px}
+}
