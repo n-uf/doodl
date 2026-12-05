@@ -125,6 +125,19 @@ describe("Select, reshaping marks, undo and redo", () => {
     if (release) await page.mouse.up();
   }
 
+  /** A note's pin (the numbered circle), as the box of the note is opened from it. */
+  const pinOf = (page: Page, n: number) => page.locator(`.badge[aria-label="Open note ${n}"]`);
+  /** Open the box of note `n` the one way there is with Select: click its pin (visible, in view, then clicked). */
+  async function openBox(page: Page, n = 1): Promise<void> {
+    const pin = pinOf(page, n);
+    await pin.waitFor({ state: "visible" });
+    await pin.scrollIntoViewIfNeeded();
+    await pin.click();
+    await page.locator(".card").waitFor();
+  }
+  /** Two animation frames: what the page and the overlay move on a scroll has moved. */
+  const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
   // ── The tools ──
   it("lists the tools Select, Highlight, Box, Oval, Pen, then the colours, undo, redo and Done; V picks Select", async () => {
     const { page, errors } = await open();
@@ -277,7 +290,9 @@ describe("Select, reshaping marks, undo and redo", () => {
 
     const mid = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
     await page.mouse.click(mid.x, mid.y);
-    await page.locator(".card").waitFor();
+    // Selected (to move and resize), and no box: the note's pin opens it.
+    expect(await page.locator(".card").count()).toBe(0);
+    await openBox(page);
     expect(await page.locator(".card .text").textContent()).toBe("Make it stand out");
     // (The clicks that made the note were the overlay's own: only the page's count from here.)
     await page.evaluate(() => ((window as W).__clicks = 0));
@@ -337,13 +352,77 @@ describe("Select, reshaping marks, undo and redo", () => {
     await startAdding(page);
     await page.keyboard.press("v");
     await page.mouse.click(corners.x1, (corners.y1 + corners.y2) / 2);
-    await page.locator(".card").waitFor();
+    expect(await page.locator(".card").count()).toBe(0);
     await drag(page, { x: corners.x2, y: corners.y2 }, { x: corners.x2 + 70, y: corners.y2 + 30 });
     await page.waitForTimeout(150);
     const saved = docBox((await notes(page))[0]!);
     near(saved.x, start.x, 3);
     near(saved.width, start.width + 70, 4);
     near(saved.height, start.height + 30, 4);
+  });
+
+  it("with Select, clicking a mark only selects it: the note's box opens from its pin (the circle), and from nothing else, while adding and at rest", async () => {
+    const { page, errors } = await open();
+    await oneNote(page, "First");
+    await addBox(page, page.locator("h1"), "Second");
+    await page.keyboard.press("v");
+    expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+    const head = () => page.locator(".card .head").textContent();
+
+    // A click on a mark selects it (to move and resize): no box, the session goes on, and the Delete key has a target.
+    const first = await around(cta(page), 10);
+    await frames(page);
+    const onMark = { x: first.x1, y: first.y1 + (first.y2 - first.y1) * 0.25 };
+    await page.mouse.click(onMark.x, onMark.y);
+    expect(await page.locator(".card").count()).toBe(0);
+    expect(await state(page)).toBe("drawing");
+    await page.mouse.click(onMark.x, onMark.y);
+    expect(await page.locator(".card").count()).toBe(0);
+    // A drag of it moves it (a selection is for that), and still opens no box.
+    await drag(page, onMark, { x: onMark.x + 30, y: onMark.y + 20 });
+    await page.waitForTimeout(100);
+    expect(await page.locator(".card").count()).toBe(0);
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: move mark of note 1");
+
+    // Its pin opens the box, with the mark selected (the pin is an ordinary button to the user: a click is enough).
+    await pinOf(page, 1).click();
+    await page.locator(".card").waitFor();
+    expect(await head()).toBe("Note 1");
+    expect(await page.locator(".card .text").textContent()).toBe("First");
+    expect(await state(page)).toBe("drawing");
+    // The other pin: its box replaces the first.
+    await pinOf(page, 2).scrollIntoViewIfNeeded();
+    await pinOf(page, 2).click();
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card .head")?.textContent === "Note 2");
+    expect(await page.locator(".card").count()).toBe(1);
+    // Esc closes the box (and deselects); the session stays.
+    await page.keyboard.press("Escape");
+    await page.locator(".card").waitFor({ state: "detached" });
+    expect(await state(page)).toBe("drawing");
+    // Selecting a mark while a box is open takes the box away: the selection is what it was for.
+    await pinOf(page, 1).scrollIntoViewIfNeeded();
+    await pinOf(page, 1).click();
+    await page.locator(".card").waitFor();
+    const other = await around(page.locator("h1"), 10);
+    await frames(page);
+    await page.mouse.click(other.x1, other.y1 + (other.y2 - other.y1) * 0.25);
+    await page.locator(".card").waitFor({ state: "detached" });
+    expect(await state(page)).toBe("drawing");
+    // With another tool a pin opens nothing, as before.
+    await page.keyboard.press("p");
+    await pinOf(page, 1).scrollIntoViewIfNeeded();
+    await pinOf(page, 1).click({ force: true });
+    expect(await page.locator(".card").count()).toBe(0);
+    expect(await state(page)).toBe("drawing");
+
+    // At rest the pin opens the note's box, as it always did.
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await pinOf(page, 1).scrollIntoViewIfNeeded();
+    await pinOf(page, 1).click();
+    await page.locator(".card").waitFor();
+    expect(await head()).toBe("Note 1");
+    expect(errors).toEqual([]);
   });
 
   it("never takes a page click while idle, and a click on the page with Select active changes nothing", async () => {
@@ -372,7 +451,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.keyboard.press("v");
     const grab = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
     await page.mouse.click(grab.x, grab.y);
-    await page.locator(".card").waitFor();
+    await openBox(page);
     const pin = await box(page.locator(".badge"));
     const card = await box(page.locator(".card"));
     const unchanged = async (what: string) => {
@@ -421,7 +500,8 @@ describe("Select, reshaping marks, undo and redo", () => {
       await page.keyboard.press(key);
       expect((await notes(page)).length).toBe(1);
       await page.mouse.click(corners.x1, corners.y1 + (corners.y2 - corners.y1) * 0.25);
-      await page.locator(".card").waitFor();
+      expect(await page.locator(".card").count()).toBe(0);
+      await openBox(page);
 
       // The focus in a field of the site: the key is the site's.
       await page.locator("#search").fill("abc");
@@ -463,9 +543,13 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.locator('.comment button[type="submit"]').click();
     await waitState(page, "drawing");
     await page.keyboard.press("v");
+    expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
     const at = await around(cta(page), 10);
+    // (`around` scrolled the button into view: wait for the marks and the pins to follow before the click.)
+    await frames(page);
     await page.mouse.click(at.x1, at.y1 + (at.y2 - at.y1) * 0.25);
-    await page.locator(".card").waitFor();
+    expect(await page.locator(".card").count()).toBe(0);
+    await openBox(page, 1);
     await page.locator(".card .text").click();
     await page.locator(".card textarea").fill("hello");
     await page.keyboard.press("Backspace");
@@ -485,10 +569,10 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect(await page.locator(".card .head .muted").textContent()).toBe("not found");
     const old = (await notes(page))[0]!;
     await page.locator(".card button.adjust").click();
-    // The adding bar is back, with Select pressed and the note's mark selected (its box open beside it).
+    // The adding bar is back, with Select pressed and the note's mark selected (no box: the pin opens it).
     await waitState(page, "drawing");
     expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
-    await page.locator(".card").waitFor();
+    expect(await page.locator(".card").count()).toBe(0);
     const mid = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
     await drag(page, mid, { x: mid.x + 30, y: mid.y + 20 });
     await page.waitForTimeout(150);
