@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { parseNotes, serializeNotes } from "../format";
+import { compactForLink, encodeLink } from "../share";
 import { pageWith } from "../__tests__/fixtures/link-notes";
 
 interface Tryout {
@@ -145,7 +146,11 @@ describe("share links", () => {
     expect(link.startsWith(`${tryout.url}?plan=pro#pricing#doodl=`)).toBe(true);
     expect(link.length).toBeLessThanOrEqual(8000);
     expect(await toast(page).textContent()).toContain(WORDING);
-    expect(await page.locator(".dock .copy-link").getAttribute("title")).toBe(WORDING);
+    // Under the near mark: nothing said about the size. The tooltip names the limit, and keeps the privacy words.
+    expect(await toast(page).textContent()).toMatch(/^Copied the link\. Anyone/);
+    const title = (await page.locator(".dock .copy-link").getAttribute("title"))!;
+    expect(title).toContain("at most 8,000 characters");
+    expect(title.endsWith(WORDING)).toBe(true);
     // The payload is the notes JSON, as v1.
     const payload = link.slice(link.indexOf("#doodl=") + 7);
     const read = parseNotes(
@@ -256,8 +261,36 @@ describe("share links", () => {
     await page.locator(".dock .copy-link").click();
     await toast(page).filter({ hasText: "would be" }).waitFor();
     const said = (await toast(page).textContent())!;
-    expect(said).toMatch(/^This link would be \d+ characters, too long to share safely\. Use Download notes to share a file instead\.$/);
+    expect(said).toMatch(
+      /^This link would be [\d,]+ characters; links are limited to 8,000 so chat and email apps don't cut them\.Download notes$/,
+    );
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("nothing copied");
+    // The message carries the way out, and stays (no timer) until it is clicked away.
+    await page.waitForTimeout(8500);
+    expect(await toast(page).isVisible()).toBe(true);
+    const download = page.waitForEvent("download");
+    await toast(page).locator("button").click();
+    expect((await download).suggestedFilename()).toMatch(/\.doodl-notes\.json$/);
+    expect(await toast(page).isHidden()).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it("copies a link that is near the limit, and says how near", async () => {
+    const { page, errors } = await open("");
+    // The fewest notes of the fixture whose link is over 6,000 characters (the address and the status add a little).
+    let count = 20;
+    while ((await encodeLink(serializeNotes(compactForLink(pageWith(count)), 0))).length < 6300) count++;
+    const result = await page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), serializeNotes(pageWith(count), 0));
+    expect(result).toMatchObject({ ok: true, added: count });
+    await page.locator(".dock .copy-link").click();
+    await toast(page).filter({ hasText: "Copied the link" }).waitFor();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link.length).toBeGreaterThan(6000);
+    expect(link.length).toBeLessThanOrEqual(8000);
+    const said = (await toast(page).textContent())!;
+    expect(said).toContain(`It is ${link.length.toLocaleString("en-US")} of the 8,000 characters a link may have`);
+    expect(said).toContain(WORDING);
+    expect(await toast(page).locator("button").count()).toBe(0);
     expect(errors).toEqual([]);
   });
 
