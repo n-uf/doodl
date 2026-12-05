@@ -2,10 +2,11 @@
  * The dock: one small bar at the bottom right that holds the overlay's controls, and turns into the drawing bar in
  * place while notes are being added.
  *
- * - idle: a grip, `[+ Add note]` (the one filled button), `[≡ N notes]` (hidden at 0, with an amber dot when a note is
- *   not found), and the hand-off, `[⧉ Copy for agent | ▾]` (replaced by `⋯` when there are no notes);
- * - adding: the grip, the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one
- *   pressed, the colour of the tool chosen) and `[Done]`; the hint above says what to do.
+ * - idle: `[+ Add note]` (the one filled button), `[≡ N notes]` (hidden at 0, with an amber dot when a note is not
+ *   found), and the hand-off, `[⧉ Copy for agent | ▾]` (replaced by `⋯` when there are no notes);
+ * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
+ *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
+ * - There is no grip yet: the dock does not move (dragging, and a handle for it, are a later stage).
  *
  * This module is the look and the buttons; what they do is the overlay's (`DockHandlers`). `update` takes the whole
  * state to show, so the bar never drifts from it.
@@ -131,9 +132,7 @@ export function createDock(doc: Document, handlers: DockHandlers): Dock {
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), done);
 
-  const grip = el<HTMLSpanElement>(doc, "span", { className: "grip" }, icon(doc, "grip"));
-  grip.setAttribute("aria-hidden", "true");
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, idle, adding);
   bar.setAttribute("role", "toolbar");
 
   const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
