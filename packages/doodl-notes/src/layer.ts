@@ -42,7 +42,8 @@
 import { renderShapes } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
-import type { Note } from "./notes";
+import { clampTo, draggable, viewportSize } from "./drag";
+import type { Note, NotePin } from "./notes";
 import { colorOf, inkOn } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
 import { pinOf, resolvable } from "./scroll";
@@ -62,6 +63,20 @@ const LOST_DASH = [8, 6];
 
 /** How long after a `style`-only mutation batch the anchors' positions are compared. */
 const SOFT_CHECK_MS = 250;
+
+/** A pin can be dragged this far from its mark's box on every side (px), as long as it stays on screen (its radius from the edge). */
+const PIN_ZONE = 48;
+const PIN_RADIUS = 9;
+
+/** What the layer asks of the overlay about the pins it draws. */
+export interface PinHooks {
+  /** Is this note the person's own (shared, read-only notes are not): its pin shows a grab cursor. */
+  own(id: string): boolean;
+  /** May the pin of this note be dragged right now (only from rest). */
+  can(id: string): boolean;
+  /** The pin was dropped: its new offset from the default place, in anchor px (`undefined`: back at the default). */
+  set(id: string, pin: NotePin | undefined): void;
+}
 
 /** An element's box in document px, to a tenth of a pixel. */
 function rectKey(rect: DOMRect, sx: number, sy: number): string {
@@ -87,6 +102,8 @@ interface Entry {
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
   drawn?: { scale: number; dpr: number; lost: boolean; note: Note };
+  /** The badge is being dragged: a placement leaves it where the pointer has it. */
+  dragging?: boolean;
 }
 
 export interface NotesLayer {
@@ -109,6 +126,8 @@ export function createNotesLayer(
   onLost: (states: ReadonlyMap<string, "lost" | "moved">) => void = () => {},
   /** Called when a note's badge is clicked (or pressed with the keyboard). */
   onOpen: (id: string) => void = () => {},
+  /** The pins can be dragged (without it they cannot). */
+  pins?: PinHooks,
 ): NotesLayer {
   const win = doc.defaultView as Window & typeof globalThis;
   const container = el<HTMLElement>(doc, "div", { className: "notes" });
@@ -215,6 +234,64 @@ export function createNotesLayer(
   function spot(entry: Entry, rect: DOMRect, scale: number): { x: number; y: number } {
     const [dx, dy] = offset(entry);
     return anchorToViewport(entry.bounds, { x: rect.left + dx, y: rect.top + dy, width: rect.width }, scale);
+  }
+
+  // ── The badge, the pin the person may have dragged: shown `offset` px (displayed) from where it sits by default ──
+  /** A note's pin offset in displayed px, kept inside the zone around the mark (its box grown by `PIN_ZONE`): a file's value may be anything. */
+  function pinOffset(entry: Entry, scale: number): { x: number; y: number } {
+    const { pin } = entry.note;
+    if (!pin) return { x: 0, y: 0 };
+    return {
+      x: clampTo(pin.dx * scale, -PIN_ZONE, entry.bounds.width * scale + PIN_ZONE),
+      y: clampTo(pin.dy * scale, -PIN_ZONE, entry.bounds.height * scale + PIN_ZONE),
+    };
+  }
+  /** The badge, and the tag that sits beside it, moved by (x, y) from their default place. */
+  function paintPin(entry: Entry, x: number, y: number): void {
+    const value = x || y ? `${x}px ${y}px` : "";
+    entry.badge.style.translate = value;
+    entry.tag.style.translate = value;
+  }
+
+  /** Make the badge draggable (see `PinHooks`): within the zone around the mark, on screen; a press that moves under 4 px is a click. */
+  function dragPin(entry: Entry): void {
+    if (!pins) return;
+    let start = { x: 0, y: 0 };
+    let now = start;
+    let zone = { x: [0, 0], y: [0, 0] } as { x: [number, number]; y: [number, number] };
+    draggable(entry.badge, {
+      grab: () => pins.can(entry.note.id),
+      begin() {
+        entry.dragging = true;
+        start = now = pinOffset(entry, entry.drawn?.scale ?? 1);
+        const mark = entry.canvas.getBoundingClientRect();
+        const { width, height } = viewportSize(doc);
+        // The pin's centre is at the mark's top-left when it has not been moved: the limits are for how far from there.
+        const limit = (low: number, high: number, at: number, size: number): [number, number] => {
+          const [lo, hi] = [Math.max(low, PIN_RADIUS - at), Math.min(high, size - PIN_RADIUS - at)];
+          // A mark scrolled out of the window leaves no room on screen inside the zone: the zone alone holds then.
+          return lo <= hi ? [lo, hi] : [low, high];
+        };
+        zone = {
+          x: limit(-PIN_ZONE, mark.width + PIN_ZONE, mark.left, width),
+          y: limit(-PIN_ZONE, mark.height + PIN_ZONE, mark.top, height),
+        };
+      },
+      move(dx, dy) {
+        now = { x: clampTo(start.x + dx, ...zone.x), y: clampTo(start.y + dy, ...zone.y) };
+        paintPin(entry, now.x, now.y);
+      },
+      end() {
+        const scale = entry.drawn?.scale ?? 1;
+        const [dx, dy] = [Math.round(now.x / scale), Math.round(now.y / scale)];
+        entry.dragging = false;
+        pins.set(entry.note.id, dx || dy ? { dx, dy } : undefined);
+      },
+      cancel() {
+        entry.dragging = false;
+        paintPin(entry, start.x, start.y);
+      },
+    });
   }
 
   /** Put a note's box at (x, y), clipped to the innermost scroller's visible box if it sits in one. */
@@ -346,6 +423,10 @@ export function createNotesLayer(
       entry.element.hidden = false;
       draw(entry, scale, lost);
       put(entry, x, y);
+      if (!entry.dragging) {
+        const moved = pinOffset(entry, scale);
+        paintPin(entry, moved.x, moved.y);
+      }
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
@@ -456,8 +537,11 @@ export function createNotesLayer(
             bounds,
           };
           entries.set(note.id, entry);
+          dragPin(entry);
         }
         entry.note = note;
+        // (A shared, read-only note's badge only opens it.)
+        entry.badge.classList.toggle("movable", pins?.own(note.id) === true);
         entry.badge.textContent = String(index + 1);
         entry.badge.title = note.comment;
         entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);

@@ -343,6 +343,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncNotesButton();
     },
     (id) => openNote(id, layer.badge(id)),
+    {
+      // Only the person's own notes (not a share link's read-only ones), and only from rest.
+      own: (id) => notes.some((item) => item.id === id),
+      can: (id) => (state === "idle" || state === "viewing" || state === "highlighting") && notes.some((item) => item.id === id),
+      set(id, pin) {
+        change(id, (note) => {
+          const { pin: _old, ...rest } = note;
+          return pin ? { ...rest, pin } : rest;
+        });
+      },
+    },
   );
 
   // ── The dock: Add note, the list, and the hand-off; while notes are added, the tools, colours and Done ──
