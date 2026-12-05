@@ -446,6 +446,44 @@ describe("minStrokePx is a render-only floor", () => {
     expect(rec.strokes).toEqual([1]);
   });
 
+  test("setMinStrokePx changes the floor of a live instance: drawn at once, no new instance", () => {
+    const { doodl, rec } = make({ scale: 0.1 });
+    doodl.setShapes([thin as never]);
+    rec.strokes.length = 0;
+    doodl.render();
+    expect(rec.strokes).toEqual([1]);
+
+    doodl.setMinStrokePx(2);
+    rec.strokes.length = 0;
+    doodl.render();
+    for (const width of rec.strokes) {
+      expect(width * 0.1).toBeGreaterThanOrEqual(2 - 1e-9);
+    }
+    // the stored shape is not touched
+    expect(doodl.getAllShapes()[0]!.style.strokeWidth).toBe(1);
+
+    // 0, undefined and a value that is not a positive finite number: no floor
+    for (const off of [0, undefined, Number.NaN, -1]) {
+      doodl.setMinStrokePx(2);
+      doodl.setMinStrokePx(off);
+      rec.strokes.length = 0;
+      doodl.render();
+      expect(rec.strokes).toEqual([1]);
+    }
+  });
+
+  test("setMinStrokePx keeps the shapes, the selection and the history", () => {
+    const { doodl } = make({ scale: 0.1 });
+    doodl.setShapes([thin as never]);
+    doodl.addShape({ ...thin, id: "u", x: 10 } as never);
+    expect(doodl.canUndo()).toBe(true);
+    doodl.select(["t"]);
+    doodl.setMinStrokePx(1);
+    expect(doodl.getSelectedIds()).toEqual(["t"]);
+    expect(doodl.canUndo()).toBe(true);
+    expect(doodl.getShapes()).toHaveLength(2);
+  });
+
   test("a stroke already wider than the floor is left alone", () => {
     const { doodl, rec } = make({ scale: 1, minStrokePx: 1 });
     doodl.setShapes([{ ...thin, style: { ...thin.style, strokeWidth: 3 } } as never]);
