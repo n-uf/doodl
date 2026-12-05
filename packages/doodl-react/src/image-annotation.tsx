@@ -45,6 +45,7 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -189,7 +190,12 @@ export interface ImageAnnotationProps {
    * `role="group"` with this `aria-label`, so the area is announced.
    */
   annotationsLabel?: string;
-  /** Expose the page controller (the layer's, in the coordinate space). */
+  /**
+   * Expose the page controller (the layer's, in the coordinate space). Its
+   * `getShapes()` returns the same rounded shapes `onShapesChange` emits; the
+   * controller's events (`on("shapesChange")`) carry the stored, unrounded
+   * values.
+   */
   controllerRef?: React.RefObject<PageAnnotationController | null>;
   /** The `<img>`'s `crossOrigin` (needed to read the pixels back, e.g. to export a flattened PNG). */
   crossOrigin?: React.ImgHTMLAttributes<HTMLImageElement>["crossOrigin"];
@@ -215,6 +221,12 @@ interface Natural {
   src: string;
   width: number;
   height: number;
+  /**
+   * Height over width that the page height is made from. A srcset rendition
+   * within 0.5 % of the first rendition's keeps the first's, so its rounding
+   * does not make the layer start over (a new page size does).
+   */
+  aspect: number;
 }
 
 /** What an image with no natural size is treated as (the CSS default replaced-element size). */
@@ -285,6 +297,7 @@ function roundValue(value: unknown): unknown {
 /** The size of an SVG's `viewBox`, when its source can be read; else null. */
 async function readSvgViewBox(
   src: string,
+  init?: RequestInit,
 ): Promise<{ width: number; height: number } | null> {
   try {
     let text: string;
@@ -294,7 +307,7 @@ async function readSvgViewBox(
       const body = src.slice(comma + 1);
       text = head.includes(";base64") ? atob(body) : decodeURIComponent(body);
     } else {
-      const response = await fetch(src);
+      const response = await fetch(src, init);
       if (!response.ok) return null;
       text = await response.text();
     }
@@ -379,11 +392,19 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const onLayoutRef = useRef(onLayout);
   const onShapesChangeRef = useRef(onShapesChange);
   const srcRef = useRef(src);
+  const fetchInitRef = useRef<RequestInit>({});
   onLoadRef.current = onLoad;
   onErrorRef.current = onError;
   onLayoutRef.current = onLayout;
   onShapesChangeRef.current = onShapesChange;
   srcRef.current = src;
+  // The same policies as the img's, for the one fetch that reads an SVG's viewBox
+  fetchInitRef.current = {
+    referrerPolicy,
+    credentials: crossOrigin === "use-credentials" ? "include" : undefined,
+  };
+  // The check that waits for `decode()` (not to start it twice)
+  const decodingRef = useRef<string | null>(null);
   // The outcome that was reported: the src and the rendition (`currentSrc`) it
   // was for (the load event and the check of an image that was already
   // complete at mount must not both report it, and a srcset rendition that
@@ -393,14 +414,22 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const succeed = useCallback(
     (forSrc: string, size: { width: number; height: number }) => {
       setFailedSrc(null);
-      setNatural((prev) =>
-        prev &&
-        prev.src === forSrc &&
-        prev.width === size.width &&
-        prev.height === size.height
-          ? prev
-          : { src: forSrc, ...size },
-      );
+      setNatural((prev) => {
+        if (
+          prev &&
+          prev.src === forSrc &&
+          prev.width === size.width &&
+          prev.height === size.height
+        ) {
+          return prev;
+        }
+        const own = size.height / size.width;
+        const keep =
+          prev &&
+          prev.src === forSrc &&
+          Math.abs(own / prev.aspect - 1) < ASPECT_STABLE;
+        return { src: forSrc, ...size, aspect: keep && prev ? prev.aspect : own };
+      });
       onLoadRef.current?.(size);
     },
     [],
@@ -426,12 +455,28 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
         succeed(forSrc, { width: img.naturalWidth, height: img.naturalHeight });
         return;
       }
+      // An already-complete image with no natural size at mount (it settled
+      // before React could listen, as in hydration, so its events are gone) is
+      // either broken or an SVG without width and height. `decode()` tells them
+      // apart: it rejects for a broken image.
+      if (event === "check") {
+        if (decodingRef.current === key || typeof img.decode !== "function") return;
+        decodingRef.current = key;
+        img.decode().then(
+          () => {
+            if (srcRef.current === forSrc) settle(img, forSrc, "load");
+          },
+          () => {
+            if (srcRef.current === forSrc) settle(img, forSrc, "error");
+          },
+        );
+        return;
+      }
       // Loaded with no natural size (an SVG without width and height): not an
-      // error. A check of an already-complete image cannot tell that from a
-      // failure, so it waits for the events.
+      // error
       if (event === "load") {
         settledRef.current = key;
-        void readSvgViewBox(img.currentSrc || forSrc).then((box) => {
+        void readSvgViewBox(img.currentSrc || forSrc, fetchInitRef.current).then((box) => {
           if (srcRef.current !== forSrc) return;
           if (!box) {
             warnOnce(
@@ -473,19 +518,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const failed = failedSrc === src;
   const nat = !failed && natural?.src === src ? natural : null;
 
-  // The image's aspect (height over width) that the page height is made from. A
-  // srcset rendition within 0.5 % of the first keeps the first's, so its
-  // rounding does not make the layer start over (a new page size does).
-  const aspectRef = useRef<{ src: string; aspect: number } | null>(null);
-  let aspect = nat ? nat.height / nat.width : 1;
-  if (nat) {
-    const kept = aspectRef.current;
-    if (kept && kept.src === src && Math.abs(aspect / kept.aspect - 1) < ASPECT_STABLE) {
-      aspect = kept.aspect;
-    } else {
-      aspectRef.current = { src, aspect };
-    }
-  }
+  // The image's aspect (height over width) that the page height is made from
+  const aspect = nat ? nat.aspect : 1;
 
   const reference = nat ? referenceOf(coordinateSpace, nat, aspect) : null;
   // The image's extent in space units: the page height. One scale for both
@@ -576,19 +610,21 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const canvasW = stageWidth;
   const canvasH = stageHeight;
   useEffect(() => {
-    if (!canvasW || !canvasH || highDPI) {
-      if (canvasW && canvasH && !fitsAt(1)) {
-        warnOnce(
-          `canvas-huge:${canvasW}x${canvasH}`,
-          `a ${canvasW} x ${canvasH} px canvas is over the size some browsers allow (${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px); marks may not draw there. Show the image smaller.`,
-        );
-      }
-      return;
+    if (!canvasW || !canvasH) return;
+    const limits = `${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px`;
+    if (!fitsAt(1)) {
+      // One pixel per CSS pixel is as low as this component can go (the engine
+      // takes no lower device pixel ratio): the canvas is still over the limits
+      warnOnce(
+        `canvas-huge:${canvasW}x${canvasH}`,
+        `the ${canvasW} x ${canvasH} px canvas is still over the browser canvas limits (${limits}) at one pixel per CSS pixel, so marks may not draw on Safari or iOS. Show the image smaller.`,
+      );
+    } else if (!highDPI) {
+      warnOnce(
+        `canvas-cap:${canvasW}x${canvasH}:${dpr}`,
+        `a ${canvasW} x ${canvasH} px canvas at device pixel ratio ${dpr} is over the browser canvas limits (${limits}); the annotation canvas uses one pixel per CSS pixel (softer marks).`,
+      );
     }
-    warnOnce(
-      `canvas-cap:${canvasW}x${canvasH}:${dpr}`,
-      `a ${canvasW} x ${canvasH} px canvas at device pixel ratio ${dpr} is over the size browsers allow (${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px); the annotation canvas uses one pixel per CSS pixel (softer marks).`,
-    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasW, canvasH, highDPI, dpr]);
 
@@ -599,10 +635,10 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const canonicalRef = useRef(new WeakSet<object>());
   const roundedRef = useRef(new WeakMap<object, DrawShape>());
   if (shapes) for (const shape of shapes) canonicalRef.current.add(shape);
-  const handleShapesChange = useCallback((next: DrawShape[]) => {
+  const toOutput = useCallback((next: DrawShape[]): DrawShape[] => {
     const canonical = canonicalRef.current;
     const rounded = roundedRef.current;
-    const out = next.map((shape) => {
+    return next.map((shape) => {
       if (canonical.has(shape)) return shape;
       let result = rounded.get(shape);
       if (!result) {
@@ -612,8 +648,49 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
       }
       return result;
     });
-    onShapesChangeRef.current?.(out);
   }, []);
+  const handleShapesChange = useCallback(
+    (next: DrawShape[]) => onShapesChangeRef.current?.(toOutput(next)),
+    [toOutput],
+  );
+
+  // The controller the host gets through `controllerRef` is the layer's, seen
+  // through a thin wrapper whose `getShapes` returns what `onShapesChange`
+  // emits (rounded), so the two never disagree. Everything else is the
+  // controller's own. The layer writes its controller to this ref object.
+  const externalRef = useRef(controllerRef);
+  externalRef.current = controllerRef;
+  const layerControllerRef = useMemo(() => {
+    const wrappers = new WeakMap<
+      PageAnnotationController,
+      PageAnnotationController
+    >();
+    const expose = (controller: PageAnnotationController) => {
+      let wrapper = wrappers.get(controller);
+      if (!wrapper) {
+        wrapper = new Proxy(controller, {
+          get(target, prop) {
+            if (prop === "getShapes") return () => toOutput(target.getShapes());
+            const value = Reflect.get(target, prop, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+        wrappers.set(controller, wrapper);
+      }
+      return wrapper;
+    };
+    let inner: PageAnnotationController | null = null;
+    return {
+      get current(): PageAnnotationController | null {
+        return inner;
+      },
+      set current(controller: PageAnnotationController | null) {
+        inner = controller;
+        const external = externalRef.current;
+        if (external) external.current = controller ? expose(controller) : null;
+      },
+    };
+  }, [toOutput]);
 
   // The sizer's width: the wrapper's, up to `maxHeight` at the image's aspect
   let sizerMaxWidth = "100%";
@@ -715,7 +792,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               enabled={enabled}
               enablePing={enablePing}
               defaultActivationAnimation={defaultActivationAnimation}
-              controllerRef={controllerRef as PageAnnotationControllerRef}
+              controllerRef={layerControllerRef}
               enableHighDPI={highDPI}
               usePool={highDPI}
             />
@@ -741,8 +818,5 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
     </div>
   );
 };
-
-/** `PageAnnotationLayer` still types its ref as the older mutable ref object. */
-type PageAnnotationControllerRef = React.MutableRefObject<PageAnnotationController | null>;
 
 export default ImageAnnotation;
