@@ -5,8 +5,8 @@
  * before the comment field opens).
  *
  * One note is one mark: an oval, a box or a pen stroke. The stroke that ends is the mark: `onDone` is called at
- * once, and the comment box opens. The tool and the colour chosen in the bar are kept by the overlay (`prefs()`)
- * for the next note.
+ * once, and the comment box opens. The tool and the colour are the dock's: the overlay passes them in and changes
+ * them with `setTool` and `setColor`, and keeps them for the next note.
  *
  * Marks are kept in viewport px. The three rules for a page that scrolls:
  *
@@ -34,18 +34,10 @@
 import { createDoodl, getShapeBounds, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
-import { DEFAULT_COLOR, swatches } from "./palette";
+import { DEFAULT_COLOR } from "./palette";
 import { scrollersAt, scrolls } from "./scroll";
-import { ESCAPE_KEY, action } from "./ui";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
-
-/** The tools, each with the key that picks it while drawing. */
-const TOOLS: { tool: DrawTool; label: string; key: string }[] = [
-  { tool: "freehand", label: "Pen", key: "p" },
-  { tool: "ellipse", label: "Oval", key: "o" },
-  { tool: "rect", label: "Box", key: "b" },
-];
 
 /** A plain outline: marks must not hide the page content they point at. */
 export const MARK_STYLE: ShapeStyle = {
@@ -56,35 +48,29 @@ export const MARK_STYLE: ShapeStyle = {
   blendMode: "normal",
 };
 
-/** What the bar had chosen: kept for the next note. */
-export interface DrawPrefs {
-  tool: DrawTool;
-  color: string;
-}
-
 export interface DrawSessionOptions {
   doc: Document;
-  /** Where the canvas and the toolbar go: the overlay's shadow root. */
+  /** Where the canvas goes: the overlay's shadow root. The tools and colours are the dock's. */
   root: ShadowRoot;
-  /** The tool and the colour the bar starts with (default: the pen, red). */
-  prefs?: DrawPrefs;
+  /** The tool and the colour to start with (default: the pen, red). */
+  tool?: DrawTool;
+  color?: string;
   /** A mark was drawn: the note is made. */
   onDone(): void;
-  /** The "Cancel" button. (Escape is read by the overlay's own key listener.) */
-  onCancel(): void;
+  /** A short line for the person ("Stroke cancelled: the page scrolled"). */
+  onMessage(text: string): void;
 }
 
 export interface DrawSession {
   readonly canvas: HTMLCanvasElement;
-  /** The tool and the colour now chosen. */
-  prefs(): DrawPrefs;
-  /** Pick a tool by its key (`p`, `o`, `b`). False when the key is none of them. */
-  pick(key: string): boolean;
+  setTool(tool: DrawTool): void;
+  /** The colour of the marks drawn from now on. */
+  setColor(color: string): void;
   /** The mark in viewport px, after any pending scroll shift is applied. */
   shapes(): DrawShape[];
   /** The canvas's logical size: the viewport. */
   size(): { width: number; height: number };
-  /** A short line in the toolbar; it clears itself. */
+  /** Say a short line in the dock. */
   message(text: string): void;
   destroy(): void;
 }
@@ -103,52 +89,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: "draw", width, height });
   root.append(canvas);
 
-  const chosen: DrawPrefs = { tool: "freehand", color: DEFAULT_COLOR, ...options.prefs };
   const doodl: Doodl = createDoodl(canvas, {
-    initialTool: chosen.tool,
-    initialStyle: { ...MARK_STYLE, stroke: chosen.color },
+    initialTool: options.tool ?? "freehand",
+    initialStyle: { ...MARK_STYLE, stroke: options.color ?? DEFAULT_COLOR },
     boundsPolicy: "allow",
   });
   doodl.setDimensions(width, height);
-
-  // ── Toolbar: the tools, the colours, and the way out ──
-  const choose = (tool: DrawTool): void => {
-    doodl.setTool(tool);
-    chosen.tool = tool;
-    for (const button of toolButtons) button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
-  };
-  const toolButtons = TOOLS.map(({ tool, label, key }) => {
-    const button = el<HTMLButtonElement>(doc, "button", {
-      type: "button",
-      textContent: label,
-      title: `${label} (${key.toUpperCase()})`,
-      onclick: () => choose(tool),
-    });
-    button.dataset.tool = tool;
-    button.setAttribute("aria-pressed", String(tool === chosen.tool));
-    return button;
-  });
-  const colors = swatches(doc, chosen.color, (color) => {
-    chosen.color = color;
-    doodl.setStyle({ stroke: color });
-  });
-  const cancel = action(doc, "Cancel", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
-  cancel.dataset.action = "cancel";
-  const status = el<HTMLSpanElement>(doc, "span", { className: "status" });
-  status.setAttribute("role", "status");
-  const bar = el<HTMLDivElement>(doc, "div", { className: "bar" }, ...toolButtons, colors, cancel, status);
-  bar.setAttribute("role", "toolbar");
-  bar.setAttribute("aria-label", "Draw a note");
-  root.append(bar);
-
-  let statusTimer: ReturnType<typeof setTimeout> | undefined;
-  const message = (text: string): void => {
-    status.textContent = text;
-    if (statusTimer !== undefined) clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => {
-      status.textContent = "";
-    }, 4000);
-  };
+  const message = options.onMessage;
 
   // ── Scroll rule 3: marks follow the page between strokes ──
   let strokeActive = false;
@@ -274,12 +221,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
 
   return {
     canvas,
-    prefs: () => ({ ...chosen }),
-    pick(key) {
-      const found = TOOLS.find((entry) => entry.key === key.toLowerCase());
-      if (found) choose(found.tool);
-      return found !== undefined;
-    },
+    setTool: (tool) => doodl.setTool(tool),
+    setColor: (color) => doodl.setStyle({ stroke: color }),
     shapes() {
       syncToScroll();
       return doodl.getShapes();
@@ -288,7 +231,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     message,
     destroy() {
       destroyed = true;
-      if (statusTimer !== undefined) clearTimeout(statusTimer);
       if (frame) win.cancelAnimationFrame(frame);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDown, true);
@@ -297,7 +239,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       win.removeEventListener("resize", onResize);
       doodl.destroy();
       canvas.remove();
-      bar.remove();
     },
   };
 }

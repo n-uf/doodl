@@ -6,6 +6,9 @@
  * It mounts the overlay when the script runs and leaves the handle on
  * `window.doodlNotes`. Data attributes:
  * - `data-key`: the toggle key (default `Alt+Shift+D`); `none`, `off` or `false` leaves only the buttons;
+ * - `data-keys`: `off` (or `false`, `none`) turns every keyboard shortcut off for everyone on the site: the toggle, the
+ *   tool and colour keys and the window-level Escape. No `keydown` listener is then attached to the window or the
+ *   document; adding starts with the Add note button. (`data-key="off"` turns off the toggle only.)
  * - `data-theme`: `light`, `dark` or `auto` (default).
  *
  * Put the tag before the page's router script (see the README).
@@ -30,6 +33,7 @@ function start(): void {
   const theme = data.theme?.trim().toLowerCase();
   window.doodlNotes = mount({
     ...(key ? { toggleKey: /^(none|off|false)$/i.test(key) ? (false as const) : key } : {}),
+    ...(/^(none|off|false)$/i.test(data.keys?.trim() ?? "") ? { keys: false } : {}),
     ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
   });
 }

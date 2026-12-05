@@ -132,6 +132,13 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
+      await endSession(page);
+    }
+
+    /** The session goes on after a note (back to drawing, the same tool and colour): Esc ends it. */
+    async function endSession(page: Page): Promise<void> {
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => window.overlay?.state === "idle");
     }
 
@@ -151,7 +158,7 @@ for (const dpr of [1, 2]) {
       await page.keyboard.press("Backspace");
       expect(await field.inputValue()).toBe("Make this blue");
       await page.locator('.comment button[type="submit"]').click();
-      await page.waitForFunction(() => window.overlay?.state === "idle");
+      await endSession(page);
 
       const saved = await notes(page);
       expect(saved).toHaveLength(1);
@@ -328,7 +335,7 @@ for (const dpr of [1, 2]) {
       await page.evaluate(() => window.scrollBy(0, 200));
       await page.mouse.move(500, 380);
       await page.mouse.up();
-      await page.locator(".status", { hasText: "Stroke cancelled: the page scrolled" }).waitFor();
+      await page.locator(".tip", { hasText: "Stroke cancelled: the page scrolled" }).waitFor();
 
       // Nothing was kept: no note was made, and the bar is still there to draw again.
       expect(await state(page)).toBe("drawing");
@@ -393,7 +400,7 @@ for (const dpr of [1, 2]) {
 
       // Ctrl+Enter saves, and the overlay's own listener reads it before the field does.
       await page.keyboard.press("Control+Enter");
-      await page.waitForFunction(() => window.overlay?.state === "idle");
+      await endSession(page);
       expect((await notes(page))[0]!.comment).toBe("a/b/c");
 
       // The page's shortcuts still work once the field is gone, capture phase included.
@@ -450,7 +457,7 @@ for (const dpr of [1, 2]) {
       await close();
     });
 
-    it("opens the comment box as soon as the mark is drawn, and Discard, Esc and Cancel leave without a note", async () => {
+    it("opens the comment box as soon as the mark is drawn, and Discard and Esc drop the mark (back to drawing), Done and Esc leave without a note", async () => {
       const { page, errors } = await open();
       const stroke = async () => {
         await page.mouse.move(300, 300);
@@ -469,21 +476,25 @@ for (const dpr of [1, 2]) {
         ["primary", expect.stringMatching(/^Add note(⌘↵|Ctrl\+Enter)$/)],
       ]);
       await buttons.first().click();
-      expect(await state(page)).toBe("idle");
+      // The session goes on, ready for the next mark.
+      expect(await state(page)).toBe("drawing");
       expect(await page.locator(".comment").count()).toBe(0);
       expect(await page.locator(".note").count()).toBe(0);
 
       // Esc in the comment box does the same.
-      await startDrawing(page);
       await stroke();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.keyboard.press("Escape");
-      expect(await state(page)).toBe("idle");
+      expect(await state(page)).toBe("drawing");
       expect(await page.locator(".note").count()).toBe(0);
 
-      // Cancel in the toolbar, before any mark.
+      // Another Esc leaves the session.
+      await page.keyboard.press("Escape");
+      expect(await state(page)).toBe("idle");
+
+      // Done in the dock, before any mark.
       await startDrawing(page);
-      await page.locator('button[data-action="cancel"]').click();
+      await page.locator('.dock button[data-action="done"]').click();
       expect(await state(page)).toBe("idle");
       expect(await page.locator("canvas.draw").count()).toBe(0);
       expect(await notes(page)).toHaveLength(0);
@@ -567,8 +578,8 @@ for (const dpr of [1, 2]) {
       const launcher = page.locator(".launcher");
       expect(await launcher.isVisible()).toBe(true);
       // The page's [data-theme] rules and short custom property names (--bg, --fg, ...) do not recolour the overlay.
-      // (The launcher is the filled, main button: the overlay's text colour as its background.)
-      expect(await launcher.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(27, 27, 31)");
+      // (The launcher is the filled, main button: the overlay's accent as its background.)
+      expect(await launcher.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(47, 91, 234)");
       expect(await launcher.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
       await launcher.click();
       expect(await state(page)).toBe("drawing");
