@@ -47,6 +47,7 @@ import { ADD_TOOLS, createDock } from "./dock";
 import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
+import { escapeDrag, nudgeKey } from "./drag";
 import { colorIndexOf, focusIsOurs, isBareKey, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
 import { openMenu } from "./menu";
@@ -64,7 +65,8 @@ import { OVERLAY_CSS } from "./overlay-css";
 import { COLORS, DEFAULT_COLOR, YELLOW, colorOf, defaultColor } from "./palette";
 import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
-import { loadSettings, saveSettings } from "./settings";
+import { asCorner, loadSettings, saveSettings } from "./settings";
+import type { Corner } from "./settings";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
 import { viewportToAnchor } from "./project";
@@ -95,6 +97,11 @@ export interface MountOptions {
   keys?: boolean;
   /** Show the dock (default true). `false` leaves only the bar that appears while notes are added. */
   launcher?: boolean;
+  /**
+   * The corner the dock sits in until the person moves it: `"bottom-right"` (the default), `"bottom-left"`,
+   * `"top-right"` or `"top-left"`. Where the person drops it is remembered per site and wins over this.
+   */
+  position?: Corner;
   /** `"light"` or `"dark"` forces the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. */
   theme?: "light" | "dark" | "auto";
   /**
@@ -339,24 +346,36 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   );
 
   // ── The dock: Add note, the list, and the hand-off; while notes are added, the tools, colours and Done ──
-  const dock = createDock(doc, {
-    add: () => startAdding(),
-    list: () => toggleList(),
-    copy: () => void overlay.copyForAgent(),
-    menu: () => toggleMenu(),
-    done: () => finish(),
-    tool: (next) => pickTool(next),
-    color: (value) => pickColor(value),
-    dismissHint: () => markHintSeen(),
-  });
+  // The panels above the dock (the tip, the hint, the menu, the list, the import panel) and the message line are stacked
+  // in one column, so that none covers another: the toast goes on top of whichever is open. The dock anchors the column.
+  const stack = el<HTMLDivElement>(doc, "div", { className: "stack" });
+  /** The panels the person can move (the list, the import panel): put back on screen when the dock or the window moved. */
+  let clampPanels = (): void => {};
+  const dock = createDock(
+    doc,
+    {
+      add: () => startAdding(),
+      list: () => toggleList(),
+      copy: () => void overlay.copyForAgent(),
+      menu: () => toggleMenu(),
+      done: () => finish(),
+      tool: (next) => pickTool(next),
+      color: (value) => pickColor(value),
+      dismissHint: () => markHintSeen(),
+    },
+    {
+      home: { corner: asCorner(options.position) ?? "bottom-right", dx: 16, dy: 16 },
+      ...(settings.dock ? { saved: settings.dock } : {}),
+      stack,
+      onPlace: (spot) => void saveSettings(win, { dock: spot }),
+      moved: () => clampPanels(),
+    },
+  );
   const { launcher, list: notesButton } = dock;
   const toggleLabel = combo ? { label: comboLabel(toggleKey as string, isApple(win)), aria: ariaKeys(toggleKey as string) } : undefined;
   /** Tooltips and `aria-keyshortcuts` name a key only while the shortcuts are on. */
   const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel);
   syncKeyHints();
-  // The panels above the dock (the tip, the hint, the menu, the list, the import panel) and the message line are stacked
-  // in one column, so that none covers another: the toast goes on top of whichever is open.
-  const stack = el<HTMLDivElement>(doc, "div", { className: "stack" });
   stack.append(dock.tip, dock.hint);
   root.append(dock.bar, stack);
   /** What a screen reader is told ("Note 4 added", "Copied for agent"). */
@@ -1081,6 +1100,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function ownKey(event: KeyboardEvent, inside: boolean): boolean {
     if (handled.has(event)) return true;
+    // Esc cancels a drag in progress (and is not a step back); an arrow key on a focused grip moves its piece.
+    if (escapeDrag(event) || (inside && nudgeKey(event))) {
+      handled.add(event);
+      return true;
+    }
     // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
     if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined)) {
       handled.add(event);
@@ -1102,6 +1126,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
   const onKey = (event: KeyboardEvent): void => {
     if (handled.has(event)) return;
+    // A drag in progress takes Esc first, wherever the focus is.
+    if (escapeDrag(event)) {
+      handled.add(event);
+      return;
+    }
     const origin = event.composedPath()[0];
     const inside = origin instanceof Node && origin.getRootNode() === root;
     const fieldOpen = state === "commenting" || state === "importing" || state === "viewing";
