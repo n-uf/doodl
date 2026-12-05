@@ -36,6 +36,9 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   menu (remembered per site; with `data-keys="off"` it shows as off and disabled, "Turned off by this site"). The switch
   is in the menu, which is not shown while notes are added, so a change applies from the next session.
 - `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference).
+- `data-position`: the corner the dock starts in: `bottom-right` (default), `bottom-left`, `top-right` or `top-left`
+  (`position` in `mount()` and on `<DoodlNotes />`). It is only the default: where a person drops the dock is
+  remembered per site and wins over it.
 
 `embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`). One overlay at most is
 mounted on a page: including the script twice, or the script and the library, leaves the first one (and the first
@@ -59,7 +62,7 @@ import { DoodlNotes } from "@n-uf/doodl-notes/react";
 
 ### The React entry
 
-`@n-uf/doodl-notes/react` exports `<DoodlNotes />`, which takes `mount()`'s options (`toggleKey`, `keys`, `launcher`, `theme`,
+`@n-uf/doodl-notes/react` exports `<DoodlNotes />`, which takes `mount()`'s options (`toggleKey`, `keys`, `launcher`, `position`, `theme`,
 `document`, `onChange`) and `enabled` (default `true`). It loads the overlay with a dynamic `import()` and wraps
 `mount()` and `unmount()` in an effect: nothing runs on the server or at build time, StrictMode's double effect and a
 quick unmount mount nothing twice, and 100 mount and unmount cycles leave no listener, timer, observer or node behind
@@ -105,6 +108,33 @@ agent** with an arrow for the rest (a "⋯" menu when there are none).
 
 The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or
 starting a note) hides it for good on that origin.
+
+**Moving things.** Whatever is in your way can be moved, by one model for all of it:
+
+- **What starts a drag:** a grip (the six dots at the dock's left, and at the left of every box's header), a box's
+  header, or the empty frame of a box or of the dock. **What never does:** buttons, fields, the comment text, a scroll
+  area or its scrollbar, or a mark while idle (the page keeps its clicks). A press has to move about 4 px before it is a
+  drag, so a click is still a click. Esc during a drag puts the piece back. Every piece stays on screen (8 px margin)
+  and is put back in view when the window is resized. Only the main mouse button drags, and while a drag is on the page
+  neither scrolls nor selects text.
+- **The dock** moves by its grip or any empty part of the bar. Dropped near a corner (within 48 px of its 16 px margin)
+  it snaps to that corner; dropped elsewhere it stays there, kept as the nearest corner plus an offset, so a resize
+  keeps its place. It is remembered per site, in the overlay's settings key (`doodl-notes:settings`), and
+  double-clicking the grip puts it back to the default (`data-position`, bottom right unless set). The menu, the list,
+  the import panel, the hint and the messages are anchored to the dock in whatever corner it is in, and open away from
+  the screen's edge. With reduced motion the snap has no animation.
+- **The comment box, an open note's card, the list and the import panel** move by their header (the card and the
+  comment box by their frame too). Nothing of it is stored: a box that opens beside its mark or pin keeps the move
+  for as long as it is open, and the list and the import panel are placed again from the dock when they open.
+- **A note's pin** (the numbered badge) can be dragged within the zone around its mark: the mark's box grown by 48 px
+  on every side, and on screen. A click that moves under 4 px still opens the note. The offset is stored with the note
+  as the optional `pin: { dx, dy }` (px from where the pin sits by default, the mark's top-left corner, in the same
+  units as the marks, so it scales with them), and kept by export, import and share links. Files and links without it
+  load as before, and a value that is not two sane numbers is dropped. In the shared read-only view pins do not move.
+- **Keys:** with a grip focused (tab to it; `role="button"`, named "Move the notes bar" or "Move this box"), the arrow
+  keys move its piece by 8 px, 32 with Shift. The keys are read only on the overlay's own elements, so they never reach
+  a field of the site. Pins have no key to move them: the list is the way to them. The only window listener a drag adds
+  is a `keydown` for Esc, for as long as the mouse button is held.
 
 A note has one of six colours (red, orange, yellow, green, blue, purple), chosen in the dock before drawing or changed
 in the open note. It is the optional `color` field of the note in the notes
@@ -242,7 +272,7 @@ The notes JSON is attached under it.
 
 - Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `keys` (`false` turns every shortcut off:
   no key listener on the window or the document), `launcher` (`false` hides the dock when no notes are being added),
-  `theme`, `onChange`.
+  `position` (the dock's default corner), `theme`, `onChange`.
 - Handle: `toggle()` (starts an adding session, or ends it), `startDrawing()`, `startHighlighting()` (the Highlight tool;
   the session goes on after each note until `stopDrawing()`, Done or Escape), `stopDrawing()`, `adding` (true while a
   session is on), `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,

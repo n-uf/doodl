@@ -106,9 +106,11 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     };
     const block = (e: Event): void => e.preventDefault();
     const onKey = (e: KeyboardEvent): void => void escapeDrag(e);
+    // The one click that ends a drag, if the browser sends one; a second click is the person's.
     const swallowClick = (e: Event): void => {
       e.preventDefault();
       e.stopImmediatePropagation();
+      win.removeEventListener("click", swallowClick, true);
     };
     function stopDragging(): void {
       if (!dragging) return;
