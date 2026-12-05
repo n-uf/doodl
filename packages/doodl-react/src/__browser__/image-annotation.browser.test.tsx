@@ -13,7 +13,8 @@ import { userEvent } from "@vitest/browser/context";
 import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ImageAnnotation,
@@ -1027,6 +1028,27 @@ describe("ImageAnnotation: shapes keep their form", () => {
     }
   });
 
+  it("controllerRef's getShapes returns the rounded shapes onShapesChange emits, from a stable controller", async () => {
+    // uncontrolled, at 333 px (20 px is 60.0600... units): the engine's own copy is not rounded
+    const h = mount({ containerWidth: 333, tool: "rect", uncontrolled: true });
+    await ready(h);
+    const controller = h.controllerRef.current!;
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const emitted = h.log.at(-1)!;
+    const got = controller.getShapes();
+    expect(got).toHaveLength(1);
+    expect(rectOf(got[0]).x).toBe(60.06);
+    expect(got[0]).toBe(emitted[0]);
+    expect(JSON.stringify(got)).toBe(JSON.stringify(emitted));
+    // the wrapper is the controller for everything else, and the same object each time
+    expect(controller.getTool()).toBe("rect");
+    expect(h.controllerRef.current).toBe(controller);
+    h.setWidth(250);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 250);
+    expect(h.controllerRef.current).toBe(controller);
+    expect(controller.getShapes()[0]).toBe(emitted[0]);
+  });
+
   it("feeding the output back causes no further emit, and the data round-trips byte for byte", async () => {
     const h = mount({ containerWidth: 200, tool: "rect" });
     await ready(h);
@@ -1163,33 +1185,43 @@ describe("ImageAnnotation: images as displayed", () => {
     expect(imgOf(h).getBoundingClientRect().height).toBeCloseTo(300, 0);
   });
 
-  it("a very tall image (1:20) at 1000 px wide and DPR 2 renders, with the canvas kept inside the limits", async () => {
+  it("a canvas over the limits even at one pixel per CSS pixel (1:20 at 1000 px wide, DPR 2) gets the cap and an honest warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       setDpr(2);
-      // a 200 x 4000 picture: 1000 x 20000 units, 1000 x 20000 CSS px
-      const tall = gridImage(200, 4000);
-      // image px (50, 2000, 50, 100) are units (250, 10000, 250, 500)
-      const shape = {
-        ...redRect(0, 0, 0, 0),
-        x: 250,
-        y: 10000,
-        width: 250,
-        height: 500,
-      } as unknown as DrawShape;
-      const h = mount({ hostCss: "width:1000px", src: tall, shapes: [shape] });
+      // a 200 x 4000 picture: 1000 x 20000 units, 1000 x 20000 CSS px (over 16 M px and 16 384 px a side at 1x)
+      const h = mount({ hostCss: "width:1000px", src: gridImage(200, 4000) });
       const canvas = await until(() => canvasOf(h));
       await until(() => canvas.getBoundingClientRect().height > 19000);
       await nextFrames();
       expect(canvas.getBoundingClientRect().width).toBeCloseTo(1000, 0);
       expect(canvas.getBoundingClientRect().height).toBeCloseTo(20000, 0);
-      // one pixel per CSS pixel, not 2x (2000 x 40000 is over the limits)
+      // never 2x (2000 x 40000), the most this component can do
       expect(canvas.width).toBe(1000);
       expect(canvas.height).toBe(20000);
-      expect(warn.mock.calls.some((c) => String(c[0]).includes("canvas"))).toBe(true);
-      // and the mark is drawn where it should be
-      expect(isRed(pixelAt(canvas, 75, 2050, 200, 4000))).toBe(true);
-      expect(isEmpty(pixelAt(canvas, 75, 1980, 200, 4000))).toBe(true);
+      // and it says it is still over the limits: this may not draw on Safari or iOS
+      const messages = warn.mock.calls.map((c) => String(c[0]));
+      expect(messages.some((m) => m.includes("still over") && m.includes("Safari"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  }, 30000);
+
+  it("a canvas that fits at one pixel per CSS pixel gets the cap and says so, and still draws in place", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      setDpr(2);
+      // 3000 x 2250 CSS px: 6.75 M px at 1x, 27 M px at 2x (over 16 M)
+      const h = mount({ hostCss: "width:3000px", shapes: [redRect(100, 75, 100, 50)] });
+      const canvas = await until(() => canvasOf(h));
+      await until(() => canvas.getBoundingClientRect().width > 2990);
+      await nextFrames();
+      expect(canvas.width).toBe(3000);
+      expect(canvas.height).toBe(2250);
+      expectSameBox(h);
+      expectRedRectAligned(canvas);
+      const messages = warn.mock.calls.map((c) => String(c[0]));
+      expect(messages.some((m) => m.includes("one pixel per CSS pixel") && !m.includes("Safari"))).toBe(true);
     } finally {
       warn.mockRestore();
     }
@@ -1200,5 +1232,89 @@ describe("ImageAnnotation: images as displayed", () => {
     const h = mount({ containerWidth: 300 });
     const canvas = await ready(h);
     expect(canvas.width).toBe(600);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Server-rendered markup that is hydrated after the image settled
+// ---------------------------------------------------------------------------
+
+/**
+ * Server-render the component, let the browser settle the `<img>` (its load or
+ * error event fires with nobody listening), then hydrate: React attaches its
+ * handlers to an image that is already complete.
+ */
+async function hydrateSettled(src: string, alt: string) {
+  const errors: number[] = [];
+  const loads: Array<{ width: number; height: number }> = [];
+  const element = (
+    <ImageAnnotation
+      src={src}
+      alt={alt}
+      onError={() => errors.push(1)}
+      onLoad={(size) => loads.push(size)}
+    />
+  );
+  const host = document.createElement("div");
+  host.style.width = "300px";
+  host.innerHTML = renderToString(element);
+  document.body.appendChild(host);
+  const img = host.querySelector("img") as HTMLImageElement;
+  await until(() => img.complete);
+  await new Promise((resolve) => setTimeout(resolve, 100)); // the event has fired, unheard
+  const root = hydrateRoot(host, element);
+  return {
+    host,
+    errors,
+    loads,
+    cleanup: () => {
+      root.unmount();
+      host.remove();
+    },
+  };
+}
+
+describe("ImageAnnotation: hydration after the image settled", () => {
+  it("a broken image that failed before hydration is an error: onError, the alt text, no layer", async () => {
+    const h = await hydrateSettled("data:image/png;base64,AAAA", "Broken before hydration");
+    try {
+      await until(() => h.errors.length > 0);
+      await nextFrames();
+      expect(h.errors).toHaveLength(1);
+      expect(h.host.querySelector("canvas")).toBeNull();
+      expect(h.host.querySelector("img")).toBeNull();
+      expect(h.host.querySelector("[data-doodl-image-error]")?.textContent).toBe(
+        "Broken before hydration",
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("a good image that loaded before hydration gets its layer", async () => {
+    const h = await hydrateSettled(SRC, "Good before hydration");
+    try {
+      await until(() => h.host.querySelector("canvas"));
+      expect(h.loads).toEqual([{ width: NAT_W, height: NAT_H }]);
+      expect(h.errors).toHaveLength(0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("a sizeless SVG that loaded before hydration is not an error", async () => {
+    const svg =
+      "data:image/svg+xml;utf8," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="100%" height="100%" fill="#9cf"/></svg>',
+      );
+    // Chromium sizes this one itself, so there is a real natural size and no error either way
+    const h = await hydrateSettled(svg, "Svg before hydration");
+    try {
+      await until(() => h.host.querySelector("canvas"));
+      expect(h.errors).toHaveLength(0);
+    } finally {
+      h.cleanup();
+    }
   });
 });
