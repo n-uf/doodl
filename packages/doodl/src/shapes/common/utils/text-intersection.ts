@@ -35,7 +35,7 @@ export type IntersectionMode =
 // =============================================================================
 
 /**
- * Check if two bounds intersect (any overlap)
+ * Check if two bounds intersect (any overlap; touching edges do not count)
  */
 export function boundsIntersect(a: Bounds, b: Bounds): boolean {
   return (
@@ -684,16 +684,6 @@ function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
   return words;
 }
 
-/** True when the two boxes share some area (touching edges do not count). */
-function boxesOverlap(a: Bounds, b: Bounds): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
-}
-
 /**
  * Drop edge spaces and edge punctuation (`: ; , . ! ?`, an ellipsis, dashes,
  * bullets). A single leading `-`, `−` (minus) or `.` stays when a letter or
@@ -823,7 +813,7 @@ function touchedWordsOnBestLine(
 
   for (const words of lineWords) {
     const touched = words.filter((w) =>
-      w.chars.some((c) => boxesOverlap(c.rect, area))
+      w.chars.some((c) => boundsIntersect(c.rect, area))
     );
     if (touched.length === 0) continue;
 
