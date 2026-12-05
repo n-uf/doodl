@@ -222,6 +222,32 @@ describe("status: an export-time snapshot", () => {
   });
 });
 
+describe("color: an optional colour per note", () => {
+  it("is absent in a file without one (older files and links), and stays absent when written", () => {
+    const doc = parseNotes(fixtureText);
+    expect(doc.notes.every((note) => !("color" in note))).toBe(true);
+    expect(JSON.parse(serializeNotes(doc)).notes[0]).not.toHaveProperty("color");
+  });
+
+  it("is kept as #rrggbb and round-trips", () => {
+    const raw = fixture();
+    raw.notes[1].color = "#3e63dd";
+    const doc = parseNotes(raw);
+    expect(doc.notes.map((note) => note.color)).toEqual([undefined, "#3e63dd", undefined]);
+    expect(parseNotes(serializeNotes(doc)).notes[1]!.color).toBe("#3e63dd");
+  });
+
+  it("reads anything that is not #rrggbb (a name, a function, a number, markup) as absent, never as an extra field", () => {
+    for (const bad of ["red", "#fff", "rgb(1,2,3)", "#e5484d;x:y", "url(javascript:1)", 7, null, {}]) {
+      const raw = fixture();
+      raw.notes[0].color = bad;
+      const note = parseNotes(raw).notes[0]!;
+      expect("color" in note, String(bad)).toBe(false);
+      expect(JSON.parse(serializeNotes(parseNotes(raw))).notes[0]).not.toHaveProperty("color");
+    }
+  });
+});
+
 describe("unknown fields", () => {
   /** A copy of the fixture with an unknown field at every level the reader builds. */
   function withExtras(): Record<string, any> {
@@ -336,7 +362,7 @@ describe("unknown fields", () => {
     const target: Required<NoteTarget> = { selectors: [], fingerprint: "f", box, element };
     const note: Required<Note> = {
       id: "a", kind: "drawing", comment: "", createdAt: "", viewport, mode: "document", target,
-      shapes: [], words: "w", status: "exact",
+      shapes: [], words: "w", status: "exact", color: "#e5484d",
     };
     const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
     const doc: Required<NotesDocument> = {
