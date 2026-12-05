@@ -50,7 +50,7 @@ export class PolygonController implements MultiClickController<DrawShape> {
     return { preview: this.createPreview() };
   }
 
-  onMove(point: Point): ControllerAction<DrawShape> {
+  onMove(point: Point, _modifiers: DrawModifiers): ControllerAction<DrawShape> {
     if (!this._isDrawing) return NO_ACTION;
     this._currentPoint = { ...point };
     return { preview: this.createPreview() };
