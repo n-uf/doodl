@@ -14,6 +14,7 @@ import {
   type DrawShape,
   type DrawTool,
   type PingOptions,
+  type ShapePatch,
   type ShapeStyle,
   type TextStyle,
 } from "@n-uf/doodl";
@@ -229,6 +230,42 @@ export class PageAnnotationController {
     this._pageShapes = [...this._pageShapes, shape];
     this._syncShapesToCanvas();
     this._emit("shapesChange", this._pageShapes);
+  }
+
+  /**
+   * Change a shape (page coordinates) as one undo step, with the selection
+   * kept. The patch is applied as an edit: a patch that changes the shape's
+   * bounds is held to the page by the bounds policy, one that only restyles
+   * leaves a shape past the edge where it is. `shapesChange` fires once.
+   * Without an attached canvas the stored shape is updated (no policy, no undo
+   * step), as `addShape` loads one.
+   */
+  updateShape(id: string, patch: ShapePatch["patch"]): void {
+    this.updateShapes([{ id, patch }]);
+  }
+
+  /**
+   * Change several shapes (page coordinates) as one undo step: `updateShape`
+   * for a style bar's whole selection. An unknown id is skipped; a call that
+   * changes nothing is no step and fires nothing.
+   */
+  updateShapes(patches: ShapePatch[]): void {
+    if (this._doodl) {
+      // The engine updates them, and its `shapesChange` brings them to `_pageShapes`
+      this._doodl.updateShapes(patches);
+      return;
+    }
+    let changed = false;
+    this._pageShapes = this._pageShapes.map((shape) => {
+      let next = shape;
+      for (const p of patches) {
+        if (p.id === shape.id) next = { ...next, ...p.patch, id: shape.id };
+      }
+      if (JSON.stringify(next) === JSON.stringify(shape)) return shape;
+      changed = true;
+      return next;
+    });
+    if (changed) this._emit("shapesChange", this._pageShapes);
   }
 
   /**
