@@ -33,10 +33,10 @@
   --ds-code-ink: #ece8f1;
   --ds-code-mute: #a8a2b3;
   /* the white nav text sits on the gradient behind this overlay: the three colour spaces need ≥ 4.5:1 for the 12.5px headings, the links and the active row */
-  --ds-nav-bg: rgba(24, 10, 34, 0.3);
-  /* on the lighter glass the active and hover rows are darker wells, so the white text keeps its contrast */
-  --ds-nav-on: rgba(16, 8, 24, 0.26);
-  --ds-nav-hover: rgba(16, 8, 24, 0.16);
+  /* light theme: a frosted white panel with dark text (the desktop block below sets the ink); the phone slide-over keeps its own */
+  --ds-nav-bg: rgba(255, 255, 255, 0.34);
+  --ds-nav-on: rgba(255, 255, 255, 0.7);
+  --ds-nav-hover: rgba(255, 255, 255, 0.4);
 }
 .dl.ds[data-theme="dark"],
 .dl.app[data-theme="dark"] {
@@ -919,6 +919,25 @@
 .ds .ds-toc-side a:hover {
   color: var(--ds-link);
   text-decoration: underline;
+}
+
+/* ===================== desktop, light theme: frosted sidebar ===================== */
+@media (min-width: 901px) {
+  .dl.ds[data-theme="light"] .ds-nav {
+    color: #1c1a1e;
+    --nv-ink: #1c1a1e;
+    --nv-dim: rgba(28, 26, 30, 0.88);
+    --nv-line: rgba(28, 26, 30, 0.16);
+    --nv-card: rgba(255, 255, 255, 0.42);
+    --dot-ring: rgba(28, 26, 30, 0.3);
+    --dot-on: #1c1a1e;
+    --acc: #1c1a1e;
+  }
+  .dl.ds[data-theme="light"] .ds-nav-in {
+    -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    backdrop-filter: blur(22px) saturate(1.3);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  }
 }
 
 /* ===================== desktop: a window of two panels ===================== */
