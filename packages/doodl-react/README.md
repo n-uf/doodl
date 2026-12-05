@@ -159,6 +159,92 @@ Limits:
 - A change of size re-attaches the canvas, which starts a fresh undo history, as a PDF zoom
   does; the shapes and the controller are kept.
 
+### Saving and loading image marks
+
+`toImageDocument(shapes, layout)` writes a `doodl.state` JSON document that also records the
+space the numbers are in, so the file says what it is relative to. `readImageDocument(json,
+target?)` reads it back. Both are plain functions, with no component or engine involved.
+
+```tsx
+import { ImageAnnotation, readImageDocument, toImageDocument, type ImageAnnotationLayout } from "@n-uf/doodl-react";
+
+const [layout, setLayout] = useState<ImageAnnotationLayout | null>(null);
+
+// save: the shapes from onShapesChange and the layout from onLayout
+const file = toImageDocument(shapes, layout!);
+
+// load: into whatever space the component is in now
+const { shapes: loaded, aspectMismatch } = readImageDocument(file, layout!.space);
+```
+
+The document is the usual envelope with one optional field:
+
+```json
+{ "format": "doodl.state", "version": 1, "shapeVersion": 1,
+  "space": { "kind": "image", "width": 1000, "height": 666.67,
+             "natural": { "width": 1200, "height": 800 } },
+  "shapes": [ ]
+}
+```
+
+- `natural` is the image's oriented size when it was saved (optional). The heights are
+  not used to place anything: a space has one scale, by width.
+- The reader is lenient. A file with no `space`, or one of a kind this release does not know
+  (a development warning names it), comes back with `space: null` and its shapes untouched, to
+  be used in the current component space. Invalid shapes are left out; a file from a newer
+  doodl throws.
+- Given a `target` (the component's `onLayout` `space`) and a saved space, the shapes are
+  rescaled to it by one factor on both axes (`rescaleShapes` is the same function, exported):
+  coordinates, stroke widths, dashes, corner radius, text size, but not the stroke of a
+  `screenSpaceStroke` shape. So a file saved in pixels loads in the relative space, and back
+  (within 0.01).
+- An aspect ratio more than 1 % off the target's is returned as `aspectMismatch: true`.
+  Nothing is stretched and the file is not changed.
+- `getState` and `exportJSON` of the engine build a fresh envelope and do not know the space;
+  use these helpers with `onShapesChange`'s shapes instead.
+
+### Exporting to COCO, Pascal VOC, YOLO and W3C / IIIF
+
+`toBoxes(shapes, space, { format })` turns marks into boxes for other tools. It is a pure
+function in `@n-uf/doodl-react` and costs nothing in the core.
+
+```ts
+import { toBoxes } from "@n-uf/doodl-react";
+
+// layout comes from onLayout: layout.space is the space, layout.natural the image's size
+const space = { ...layout.space, natural: layout.natural };
+
+const { boxes, skipped } = toBoxes(shapes, space, { format: "coco" });
+```
+
+The space is continuous and its origin is the image's top-left corner (not a pixel centre):
+a box `x, y, w, h` covers `[x, x + w) × [y, y + h)`. Pixel formats scale by
+`natural.width / space.width`, the same factor on both axes.
+
+| `format` | Box | Notes |
+|---|---|---|
+| `"coco"` | `bbox [x, y, w, h]`, `segmentation`, `area`, `iscrowd: 0` | natural pixels, 0-indexed, no `+ 1`, 2 decimals; `segmentation: false` leaves the polygon out |
+| `"voc"` | `xmin, ymin, xmax, ymax` | 1-based inclusive integers: `xmin = round(x) + 1`, `xmax = round(x + w)`, clamped to the image; `vocOneBased: false` drops the `+ 1` |
+| `"yolo"` | `cx, cy, width, height` | centre format divided by the space's width and height, 6 decimals; needs no natural size |
+| `"percent"` | `x, y, width, height` | percent of the space, 2 decimals (IIIF `pct:`, Label Studio); needs no natural size |
+| `"w3c"` | `fragment`, `selector` | Media Fragments `xywh=pixel:x,y,w,h` (or `unit: "percent"`: `xywh=percent:`), whole numbers widened to cover the box and kept inside the image; `selector` is the Web Annotation `FragmentSelector`. A IIIF canvas takes the fragment as `#xywh=...` |
+
+Shapes and their boxes:
+- A rect is its box, and its four corners (rotated, if it is rotated).
+- An ellipse is its exact bounds and a polygon of `ellipseSegments` points (32 by default).
+- A polygon and a closed freehand path are their points.
+- A rotated shape's box is the bounds of its rotated outline.
+- **Nothing is dropped silently**: text (its width is only an estimate without a canvas), an open
+  freehand path (a stroke is not an area), a text highlight and a region (not marks on an
+  image) and anything with bad numbers come back in `skipped` with their `id`, `type` and a
+  `reason`.
+
+EXIF: the space and `natural` are the image as displayed, with its orientation applied (the
+browser does that), as YOLO and CVAT read it, so a portrait phone photo is taller than wide.
+We do not copy Label Studio's open bug, which reads the raw file's size for its COCO export
+and swaps width and height on such photos. If your training pipeline reads raw pixels (PIL
+without `exif_transpose`, say), auto-orient the files first.
+
 ## Toolbar items
 
 `toToolItems()` maps doodl's annotation tool definitions to generic toolbar items
