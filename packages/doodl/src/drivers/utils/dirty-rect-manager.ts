@@ -82,27 +82,6 @@ export class DirtyRectManager {
   }
 
   /**
-   * Mark a region by coordinates as dirty
-   */
-  markRegionDirty(
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    padding?: number
-  ): void {
-    if (this._forceFullRedraw) return;
-
-    const p = padding ?? this._options.regionPadding;
-    this._dirtyRegions.push({
-      x: x - p,
-      y: y - p,
-      width: width + p * 2,
-      height: height + p * 2,
-    });
-  }
-
-  /**
    * Force a full canvas redraw on next frame
    */
   forceFullRedraw(): void {
@@ -155,13 +134,6 @@ export class DirtyRectManager {
    */
   getDirtyRegionCount(): number {
     return this._dirtyRegions.length;
-  }
-
-  /**
-   * Clear all dirty regions without triggering full redraw
-   */
-  clearDirtyRegions(): void {
-    this._dirtyRegions = [];
   }
 
   /**
