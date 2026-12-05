@@ -106,7 +106,8 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .fix{position:fixed}
 .note canvas{display:block}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
-.badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto}
+.badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
+.badge.movable{cursor:grab}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}
