@@ -215,6 +215,40 @@ export class CanvasPool {
   }
 
   /**
+   * Record that the owner of an acquired canvas resized it in place (the
+   * engine's `setDimensions` sizes the buffer and the CSS box itself), so the
+   * pool's sizes match the canvas when it is released and acquired again. A
+   * canvas the pool does not hold is ignored.
+   *
+   * @param canvas - The acquired canvas, already resized
+   * @param logicalWidth - Its width in CSS pixels now
+   * @param logicalHeight - Its height in CSS pixels now
+   */
+  resized(
+    canvas: HTMLCanvasElement,
+    logicalWidth: number,
+    logicalHeight: number
+  ): void {
+    const pooled = this._pool.find((p) => p.canvas === canvas);
+    if (!pooled) return;
+    const device = this._enableHighDPI ? getDevicePixelRatio() : 1;
+    pooled.logicalWidth = logicalWidth;
+    pooled.logicalHeight = logicalHeight;
+    pooled.physicalWidth = canvas.width;
+    pooled.physicalHeight = canvas.height;
+    // The device's ratio when the buffer has it; else the ratio the owner set
+    // (it may cap the device's), which never equals the device's, so a later
+    // acquire reconfigures the canvas
+    pooled.dpr =
+      canvas.width === Math.round(logicalWidth * device) &&
+      canvas.height === Math.round(logicalHeight * device)
+        ? device
+        : logicalWidth > 0
+          ? canvas.width / logicalWidth
+          : 1;
+  }
+
+  /**
    * Release a canvas back to the pool
    *
    * @param canvas - Canvas to release
