@@ -27,6 +27,3 @@ export const OPEN_GRAPH = {
   description: SITE_DESCRIPTION,
   images: [SHARE_IMAGE],
 };
-
-/** Pages that hold a visitor's own drawings or settings, or internal demos: kept out of search. */
-export const PRIVATE_PATHS = ["/gallery", "/settings", "/button-demo"] as const;
