@@ -6,11 +6,15 @@
  *   field, text, a scroll area, or a mark while idle; a button is only grabbed when the piece says so (the pin is one).
  * - A press has to move 4 px before it is a drag, so a click is still a click; the click that ends a real drag is
  *   swallowed. Only the main button starts one.
- * - Esc cancels a drag in progress and puts the piece back (`escapeDrag`; the overlay's own key handler calls it first,
- *   and a short-lived window listener covers a page that has the focus). While a drag is on, the page does not scroll
- *   (wheel) or select text.
- * - Arrow keys move a focused grip by 8 px, 32 with Shift (`nudgeKey`, called by the overlay's key handling for keys
- *   that come from its own elements, so a key typed in the page's fields is never read).
+ * - A press on a grab area does not move the focus (the caret stays in a comment field being typed in), and a drag that
+ *   starts while the focus is on the page moves it to the piece's grip, inside the overlay's shadow root.
+ * - Esc cancels a drag in progress and puts the piece back (`escapeDrag`, called by the overlay's key handling, which
+ *   reads keys on its own elements only: a drag adds no key listener of its own, so with the shortcuts off nothing
+ *   listens on the window). While a drag is on, the page does not scroll (wheel) or select text.
+ * - Arrow keys move a focused grip by 16 px, 64 with Shift (`nudgeKey`, called by the overlay's key handling for keys
+ *   that come from its own elements, so a key typed in the page's fields is never read). On the dock's grip Home and
+ *   Enter put it back; Enter and Space do nothing on the others (and do not scroll the page).
+ * - Taking a piece off (`destroy`) cancels a drag in progress, and nothing is written after it.
  * - `movable` is the common case: the piece is moved with the CSS `translate` property, kept on screen (8 px margin),
  *   and clamped again when the window is resized.
  */
@@ -21,8 +25,8 @@ import { icon } from "./icons";
 /** How far a press has to move before it is a drag (px). */
 export const DRAG_THRESHOLD = 4;
 /** What an arrow key moves a piece by (px), and with Shift. */
-export const MOVE_STEP = 8;
-export const MOVE_STEP_BIG = 32;
+export const MOVE_STEP = 16;
+export const MOVE_STEP_BIG = 64;
 /** The space kept between a piece and the window's edge (px). */
 export const SCREEN_MARGIN = 8;
 
@@ -49,14 +53,16 @@ export interface DragHooks {
 export interface DraggableOptions extends DragHooks {
   /** Whether a press on this element can start a drag. */
   grab(target: Element): boolean;
-  /** The focusable grip: arrow keys move the piece from it (see `nudgeKey`). */
+  /** The focusable grip: arrow keys move the piece from it (see `nudgeKey`), and it takes the focus when a drag starts from the page. */
   keys?: HTMLElement;
+  /** Home and Enter on the grip: put the piece back (only the dock has one). */
+  home?(): void;
 }
 
 /** The drag that is on now (past the 4 px), if any: one at a time. */
 let active: { cancel(): void } | undefined;
-/** The grips that arrow keys move, and how each moves its piece. */
-const nudges = new WeakMap<Element, (dx: number, dy: number) => void>();
+/** The grips that arrow keys move, and how each moves its piece (and what Home and Enter do there, if anything). */
+const nudges = new WeakMap<Element, { nudge(dx: number, dy: number): void; home?: () => void }>();
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /** Esc while a drag is on: cancel it, and let nothing else act on the key. True when it was used. */
@@ -69,25 +75,38 @@ export function escapeDrag(event: KeyboardEvent): boolean {
 }
 
 /**
- * An arrow key on a focused grip: move the piece by 8 px (Shift: 32). Only for a key whose origin is a grip of ours
- * (inside the overlay's shadow root), so it is never a key typed in the page. True when the key was used.
+ * A key on a focused grip: an arrow moves the piece by 16 px (Shift: 64); Home and Enter put the dock back; Enter and
+ * Space do nothing on the others, and do not scroll the page. Only for a key whose origin is a grip of ours (inside
+ * the overlay's shadow root), so it is never a key typed in the page. True when the key was used.
  */
 export function nudgeKey(event: KeyboardEvent): boolean {
   const origin = event.composedPath()[0];
-  const nudge = origin instanceof Element ? nudges.get(origin) : undefined;
+  const grip = origin instanceof Element ? nudges.get(origin) : undefined;
+  if (!grip || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
   const arrow = ARROWS[event.key];
-  if (!nudge || !arrow || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
+  const reset = event.key === "Home" || event.key === "Enter";
+  // (Home, Enter and Space are swallowed on every grip, whether or not they do anything there: Space and Home would scroll the page.)
+  if (!arrow && !reset && event.key !== " ") return false;
   event.preventDefault();
   event.stopPropagation();
-  const step = event.shiftKey ? MOVE_STEP_BIG : MOVE_STEP;
-  nudge(arrow[0] * step, arrow[1] * step);
+  if (arrow) {
+    const step = event.shiftKey ? MOVE_STEP_BIG : MOVE_STEP;
+    grip.nudge(arrow[0] * step, arrow[1] * step);
+  } else if (reset) grip.home?.();
   return true;
 }
 
-/** Make `piece` draggable by what `options.grab` accepts. Returns a way to take it off again. */
+/** Make `piece` draggable by what `options.grab` accepts. Returns a way to take it off again (a drag in progress is cancelled). */
 export function draggable(piece: HTMLElement, options: DraggableOptions): { destroy(): void } {
   const doc = piece.ownerDocument;
   const win = doc.defaultView as Window;
+  /** Ends the drag that is on (or the press that may become one) without a trace: the piece is put back, the listeners go. */
+  let abort: (() => void) | undefined;
+
+  // A press on a grab area does not take the focus (a caret in a comment field stays where it was).
+  const onMouseDown = (event: MouseEvent): void => {
+    if (event.button === 0 && event.target instanceof Element && options.grab(event.target)) event.preventDefault();
+  };
 
   const onDown = (event: PointerEvent): void => {
     const { target } = event;
@@ -105,7 +124,6 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       },
     };
     const block = (e: Event): void => e.preventDefault();
-    const onKey = (e: KeyboardEvent): void => void escapeDrag(e);
     // The one click that ends a drag, if the browser sends one; a second click is the person's.
     const swallowClick = (e: Event): void => {
       e.preventDefault();
@@ -117,7 +135,6 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       dragging = false;
       doc.removeEventListener("selectstart", block, true);
       win.removeEventListener("wheel", block, true);
-      win.removeEventListener("keydown", onKey, true);
       piece.classList.remove("dragging");
       try {
         piece.releasePointerCapture(id);
@@ -127,6 +144,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       if (active === me) active = undefined;
     }
     function detach(): void {
+      abort = undefined;
       win.removeEventListener("pointermove", onMove, true);
       win.removeEventListener("pointerup", onUp, true);
       win.removeEventListener("pointercancel", onCancel, true);
@@ -148,11 +166,13 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
         } catch {
           // The pointer is gone already; the window listeners still see the rest.
         }
-        // The page does not select text or scroll under a drag. (The key listener is only for Esc, and only while the
-        // button is held: a short-lived one, so an idle overlay has none.)
+        // The page does not select text or scroll under a drag.
         doc.addEventListener("selectstart", block, true);
         win.addEventListener("wheel", block, { capture: true, passive: false });
-        win.addEventListener("keydown", onKey, true);
+        // Esc is read on the overlay's own elements (no key listener is added for it): when the focus is on the page, it
+        // moves to the grip (the piece itself for a pin), without scrolling. A caret in one of our fields stays.
+        const root = piece.getRootNode() as ShadowRoot;
+        if (!root.activeElement) (options.keys ?? piece).focus({ preventScroll: true });
       }
       if (dragging) options.move(dx, dy);
     }
@@ -173,35 +193,49 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       me.cancel();
       detach();
     }
+    abort = () => {
+      // Put the piece back if it was being dragged, and let go of the window: nothing is written (`end` is not called).
+      me.cancel();
+      detach();
+    };
     win.addEventListener("pointermove", onMove, true);
     win.addEventListener("pointerup", onUp, true);
     win.addEventListener("pointercancel", onCancel, true);
   };
 
+  piece.addEventListener("mousedown", onMouseDown);
   piece.addEventListener("pointerdown", onDown);
   const grip = options.keys;
   if (grip) {
-    nudges.set(grip, (dx, dy) => {
-      options.begin?.();
-      options.move(dx, dy);
-      options.end?.("keys");
+    nudges.set(grip, {
+      nudge(dx, dy) {
+        options.begin?.();
+        options.move(dx, dy);
+        options.end?.("keys");
+      },
+      ...(options.home ? { home: options.home } : {}),
     });
   }
   return {
     destroy() {
+      abort?.();
+      piece.removeEventListener("mousedown", onMouseDown);
       piece.removeEventListener("pointerdown", onDown);
       if (grip) nudges.delete(grip);
     },
   };
 }
 
-/** The grip: a small focusable handle of 2 × 3 dots (`aria-label` says what it moves). Arrow keys move the piece from it. */
-export function gripFor(doc: Document, label: string): HTMLSpanElement {
+/**
+ * The grip: a small focusable handle of 2 × 3 dots (`aria-label` says what it moves). Arrow keys move the piece from
+ * it; on the dock's (`resets`), Home and Enter put it back.
+ */
+export function gripFor(doc: Document, label: string, resets = false): HTMLSpanElement {
   const made = el<HTMLSpanElement>(doc, "span", { className: "grip", tabIndex: 0 }, icon(doc, "grip", 20));
   made.setAttribute("role", "button");
   made.setAttribute("aria-label", label);
-  made.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown");
-  made.title = `${label} (drag, or use the arrow keys)`;
+  made.setAttribute("aria-keyshortcuts", `ArrowLeft ArrowRight ArrowUp ArrowDown${resets ? " Home Enter" : ""}`);
+  made.title = `${label} (drag, or use the arrow keys${resets ? "; Home puts it back" : ""})`;
   return made;
 }
 
