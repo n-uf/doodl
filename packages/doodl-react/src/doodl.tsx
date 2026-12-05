@@ -229,11 +229,11 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     // An edit of placed text is one undo step: the text is hidden while it is
     // edited (no history), put back as it was (text past the edge is not
     // moved), and a commit changes its words
-    updateShape: (id, patch) => doodl?.updateShapes([{ id, patch }]),
+    updateShape: (id, updates) => doodl?.updateShapes([{ id, updates }]),
     hideShape: (id) => (doodl ? hideShape(doodl, id) : null),
-    showShape: (hidden) => {
-      if (doodl) showShape(doodl, hidden);
-    },
+    showShape: (hidden) => (doodl ? showShape(doodl, hidden) : true),
+    // A read-only instance opens no editor, whatever tool it is given
+    disabled: readOnly,
   });
 
   // Determine if current tool requires text selection (shape-centric)
