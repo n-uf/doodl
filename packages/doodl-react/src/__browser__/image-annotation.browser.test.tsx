@@ -1384,6 +1384,64 @@ describe("ImageAnnotation: strokes on a small display", () => {
       screenSpaceStroke: true,
     });
   });
+
+  /** The shape drawn last, with its style. */
+  const lastDrawn = (h: Harness) =>
+    h.log.at(-1)!.at(-1) as unknown as { style: Record<string, unknown> };
+
+  it("switching strokeScaling back and forth changes what new marks are stored with, and the controller's style", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect", strokeScaling: "image" });
+    await ready(h);
+    const controller = h.controllerRef.current!;
+    const modes = ["image", "screen", "image", "screen", "image"] as const;
+    let y = 5; // the image is 150 px high: five marks of 15 px, 25 px apart
+    for (const mode of modes) {
+      h.rerender({ strokeScaling: mode });
+      await nextFrames(2);
+      expect(controller.getStyle().screenSpaceStroke === true).toBe(mode === "screen");
+      await drag(h, { x: 20, y }, { x: 100, y: y + 15 });
+      y += 25;
+      expect(lastDrawn(h).style.screenSpaceStroke === true).toBe(mode === "screen");
+      // the default fill and stroke are never lost on the way
+      expect(lastDrawn(h).style.stroke).toBeTruthy();
+    }
+    expect(h.log.at(-1)).toHaveLength(modes.length);
+  });
+
+  it("image shapes drawn before any screen mode do not carry screenSpaceStroke at all", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect" });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    expect("screenSpaceStroke" in lastDrawn(h).style).toBe(false);
+  });
+
+  for (const mode of ["image", "screen"] as const) {
+    it(`a style the host set through the controller survives a new shapeStyle (${mode})`, async () => {
+      const h = mount({ containerWidth: 200, tool: "rect", strokeScaling: mode });
+      await ready(h);
+      const controller = h.controllerRef.current!;
+      controller.setStyle({ stroke: "#123456", fill: "#654321" });
+      // a new shapeStyle that names only the stroke width
+      h.rerender({ shapeStyle: { strokeWidth: 5 } });
+      await nextFrames(2);
+      expect(controller.getStyle()).toMatchObject({
+        stroke: "#123456",
+        fill: "#654321",
+        strokeWidth: 5,
+      });
+      expect(controller.getStyle().screenSpaceStroke === true).toBe(mode === "screen");
+      await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+      expect(lastDrawn(h).style).toMatchObject({
+        stroke: "#123456",
+        fill: "#654321",
+        strokeWidth: 5,
+      });
+      // and another shapeStyle change keeps what the host set that it does not name
+      h.rerender({ shapeStyle: { strokeWidth: 7 } });
+      await nextFrames(2);
+      expect(controller.getStyle()).toMatchObject({ stroke: "#123456", fill: "#654321", strokeWidth: 7 });
+    });
+  }
 });
 
 describe("ImageAnnotation: hit areas are constant on screen", () => {
