@@ -16,6 +16,7 @@
  * - a file made on another page (another path) is still merged, and the message says where it is from.
  */
 
+import { guardKeys } from "./comment";
 import { el } from "./dom";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
@@ -100,6 +101,8 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
   const file = el<HTMLInputElement>(doc, "input", { type: "file", accept: ".json,application/json" });
   const field = el<HTMLTextAreaElement>(doc, "textarea", { rows: 5, placeholder: "Or paste notes JSON here" });
   const message = el<HTMLDivElement>(doc, "div", { className: "status" });
+  // What is typed here is not the page's: it stays inside the overlay (Escape goes on to the overlay's own listener).
+  guardKeys(field);
   const form = el<HTMLFormElement>(
     doc,
     "form",

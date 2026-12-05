@@ -118,7 +118,16 @@ describe("share links", () => {
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
     await page.locator(".comment textarea").fill(comment);
     await page.locator('.comment button[type="submit"]').click();
+    // The session goes on after a note (back to drawing): Esc ends it.
+    await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
+    await page.keyboard.press("Escape");
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "idle");
+  }
+
+  /** "Copy share link": it is in the dock's menu, behind the arrow. */
+  async function copyLink(page: Page): Promise<void> {
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu .copy-link").click();
   }
 
   async function startDrawing(page: Page, tool?: "ellipse" | "rect"): Promise<void> {
@@ -134,7 +143,7 @@ describe("share links", () => {
     await startDrawing(made.page);
     await circle(made.page, cta(made.page));
     await saveNote(made.page, "Make this button stand out");
-    await made.page.locator(".dock .copy-link").click();
+    await copyLink(made.page);
     await toast(made.page).filter({ hasText: "Copied the link" }).waitFor();
     const link = await made.page.evaluate(() => navigator.clipboard.readText());
     return { ...made, link };
@@ -148,7 +157,9 @@ describe("share links", () => {
     expect(await toast(page).textContent()).toContain(WORDING);
     // Under the near mark: nothing said about the size. The tooltip names the limit, and keeps the privacy words.
     expect(await toast(page).textContent()).toMatch(/^Copied the link\. Anyone/);
-    const title = (await page.locator(".dock .copy-link").getAttribute("title"))!;
+    await page.locator(".dock .handoff").click();
+    const title = (await page.locator(".menu .copy-link").getAttribute("title"))!;
+    await page.keyboard.press("Escape");
     expect(title).toContain("links are limited to 8,000 so chat and email apps don't cut them");
     expect(title.endsWith(WORDING)).toBe(true);
     // The payload is the notes JSON, as v1.
@@ -258,7 +269,7 @@ describe("share links", () => {
     expect(result).toMatchObject({ ok: true, added: 80 });
     expect(await (await handle(page)).evaluate((h) => h.getLink())).toBeUndefined();
     await page.evaluate(() => navigator.clipboard.writeText("nothing copied"));
-    await page.locator(".dock .copy-link").click();
+    await copyLink(page);
     await toast(page).filter({ hasText: "would be" }).waitFor();
     const said = (await toast(page).textContent())!;
     expect(said).toMatch(
@@ -282,7 +293,7 @@ describe("share links", () => {
     while ((await encodeLink(serializeNotes(compactForLink(pageWith(count)), 0))).length < 6300) count++;
     const result = await page.evaluate((text) => (window as unknown as { overlay: LinkHandle }).overlay.importNotes(text), serializeNotes(pageWith(count), 0));
     expect(result).toMatchObject({ ok: true, added: count });
-    await page.locator(".dock .copy-link").click();
+    await copyLink(page);
     await toast(page).filter({ hasText: "Copied the link" }).waitFor();
     const link = await page.evaluate(() => navigator.clipboard.readText());
     expect(link.length).toBeGreaterThan(6000);

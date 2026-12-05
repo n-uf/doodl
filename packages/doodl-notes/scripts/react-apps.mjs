@@ -35,7 +35,7 @@ export const nextRoot = join(root, "src/__react-fixtures__/next-app");
  * Strings only the overlay has: its storage keys and its buttons. (Not `attachShadow`: Next's own route announcer
  * uses it.) The tests look for them in a production build, and in a development one as the control.
  */
-export const OVERLAY_MARKERS = ["doodl-notes:notes:", "doodl-notes:unreadable:", "Highlight text", "Copy for agent", "Import to edit"];
+export const OVERLAY_MARKERS = ["doodl-notes:notes:", "doodl-notes:unreadable:", "doodl-notes:settings", "Keyboard shortcuts", "Copy for agent", "Import to edit"];
 
 /**
  * The package as tsup ships it, built into `SHIPPED_DIST_DIR`: the library and the React wrapper, ESM and CJS, from
