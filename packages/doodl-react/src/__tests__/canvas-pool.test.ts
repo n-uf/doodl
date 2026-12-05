@@ -120,6 +120,35 @@ describe("CanvasPool", () => {
     });
   });
 
+  describe("resized", () => {
+    test("follows a canvas its owner resized in place", () => {
+      const canvas = pool.acquire(100, 100);
+      // the owner (the engine) sets the buffer and the CSS box itself
+      canvas.width = 200;
+      canvas.height = 160;
+      canvas.style.width = "200px";
+      canvas.style.height = "160px";
+      pool.resized(canvas, 200, 160);
+      expect(pool.getStats().totalPhysicalPixels).toBe(200 * 160);
+
+      // after a release the canvas is found by its new size, not the old one
+      pool.release(canvas);
+      expect(pool.acquire(200, 160)).toBe(canvas);
+      expect(canvas.width).toBe(200);
+      pool.release(canvas);
+      const again = pool.acquire(100, 100);
+      expect(again).toBe(canvas);
+      expect(canvas.width).toBe(100);
+      expect(canvas.style.width).toBe("100px");
+    });
+
+    test("ignores a canvas the pool does not hold", () => {
+      const external = createMockCanvas();
+      expect(() => pool.resized(external, 10, 10)).not.toThrow();
+      expect(pool.getStats().total).toBe(0);
+    });
+  });
+
   describe("getStats", () => {
     test("should return correct counts", () => {
       pool.acquire(100, 100);
