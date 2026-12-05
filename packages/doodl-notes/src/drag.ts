@@ -40,8 +40,8 @@ export interface DragHooks {
   begin?(): void;
   /** The piece is dragged this far from where it was at `begin` (px). */
   move(dx: number, dy: number): void;
-  /** The drag ended where it is (a keyboard move too). */
-  end?(): void;
+  /** The drag ended where it is (`"pointer"`), or one keyboard move did (`"keys"`: a piece that snaps does not, for these small steps). */
+  end?(by: "pointer" | "keys"): void;
   /** Esc: put the piece back. Default: `move(0, 0)`. */
   cancel?(): void;
 }
@@ -159,7 +159,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
       const was = dragging;
       stopDragging();
       detach();
-      if (was) options.end?.();
+      if (was) options.end?.("pointer");
       if (moved) {
         // The click that ends a drag is not a click (it would open the note, press the button under the pointer).
         win.addEventListener("click", swallowClick, true);
@@ -182,7 +182,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
     nudges.set(grip, (dx, dy) => {
       options.begin?.();
       options.move(dx, dy);
-      options.end?.();
+      options.end?.("keys");
     });
   }
   return {

@@ -69,6 +69,12 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
 .dock{right:16px;bottom:16px;display:flex;align-items:center;gap:4px;height:44px;padding:4px;max-width:calc(100vw - 32px)}
 .group{display:flex;align-items:center;gap:4px}
+.dock{cursor:grab;touch-action:none;user-select:none}
+.grip{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:28px;border-radius:6px;color:var(--doodl-notes-quiet);cursor:grab;touch-action:none;user-select:none}
+.grip:hover{color:var(--doodl-notes-fg)}
+.grip:focus-visible{outline:2px solid var(--doodl-notes-accent);outline-offset:0}
+.dock .grip{height:36px;width:16px}
+.dragging,.dragging *{cursor:grabbing!important}
 .dock button,.menu button,.hint button{border:0;border-radius:8px;font-weight:600}
 .dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
 .dock .quiet{color:var(--doodl-notes-fg)}

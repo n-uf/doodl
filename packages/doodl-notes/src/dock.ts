@@ -6,17 +6,29 @@
  *   found), and the hand-off, `[⧉ Copy for agent | ▾]` (replaced by `⋯` when there are no notes);
  * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
  *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
- * - There is no grip yet: the dock does not move (dragging, and a handle for it, are a later stage).
+ * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
+ *   dividers), never by a button. On release it snaps to the nearest corner: a bar within 48 px of a corner's default
+ *   margin (16 px) goes to that margin, and otherwise stays where it was dropped, remembered as that corner plus an
+ *   offset, so a window resize keeps it in the same relative spot. The place is the person's (`DockPlace.onPlace`
+ *   stores it); the site's default is one of the four corners. Double-clicking the grip puts it back. The column of
+ *   panels (`stack`: the tip, hint, menu, list, import panel and toast) is anchored to the bar in whatever corner it is
+ *   in and opens away from the screen's edge.
  *
  * This module is the look and the buttons; what they do is the overlay's (`DockHandlers`). `update` takes the whole
  * state to show, so the bar never drifts from it.
  */
 
+import { clampTo, draggable, gripFor, SCREEN_MARGIN, viewportSize } from "./drag";
 import { el } from "./dom";
 import { icon } from "./icons";
 import type { IconName } from "./icons";
 import { COLORS } from "./palette";
+import type { DockSpot } from "./settings";
 import { ESCAPE_KEY, action } from "./ui";
+
+/** The default margin of a corner (px), and how near to it a dropped bar is pulled to it. */
+const MARGIN = 16;
+const SNAP = 48;
 
 export type AddTool = "freehand" | "ellipse" | "rect" | "highlight";
 
@@ -57,8 +69,24 @@ export interface DockView {
   menuOpen: boolean;
 }
 
+/** Where the dock is, and what follows it. */
+export interface DockPlace {
+  /** The site's default place (`data-position`, the `position` option; bottom right unless set). */
+  home: DockSpot;
+  /** Where the person put it, if they did (read from the settings). */
+  saved?: DockSpot;
+  /** The column of panels that is anchored to the bar, above it or below it. */
+  stack: HTMLElement;
+  /** The person moved the dock (the spot to remember), or put it back (undefined). */
+  onPlace(spot: DockSpot | undefined): void;
+  /** The bar moved or changed size: what sits by it may need to be clamped again. */
+  moved?(): void;
+}
+
 export interface Dock {
   readonly bar: HTMLDivElement;
+  /** The grip at the bar's left: the dock's handle (drag, or the arrow keys when it has the focus). */
+  readonly grip: HTMLSpanElement;
   /** The line above the bar (what to do while adding; a short message). */
   readonly tip: HTMLDivElement;
   /** The first-contact hint. */
@@ -86,7 +114,7 @@ const TIPS: Record<"draw" | "highlight", string> = {
 
 const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
 
-export function createDock(doc: Document, handlers: DockHandlers): Dock {
+export function createDock(doc: Document, handlers: DockHandlers, place: DockPlace): Dock {
   const win = doc.defaultView as Window;
   const button = (className: string, label: string, children: Node[], onclick: () => void): HTMLButtonElement => {
     const made = el<HTMLButtonElement>(doc, "button", { type: "button", className, onclick }, ...children);
@@ -132,7 +160,8 @@ export function createDock(doc: Document, handlers: DockHandlers): Dock {
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), done);
 
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, idle, adding);
+  const grip = gripFor(doc, "Move the notes bar");
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
   bar.setAttribute("role", "toolbar");
 
   const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
@@ -153,8 +182,120 @@ export function createDock(doc: Document, handlers: DockHandlers): Dock {
   const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   let lastAdding = false;
 
+  // ── Where the bar is ──
+  const { stack, home } = place;
+  let spot: DockSpot = place.saved ?? home;
+  /** The bar's size as last seen: a hidden bar (the import panel stands in its place) has none to measure. */
+  const size = { width: 300, height: 44 };
+  const measure = (): void => {
+    if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
+  };
+  const isHome = (s: DockSpot): boolean => s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
+  const sides = (s: DockSpot): { top: boolean; left: boolean } => ({ top: s.corner.startsWith("top"), left: s.corner.endsWith("left") });
+  /** Keep a spot's offsets on screen (8 px margin). */
+  const kept = (s: DockSpot): DockSpot => {
+    const { width, height } = viewportSize(doc);
+    return { corner: s.corner, dx: clampTo(s.dx, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN), dy: clampTo(s.dy, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN) };
+  };
+  /** The spot of a bar whose top-left is at (left, top): the nearest corner (by the bar's centre) and the distance from it. */
+  const spotAt = (left: number, top: number): DockSpot => {
+    const { width, height } = viewportSize(doc);
+    const isTop = top + size.height / 2 < height / 2;
+    const isLeft = left + size.width / 2 < width / 2;
+    return {
+      corner: `${isTop ? "top" : "bottom"}-${isLeft ? "left" : "right"}`,
+      dx: isLeft ? left : width - left - size.width,
+      dy: isTop ? top : height - top - size.height,
+    };
+  };
+  /** Put the bar, and the column of panels that goes with it, at `spot`. */
+  function apply(): void {
+    const { top, left } = sides(spot);
+    const px = (n: number): string => `${n}px`;
+    Object.assign(bar.style, { top: top ? px(spot.dy) : "auto", bottom: top ? "auto" : px(spot.dy), left: left ? px(spot.dx) : "auto", right: left ? "auto" : px(spot.dx) });
+    // The panels: beside the bar on its inner side (above a bar at the bottom, below one at the top), lined up with its
+    // outer edge, and no wider than the window leaves room for.
+    const { width } = viewportSize(doc);
+    const reach = Math.min(340, width - 32);
+    const edge = clampTo(spot.dx, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, width - SCREEN_MARGIN - reach));
+    const gap = `${spot.dy + size.height + 8}px`;
+    Object.assign(stack.style, {
+      top: top ? gap : "auto",
+      bottom: top ? "auto" : gap,
+      left: left ? px(edge) : "auto",
+      right: left ? "auto" : px(edge),
+      flexDirection: top ? "column" : "column-reverse",
+      alignItems: left ? "flex-start" : "flex-end",
+    });
+    place.moved?.();
+  }
+  /** The bar's spot, kept on screen: after the window or the bar changed size. */
+  const reclamp = (): void => {
+    measure();
+    if (!isHome(spot)) spot = kept(spot);
+    apply();
+  };
+  // A resize listener only while the bar is not at the site's default place (a default place cannot leave the screen).
+  let watching = false;
+  const watch = (): void => {
+    if (watching === !isHome(spot)) return;
+    watching = !watching;
+    win[watching ? "addEventListener" : "removeEventListener"]("resize", reclamp, { passive: true });
+  };
+  /** Slide from where the bar was to where it is now (a snap), unless the person asks for less motion. */
+  const glide = (from: DOMRect): void => {
+    const to = bar.getBoundingClientRect();
+    const [mx, my] = [from.left - to.left, from.top - to.top];
+    if (reduced() || !bar.animate || (Math.abs(mx) < 1 && Math.abs(my) < 1)) return;
+    bar.animate([{ transform: `translate(${mx}px, ${my}px)` }, { transform: "none" }], { duration: 150, easing: "ease-out" });
+  };
+  const settle = (from: DOMRect, next: DockSpot | undefined): void => {
+    spot = next ?? home;
+    reclamp();
+    watch();
+    place.onPlace(next && !isHome(next) ? next : undefined);
+    glide(from);
+  };
+  let started: DockSpot = spot;
+  let origin: DOMRect;
+  const drag = draggable(bar, {
+    // Any empty part of the bar: padding, gaps, dividers, the grip. Not a button.
+    grab: (target) => !target.closest("button"),
+    keys: grip,
+    begin() {
+      measure();
+      started = spot;
+      origin = bar.getBoundingClientRect();
+    },
+    move(dx, dy) {
+      const { width, height } = viewportSize(doc);
+      const left = clampTo(origin.left + dx, SCREEN_MARGIN, width - origin.width - SCREEN_MARGIN);
+      const top = clampTo(origin.top + dy, SCREEN_MARGIN, height - origin.height - SCREEN_MARGIN);
+      spot = spotAt(left, top);
+      apply();
+    },
+    end(by) {
+      // Dropped near a corner's default margin (on either side): pulled to it. Anywhere else it stays where it was
+      // dropped. (An arrow key's small step is never pulled back.)
+      const near = (n: number): number => (by === "pointer" && Math.abs(n - MARGIN) <= SNAP ? MARGIN : n);
+      const dropped = bar.getBoundingClientRect();
+      settle(dropped, kept({ corner: spot.corner, dx: near(spot.dx), dy: near(spot.dy) }));
+    },
+    cancel() {
+      spot = started;
+      apply();
+    },
+  });
+  grip.addEventListener("dblclick", () => {
+    const from = bar.getBoundingClientRect();
+    settle(from, undefined);
+  });
+  apply();
+  watch();
+
   return {
     bar,
+    grip,
     tip,
     hint,
     launcher,
@@ -190,6 +331,8 @@ export function createDock(doc: Document, handlers: DockHandlers): Dock {
         bar.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 200, easing: "ease-out" }).onfinish = () => (bar.style.overflow = "");
       }
       lastAdding = view.adding;
+      // The bar changed size, so a bar that was put near an edge may stick out now.
+      reclamp();
     },
     setKeys(on, toggle) {
       launcher.title = on && toggle ? `Add a note (${toggle.label})` : "Add a note";
@@ -238,6 +381,8 @@ export function createDock(doc: Document, handlers: DockHandlers): Dock {
     destroy() {
       if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
       if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+      drag.destroy();
+      if (watching) win.removeEventListener("resize", reclamp);
       bar.remove();
       tip.remove();
       hint.remove();
