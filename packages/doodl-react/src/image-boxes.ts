@@ -403,7 +403,22 @@ export function toBoxes<F extends BoxFormat>(
       skipped.push({ id, type, reason: geometry });
       continue;
     }
-    const b = clipBounds(geometry.bounds, W, H);
+    // A closed outline is clipped first and its box is the clipped outline's:
+    // the shape's own bounds can reach past what is left of it (a triangle
+    // across the corner), or overlap the image with nothing of the shape in it
+    // (a diamond beside the corner). An ellipse keeps its exact bounds only when
+    // the clipping cut nothing. An open path keeps its clipped, widened bounds.
+    const clippedOutline = geometry.polygon ? clipPolygon(geometry.polygon, W, H) : null;
+    let b: Bounds | null;
+    if (clippedOutline) {
+      const gb = geometry.bounds;
+      const uncut = gb.x >= 0 && gb.y >= 0 && gb.x + gb.width <= W && gb.y + gb.height <= H;
+      const kept = clippedOutline.length >= 3 && area(clippedOutline) > 1e-9;
+      b = !kept ? null : uncut ? gb : boundsOf(clippedOutline);
+      if (b && !(b.width > 0 && b.height > 0)) b = null;
+    } else {
+      b = clipBounds(geometry.bounds, W, H);
+    }
     if (!b) {
       skipped.push({ id, type, reason: "outside the image (no width or height of it is left)" });
       continue;
@@ -411,7 +426,7 @@ export function toBoxes<F extends BoxFormat>(
     let box: BoxMap[BoxFormat];
 
     if (format === "coco") {
-      const polygon = geometry.polygon ? clipPolygon(geometry.polygon, W, H) : null;
+      const polygon = clippedOutline;
       const bbox: CocoBox["bbox"] = [
         round(b.x * k, 2),
         round(b.y * k, 2),
