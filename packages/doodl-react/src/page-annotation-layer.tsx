@@ -129,6 +129,9 @@ export interface PageAnnotationLayerProps {
    * Size the canvas buffer at the device pixel ratio (default: true). Off, it
    * is one pixel per CSS pixel: softer marks, for a canvas too large for the
    * browser's limits.
+   *
+   * @internal Used by `ImageAnnotation`; not public API. It will be replaced
+   * by the core's `maxDevicePixelRatio` and removed.
    */
   enableHighDPI?: boolean;
   /** Callback when shapes change (receives page coordinates) */
