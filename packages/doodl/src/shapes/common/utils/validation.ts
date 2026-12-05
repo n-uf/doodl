@@ -37,6 +37,32 @@ export function isValidPoint(obj: unknown): obj is Point {
   );
 }
 
+/**
+ * Validate a list of rects (bounds): finite numbers, no negative size.
+ * What the shapes made of rects (regions, text highlights) hold.
+ */
+export function isValidRects(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((rect: unknown) => {
+      if (typeof rect !== "object" || rect === null) return false;
+      const { x, y, width, height } = rect as Record<string, unknown>;
+      return (
+        typeof x === "number" &&
+        typeof y === "number" &&
+        typeof width === "number" &&
+        typeof height === "number" &&
+        isFinite(x) &&
+        isFinite(y) &&
+        isFinite(width) &&
+        isFinite(height) &&
+        width >= 0 &&
+        height >= 0
+      );
+    })
+  );
+}
+
 function isValidOutline(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const outline = value as {
