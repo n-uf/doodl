@@ -97,6 +97,9 @@ export const COLLISION_ALLOWLIST = [
  * Size budgets of the core, in bytes of gzip. Each set is bundled the way a
  * consumer's bundler sees it: named imports from the entry, minified, tree-shaken.
  * Source: round-1 council design Q1c (render-only 11 kB, createDoodl set 30 kB).
+ * The owner raised the createDoodl budget to 32 kB on 2026-12-04, for the erase
+ * fix (a partly erased text highlight keeps whole words), the edit API and the
+ * planned core stages.
  */
 const CORE_SIZE_BUDGETS = [
   {
@@ -107,7 +110,7 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createDoodl",
     names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 30_000,
+    maxGzipBytes: 32_000,
   },
 ];
 
