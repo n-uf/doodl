@@ -158,7 +158,7 @@ describe("the dock and the adding session", () => {
     expect(errors).toEqual([]);
   });
 
-  it("starts with the pen and red, keeps each tool's own colour (Highlight stays yellow), and picks both by key", async () => {
+  it("starts with the pen and red, shares a picked colour across Pen, Oval and Box, keeps Highlight's own (yellow), and picks both by key", async () => {
     const { page, errors } = await open();
     await page.locator(".launcher").click();
     await waitState(page, "drawing");
@@ -166,21 +166,40 @@ describe("the dock and the adding session", () => {
     const colour = (name: string) => page.locator(`.dock .swatch[aria-label="${name}"]`).getAttribute("aria-pressed");
     expect(await colour("Red")).toBe("true");
 
-    // The focus moved to the dock, so the keys work: 5 is Blue for the pen; the box has its own colour (red).
+    // The focus moved to the dock, so the keys work: 5 is Blue, and it carries to the box and the oval.
     expect(await dockFocus(page)).toBe("button.tool");
     await page.keyboard.press("5");
     expect(await colour("Blue")).toBe("true");
     await page.keyboard.press("b");
     expect(await pressed(page, "rect")).toBe("true");
-    expect(await colour("Red")).toBe("true");
+    expect(await colour("Blue")).toBe("true");
+    await page.keyboard.press("o");
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await colour("Blue")).toBe("true");
+    // A colour picked on the oval carries back to the pen.
+    await page.keyboard.press("4");
+    await page.keyboard.press("p");
+    expect(await colour("Green")).toBe("true");
+    // Highlight has its own: yellow to begin with, and picking one there does not change the drawing colour.
     await page.keyboard.press("h");
     expect(await pressed(page, "highlight")).toBe("true");
     expect(await colour("Yellow")).toBe("true");
     expect(await state(page)).toBe("highlighting");
-    // Back to the pen: its blue.
+    await page.keyboard.press("6");
+    expect(await colour("Purple")).toBe("true");
+    // Back to the pen: its green; to Highlight again: its purple. Both are restored.
     await page.keyboard.press("p");
-    expect(await colour("Blue")).toBe("true");
+    expect(await colour("Green")).toBe("true");
     expect(await state(page)).toBe("drawing");
+    await page.keyboard.press("h");
+    expect(await colour("Purple")).toBe("true");
+    await page.keyboard.press("2");
+    await page.keyboard.press("3");
+    await page.keyboard.press("p");
+    expect(await colour("Green")).toBe("true");
+    // (Highlight's colour went back to yellow, 3, and the pen is still green: the two are independent.)
+    await page.keyboard.press("5");
+    expect(await colour("Blue")).toBe("true");
     // An ordinary click does the same as the key.
     await page.locator('.dock [data-tool="ellipse"]').click();
     expect(await pressed(page, "ellipse")).toBe("true");
@@ -312,6 +331,11 @@ describe("the dock and the adding session", () => {
     expect(await notes(page)).toEqual([]);
     expect((await page.locator(".toast").textContent())!).toContain("All notes deleted.");
     expect(await page.locator(".dock .more").isVisible()).toBe(true);
+    // The arrow went with the notes: the focus is on the "⋯" that took its place, not lost on a hidden button.
+    expect(await dockFocus(page)).toBe("button.quiet more");
+    // (The next stop is the toast's Undo.)
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement!.closest(".toast") !== null)).toBe(true);
     await page.locator(".toast button", { hasText: "Undo" }).click();
     expect((await notes(page)).map((note) => note.comment)).toEqual(["One", "Two"]);
     expect(errors).toEqual([]);
@@ -424,6 +448,243 @@ describe("the dock and the adding session", () => {
     await count.locator(".warn").waitFor({ state: "visible" });
     expect(await count.getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
   });
+
+  it("ends the session the same way with Done and with the toggle key: a typed comment is kept as a note, an empty one is dropped", async () => {
+    const { page, errors } = await open();
+    const comment = async (text: string) => {
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "pricing-cta"));
+      await waitState(page, "commenting");
+      if (text) await page.keyboard.type(text);
+    };
+    // The toggle key is read with the focus on the page (not in the comment box): press the page first.
+    const toggleFromPage = async () => {
+      await page.mouse.click(300, 300);
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "idle");
+    };
+
+    await comment("Kept by Done");
+    await page.locator(".dock .done").click();
+    await waitState(page, "idle");
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done"]);
+    expect(await adding(page)).toBe(false);
+
+    await comment("");
+    await page.locator(".dock .done").click();
+    await waitState(page, "idle");
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done"]);
+
+    await comment("Kept by the key");
+    await toggleFromPage();
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "Kept by the key"]);
+    expect(await adding(page)).toBe(false);
+
+    await comment("");
+    await toggleFromPage();
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "Kept by the key"]);
+    expect(await page.locator(".comment").count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("takes the click that ends a highlight, once: a real drag over a paragraph with a click handler and over a link fires neither, and the canvas steps aside", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => {
+      const p = document.createElement("p");
+      p.id = "lp";
+      p.innerHTML = 'A paragraph with a click handler and <a id="lk" href="#clicked" draggable="false">a link in the middle of it</a> and a tail of words.';
+      const w = window as W & { __pclicks?: number; __lclicks?: number };
+      w.__pclicks = 0;
+      w.__lclicks = 0;
+      p.addEventListener("click", () => w.__pclicks!++);
+      // A link with its own handler (a JS "card" link): it counts its clicks and does not navigate.
+      p.querySelector("#lk")!.addEventListener("click", (event) => {
+        event.preventDefault();
+        w.__lclicks!++;
+      });
+      document.querySelector("article")!.prepend(p);
+      p.scrollIntoView({ block: "center" });
+    });
+    await page.locator(".launcher").click();
+    await page.locator('.dock [data-tool="highlight"]').click();
+    await waitState(page, "highlighting");
+    // The canvas steps aside: no drawing canvas, and the page's own text is what is under the pointer.
+    expect(await page.locator("canvas.draw").count()).toBe(0);
+
+    /** A drag along `length` characters of the text node `selector` starts with (or of `child`), with the real mouse. */
+    const dragOver = async (selector: string, length: number) => {
+      const where = await page.evaluate(
+        ([sel, n]) => {
+          const element = document.querySelector(sel as string)!;
+          const node = element.firstChild!;
+          const range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, Math.min(n as number, node.textContent!.length));
+          const rects = range.getClientRects();
+          const first = rects[0]!;
+          const last = rects[rects.length - 1]!;
+          return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 };
+        },
+        [selector, length] as const,
+      );
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x as number, y as number)!.localName, [where.x1 + 4, where.y1] as const)).not.toBe("doodl-notes");
+      await page.mouse.move(where.x1, where.y1);
+      await page.mouse.down();
+      await page.mouse.move(where.x2, where.y2, { steps: 6 });
+      await page.mouse.up();
+    };
+    const page_ = () => page.evaluate(() => ({ clicks: (window as W & { __pclicks?: number }).__pclicks, hash: location.hash }));
+
+    // Over the paragraph's own words (the mouse-up and the mouse-down are both in it: a click would reach its handler).
+    await dragOver("#lp", 30);
+    await waitState(page, "commenting");
+    expect(await page_()).toEqual({ clicks: 0, hash: "" });
+    await page.keyboard.type("On the paragraph");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "highlighting");
+
+    // A drag from the paragraph's words into the link's text: the link is not followed (and the paragraph's handler,
+    // which a click would reach, does not run). A drag cannot start on the link itself: the browser does not select there.
+    const into = await page.evaluate(() => {
+      const first = document.querySelector("#lp")!.firstChild!;
+      const start = document.createRange();
+      start.setStart(first, 2);
+      start.setEnd(first, 3);
+      const link = document.querySelector("#lk")!.getBoundingClientRect();
+      return { x1: start.getClientRects()[0]!.left, y1: link.top + link.height / 2, x2: link.left + link.width / 2, y2: link.top + link.height / 2 };
+    });
+    await page.mouse.move(into.x1, into.y1);
+    await page.mouse.down();
+    await page.mouse.move(into.x2, into.y2, { steps: 8 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    expect(await page_()).toEqual({ clicks: 0, hash: "" });
+    await page.keyboard.type("Into the link");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "highlighting");
+
+    expect(await page.evaluate(() => (window as W & { __lclicks?: number }).__lclicks)).toBe(0);
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["On the paragraph", "Into the link"]);
+
+    // Only that one click is taken: an ordinary click on the paragraph, later, is the page's again.
+    await page.waitForTimeout(400);
+    const box = (await page.locator("#lp").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 20, box.y + 6);
+    expect((await page_()).clicks).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not end the session on Escape during an IME composition or with a modifier held", async () => {
+    const { page } = await open();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await page.locator('.dock [data-tool="freehand"]').evaluate((tool) => {
+      tool.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, composed: true, cancelable: true }));
+    });
+    expect(await state(page)).toBe("drawing");
+    for (const combo of ["Shift+Escape", "Control+Escape", "Alt+Escape"]) {
+      await page.keyboard.press(combo);
+      expect(await state(page), combo).toBe("drawing");
+    }
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+  });
+
+  it("stacks the message line above the menu, the list and the hint, so none covers another", async () => {
+    const { page } = await open("light", false);
+    await page.keyboard.press("Alt+Shift+D");
+    await addNext(page, testid(page, "pricing-cta"), "One");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    // A toast from the menu, then the menu itself open under it.
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu .copy-link").click();
+    await page.locator(".toast:not([hidden])").waitFor();
+    const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu").waitFor();
+    expect(overlaps(await box(".toast"), await box(".menu")), "the toast and the menu").toBe(false);
+    expect((await box(".toast")).y + (await box(".toast")).height).toBeLessThanOrEqual((await box(".menu")).y);
+    await page.keyboard.press("Escape");
+    // And under the list.
+    await page.locator(".dock .notes-list").click();
+    await page.locator(".list").waitFor();
+    expect(overlaps(await box(".toast"), await box(".list")), "the toast and the list").toBe(false);
+  });
+
+  /** WCAG contrast of two reported colours (`rgb()` or `rgba()`, the second laid over `over` when it has an alpha). */
+  const channels = (css: string): number[] => css.match(/[\d.]+/g)!.map(Number);
+  const luminance = ([r, g, b]: number[]): number => {
+    const [lr, lg, lb] = [r!, g!, b!].map((c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+  };
+  const contrast = (a: number[], b: number[]): number => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`keeps the dock's controls readable in the ${scheme} scheme: the colour dots (their edge, ringed) at 3:1 on the dock, icons at 3:1, text at 4.5:1`, async () => {
+      const { page, errors } = await open(scheme);
+      await page.keyboard.press("Alt+Shift+D");
+      await addNext(page, testid(page, "pricing-cta"), "One");
+      const read = () =>
+        page.evaluate(() => {
+          const root = document.querySelector("doodl-notes")!.shadowRoot!;
+          const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+          return {
+            bar: style(".dock").backgroundColor,
+            dots: [...root.querySelectorAll(".dock .swatch")].map((dot) => ({
+              name: dot.getAttribute("aria-label")!,
+              fill: getComputedStyle(dot).backgroundColor,
+              shadow: getComputedStyle(dot).boxShadow,
+            })),
+            tool: style('.dock [data-tool="ellipse"]').color,
+            pressed: [style('.dock [data-tool="freehand"]').color, style('.dock [data-tool="freehand"]').backgroundColor],
+            done: [style(".dock .done").color, style(".dock .done").backgroundColor],
+          };
+        });
+      const adding_ = await read();
+      const bar = channels(adding_.bar);
+      expect(adding_.dots).toHaveLength(6);
+      for (const dot of adding_.dots) {
+        // The first shadow is the inset 1 px ring, a colour with an alpha, laid over the dot: the dot's visible edge.
+        const [ring] = dot.shadow.match(/rgba?\([^)]*\)/g)!;
+        const [rr, rg, rb, alpha = 1] = channels(ring!);
+        const [fr, fg, fb] = channels(dot.fill);
+        const edge = [rr! * alpha + fr! * (1 - alpha), rg! * alpha + fg! * (1 - alpha), rb! * alpha + fb! * (1 - alpha)];
+        expect(contrast(edge, bar), `${dot.name}: the dot's edge on the dock`).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrast(channels(adding_.tool), bar), "a tool's icon").toBeGreaterThanOrEqual(3);
+      // The pressed tool: its accent icon on the tint (an icon: 3:1).
+      expect(contrast(channels(adding_.pressed[0]!), channels(adding_.pressed[1]!)), "the pressed tool").toBeGreaterThanOrEqual(3);
+      expect(contrast(channels(adding_.done[0]!), channels(adding_.done[1]!)), "Done").toBeGreaterThanOrEqual(4.5);
+
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await testid(page, "pricing-cta").evaluate((button) => button.remove());
+      await page.locator(".dock .notes-list .warn").waitFor({ state: "visible" });
+      const idle_ = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+        return {
+          bar: style(".dock").backgroundColor,
+          add: [style(".dock .launcher").color, style(".dock .launcher").backgroundColor],
+          list: style(".dock .notes-list").color,
+          copy: style(".dock .copy").color,
+          warn: style(".dock .warn").backgroundColor,
+        };
+      });
+      expect(contrast(channels(idle_.add[0]!), channels(idle_.add[1]!)), "Add note").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(channels(idle_.list), channels(idle_.bar)), "the count").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(channels(idle_.copy), channels(idle_.bar)), "Copy for agent").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(channels(idle_.warn), channels(idle_.bar)), "the amber dot").toBeGreaterThanOrEqual(3);
+      expect(errors).toEqual([]);
+    });
+  }
 
   describe("the first-contact hint", () => {
     it("shows once per origin: until Got it, and not again after a reload", async () => {
