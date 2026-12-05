@@ -6,11 +6,13 @@
   can check that doodl's keys never reach them or change them:
   - fields: text, search and number inputs, a textarea, a select;
   - editable regions: a contenteditable div, one with plaintext-only, a div with role="textbox";
-  - an input inside an open shadow root (<open-field>) and one inside a closed shadow root (<closed-field>);
+  - an input inside an open shadow root (<open-field>), one inside a closed shadow root (<closed-field>), and a closed
+    one inside an open one (<nested-field>);
   - a link and a button (focus on a page element that is not a field);
   - the site's own shortcuts: "/" and "?" on the window, and a log of every keydown the window and the document see in the
-    bubble phase (window.__keys: key, defaultPrevented, the target's id). A listener on the document in the capture phase
-    counts what reaches it (window.__captured).
+    bubble phase (window.__keys keeps the events; window.__keyLog() reads key, defaultPrevented and the target's id once
+    every listener has run, the core's included). A listener on the document in the capture phase counts what reaches it
+    (window.__captured).
   The overlay comes from /embed.js, added by script so that the query can set data-keys: ?keys=off. ?nomount leaves it out.
   A same-origin iframe (#frame) holds an input of its own.
 -->
@@ -34,6 +36,7 @@
 <label>role="textbox"</label><div id="role-box" role="textbox" tabindex="0"></div>
 <label>Open shadow root</label><open-field id="open"></open-field>
 <label>Closed shadow root</label><closed-field id="closed"></closed-field>
+<label>Closed shadow root inside an open one</label><nested-field id="nested"></nested-field>
 <label>Same-origin iframe</label><iframe id="frame" title="A frame" srcdoc="&lt;input id=&quot;inner&quot; type=&quot;text&quot;&gt;" style="width:100%;max-width:420px;height:44px;border:1px solid #99a"></iframe>
 <p id="slash-state">Site shortcuts: "/" <b id="slash">0</b>, "?" <b id="help">0</b></p>
 </main>
@@ -44,8 +47,14 @@
   window.__help = 0;
   function log(e) {
     var t = e.target;
-    window.__keys.push({ key: e.key, code: e.code, alt: e.altKey, shift: e.shiftKey, prevented: e.defaultPrevented, target: t && t.id ? t.id : t && t.localName });
+    window.__keys.push({ key: e.key, code: e.code, alt: e.altKey, shift: e.shiftKey, ev: e, target: t && t.id ? t.id : t && t.localName });
   }
+  // The events are kept: whether one was prevented is read later, after every listener (the core's too) has run.
+  window.__keyLog = function () {
+    return window.__keys.map(function (k) {
+      return { key: k.key, code: k.code, alt: k.alt, shift: k.shift, target: k.target, prevented: k.ev.defaultPrevented };
+    });
+  };
   window.addEventListener("keydown", function (e) {
     log(e);
     if (e.key === "/") { window.__slash++; document.getElementById("slash").textContent = String(window.__slash); }
@@ -63,6 +72,14 @@
   }
   customElements.define("open-field", class extends Field { constructor() { super("open"); } });
   customElements.define("closed-field", class extends Field { constructor() { super("closed"); } });
+  // A closed field inside an open shadow root: the focus is followed into the open root and ends on the closed host.
+  customElements.define("nested-field", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).append(document.createElement("closed-field"));
+      this.inner = this.shadowRoot.firstElementChild;
+    }
+  });
   // The overlay, from the real embed script. ?keys=off sets data-keys="off".
   var q = new URLSearchParams(location.search);
   var s = document.createElement("script");
