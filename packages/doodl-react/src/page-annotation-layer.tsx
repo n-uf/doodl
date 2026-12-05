@@ -440,20 +440,22 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidth, pageHeight, enabled, usePool]);
 
-  // Sync the pixel ratio cap and the stroke floor: the engine applies them at
-  // once, with the selection and the undo history kept
-  useEffect(() => {
-    controllerRef.current?.setMaxDevicePixelRatio(maxDevicePixelRatio);
-  }, [maxDevicePixelRatio]);
-
+  // Sync the stroke floor: the engine applies it at once, with the selection
+  // and the undo history kept
   useEffect(() => {
     controllerRef.current?.setMinStrokePx(minStrokePx);
   }, [minStrokePx]);
 
-  // Sync scale: the attached canvas is resized in place and redrawn, the
-  // selection and the undo history are kept
+  // Sync scale and the pixel ratio cap: the attached canvas is resized in place
+  // and redrawn, the selection and the undo history are kept. One call for
+  // both (a very large canvas has a cap that follows its size): written apart,
+  // the new ratio would meet the old size, or the old ratio the new size, and
+  // the buffer could pass a browser's limit for a moment.
   useEffect(() => {
-    controllerRef.current?.setScale(scale);
+    controllerRef.current?.setScaleAndMaxDevicePixelRatio(
+      scale,
+      maxDevicePixelRatio
+    );
     const canvas = canvasRef.current;
     if (canvas && usePool) {
       // The engine sized the pooled canvas (and its ratio, which the cap may

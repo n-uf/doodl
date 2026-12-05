@@ -740,6 +740,60 @@ describe("ImageAnnotation: a hidden container", () => {
     expect(JSON.stringify(controller.getShapes())).toBe(drawn);
   });
 
+  it("a capped tall image never writes a canvas buffer over the browsers' limits while it is resized, shrinking or growing", async () => {
+    setDpr(2);
+    const h = mount({
+      src: gridImage(200, 4000),
+      containerWidth: 300,
+      tool: "rect",
+      uncontrolled: true,
+    });
+    const canvas = await ready(h);
+
+    // Every write of the buffer's width or height, as the browser sees it: the
+    // canvas is reallocated at each one, so each (width, height) in between
+    // must be inside what Chrome and Safari allow (16 384 a side, 16 M px).
+    const size = { width: canvas.width, height: canvas.height };
+    const seen: Array<{ width: number; height: number }> = [];
+    const restore: Array<() => void> = [];
+    for (const key of ["width", "height"] as const) {
+      const proto = HTMLCanvasElement.prototype;
+      const original = Object.getOwnPropertyDescriptor(proto, key)!;
+      Object.defineProperty(proto, key, {
+        configurable: true,
+        enumerable: original.enumerable,
+        get(this: HTMLCanvasElement) {
+          return original.get!.call(this) as number;
+        },
+        set(this: HTMLCanvasElement, value: number) {
+          original.set!.call(this, value);
+          if (this === canvas) {
+            size[key] = original.get!.call(this) as number;
+            seen.push({ ...size });
+          }
+        },
+      });
+      restore.push(() => Object.defineProperty(proto, key, original));
+    }
+    try {
+      // 300 -> 960 grows into the cap, 960 -> 300 shrinks out of it, 960 -> 500 shrinks inside it
+      for (const w of [960, 300, 960, 500, 700, 450, 380, 900, 400]) {
+        h.setWidth(w);
+        await until(() => canvasOf(h)!.getBoundingClientRect().width === w);
+        await nextFrames();
+      }
+    } finally {
+      for (const undo of restore) undo();
+    }
+
+    expect(seen.length).toBeGreaterThan(10);
+    for (const s of seen) {
+      expect(s.width).toBeLessThanOrEqual(16384);
+      expect(s.height).toBeLessThanOrEqual(16384);
+      expect(s.width * s.height).toBeLessThanOrEqual(16_000_000);
+    }
+  });
+
   it("hidden from the start: the layer mounts at the natural width, then follows the real width", async () => {
     const h = mount({ hostCss: "width:200px;display:none", uncontrolled: true });
     const canvas = await until(() => canvasOf(h));
