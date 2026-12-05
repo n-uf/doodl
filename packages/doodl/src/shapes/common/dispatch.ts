@@ -290,17 +290,22 @@ export interface HitTestView {
  */
 function shapeAsDrawn<T extends DrawShape>(shape: T, view?: HitTestView): T {
   if (view === undefined) return shape;
+  const drawn = drawnStrokeWidth(shape, view);
+  if (drawn === (shape.style.strokeWidth ?? 2)) return shape;
+  return { ...shape, style: { ...shape.style, strokeWidth: drawn } };
+}
+
+/**
+ * The stroke width of a shape in shape units as it is drawn under `view`
+ * (see {@link shapeAsDrawn}).
+ */
+export function drawnStrokeWidth(shape: DrawShape, view: HitTestView): number {
   const scale = safeScale(view.scale);
   const style = shape.style;
   const stored = style.strokeWidth ?? 2;
-  let drawn = stored;
-  if (style.screenSpaceStroke ?? false) {
-    drawn = stored / scale;
-  } else if (stored > 0) {
-    drawn = Math.max(stored, (view.minStrokePx ?? 0) / scale);
-  }
-  if (drawn === stored) return shape;
-  return { ...shape, style: { ...style, strokeWidth: drawn } };
+  if (style.screenSpaceStroke ?? false) return stored / scale;
+  if (stored > 0) return Math.max(stored, (view.minStrokePx ?? 0) / scale);
+  return stored;
 }
 
 /**

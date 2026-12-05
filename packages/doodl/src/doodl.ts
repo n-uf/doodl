@@ -67,7 +67,7 @@ import type {
   ControllerContext,
   DrawingController,
 } from "./shapes/common/controllers";
-import type { HitTestView } from "./shapes/common/dispatch";
+import { drawnStrokeWidth, type HitTestView } from "./shapes/common/dispatch";
 import { pxToUnits } from "./shapes/common/utils/scale";
 import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
 import type { TextHighlightShape } from "./shapes/text-highlight";
@@ -415,8 +415,27 @@ export class Doodl {
     });
 
     // Create spatial index for O(log n) hit testing
+    // A stroke reaches half its drawn width past the geometry, so the indexed
+    // bounds grow by that. The drawn width depends on the scale (screen-space
+    // strokes, the `minStrokePx` floor), so `setScale` rebuilds the index.
     this._spatialIndex = new SpatialIndex<DrawShape>(
-      (shape) => getShapeBounds(shape, this._renderDriver.getMeasureContext()),
+      (shape) => {
+        const bounds = getShapeBounds(
+          shape,
+          this._renderDriver.getMeasureContext()
+        );
+        const stroked =
+          shape.style.stroke !== undefined && shape.style.stroke !== "none";
+        if (!stroked) return bounds;
+        const half = drawnStrokeWidth(shape, this._hitView()) / 2;
+        if (!(half > 0)) return bounds;
+        return {
+          x: bounds.x - half,
+          y: bounds.y - half,
+          width: bounds.width + half * 2,
+          height: bounds.height + half * 2,
+        };
+      },
       { cellSize: 100 }
     );
     // Initialize with any initial shapes
@@ -675,12 +694,12 @@ export class Doodl {
       );
     }
 
-    // Get candidates from spatial index. A stroke can be hit from outside its
-    // bounds (by the tolerance, and by the width the floor gives it), so the
+    // Get candidates from spatial index. The indexed bounds include the drawn
+    // stroke width; a click is also hit by the tolerance outside them, so the
     // query reaches that far.
     const candidates = this._spatialIndex.queryPoint(
       point,
-      this._hitTolerance() + pxToUnits(this._minStrokePx, this._scale) / 2
+      this._hitTolerance()
     );
     if (candidates.length === 0) {
       return null;
@@ -1750,6 +1769,8 @@ export class Doodl {
   setScale(scale: number): void {
     this._scale = scale;
     this._renderDriver.setScale(scale); // This also forces full redraw
+    // Drawn stroke widths (screen-space, floored) changed: so did the indexed bounds
+    this._spatialIndex.rebuild(this._shapes);
     this._mouseDriver.setScale(scale);
     this._selectionDriver?.setScale(scale);
   }

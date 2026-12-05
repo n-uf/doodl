@@ -123,7 +123,12 @@ function renderPolygonPreview(
 
   const strokeColor = polygon.style.stroke ?? "#000000";
   const fillColor = polygon.style.fill ?? strokeColor;
-  const strokeWidth = polygon.style.strokeWidth ?? 2;
+  const renderContext = getShapeRenderContext();
+  const strokeWidth = resolveStrokeWidth(
+    polygon.style,
+    renderContext.scale,
+    renderContext.minStrokePx
+  );
 
   // Last point is cursor position (rubber-band target)
   const placedVertices = points.slice(0, -1);
