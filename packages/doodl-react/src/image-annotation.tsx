@@ -829,8 +829,12 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               controllerRef={layerControllerRef}
               minStrokePx={minStrokePx}
               maxDevicePixelRatio={maxRatio}
-              // a pooled canvas is sized at the full device ratio first
-              usePool={!capped}
+              // Never pooled: a pooled canvas is sized at the full device ratio
+              // first, which a very large canvas may not survive, and whether
+              // the stage is capped changes as the container is resized. The
+              // pool is for the many pages of a scrolling document; a change of
+              // `usePool` would re-attach the canvas and drop undo.
+              usePool={false}
             />
           ) : null}
           {stage && children ? (

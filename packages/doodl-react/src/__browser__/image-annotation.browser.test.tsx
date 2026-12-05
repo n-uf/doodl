@@ -690,6 +690,56 @@ describe("ImageAnnotation: a hidden container", () => {
     expect(JSON.stringify(controller.getShapes())).toBe(drawn);
   });
 
+  it("a tall image whose canvas is capped keeps undo, selection and the controller across resizes that cross the cap", async () => {
+    // 200 x 4000 natural (aspect 20) at device ratio 2: the stage is 20 x its
+    // width tall, so the buffer is capped from about 410 px wide up
+    setDpr(2);
+    const h = mount({
+      src: gridImage(200, 4000),
+      containerWidth: 300,
+      tool: "rect",
+      uncontrolled: true,
+    });
+    await ready(h);
+    const controller = h.controllerRef.current!;
+    const canvas = canvasOf(h)!;
+    await drag(h, { x: 40, y: 30 }, { x: 160, y: 120 });
+    expect(controller.getShapes()).toHaveLength(1);
+    expect(controller.canUndo()).toBe(true);
+    const id = controller.getShapes()[0]!.id;
+    controller.select([id]);
+    const drawn = JSON.stringify(controller.getShapes());
+
+    const ratios: number[] = [];
+    // (not 1000: another test watches the one-time warning for that size)
+    for (const w of [500, 450, 700, 380, 960, 300, 900]) {
+      h.setWidth(w);
+      await until(() => canvasOf(h)!.getBoundingClientRect().width === w);
+      await nextFrames();
+      expect(h.controllerRef.current).toBe(controller);
+      expect(canvasOf(h)).toBe(canvas);
+      expect(controller.canUndo()).toBe(true);
+      expect(controller.canRedo()).toBe(false);
+      expect(controller.getSelectedIds()).toEqual([id]);
+      expect(JSON.stringify(controller.getShapes())).toBe(drawn);
+      // the buffer is inside the browsers' limits at every width
+      expect(canvas.width).toBeLessThanOrEqual(16384);
+      expect(canvas.height).toBeLessThanOrEqual(16384);
+      expect(canvas.width * canvas.height).toBeLessThanOrEqual(16_000_000);
+      ratios.push(canvas.width / w);
+    }
+    // the walk really crossed the threshold: full ratio at 380 and 300, capped at the others
+    expect(ratios[3]).toBeCloseTo(2, 2);
+    expect(ratios[5]).toBeCloseTo(2, 2);
+    expect(ratios[0]!).toBeLessThan(2);
+    expect(ratios[4]!).toBeLessThan(1);
+
+    expect(controller.undo()).toBe(true);
+    expect(controller.getShapes()).toHaveLength(0);
+    expect(controller.redo()).toBe(true);
+    expect(JSON.stringify(controller.getShapes())).toBe(drawn);
+  });
+
   it("hidden from the start: the layer mounts at the natural width, then follows the real width", async () => {
     const h = mount({ hostCss: "width:200px;display:none", uncontrolled: true });
     const canvas = await until(() => canvasOf(h));
