@@ -125,6 +125,12 @@ export interface PageAnnotationLayerProps {
   mergeHighlights?: boolean;
   /** Use canvas pool for reuse (default: true) */
   usePool?: boolean;
+  /**
+   * Size the canvas buffer at the device pixel ratio (default: true). Off, it
+   * is one pixel per CSS pixel: softer marks, for a canvas too large for the
+   * browser's limits.
+   */
+  enableHighDPI?: boolean;
   /** Callback when shapes change (receives page coordinates) */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when the text style for new text changes */
@@ -155,6 +161,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
   usePool = true,
+  enableHighDPI = true,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -316,6 +323,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       readOnly,
       enablePing,
       defaultActivationAnimation,
+      enableHighDPI,
     });
     // It starts from the prop: that is what the prop has been synced to
     syncedTextStyleRef.current = syncedOf(textStyleRef.current);
@@ -348,6 +356,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     const container = containerRef.current;
     const controller = controllerRef.current;
     if (!container || !controller || !enabled) return;
+    // Read by the attach below (a change of it re-runs this effect)
+    controller.setEnableHighDPI(enableHighDPI);
 
     // Acquire canvas from pool (DPR-aware, GPU-optimized)
     const canvas = usePool
@@ -356,7 +366,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
     // Configure non-pooled canvas for DPR
     if (!usePool) {
-      const dpr = window.devicePixelRatio ?? 1;
+      const dpr = enableHighDPI ? window.devicePixelRatio ?? 1 : 1;
       canvas.width = Math.round(canvasWidth * dpr);
       canvas.height = Math.round(canvasHeight * dpr);
       canvas.style.width = `${canvasWidth}px`;
@@ -393,7 +403,14 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
       canvasRef.current = null;
     };
-  }, [canvasWidth, canvasHeight, enabled, resolvedTextLayer, usePool]);
+  }, [
+    canvasWidth,
+    canvasHeight,
+    enabled,
+    resolvedTextLayer,
+    usePool,
+    enableHighDPI,
+  ]);
 
   // Sync scale
   useEffect(() => {
