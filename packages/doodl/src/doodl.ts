@@ -182,6 +182,12 @@ export interface DoodlEvents {
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
 }
 
+/** One shape's change for `Doodl.updateShapes`: its id and the fields to set */
+export interface ShapePatch {
+  id: string;
+  patch: Partial<DrawShape>;
+}
+
 export interface PingOptions {
   /**
    * Animation preset (default: doodl `defaultActivationAnimation`, else `"ping"`).
@@ -1269,6 +1275,55 @@ export class Doodl {
       this._spatialIndex.upsert(after);
       this._markShapeDirty(after);
     }
+    this._emit("shapesChange", this._shapes);
+    this._emitStateChange();
+    this._requestRender();
+  }
+
+  /**
+   * Update several shapes as ONE undo step (a style bar restyling a
+   * selection, a text edit). `shapesChange` fires once and the selection stays.
+   * An unknown id is skipped, and a call that changes no shape is no step and
+   * fires nothing. A shape whose bounds the patch changes is held to the
+   * canvas by the bounds policy (`"reject"` keeps it as it was); a patch that
+   * only restyles leaves a shape that sits past the edge where it is. Patches
+   * of one id apply in order, and a patch cannot change the id.
+   */
+  updateShapes(patches: ShapePatch[]): void {
+    const original = new Map(this._shapes.map((s) => [s.id, s]));
+    const next = new Map<string, DrawShape>();
+    const ctx = this._renderDriver.getMeasureContext();
+    for (const { id, patch } of patches) {
+      const base = next.get(id) ?? original.get(id);
+      if (!base) continue;
+      let shape = { ...base, ...patch, id } as DrawShape;
+      if (this._textLayer && this._shouldExtractText(shape)) {
+        shape = this._extractAndStoreText(shape);
+      }
+      if (
+        JSON.stringify(getShapeBounds(shape, ctx)) !==
+        JSON.stringify(getShapeBounds(base, ctx))
+      ) {
+        const held = this._enforce(shape, "updateShapes rejected:");
+        if (!held) continue;
+        shape = held;
+      }
+      next.set(id, shape);
+    }
+    const changed = [...next.values()].filter(
+      (s) => JSON.stringify(s) !== JSON.stringify(original.get(s.id))
+    );
+    if (!changed.length) return;
+
+    // Only a tracked shape makes a step; the snapshot is of the shapes as they are now
+    if (changed.some((s) => isTracked(original.get(s.id)!.behavior))) {
+      this._pushUndo();
+    }
+    for (const s of changed) this._markShapeDirty(original.get(s.id)!);
+    const done = new Map(changed.map((s) => [s.id, s]));
+    this._shapes = this._shapes.map((s) => done.get(s.id) ?? s);
+    for (const s of changed) this._spatialIndex.upsert(s);
+    this._markShapesDirty(changed);
     this._emit("shapesChange", this._shapes);
     this._emitStateChange();
     this._requestRender();
