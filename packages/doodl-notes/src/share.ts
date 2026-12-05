@@ -21,6 +21,28 @@ export const LINK_KEY = "#doodl=";
 /** A link longer than this (the whole address) is refused: chat apps, mail clients and some servers cut or drop longer ones. */
 export const MAX_LINK_CHARS = 8000;
 
+/** Over this many characters a link is still made, and the message says how close it is to the limit. */
+export const NEAR_LINK_CHARS = 6000;
+
+const chars = (n: number): string => n.toLocaleString("en-US");
+
+/** What to say about a link of `length` characters: nothing is wrong (`ok`), it is close to the limit (`near`), or it is refused (`over`). */
+export function linkVerdict(length: number): { size: "ok" | "near" | "over"; message: string } {
+  if (length > MAX_LINK_CHARS) {
+    return {
+      size: "over",
+      message: `This link would be ${chars(length)} characters; links are limited to ${chars(MAX_LINK_CHARS)} so chat and email apps don't cut them.`,
+    };
+  }
+  if (length > NEAR_LINK_CHARS) {
+    return {
+      size: "near",
+      message: `Copied the link. It is ${chars(length)} of the ${chars(MAX_LINK_CHARS)} characters a link may have: a few more notes and it will be too long to share.`,
+    };
+  }
+  return { size: "ok", message: "Copied the link." };
+}
+
 /** The shape fields that are positions or sizes, in px. */
 const GEOMETRY = ["x", "y", "width", "height", "cx", "cy", "rx", "ry"];
 
