@@ -6,9 +6,11 @@
  *
  * With the text tool a click opens the editor at the click point (new text, in
  * the instance's text style as of that click). A mouse click opens it on
- * pointerdown; a touch or pen tap on pointerup, at the pointerdown point, when
- * the pointer moved 8 px or less (a swipe that scrolls the page opens nothing,
- * so a phone's keyboard does not rise). A double-click on placed text
+ * pointerdown; a touch or pen tap on the click the browser sends after it, at
+ * the pointerdown point, when the pointer moved 8 px or less (a swipe that
+ * scrolls the page, a long press, or a touch that stops a scrolling page sends
+ * no click and opens nothing, so a phone's keyboard does not rise). A
+ * double-click on placed text
  * opens it on that text (it keeps its id, font, width and rotation: only the
  * words change); Enter commits, Escape cancels and puts the text back.
  *
@@ -56,12 +58,17 @@ interface TextPress {
   clientY: number;
   /** Where it went down, in canvas units (where the editor opens) */
   point: Point;
+  /** The finger or pen has lifted; the click that makes it a tap may follow */
+  up: boolean;
 }
 
 /** A press that moves farther than this (CSS px) is a swipe, not a tap */
 const TAP_SLOP = 8;
 
-const strayed = (press: TextPress, e: React.PointerEvent): boolean =>
+const strayed = (
+  press: TextPress,
+  e: { clientX: number; clientY: number }
+): boolean =>
   Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > TAP_SLOP;
 
 /** The text style a placed text shape has (what the editor renders it with) */
@@ -167,7 +174,7 @@ export function useTextEditing(
     });
   }, []);
 
-  // A touch or pen press that may become a tap (see `handlePointerUp`)
+  // A touch or pen press that may become a tap (see `handleClick`)
   const pressRef = useRef<TextPress | null>(null);
   // The overlay is gone (another tool, an editor open): so is its press
   useLayoutEffect(() => {
@@ -180,32 +187,37 @@ export function useTextEditing(
       // Only intercept for text tool when not currently editing
       if (!isTextTool || textEditState) return;
 
-      // Prevent the core doodl PointerDriver from handling this (and, for a
-      // touch, the mouse events the browser would fire after the tap)
+      // Prevent the core doodl PointerDriver from handling this
       e.stopPropagation();
-      e.preventDefault();
 
       if (e.pointerType !== "touch" && e.pointerType !== "pen") {
         // A click opens the editor at once. (A synthetic event with no
         // `pointerType` is treated as the mouse, as it was before.)
+        e.preventDefault();
+        pressRef.current = null;
         openNewText(getCanvasPoint(e));
         return;
       }
 
-      // Touch and pen: a press may be the start of a swipe (the page scrolls)
-      // or of a pinch, and an editor opened now would take focus and raise the
-      // keyboard. Wait for the pointerup of a press that stayed put.
-      if (pressRef.current) {
-        // A second finger: a gesture, not a tap
+      // Touch and pen: a press may be the start of a swipe (the page scrolls),
+      // a pinch, a long press or a touch that stops a scrolling page, and an
+      // editor opened now would take focus and raise the keyboard. Wait for
+      // the click the browser sends after a tap (not `preventDefault`ed here:
+      // iOS sends no click for a cancelled pointerdown).
+      const stale = pressRef.current;
+      if (stale && !stale.up) {
+        // A second finger while the first is down: a gesture, not a tap
         pressRef.current = null;
         return;
       }
+      // (a press that lifted and got no click is stale: this replaces it)
       if (!e.isPrimary) return;
       pressRef.current = {
         pointerId: e.pointerId,
         clientX: e.clientX,
         clientY: e.clientY,
         point: getCanvasPoint(e),
+        up: false,
       };
       // A pen has no implicit capture: keep its moves and its pointerup here
       try {
@@ -225,13 +237,24 @@ export function useTextEditing(
     }
   }, []);
 
-  // A tap (touch or pen) opens the editor on pointerup, at the pointerdown
-  // point. The editor takes focus in this event, which is what lets a phone
-  // raise its keyboard.
-  const handlePointerUp = useCallback(
-    (e: React.PointerEvent) => {
+  // The finger or pen lifts: a tap if it stayed put, but only the click that
+  // the browser sends next says so (it sends none for a long press or for a
+  // touch that stops a scroll)
+  const handlePointerUp = useCallback((e: React.PointerEvent) => {
+    const press = pressRef.current;
+    if (!press || press.pointerId !== e.pointerId) return;
+    if (strayed(press, e)) pressRef.current = null;
+    else press.up = true;
+  }, []);
+
+  // A tap (touch or pen) opens the editor on its click, at the pointerdown
+  // point. The editor takes focus in this event, a user gesture everywhere,
+  // which is what lets a phone raise its keyboard. (A mouse click opened it on
+  // pointerdown and has no press.)
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
       const press = pressRef.current;
-      if (!press || press.pointerId !== e.pointerId) return;
+      if (!press?.up) return;
       pressRef.current = null;
       if (!strayed(press, e)) openNewText(press.point);
     },
@@ -343,12 +366,15 @@ export function useTextEditing(
           zIndex: 15,
           cursor: "text",
           background: "transparent",
+          // Pan and pinch work; a tap is not held back for a double-tap zoom
+          touchAction: "manipulation",
           ...overlayStyle,
         }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onClick={handleClick}
       />
     ) : null;
 
