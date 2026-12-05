@@ -332,6 +332,9 @@ describe("share links", () => {
         await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
         await page.locator(".comment textarea").fill(`Note ${i + 1}: say this in fewer words, and link the source`);
         await page.locator('.comment button[type="submit"]').click();
+        // The session goes on (back to the Highlight tool): Esc ends it.
+        await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "highlighting");
+        await page.keyboard.press("Escape");
       } else if (kind === 0) {
         await startDrawing(page);
         await circle(page, page.locator("button.cta").nth(i % 3));
