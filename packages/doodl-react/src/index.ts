@@ -68,6 +68,32 @@ export type {
   ImageCoordinateSpace,
 } from "./image-annotation";
 
+// Saving, loading and exporting image marks (pure helpers, no engine)
+export {
+  readImageDocument,
+  rescaleShapes,
+  toImageDocument,
+} from "./image-document";
+export type {
+  ImageDocument,
+  ImageDocumentLayout,
+  ImageSpace,
+} from "./image-document";
+export { toBoxes } from "./image-boxes";
+export type {
+  BoxFormat,
+  BoxMap,
+  CocoBox,
+  ExportSpace,
+  ImageSize,
+  PercentBox,
+  SkippedShape,
+  ToBoxesOptions,
+  VocBox,
+  W3cBox,
+  YoloBox,
+} from "./image-boxes";
+
 // =============================================================================
 // TRANSFORMS
 // =============================================================================
