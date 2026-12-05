@@ -315,6 +315,22 @@ describe("a partly erased highlight on text without spaces (CJK)", () => {
     expectNoOverlap();
   });
 
+  // A word after punctuation is a word of its own, not a part of the one before.
+  test.each([
+    ["你好，世界。再见！朋友", "再见", ["你好，世界", "朋友"]],
+    ["東京は、日本の首都です。", "日本", ["東京は", "の首都です"]],
+    ["我们今天去公园，然后回家吃饭。", "公园", ["我们今天去", "然后回家吃饭"]],
+    ["他说「你好」然后走了", "然后", ["他说「你好」", "走了"]],
+  ])("%s: erasing %s leaves the words on each side", (sentence, word, expected) => {
+    mount(sentence);
+    highlight([chars(0, sentence.length)]);
+    const at = sentence.indexOf(word);
+    erase([chars(at, at + word.length)]);
+
+    expect(texts()).toEqual([...expected].sort());
+    expectNoOverlap();
+  });
+
   test("a CJK word between Latin words keeps its spaces", () => {
     mount("read 中文 text");
     highlight([chars(0, 12)]);
