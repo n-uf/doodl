@@ -210,6 +210,13 @@ describe("snapToWords: a small mark inside one word", () => {
     expect(snapToWords(line(["abc 中文 def"]), area)).toBe("abc 中文 def");
   });
 
+  it("full-width punctuation is trimmed at the edges", () => {
+    const area = { x: 0, y: 0, width: 400, height: 20 };
+
+    expect(snapToWords(line(["、中文句子。"]), area)).toBe("中文句子");
+    expect(snapToWords(line(["他说：好，是！"]), area)).toBe("他说：好，是");
+  });
+
   it("a thin mark between two lines takes words only from the line it overlaps more", () => {
     // Line 1 is y 0..20, line 2 is y 20..40; neither centre (10, 30) is inside the mark.
     const rows = [...line(["alpha beta"], 0), ...line(["gamma delta"], 20)];

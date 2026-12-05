@@ -37,7 +37,7 @@ Behaviour changes first.
   - A word that lies in two rects of one piece (a selection across two spans) counts its share in both and is read once.
   - A piece loses its `anchor`, as its rects changed (dragging a highlight already does the same).
   - A highlight that began or ended inside a word grows to that whole word once it is partly erased: the word rule applies to the whole text of the piece.
-  - Han and kana characters count as words of their own and are joined without spaces, so Chinese and Japanese text is cut by character. This also holds for `extractTextFromBounds` with `snap: "word"` (area marks). Hangul still splits at spaces.
+  - Text written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar) is cut into dictionary words with `Intl.Segmenter`, and the words of one run are joined without spaces; a space in the source stays one. This also holds for `extractTextFromBounds` with `snap: "word"` (area marks). Latin text is unchanged. Full-width punctuation (、。，！？：；) is trimmed at the edges like its Latin forms.
   - `ExtractTextOptions` gains `whole`: with `snap: "word"`, only words with at least half inside the area, and no fallback to the words a small area touches.
 - Text style for new text, so a host can offer a font family, size and colour for the Text tool:
   - New: `TextStyle`, `DEFAULT_TEXT_TOOL_STYLE`, `GENERIC_FONT_FAMILIES`.
