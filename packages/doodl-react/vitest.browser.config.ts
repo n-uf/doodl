@@ -15,7 +15,13 @@ export default defineConfig({
     conditions: ["@n-uf/source", "module", "browser", "development|production"],
   },
   optimizeDeps: {
-    include: ["react", "react/jsx-dev-runtime", "react-dom", "react-dom/client"],
+    include: [
+      "react",
+      "react/jsx-dev-runtime",
+      "react-dom",
+      "react-dom/client",
+      "react-dom/server",
+    ],
   },
   test: {
     name: "doodl-react-browser",
