@@ -1466,7 +1466,7 @@ describe("ImageAnnotation: saving, loading and exporting with the space", () => 
     });
 
     // the same file feeds the converters: pixels of the natural image
-    const { boxes } = toBoxes(a.log.at(-1)!, { ...layout.space, natural: layout.natural }, {
+    const { boxes } = toBoxes(a.log.at(-1)!, layout, {
       format: "coco",
       segmentation: false,
     });
