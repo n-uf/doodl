@@ -58,6 +58,13 @@ export type {
 } from "./use-page-annotation";
 
 // =============================================================================
+// IMAGE ANNOTATION (marks in image pixels)
+// =============================================================================
+
+export { ImageAnnotation } from "./image-annotation";
+export type { ImageAnnotationProps } from "./image-annotation";
+
+// =============================================================================
 // TRANSFORMS
 // =============================================================================
 
