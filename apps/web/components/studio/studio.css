@@ -803,6 +803,7 @@
 .dl .spd{width:34px;height:36px;border-radius:10px;background:none;box-shadow:none;display:grid;place-items:center}
 .dl .spd::after{content:"";width:13px;height:13px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px rgba(255,255,255,.3)}
 .dl .spd.on::after{box-shadow:0 0 0 2px rgba(255,255,255,.95)}
+.dl .spd.on{box-shadow:none}
 .dl .spd:focus-visible{outline:none}
 .dl .spd:focus-visible::after{box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(255,255,255,.55)}
 .dl .pdfbar .ib{width:36px;height:36px}
