@@ -273,7 +273,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   const stylePatchRef = useRef<{ patch: Partial<ShapeStyle>; timer: ReturnType<typeof setTimeout> | null }>({ patch: {}, timer: null });
 
   // ── text notes' font ────────────────────────────────────────────────────
-  // The picker's choice is the library's text style for the next note (the memo's <Doodl textStyle>); the colour is the
+  // The picker's choice is the library's text style for the next note (<Doodl textStyle>, <PdfAnnotationPage textStyle>); the colour is the
   // line colour, which the library follows while no text colour is set. A note that is already placed is changed here:
   // the library's text style applies to the next note only.
   const [textStyle, setTextStyleState] = useState<TextStyleChoice>({ family: FONT_FAMILIES[0]!.family, size: 16 });
@@ -283,14 +283,9 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       if (!ids.length) return;
       queueMicrotask(() => {
         const patch = { fontFamily: font.family, fontSize: font.size };
-        if (kind === "memo") for (const id of ids) doodlRef.current?.doodl?.updateShape(id, patch as Partial<DrawShape>);
-        else if (page !== undefined) {
-          const c = ctrlOf(page);
-          if (c) {
-            c.setShapes(c.getShapes().map((sh) => (ids.includes(sh.id) ? ({ ...sh, ...patch } as DrawShape) : sh)));
-            c.select(ids); // setShapes clears the page's selection; the studio still shows these as selected
-          }
-        }
+        const updates = ids.map((id) => ({ id, updates: patch as Partial<DrawShape> }));
+        if (kind === "memo") doodlRef.current?.doodl?.updateShapes(updates);
+        else if (page !== undefined) ctrlOf(page)?.updateShapes(updates);
       });
     },
     [ctrlOf],
@@ -312,21 +307,22 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         const { stroke, strokeWidth: _w, ...rest } = merged;
         return { ...sh.style, ...rest, ...(stroke !== undefined && rest.fill === undefined ? { fill: stroke } : {}) };
       };
+      // one call per document or page: the library makes it one undo step and keeps the selection
       if (docKindRef.current === "memo") {
-        const inst = doodlRef.current?.doodl;
-        for (const id of ids) {
-          const sh = doodlRef.current?.shapes.find((s) => s.id === id);
-          if (sh) inst?.updateShape(id, { style: styled(sh) } as Partial<DrawShape>);
-        }
+        const live = doodlRef.current?.shapes ?? [];
+        doodlRef.current?.doodl?.updateShapes(
+          ids.flatMap((id) => {
+            const sh = live.find((s) => s.id === id);
+            return sh ? [{ id, updates: { style: styled(sh) } as Partial<DrawShape> }] : [];
+          }),
+        );
       } else {
         const pages = new Map<number, Set<string>>();
         for (const e of entriesRef.current) if (e.page !== undefined && ids.includes(e.shape.id)) (pages.get(e.page) ?? pages.set(e.page, new Set()).get(e.page)!).add(e.shape.id);
         for (const [page, set] of pages) {
           const c = ctrlOf(page);
-          if (c) {
-            c.setShapes(c.getShapes().map((sh) => (set.has(sh.id) ? ({ ...sh, style: styled(sh) } as DrawShape) : sh)));
-            c.select([...set]); // setShapes clears the page's selection; the studio still shows these as selected
-          }
+          if (!c) continue;
+          c.updateShapes(c.getShapes().filter((sh) => set.has(sh.id)).map((sh) => ({ id: sh.id, updates: { style: styled(sh) } as Partial<DrawShape> })));
         }
       }
     }, 120);
