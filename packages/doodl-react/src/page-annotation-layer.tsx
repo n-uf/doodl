@@ -130,14 +130,16 @@ export interface PageAnnotationLayerProps {
    * cap), the core's `performanceConfig.rendering.maxDevicePixelRatio`. A value
    * below the display's ratio, even below 1, keeps a very large canvas inside
    * a browser's size limits: marks are softer, never wrong. Hit tests and
-   * pointer input are in CSS pixels and do not change.
+   * pointer input are in CSS pixels and do not change. Changing it re-attaches
+   * the canvas, which starts a fresh undo history (as a zoom does).
    */
   maxDevicePixelRatio?: number;
   /**
    * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
    * no floor): the core's `minStrokePx`. A mark drawn at a small `scale` keeps
    * a visible stroke; stored widths are not changed, and a
-   * `screenSpaceStroke` stroke keeps its own width.
+   * `screenSpaceStroke` stroke keeps its own width. Changing it re-attaches the
+   * canvas, which starts a fresh undo history (as a zoom does).
    */
   minStrokePx?: number;
   /** Callback when shapes change (receives page coordinates) */
