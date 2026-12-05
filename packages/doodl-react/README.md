@@ -72,7 +72,7 @@ size or zoom (`strokeWidth` is then in CSS pixels, and the flag is stored on eac
 Switching back to `"image"` stores new shapes without it again. `shapeStyle` is merged over the
 default style, and a later change of `shapeStyle` (or a style you set with
 `controllerRef.current.setStyle`) only touches the fields it names. Changing `minStrokePx`
-re-attaches the canvas, which starts a fresh undo history.
+re-attaches the canvas, which starts a fresh undo history (a resize of the container does not).
 Hit tolerance and selection handles are constant on screen, so a thin mark is as easy to
 select on a thumbnail as at full size.
 
@@ -156,8 +156,9 @@ Limits:
 - `controllerRef.current.getShapes()` returns the same rounded shapes `onShapesChange` emits.
   The controller's own events (`on("shapesChange")`) carry the stored values, which are not
   rounded.
-- A change of size re-attaches the canvas, which starts a fresh undo history, as a PDF zoom
-  does; the shapes and the controller are kept.
+- A change of size (a container resize, `zoom`) resizes the canvas in place and redraws it, as
+  a PDF zoom does: the undo history, the selection, the shapes and the controller are all
+  kept, and an undo after a resize restores the earlier state at the new size.
 
 ### Saving and loading image marks
 
