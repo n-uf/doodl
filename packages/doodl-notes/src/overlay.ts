@@ -381,7 +381,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncNotesButton();
       if (changed) refreshList();
     },
-    (id) => openNote(id, layer.badge(id)),
+    // A pin opens its note's box: from rest, or beside the mark selected with Select. (Selecting a mark never does.)
+    (id) => (adding ? openMarkBox(id) : openNote(id, layer.badge(id))),
     {
       // Only the person's own notes (not a share link's read-only ones), and only from rest.
       own: (id) => notes.some((item) => item.id === id),
@@ -496,6 +497,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Show the dock as the overlay is now: its variant, the count, the tool and colour chosen. */
   function syncDock(): void {
+    layer.setMode(!adding ? "rest" : tool === "select" && state === "drawing" ? "select" : "adding");
     const total = notes.length + sharedNotes().length + (document_.unsupported?.length ?? 0);
     dock.update({
       adding,
@@ -1079,7 +1081,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Select: an edit of the selected note's comment is left first, then the selection (Esc deselects); the first Esc of
     // "Adjust mark" ends it.
     else if (state === "drawing" && selCard?.editing) selCard.dismiss();
-    else if (state === "drawing" && tool === "select" && !adjusting && session && session.selection().length > 0) session.deselect();
+    else if (state === "drawing" && tool === "select" && !adjusting && session && (session.selection().length > 0 || selCard)) (closeSelCard(), session.deselect());
     else stop();
   }
 
@@ -1352,7 +1354,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     loadMarks(session.selection().map(noteIdOf), false);
     if (selCardId === undefined) return;
     const now = notes.find((note) => note.id === selCardId);
-    if (now && session.selection().some((id) => noteIdOf(id) === selCardId)) selCard?.update(now);
+    // (A note with no mark, a highlight, has nothing to select: its box stays while it is open.)
+    const marked = now?.kind === "drawing" && now.shapes.length > 0;
+    if (now && (!marked || session.selection().some((id) => noteIdOf(id) === selCardId))) selCard?.update(now);
     else closeSelCard();
   }
 
@@ -1364,14 +1368,25 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncKeys();
   }
 
-  /** The selection changed (a mark clicked, or none): the box of the note whose mark it is opens beside it, without taking the focus. */
-  function markSelected(ids: string[]): void {
+  /**
+   * The selection changed (a mark clicked, or none): a box that was open goes. Selecting a mark is for moving and resizing
+   * it; it does not open the note's box (the note's pin does, see `openMarkBox`).
+   */
+  function markSelected(_ids: string[]): void {
     closeSelCard();
-    if (!session || state !== "drawing" || tool !== "select") return;
-    const found = [...new Set(ids.map(noteIdOf))];
-    const note = found.length === 1 ? notes.find((item) => item.id === found[0]) : undefined;
-    if (!note) return;
-    const id = note.id;
+  }
+
+  /**
+   * A pin clicked while notes are added, with Select: its note's mark is selected (so it can be moved and resized
+   * while the box is open) and the box opens beside it, without taking the focus. Not with another tool (the pin does nothing
+   * then, as before), not for a shared note, and not while a comment is typed.
+   */
+  function openMarkBox(id: string): void {
+    if (!session || state !== "drawing" || tool !== "select" || selCard?.editing) return;
+    const note = notes.find((item) => item.id === id);
+    if (!note || selCardId === id) return;
+    loadMarks([id]);
+    closeSelCard();
     selCardId = id;
     selCard = openNoteView({
       doc,
@@ -1385,8 +1400,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...(stateText(id, true) ? { status: stateText(id, true)! } : {}),
       ...noteViewActions(id),
       onDelete: () => remove(id),
-      // Done: the mark is deselected, and the box goes with the selection.
-      onClose: () => session?.deselect(),
+      // Done: the box goes, and the mark is deselected.
+      onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
     });
     syncKeys();
