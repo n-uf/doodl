@@ -152,7 +152,7 @@ describe("linkVerdict", () => {
       const verdict = linkVerdict(length);
       expect(verdict.size).toBe("near");
       expect(verdict.message).toBe(
-        `Copied the link. It is ${length.toLocaleString("en-US")} of the 8,000 characters a link may have: close to the limit.`,
+        `Copied the link. It's ${length.toLocaleString("en-US")} of the 8,000 characters a link may have; some chat and email apps cut long links.`,
       );
     }
   });
