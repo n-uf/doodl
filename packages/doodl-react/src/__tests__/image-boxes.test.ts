@@ -299,6 +299,104 @@ describe("toBoxes: clipped to the image", () => {
     );
   });
 
+  // (-10,-10) (20,-10) (-10,20): its bounds reach 20 units in, but what is inside the image is
+  // the triangle (0,0) (10,0) (0,10)
+  const corner = shape({
+    id: "corner",
+    type: "polygon",
+    points: [
+      { x: -10, y: -10 },
+      { x: 20, y: -10 },
+      { x: -10, y: 20 },
+    ],
+  });
+
+  it("a triangle across the corner has the box of what is left of it, in every format", () => {
+    const coco = toBoxes([corner], layout, { format: "coco" }).boxes[0]!;
+    expect(coco.bbox).toEqual([0, 0, 12, 12]);
+    expect(coco.segmentation).toEqual([[12, 0, 0, 12, 0, 0]]);
+    expect(coco.area).toBe(72); // 50 units squared, times 1.44
+    expect(toBoxes([corner], layout, { format: "voc" }).boxes[0]).toMatchObject({
+      xmin: 1,
+      ymin: 1,
+      xmax: 12,
+      ymax: 12,
+    });
+    expect(toBoxes([corner], layout, { format: "yolo" }).boxes[0]).toMatchObject({
+      cx: 0.005,
+      cy: 0.0075,
+      width: 0.01,
+      height: 0.015,
+    });
+    expect(toBoxes([corner], layout, { format: "percent" }).boxes[0]).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1.5,
+    });
+    expect(toBoxes([corner], layout, { format: "w3c" }).boxes[0]!.fragment).toBe("xywh=pixel:0,0,12,12");
+    expect(toBoxes([corner], layout, { format: "w3c", unit: "percent" }).boxes[0]!.fragment).toBe(
+      "xywh=percent:0,0,1,2",
+    );
+  });
+
+  it("a diamond whose bounds overlap the corner but which lies wholly outside is skipped in every format", () => {
+    // centre (-20, -20), half-diagonal 25: the bounds reach (5, 5), the diamond does not
+    const beside = shape({
+      id: "beside",
+      type: "polygon",
+      points: [
+        { x: 5, y: -20 },
+        { x: -20, y: 5 },
+        { x: -45, y: -20 },
+        { x: -20, y: -45 },
+      ],
+    });
+    for (const options of [
+      { format: "coco" },
+      { format: "voc" },
+      { format: "yolo" },
+      { format: "percent" },
+      { format: "w3c" },
+      { format: "w3c", unit: "percent" },
+    ] as const) {
+      const { boxes, skipped } = toBoxes([beside], layout, options);
+      expect(boxes).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.reason).toMatch(/outside the image/);
+    }
+  });
+
+  it("a clipped closed shape's bbox is the bounds of its segmentation, whatever the shape", () => {
+    const cutCircle = shape({ id: "cut", type: "ellipse", cx: 990, cy: 300, rx: 50, ry: 50 });
+    const cutPolygon = shape({
+      id: "cutp",
+      type: "polygon",
+      points: [
+        { x: 950, y: 600 },
+        { x: 1100, y: 640 },
+        { x: 980, y: 700 },
+      ],
+    });
+    const diamond = shape({ id: "d", type: "rect", x: -50, y: -50, width: 100, height: 100, rotation: 45 });
+    const shapes = [corner, diamond, cutCircle, cutPolygon, rect, tilted];
+    const { boxes, skipped } = toBoxes(shapes, layout, { format: "coco" });
+    expect(skipped).toEqual([]);
+    expect(boxes).toHaveLength(shapes.length);
+    for (const box of boxes) {
+      const flat = box.segmentation![0]!;
+      const xs = flat.filter((_, i) => i % 2 === 0);
+      const ys = flat.filter((_, i) => i % 2 === 1);
+      const [x, y, w, h] = box.bbox;
+      // an ellipse that was not cut keeps its exact bounds, which its polygon may not reach: only a cut one must match
+      if (box.id === "tilted" || box.id === "e2") continue;
+      expect(Math.abs(Math.min(...xs) - x)).toBeLessThanOrEqual(0.011);
+      expect(Math.abs(Math.min(...ys) - y)).toBeLessThanOrEqual(0.011);
+      expect(Math.abs(Math.max(...xs) - (x + w))).toBeLessThanOrEqual(0.011);
+      expect(Math.abs(Math.max(...ys) - (y + h))).toBeLessThanOrEqual(0.011);
+    }
+  });
+
   it("a mark wholly outside the image, or only touching its edge, is skipped in every format", () => {
     const outside = shape({ id: "out", type: "rect", x: 1100, y: 0, width: 50, height: 50 });
     const touching = shape({ id: "touch", type: "rect", x: 1000, y: 0, width: 50, height: 50 });
