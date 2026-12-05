@@ -134,6 +134,15 @@ export interface DoodlOptions {
    */
   readOnly?: boolean;
   /**
+   * Keyboard shortcuts (default: true): Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y,
+   * Delete, Backspace and Escape. `false` attaches no key listener at all, so
+   * the instance never sees a key and never cancels one. With the default, keys
+   * aimed at the host page's own focused elements (text fields, links, buttons,
+   * a site dialog) are left alone; the instance acts only on keys aimed at the
+   * canvas, the page (body) or the canvas's container.
+   */
+  keyboard?: boolean;
+  /**
    * Allow activation-frame `ping()` animation (default: true).
    * When false, `ping()` is a no-op (locate/select still work).
    */
@@ -225,7 +234,8 @@ export class Doodl {
 
   // Drivers
   private _mouseDriver: MouseDriver;
-  private _keyboardDriver: KeyboardDriver;
+  /** Null with the `keyboard: false` option: no key listener at all */
+  private _keyboardDriver: KeyboardDriver | null;
   private _renderDriver: RenderDriver;
   private _historyDriver: HistoryDriver<DrawShape[]>;
   private _selectionDriver: SelectionDriver | null = null;
@@ -353,15 +363,21 @@ export class Doodl {
     );
 
     // Create keyboard driver (Escape still useful in readOnly; mutations gated)
-    this._keyboardDriver = new KeyboardDriver(
-      {
-        onCommand: this._handleKeyboardCommand.bind(this),
-        onModifiersChange: (modifiers) => {
-          this._modifiers = modifiers;
-        },
-      },
-      { disabled: false }
-    );
+    // (`keyboard: false` attaches nothing.) It acts only on keys aimed at the
+    // canvas, the page itself or the canvas's container, never on the host
+    // page's own focused elements.
+    this._keyboardDriver =
+      options.keyboard === false
+        ? null
+        : new KeyboardDriver(
+            {
+              onCommand: this._handleKeyboardCommand.bind(this),
+              onModifiersChange: (modifiers) => {
+                this._modifiers = modifiers;
+              },
+            },
+            { disabled: false, surface: canvas }
+          );
 
     // Create history driver
     this._historyDriver = new HistoryDriver<DrawShape[]>();
@@ -529,7 +545,7 @@ export class Doodl {
    */
   destroy(): void {
     this._mouseDriver.destroy();
-    this._keyboardDriver.destroy();
+    this._keyboardDriver?.destroy();
     this._renderDriver.destroy();
     this._selectionDriver?.destroy();
     this._selectionDriver = null;
@@ -910,14 +926,28 @@ export class Doodl {
           return true;
         }
         return false;
-      case "escape":
+      case "escape": {
         // First try controller's onKeyDown
         if (this._delegateKeyToController("Escape")) {
           return true;
         }
-        // Fallback: cancel current operation (also in readOnly)
+        // Fallback: cancel current operation (also in readOnly). Escape is
+        // ours only when there was something to cancel: a gesture (a pointer
+        // press, a drag), a preview (a polygon under way) or a selection.
+        // Otherwise it belongs to the page (a dialog, a menu), so we report
+        // false and the driver leaves the event alone.
+        const gesture =
+          this._mouseDriver.isActive() ||
+          this._dragging ||
+          this._previewShape !== null;
         this._cancelCurrentOperation();
-        return true;
+        if (gesture) return true; // the selection stays, as it always did
+        if (this._selectedIds.size > 0) {
+          this._setSelection([]);
+          return true;
+        }
+        return false;
+      }
     }
   }
 
@@ -1701,7 +1731,7 @@ export class Doodl {
     this._readOnly = readOnly;
     // Keep drivers enabled so click-to-select still works
     this._mouseDriver.setDisabled(false);
-    this._keyboardDriver.setDisabled(false);
+    this._keyboardDriver?.setDisabled(false);
     this._cancelCurrentOperation();
     if (readOnly && this._tool !== "select") {
       this.setTool("select");

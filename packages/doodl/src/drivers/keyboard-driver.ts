@@ -5,8 +5,10 @@
  * and command detection (undo, redo, delete, escape).
  *
  * Commands are never claimed while focus is in an editable field
- * (input / textarea / select / contenteditable) so Backspace, Escape,
- * and Ctrl+Z keep their native text-editing behavior.
+ * (input / textarea / select / contenteditable / a text role / a closed
+ * shadow root) so Backspace, Escape, and Ctrl+Z keep their native
+ * text-editing behavior. With a `surface`, keys aimed at other elements of
+ * the host page (links, buttons, a site dialog) are left alone too.
  */
 
 import type { DrawModifiers } from "../types/input";
@@ -43,11 +45,28 @@ export interface KeyboardDriverOptions {
   target?: EventTarget;
   /** Whether keyboard input is disabled */
   disabled?: boolean;
+  /**
+   * The drawing surface (the canvas). When given, the driver acts only on keys
+   * aimed at the surface, the document (window, document, body, html) or an
+   * element inside the surface's parent (its container). A key aimed at any
+   * other element (a site's link, button, dialog) is left alone: no command,
+   * no preventDefault. When the surface's parent is body or html, the surface
+   * is the whole scope (the page is not the container).
+   */
+  surface?: Element;
 }
+
+/** Roles whose elements take typed text, so keys stay with them. */
+const TEXT_ROLES = new Set(["textbox", "searchbox", "combobox"]);
 
 /**
  * True when keyboard events should stay with a text field / form control
  * instead of becoming canvas commands (delete selection, undo shapes, …).
+ *
+ * Editable: input, textarea, select, contenteditable (also "plaintext-only"),
+ * an element with role textbox, searchbox or combobox, and a custom element
+ * with a shadow root we cannot see into (a closed one: `shadowRoot` is null),
+ * since the event is retargeted to that host and the field inside is hidden.
  *
  * Duck-typed so unit tests can run without a full DOM implementation.
  */
@@ -56,6 +75,7 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   const el = target as {
     tagName?: string;
     isContentEditable?: boolean;
+    shadowRoot?: unknown;
     getAttribute?: (name: string) => string | null;
   };
   const tag = el.tagName?.toUpperCase();
@@ -66,7 +86,41 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   // Engines without isContentEditable (jsdom): read the attribute. "" and
   // "true" and "plaintext-only" make the element editable, "false" does not.
   const attr = el.getAttribute?.("contenteditable");
-  return attr === "" || attr === "true" || attr === "plaintext-only";
+  if (attr === "" || attr === "true" || attr === "plaintext-only") return true;
+  // ARIA text roles: the first token of the role list is the one that counts.
+  const role = el.getAttribute?.("role")?.trim().toLowerCase().split(/\s+/)[0];
+  if (role && TEXT_ROLES.has(role)) return true;
+  // A custom element whose shadow root is closed (or absent): its inner field
+  // is out of sight, so treat the host as the field.
+  return tag !== undefined && tag.includes("-") && el.shadowRoot === null;
+}
+
+/**
+ * True when the key event is aimed at something doodl may handle: the
+ * drawing surface, the document (window, document, body, html), or an element
+ * inside the surface's container (its parent element, unless that is body or
+ * html). The path is the composed path, so elements in open shadow roots count.
+ *
+ * With no surface, everything is in scope (the driver on its own, as before).
+ */
+export function isKeyboardEventInScope(
+  event: Event,
+  surface: Element | undefined
+): boolean {
+  if (!surface) return true;
+  const path =
+    typeof event.composedPath === "function" ? event.composedPath() : [];
+  const target = path[0] ?? event.target;
+  if (target === surface) return true;
+  const tag = (target as { tagName?: string } | null)?.tagName?.toUpperCase();
+  // window and document have no tagName; body and html are "the page"
+  if (tag === undefined || tag === "BODY" || tag === "HTML") return true;
+  const container = surface.parentElement;
+  const containerTag = container?.tagName.toUpperCase();
+  if (!container || containerTag === "BODY" || containerTag === "HTML") {
+    return false;
+  }
+  return path.includes(container);
 }
 
 /**
@@ -94,6 +148,7 @@ export class KeyboardDriver {
   private _target: EventTarget;
   private _callbacks: KeyboardDriverCallbacks;
   private _disabled: boolean;
+  private _surface: Element | undefined;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -107,6 +162,7 @@ export class KeyboardDriver {
     this._target = options.target ?? window;
     this._callbacks = callbacks;
     this._disabled = options.disabled ?? false;
+    this._surface = options.surface;
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -175,6 +231,12 @@ export class KeyboardDriver {
     // Leave text editing alone — preventDefault on Backspace/Esc/Ctrl+Z here
     // would break find bars and every other input while a canvas is mounted.
     if (isEditableKeyboardTarget(getKeyboardEventTarget(event))) {
+      return;
+    }
+
+    // Keys aimed at the host page's own focused elements (a link, a button, a
+    // site dialog) are not ours: no command, no preventDefault.
+    if (!isKeyboardEventInScope(event, this._surface)) {
       return;
     }
 
