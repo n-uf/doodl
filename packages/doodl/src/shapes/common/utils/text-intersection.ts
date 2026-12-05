@@ -429,11 +429,11 @@ const LINE_TOUCH_RATIO = 0.5;
 const WORD_TAKE_RATIO = 0.5;
 
 /**
- * Edge characters dropped from the extracted text: spaces, `: ; , . ! ?`, an
- * ellipsis, dashes, bullets.
+ * Edge characters dropped from the extracted text: spaces, `: ; , . ! ?` (also
+ * their ideographic and full-width forms), an ellipsis, dashes, bullets.
  */
 const EDGE_CLASS =
-  "[\\s:;,.!?\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
+  "[\\s:;,.!?\\u3001\\u3002\\uff0c\\uff01\\uff1f\\uff1a\\uff1b\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
 const LEADING_EDGE = new RegExp(`^${EDGE_CLASS}+`);
 const TRAILING_EDGE = new RegExp(`${EDGE_CLASS}+$`);
 
