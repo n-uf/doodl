@@ -5,7 +5,10 @@
  * `PageAnnotationLayer` share.
  *
  * With the text tool a click opens the editor at the click point (new text, in
- * the instance's text style as of that click); a double-click on placed text
+ * the instance's text style as of that click). A mouse click opens it on
+ * pointerdown; a touch or pen tap on pointerup, at the pointerdown point, when
+ * the pointer moved 8 px or less (a swipe that scrolls the page opens nothing,
+ * so a phone's keyboard does not rise). A double-click on placed text
  * opens it on that text (it keeps its id, font, width and rotation: only the
  * words change); Enter commits, Escape cancels and puts the text back.
  *
@@ -44,6 +47,22 @@ interface TextEditSession extends TextEditorState {
   textStyle: TextStyle;
   shape?: TextShape;
 }
+
+/** A press of a finger or pen with the text tool: it opens the editor if it ends as a tap */
+interface TextPress {
+  pointerId: number;
+  /** Where it went down, in client px (to measure the drift) */
+  clientX: number;
+  clientY: number;
+  /** Where it went down, in canvas units (where the editor opens) */
+  point: Point;
+}
+
+/** A press that moves farther than this (CSS px) is a swipe, not a tap */
+const TAP_SLOP = 8;
+
+const strayed = (press: TextPress, e: React.PointerEvent): boolean =>
+  Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > TAP_SLOP;
 
 /** The text style a placed text shape has (what the editor renders it with) */
 function textStyleOfShape(shape: TextShape): TextStyle {
@@ -140,25 +159,89 @@ export function useTextEditing(
     []
   );
 
+  // Open the editor for new text at `point`, in the text style as of now
+  const openNewText = useCallback((point: Point) => {
+    setTextEditState({
+      position: point,
+      textStyle: optionsRef.current.getTextStyle(),
+    });
+  }, []);
+
+  // A touch or pen press that may become a tap (see `handlePointerUp`)
+  const pressRef = useRef<TextPress | null>(null);
+  // The overlay is gone (another tool, an editor open): so is its press
+  useLayoutEffect(() => {
+    if (!isTextTool || textEditState) pressRef.current = null;
+  }, [isTextTool, textEditState]);
+
   // Handle pointer down - intercept BEFORE core doodl handles it for text tool
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       // Only intercept for text tool when not currently editing
       if (!isTextTool || textEditState) return;
 
-      // Prevent the core doodl PointerDriver from handling this
+      // Prevent the core doodl PointerDriver from handling this (and, for a
+      // touch, the mouse events the browser would fire after the tap)
       e.stopPropagation();
       e.preventDefault();
 
-      const point = getCanvasPoint(e);
-      // New text takes the instance's text style, as of now
-      setTextEditState({
-        position: point,
-        textStyle: optionsRef.current.getTextStyle(),
-      });
+      if (e.pointerType !== "touch" && e.pointerType !== "pen") {
+        // A click opens the editor at once. (A synthetic event with no
+        // `pointerType` is treated as the mouse, as it was before.)
+        openNewText(getCanvasPoint(e));
+        return;
+      }
+
+      // Touch and pen: a press may be the start of a swipe (the page scrolls)
+      // or of a pinch, and an editor opened now would take focus and raise the
+      // keyboard. Wait for the pointerup of a press that stayed put.
+      if (pressRef.current) {
+        // A second finger: a gesture, not a tap
+        pressRef.current = null;
+        return;
+      }
+      if (!e.isPrimary) return;
+      pressRef.current = {
+        pointerId: e.pointerId,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        point: getCanvasPoint(e),
+      };
+      // A pen has no implicit capture: keep its moves and its pointerup here
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // an unknown or released pointer: its events still reach the overlay
+      }
     },
-    [isTextTool, textEditState, getCanvasPoint]
+    [isTextTool, textEditState, getCanvasPoint, openNewText]
   );
+
+  // A press that strays too far is a swipe: no tap
+  const handlePointerMove = useCallback((e: React.PointerEvent) => {
+    const press = pressRef.current;
+    if (press?.pointerId === e.pointerId && strayed(press, e)) {
+      pressRef.current = null;
+    }
+  }, []);
+
+  // A tap (touch or pen) opens the editor on pointerup, at the pointerdown
+  // point. The editor takes focus in this event, which is what lets a phone
+  // raise its keyboard.
+  const handlePointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      const press = pressRef.current;
+      if (!press || press.pointerId !== e.pointerId) return;
+      pressRef.current = null;
+      if (!strayed(press, e)) openNewText(press.point);
+    },
+    [openNewText]
+  );
+
+  // The browser took the touch (to scroll, say): no tap
+  const handlePointerCancel = useCallback((e: React.PointerEvent) => {
+    if (pressRef.current?.pointerId === e.pointerId) pressRef.current = null;
+  }, []);
 
   // Handle double-click to edit existing text shape
   const onDoubleClick = useCallback(
@@ -263,6 +346,9 @@ export function useTextEditing(
           ...overlayStyle,
         }}
         onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
       />
     ) : null;
 
