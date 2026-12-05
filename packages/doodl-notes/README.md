@@ -65,12 +65,26 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 ## Use it
 
-1. Press Alt+Shift+D (or "Add a note"), and draw with the pen, oval or box. Escape leaves draw mode.
-2. Press "Save note" (or Enter), type a comment, press "Add note" (or Ctrl/Cmd+Enter).
-3. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
+1. Press Alt+Shift+D (or "Add a note"; its tooltip names the key), pick a colour, and draw one mark: a pen stroke, an
+   oval or a box (P, O and B pick the tool). Escape leaves draw mode. The tool and the colour you chose stay chosen for
+   the next note.
+2. The mark is the note: the comment box opens as soon as the stroke ends. Type a comment and press "Add note" (the
+   main button, on the right; or Ctrl/Cmd+Enter). "Discard" (on the left; or Escape) drops the mark. One note is one
+   mark; a notes file with several marks in a note still loads and is drawn.
+3. Click a note's numbered badge to open it: its comment and status, its colour, and Edit (the comment box, with
+   "Cancel" on the left and "Save" on the right), Delete (at once, with an "Undo" in the status line for a few seconds)
+   and Close (Escape). A note from a share link can be opened and read, not changed. The "Notes (N)" button lists every
+   note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
+   changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
+4. Once there are notes, "Copy for agent" copies the brief to the clipboard. "Download brief" saves it as a
    `.agent-brief.md` file, "Download notes" saves the notes as a `*.doodl-notes.json` file, and "Copy link" copies a
    link that opens the notes on the page (see "Share by a link").
-4. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
+5. "Import notes" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
+
+A note has one of six colours (red, orange, green, blue, purple, pink), chosen in the draw bar before drawing or changed
+in the open note. It is the optional `color` field of the note in the notes JSON, as `#rrggbb`: a note without one (an
+older file, an older share link) is red, and a value that is not `#rrggbb` reads as red. It is kept by export, import
+and share links. (The agent brief does not mention it.)
 
 To note a piece of text instead of drawing, press "Highlight text" (the button stays pressed while the mode is on),
 select the words on the page as you always do, and let go of the mouse: the selection becomes a **highlight note**
@@ -122,9 +136,9 @@ Each note is found on the page again when it loads and after every reflow. What 
   recorded kind and size.
 - `moved`: the element is where it was, but what it says has changed. Drawn on it, with a "page changed here" tag.
 - `lost`: not found. The note is **never dropped**: it is drawn dashed where it was recorded (its place in the
-  document, scaled by the window width over the width it was drawn at), listed in the "Not shown here" panel with its
-  comment, and still exported (with `status: "lost"`). Notes made by a newer doodl that this version cannot show
-  (an unknown `kind` or `mode`) are listed there too, and written back unchanged on export.
+  document, scaled by the window width over the width it was drawn at), marked "not found" in the "Notes" list (the
+  button says how many) with its comment, and still exported (with `status: "lost"`). Notes made by a newer doodl that
+  this version cannot show (an unknown `kind` or `mode`) are listed there too, and written back unchanged on export.
 - A note with a late anchor (an element that only exists after the page's script ran) is looked for again every
   250 ms for about 2 s before it counts as lost. After that, any change to the page that brings the element back finds
   it again by itself.
@@ -200,8 +214,8 @@ The notes JSON is attached under it.
   `stopDrawing()`, `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,
   `downloadBrief()`, `downloadNotes()`, `getLink()` (the share link, or `undefined` with no notes or over 8,000
   characters), `copyLink()`, `importNotes(text)`, `save()`, `unmount()`.
-  `state` is `idle`, `drawing`, `highlighting` (waiting for a selection), `commenting` or `importing` (the import panel
-  is open).
+  `state` is `idle`, `drawing`, `highlighting` (waiting for a selection), `commenting`, `importing` (the import panel
+  is open) or `viewing` (the list of notes, or one open note, is shown).
 - While idle it costs the page nothing: the host is a zero-size, click-through element, no page style is changed, no
   `history` is patched (a share link's fragment is removed with one `replaceState` at mount), the only key listener on the window is the toggle key's `keydown` (none with
   `toggleKey: false`), and nothing runs per frame. The path check is one timer every 500 ms.

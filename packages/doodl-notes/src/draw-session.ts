@@ -1,8 +1,12 @@
 /**
  * The draw session: one viewport-fixed canvas with a core instance that lives
  * only while someone is drawing. The overlay creates it when draw mode starts
- * and destroys it on commit (so the core's window key listener is gone before
- * the comment field opens).
+ * and destroys it once a mark is made (so the core's window key listener is gone
+ * before the comment field opens).
+ *
+ * One note is one mark: an oval, a box or a pen stroke. The stroke that ends is the mark: `onDone` is called at
+ * once, and the comment box opens. The tool and the colour chosen in the bar are kept by the overlay (`prefs()`)
+ * for the next note.
  *
  * Marks are kept in viewport px. The three rules for a page that scrolls:
  *
@@ -30,30 +34,41 @@
 import { createDoodl, getShapeBounds, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
+import { DEFAULT_COLOR, swatches } from "./palette";
 import { scrollersAt, scrolls } from "./scroll";
+import { action } from "./ui";
 
 export const STROKE_CANCELLED = "Stroke cancelled: the page scrolled";
 
-const TOOLS: { tool: DrawTool; label: string }[] = [
-  { tool: "freehand", label: "Pen" },
-  { tool: "ellipse", label: "Oval" },
-  { tool: "rect", label: "Box" },
+/** The tools, each with the key that picks it while drawing. */
+const TOOLS: { tool: DrawTool; label: string; key: string }[] = [
+  { tool: "freehand", label: "Pen", key: "p" },
+  { tool: "ellipse", label: "Oval", key: "o" },
+  { tool: "rect", label: "Box", key: "b" },
 ];
 
 /** A plain outline: marks must not hide the page content they point at. */
 export const MARK_STYLE: ShapeStyle = {
   fill: "none",
-  stroke: "#e5484d",
+  stroke: DEFAULT_COLOR,
   strokeWidth: 3,
   strokeOpacity: 1,
   blendMode: "normal",
 };
 
+/** What the bar had chosen: kept for the next note. */
+export interface DrawPrefs {
+  tool: DrawTool;
+  color: string;
+}
+
 export interface DrawSessionOptions {
   doc: Document;
   /** Where the canvas and the toolbar go: the overlay's shadow root. */
   root: ShadowRoot;
-  /** The "Save note" button or the Enter key. */
+  /** The tool and the colour the bar starts with (default: the pen, red). */
+  prefs?: DrawPrefs;
+  /** A mark was drawn: the note is made. */
   onDone(): void;
   /** The "Cancel" button. (Escape is read by the overlay's own key listener.) */
   onCancel(): void;
@@ -61,7 +76,11 @@ export interface DrawSessionOptions {
 
 export interface DrawSession {
   readonly canvas: HTMLCanvasElement;
-  /** The marks in viewport px, after any pending scroll shift is applied. */
+  /** The tool and the colour now chosen. */
+  prefs(): DrawPrefs;
+  /** Pick a tool by its key (`p`, `o`, `b`). False when the key is none of them. */
+  pick(key: string): boolean;
+  /** The mark in viewport px, after any pending scroll shift is applied. */
   shapes(): DrawShape[];
   /** The canvas's logical size: the viewport. */
   size(): { width: number; height: number };
@@ -84,34 +103,40 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: "draw", width, height });
   root.append(canvas);
 
+  const chosen: DrawPrefs = { tool: "freehand", color: DEFAULT_COLOR, ...options.prefs };
   const doodl: Doodl = createDoodl(canvas, {
-    initialTool: "freehand",
-    initialStyle: { ...MARK_STYLE },
+    initialTool: chosen.tool,
+    initialStyle: { ...MARK_STYLE, stroke: chosen.color },
     boundsPolicy: "allow",
   });
   doodl.setDimensions(width, height);
 
-  // ── Toolbar ──
-  const toolButtons = TOOLS.map(({ tool, label }) => {
+  // ── Toolbar: the tools, the colours, and the way out ──
+  const choose = (tool: DrawTool): void => {
+    doodl.setTool(tool);
+    chosen.tool = tool;
+    for (const button of toolButtons) button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+  };
+  const toolButtons = TOOLS.map(({ tool, label, key }) => {
     const button = el<HTMLButtonElement>(doc, "button", {
       type: "button",
       textContent: label,
-      onclick: () => {
-        doodl.setTool(tool);
-        for (const other of toolButtons) other.setAttribute("aria-pressed", String(other === button));
-      },
+      title: `${label} (${key.toUpperCase()})`,
+      onclick: () => choose(tool),
     });
     button.dataset.tool = tool;
-    button.setAttribute("aria-pressed", String(tool === "freehand"));
+    button.setAttribute("aria-pressed", String(tool === chosen.tool));
     return button;
   });
-  const done = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Save note", onclick: () => options.onDone() });
-  done.dataset.action = "done";
-  const cancel = el<HTMLButtonElement>(doc, "button", { type: "button", textContent: "Cancel", onclick: () => options.onCancel() });
+  const colors = swatches(doc, chosen.color, (color) => {
+    chosen.color = color;
+    doodl.setStyle({ stroke: color });
+  });
+  const cancel = action(doc, "Cancel", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
   cancel.dataset.action = "cancel";
   const status = el<HTMLSpanElement>(doc, "span", { className: "status" });
   status.setAttribute("role", "status");
-  const bar = el<HTMLDivElement>(doc, "div", { className: "bar" }, ...toolButtons, done, cancel, status);
+  const bar = el<HTMLDivElement>(doc, "div", { className: "bar" }, ...toolButtons, colors, cancel, status);
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "Draw a note");
   root.append(bar);
@@ -222,6 +247,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       strokeActive = false;
       syncToScroll();
       hold();
+      // One note is one mark: the stroke that ended is it.
+      if (doodl.getAllShapes().length > 0) options.onDone();
     }, 0);
   };
   function onMouseUp(): void {
@@ -230,6 +257,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
 
   const onMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || strokeActive) return;
+    // A mark that could not be made a note (nothing of it inside the window) does not stay to join the next one.
+    if (doodl.getAllShapes().length > 0) doodl.setShapes([]);
     syncToScroll();
     strokeActive = true;
     stroke = { scroll: { x: win.scrollX, y: win.scrollY }, before: doodl.getAllShapes() };
@@ -245,6 +274,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
 
   return {
     canvas,
+    prefs: () => ({ ...chosen }),
+    pick(key) {
+      const found = TOOLS.find((entry) => entry.key === key.toLowerCase());
+      if (found) choose(found.tool);
+      return found !== undefined;
+    },
     shapes() {
       syncToScroll();
       return doodl.getShapes();

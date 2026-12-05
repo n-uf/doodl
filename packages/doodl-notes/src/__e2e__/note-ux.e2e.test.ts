@@ -1,0 +1,447 @@
+/**
+ * The note's everyday use, in real Chromium with real input: one mark per note, its colour, opening a note from its
+ * badge (read, edit, recolour, delete with Undo), the list of notes, the read-only view of a shared note, the
+ * shortcut hints, and both colour schemes. See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+interface Handle {
+  state: string;
+  getDocument(): { notes: Array<Record<string, any>> };
+  getLink(): Promise<string | undefined>;
+  importNotes(text: string): { ok: boolean; added: number; message: string };
+}
+/** (The handle is typed here, not on `Window`: the other e2e files declare theirs, and the declarations would clash.) */
+type W = Window & { overlay?: Handle };
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+describe("the note's everyday use", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(path = "", colorScheme: "light" | "dark" = "light") {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
+    contexts.push(context);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto(tryout.url + path);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    return { page, errors };
+  }
+
+  const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
+  const notes = (page: Page) => page.evaluate(() => (window as W).overlay!.getDocument().notes);
+  /** Wait until autosave holds this (the notes it has stored, as a test on them). */
+  const savedWhere = (page: Page, test: (stored: Array<Record<string, any>>) => boolean) =>
+    page.waitForFunction(
+      (source) => {
+        const raw = localStorage.getItem("doodl-notes:notes:/");
+        return raw !== null && (0, eval)(source)(JSON.parse(raw).notes);
+      },
+      test.toString(),
+    );
+  const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
+  /** The element of the overlay that has the focus, as `tag.class`. */
+  const focused = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement;
+      return active ? `${active.localName}.${active.className}` : null;
+    });
+
+  async function startDrawing(page: Page): Promise<void> {
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+  }
+
+  /** One pen loop round an element. */
+  async function loop(page: Page, target: Locator, pad = 14): Promise<void> {
+    const box = (await target.boundingBox())!;
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    const [rx, ry] = [box.width / 2 + pad, box.height / 2 + pad];
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+    }
+    await page.mouse.up();
+  }
+
+  /** Draw a note round the element (the tool and colour as chosen) and add it with this comment. */
+  async function addNote(page: Page, target: Locator, comment: string): Promise<void> {
+    await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await startDrawing(page);
+    await loop(page, target);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill(comment);
+    await page.locator('.comment button[type="submit"]').click();
+    await waitState(page, "idle");
+  }
+
+  it("makes one mark a note: the comment box opens at once, and the tool and colour stay for the next note", async () => {
+    const { page, errors } = await open();
+    await cta(page).scrollIntoViewIfNeeded();
+    await startDrawing(page);
+    await page.locator('[data-tool="rect"]').click();
+    await page.locator('.swatch[title="Blue"]').click();
+    const box = (await cta(page).boundingBox())!;
+    await page.mouse.move(box.x - 8, box.y - 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 8, box.y + box.height + 8, { steps: 6 });
+    await page.mouse.up();
+    // No "Save note" step: the box is open, and there is no such button.
+    await waitState(page, "commenting");
+    expect(await page.locator('button[data-action="done"]').count()).toBe(0);
+    await page.keyboard.type("Frame it");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+
+    const [note] = await notes(page);
+    expect(note!.shapes).toHaveLength(1);
+    expect(note!.shapes[0].type).toBe("rect");
+    expect(note!.shapes[0].style.stroke).toBe("#0090ff");
+    expect(note!.color).toBe("#0090ff");
+    expect(await page.locator(".note .badge").evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(0, 144, 255)");
+
+    // The next note starts with the same tool and colour.
+    await startDrawing(page);
+    expect(await page.locator('[data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+    expect(await page.locator('.swatch[title="Blue"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("Escape");
+    expect(await state(page)).toBe("idle");
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves a red note without a color field, and picks the pen, the oval and the box by their keys", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Red is the default");
+    const [note] = await notes(page);
+    expect("color" in note!).toBe(false);
+    expect(note!.shapes[0].style.stroke).toBe("#e5484d");
+
+    await startDrawing(page);
+    await page.keyboard.press("o");
+    expect(await page.locator('[data-tool="ellipse"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("b");
+    expect(await page.locator('[data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("p");
+    expect(await page.locator('[data-tool="freehand"]').getAttribute("aria-pressed")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("writes the shortcuts on the buttons and in the tooltips", async () => {
+    const { page } = await open();
+    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add a note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    await startDrawing(page);
+    expect(await page.locator('[data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
+    expect(await page.locator('[data-tool="ellipse"]').getAttribute("title")).toBe("Oval (O)");
+    expect(await page.locator('[data-tool="rect"]').getAttribute("title")).toBe("Box (B)");
+    expect(await page.locator('button[data-action="cancel"]').textContent()).toBe("CancelEsc");
+    await page.keyboard.press("Escape");
+    // The key named in the options is the one written.
+    await page.addScriptTag({ url: "/overlay.js" });
+    const label = await page.evaluate(() => {
+      (window as any).doodlNotesApi.unmount();
+      (window as any).doodlNotesApi.mount({ toggleKey: "Ctrl+." });
+      return document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".launcher")!.getAttribute("title");
+    });
+    expect(label).toMatch(/^Add a note \((Ctrl\+\.|⌃\.)\)$/);
+  });
+
+  it("opens a note from its badge, and Escape closes it and gives the focus back", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Make this stand out");
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    const card = page.locator(".card");
+    expect(await card.locator(".head").textContent()).toBe("Note 1");
+    expect(await card.locator("p").textContent()).toBe("Make this stand out");
+    // Edit is the main button, on the right; Close is quiet, and Delete is on the far left.
+    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "CloseEsc", "Edit"]);
+    expect(await focused(page)).toBe("button.primary");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await card.count()).toBe(0);
+    expect(await focused(page)).toBe("button.badge");
+
+    // The badge is a button: the keyboard opens it, too.
+    await page.keyboard.press("Enter");
+    await waitState(page, "viewing");
+    await card.getByRole("button", { name: /^Close/ }).click();
+    await waitState(page, "idle");
+    expect(errors).toEqual([]);
+  });
+
+  it("edits the comment in the same box: Cancel on the left, Save on the right, Escape and Cancel keep the old text", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Old words");
+    await page.locator(".badge").click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    const field = page.locator(".card textarea");
+    expect(await field.inputValue()).toBe("Old words");
+    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.className))).toEqual(["quiet", "primary"]);
+    expect(await page.locator(".card .actions button").first().textContent()).toBe("CancelEsc");
+    await field.fill("Changed my mind");
+    await page.getByRole("button", { name: /^Cancel/ }).click();
+    expect(await page.locator(".card p").textContent()).toBe("Old words");
+    expect((await notes(page))[0]!.comment).toBe("Old words");
+
+    // Escape leaves the edit (not the note); the second Escape closes the note.
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card textarea").fill("Never saved");
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".card p").textContent()).toBe("Old words");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+
+    // Save, with the button and with Ctrl+Enter.
+    await page.locator(".badge").click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card textarea").fill("New words");
+    await page.locator('.card button[type="submit"]').click();
+    expect(await page.locator(".card p").textContent()).toBe("New words");
+    expect(await focused(page)).toBe("button.primary");
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card textarea").fill("Newest words");
+    await page.keyboard.press("Control+Enter");
+    expect(await page.locator(".card p").textContent()).toBe("Newest words");
+    expect(await state(page)).toBe("viewing");
+    expect((await notes(page))[0]!.comment).toBe("Newest words");
+    // It is saved: the same id, the same time.
+    await savedWhere(page, (stored) => stored[0]!.comment === "Newest words");
+    expect(errors).toEqual([]);
+  });
+
+  it("changes the colour of an open note, and keeps it in the saved file and the marks", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Colour me");
+    await page.locator(".badge").click();
+    expect(await page.locator('.card .swatch[aria-pressed="true"]').getAttribute("title")).toBe("Red");
+    await page.locator('.card .swatch[title="Green"]').click();
+    const [note] = await notes(page);
+    expect(note!.color).toBe("#30a46c");
+    expect(note!.shapes[0].style.stroke).toBe("#30a46c");
+    expect(await page.locator(".note .badge").evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(48, 164, 108)");
+    expect(await page.locator(".card .dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(48, 164, 108)");
+    await savedWhere(page, (stored) => stored[0]!.color === "#30a46c");
+    // The marks are drawn in it.
+    const ink = await page.locator(".note canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let green = 0;
+      let red = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! > 200 && data[i + 1]! > 120 && data[i]! < 80) green++;
+        if (data[i + 3]! > 200 && data[i]! > 200 && data[i + 1]! < 100) red++;
+      }
+      return { green, red };
+    });
+    expect(ink.green).toBeGreaterThan(50);
+    expect(ink.red).toBe(0);
+    // Back to red: the field is gone again.
+    await page.locator('.card .swatch[title="Red"]').click();
+    expect("color" in (await notes(page))[0]!).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("deletes at once and offers Undo in the status line, which puts the note back where it was", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "First");
+    await addNote(page, page.locator("h2#pricing"), "Second");
+    expect((await notes(page)).map((n) => n.comment)).toEqual(["First", "Second"]);
+
+    await page.locator(".badge").first().click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    // No confirm box: the note is gone, the box is closed, and the status line says so.
+    expect(await page.locator(".card").count()).toBe(0);
+    expect((await notes(page)).map((n) => n.comment)).toEqual(["Second"]);
+    const toast = page.locator(".toast");
+    expect(await toast.textContent()).toBe("Note 1 deleted.Undo");
+    expect(await state(page)).toBe("idle");
+    await savedWhere(page, (stored) => stored.length === 1);
+
+    await toast.getByRole("button", { name: "Undo" }).click();
+    expect((await notes(page)).map((n) => n.comment)).toEqual(["First", "Second"]);
+    await savedWhere(page, (stored) => stored.length === 2);
+
+    // The last note too: nothing comes back after a reload.
+    await page.locator(".badge").first().click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await page.locator(".badge").first().click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    expect(await notes(page)).toHaveLength(0);
+    await savedWhere(page, (stored) => stored.length === 0);
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    expect(await notes(page)).toHaveLength(0);
+    expect(await page.locator(".note").count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("lists the notes, and picking one scrolls to it and opens it", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Make the button stand out");
+    await addNote(page, page.locator("h1"), "A very long comment that goes on and on and on about the title of this page, and would not fit in a row of the list");
+    await page.locator('.badge').nth(1).click();
+    await page.locator('.card .swatch[title="Purple"]').click();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    const button = page.locator(".notes-list");
+    expect(await button.textContent()).toBe("Notes (2)");
+    await button.click();
+    await waitState(page, "viewing");
+    const rows = page.locator(".list button");
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).locator("b").textContent()).toBe("1");
+    expect(await rows.nth(0).locator(".snip").textContent()).toBe("Make the button stand out");
+    expect(await rows.nth(1).locator(".dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(142, 78, 198)");
+    // The long comment is cut by the style sheet, not wrapped.
+    expect(await rows.nth(1).locator(".snip").evaluate((s) => s.scrollWidth > s.clientWidth)).toBe(true);
+    expect(await focused(page)).toBe("button.");
+    // The button again closes it.
+    await button.click();
+    await waitState(page, "idle");
+    expect(await page.locator(".list").count()).toBe(0);
+
+    await button.click();
+    await rows.nth(0).click();
+    await page.locator(".card").waitFor();
+    expect(await page.locator(".card .head").textContent()).toBe("Note 1");
+    // Scrolled to it: the button is inside the window.
+    const at = (await cta(page).boundingBox())!;
+    expect(at.y).toBeGreaterThan(0);
+    expect(at.y + at.height).toBeLessThan(900);
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await focused(page)).toBe("button.notes-list");
+    expect(errors).toEqual([]);
+  });
+
+  it("tells a lost note in the list and in the open note", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Where did it go");
+    await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
+    await page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
+    await page.locator(".notes-list").click();
+    expect(await page.locator(".list button .state").textContent()).toBe("not found");
+    await page.locator(".list button").click();
+    await page.locator(".card").waitFor();
+    expect(await page.locator(".card .head").textContent()).toBe("Note 1not found");
+    expect(errors).toEqual([]);
+  });
+
+  it("still loads and draws a saved note that holds several marks, and an older one without a colour", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Two marks now");
+    const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+    const first = doc.notes[0]!;
+    // A note of the old kind: a second mark in the same note, and a stored file that never heard of colours.
+    const shifted = { ...first.shapes[0], id: "extra", points: first.shapes[0].points.map((p: { x: number; y: number }) => ({ ...p, x: p.x + 40 })) };
+    const old: Record<string, any> = { ...first, id: "old-note", comment: "Old kind", shapes: [first.shapes[0], shifted] };
+    delete old.color;
+    const result = await page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify({ ...doc, notes: [first, old] }));
+    expect(result).toMatchObject({ ok: true, added: 1 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note:not([hidden])").length === 2);
+    expect((await notes(page))[1]!.shapes).toHaveLength(2);
+    // The second badge opens it, in the default colour.
+    await page.locator(".badge").nth(1).click();
+    expect(await page.locator(".card p").textContent()).toBe("Old kind");
+    expect(await page.locator(".note .badge").nth(1).evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(229, 72, 77)");
+    expect(errors).toEqual([]);
+  });
+
+  it("opens a note of a share link to read it, with nothing to change", async () => {
+    const maker = await open();
+    await addNote(maker.page, cta(maker.page), "Look at this");
+    const link = (await maker.page.evaluate(() => (window as W).overlay!.getLink()))!;
+    // (Opened as a new visit: the address of the page, with the fragment.)
+    const reader = await open(link.slice(tryout.url.length));
+    await reader.page.locator(".shared").waitFor();
+    await reader.page.locator(".badge").waitFor();
+    await reader.page.locator(".badge").click();
+    const card = reader.page.locator(".card");
+    expect(await card.locator("p").textContent()).toBe("Look at this");
+    expect(await card.locator(".head").textContent()).toContain("shared, read-only");
+    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["CloseEsc"]);
+    expect(await card.locator(".swatch").count()).toBe(0);
+    expect(await reader.page.locator(".card textarea").count()).toBe(0);
+    await reader.page.keyboard.press("Escape");
+    expect(await reader.page.evaluate(() => (window as W).overlay!.getDocument().notes.length)).toBe(0);
+    expect(maker.errors).toEqual([]);
+    expect(reader.errors).toEqual([]);
+  });
+
+  it("closes an open note when the page is pressed, and when another mode starts", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Closing");
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    await page.locator("h1").click();
+    await waitState(page, "idle");
+    expect(await page.locator(".card").count()).toBe(0);
+
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    await page.locator(".launcher").click();
+    await waitState(page, "drawing");
+    expect(await page.locator(".card").count()).toBe(0);
+    await page.keyboard.press("Escape");
+
+    // A note being edited is not lost to a click on the page.
+    await page.locator(".badge").click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card textarea").fill("half typed");
+    await page.locator("h1").click();
+    expect(await state(page)).toBe("viewing");
+    expect(await page.locator(".card textarea").inputValue()).toBe("half typed");
+    expect(errors).toEqual([]);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`reads in the ${scheme} scheme: the main button is filled, the quiet one is not, and the text has contrast`, async () => {
+      const { page, errors } = await open("", scheme);
+      await addNote(page, cta(page), "Colours");
+      await page.locator(".badge").click();
+      const look = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+        return {
+          card: style(".card").backgroundColor,
+          text: style(".card p").color,
+          primary: [style(".card .primary").backgroundColor, style(".card .primary").color],
+          quiet: style(".card .quiet:not(.danger)").backgroundColor,
+        };
+      });
+      const light = scheme === "light";
+      expect(look.card).toBe(light ? "rgb(255, 255, 255)" : "rgb(38, 38, 43)");
+      expect(look.text).toBe(light ? "rgb(27, 27, 31)" : "rgb(241, 241, 244)");
+      // Filled with the text colour, in the page colour: it flips with the scheme.
+      expect(look.primary).toEqual(light ? ["rgb(27, 27, 31)", "rgb(255, 255, 255)"] : ["rgb(241, 241, 244)", "rgb(38, 38, 43)"]);
+      expect(look.quiet).toBe("rgba(0, 0, 0, 0)");
+      expect(errors).toEqual([]);
+    });
+  }
+});
