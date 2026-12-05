@@ -6,6 +6,8 @@
  * (from a share link) shows the text as plain text, with no colours and only "Close": nothing there is saved.
  *
  * The box sits beside the note's badge and follows it while the page (or a panel) scrolls, staying inside the window.
+ * It can be dragged by its header (the grip, the number and the status) or its frame, and keeps the person's move, on
+ * top of where it follows the badge, for as long as it is open (not stored).
  *
  * Esc is the dismiss of whatever the box shows: it leaves the edit, or closes the note (`dismiss`, called by the
  * overlay's own key listener, which sees Escape first).
@@ -14,6 +16,7 @@
 import { commentForm, guardKeys } from "./comment";
 import type { CommentField } from "./comment";
 import { el } from "./dom";
+import { gripFor, movable } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, swatches } from "./palette";
 import { ESCAPE_KEY, action, placeNear } from "./ui";
@@ -57,7 +60,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   let form: CommentField | undefined;
 
   const dot = el<HTMLElement>(doc, "i", { className: "dot" });
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, dot, doc.createTextNode(`Note ${options.number}`));
+  const grip = gripFor(doc, "Move this box");
+  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, doc.createTextNode(`Note ${options.number}`));
   if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status }));
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
@@ -85,8 +89,13 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", `Note ${options.number}`);
   card.style.width = `${WIDTH}px`;
-  // Beside the badge, inside the window: again whenever the box changes its height, or the page scrolls.
-  const place = (): void => placeNear(doc, card, options.near(), WIDTH);
+  const move = movable(card, { grip, handles: [head] });
+  // Beside the badge, inside the window, plus the person's move: again whenever the box changes its height, the page
+  // scrolls or the window is resized.
+  const place = (): void => {
+    placeNear(doc, card, options.near(), WIDTH);
+    move.clamp();
+  };
 
   /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
   function layout(comment: HTMLElement): void {
@@ -135,6 +144,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   };
   // Capturing: a panel's scroll does not bubble, but the window sees it.
   win.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  win.addEventListener("resize", onScroll, { passive: true });
 
   return {
     get editing() {
@@ -154,6 +164,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     destroy() {
       if (frame) win.cancelAnimationFrame(frame);
       win.removeEventListener("scroll", onScroll, true);
+      win.removeEventListener("resize", onScroll);
+      move.destroy();
       card.remove();
     },
   };

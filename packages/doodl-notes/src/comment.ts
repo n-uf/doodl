@@ -22,8 +22,12 @@
  * The same form is the box of a new note ("Discard" on the left, "Add note" on the right) and, inside an open
  * note, the box of an edit ("Cancel", "Save"): the dismiss is on the left and quiet, the main action on the right
  * and filled, each with the shortcut it has.
+ *
+ * The box of a new note has a header (a grip, the note's colour and its name) and moves by it, or by its frame (see
+ * `drag.ts`); it sits beside the mark when it opens and the person's move is kept while it is open (not stored).
  */
 
+import { gripFor, movable } from "./drag";
 import { el } from "./dom";
 import { ESCAPE_KEY, SEND_KEYS, action, isApple, placeNear, sendLabel } from "./ui";
 
@@ -132,20 +136,42 @@ export interface CommentOptions extends CommentFormOptions {
   box: { x: number; y: number; width: number; height: number };
   /** The note's colour: the frame and the focus ring take it. */
   color: string;
+  /** The name in the header ("Note 4"). */
+  title: string;
 }
 
 const WIDTH = 288;
 
 /** Open the field beside a box, as a floating form, with the cursor in it. */
 export function openCommentField(options: CommentOptions): CommentField {
+  const { doc } = options;
+  const win = doc.defaultView as Window;
   const made = commentForm(options);
   const { form } = made;
   form.className = "comment";
   form.setAttribute("aria-label", "Comment on this note");
   form.style.cssText = `width:${WIDTH}px`;
   form.style.setProperty("--c", options.color);
+  // The header is what the box is moved by (with the grip, and the frame).
+  const grip = gripFor(doc, "Move this box");
+  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, el(doc, "i", { className: "dot" }), doc.createTextNode(options.title));
+  form.prepend(head);
   options.root.append(form);
-  placeNear(options.doc, form, options.box, WIDTH);
+  const move = movable(form, { grip, handles: [head] });
+  // Beside the mark, inside the window; the person's move is kept on top of that, and the window's size is minded again.
+  const place = (): void => {
+    placeNear(doc, form, options.box, WIDTH);
+    move.clamp();
+  };
+  place();
+  win.addEventListener("resize", place, { passive: true });
   made.focus();
-  return made;
+  return {
+    ...made,
+    destroy() {
+      win.removeEventListener("resize", place);
+      move.destroy();
+      made.destroy();
+    },
+  };
 }

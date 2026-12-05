@@ -323,7 +323,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let commentField: CommentField | undefined;
   /** What `viewing` shows: an open note, or the list of notes. The element to give the focus back to when it closes. */
   let viewer: NoteView | undefined;
-  let listPanel: { destroy(): void } | undefined;
+  let listPanel: { destroy(): void; clamp(): void } | undefined;
   let opener: HTMLElement | undefined;
   /** The notes deleted last (one, or all), for "Undo" (kept with the path they were on). */
   let deleted: { items: { note: Note; index: number }[]; path: string } | undefined;
@@ -571,7 +571,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   // ── Import: a panel with a file picker and a field for pasted JSON ──
-  let importPanel: { destroy(): void } | undefined;
+  let importPanel: { destroy(): void; clamp(): void } | undefined;
+  // The panels the person may have moved are put back on screen when the dock (which anchors them) moves.
+  clampPanels = () => {
+    listPanel?.clamp();
+    importPanel?.clamp();
+  };
   function closeImport(): void {
     importPanel?.destroy();
     importPanel = undefined;
@@ -1037,6 +1042,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       root,
       box,
       color: colorOf(note),
+      title: `Note ${notes.length + sharedNotes().length + 1}`,
       onSave(comment) {
         note.comment = comment;
         notes.push(note);

@@ -18,6 +18,7 @@
 
 import { guardKeys } from "./comment";
 import { el } from "./dom";
+import { gripFor, movable } from "./drag";
 import { parseNotes } from "./notes";
 import type { NotesDocument } from "./notes";
 import { withoutStatus } from "./storage";
@@ -97,8 +98,13 @@ export interface ImportPanelOptions {
   onClose(): void;
 }
 
-/** The panel: a file picker, a field for pasted JSON, and a line for the result. Returns a way to remove it. */
-export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptions): { destroy(): void } {
+/**
+ * The panel: a header, a file picker, a field for pasted JSON, and a line for the result. It is moved by its header
+ * or its frame (not stored). Returns a way to remove it, and to put it back on screen.
+ */
+export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptions): { destroy(): void; clamp(): void } {
+  const grip = gripFor(doc, "Move the import panel");
+  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode("Import notes"));
   const file = el<HTMLInputElement>(doc, "input", { type: "file", accept: ".json,application/json" });
   const field = el<HTMLTextAreaElement>(doc, "textarea", { rows: 5, placeholder: "Or paste notes JSON here" });
   const message = el<HTMLDivElement>(doc, "div", { className: "status" });
@@ -108,6 +114,7 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
     doc,
     "form",
     { className: "import" },
+    head,
     file,
     field,
     message,
@@ -140,11 +147,14 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
     else message.textContent = "Choose a file or paste JSON first.";
   };
   root.append(form);
+  const move = movable(form, { grip, handles: [head] });
   field.focus({ preventScroll: true });
   return {
     destroy() {
       open = false;
+      move.destroy();
       form.remove();
     },
+    clamp: move.clamp,
   };
 }
