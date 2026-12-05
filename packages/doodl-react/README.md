@@ -72,7 +72,7 @@ size or zoom (`strokeWidth` is then in CSS pixels, and the flag is stored on eac
 Switching back to `"image"` stores new shapes without it again. `shapeStyle` is merged over the
 default style, and a later change of `shapeStyle` (or a style you set with
 `controllerRef.current.setStyle`) only touches the fields it names. Changing `minStrokePx`
-re-attaches the canvas, which starts a fresh undo history (a resize of the container does not).
+redraws the marks in place; the undo history and the selection are kept.
 Hit tolerance and selection handles are constant on screen, so a thin mark is as easy to
 select on a thumbnail as at full size.
 
