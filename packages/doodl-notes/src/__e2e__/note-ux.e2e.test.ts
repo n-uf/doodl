@@ -178,6 +178,50 @@ describe("the note's everyday use", () => {
     expect(label).toMatch(/^Add a note \((Ctrl\+\.|⌃\.)\)$/);
   });
 
+  it("names everything a person using a screen reader or the keyboard meets", async () => {
+    const { page, errors } = await open();
+    // The Highlight button says what it does and how to leave.
+    expect(await page.locator(".highlight").getAttribute("title")).toBe("Select text on the page to highlight it (Esc leaves)");
+    await addNote(page, cta(page), "Named parts");
+
+    // The draw bar's colours are named by their colour, and say which is chosen.
+    await startDrawing(page);
+    for (const name of ["Red", "Orange", "Green", "Blue", "Purple", "Pink"]) {
+      expect(await page.getByRole("button", { name, exact: true }).count(), name).toBe(1);
+    }
+    expect(await page.getByRole("button", { name: "Red", exact: true }).getAttribute("aria-pressed")).toBe("true");
+    expect(await page.getByRole("group", { name: "Colour" }).count()).toBe(1);
+    await page.keyboard.press("Escape");
+
+    // The badge, the list and the open note are named.
+    expect(await page.getByRole("button", { name: "Open note 1" }).count()).toBe(1);
+    await page.locator(".notes-list").click();
+    expect(await page.getByRole("dialog", { name: "Notes" }).count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Open note 1" }).click();
+    expect(await page.getByRole("dialog", { name: "Note 1" }).count()).toBe(1);
+    expect(await page.getByRole("group", { name: "Colour" }).getByRole("button", { name: "Green", exact: true }).count()).toBe(1);
+    await page.keyboard.press("Escape");
+
+    // A highlight's colours add Yellow.
+    await page.evaluate(() => (window as W).overlay!.startHighlighting());
+    await page.evaluate(() => {
+      const text = document.querySelector("article p")!.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 30);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await waitState(page, "commenting");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "idle");
+    await page.getByRole("button", { name: "Open note 2" }).click();
+    expect(await page.getByRole("button", { name: "Yellow", exact: true }).getAttribute("aria-pressed")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
   it("opens a note from its badge, and Escape closes it and gives the focus back", async () => {
     const { page, errors } = await open();
     await addNote(page, cta(page), "Make this stand out");
