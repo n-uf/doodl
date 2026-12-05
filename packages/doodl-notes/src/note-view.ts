@@ -79,7 +79,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   for (const button of buttons) guardKeys(button);
   const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
   // The colours are made once, and keep their own pressed mark.
-  const colors = swatches(doc, colorOf(note), options.onColor, note.kind);
+  const colors = swatches(doc, colorOf(note), options.onColor);
 
   const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head);
   card.setAttribute("role", "dialog");

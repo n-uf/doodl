@@ -8,22 +8,23 @@
 import { el } from "./dom";
 import type { Note, NoteKind } from "./notes";
 
-type Swatch = { name: string; value: string };
+export type Swatch = { name: string; value: string };
 
 export const DEFAULT_COLOR = "#e5484d";
-const YELLOW: Swatch = { name: "Yellow", value: "#ffc800" };
+export const YELLOW = "#ffc53d";
 
-const COLORS: readonly Swatch[] = [
+/** The six colours, in the order of the keys 1 to 6. */
+export const COLORS: readonly Swatch[] = [
   { name: "Red", value: DEFAULT_COLOR },
   { name: "Orange", value: "#f76b15" },
+  { name: "Yellow", value: YELLOW },
   { name: "Green", value: "#30a46c" },
-  { name: "Blue", value: "#0090ff" },
+  { name: "Blue", value: "#3e63dd" },
   { name: "Purple", value: "#8e4ec6" },
-  { name: "Pink", value: "#d6409f" },
 ];
 
 /** What a note of this kind is when it has no colour. */
-export const defaultColor = (kind: NoteKind): string => (kind === "highlight" ? YELLOW.value : DEFAULT_COLOR);
+export const defaultColor = (kind: NoteKind): string => (kind === "highlight" ? YELLOW : DEFAULT_COLOR);
 
 /** The colour a note is shown in. */
 export const colorOf = (note: Pick<Note, "kind" | "color">): string => note.color ?? defaultColor(note.kind);
@@ -40,12 +41,12 @@ export function inkOn(color: string): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 
-/** A row of round swatches, one pressed (`current`). A highlight's row starts with its own yellow. `onPick` gets the chosen `#rrggbb`. */
-export function swatches(doc: Document, current: string, onPick: (color: string) => void, kind: NoteKind = "drawing"): HTMLDivElement {
+/** A row of round swatches, one pressed (`current`). `onPick` gets the chosen `#rrggbb`. */
+export function swatches(doc: Document, current: string, onPick: (color: string) => void): HTMLDivElement {
   const row = el<HTMLDivElement>(doc, "div", { className: "swatches" });
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Colour");
-  const buttons = (kind === "highlight" ? [YELLOW, ...COLORS] : COLORS).map(({ name, value }) => {
+  const buttons = COLORS.map(({ name, value }) => {
     const swatch = el<HTMLButtonElement>(doc, "button", {
       type: "button",
       className: "swatch",
