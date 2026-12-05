@@ -433,7 +433,7 @@ const WORD_TAKE_RATIO = 0.5;
  * their ideographic and full-width forms), an ellipsis, dashes, bullets.
  */
 const EDGE_CLASS =
-  "[\\s:;,.!?\\u3001\\u3002\\uff0c\\uff01\\uff1f\\uff1a\\uff1b\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
+  "[\\s:;,.!?\\u3001\\u3002\\u30fb\\uff0c\\uff01\\uff1f\\uff1a\\uff1b\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
 const LEADING_EDGE = new RegExp(`^${EDGE_CLASS}+`);
 const TRAILING_EDGE = new RegExp(`${EDGE_CLASS}+$`);
 
@@ -595,8 +595,12 @@ function orderLine(chars: MeasuredChar[]): MeasuredChar[] {
 const NO_SPACE_SCRIPT = new RegExp(
   "[\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff\\u3000-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]"
 );
-/** CJK symbols and punctuation, full-width forms. */
-const CJK_PUNCTUATION = new RegExp("[\\u3000-\\u303f\\uff00-\\uffef]");
+/** CJK symbols and punctuation, the katakana middle dot, full-width forms. */
+const CJK_PUNCTUATION = new RegExp("[\\u3000-\\u303f\\u30fb\\uff00-\\uffef]");
+/** Opening marks: 「 『 （ 【 〈 《 〔 “ ‘ ( [ . They belong to the word after them. */
+const OPENING_MARK = new RegExp(
+  "[\\u300c\\u300e\\uff08\\u3010\\u3008\\u300a\\u3014\\u201c\\u2018(\\[]"
+);
 let wordSegmenter: Intl.Segmenter | undefined;
 
 /**
@@ -606,10 +610,11 @@ let wordSegmenter: Intl.Segmenter | undefined;
  *
  * A run with a character of a script written without spaces (Chinese, Japanese,
  * Thai, Lao, Khmer, Myanmar) is cut into its dictionary words by
- * `Intl.Segmenter`: before a word segment that follows a word segment, or CJK
- * or full-width punctuation. Punctuation stays with the word before it (or the
- * one after, at the start), as in Latin text; the edge trim drops it at the end
- * of a text. A Latin run is one word as before, and so is every run when the
+ * `Intl.Segmenter`: before a word segment that follows a word segment, or
+ * punctuation (CJK or full-width, or any mark next to a character of such a
+ * script). Punctuation stays with the word before it, as in Latin text; the edge
+ * trim drops it at the end of a text. An opening mark (「 （ “ ...) is the
+ * exception: it starts the word after it. A Latin run is one word as before, and so is every run when the
  * runtime has no `Intl.Segmenter`. A word cut from a run is `glue`d to the one
  * before it: the text joins them without a space.
  */
@@ -629,13 +634,25 @@ function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
     if (typeof Intl.Segmenter === "function" && NO_SPACE_SCRIPT.test(text)) {
       wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
       let seen = false;
+      let open = false; // the segment before was an opening mark
       let due = false; // a word segment now starts a new word
       for (const { index, segment, isWordLike } of wordSegmenter.segment(text)) {
         if (isWordLike) {
           if (due) add(index);
           seen = due = true;
+          open = false;
+        } else if (OPENING_MARK.test(segment)) {
+          if (seen && !open) add(index);
+          due = false;
+          open = true;
         } else {
-          due = seen && CJK_PUNCTUATION.test(segment);
+          open = false;
+          due =
+            seen &&
+            (CJK_PUNCTUATION.test(segment) ||
+              NO_SPACE_SCRIPT.test(
+                (text[index - 1] ?? "") + (text[index + segment.length] ?? "")
+              ));
         }
       }
     }
