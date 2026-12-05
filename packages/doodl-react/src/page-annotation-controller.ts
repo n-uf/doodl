@@ -18,6 +18,7 @@ import {
   type ShapeStyle,
   type TextStyle,
 } from "@n-uf/doodl";
+import { hideShape, showShape, type HiddenShape } from "./shape-hiding";
 import { initialTextStyle, mergeTextStyleOver } from "./text-style";
 import type {
   PageAnnotationControllerOptions,
@@ -269,24 +270,22 @@ export class PageAnnotationController {
   }
 
   /**
-   * Put a shape back after an edit (the text editor's cancel and commit of
-   * placed text): one undo step as with `asEdit`, but exactly as it was, so a
+   * Take a shape off the canvas while the text editor is open on it: no undo
+   * step, and the selection is kept for `showShape`. Null without a canvas.
+   * @internal
+   */
+  hideShape(id: string): HiddenShape | null {
+    return this._doodl ? hideShape(this._doodl, id) : null;
+  }
+
+  /**
+   * Put a shape hidden by `hideShape` back as it was (the editor's cancel, or
+   * a commit that changed nothing): no undo step and no bounds policy, so a
    * shape past the page edge is not moved.
    * @internal
    */
-  restoreShape(shape: DrawShape): void {
-    const doodl = this._doodl;
-    if (!doodl) {
-      this.addShape(shape);
-      return;
-    }
-    const policy = doodl.getBoundsPolicy();
-    doodl.setBoundsPolicy("allow");
-    try {
-      doodl.addShape(shape);
-    } finally {
-      doodl.setBoundsPolicy(policy);
-    }
+  showShape(hidden: HiddenShape): void {
+    if (this._doodl) showShape(this._doodl, hidden);
   }
 
   /**
