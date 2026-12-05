@@ -121,7 +121,7 @@ describe("the note's everyday use", () => {
     // The frame and the focus ring of the box take the note's colour (blue), not red.
     const frame = await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor);
     const ring = await page.locator(".comment textarea").evaluate((field) => getComputedStyle(field).outlineColor);
-    expect(frame).toBe("rgb(0, 144, 255)");
+    expect(frame).toBe("rgb(62, 99, 221)");
     // The ring is the colour toned toward the text colour, so that it shows on the box in every colour: still blue.
     const [red, , blue] = channels(ring);
     expect(blue! - red!).toBeGreaterThan(80);
@@ -132,9 +132,9 @@ describe("the note's everyday use", () => {
     const [note] = await notes(page);
     expect(note!.shapes).toHaveLength(1);
     expect(note!.shapes[0].type).toBe("rect");
-    expect(note!.shapes[0].style.stroke).toBe("#0090ff");
-    expect(note!.color).toBe("#0090ff");
-    expect(await page.locator(".note .badge").evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(0, 144, 255)");
+    expect(note!.shapes[0].style.stroke).toBe("#3e63dd");
+    expect(note!.color).toBe("#3e63dd");
+    expect(await page.locator(".note .badge").evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(62, 99, 221)");
 
     // The next note starts with the same tool and colour.
     await startDrawing(page);
@@ -189,7 +189,7 @@ describe("the note's everyday use", () => {
 
     // The draw bar's colours are named by their colour, and say which is chosen.
     await startDrawing(page);
-    for (const name of ["Red", "Orange", "Green", "Blue", "Purple", "Pink"]) {
+    for (const name of ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]) {
       expect(await page.getByRole("button", { name, exact: true }).count(), name).toBe(1);
     }
     expect(await page.getByRole("button", { name: "Red", exact: true }).getAttribute("aria-pressed")).toBe("true");
@@ -206,7 +206,7 @@ describe("the note's everyday use", () => {
     expect(await page.getByRole("group", { name: "Colour" }).getByRole("button", { name: "Green", exact: true }).count()).toBe(1);
     await page.keyboard.press("Escape");
 
-    // A highlight's colours add Yellow.
+    // A highlight is yellow by default, and its colour is pressed in the open note.
     await page.evaluate(() => (window as W).overlay!.startHighlighting());
     await page.evaluate(() => {
       const text = document.querySelector("article p")!.firstChild!;
@@ -622,7 +622,7 @@ describe("the note's everyday use", () => {
     });
     await waitState(page, "commenting");
     // The box takes the highlight's colour, too.
-    expect(await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor)).toBe("rgb(255, 200, 0)");
+    expect(await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor)).toBe("rgb(255, 197, 61)");
     await page.locator(".comment textarea").fill("A phrase");
     await page.keyboard.press("Control+Enter");
     await waitState(page, "idle");
@@ -630,21 +630,20 @@ describe("the note's everyday use", () => {
 
     const badge = page.locator(".note .badge");
     const background = () => badge.evaluate((b) => getComputedStyle(b).backgroundColor);
-    expect(await background()).toBe("rgb(255, 200, 0)");
+    expect(await background()).toBe("rgb(255, 197, 61)");
     await page.locator(".notes-list").click();
-    expect(await page.locator(".list .dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(255, 200, 0)");
+    expect(await page.locator(".list .dot").evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(255, 197, 61)");
     await page.keyboard.press("Escape");
 
     await badge.click();
-    // Its row starts with yellow, pressed; picking red stores red, and yellow takes the field away again.
-    expect(await page.locator(".card .swatch").first().getAttribute("title")).toBe("Yellow");
+    // Yellow is pressed in its row; picking red stores red, and yellow takes the field away again.
     expect(await page.locator('.card .swatch[aria-pressed="true"]').getAttribute("title")).toBe("Yellow");
     await page.locator('.card .swatch[title="Red"]').click();
     expect((await notes(page))[0]!.color).toBe("#e5484d");
     expect(await background()).toBe("rgb(229, 72, 77)");
     await page.locator('.card .swatch[title="Yellow"]').click();
     expect("color" in (await notes(page))[0]!).toBe(false);
-    expect(await background()).toBe("rgb(255, 200, 0)");
+    expect(await background()).toBe("rgb(255, 197, 61)");
     expect(errors).toEqual([]);
   });
 
@@ -806,9 +805,9 @@ describe("the note's everyday use", () => {
         await page.keyboard.press("Escape");
         await waitState(page, "idle");
       };
-      const six = ["Red", "Orange", "Green", "Blue", "Purple", "Pink"];
+      const six = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"];
       await check(0, six);
-      await check(1, ["Yellow", ...six]);
+      await check(1, six);
 
       // A lost note's hollow badge: its digits on the overlay's own surface (the badge is filled with it).
       await cta(page).evaluate((button) => button.remove());
