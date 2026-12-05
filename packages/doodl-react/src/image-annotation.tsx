@@ -50,6 +50,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { warnOnce as warnOnceShared } from "./dev-warn";
 import type { PageAnnotationController } from "./page-annotation-controller";
 import { PageAnnotationLayer } from "./page-annotation-layer";
 
@@ -263,21 +264,9 @@ const ASPECT_TOLERANCE = 0.01;
 /** A srcset rendition whose aspect is this close to the first keeps the first's page height. */
 const ASPECT_STABLE = 0.005;
 
-const warned = new Set<string>();
-
-/** A console warning for developers, once per `key`, off in a production build. */
-function warnOnce(key: string, message: string): void {
-  if (warned.has(key)) return;
-  let dev = true;
-  try {
-    dev = process.env.NODE_ENV !== "production";
-  } catch {
-    // no bundler defined it: a plain ES module in a browser, so development
-  }
-  if (!dev) return;
-  warned.add(key);
-  console.warn(`[doodl-react] ImageAnnotation: ${message}`);
-}
+/** A development warning, once per `key`. */
+const warnOnce = (key: string, message: string): void =>
+  warnOnceShared(key, `ImageAnnotation: ${message}`);
 
 const round2 = (n: number): number => {
   const r = Math.round(n * 100) / 100;
