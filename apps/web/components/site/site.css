@@ -33,9 +33,10 @@
   --ds-code-ink: #ece8f1;
   --ds-code-mute: #a8a2b3;
   /* the white nav text sits on the gradient behind this overlay: the three colour spaces need ≥ 4.5:1 for the 12.5px headings, the links and the active row */
-  --ds-nav-bg: rgba(24, 10, 34, 0.42);
-  --ds-nav-on: rgba(255, 255, 255, 0.15);
-  --ds-nav-hover: rgba(255, 255, 255, 0.12);
+  --ds-nav-bg: rgba(24, 10, 34, 0.3);
+  /* on the lighter glass the active and hover rows are darker wells, so the white text keeps its contrast */
+  --ds-nav-on: rgba(16, 8, 24, 0.26);
+  --ds-nav-hover: rgba(16, 8, 24, 0.16);
 }
 .dl.ds[data-theme="dark"],
 .dl.app[data-theme="dark"] {
@@ -95,7 +96,7 @@
   padding: 10px 0 10px 10px;
   color: #fff;
   --nv-ink: #fff;
-  --nv-dim: rgba(255, 255, 255, 0.86);
+  --nv-dim: rgba(255, 255, 255, 0.94);
   --nv-hover: var(--ds-nav-hover, rgba(255, 255, 255, 0.14));
   --nv-on: var(--ds-nav-on, rgba(255, 255, 255, 0.24));
   --nv-line: rgba(255, 255, 255, 0.2);
@@ -801,8 +802,7 @@
 /* in the docs sidebar, under the page list: a quiet glass card like the active row, with one amber dot as its accent.
    Every rule starts at .ds-nav, so the callout above is left alone. */
 .ds .ds-nav .ds-notice {
-  flex: 0 1 auto;
-  min-height: 0;
+  flex: none; /* never squeezed: on short windows the whole panel scrolls instead (max-height block below) */
   padding: 12px 12px 6px;
   border-radius: 14px;
   background: var(--nv-card, rgba(16, 8, 24, 0.2)); /* a slightly darker well, so the small text keeps its contrast */
