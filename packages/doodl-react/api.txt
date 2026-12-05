@@ -15,6 +15,7 @@ value Doodl
 value DoodlComponent
 value GENERIC_FONT_FAMILIES <- @n-uf/doodl
 value GlobalHistoryManager
+value ImageAnnotation
 value PageAnnotationController
 value PageAnnotationLayer
 value PerPageHistoryManager
@@ -54,6 +55,7 @@ type GlobalHistoryEntry
 type HistoryConfig
 type HistoryMode
 type HistoryState
+type ImageAnnotationProps
 type PageAnnotationControllerOptions
 type PageAnnotationEventName
 type PageAnnotationEvents
