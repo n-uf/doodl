@@ -235,6 +235,35 @@ export class PageAnnotationController {
     doodl.setScale(scale);
   }
 
+  /**
+   * Set the scale and the pixel ratio cap together, as a host does when a new
+   * size comes with a new cap that fits it (a very large canvas). The buffer
+   * never has a size that fits neither: it is written once for the new size,
+   * with the lower of the two caps, and only then raised to the new cap. Done
+   * in either order, a shrink would write the new (higher) ratio at the old
+   * (larger) size, and a grow the old (higher) ratio at the new size, which can
+   * pass what a browser allows for a canvas. The selection and the undo history
+   * are kept.
+   * @internal
+   */
+  setScaleAndMaxDevicePixelRatio(
+    scale: number,
+    ratio: number | undefined
+  ): void {
+    const open = (r: number | undefined): number =>
+      r !== undefined && Number.isFinite(r) && r > 0
+        ? r
+        : Number.POSITIVE_INFINITY;
+    const low = Math.min(open(this._maxDevicePixelRatio), open(ratio));
+    // The engine is lowered first when the new cap is the lower one; when the
+    // old one is, it already has it
+    this._doodl?.setMaxDevicePixelRatio(
+      Number.isFinite(low) ? low : undefined
+    );
+    this.setScale(scale);
+    this.setMaxDevicePixelRatio(ratio);
+  }
+
   // ═══════════════════════════════════════════════════════════════
   // SHAPES (always page coordinates externally)
   // ═══════════════════════════════════════════════════════════════
