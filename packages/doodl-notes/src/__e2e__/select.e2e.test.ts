@@ -364,6 +364,115 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect((await notes(page)).length).toBe(1);
   });
 
+  it("cancels a move and a resize with Esc: the marks go back, the selection stays, and the release changes nothing", async () => {
+    const { page, errors } = await open();
+    const corners = await oneNote(page);
+    const saved = JSON.stringify((await notes(page))[0]);
+    await startAdding(page);
+    await page.keyboard.press("v");
+    const grab = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
+    await page.mouse.click(grab.x, grab.y);
+    await page.locator(".card").waitFor();
+    const pin = await box(page.locator(".badge"));
+    const card = await box(page.locator(".card"));
+    const unchanged = async (what: string) => {
+      await page.waitForTimeout(150);
+      expect(JSON.stringify((await notes(page))[0]), `${what}: the note`).toBe(saved);
+      expect(await undo(page).getAttribute("aria-label"), `${what}: no step added`).toBe("Undo: add note 1");
+      // The selection is kept: its box is still open, and the pin and the box are where they were.
+      expect(await page.locator(".card").count(), `${what}: the selection`).toBe(1);
+      expect(await state(page)).toBe("drawing");
+      near((await box(page.locator(".badge"))).x, pin.x, 2);
+      near((await box(page.locator(".badge"))).y, pin.y, 2);
+      near((await box(page.locator(".card"))).x, card.x, 2);
+      near((await box(page.locator(".card"))).y, card.y, 2);
+    };
+
+    // A move.
+    await drag(page, grab, { x: grab.x + 120, y: grab.y + 80 }, false);
+    await page.waitForTimeout(50);
+    near((await box(page.locator(".badge"))).x, pin.x + 120, 5);
+    await page.keyboard.press("Escape");
+    await page.mouse.move(grab.x + 140, grab.y + 90, { steps: 3 });
+    await page.mouse.up();
+    await unchanged("move");
+
+    // A resize, with the bottom-right handle.
+    await drag(page, { x: corners.x2, y: corners.y2 }, { x: corners.x2 + 60, y: corners.y2 + 40 }, false);
+    await page.waitForTimeout(50);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await unchanged("resize");
+
+    // The selection was kept: the next Esc deselects, and the one after ends the session.
+    await page.keyboard.press("Escape");
+    await page.locator(".card").waitFor({ state: "detached" });
+    expect(await state(page)).toBe("drawing");
+    expect(errors).toEqual([]);
+  });
+
+  for (const key of ["Delete", "Backspace"]) {
+    it(`deletes the note whose mark is selected with ${key}, as one step of the history, and only under the key rules`, async () => {
+      const { page, errors } = await open();
+      const corners = await oneNote(page);
+      await startAdding(page);
+      await page.keyboard.press("v");
+      // Nothing selected: the key does nothing.
+      await page.keyboard.press(key);
+      expect((await notes(page)).length).toBe(1);
+      await page.mouse.click(corners.x1, corners.y1 + (corners.y2 - corners.y1) * 0.25);
+      await page.locator(".card").waitFor();
+
+      // The focus in a field of the site: the key is the site's.
+      await page.locator("#search").fill("abc");
+      await page.locator("#search").focus();
+      await page.keyboard.press(key);
+      expect((await notes(page)).length).toBe(1);
+      expect(await page.locator("#search").inputValue()).toBe(key === "Backspace" ? "ab" : "abc");
+
+      // The focus on the dock: the note goes, in one step, and the session stays on.
+      await page.locator('.dock [data-tool="select"]').focus();
+      await page.keyboard.press(key);
+      expect((await notes(page)).length).toBe(0);
+      expect(await page.locator(".card").count()).toBe(0);
+      expect(await state(page)).toBe("drawing");
+      expect(await undo(page).getAttribute("aria-label")).toBe("Undo: delete note 1");
+      await undo(page).click();
+      expect((await notes(page)).map((note) => note.comment)).toEqual(["Make it stand out"]);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("keeps Backspace and Delete for the text in the comment box and in a note's edited comment", async () => {
+    const { page } = await open();
+    await oneNote(page);
+    await startAdding(page);
+    await page.locator('.dock [data-tool="rect"]').click();
+    await drawBox(page, await around(page.locator("h1"), 10));
+    await waitState(page, "commenting");
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Backspace");
+    expect(await page.locator(".comment textarea").inputValue()).toBe("ab");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Delete");
+    expect(await page.locator(".comment textarea").inputValue()).toBe("b");
+    expect(await state(page)).toBe("commenting");
+    expect((await notes(page)).length).toBe(1);
+
+    // A selected mark's box, with its comment being edited.
+    await page.locator('.comment button[type="submit"]').click();
+    await waitState(page, "drawing");
+    await page.keyboard.press("v");
+    const at = await around(cta(page), 10);
+    await page.mouse.click(at.x1, at.y1 + (at.y2 - at.y1) * 0.25);
+    await page.locator(".card").waitFor();
+    await page.locator(".card .text").click();
+    await page.locator(".card textarea").fill("hello");
+    await page.keyboard.press("Backspace");
+    expect(await page.locator(".card textarea").inputValue()).toBe("hell");
+    expect((await notes(page)).length).toBe(2);
+  });
+
   // ── Adjust mark ──
   it("adjusts a mark from the note's box: Done or Esc ends it, and a note that was not found is anchored again", async () => {
     const { page, errors } = await open();
@@ -561,8 +670,21 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect((await notes(page)).length).toBe(2);
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
-    // Idle, with nobody holding the focus.
+    // Idle, with nobody holding the focus: the keys are the page's (a site with an undo of its own keeps it while doodl is
+    // not in use), and the overlay does nothing.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const idleProbe = () =>
+      page.evaluate(() => {
+        const probe = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        document.body.dispatchEvent(probe);
+        return probe.defaultPrevented;
+      });
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+Shift+z");
+    expect((await notes(page)).length).toBe(2);
+    expect(await idleProbe()).toBe(false);
+    // With the focus inside the overlay (the dock) they act.
+    await page.locator(".launcher").focus();
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+z");
     expect((await notes(page)).length).toBe(0);
