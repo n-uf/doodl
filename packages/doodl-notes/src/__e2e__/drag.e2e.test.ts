@@ -635,9 +635,13 @@ describe("dragging", () => {
       await addNote(page, testid(page, "pricing-cta"), "Compact");
       expect(await names()).toEqual(["Move the notes bar", "Add note", "1 note", "Copy share link", "Copy for agent", "More ways to share"]);
       // No text in any of them: icons, and the count's number.
-      expect(await page.locator(".dock .launcher, .dock .share, .dock .copy, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", "", ""]);
+      expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", ""]);
+      // Copy for agent is the copy icon and the word "AI", which a screen reader does not hear (the name is "Copy for agent").
+      expect(await page.locator(".dock .copy").textContent()).toBe("AI");
+      expect(await page.locator(".dock .copy .ai").getAttribute("aria-hidden")).toBe("true");
+      expect(await page.getByRole("button", { name: "Copy for agent", exact: true }).count()).toBe(1);
       expect(await page.locator(".dock .notes-list").textContent()).toBe("1");
-      // The share button has the same icon as the menu item of the same name (the link icon); the copy glyph has the sparkle (a filled path).
+      // The share button has the same icon as the menu item of the same name (the link icon).
       const iconPath = (selector: string) => page.locator(`${selector} svg path`).first().getAttribute("d");
       const shareIcon = await iconPath(".dock .share");
       await page.locator(".dock .handoff").click();
@@ -645,7 +649,8 @@ describe("dragging", () => {
       expect(shareIcon).toMatch(/^M8\.5 11\.5/);
       await page.keyboard.press("Escape");
       await waitState(page, "idle");
-      expect(await page.locator(".dock .copy path[fill='currentColor']").count()).toBe(1);
+      // (No sparkle any more: the copy glyph's own paths only.)
+      expect(await page.locator(".dock .copy path[fill='currentColor']").count()).toBe(0);
       expect(await page.locator(".dock .share").getAttribute("title")).toBe("Copy share link");
       expect(await page.locator(".dock .copy").getAttribute("title")).toBe("Copy for agent");
       // The share button copies the link, with the message the menu item gives.

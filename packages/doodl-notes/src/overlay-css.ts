@@ -37,10 +37,10 @@
  *   (no outline, left); `kbd` is the shortcut written on it.
  */
 const DARK =
-  "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524;--doodl-notes-ring:rgba(255,255,255,.35)";
+  "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-ai-bg:#2a3566;--doodl-notes-ai-fg:#b8c6ff;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524;--doodl-notes-ring:rgba(255,255,255,.35)";
 
 export const OVERLAY_CSS = `
-:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
+:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 @media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){${DARK}}}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
 :host([data-doodl-theme="light"]){color-scheme:light!important}
@@ -82,7 +82,11 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .quiet{color:var(--doodl-notes-fg)}
 .split{display:flex}
 .split .copy{border-radius:8px 0 0 8px}
-.dock .launcher,.dock .notes-list,.dock .share,.dock .copy,.dock .more{width:36px;padding:0}
+.dock .launcher,.dock .notes-list,.dock .share,.dock .more{width:36px;padding:0}
+.split{align-items:center}
+.split .copy,.split .handoff{height:34px}
+.dock .copy{gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+.dock .copy:hover{background:color-mix(in srgb,var(--doodl-notes-ai-bg) 85%,var(--doodl-notes-ai-fg))}
 .split .handoff{width:32px;padding:0;border-radius:0 8px 8px 0}
 .count{position:absolute;right:1px;bottom:1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);font:700 10px/15px system-ui,sans-serif;text-align:center}
 .warn{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--doodl-notes-warn);box-shadow:0 0 0 2px var(--doodl-notes-bg)}
