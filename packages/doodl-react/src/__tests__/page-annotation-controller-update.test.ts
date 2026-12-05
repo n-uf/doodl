@@ -38,8 +38,8 @@ describe("PageAnnotationController.updateShapes (no canvas attached)", () => {
     const seen = vi.fn();
     controller.on("shapesChange", seen);
     controller.updateShapes([
-      { id: "a", patch: p({ x: 11 }) },
-      { id: "c", patch: p({ x: 222 }) },
+      { id: "a", updates: p({ x: 11 }) },
+      { id: "c", updates: p({ x: 222 }) },
     ]);
     expect(seen).toHaveBeenCalledTimes(1);
     const shapes = controller.getShapes();
@@ -63,8 +63,8 @@ describe("PageAnnotationController.updateShapes (no canvas attached)", () => {
     const seen = vi.fn();
     controller.on("shapesChange", seen);
     controller.updateShapes([
-      { id: "nope", patch: p({ x: 1 }) },
-      { id: "a", patch: p({ x: 10 }) },
+      { id: "nope", updates: p({ x: 1 }) },
+      { id: "a", updates: p({ x: 10 }) },
     ]);
     controller.updateShapes([]);
     expect(seen).not.toHaveBeenCalled();

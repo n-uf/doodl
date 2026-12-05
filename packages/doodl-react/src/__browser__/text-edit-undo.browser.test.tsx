@@ -83,6 +83,8 @@ interface Surface {
   redo: () => void;
   select: (ids: string[]) => void;
   selected: () => string[];
+  /** The host replaces the whole drawing (another page, a load) */
+  replace: (shapes: DrawShape[]) => void;
 }
 
 interface HostKind {
@@ -146,6 +148,7 @@ const hosts: HostKind[] = [
         redo: () => void d().redo(),
         select: (ids) => d().select(ids),
         selected: () => d().getSelectedIds(),
+        replace: (shapes) => d().setShapes(shapes),
       };
     },
   },
@@ -164,6 +167,7 @@ const hosts: HostKind[] = [
         redo: () => void c().redo(),
         select: (ids) => c().select(ids),
         selected: () => c().getSelectedIds(),
+        replace: (shapes) => c().setShapes(shapes),
       };
     },
   },
@@ -290,5 +294,91 @@ describe.each(hosts)("a text edit is one undo step: $name", (h) => {
     s.undo();
     expect(s.texts()).toStrictEqual([short]);
     expect(s.canUndo()).toBe(false);
+  });
+
+  it("the text goes back above the shape that was below it, also when the drawing has others", async () => {
+    const below = { ...placed("below", 200), id: "below" };
+    const above = { ...placed("above", 300), id: "above" };
+    const s = await h.mount([below, placed(), above]);
+    await editTo("new words");
+    expect(s.texts().map((t) => t.id)).toStrictEqual(["below", "keep", "above"]);
+  });
+
+  describe("the host replaces the drawing while the editor is open (another page, a load)", () => {
+    const other = (): TextShape => ({ ...placed("other page", 200), id: "other" });
+
+    it("Enter: the edited text is dropped, not carried into the new drawing", async () => {
+      const s = await h.mount([placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      await userEvent.keyboard("typed for the old page");
+      s.replace([other()]);
+      await nextFrames(2);
+      await userEvent.keyboard("{Enter}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => t.id)).toStrictEqual(["other"]);
+      expect(s.texts()[0]!.text).toBe("other page");
+      expect(editor()).toBeNull();
+    });
+
+    it("Escape: the hidden text is dropped too", async () => {
+      const s = await h.mount([placed()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.replace([other()]);
+      await nextFrames(2);
+      await userEvent.keyboard("{Escape}");
+      await nextFrames(3);
+      expect(s.texts().map((t) => t.id)).toStrictEqual(["other"]);
+    });
+
+    it("an empty drawing replaces it: nothing comes back", async () => {
+      const s = await h.mount([placed(), other()]);
+      dblclickEvent(72, 90);
+      await nextFrames(2);
+      s.replace([]);
+      await nextFrames(2);
+      await userEvent.keyboard("{Escape}");
+      await nextFrames(3);
+      expect(s.texts()).toHaveLength(0);
+    });
+  });
+});
+
+describe("<Doodl readOnly>: the Text tool opens no editor", () => {
+  const mountReadOnly = async (): Promise<void> => {
+    flushSync(() =>
+      root.render(
+        <Doodl
+          ref={doodlRef}
+          width={W}
+          height={H}
+          initialTool="text"
+          readOnly
+          initialShapes={[placed()]}
+        />
+      )
+    );
+    await nextFrames(4);
+  };
+
+  it("there is no text tool overlay, and a click on a text opens nothing", async () => {
+    await mountReadOnly();
+    expect(host.querySelector("div[style*='z-index: 15']")).toBeNull();
+    await userEvent.click(canvas(), { position: { x: 72, y: 90 } });
+    await nextFrames(2);
+    expect(editor()).toBeNull();
+    expect(textsOf(doodlRef.current!.doodl!.getShapes())).toStrictEqual([placed()]);
+  });
+
+  it("a double-click on a text opens nothing", async () => {
+    await mountReadOnly();
+    await userEvent.dblClick(canvas(), { position: { x: 72, y: 90 } });
+    await nextFrames(2);
+    dblclickEvent(72, 90);
+    await nextFrames(2);
+    expect(editor()).toBeNull();
+    expect(textsOf(doodlRef.current!.doodl!.getShapes())).toStrictEqual([placed()]);
+    expect(doodlRef.current!.doodl!.canUndo()).toBe(false);
   });
 });

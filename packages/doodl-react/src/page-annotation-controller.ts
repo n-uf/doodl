@@ -14,11 +14,16 @@ import {
   type DrawShape,
   type DrawTool,
   type PingOptions,
-  type ShapePatch,
   type ShapeStyle,
+  type ShapeUpdate,
   type TextStyle,
 } from "@n-uf/doodl";
-import { hideShape, showShape, type HiddenShape } from "./shape-hiding";
+import {
+  hideShape,
+  placeHiddenShape,
+  showShape,
+  type HiddenShape,
+} from "./shape-hiding";
 import { initialTextStyle, mergeTextStyleOver } from "./text-style";
 import type {
   PageAnnotationControllerOptions,
@@ -235,14 +240,14 @@ export class PageAnnotationController {
 
   /**
    * Change a shape (page coordinates) as one undo step, with the selection
-   * kept. The patch is applied as an edit: a patch that changes the shape's
+   * kept. The update is applied as an edit: one that changes the shape's
    * bounds is held to the page by the bounds policy, one that only restyles
    * leaves a shape past the edge where it is. `shapesChange` fires once.
    * Without an attached canvas the stored shape is updated (no policy, no undo
-   * step), as `addShape` loads one.
+   * step), as `addShape` loads one. The id and the type cannot be changed.
    */
-  updateShape(id: string, patch: ShapePatch["patch"]): void {
-    this.updateShapes([{ id, patch }]);
+  updateShape(id: string, updates: ShapeUpdate["updates"]): void {
+    this.updateShapes([{ id, updates }]);
   }
 
   /**
@@ -250,17 +255,19 @@ export class PageAnnotationController {
    * for a style bar's whole selection. An unknown id is skipped; a call that
    * changes nothing is no step and fires nothing.
    */
-  updateShapes(patches: ShapePatch[]): void {
+  updateShapes(updates: ShapeUpdate[]): void {
     if (this._doodl) {
       // The engine updates them, and its `shapesChange` brings them to `_pageShapes`
-      this._doodl.updateShapes(patches);
+      this._doodl.updateShapes(updates);
       return;
     }
     let changed = false;
     this._pageShapes = this._pageShapes.map((shape) => {
       let next = shape;
-      for (const p of patches) {
-        if (p.id === shape.id) next = { ...next, ...p.patch, id: shape.id };
+      for (const u of updates) {
+        if (u.id === shape.id) {
+          next = { ...next, ...u.updates, id: shape.id, type: shape.type };
+        }
       }
       if (JSON.stringify(next) === JSON.stringify(shape)) return shape;
       changed = true;
@@ -281,11 +288,20 @@ export class PageAnnotationController {
   /**
    * Put a shape hidden by `hideShape` back as it was (the editor's cancel, or
    * a commit that changed nothing): no undo step and no bounds policy, so a
-   * shape past the page edge is not moved.
+   * shape past the page edge is not moved. Without a canvas (a zoom
+   * re-attaches) it goes back into the stored shapes. False when the shapes
+   * were replaced meanwhile: the shape is dropped.
    * @internal
    */
-  showShape(hidden: HiddenShape): void {
-    if (this._doodl) showShape(this._doodl, hidden);
+  showShape(hidden: HiddenShape): boolean {
+    if (this._doodl) return showShape(this._doodl, hidden);
+    const next = placeHiddenShape(this._pageShapes, hidden);
+    if (!next) return false;
+    if (next !== this._pageShapes) {
+      this._pageShapes = next;
+      this._emit("shapesChange", this._pageShapes);
+    }
+    return true;
   }
 
   /**
