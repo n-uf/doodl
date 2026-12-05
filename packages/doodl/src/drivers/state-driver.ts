@@ -195,7 +195,7 @@ export function createFromShapes(
  * Repair malformed state (returns valid state, filtering invalid shapes)
  *
  * Reads like the lenient `initialState`: anything unusable becomes an empty or
- * version 1 state, never an error. The one exception is a state from a newer
+ * version 1 state, never an error. Unknown top-level fields are kept. The one exception is a state from a newer
  * doodl (`version` or `shapeVersion` too high), which is not repaired.
  *
  * @throws StateError ("made by a newer doodl") for such a state
@@ -210,14 +210,13 @@ export function repairState(state: unknown): DrawingState {
     ?.createdAt;
   const now = new Date().toISOString();
 
-  return {
-    format: read.format,
-    version: read.version,
-    shapeVersion: read.shapeVersion,
-    shapes: read.shapes,
+  // `read` carries the envelope's unknown top-level fields (a future `space`,
+  // say), as `readState` and `serializeState` keep them; repair keeps them too.
+  return orderEnvelope({
+    ...read,
     metadata: {
       createdAt: typeof createdAt === "string" ? createdAt : now,
       modifiedAt: now,
     },
-  };
+  });
 }
