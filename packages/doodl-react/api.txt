@@ -31,7 +31,11 @@ value getToolTooltip
 value getToolsByCategory
 value isDrawTool
 value pageToCanvasCoords
+value readImageDocument
 value registerBuiltinShapes <- @n-uf/doodl
+value rescaleShapes
+value toBoxes
+value toImageDocument
 value toToolItems
 value transformBounds
 value transformPoint
@@ -42,7 +46,10 @@ value useDoodl
 value usePageAnnotation
 type AnnotationToolDefinition
 type Bounds <- @n-uf/doodl
+type BoxFormat
+type BoxMap
 type CanvasPoolOptions
+type CocoBox
 type DocumentAnnotationData
 type DocumentAnnotationEventName
 type DocumentAnnotationEvents
@@ -51,6 +58,7 @@ type DoodlProps
 type DoodlRef
 type DrawShape <- @n-uf/doodl
 type DrawTool <- @n-uf/doodl
+type ExportSpace
 type GlobalHistoryEntry
 type HistoryConfig
 type HistoryMode
@@ -58,6 +66,10 @@ type HistoryState
 type ImageAnnotationLayout
 type ImageAnnotationProps
 type ImageCoordinateSpace
+type ImageDocument
+type ImageDocumentLayout
+type ImageSize
+type ImageSpace
 type PageAnnotationControllerOptions
 type PageAnnotationEventName
 type PageAnnotationEvents
@@ -66,12 +78,15 @@ type PageAnnotationState
 type PageAnnotations
 type PageCoordinateContext
 type PageHistory
+type PercentBox
 type Point <- @n-uf/doodl
 type SerializedPageAnnotations
 type ShapeStyle <- @n-uf/doodl
+type SkippedShape
 type TextEditorProps
 type TextEditorState
 type TextStyle <- @n-uf/doodl
+type ToBoxesOptions
 type ToToolItemsOptions
 type ToolIconRenderer
 type ToolIconState
@@ -86,6 +101,9 @@ type UseDoodlReturn
 type UsePageAnnotationOptions
 type UsePageAnnotationReturn
 type ViewMode
+type VocBox
+type W3cBox
+type YoloBox
 
 ## ./tool-items
 value DRAW_TOOL_ICONS
