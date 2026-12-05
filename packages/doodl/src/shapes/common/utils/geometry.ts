@@ -67,6 +67,28 @@ export function isPointInBounds(point: Point, bounds: Bounds): boolean {
 }
 
 /**
+ * Test if a point is within `tolerance` of the edges of bounds (the outline,
+ * each side extended by the tolerance at both ends)
+ */
+export function isPointNearBoundsEdge(
+  point: Point,
+  bounds: Bounds,
+  tolerance: number
+): boolean {
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const withinX = point.x >= bounds.x - tolerance && point.x <= right + tolerance;
+  const withinY = point.y >= bounds.y - tolerance && point.y <= bottom + tolerance;
+  const nearVertical =
+    Math.abs(point.x - bounds.x) <= tolerance ||
+    Math.abs(point.x - right) <= tolerance;
+  const nearHorizontal =
+    Math.abs(point.y - bounds.y) <= tolerance ||
+    Math.abs(point.y - bottom) <= tolerance;
+  return (nearVertical && withinY) || (nearHorizontal && withinX);
+}
+
+/**
  * Calculate drawing bounds from start/current points with modifier support
  * - Shift: Constrain to square (equal width/height)
  * - Alt: Draw from center
