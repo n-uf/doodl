@@ -61,8 +61,16 @@ height follows the aspect ratio) and redraws the marks when the container is res
 `zoom` changes and at any device pixel ratio, so a mark stays on the same image feature. A
 saved file is therefore independent of the display size and of the file's resolution:
 shapes drawn on a phone load correctly on a 4K screen, on a thumbnail, on a 2x `srcset`
-rendition or after a CDN resize. Strokes and text are in these units too, so they grow with
-the image. (Strokes get a one-pixel on-screen minimum in a later release.)
+rendition or after a CDN resize.
+
+Strokes and text are in these units too, so they are ink on the picture and grow with the
+image. A stroke never draws thinner than 1 CSS pixel (`minStrokePx`, default 1; 0 turns it
+off), so a thin mark stays visible on a small display; this is display only, the stored widths
+are not changed. `strokeScaling="screen"` gives the annotation-tool behaviour instead: new
+shapes get `style.screenSpaceStroke`, so their stroke keeps its width in CSS pixels at any
+size or zoom (`strokeWidth` is then in CSS pixels, and the flag is stored on each shape).
+Hit tolerance and selection handles are constant on screen, so a thin mark is as easy to
+select on a thumbnail as at full size.
 
 ```tsx
 <ImageAnnotation src="/photo.jpg" alt="…" coordinateSpace="relative" /* the default */ />
@@ -135,12 +143,12 @@ Limits:
   placed as stored.
 - The image is a plain `<img>` filling its box (no `object-fit`), and a CSS `transform` on an
   ancestor is not tested: zoom with `zoom`.
-- Very large canvases: when the stage's canvas would be over 16 M pixels or 16 384 px a side
-  at the device pixel ratio, it uses one pixel per CSS pixel instead (softer marks, never wrong
-  ones) and a development warning says so. A stage that is over those limits even at one pixel
-  per CSS pixel (a very tall image shown very large, for example 1000 × 20000) may not draw on
-  Safari or iOS, and the development warning says that too: show it smaller. Going below one
-  pixel per CSS pixel needs an engine option that is planned.
+- Very large canvases: browsers limit a canvas (about 16 M pixels, 16 384 px a side on Safari).
+  When the stage's canvas would be over that at the device pixel ratio, its buffer uses a lower
+  ratio, `min(device ratio, 16384 / width, 16384 / height, sqrt(16e6 / (width × height)))`,
+  below 1 if need be, so a tall screenshot (1000 × 20000, say) still draws everywhere. Marks
+  are softer, never wrong; pointer input and hit tests are in CSS pixels and do not change. A
+  development warning names the ratio used.
 - `controllerRef.current.getShapes()` returns the same rounded shapes `onShapesChange` emits.
   The controller's own events (`on("shapesChange")`) carry the stored values, which are not
   rounded.
