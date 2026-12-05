@@ -16,7 +16,7 @@
 import { commentForm, guardKeys } from "./comment";
 import type { CommentField } from "./comment";
 import { el } from "./dom";
-import { gripFor, movable } from "./drag";
+import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, swatches } from "./palette";
 import { ESCAPE_KEY, action, placeNear } from "./ui";
@@ -33,6 +33,8 @@ export interface NoteViewOptions {
   readOnly: boolean;
   /** Where the note's badge is now, in viewport px (asked again as the page scrolls). Undefined, or empty when the badge is hidden: the box goes in the middle. */
   near(): DOMRect | undefined;
+  /** Where the list of notes is, while it is open (viewport px): the box does not sit on it. */
+  avoid?(): DOMRect | undefined;
   onSave(comment: string): void;
   onColor(color: string): void;
   onDelete(): void;
@@ -48,6 +50,8 @@ export interface NoteView {
   submit(): void;
   /** Esc: leave the edit, or close the note. */
   dismiss(): void;
+  /** Place the box again (the list of notes opened, closed or changed). */
+  place(): void;
   destroy(): void;
 }
 
@@ -92,10 +96,49 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   card.setAttribute("aria-label", `Note ${options.number}`);
   card.style.width = `${WIDTH}px`;
   const move = movable(card, { grip, handles: [head] });
-  // Beside the badge, inside the window, plus the person's move: again whenever the box changes its height, the page
-  // scrolls or the window is resized.
+  /** Is the box over the list of notes (`options.avoid`)? */
+  const overlapsList = (list: DOMRect): boolean => {
+    const c = card.getBoundingClientRect();
+    return c.left < list.right && c.right > list.left && c.top < list.bottom && c.bottom > list.top;
+  };
+  /**
+   * The list of notes keeps its place, and the box does not sit on it: first the other side of the pin, then to the
+   * right or the left of it, and when none of those is clear of the list the box is clamped to the list's free side.
+   * (A box the person moved stays where they put it.)
+   */
+  function clearOfList(near: DOMRect | undefined): void {
+    const list = options.avoid?.();
+    const shifted = move.shift();
+    if (!list || shifted.x || shifted.y || !overlapsList(list)) return;
+    const { width: vw, height: vh } = viewportSize(doc);
+    const h = card.offsetHeight;
+    const put = (left: number, top: number): void => {
+      card.style.left = `${clampTo(left, SCREEN_MARGIN, vw - WIDTH - SCREEN_MARGIN)}px`;
+      card.style.top = `${clampTo(top, SCREEN_MARGIN, vh - h - SCREEN_MARGIN)}px`;
+    };
+    const here = card.getBoundingClientRect();
+    if (near?.width) {
+      const below = here.top >= near.y + near.height - 1;
+      const tries: [number, number][] = [
+        [here.left, below ? near.y - 8 - h : near.y + near.height + 8],
+        [near.x + near.width + 8, near.y],
+        [near.x - 8 - WIDTH, near.y],
+      ];
+      for (const [left, top] of tries) {
+        put(left, top);
+        if (!overlapsList(list)) return;
+      }
+    }
+    if (list.right + 8 + WIDTH <= vw - SCREEN_MARGIN) put(list.right + 8, here.top);
+    else if (list.left - 8 - WIDTH >= SCREEN_MARGIN) put(list.left - 8 - WIDTH, here.top);
+    else put(here.left, list.top - 8 - h >= SCREEN_MARGIN ? list.top - 8 - h : list.bottom + 8);
+  }
+  // Beside the badge (not on the list of notes), inside the window, plus the person's move: again whenever the box
+  // changes its height, the page scrolls, the list changes or the window is resized.
   const place = (): void => {
-    placeNear(doc, card, options.near(), WIDTH);
+    const near = options.near();
+    placeNear(doc, card, near, WIDTH);
+    clearOfList(near);
     move.clamp();
   };
 
@@ -158,6 +201,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       if (!form) show();
     },
     submit: () => form?.submit(),
+    place,
     dismiss() {
       if (!form) return options.onClose();
       show();
