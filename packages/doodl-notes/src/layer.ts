@@ -141,6 +141,13 @@ export interface NotesLayer {
   box(id: string): { x: number; y: number; width: number; height: number } | undefined;
   /** The notes whose marks are not drawn here (a draw session shows them); the badges stay. */
   hideMarks(ids: ReadonlySet<string>): void;
+  /**
+   * What the pins are for now: `rest` (they open a note and, for the person's own, are dragged), `adding` (notes are being
+   * added: a pin is not dragged, and shows the pointer), `select` (adding with Select: the pins are above the draw canvas,
+   * so the press that opens a note's box is the pin's, and sit a little way out from the mark's corner, clear of its
+   * top-left handle).
+   */
+  setMode(mode: "rest" | "adding" | "select"): void;
   /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
   shift(id: string, by: { x: number; y: number } | undefined): void;
   destroy(): void;
@@ -747,6 +754,10 @@ export function createNotesLayer(
     },
     hideMarks(ids) {
       for (const [id, entry] of entries) entry.element.classList.toggle("bare", ids.has(id));
+    },
+    setMode(mode) {
+      container.classList.toggle("adding", mode !== "rest");
+      container.classList.toggle("select", mode === "select");
     },
     shift(id, by) {
       const entry = entries.get(id);
