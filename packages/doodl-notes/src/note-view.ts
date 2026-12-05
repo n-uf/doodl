@@ -67,6 +67,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const text = readOnly
     ? el<HTMLElement>(doc, "p", { className: "text" })
     : el<HTMLButtonElement>(doc, "button", { type: "button", className: "text", title: "Click to edit", onclick: () => startEdit() });
+  // A comment is shown in the direction of its own text (the overlay's chrome stays left to right).
+  text.dir = "auto";
 
   // Done keeps what was typed: it saves an edit in progress, then closes.
   const done = action(doc, readOnly ? "Close" : "Done", {

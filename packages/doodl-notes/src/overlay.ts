@@ -686,6 +686,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Replace a note of this page (the notes are kept as they are read, never changed in place). */
   function change(id: string, update: (note: Note) => Note): void {
+    // (After unmount nothing is written: a pin dropped as the overlay went is not a change.)
+    if (unmounted) return;
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
     notes[index] = update(notes[index]!);
@@ -1144,11 +1146,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
   const onKey = (event: KeyboardEvent): void => {
     if (handled.has(event)) return;
-    // A drag in progress takes Esc first, wherever the focus is.
-    if (escapeDrag(event)) {
-      handled.add(event);
-      return;
-    }
     const origin = event.composedPath()[0];
     const inside = origin instanceof Node && origin.getRootNode() === root;
     const fieldOpen = state === "commenting" || state === "importing" || state === "viewing";
