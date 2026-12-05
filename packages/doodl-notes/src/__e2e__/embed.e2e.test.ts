@@ -730,7 +730,7 @@ for (const dpr of [1, 2]) {
         // After it, the lost note is drawn dashed where it was recorded, and listed.
         await first.page.waitForFunction(() => document.querySelectorAll("doodl-notes")[0]!.shadowRoot!.querySelectorAll(".note.lost:not([hidden])").length === 1);
         await first.page.locator(".notes-list .warn").waitFor();
-        expect(await first.page.locator(".notes-list").getAttribute("aria-label")).toBe("2 notes on this page, 1 not found");
+        expect(await first.page.locator(".notes-list").getAttribute("aria-label")).toBe("2 notes, 1 not found");
         await first.page.waitForTimeout(500);
 
         // Over the idle window: no frame, though the page changes inline styles all the time.

@@ -422,7 +422,8 @@ describe("the note's everyday use", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
 
     const button = page.locator(".notes-list");
-    expect((await button.textContent())!.trim()).toBe("2 notes");
+    expect((await button.textContent())!.trim()).toBe("2");
+    expect(await button.getAttribute("aria-label")).toBe("2 notes");
     await button.click();
     await waitState(page, "viewing");
     const rows = page.locator(".list button");
