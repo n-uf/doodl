@@ -37,7 +37,7 @@ export function linkVerdict(length: number): { size: "ok" | "near" | "over"; mes
   if (length > NEAR_LINK_CHARS) {
     return {
       size: "near",
-      message: `Copied the link. It is ${chars(length)} of the ${chars(MAX_LINK_CHARS)} characters a link may have: a few more notes and it will be too long to share.`,
+      message: `Copied the link. It is ${chars(length)} of the ${chars(MAX_LINK_CHARS)} characters a link may have: close to the limit.`,
     };
   }
   return { size: "ok", message: "Copied the link." };

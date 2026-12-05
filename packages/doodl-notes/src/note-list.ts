@@ -44,8 +44,6 @@ export function openNoteList({ doc, root, notes, stateOf, unsupported, onPick }:
     // The comment is cut short by the style sheet, whatever its length; a note of a newer kind may hold anything, and only a string is shown.
     ...unsupported.map((textContent) => el(doc, "p", { className: "muted", textContent })),
   );
-  list.setAttribute("role", "dialog");
-  list.setAttribute("aria-label", "Notes");
   root.append(list);
   (rows[0] ?? list).focus({ preventScroll: true });
   return { destroy: () => list.remove() };

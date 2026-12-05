@@ -44,7 +44,6 @@ export function swatches(doc: Document, current: string, onPick: (color: string)
       },
     });
     swatch.style.setProperty("--c", value);
-    swatch.setAttribute("aria-label", name);
     swatch.ariaPressed = String(value.toLowerCase() === current.toLowerCase());
     return swatch;
   });
