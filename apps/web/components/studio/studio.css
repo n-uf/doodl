@@ -234,6 +234,10 @@
 .dl .mlist::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.34)}.dl .mlist::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.55)}
 .dl .empty{color:rgba(255,255,255,.78);padding:26px 14px}
 .dl .sbbot{display:flex;align-items:center;gap:2px;padding:2px 0 0}
+.dl .sblinks{display:flex;flex-wrap:wrap;gap:0 4px;padding:0 2px;margin-top:-2px}
+.dl .sblinks a{display:inline-flex;align-items:center;min-height:30px;padding:0 8px;border-radius:9px;font-size:12px;font-weight:550;color:rgba(255,255,255,.78);text-decoration:none}
+.dl .sblinks a:hover{background:rgba(255,255,255,.16);color:#fff}
+.dl .sblinks a:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .dl .dots{display:flex;gap:9px;margin:0 auto}
 .dl .spd{width:13px;height:13px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px rgba(255,255,255,.3)}
 .dl .spd.on{box-shadow:0 0 0 2px rgba(255,255,255,.95)}
