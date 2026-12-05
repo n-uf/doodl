@@ -37,8 +37,7 @@ first `useEffect` on.
 
 ```tsx
 import { useState } from "react";
-import type { DrawShape, DrawTool } from "@n-uf/doodl";
-import { ImageAnnotation } from "@n-uf/doodl-react";
+import { ImageAnnotation, type DrawShape, type DrawTool } from "@n-uf/doodl-react";
 
 export function Photo({ tool }: { tool: DrawTool }) {
   const [shapes, setShapes] = useState<DrawShape[]>([]); // load a saved file here
@@ -57,20 +56,49 @@ export function Photo({ tool }: { tool: DrawTool }) {
 **Coordinates are image pixels**, the image's natural size (`naturalWidth` × `naturalHeight`),
 not screen pixels. The component fits the image to its container (`width` defaults to
 `"100%"`, the height follows the aspect ratio) and redraws the marks when the container
-is resized, when `zoom` changes (a multiplier on the fitted size, for hosts that zoom;
-the image then overflows its box, so scroll it) and at any device pixel ratio, so a mark
-stays on the same image pixel. A saved file is therefore independent of the display size:
-shapes drawn on a phone load correctly on a 4K screen. Sizes in a shape's style (stroke
-width, font size) are image pixels as well.
+is resized, when `zoom` changes and at any device pixel ratio, so a mark stays on the same
+image pixel. A saved file is therefore independent of the display size: shapes drawn on a
+phone load correctly on a 4K screen. Sizes in a shape's style (stroke width, font size)
+are image pixels as well.
+
+Sizing:
+- `width` is the component's CSS width (a number of px or a CSS length, default `"100%"`).
+  Where the parent shrinks to its content (inline-block, float, a table cell) the image's
+  natural width is the fit.
+- `maxHeight` (a number of px or a CSS length such as `"80vh"`, not a percentage) keeps a
+  tall screenshot within a height as well as the width, at its aspect ratio.
+- `zoom` multiplies the fitted size, for hosts that zoom. The image then overflows the
+  component's box (which grows in height only), so scroll it in a container of your own.
+  The shapes stay as they are.
+- `onLayout({ scale, width, height })` reports the rendered size (CSS pixels) and the
+  scale (CSS pixels per image pixel) whenever they change.
+- A box that is hidden (`display: none`, an inactive tab) keeps the layer and its state:
+  the last size is kept until it is shown again.
+
+Over the image:
+- `children` render inside the image's box, above the marks, for pins, tooltips and
+  hotspots. Place them with `onLayout`'s `scale` (`left: x * scale`). Their container takes
+  no pointer events, so drawing goes through; a child that should take clicks sets
+  `pointer-events: auto` itself.
+- `style` and `className` are for the outer wrapper; `shapeStyle` is the style of new shapes.
 
 `alt` is required. Until the image has loaded only the image is shown; if it fails, the
-`alt` text is shown, no layer is mounted and `onError` is called (`onLoad` gets the
-natural size). `readOnly` makes it selection-only, `enabled={false}` shows the plain
-image, and `controllerRef` gives the page controller (undo, redo, `setTool`, ...) as on
-`PageAnnotationLayer`, which this is built on. Limits: the image is a plain `<img>` filling its
-box (no `object-fit`; an EXIF-rotated photo is oriented by the browser and its natural
-size is the oriented one), and a CSS `transform` on an ancestor is not tested: zoom with
-`zoom`.
+`alt` text is shown (nothing for `alt=""`), no layer is mounted and `onError` is called
+(`onLoad` gets the natural size; an SVG with no `width` and `height` has none, so its
+`viewBox` is used when it can be read, else 300 × 150). `crossOrigin`, `referrerPolicy`,
+`loading` and `decoding` go to the `<img>` (an image drawn onto a canvas to export a
+flattened PNG needs `crossOrigin`). `readOnly` makes it selection-only, `enabled={false}`
+shows the plain image, and `controllerRef` gives the page controller (undo, redo,
+`setTool`, ...) as on `PageAnnotationLayer`, which this is built on.
+
+Accessibility: the marks are canvas drawing, which assistive technology cannot read. Set
+`annotationsLabel` to name the area (it becomes a `role="group"` with that `aria-label`) and
+describe the marks yourself where they matter.
+
+Limits: the image is a plain `<img>` filling its box (no `object-fit`; an EXIF-rotated photo
+is oriented by the browser and its natural size is the oriented one), and a CSS `transform`
+on an ancestor is not tested: zoom with `zoom`. A change of size re-attaches the canvas,
+which starts a fresh undo history, as a PDF zoom does.
 
 ## Toolbar items
 
