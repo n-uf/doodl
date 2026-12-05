@@ -33,7 +33,7 @@
  *    scroller's scroll, for as long as the session lives).
  */
 
-import { createDoodl, getCombinedBounds, getShapeBounds, hitTestHandle, isPointInShape, transformShape } from "@n-uf/doodl";
+import { createDoodl, getCombinedBounds, getHandleCursor, getShapeBounds, hitTestHandle, isPointInShape, transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
 import { DEFAULT_COLOR } from "./palette";
@@ -75,6 +75,15 @@ export interface DrawSessionOptions {
    */
   reproject?(): DrawShape[] | undefined;
 }
+
+/**
+ * The cursor of the canvas with the marks shown for editing (the core only sets one when the tool changes): the arrow
+ * over empty page, `move` over a mark, the resize cursor of a handle of the selected mark; while a mark is moved it is
+ * `grabbing`, and a resize keeps the handle's. (The pins are above the canvas, with the pointer of their own.)
+ */
+export const CURSOR_EMPTY = "default";
+export const CURSOR_MARK = "move";
+export const CURSOR_MOVING = "grabbing";
 
 export interface DrawSession {
   readonly canvas: HTMLCanvasElement;
@@ -140,7 +149,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   /** Marks are being loaded: the core's selection events that follow are not the person's. */
   let loading = false;
   /** A press on a mark is under way (a move or a resize): what the marks were when it began. */
-  let gesture: { before: DrawShape[]; key: string } | null = null;
+  let gesture: { before: DrawShape[]; key: string; cursor: string } | null = null;
   const shapesKey = (): string => JSON.stringify(doodl.getAllShapes());
   doodl.on("selectionChange", (ids) => {
     if (!loading) options.onSelect?.(ids);
@@ -270,11 +279,31 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     win.removeEventListener("mouseup", onMouseUp);
     if (!started || destroyed) return;
     if (shapesKey() !== started.key) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+    setCursor();
   };
   function onMouseUp(): void {
     if (gesture) finishGesture();
     else finishStroke();
   }
+
+  /** The handle of the selected mark at this point (a little generous, as the press is), if any. */
+  const handleAt = (at: { x: number; y: number }, tolerance = 4): ReturnType<typeof hitTestHandle> => {
+    const picked = doodl.getSelectedIds();
+    const chosen = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
+    return chosen ? hitTestHandle(at, chosen, tolerance) : null;
+  };
+  /** The cursor a press at `at` would have: see `CURSOR_*`. */
+  const cursorAt = (at: { x: number; y: number }): string => {
+    const handle = handleAt(at);
+    if (handle) return getHandleCursor(handle);
+    return doodl.getAllShapes().some((shape) => isPointInShape(at, shape)) ? CURSOR_MARK : CURSOR_EMPTY;
+  };
+  /** Where the pointer was last seen (for the cursor after a press ends). */
+  let last = { x: -1, y: -1 };
+  const setCursor = (): void => {
+    if (!editing()) return;
+    canvas.style.cursor = gesture?.cursor ?? cursorAt(last);
+  };
 
   const onMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || strokeActive || gesture) return;
@@ -282,18 +311,17 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       // Selecting, moving and resizing are the core's. The press does not take the focus (a comment being typed keeps
       // its caret).
       event.preventDefault();
+      // (The marks are where the page has them now, even if the page scrolled this very frame.)
+      reproject();
+      last = { x: event.clientX, y: event.clientY };
       // A press on a mark that is not selected selects it and, if the pointer then moves, drags it (the core selects on
       // the press and drags only from the next one).
-      if (!event.shiftKey) {
-        const at = { x: event.clientX, y: event.clientY };
-        const picked = doodl.getSelectedIds();
-        const chosen = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
-        if (!(chosen && hitTestHandle(at, chosen, 4))) {
-          const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(at, shape));
-          if (hit && !picked.includes(hit.id)) doodl.select([hit.id]);
-        }
-      }
-      gesture = { before: doodl.getAllShapes(), key: shapesKey() };
+      const handle = handleAt(last);
+      const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(last, shape));
+      if (!event.shiftKey && !handle && hit && !doodl.getSelectedIds().includes(hit.id)) doodl.select([hit.id]);
+      // A move is `grabbing`; a resize keeps the cursor of its handle.
+      gesture = { before: doodl.getAllShapes(), key: shapesKey(), cursor: handle ? getHandleCursor(handle) : hit ? CURSOR_MOVING : CURSOR_EMPTY };
+      setCursor();
       return;
     }
     // A mark that could not be made a note (nothing of it inside the window) does not stay to join the next one.
@@ -322,9 +350,15 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     const bounds = selected.length > 0 ? getCombinedBounds(selected) : null;
     return (bounds !== null && hitTestHandle(at, bounds, 6) !== null) || shapes.some((shape) => isPointInShape(at, shape, 8));
   };
+  // The pointer, while the marks are shown for editing: the cursor of what it is over, and with `through` what the
+  // canvas lets through (everything but the selected mark, its handles and the marks).
   const onMove = (event: MouseEvent): void => {
-    if (!gesture) canvas.style.pointerEvents = grabs(event.clientX, event.clientY) ? "auto" : "none";
+    last = { x: event.clientX, y: event.clientY };
+    if (!editing() || gesture) return;
+    if (through) canvas.style.pointerEvents = grabs(last.x, last.y) ? "auto" : "none";
+    setCursor();
   };
+  win.addEventListener("mousemove", onMove, { capture: true, passive: true });
 
   const onResize = (): void => {
     const next = viewportSize(doc);
@@ -346,6 +380,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       const ids = selected.filter((id) => shapes.some((shape) => shape.id === id));
       if (ids.length) doodl.select(ids);
       loading = false;
+      // (Choosing the tool gave the canvas the core's cursor: the arrow, until the pointer says what it is over.)
+      setCursor();
       // One event for the selection, the final one (not the empty one that loading the marks makes first).
       if (notify) options.onSelect?.(ids);
     },
@@ -357,14 +393,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       // selection stays.
       doodl.setTool("freehand");
       doodl.setTool("select");
+      setCursor();
       return true;
     },
     setThrough(on) {
       if (on === through) return;
       through = on;
       canvas.style.pointerEvents = on ? "none" : "";
-      if (on) win.addEventListener("mousemove", onMove, { capture: true, passive: true });
-      else win.removeEventListener("mousemove", onMove, true);
     },
     selection: () => doodl.getSelectedIds(),
     deselect: () => doodl.deselectAll(),
