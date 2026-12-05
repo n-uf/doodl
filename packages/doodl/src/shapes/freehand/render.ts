@@ -8,7 +8,7 @@ import { getShapeRenderContext } from "../common/utils/render-context";
 import {
   applyShapeShadow,
   applyStrokePaint,
-  resolveStyleLength,
+  resolveStrokeWidth,
 } from "../common/utils/stroke";
 
 /**
@@ -25,11 +25,10 @@ export function renderFreehand(
   const renderContext = getShapeRenderContext();
   const style = freehand.style;
   const scale = renderContext.scale;
-  const screenSpace = style.screenSpaceStroke ?? false;
-  const strokeWidth = resolveStyleLength(
-    style.strokeWidth ?? 2,
-    screenSpace,
+  const strokeWidth = resolveStrokeWidth(
+    style,
     scale,
+    renderContext.minStrokePx,
   );
 
   const pathMode = freehand.pathMode ?? "smooth";

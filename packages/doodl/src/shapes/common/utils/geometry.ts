@@ -9,8 +9,12 @@ import type { DrawModifiers } from "../../../types/input";
 // CONSTANTS
 // =============================================================================
 
-/** Default tolerance for stroke hit testing (pixels) */
-export const DEFAULT_STROKE_TOLERANCE = 5;
+/**
+ * Default tolerance for stroke hit testing. One source with config.ts: CSS
+ * pixels on screen, so shape units at scale 1. A caller at another scale
+ * passes `DEFAULT_HIT_TOLERANCE / scale`.
+ */
+export { DEFAULT_HIT_TOLERANCE as DEFAULT_STROKE_TOLERANCE } from "../../../config";
 
 // =============================================================================
 // POINT UTILITIES

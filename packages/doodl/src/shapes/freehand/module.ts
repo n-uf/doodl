@@ -19,6 +19,9 @@ export const FREEHAND_MODULE: ShapeModule<FreehandShape> = {
   render: renderFreehand,
   hitTestFill: (point: Point, shape: FreehandShape) =>
     shape.closed ? hitTestFreehandFill(point, shape.points) : false,
+  // `shape.style.strokeWidth` is the width the stroke is drawn with: the
+  // dispatcher (`hitTestShape`) resolves `screenSpaceStroke` and the
+  // `minStrokePx` floor into it before it calls a module.
   hitTestStroke: (point: Point, shape: FreehandShape, tolerance: number) =>
     hitTestFreehandStroke(
       point,
