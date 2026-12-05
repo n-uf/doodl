@@ -52,6 +52,7 @@ function press(
   const event = new KeyboardEvent("keydown", {
     key,
     bubbles: true,
+    composed: true,
     cancelable: true,
     ...init,
   });
@@ -137,8 +138,12 @@ describe("Doodl input clamp at high DPR", () => {
 });
 
 describe("Doodl keyboard: preventDefault only when acted", () => {
-  test("a readOnly instance leaves Backspace and Ctrl+Z to the page but handles Escape", () => {
+  test("a readOnly instance leaves Backspace and Ctrl+Z to the page but handles Escape when it has a selection", () => {
     const { doodl } = create({ readOnly: true });
+    doodl.setShapes([
+      { id: "a", type: "rect", x: 10, y: 10, width: 50, height: 50, style: doodl.getStyle() } as never,
+    ]);
+    doodl.select(["a"]);
     const cancel = vi.spyOn(
       doodl as unknown as { _cancelCurrentOperation: () => void },
       "_cancelCurrentOperation"
@@ -152,6 +157,7 @@ describe("Doodl keyboard: preventDefault only when acted", () => {
 
     expect(press(document.body, "Escape")).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(1);
+    expect(doodl.getSelectedIds()).toEqual([]);
   });
 
   test("a writable instance cancels Backspace and Ctrl+Z only when they act", () => {
