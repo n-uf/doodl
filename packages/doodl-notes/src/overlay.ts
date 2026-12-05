@@ -381,8 +381,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncNotesButton();
       if (changed) refreshList();
     },
-    // A pin opens its note's box: from rest, or beside the mark selected with Select. (Selecting a mark never does.)
-    (id) => (adding ? openMarkBox(id) : openNote(id, layer.badge(id))),
+    // A pin opens its note's box: from rest or from Highlight (the session ends), or beside the mark selected with Select
+    // (the session goes on). Selecting a mark never does.
+    (id) => (state === "drawing" && tool === "select" ? openMarkBox(id) : openNote(id, layer.badge(id))),
     {
       // Only the person's own notes (not a share link's read-only ones), and only from rest.
       own: (id) => notes.some((item) => item.id === id),
