@@ -121,6 +121,7 @@ export class RenderDriver {
   private _imageSmoothingMode: ImageSmoothingMode;
   private _enablePixelSnapping: boolean;
   private _dpr: number;
+  private _maxDpr: number;
 
   // Logical dimensions (CSS pixels)
   private _logicalWidth: number;
@@ -154,7 +155,12 @@ export class RenderDriver {
     this._enablePixelSnapping = rendering.enablePixelSnapping ?? true;
 
     // Calculate DPR
-    this._dpr = this._enableHighDPI ? getDevicePixelRatio() : 1;
+    const maxDpr = rendering.maxDevicePixelRatio;
+    this._maxDpr =
+      maxDpr !== undefined && Number.isFinite(maxDpr) && maxDpr > 0
+        ? maxDpr
+        : Number.POSITIVE_INFINITY;
+    this._dpr = this._enableHighDPI ? this._effectiveDpr() : 1;
 
     // Store logical dimensions from current canvas size
     this._logicalWidth = canvas.width;
@@ -188,10 +194,19 @@ export class RenderDriver {
   }
 
   /**
+   * The device pixel ratio the canvas is sized and scaled by: the display's,
+   * capped by `rendering.maxDevicePixelRatio`. Only the buffer is affected;
+   * CSS size, pointer maths and hit tests stay in CSS pixels.
+   */
+  private _effectiveDpr(): number {
+    return Math.min(getDevicePixelRatio(), this._maxDpr);
+  }
+
+  /**
    * Configure canvas for high-DPI rendering
    */
   private _configureHighDPI(): void {
-    this._dpr = getDevicePixelRatio();
+    this._dpr = this._effectiveDpr();
 
     // Set physical pixel dimensions
     this._canvas.width = Math.round(this._logicalWidth * this._dpr);
