@@ -239,7 +239,6 @@ export class Doodl {
 
   // Performance optimization
   private _spatialIndex: SpatialIndex<DrawShape>;
-  private _useSpatialIndex: boolean = true;
 
   // Text layer reference (for text extraction on shape creation/update)
   private _textLayer: HTMLElement | null = null;
@@ -602,7 +601,7 @@ export class Doodl {
     point: Point,
     selectableShapes: DrawShape[]
   ): DrawShape | null {
-    if (!this._useSpatialIndex || this._spatialIndex.size === 0) {
+    if (this._spatialIndex.size === 0) {
       // Fallback to linear scan
       return findTopmostShapeAtPoint(
         point,
