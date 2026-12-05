@@ -288,7 +288,7 @@ describe("share links", () => {
     expect(link.length).toBeGreaterThan(6000);
     expect(link.length).toBeLessThanOrEqual(8000);
     const said = (await toast(page).textContent())!;
-    expect(said).toContain(`It is ${link.length.toLocaleString("en-US")} of the 8,000 characters a link may have`);
+    expect(said).toContain(`It's ${link.length.toLocaleString("en-US")} of the 8,000 characters a link may have; some chat and email apps cut long links.`);
     expect(said).toContain(WORDING);
     expect(await toast(page).locator("button").count()).toBe(0);
     expect(errors).toEqual([]);
