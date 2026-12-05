@@ -2,11 +2,13 @@
  * The Text tool's editor opens on a tap, not at the start of a swipe, on
  * `<Doodl>` and on `PageAnnotationLayer` (real Chromium, real touch input).
  *
- * For touch and pen the editor opens on pointerup, at the pointerdown point,
- * when the pointer moved 8 px or less; `pointercancel` (the browser taking a
- * scrolling touch) drops the press; the editor takes focus on that pointerup,
- * so a phone's keyboard opens on a tap and not while the page is scrolled.
- * The mouse opens it on pointerdown, as before.
+ * For touch and pen the editor opens on the click the browser sends after a
+ * tap, at the pointerdown point, when the pointer moved 8 px or less;
+ * `pointercancel` (the browser taking a scrolling touch) drops the press; the
+ * editor takes focus in that click, so a phone's keyboard opens on a tap and
+ * not while the page is scrolled. A press the browser sends no click for (a
+ * long press, a touch that stops a scrolling page) opens nothing. The mouse
+ * opens it on pointerdown, as before.
  *
  * The touches are CDP `Input.dispatchTouchEvent`s with touch emulation on, so
  * the pointer events are the browser's own (`pointerType` "touch").
@@ -101,6 +103,10 @@ const touch = (
       ? []
       : [{ x: at.x, y: at.y, id: 1 }],
   });
+
+/** The click a browser sends after a tap, at a viewport point */
+const clickAt = (clientX: number, clientY: number): MouseEvent =>
+  new MouseEvent("click", { bubbles: true, clientX, clientY });
 
 /** A finger down at (x, y), then moves by (dx, dy) steps, then up (or cancelled) */
 async function finger(
@@ -236,6 +242,41 @@ describe.each(hosts)("Text tool on touch: $name", (h) => {
     expect(t!.y).toBeCloseTo(120, 0);
   });
 
+  it("a real pen (CDP) opens the editor on its click, not on press, and not after a drag", async () => {
+    const pen = (
+      type: "mouseMoved" | "mousePressed" | "mouseReleased",
+      x: number,
+      y: number
+    ): Promise<unknown> => {
+      const p = toViewport(x, y);
+      return session.send("Input.dispatchMouseEvent", {
+        type,
+        x: p.x,
+        y: p.y,
+        pointerType: "pen",
+        ...(type === "mouseMoved" ? null : { button: "left", clickCount: 1 }),
+        buttons: type === "mousePressed" ? 1 : 0,
+      });
+    };
+    // a 30 px drag
+    await pen("mouseMoved", 50, 50);
+    await pen("mousePressed", 50, 50);
+    await nextFrames(2);
+    expect(editors()).toHaveLength(0);
+    await pen("mouseReleased", 80, 50);
+    await nextFrames(3);
+    expect(editors()).toHaveLength(0);
+    // a tap
+    await pen("mouseMoved", 140, 120);
+    await pen("mousePressed", 140, 120);
+    await nextFrames(2);
+    expect(editors()).toHaveLength(0);
+    await pen("mouseReleased", 140, 120);
+    await nextFrames(3);
+    expect(editors()).toHaveLength(1);
+    expect(document.activeElement).toBe(editors()[0]);
+  });
+
   it("a touch the browser cancels opens nothing", async () => {
     await finger(100, 100, [{ dx: 0, dy: 3 }], "touchCancel");
     expect(editors()).toHaveLength(0);
@@ -258,8 +299,39 @@ describe.each(hosts)("Text tool on touch: $name", (h) => {
     o.dispatchEvent(ev("pointerdown"));
     o.dispatchEvent(ev("pointercancel"));
     o.dispatchEvent(ev("pointerup"));
+    o.dispatchEvent(clickAt(50, 50));
     await nextFrames(2);
     expect(editors()).toHaveLength(0);
+  });
+
+  it("a press that lifted with no click (a touch that stops a scroll) opens nothing, and does not spoil the next tap", async () => {
+    const o = overlay();
+    const r = o.getBoundingClientRect();
+    const ev = (type: string, id: number, x = 60): PointerEvent =>
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: id,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: r.left + x,
+        clientY: r.top + 60,
+      });
+    o.dispatchEvent(ev("pointerdown", 3));
+    o.dispatchEvent(ev("pointerup", 3));
+    await nextFrames(2);
+    expect(editors()).toHaveLength(0);
+    // the next press replaces the stale one, and its click opens at its own point
+    o.dispatchEvent(ev("pointerdown", 4, 160));
+    o.dispatchEvent(ev("pointerup", 4, 160));
+    o.dispatchEvent(clickAt(r.left + 160, r.top + 60));
+    await nextFrames(2);
+    expect(editors()).toHaveLength(1);
+    await userEvent.keyboard("second");
+    await userEvent.keyboard("{Enter}");
+    await nextFrames(3);
+    expect(h.texts().map((t) => [t.text, Math.round(t.x)])).toStrictEqual([
+      ["second", 160],
+    ]);
   });
 
   it("a pen is held to the same rule as a touch", async () => {
@@ -278,11 +350,16 @@ describe.each(hosts)("Text tool on touch: $name", (h) => {
     await nextFrames(2);
     expect(editors()).toHaveLength(0);
     o.dispatchEvent(ev("pointerup", 30));
+    o.dispatchEvent(clickAt(r.left + 110, r.top + 60));
     await nextFrames(2);
     expect(editors()).toHaveLength(0);
 
     o.dispatchEvent(ev("pointerdown"));
     o.dispatchEvent(ev("pointerup", 2));
+    await nextFrames(2);
+    // lifted, but the click makes it a tap
+    expect(editors()).toHaveLength(0);
+    o.dispatchEvent(clickAt(r.left + 82, r.top + 60));
     await nextFrames(2);
     expect(editors()).toHaveLength(1);
   });
@@ -303,6 +380,7 @@ describe.each(hosts)("Text tool on touch: $name", (h) => {
     o.dispatchEvent(ev("pointerdown", 2));
     o.dispatchEvent(ev("pointerup", 2));
     o.dispatchEvent(ev("pointerup", 1));
+    o.dispatchEvent(clickAt(r.left + 110, r.top + 100));
     await nextFrames(2);
     expect(editors()).toHaveLength(0);
   });
@@ -338,5 +416,60 @@ describe.each(hosts)("Text tool on touch: $name", (h) => {
     expect(t!.text).toBe("clicked");
     expect(t!.x).toBeCloseTo(120, 0);
     expect(t!.y).toBeCloseTo(80, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A swipe over the overlay scrolls the page
+// ---------------------------------------------------------------------------
+
+describe.each(hosts)("Text tool on touch, in a scrolling page: $name", (h) => {
+  let scroller: HTMLDivElement;
+  const cancels: string[] = [];
+  const onCancel = (e: Event): void => {
+    cancels.push((e as PointerEvent).pointerType);
+  };
+
+  beforeEach(async () => {
+    // The page scrolls: the component sits in an `overflow: auto` box
+    root.unmount();
+    scroller = document.createElement("div");
+    scroller.style.cssText = `width:${W}px;height:300px;overflow:auto`;
+    const inner = document.createElement("div");
+    inner.style.cssText = `width:${W}px;height:1600px`;
+    scroller.appendChild(inner);
+    host.appendChild(scroller);
+    root = createRoot(inner);
+    cancels.length = 0;
+    document.addEventListener("pointercancel", onCancel, true);
+    await h.mount();
+  });
+  afterEach(() => {
+    document.removeEventListener("pointercancel", onCancel, true);
+  });
+
+  it("a swipe scrolls the page, the browser cancels the pointer, and no editor opens", async () => {
+    let p = toViewport(100, 250);
+    await touch("touchStart", p);
+    for (let i = 0; i < 8; i++) {
+      p = { x: p.x, y: p.y - 20 };
+      await touch("touchMove", p);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    await touch("touchEnd");
+    await nextFrames(6);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(cancels).toContain("touch");
+    expect(editors()).toHaveLength(0);
+    expect(document.activeElement?.hasAttribute("contenteditable")).toBe(false);
+    expect(h.texts()).toHaveLength(0);
+  });
+
+  it("a tap in the same page opens the editor and does not scroll it", async () => {
+    await finger(150, 120, []);
+    expect(scroller.scrollTop).toBe(0);
+    expect(editors()).toHaveLength(1);
+    expect(document.activeElement).toBe(editors()[0]);
   });
 });
