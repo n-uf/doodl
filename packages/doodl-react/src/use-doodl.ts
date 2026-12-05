@@ -65,6 +65,12 @@ export interface UseDoodlOptions
    * Calling `doodl.setDimensions(...)` yourself stops the auto-sizing.
    */
   sizeRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * Keyboard shortcuts of the core (default: true). `false` attaches no key
+   * listener at all. It is read when the instance is created (at mount), not
+   * synced afterwards.
+   */
+  keyboard?: boolean;
   /** Initial shapes */
   initialShapes?: DrawShape[];
   /**
@@ -158,6 +164,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     backgroundColor,
     scale,
     readOnly,
+    keyboard,
     enablePing,
     defaultActivationAnimation,
     selectionOptions,
@@ -260,6 +267,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       backgroundColor,
       scale,
       readOnly,
+      keyboard,
       enablePing,
       defaultActivationAnimation,
       textLayer: textLayerRef.current ?? undefined,

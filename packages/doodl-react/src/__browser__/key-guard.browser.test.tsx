@@ -243,3 +243,31 @@ describe("a gesture under way", () => {
     expect(shapes()).toHaveLength(1);
   });
 });
+
+describe("<Doodl keyboard={false}>", () => {
+  it("attaches no key handling: Escape, Delete and Ctrl+Z are never prevented, even on the page", async () => {
+    flushSync(() =>
+      root.render(<Doodl key="no-keyboard" ref={doodlRef} width={300} height={200} initialTool="rect" keyboard={false} />)
+    );
+    await nextFrames(4);
+
+    await startGesture();
+    (document.activeElement as HTMLElement | null)?.blur();
+    seen.length = 0;
+    await userEvent.keyboard("{Escape}");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.find((s) => s.key === "Escape")?.prevented).toBe(false);
+    await endGesture();
+    // the gesture was not cancelled
+    expect(shapes()).toHaveLength(1);
+
+    doodlRef.current!.doodl!.select([shapes()[0]!.id]);
+    seen.length = 0;
+    await userEvent.keyboard("{Delete}");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => !s.prevented)).toBe(true);
+    expect(shapes()).toHaveLength(1);
+  });
+});
