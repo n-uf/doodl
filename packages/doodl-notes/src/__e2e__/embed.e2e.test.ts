@@ -131,8 +131,9 @@ for (const dpr of [1, 2]) {
     const notes = (page: Page) => page.evaluate(() => window.overlay!.getDocument().notes);
     const testid = (page: Page, id: string) => page.locator(`[data-testid="${id}"]`);
     const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+    /** The overlay's keys in storage, but the settings (the hint seen, the person's switch for the keys): those are per origin, not per path. */
     const storageKeys = (page: Page) =>
-      page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("doodl-notes:")).sort());
+      page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("doodl-notes:") && k !== "doodl-notes:settings").sort());
 
     async function circle(page: Page, target: Locator, pad = 14): Promise<void> {
       const box = (await target.boundingBox())!;
@@ -163,6 +164,13 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
+      await endSession(page);
+    }
+
+    /** The session goes on after a note (back to drawing, the same tool and colour): Esc ends it. */
+    async function endSession(page: Page): Promise<void> {
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => window.overlay?.state === "idle");
     }
 
@@ -191,7 +199,7 @@ for (const dpr of [1, 2]) {
       await page.keyboard.type("!");
       await page.keyboard.press("Backspace");
       await page.locator('.comment button[type="submit"]').click();
-      await page.waitForFunction(() => window.overlay?.state === "idle");
+      await endSession(page);
       expect(await covers(page, cta)).toBe(true);
 
       // Autosave: one key per path, 500 ms after the change; the stage 1 JSON, and no status.
@@ -242,9 +250,10 @@ for (const dpr of [1, 2]) {
 
       const before = requests.length;
       await page.locator(".copy").click();
-      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".toast:not([hidden])") !== null);
-      const toast = await page.locator(".toast").textContent();
-      expect(toast).toMatch(/^Copied the brief for 2 notes/);
+      // The button says it (no toast for a success), and a screen reader is told.
+      await page.locator(".copy", { hasText: "Copied" }).waitFor();
+      expect(await page.locator('.sr[role="status"]').textContent()).toBe("Copied the brief for 2 notes");
+      expect(await page.locator(".toast:not([hidden])").count()).toBe(0);
       const clip = await page.evaluate(() => navigator.clipboard.readText());
 
       // The layout of the stage 1 brief, line by line.
@@ -298,12 +307,14 @@ for (const dpr of [1, 2]) {
       expect(jsonOf(rebuilt)).toEqual(jsonOf(clip));
 
       // Downloads: the same brief as Markdown, and the notes file.
+      await page.locator(".handoff").click();
       const [briefDownload] = await Promise.all([page.waitForEvent("download"), page.locator(".download-brief").click()]);
       expect(briefDownload.suggestedFilename()).toBe("127.0.0.1.agent-brief.md");
       const briefText = await (await import("node:fs/promises")).readFile((await briefDownload.path())!, "utf8");
       // The same brief, apart from the time of the export.
       const noTime = (text: string) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
       expect(noTime(briefText)).toBe(noTime(clip));
+      await page.locator(".handoff").click();
       const [fileDownload] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
       expect(fileDownload.suggestedFilename()).toMatch(/\.doodl-notes\.json$/);
       const fileText = await (await import("node:fs/promises")).readFile((await fileDownload.path())!, "utf8");
@@ -427,7 +438,7 @@ for (const dpr of [1, 2]) {
       // The host carries a namespaced attribute, never a bare data-theme the page's own rules could match.
       expect(await page.evaluate(() => document.querySelector("doodl-notes")!.getAttribute("data-doodl-theme"))).toBe("dark");
       expect(await page.evaluate(() => document.querySelector("doodl-notes")!.hasAttribute("data-theme"))).toBe(false);
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--doodl-notes-bg").trim())).toBe("#26262b");
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--doodl-notes-bg").trim())).toBe("#1e2024");
       await page.keyboard.press("Alt+Shift+D");
       expect(await state(page)).toBe("idle");
       await page.keyboard.press("Control+.");
@@ -718,7 +729,8 @@ for (const dpr of [1, 2]) {
         expect(await first.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(50);
         // After it, the lost note is drawn dashed where it was recorded, and listed.
         await first.page.waitForFunction(() => document.querySelectorAll("doodl-notes")[0]!.shadowRoot!.querySelectorAll(".note.lost:not([hidden])").length === 1);
-        await first.page.locator(".notes-list", { hasText: "1 not found" }).waitFor();
+        await first.page.locator(".notes-list .warn").waitFor();
+        expect(await first.page.locator(".notes-list").getAttribute("aria-label")).toBe("2 notes on this page, 1 not found");
         await first.page.waitForTimeout(500);
 
         // Over the idle window: no frame, though the page changes inline styles all the time.

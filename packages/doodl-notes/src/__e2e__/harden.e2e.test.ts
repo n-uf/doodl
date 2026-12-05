@@ -87,8 +87,19 @@ for (const dpr of [1, 2]) {
     /** How many notes of this kind the overlay shows. */
     const count = (page: Page, selector: string) =>
       page.evaluate((s) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s).length, selector);
-    /** The "Notes (N)" button: its label counts the notes, and says how many are not on the page. */
-    const notesLabel = (page: Page) => page.locator(".notes-list").textContent();
+    /** The "N notes" button: its text counts the notes; an amber dot says some are not on the page. */
+    const notesLabel = async (page: Page) => (await page.locator(".notes-list").textContent())!.trim();
+    /** Press an item of the dock's menu (the arrow, or the "⋯" when there are no notes). */
+    async function menuItem(page: Page, selector: string): Promise<void> {
+      await page.locator(".dock .handoff:visible, .dock .more:visible").click();
+      await page.locator(`.menu ${selector}`).click();
+    }
+    /** After a note the session goes on (back to drawing): Esc ends it. */
+    async function endSession(page: Page): Promise<void> {
+      await page.waitForFunction(() => window.overlay?.state === "drawing");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.overlay?.state === "idle");
+    }
     const waitCount = (page: Page, selector: string, n: number) =>
       page.waitForFunction(([s, want]) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s as string).length === want, [selector, n] as const);
     const tagText = (page: Page) =>
@@ -135,7 +146,7 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
-      await page.waitForFunction(() => window.overlay?.state === "idle");
+      await endSession(page);
     }
 
     /** Wait until autosave holds this many notes of the path. */
@@ -157,7 +168,7 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note .tag:not([hidden])")?.textContent === "page changed here");
       // Still on the button, not listed as missing, not dashed.
       expect(await count(page, ".note.lost")).toBe(0);
-      expect(await notesLabel(page)).toBe("Notes (1)");
+      expect(await notesLabel(page)).toBe("1 note");
       const note = (await page.locator(".note canvas").boundingBox())!;
       const button = (await cta.boundingBox())!;
       expect(button.x + button.width / 2).toBeGreaterThan(note.x);
@@ -176,7 +187,8 @@ for (const dpr of [1, 2]) {
       await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
       await waitCount(page, ".note.lost:not([hidden])", 1);
       // The Notes button says so, and the list tells which.
-      await page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
+      await page.locator(".notes-list .warn").waitFor();
+      expect(await page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
       await page.locator(".notes-list").click();
       await waitCount(page, ".list button", 1);
       expect(await page.locator(".list button").textContent()).toContain("Make this stand out");
@@ -191,7 +203,7 @@ for (const dpr of [1, 2]) {
 
       // Never dropped: the brief and the file still hold it, as lost.
       expect(await brief(page)).toContain("- Status: lost");
-      const [download] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
+      const [download] = await Promise.all([page.waitForEvent("download"), menuItem(page, ".download-notes")]);
       const file = parseNotes(await readFile((await download.path())!, "utf8"));
       expect(file.notes.map((note) => [note.comment, note.status])).toEqual([["Make this stand out", "lost"]]);
 
@@ -204,7 +216,8 @@ for (const dpr of [1, 2]) {
         document.querySelector(".plan:nth-child(2)")!.append(b);
       });
       await waitCount(page, ".note.lost", 0);
-      await page.locator(".notes-list", { hasText: /^Notes \(1\)$/ }).waitFor();
+      await page.locator(".notes-list", { hasText: /^1 note$/ }).waitFor();
+      await page.locator(".notes-list .warn").waitFor({ state: "hidden" });
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       expect(errors).toEqual([]);
     });
@@ -223,7 +236,7 @@ for (const dpr of [1, 2]) {
       await page.reload();
       await page.waitForFunction(() => window.overlay !== undefined);
       // One note of ours and two of a newer kind: all three are counted, and the two are told in the list (not clickable).
-      await page.locator(".notes-list", { hasText: /^Notes \(3\)$/ }).click();
+      await page.locator(".notes-list", { hasText: /^3 notes$/ }).click();
       await waitCount(page, ".list p", 2);
       expect(await page.locator(".list p").first().textContent()).toContain("made by a newer doodl, can't show");
       expect(await page.locator(".list p").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
@@ -232,7 +245,7 @@ for (const dpr of [1, 2]) {
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       // The overlay still works: it takes another note, and its dock and state are intact.
       expect(await state(page)).toBe("idle");
-      const [download] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
+      const [download] = await Promise.all([page.waitForEvent("download"), menuItem(page, ".download-notes")]);
       const raw = JSON.parse(await readFile((await download.path())!, "utf8"));
       expect(raw.notes.map((note: { id: string }) => note.id)).toEqual(expect.arrayContaining(["from-newer", "hostile"]));
       expect(errors).toEqual([]);
@@ -248,10 +261,11 @@ for (const dpr of [1, 2]) {
       expect(await testid(late.page, "pricing-cta").count()).toBe(0);
       await waitCount(late.page, ".note", 1);
       expect(await count(late.page, ".note:not([hidden])")).toBe(0);
-      expect(await notesLabel(late.page)).toBe("Notes (1)");
+      expect(await notesLabel(late.page)).toBe("1 note");
       await waitCount(late.page, ".note:not([hidden])", 1);
       expect(await count(late.page, ".note.lost")).toBe(0);
-      expect(await notesLabel(late.page)).toBe("Notes (1)");
+      expect(await notesLabel(late.page)).toBe("1 note");
+      expect(await late.page.locator(".notes-list .warn").isVisible()).toBe(false);
       expect(await brief(late.page)).toContain("- Status: exact");
       const note = (await late.page.locator(".note canvas").boundingBox())!;
       const button = (await testid(late.page, "pricing-cta").boundingBox())!;
@@ -263,10 +277,11 @@ for (const dpr of [1, 2]) {
       // After about 2 s it counts as lost (listed, dashed); when the button finally arrives it is found again.
       const later = await open("?late=3500", undefined, context);
       await waitCount(later.page, ".note.lost:not([hidden])", 1);
-      await later.page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
+      await later.page.locator(".notes-list .warn").waitFor();
+      expect(await later.page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
       expect(await dashes(later.page)).toBeGreaterThan(0);
       await waitCount(later.page, ".note.lost", 0);
-      await later.page.locator(".notes-list", { hasText: /^Notes \(1\)$/ }).waitFor();
+      await later.page.locator(".notes-list .warn").waitFor({ state: "hidden" });
       expect(await count(later.page, ".note:not([hidden])")).toBe(1);
       expect(later.errors).toEqual([]);
     }, 60_000);
@@ -297,7 +312,7 @@ for (const dpr of [1, 2]) {
       await addNote(page, testid(page, "team-cta"), "Rename to Contact sales");
       await saved(page, 2);
       const original = await notes(page);
-      const [download] = await Promise.all([page.waitForEvent("download"), page.locator(".download-notes").click()]);
+      const [download] = await Promise.all([page.waitForEvent("download"), menuItem(page, ".download-notes")]);
       const filePath = (await download.path())!;
 
       // Clear the page's storage and reload: nothing left.
@@ -305,10 +320,13 @@ for (const dpr of [1, 2]) {
       await page.reload();
       await page.waitForFunction(() => window.overlay !== undefined);
       expect(await notes(page)).toEqual([]);
-      expect(await page.locator(".download-notes").isVisible()).toBe(false);
+      // With no notes the menu holds no download.
+      await page.locator(".dock .more").click();
+      expect(await page.locator(".menu .download-notes").count()).toBe(0);
+      await page.keyboard.press("Escape");
 
       // Import it with the file picker.
-      await page.locator(".import-notes").click();
+      await menuItem(page, ".import-notes");
       await page.waitForFunction(() => window.overlay?.state === "importing");
       await page.locator(".import input[type=file]").setInputFiles(filePath);
       await page.waitForFunction(() => window.overlay?.state === "idle");
@@ -325,7 +343,7 @@ for (const dpr of [1, 2]) {
 
       // Pasting the same text again adds nothing, and says so.
       const text = await readFile(filePath, "utf8");
-      await page.locator(".import-notes").click();
+      await menuItem(page, ".import-notes");
       await page.locator(".import textarea").fill(text);
       await page.locator('.import button[type="submit"]').click();
       await page.waitForFunction(() => window.overlay?.state === "idle");
@@ -333,7 +351,7 @@ for (const dpr of [1, 2]) {
       expect(await notes(page)).toHaveLength(2);
 
       // Something that is not a notes file stays open with a clear message, and changes nothing.
-      await page.locator(".import-notes").click();
+      await menuItem(page, ".import-notes");
       await page.locator(".import textarea").fill("{ not json");
       await page.locator('.import button[type="submit"]').click();
       expect(await page.locator(".import .status").textContent()).toBe("Could not import: Not a notes file: the text is not valid JSON.");
@@ -350,7 +368,7 @@ for (const dpr of [1, 2]) {
       // A note with an id that is already here but different keeps yours, and says which.
       const edited = JSON.parse(text);
       edited.notes[1].comment = "Edited in the file";
-      await page.locator(".import-notes").click();
+      await menuItem(page, ".import-notes");
       await page.locator(".import textarea").fill(JSON.stringify(edited));
       await page.locator('.import button[type="submit"]').click();
       await page.waitForFunction(() => window.overlay?.state === "idle");

@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 interface Handle {
   state: string;
+  adding: boolean;
   getDocument(): { notes: Array<Record<string, any>> };
   getLink(): Promise<string | undefined>;
   importNotes(text: string): { ok: boolean; added: number; message: string };
@@ -101,6 +102,13 @@ describe("the note's everyday use", () => {
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
     await page.locator('.comment button[type="submit"]').click();
+    await endSession(page);
+  }
+
+  /** The session goes on after a note (back to its tool, with its colour): Esc ends it. */
+  async function endSession(page: Page): Promise<void> {
+    await page.waitForFunction(() => ["drawing", "highlighting"].includes((window as W).overlay!.state));
+    await page.keyboard.press("Escape");
     await waitState(page, "idle");
   }
 
@@ -109,7 +117,7 @@ describe("the note's everyday use", () => {
     await cta(page).scrollIntoViewIfNeeded();
     await startDrawing(page);
     await page.locator('[data-tool="rect"]').click();
-    await page.locator('.swatch[title="Blue"]').click();
+    await page.locator('.dock .swatch[title^="Blue"]').click();
     const box = (await cta(page).boundingBox())!;
     await page.mouse.move(box.x - 8, box.y - 8);
     await page.mouse.down();
@@ -117,7 +125,7 @@ describe("the note's everyday use", () => {
     await page.mouse.up();
     // No "Save note" step: the box is open, and there is no such button.
     await waitState(page, "commenting");
-    expect(await page.locator('button[data-action="done"]').count()).toBe(0);
+    expect(await page.locator('.comment button[data-action="done"]').count()).toBe(0);
     // The frame and the focus ring of the box take the note's colour (blue), not red.
     const frame = await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor);
     const ring = await page.locator(".comment textarea").evaluate((field) => getComputedStyle(field).outlineColor);
@@ -127,7 +135,8 @@ describe("the note's everyday use", () => {
     expect(blue! - red!).toBeGreaterThan(80);
     await page.keyboard.type("Frame it");
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    // The session goes on, with the same tool and colour, ready for the next mark.
+    await waitState(page, "drawing");
 
     const [note] = await notes(page);
     expect(note!.shapes).toHaveLength(1);
@@ -135,11 +144,15 @@ describe("the note's everyday use", () => {
     expect(note!.shapes[0].style.stroke).toBe("#3e63dd");
     expect(note!.color).toBe("#3e63dd");
     expect(await page.locator(".note .badge").evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(62, 99, 221)");
+    expect(await page.locator('[data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+    expect(await page.locator('.swatch[title^="Blue"]').getAttribute("aria-pressed")).toBe("true");
 
-    // The next note starts with the same tool and colour.
+    // A new session starts with the same tool and colour, too.
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
     await startDrawing(page);
     expect(await page.locator('[data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
-    expect(await page.locator('.swatch[title="Blue"]').getAttribute("aria-pressed")).toBe("true");
+    expect(await page.locator('.swatch[title^="Blue"]').getAttribute("aria-pressed")).toBe("true");
     await page.keyboard.press("Escape");
     expect(await state(page)).toBe("idle");
     expect(errors).toEqual([]);
@@ -169,7 +182,8 @@ describe("the note's everyday use", () => {
     expect(await page.locator('[data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
     expect(await page.locator('[data-tool="ellipse"]').getAttribute("title")).toBe("Oval (O)");
     expect(await page.locator('[data-tool="rect"]').getAttribute("title")).toBe("Box (B)");
-    expect(await page.locator('button[data-action="cancel"]').textContent()).toBe("CancelEsc");
+    expect(await page.locator('[data-tool="highlight"]').getAttribute("title")).toBe("Highlight (H)");
+    expect(await page.locator(".dock .done").getAttribute("title")).toBe("Done (Esc)");
     await page.keyboard.press("Escape");
     // The key named in the options is the one written.
     await page.addScriptTag({ url: "/overlay.js" });
@@ -183,8 +197,6 @@ describe("the note's everyday use", () => {
 
   it("names everything a person using a screen reader or the keyboard meets", async () => {
     const { page, errors } = await open();
-    // The Highlight button says what it does and how to leave.
-    expect(await page.locator(".highlight").getAttribute("title")).toBe("Select text on the page to highlight it (Esc leaves)");
     await addNote(page, cta(page), "Named parts");
 
     // The draw bar's colours are named by their colour, and say which is chosen.
@@ -219,7 +231,7 @@ describe("the note's everyday use", () => {
     });
     await waitState(page, "commenting");
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    await endSession(page);
     await page.getByRole("button", { name: "Open note 2" }).click();
     expect(await page.getByRole("button", { name: "Yellow", exact: true }).getAttribute("aria-pressed")).toBe("true");
     expect(errors).toEqual([]);
@@ -395,7 +407,7 @@ describe("the note's everyday use", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
 
     const button = page.locator(".notes-list");
-    expect(await button.textContent()).toBe("Notes (2)");
+    expect((await button.textContent())!.trim()).toBe("2 notes");
     await button.click();
     await waitState(page, "viewing");
     const rows = page.locator(".list button");
@@ -421,7 +433,7 @@ describe("the note's everyday use", () => {
     expect(at.y + at.height).toBeLessThan(900);
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
-    expect(await focused(page)).toBe("button.notes-list");
+    expect(await focused(page)).toBe("button.quiet notes-list");
     expect(errors).toEqual([]);
   });
 
@@ -429,7 +441,7 @@ describe("the note's everyday use", () => {
     const { page, errors } = await open();
     await addNote(page, cta(page), "Where did it go");
     await page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.remove());
-    await page.locator(".notes-list", { hasText: "Notes (1) · 1 not found" }).waitFor();
+    await page.locator(".notes-list .warn").waitFor();
     await page.locator(".notes-list").click();
     expect(await page.locator(".list button .muted").textContent()).toBe("not found");
     await page.locator(".list button").click();
@@ -562,7 +574,7 @@ describe("the note's everyday use", () => {
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill("Row 25");
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    await endSession(page);
     expect((await notes(page))[0]!.mode).toBe("scroller");
 
     const tag = page.locator('[data-testid="fixed-tag"]');
@@ -572,7 +584,7 @@ describe("the note's everyday use", () => {
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill("The fixed tag");
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    await endSession(page);
     expect((await notes(page))[1]!.mode).toBe("fixed");
 
     for (const index of [0, 1, 0]) {
@@ -625,7 +637,7 @@ describe("the note's everyday use", () => {
     expect(await page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor)).toBe("rgb(255, 197, 61)");
     await page.locator(".comment textarea").fill("A phrase");
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    await endSession(page);
     expect("color" in (await notes(page))[0]!).toBe(false);
 
     const badge = page.locator(".note .badge");
@@ -658,7 +670,7 @@ describe("the note's everyday use", () => {
       expect(await state(page)).toBe("viewing");
       expect(await page.locator(".card textarea").inputValue()).toBe("half typed");
     };
-    for (const name of [".launcher", ".highlight", ".notes-list", ".import-notes"]) {
+    for (const name of [".launcher", ".notes-list", ".handoff"]) {
       await page.locator(name).click();
       await intact();
     }
@@ -677,19 +689,19 @@ describe("the note's everyday use", () => {
     expect(errors).toEqual([]);
   });
 
-  it("works the list and the badges from highlight mode", async () => {
+  it("works the badges from highlight mode (the list waits: the bar is the drawing bar then), and opening one ends the session", async () => {
     const { page, errors } = await open();
     await addNote(page, cta(page), "A note");
-    await page.locator(".highlight").click();
+    await page.locator(".launcher").click();
+    await page.locator('.dock [data-tool="highlight"]').click();
     await waitState(page, "highlighting");
-    await page.locator(".notes-list").click();
-    await waitState(page, "viewing");
-    expect(await page.locator(".list button").count()).toBe(1);
-    await page.keyboard.press("Escape");
-    await page.locator(".highlight").click();
+    expect(await page.locator(".notes-list").isVisible()).toBe(false);
     await page.locator(".badge").click();
     await page.locator(".card").waitFor();
     expect(await state(page)).toBe("viewing");
+    expect(await page.evaluate(() => (window as W).overlay!.adding)).toBe(false);
+    // The idle dock is back, with the list.
+    expect(await page.locator(".notes-list").isVisible()).toBe(true);
     expect(errors).toEqual([]);
   });
 
@@ -776,7 +788,7 @@ describe("the note's everyday use", () => {
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
     await page.keyboard.press("Control+Enter");
-    await waitState(page, "idle");
+    await endSession(page);
   }
 
   for (const scheme of ["light", "dark"] as const) {
@@ -923,10 +935,12 @@ describe("the note's everyday use", () => {
         };
       });
       const light = scheme === "light";
-      expect(look.card).toBe(light ? "rgb(255, 255, 255)" : "rgb(38, 38, 43)");
-      expect(look.text).toBe(light ? "rgb(27, 27, 31)" : "rgb(241, 241, 244)");
-      // Filled with the text colour, in the page colour: it flips with the scheme.
-      expect(look.primary).toEqual(light ? ["rgb(27, 27, 31)", "rgb(255, 255, 255)"] : ["rgb(241, 241, 244)", "rgb(38, 38, 43)"]);
+      // The council's tokens: the surface and the text of each scheme.
+      expect(look.card).toBe(light ? "rgb(255, 255, 255)" : "rgb(30, 32, 36)");
+      expect(look.text).toBe(light ? "rgb(27, 29, 33)" : "rgb(236, 237, 239)");
+      // Filled with the accent, in the ink that reads on it (white on the light blue, black on the dark one).
+      expect(look.primary).toEqual(light ? ["rgb(47, 91, 234)", "rgb(255, 255, 255)"] : ["rgb(91, 127, 255)", "rgb(0, 0, 0)"]);
+      expect(contrast(look.primary[1]!, look.primary[0]!), "the main button's text").toBeGreaterThanOrEqual(4.5);
       expect(look.quiet).toBe("rgba(0, 0, 0, 0)");
       expect(errors).toEqual([]);
     });

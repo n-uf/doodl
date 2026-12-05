@@ -29,10 +29,15 @@ import { ESCAPE_KEY, SEND_KEYS, action, isApple, placeNear, sendLabel } from "./
 
 export const MAX_COMMENT_CHARS = 2000;
 
-/** Stop an editable element's key events from reaching the page (Escape excepted). */
+/**
+ * Stop an editable element's key events from reaching the page. Escape and Ctrl/⌘+Enter go on to the overlay's own
+ * listener on its shadow root, which acts on them and stops them there (so they work with the shortcuts turned off,
+ * when the overlay listens on no window).
+ */
 export function guardKeys(element: HTMLElement): void {
   const stop = (event: Event): void => {
-    if ((event as KeyboardEvent).key === "Escape") return;
+    const { key, ctrlKey, metaKey } = event as KeyboardEvent;
+    if (key === "Escape" || (key === "Enter" && (ctrlKey || metaKey) && event.type === "keydown")) return;
     event.stopPropagation();
   };
   element.addEventListener("keydown", stop);
@@ -58,6 +63,8 @@ export interface CommentFormOptions {
 export interface CommentField {
   /** Save with what is typed (what the main button does). */
   submit(): void;
+  /** What is typed, trimmed. */
+  value(): string;
   /** Put the cursor in the field. */
   focus(): void;
   /** The form, for the caller to put on the page. */
@@ -80,7 +87,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
   guardKeys(field);
 
   const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), keys: SEND_KEYS, type: "submit" });
-  const submit = (): void => options.onSave(field.value.trim());
+  const value = (): string => field.value.trim();
+  const submit = (): void => options.onSave(value());
   const { inline } = options;
   guardKeys(save);
   const cancel = action(doc, "Discard", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
@@ -107,6 +115,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
   return {
     form,
     submit,
+    value,
     focus() {
       field.focus({ preventScroll: true });
       if (inline) grow();
