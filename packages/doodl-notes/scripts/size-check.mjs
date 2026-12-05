@@ -4,9 +4,9 @@
 //
 // Builds, from source, into node_modules/.cache/doodl-notes-size (nothing is read from or written to `dist`,
 // and the core is bundled from its source, so no build has to run first), minified:
-// - the package code without the core (`index.ts`, the core left external): at most 28.5 kB gzip (24.5 kB before the share link of stage 6, which added about 1 kB, and its safety fixes; the note UX basics (2026-12-05: one mark per note, colours, an open note with in-place edit, the Notes list, shortcut hints) took it to 28.5 kB, by the owner's decision; the clean-up after the redesign takes it back toward 18 kB, and the 15 kB design figure is deferred to it);
+// - the package code without the core (`index.ts`, the core left external): at most 100 kB gzip (it was 25.2 kB; the owner's decision of 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool; it measured about 28.5 kB after the note UX basics);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
-// - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 58 kB gzip (55 kB before the note UX basics);
+// - `embed.js` with the core (`src/embed.ts`, an IIFE): at most 100 kB gzip (it was 55 kB; same decision);
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
 //   "production" and react external: at most 300 bytes gzip (184 measured), and none of the overlay in it (the dynamic import is
 //   dead code there, so the wrapper is all that is left);
@@ -38,8 +38,8 @@ export function gzipBytes(text) {
 
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
 export const BUDGETS = {
-  packageWithoutCore: 28_500,
-  embedWithCore: 58_000,
+  packageWithoutCore: 100_000,
+  embedWithCore: 100_000,
   reactWrapperInProduction: 300,
 };
 
