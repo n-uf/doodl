@@ -92,6 +92,8 @@ export class PageAnnotationController {
   /**
    * Whether the next attach sizes the canvas buffer at the device pixel ratio
    * (default true). It takes effect on the next `attach`.
+   *
+   * @internal Used by `PageAnnotationLayer`; not public API.
    */
   setEnableHighDPI(enable: boolean): void {
     this._enableHighDPI = enable;
