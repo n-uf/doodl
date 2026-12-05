@@ -181,34 +181,6 @@ export class TextController implements DrawingController<DrawShape> {
       setSelection: [shape.id],
     };
   }
-
-  /**
-   * Set font size
-   */
-  setFontSize(size: number): void {
-    this._options.fontSize = size;
-  }
-
-  /**
-   * Set font family
-   */
-  setFontFamily(family: string): void {
-    this._options.fontFamily = family;
-  }
-
-  /**
-   * Get current font size
-   */
-  getFontSize(): number {
-    return this._options.fontSize;
-  }
-
-  /**
-   * Get current font family
-   */
-  getFontFamily(): string {
-    return this._options.fontFamily;
-  }
 }
 
 /**
