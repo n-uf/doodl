@@ -55,6 +55,11 @@ export interface DrawSessionOptions {
   /** The tool and the colour to start with (default: the pen, red). */
   tool?: DrawTool;
   color?: string;
+  /**
+   * The core's own keys (undo, delete, Escape). `false` attaches no key listener at all: it is what the overlay passes
+   * when the shortcuts are off (the site's `keys: false` or the person's switch). Default true.
+   */
+  keyboard?: boolean;
   /** A mark was drawn: the note is made. */
   onDone(): void;
   /** A short line for the person ("Stroke cancelled: the page scrolled"). */
@@ -93,6 +98,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     initialTool: options.tool ?? "freehand",
     initialStyle: { ...MARK_STYLE, stroke: options.color ?? DEFAULT_COLOR },
     boundsPolicy: "allow",
+    keyboard: options.keyboard ?? true,
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
