@@ -138,7 +138,7 @@ describe("Doodl input clamp at high DPR", () => {
 });
 
 describe("Doodl keyboard: preventDefault only when acted", () => {
-  test("a readOnly instance leaves Backspace and Ctrl+Z to the page but handles Escape when it has a selection", () => {
+  test("a readOnly instance leaves Backspace, Ctrl+Z and Escape to the page, and keeps its selection", () => {
     const { doodl } = create({ readOnly: true });
     doodl.setShapes([
       { id: "a", type: "rect", x: 10, y: 10, width: 50, height: 50, style: doodl.getStyle() } as never,
@@ -155,9 +155,11 @@ describe("Doodl keyboard: preventDefault only when acted", () => {
     expect(press(document.body, "y", { ctrlKey: true })).toBe(false);
     expect(cancel).not.toHaveBeenCalled();
 
-    expect(press(document.body, "Escape")).toBe(true);
+    // Escape still resets the controllers (also in readOnly) but, with no
+    // gesture to cancel, is left to the page and does not touch the selection
+    expect(press(document.body, "Escape")).toBe(false);
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(doodl.getSelectedIds()).toEqual([]);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
   });
 
   test("a writable instance cancels Backspace and Ctrl+Z only when they act", () => {
