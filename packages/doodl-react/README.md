@@ -135,11 +135,15 @@ Limits:
   placed as stored.
 - The image is a plain `<img>` filling its box (no `object-fit`), and a CSS `transform` on an
   ancestor is not tested: zoom with `zoom`.
-- A very large canvas is kept inside the browsers' limits: when the stage's canvas would be
-  over 16 M pixels or 16 384 px a side at the device pixel ratio, it uses one pixel per CSS
-  pixel (softer marks, never wrong ones) and a development warning says so. A stage over those
-  limits even then (a very tall image shown very large) may not draw in some browsers: show
-  it smaller.
+- Very large canvases: when the stage's canvas would be over 16 M pixels or 16 384 px a side
+  at the device pixel ratio, it uses one pixel per CSS pixel instead (softer marks, never wrong
+  ones) and a development warning says so. A stage that is over those limits even at one pixel
+  per CSS pixel (a very tall image shown very large, for example 1000 × 20000) may not draw on
+  Safari or iOS, and the development warning says that too: show it smaller. Going below one
+  pixel per CSS pixel needs an engine option that is planned.
+- `controllerRef.current.getShapes()` returns the same rounded shapes `onShapesChange` emits.
+  The controller's own events (`on("shapesChange")`) carry the stored values, which are not
+  rounded.
 - A change of size re-attaches the canvas, which starts a fresh undo history, as a PDF zoom
   does; the shapes and the controller are kept.
 
