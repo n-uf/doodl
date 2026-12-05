@@ -1,8 +1,9 @@
 /**
  * An open note: the box that opens when a note's badge is clicked (or picked in the list). It shows the note's
- * number, colour dot and status, and its comment, with Delete, Close and Edit, and the colours. "Edit" turns the
- * comment into the comment field in the same box ("Cancel" on the left, "Save" on the right). A read-only note (from
- * a share link) has only "Close".
+ * number, colour dot and status, its comment, the colours, and Delete and Done. The comment is edited in place:
+ * clicking it (or Enter on it, with the keyboard) turns it into a field in the same spot, with a small Save button in
+ * its corner; Ctrl/⌘+Enter saves, and Esc cancels. "Done" saves an edit in progress, then closes. A read-only note
+ * (from a share link) shows the text as plain text, with no colours and only "Close": nothing there is saved.
  *
  * The box sits beside the note's badge and follows it while the page (or a panel) scrolls, staying inside the window.
  *
@@ -58,12 +59,22 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const dot = el<HTMLElement>(doc, "i", { className: "dot" });
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, dot, doc.createTextNode(`Note ${options.number}`));
   if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status }));
-  const text = el<HTMLParagraphElement>(doc, "p");
+  // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
+  const text = readOnly
+    ? el<HTMLElement>(doc, "p", { className: "text" })
+    : el<HTMLButtonElement>(doc, "button", { type: "button", className: "text", title: "Click to edit", onclick: () => startEdit() });
 
-  const edit = action(doc, "Edit", { kind: "primary", onclick: () => startEdit() });
-  const close = action(doc, "Close", { kind: "quiet", hint: "Esc", onclick: options.onClose });
+  // Done keeps what was typed: it saves an edit in progress, then closes.
+  const done = action(doc, readOnly ? "Close" : "Done", {
+    kind: readOnly ? "quiet" : "primary",
+    hint: "Esc",
+    onclick() {
+      form?.submit();
+      options.onClose();
+    },
+  });
   const remove = action(doc, "Delete", { kind: "quiet", name: "danger", onclick: options.onDelete });
-  const buttons = readOnly ? [close] : [remove, close, edit];
+  const buttons = readOnly ? [done] : [remove, done];
   for (const button of buttons) guardKeys(button);
   const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
   // The colours are made once, and keep their own pressed mark.
@@ -76,39 +87,42 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // Beside the badge, inside the window: again whenever the box changes its height, or the page scrolls.
   const place = (): void => placeNear(doc, card, options.near(), WIDTH);
 
+  /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
+  function layout(comment: HTMLElement): void {
+    card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]), actions);
+    place();
+  }
   function show(): void {
     form?.destroy();
     form = undefined;
     text.textContent = note.comment || "(no comment)";
     text.classList.toggle("muted", !note.comment);
-    card.replaceChildren(head, text, ...(readOnly ? [] : [colors]), actions);
-    place();
+    layout(text);
   }
   function startEdit(): void {
     const leave = (): void => {
       show();
-      edit.focus();
+      text.focus();
     };
     form = commentForm({
       doc,
       value: note.comment,
       saveLabel: "Save",
-      cancelLabel: "Cancel",
+      inline: { onGrow: place },
       onSave(comment) {
         options.onSave(comment);
         leave();
       },
       onCancel: leave,
     });
-    card.replaceChildren(head, form.form);
-    place();
+    layout(form.form);
     form.focus();
   }
   const paint = (): void => card.style.setProperty("--c", colorOf(note));
   paint();
   root.append(card);
   show();
-  (readOnly ? close : edit).focus({ preventScroll: true });
+  (readOnly ? done : text).focus({ preventScroll: true });
   let frame = 0;
   const onScroll = (): void => {
     if (!frame) frame = win.requestAnimationFrame(() => ((frame = 0), place()));
@@ -129,7 +143,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     dismiss() {
       if (!form) return options.onClose();
       show();
-      edit.focus();
+      text.focus();
     },
     destroy() {
       if (frame) win.cancelAnimationFrame(frame);

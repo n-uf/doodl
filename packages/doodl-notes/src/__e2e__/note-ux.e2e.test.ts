@@ -185,56 +185,87 @@ describe("the note's everyday use", () => {
     await waitState(page, "viewing");
     const card = page.locator(".card");
     expect(await card.locator(".head").textContent()).toBe("Note 1");
-    expect(await card.locator("p").textContent()).toBe("Make this stand out");
-    // Edit is the main button, on the right; Close is quiet, and Delete is on the far left.
-    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "CloseEsc", "Edit"]);
-    expect(await focused(page)).toBe("button.primary");
+    expect(await card.locator(".text").textContent()).toBe("Make this stand out");
+    // Delete is on the far left, Done (filled, Esc) on the right: no Edit and no Cancel button.
+    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([
+      ["quiet danger", "Delete"],
+      ["primary", "DoneEsc"],
+    ]);
+    // The text is the way to edit: it says so, and has the focus.
+    expect(await card.locator("button.text").getAttribute("title")).toBe("Click to edit");
+    expect(await focused(page)).toBe("button.text");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
     expect(await card.count()).toBe(0);
     expect(await focused(page)).toBe("button.badge");
 
-    // The badge is a button: the keyboard opens it, too.
+    // The badge is a button: the keyboard opens it, too. Done closes.
     await page.keyboard.press("Enter");
     await waitState(page, "viewing");
-    await card.getByRole("button", { name: /^Close/ }).click();
+    await card.getByRole("button", { name: /^Done/ }).click();
     await waitState(page, "idle");
     expect(errors).toEqual([]);
   });
 
-  it("edits the comment in the same box: Cancel on the left, Save on the right, Escape and Cancel keep the old text", async () => {
+  it("edits the comment in place: click the text, type, Ctrl+Enter saves, Esc cancels, Done keeps what was typed", async () => {
     const { page, errors } = await open();
     await addNote(page, cta(page), "Old words");
     await page.locator(".badge").click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    const text = page.locator(".card .text");
+    const before = (await text.boundingBox())!;
+    await text.click();
+    // The field is in the same spot, as wide as the text, with a small Save button in its corner and no Cancel.
     const field = page.locator(".card textarea");
     expect(await field.inputValue()).toBe("Old words");
-    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.className))).toEqual(["quiet", "primary"]);
-    expect(await page.locator(".card .actions button").first().textContent()).toBe("CancelEsc");
-    await field.fill("Changed my mind");
-    await page.getByRole("button", { name: /^Cancel/ }).click();
-    expect(await page.locator(".card p").textContent()).toBe("Old words");
-    expect((await notes(page))[0]!.comment).toBe("Old words");
+    const at = (await field.boundingBox())!;
+    expect(Math.abs(at.x - before.x)).toBeLessThan(2);
+    expect(Math.abs(at.width - before.width)).toBeLessThan(2);
+    expect(Math.abs(at.y - before.y)).toBeLessThan(2);
+    const save = (await page.locator(".card .inline button").boundingBox())!;
+    expect(save.x + save.width).toBeLessThanOrEqual(at.x + at.width);
+    expect(save.y + save.height).toBeLessThanOrEqual(at.y + at.height);
+    expect(await page.locator(".card .inline button").textContent()).toMatch(/^Save(⌘↵|Ctrl\+Enter)$/);
+    expect(await page.getByRole("button", { name: /^Cancel/ }).count()).toBe(0);
+    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete", "DoneEsc"]);
 
-    // Escape leaves the edit (not the note); the second Escape closes the note.
-    await page.getByRole("button", { name: "Edit" }).click();
-    await page.locator(".card textarea").fill("Never saved");
+    // It grows with what is typed.
+    await field.fill("one\ntwo\nthree\nfour\nfive\nsix");
+    expect((await field.boundingBox())!.height).toBeGreaterThan(at.height + 40);
+    await field.fill("Changed my mind");
+
+    // Escape cancels the edit (not the note); the second Escape closes the note.
     await page.keyboard.press("Escape");
-    expect(await page.locator(".card p").textContent()).toBe("Old words");
+    expect(await text.textContent()).toBe("Old words");
+    expect((await notes(page))[0]!.comment).toBe("Old words");
+    expect(await focused(page)).toBe("button.text");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
 
-    // Save, with the button and with Ctrl+Enter.
+    // Enter on the focused text starts the edit; the Save button saves.
     await page.locator(".badge").click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.keyboard.press("Enter");
     await page.locator(".card textarea").fill("New words");
-    await page.locator('.card button[type="submit"]').click();
-    expect(await page.locator(".card p").textContent()).toBe("New words");
-    expect(await focused(page)).toBe("button.primary");
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card .inline button").click();
+    expect(await text.textContent()).toBe("New words");
+    expect(await focused(page)).toBe("button.text");
+
+    // Ctrl+Enter saves, and the note stays open.
+    await text.click();
     await page.locator(".card textarea").fill("Newest words");
     await page.keyboard.press("Control+Enter");
-    expect(await page.locator(".card p").textContent()).toBe("Newest words");
+    expect(await text.textContent()).toBe("Newest words");
+    expect(await state(page)).toBe("viewing");
+
+    // Done, with an edit under way, saves it and closes.
+    await text.click();
+    await page.locator(".card textarea").fill("Done saves this");
+    await page.getByRole("button", { name: /^Done/ }).click();
+    await waitState(page, "idle");
+    expect((await notes(page))[0]!.comment).toBe("Done saves this");
+    await page.locator(".badge").click();
+    await text.click();
+    await page.locator(".card textarea").fill("Newest words");
+    await page.keyboard.press("Control+Enter");
     expect(await state(page)).toBe("viewing");
     expect((await notes(page))[0]!.comment).toBe("Newest words");
     // It is saved: the same id, the same time.
@@ -375,7 +406,7 @@ describe("the note's everyday use", () => {
     expect((await notes(page))[1]!.shapes).toHaveLength(2);
     // The second badge opens it, in the default colour.
     await page.locator(".badge").nth(1).click();
-    expect(await page.locator(".card p").textContent()).toBe("Old kind");
+    expect(await page.locator(".card .text").textContent()).toBe("Old kind");
     expect(await page.locator(".note .badge").nth(1).evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(229, 72, 77)");
     expect(errors).toEqual([]);
   });
@@ -390,7 +421,12 @@ describe("the note's everyday use", () => {
     await reader.page.locator(".badge").waitFor();
     await reader.page.locator(".badge").click();
     const card = reader.page.locator(".card");
-    expect(await card.locator("p").textContent()).toBe("Look at this");
+    // Plain text: nothing to click, no tooltip, no way into an edit.
+    expect(await card.locator("p.text").textContent()).toBe("Look at this");
+    expect(await card.locator("button.text").count()).toBe(0);
+    expect(await card.locator("p.text").getAttribute("title")).toBeNull();
+    await card.locator("p.text").click();
+    expect(await card.locator("textarea").count()).toBe(0);
     expect(await card.locator(".head").textContent()).toContain("shared, read-only");
     expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["CloseEsc"]);
     expect(await card.locator(".swatch").count()).toBe(0);
@@ -419,7 +455,7 @@ describe("the note's everyday use", () => {
 
     // A note being edited is not lost to a click on the page.
     await page.locator(".badge").click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card .text").click();
     await page.locator(".card textarea").fill("half typed");
     await page.locator("h1").click();
     expect(await state(page)).toBe("viewing");
@@ -570,7 +606,7 @@ describe("the note's everyday use", () => {
     await addNote(page, cta(page), "First");
     await addNote(page, page.locator("h1"), "Second");
     await page.locator(".badge").first().click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.locator(".card .text").click();
     await page.locator(".card textarea").fill("half typed");
     const intact = async () => {
       expect(await state(page)).toBe("viewing");
@@ -674,9 +710,9 @@ describe("the note's everyday use", () => {
         const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
         return {
           card: style(".card").backgroundColor,
-          text: style(".card p").color,
+          text: style(".card .text").color,
           primary: [style(".card .primary").backgroundColor, style(".card .primary").color],
-          quiet: style(".card .quiet:not(.danger)").backgroundColor,
+          quiet: style(".card .danger").backgroundColor,
         };
       });
       const light = scheme === "light";

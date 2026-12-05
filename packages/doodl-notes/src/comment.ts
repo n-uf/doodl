@@ -49,6 +49,11 @@ export interface CommentFormOptions {
   cancelLabel?: string;
   onSave(comment: string): void;
   onCancel(): void;
+  /**
+   * An edit in place (the open note): no Cancel button (Esc cancels, for the caller), a small Save button inside the
+   * field's bottom-right corner, and a field that grows with what is typed (`onGrow` tells the caller it did).
+   */
+  inline?: { onGrow(): void };
 }
 
 export interface CommentField {
@@ -66,7 +71,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
   const { doc } = options;
   const apple = isApple(doc.defaultView as Window);
   const field = el<HTMLTextAreaElement>(doc, "textarea", {
-    rows: 3,
+    rows: options.inline ? 1 : 3,
     maxLength: MAX_COMMENT_CHARS,
     placeholder: "What should change here?",
     value: options.value ?? "",
@@ -79,6 +84,14 @@ export function commentForm(options: CommentFormOptions): CommentField {
   const cancel = action(doc, options.cancelLabel ?? "Discard", { kind: "quiet", hint: "Esc", onclick: () => options.onCancel() });
   for (const button of [save, cancel]) guardKeys(button);
   const submit = (): void => options.onSave(field.value.trim());
+  const { inline } = options;
+  // Inline: the Save button sits in the field's corner, and the field is as tall as its text.
+  const grow = (): void => {
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight + 2}px`;
+    inline?.onGrow();
+  };
+  if (inline) field.oninput = grow;
   const form = el<HTMLFormElement>(
     doc,
     "form",
@@ -88,10 +101,18 @@ export function commentForm(options: CommentFormOptions): CommentField {
         submit();
       },
     },
-    field,
-    el(doc, "div", { className: "actions" }, cancel, save),
+    inline ? el(doc, "div", { className: "inline" }, field, save) : field,
+    ...(inline ? [] : [el(doc, "div", { className: "actions" }, cancel, save)]),
   );
-  return { form, submit, focus: () => field.focus({ preventScroll: true }), destroy: () => form.remove() };
+  return {
+    form,
+    submit,
+    focus() {
+      field.focus({ preventScroll: true });
+      if (inline) grow();
+    },
+    destroy: () => form.remove(),
+  };
 }
 
 export interface CommentOptions extends CommentFormOptions {
