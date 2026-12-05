@@ -26,6 +26,7 @@ const PARTS = {
     path("M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"),
   ],
   check: [path("M5 10.5l3 3 7-7")],
+  close: [path("M5 5l10 10M15 5L5 15")],
   chevron: [path("M6 8l4 4 4-4")],
   more: [dot(5, 10, 1.3), dot(10, 10, 1.3), dot(15, 10, 1.3)],
   trash: [path("M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10")],

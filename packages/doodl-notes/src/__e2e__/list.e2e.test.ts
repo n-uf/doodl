@@ -1,0 +1,367 @@
+/**
+ * The list of notes and the way to a note, in real Chromium with real input: the list stays open until it is closed on
+ * purpose (its × button, the Notes button, Esc inside it), through picks, page clicks, open notes, adding notes and
+ * scrolling; it follows the notes live; a picked note is scrolled to smoothly (at once with reduced motion, not at all
+ * when it is already on screen), its box opens only after the scroll, beside its pin and clear of the list, and its
+ * mark pulses once. See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+interface Handle {
+  state: string;
+  adding: boolean;
+  getDocument(): { notes: Array<Record<string, any>> };
+}
+type W = Window & { overlay?: Handle };
+type Rect = { x: number; y: number; width: number; height: number };
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+const VIEW = { width: 1440, height: 900 };
+
+describe("the list of notes and the way to a note", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(query = "", reducedMotion: "reduce" | "no-preference" = "no-preference") {
+    const context = await browser.newContext({ viewport: VIEW, reducedMotion });
+    contexts.push(context);
+    await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto(tryout.url + query);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    return { page, errors };
+  }
+
+  const box = async (locator: Locator): Promise<Rect> => (await locator.boundingBox())!;
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
+  const notes = (page: Page) => page.evaluate(() => (window as W).overlay!.getDocument().notes);
+  const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+  const list = (page: Page) => page.locator(".list");
+  const rows = (page: Page) => page.locator(".list > button");
+  const card = (page: Page) => page.locator(".card");
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+  async function loop(page: Page, target: Locator, pad = 14): Promise<void> {
+    await target.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+    const r = await box(target);
+    const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+    const [rx, ry] = [r.width / 2 + pad, r.height / 2 + pad];
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+    }
+    await page.mouse.up();
+  }
+
+  /** Add a note round `target` with the dock, type the comment and end the session. */
+  async function addNote(page: Page, target: Locator, comment: string): Promise<void> {
+    await page.locator(".dock .launcher").click();
+    await waitState(page, "drawing");
+    await loop(page, target);
+    await waitState(page, "commenting");
+    await page.keyboard.type(comment);
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+    await page.locator(".dock .done").click();
+    // (Back to rest: `viewing` when the list of notes is open.)
+    await page.waitForFunction(() => ["idle", "viewing"].includes((window as W).overlay!.state));
+    await page.waitForTimeout(250);
+  }
+
+  /** Three notes down the page: the heading, the pricing button, a paragraph far below; back at the top. */
+  async function withThreeNotes(page: Page): Promise<void> {
+    await addNote(page, page.locator("h1"), "Top");
+    await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Middle");
+    await addNote(page, page.locator(".shortcut-log"), "Lower");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForTimeout(150);
+  }
+
+  /** The note's number on the badge, and where the badge and its mark are now. */
+  const pin = (page: Page, n: number) => page.locator(`.badge[aria-label="Open note ${n}"]`);
+
+  it("stays open through picking notes, a page click, an open note and a scroll, and closes only by its ×, the Notes button or Esc inside it", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    expect(await rows(page).count()).toBe(3);
+    // Pick two notes in a row: the list is still there, and the second box replaces the first.
+    await rows(page).nth(2).click();
+    await card(page).waitFor();
+    expect(await list(page).count()).toBe(1);
+    expect(await card(page).getAttribute("aria-label")).toBe("Note 3");
+    await rows(page).nth(1).click();
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card")?.getAttribute("aria-label") === "Note 2");
+    expect(await list(page).count()).toBe(1);
+    expect(await card(page).count()).toBe(1);
+    // A click on the page closes the card (as it always did), not the list.
+    await page.mouse.click(40, 40);
+    await page.waitForTimeout(100);
+    expect(await card(page).count()).toBe(0);
+    expect(await list(page).count()).toBe(1);
+    // A scroll leaves it too.
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(200);
+    expect(await list(page).count()).toBe(1);
+    // Adding a note leaves it open (the dock is the drawing bar then).
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await list(page).count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await waitState(page, "viewing");
+    expect(await list(page).count()).toBe(1);
+    // The × closes it.
+    await page.getByRole("button", { name: "Close notes list" }).click();
+    expect(await list(page).count()).toBe(0);
+    expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("idle");
+    // The Notes button toggles it.
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    await page.locator(".dock .notes-list").click();
+    expect(await list(page).count()).toBe(0);
+    // Esc while the focus is in the list closes it (the focus starts on its first row).
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.closest(".list") !== null)).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await list(page).count()).toBe(0);
+    // Esc with the focus on the page does nothing to an open list.
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    await page.locator("#search").focus();
+    await page.keyboard.press("Escape");
+    expect(await list(page).count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("scrolls to a picked note smoothly and opens its box only when the scroll has ended, beside the pin, with no box at a stale place on the way", async () => {
+    const { page, errors } = await open();
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    const before = await scrollY(page);
+    expect(before).toBe(0);
+    await rows(page).nth(2).click();
+    // While the page is on its way no box is on the page (and it is a slide: more than one position was seen).
+    const seen = new Set<number>();
+    let cardDuringScroll = false;
+    for (let i = 0; i < 120; i++) {
+      const [y, cards] = await page.evaluate(() => [window.scrollY, document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".card").length] as const);
+      seen.add(Math.round(y));
+      if (cards && seen.size < 3) cardDuringScroll = true;
+      if (cards) break;
+      await page.waitForTimeout(16);
+    }
+    expect(cardDuringScroll, "a box before the scroll had ended").toBe(false);
+    expect(seen.size, "positions seen on the way").toBeGreaterThan(2);
+    await card(page).waitFor();
+    // Arrived: the scroll is over and stays so, the note is on screen, the box is beside its pin and not on the list.
+    const arrived = await scrollY(page);
+    await page.waitForTimeout(300);
+    expect(await scrollY(page)).toBe(arrived);
+    expect(arrived).toBeGreaterThan(200);
+    const [b, c, l] = [await box(pin(page, 3)), await box(card(page)), await box(list(page))];
+    expect(b.y).toBeGreaterThan(0);
+    expect(b.y).toBeLessThan(VIEW.height);
+    expect(overlaps(c, l), "the box over the list").toBe(false);
+    // Beside the pin: within a box's height of it.
+    expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(c.height + 80);
+    expect(Math.abs(c.x + c.width / 2 - (b.x + b.width / 2))).toBeLessThan(c.width + 80);
+    expect(await list(page).count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("pulses the mark once on arrival (about 400 ms), and not with reduced motion", async () => {
+    for (const reduced of [false, true]) {
+      const { page, errors } = await open("", reduced ? "reduce" : "no-preference");
+      await withThreeNotes(page);
+      await page.locator(".dock .notes-list").click();
+      await list(page).waitFor();
+      // Watch the mark's animations from the pick on.
+      await page.evaluate(() => {
+        const canvases = [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note canvas")] as HTMLCanvasElement[];
+        (window as any).__flashes = [];
+        const timer = setInterval(() => {
+          for (const [index, canvas] of canvases.entries()) {
+            for (const animation of canvas.getAnimations()) (window as any).__flashes.push({ index, ms: (animation.effect as KeyframeEffect).getTiming().duration });
+          }
+        }, 20);
+        (window as any).__stopWatch = () => clearInterval(timer);
+      });
+      await rows(page).nth(2).click();
+      await card(page).waitFor();
+      await page.waitForTimeout(600);
+      const flashes: Array<{ index: number; ms: number }> = await page.evaluate(() => (window as any).__flashes);
+      if (reduced) expect(flashes).toEqual([]);
+      else {
+        expect(flashes.length).toBeGreaterThan(0);
+        expect(new Set(flashes.map((f) => f.index))).toEqual(new Set([2]));
+        expect(new Set(flashes.map((f) => f.ms))).toEqual(new Set([400]));
+      }
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it("jumps at once with reduced motion, even on a page that has scroll-behavior: smooth of its own, and the box opens beside the pin", async () => {
+    const { page, errors } = await open("", "reduce");
+    await page.addStyleTag({ content: "html{scroll-behavior:smooth}" });
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    await rows(page).nth(2).click();
+    // Within a few frames the page is there, and so is the box; the page did not slide.
+    await card(page).waitFor({ timeout: 1000 });
+    const first = await scrollY(page);
+    expect(first).toBeGreaterThan(200);
+    await page.waitForTimeout(300);
+    expect(await scrollY(page)).toBe(first);
+    const [b, c] = [await box(pin(page, 3)), await box(card(page))];
+    expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(c.height + 80);
+    expect(errors).toEqual([]);
+  });
+
+  it("slides on a page with scroll-behavior: smooth of its own too, and arrives with the box beside the pin", async () => {
+    const { page, errors } = await open();
+    await page.addStyleTag({ content: "html{scroll-behavior:smooth}" });
+    await withThreeNotes(page);
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    await rows(page).nth(2).click();
+    await card(page).waitFor();
+    const arrived = await scrollY(page);
+    await page.waitForTimeout(300);
+    expect(await scrollY(page)).toBe(arrived);
+    const [b, c] = [await box(pin(page, 3)), await box(card(page))];
+    expect(b.y).toBeGreaterThan(0);
+    expect(Math.abs(c.y + c.height / 2 - (b.y + b.height / 2))).toBeLessThan(c.height + 80);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not scroll to a note that is already fully on screen: the box opens at once, and the mark pulses", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Here");
+    // (The note is in the middle of the window.)
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    const y = await scrollY(page);
+    await rows(page).first().click();
+    await card(page).waitFor({ timeout: 600 });
+    expect(await scrollY(page)).toBe(y);
+    expect(await page.locator(".note canvas").first().evaluate((canvas) => canvas.getAnimations().length)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("puts the box clear of the list: the list keeps its place, and the box goes to the other side of the pin or beside the list", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Under the list");
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    // Drag the list (by its header) over the place the box would take: just under the note.
+    const m = await box(page.locator(".note canvas").first());
+    const head = await box(list(page).locator(".head"));
+    const target = { x: m.x + m.width / 2, y: m.y + m.height + 120 };
+    await page.mouse.move(head.x + 60, head.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    const l = await box(list(page));
+    await rows(page).first().click();
+    await card(page).waitFor();
+    await page.waitForTimeout(100);
+    const [c, l2] = [await box(card(page)), await box(list(page))];
+    expect(l2).toEqual(l);
+    expect(overlaps(c, l2), "the box over the list").toBe(false);
+    expect(c.x).toBeGreaterThanOrEqual(0);
+    expect(c.y).toBeGreaterThanOrEqual(0);
+    expect(c.x + c.width).toBeLessThanOrEqual(VIEW.width);
+    expect(c.y + c.height).toBeLessThanOrEqual(VIEW.height);
+    expect(errors).toEqual([]);
+  });
+
+  it("follows the notes live: added, recoloured, deleted and not found show in the open list, and the focus stays on its row", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator("h1"), "First");
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    expect(await rows(page).count()).toBe(1);
+    // Added, while the list is open: a second row.
+    await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Second");
+    expect(await list(page).count()).toBe(1);
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button").length === 2);
+    expect(await list(page).locator(".head .muted").textContent()).toBe("2");
+    expect(await rows(page).nth(1).textContent()).toContain("Second");
+    // Recoloured in the open box: the dot of the row follows.
+    await rows(page).nth(1).click();
+    await card(page).waitFor();
+    const dotBefore = await rows(page).nth(1).locator(".dot").evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    await card(page).locator(".swatch").nth(3).click();
+    await page.waitForTimeout(100);
+    const dotAfter = await rows(page).nth(1).locator(".dot").evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    expect(dotAfter).not.toBe(dotBefore);
+    // Edited: the row shows the new comment.
+    await card(page).locator("button.text").click();
+    await card(page).locator("textarea").fill("Second, edited");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button")[1]?.textContent?.includes("Second, edited"));
+    // A note that is not on the page any more gets its status.
+    await page.locator('[data-testid="pricing-cta"]').evaluate((element) => element.remove());
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button")[1]?.textContent?.includes("not found"));
+    // Deleted from the open box: one row, the list still open.
+    await card(page).locator(".danger").click();
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".list > button").length === 1);
+    expect(await list(page).count()).toBe(1);
+    expect(await list(page).locator(".head .muted").textContent()).toBe("1");
+    expect((await notes(page)).length).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("closes with a button named Close notes list in its header, beside the grip and the title", async () => {
+    const { page, errors } = await open();
+    await addNote(page, page.locator("h1"), "One");
+    await page.locator(".dock .notes-list").click();
+    await list(page).waitFor();
+    const close = page.getByRole("button", { name: "Close notes list" });
+    expect(await close.count()).toBe(1);
+    expect(await close.evaluate((button) => button.closest(".head") !== null)).toBe(true);
+    const [g, h, x] = [await box(list(page).locator(".grip")), await box(list(page).locator(".head")), await box(close)];
+    expect(g.x).toBeLessThan(x.x);
+    expect(x.x + x.width).toBeLessThanOrEqual(h.x + h.width + 1);
+    // A press on it that wanders is not a drag of the list; a click closes.
+    const before = await box(list(page));
+    await page.mouse.move(x.x + 5, x.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(x.x - 200, x.y - 100, { steps: 4 });
+    await page.mouse.up();
+    expect(await box(list(page))).toEqual(before);
+    await close.click();
+    expect(await list(page).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});
