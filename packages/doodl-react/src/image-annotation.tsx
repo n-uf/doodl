@@ -1,13 +1,22 @@
 "use client";
 
 /**
- * ImageAnnotation - draw marks over an image, stored in image pixels.
+ * ImageAnnotation - draw marks over an image, stored in a coordinate space of
+ * its own that does not depend on the display size or the file's resolution.
  *
- * A thin wrapper over `PageAnnotationLayer`: the image is the page. Its native
- * size (`naturalWidth` x `naturalHeight`, read on load) is the page size, and
- * the scale is the displayed width over the native width, so a mark drawn at
- * any display size, zoom or device pixel ratio is saved in image pixels and
- * sits on the same image pixel when the image is shown at another size.
+ * A thin wrapper over `PageAnnotationLayer`: the image is the page. The page's
+ * native units are the REFERENCE SIZE of the coordinate space, and the scale is
+ * the displayed width over the reference width, so a mark drawn at any display
+ * size, zoom or device pixel ratio is saved in space units and sits on the same
+ * image feature when the image is shown at another size or resolution.
+ *
+ * The space is one reference size, with three presets (one code path):
+ * - `"relative"` (default): 1000 units wide, 1000 x (natural height / natural
+ *   width) high, the same scale on both axes (so circles stay circles);
+ * - `"pixels"`: the natural size of the loaded image;
+ * - `{ width, height }`: an explicit reference, for example the original's
+ *   pixels while a thumbnail is shown.
+ * The origin is the image's top left corner (continuous, like Canvas 2D).
  *
  * Layout, in three parts:
  * - the wrapper (the component's box, `width` wide) is positioned and, once the
@@ -22,7 +31,7 @@
  *   image exactly. With a known image it is out of the flow, `zoom` times the
  *   fit width wide.
  *
- * No new engine code: this file only measures and sizes.
+ * No new engine code: this file only measures, sizes and rounds what it emits.
  */
 
 import type {
@@ -42,37 +51,82 @@ import React, {
 import type { PageAnnotationController } from "./page-annotation-controller";
 import { PageAnnotationLayer } from "./page-annotation-layer";
 
+/**
+ * The coordinate space shapes are stored in: a preset or an explicit
+ * reference size.
+ */
+export type ImageCoordinateSpace =
+  | "relative"
+  | "pixels"
+  | { width: number; height: number };
+
 /** What `ImageAnnotation` reports about its rendered size. */
 export interface ImageAnnotationLayout {
-  /** Displayed size over natural size: multiply an image pixel by it for CSS pixels. */
+  /** CSS pixels per space unit: multiply a coordinate by it to place something on the image. */
   scale: number;
   /** The stage's (image's) width in CSS pixels. */
   width: number;
   /** The stage's (image's) height in CSS pixels. */
   height: number;
+  /** The coordinate space in use: its size, in space units (height to 2 decimals). */
+  space: { width: number; height: number };
+  /** The loaded image's natural size (oriented, density-corrected), as the browser reports it. */
+  natural: { width: number; height: number };
+  /**
+   * The explicit `coordinateSpace` has an aspect ratio more than 1 % off the
+   * loaded image's (a replaced or cropped image). Nothing is stretched: marks
+   * are placed with one scale by width, and the stored data is never modified.
+   */
+  aspectMismatch: boolean;
 }
 
 export interface ImageAnnotationProps {
   /** The image URL (any `<img src>`: a path, a data URL, a blob URL). */
   src: string;
+  /** The `<img>`'s `srcset`: renditions of the SAME picture (see `coordinateSpace`). */
+  srcSet?: string;
+  /** The `<img>`'s `sizes`. */
+  sizes?: string;
   /**
    * Alternative text of the image (required: the marks are not text). An empty
    * string marks the image as decorative.
    */
   alt: string;
   /**
-   * Shapes in IMAGE PIXELS (the image's natural size), so a saved file does
-   * not depend on how large the image is shown.
+   * The coordinate space of `shapes` and `onShapesChange` (default
+   * `"relative"`):
+   * - `"relative"`: 1000 units wide and `1000 x height / width` high, the same
+   *   scale on both axes, whatever the file's resolution. Stable across
+   *   `srcset` renditions, thumbnails and CDN resizes. Strokes and text are in
+   *   these units too, so they grow with the image.
+   * - `"pixels"`: the natural size of the loaded image. It changes with the
+   *   rendition the browser picks (`srcset`), so use it where the file is fixed.
+   * - `{ width, height }`: an explicit reference size, for example the
+   *   original's pixels while a thumbnail is shown. The scale is the displayed
+   *   width over `width`; an image whose aspect differs by more than 1 % is
+   *   reported as `aspectMismatch` in `onLayout`.
+   *
+   * The origin is the image's top-left corner; values are continuous, not pixel
+   * indices. EXIF orientation is applied (the space is the image as displayed).
+   */
+  coordinateSpace?: ImageCoordinateSpace;
+  /**
+   * Shapes in the coordinate space (see `coordinateSpace`), so a saved file
+   * does not depend on how large the image is shown.
    */
   shapes?: DrawShape[];
-  /** Called with the shapes in image pixels when they change. */
+  /**
+   * Called with the shapes in the coordinate space when they change. Numbers
+   * of a shape that changed are rounded to 2 decimals; shapes you passed in
+   * and did not touch come back as the same objects.
+   */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Current tool (default `"select"`) */
   tool?: DrawTool;
   /**
-   * Style of new shapes. Its pixel values (stroke width, font size) are in
-   * image pixels too, so they scale with the image. (`style` is the CSS of the
-   * wrapper, as on `<Doodl>`.)
+   * Style of new shapes. Its sizes (stroke width, font size) are in space units
+   * too, so they scale with the image. (`style` is the CSS of the wrapper, as
+   * on `<Doodl>`.)
    */
   shapeStyle?: ShapeStyle;
   /** The text style for new text, as of `PageAnnotationLayer`. */
@@ -108,7 +162,7 @@ export interface ImageAnnotationProps {
    * A multiplier on the fitted size, for hosts that zoom (default 1). At 2 the
    * image is twice as wide as the fit; the part beyond the component's box
    * overflows it (the box grows in height only), so put a scrolling container
-   * around. The shapes are not changed, they stay in image pixels.
+   * around. The shapes are not changed, they stay in space units.
    */
   zoom?: number;
   /** className of the outer wrapper (looks only). */
@@ -124,8 +178,9 @@ export interface ImageAnnotationProps {
    */
   children?: React.ReactNode;
   /**
-   * Called when the rendered size or the scale changes (and once when the
-   * layout first exists): `width` and `height` are the stage's CSS pixels.
+   * Called when the rendered size, the scale, the space or the natural size
+   * changes (and once when the layout first exists): `width` and `height` are
+   * the stage's CSS pixels.
    */
   onLayout?: (layout: ImageAnnotationLayout) => void;
   /**
@@ -134,7 +189,7 @@ export interface ImageAnnotationProps {
    * `role="group"` with this `aria-label`, so the area is announced.
    */
   annotationsLabel?: string;
-  /** Expose the page controller (the layer's, in image pixels). */
+  /** Expose the page controller (the layer's, in the coordinate space). */
   controllerRef?: React.RefObject<PageAnnotationController | null>;
   /** The `<img>`'s `crossOrigin` (needed to read the pixels back, e.g. to export a flattened PNG). */
   crossOrigin?: React.ImgHTMLAttributes<HTMLImageElement>["crossOrigin"];
@@ -145,10 +200,11 @@ export interface ImageAnnotationProps {
   /** The `<img>`'s `decoding`. */
   decoding?: React.ImgHTMLAttributes<HTMLImageElement>["decoding"];
   /**
-   * Called once the image has loaded, with its natural size. An image with no
-   * natural size of its own (an SVG without `width` and `height`) reports the
-   * size of its `viewBox` when that can be read (a data URL, or a same-origin or
-   * CORS-readable URL), else 300 x 150.
+   * Called once the image has loaded, with its natural size (and again when
+   * another `srcset` rendition loads). An image with no natural size of its own
+   * (an SVG without `width` and `height`) reports the size of its `viewBox`
+   * when that can be read (a data URL, or a same-origin or CORS-readable URL),
+   * else 300 x 150.
    */
   onLoad?: (size: { width: number; height: number }) => void;
   /** Called when the image fails to load. No annotation layer is shown then. */
@@ -163,6 +219,68 @@ interface Natural {
 
 /** What an image with no natural size is treated as (the CSS default replaced-element size). */
 const DEFAULT_SIZE = { width: 300, height: 150 };
+
+/** The relative space is this many units wide. */
+const RELATIVE_WIDTH = 1000;
+
+/** Canvas limits of the strictest browsers (Safari's area, Chrome's side). */
+const MAX_CANVAS_AREA = 16_000_000;
+const MAX_CANVAS_SIDE = 16_384;
+
+/** Aspect ratios further apart than this (relative) are a mismatch. */
+const ASPECT_TOLERANCE = 0.01;
+
+/** A srcset rendition whose aspect is this close to the first keeps the first's page height. */
+const ASPECT_STABLE = 0.005;
+
+const warned = new Set<string>();
+
+/** A console warning for developers, once per `key`, off in a production build. */
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key)) return;
+  let dev = true;
+  try {
+    dev = process.env.NODE_ENV !== "production";
+  } catch {
+    // no bundler defined it: a plain ES module in a browser, so development
+  }
+  if (!dev) return;
+  warned.add(key);
+  console.warn(`[doodl-react] ImageAnnotation: ${message}`);
+}
+
+const round2 = (n: number): number => {
+  const r = Math.round(n * 100) / 100;
+  return r === 0 ? 0 : r;
+};
+
+/** Keys whose numbers are not coordinates (angles, styles, metadata, ids). */
+const NOT_COORDINATES = new Set(["id", "type", "style", "rotation", "metadata"]);
+
+/** `value` with its numbers rounded to 2 decimals; the same object when nothing changes. */
+function roundValue(value: unknown): unknown {
+  if (typeof value === "number") return Number.isFinite(value) ? round2(value) : value;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const rounded = roundValue(item);
+      if (rounded !== item) changed = true;
+      return rounded;
+    });
+    return changed ? next : value;
+  }
+  if (value && typeof value === "object") {
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      const rounded = NOT_COORDINATES.has(key) ? item : roundValue(item);
+      if (rounded !== item) changed = true;
+      next[key] = rounded;
+    }
+    return changed ? next : value;
+  }
+  return value;
+}
 
 /** The size of an SVG's `viewBox`, when its source can be read; else null. */
 async function readSvgViewBox(
@@ -196,9 +314,31 @@ async function readSvgViewBox(
   }
 }
 
+/** The reference size of the space for a natural size, `aspect` being its height over width. */
+function referenceOf(
+  space: ImageCoordinateSpace,
+  natural: { width: number; height: number },
+  aspect: number,
+): { width: number; height: number } {
+  if (space === "pixels") return { width: natural.width, height: natural.height };
+  if (typeof space === "object" && space) {
+    if (space.width > 0 && space.height > 0) {
+      return { width: space.width, height: space.height };
+    }
+    warnOnce(
+      "bad-space",
+      "coordinateSpace needs a positive width and height; using \"relative\".",
+    );
+  }
+  return { width: RELATIVE_WIDTH, height: RELATIVE_WIDTH * aspect };
+}
+
 export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   src,
+  srcSet,
+  sizes,
   alt,
+  coordinateSpace = "relative",
   shapes,
   onShapesChange,
   tool = "select",
@@ -237,19 +377,30 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const onLoadRef = useRef(onLoad);
   const onErrorRef = useRef(onError);
   const onLayoutRef = useRef(onLayout);
+  const onShapesChangeRef = useRef(onShapesChange);
   const srcRef = useRef(src);
   onLoadRef.current = onLoad;
   onErrorRef.current = onError;
   onLayoutRef.current = onLayout;
+  onShapesChangeRef.current = onShapesChange;
   srcRef.current = src;
-  // The src whose outcome was reported (the load event and the check of an
-  // image that was already complete at mount must not both report it)
+  // The outcome that was reported: the src and the rendition (`currentSrc`) it
+  // was for (the load event and the check of an image that was already
+  // complete at mount must not both report it, and a srcset rendition that
+  // loads later is a new outcome)
   const settledRef = useRef<string | null>(null);
 
   const succeed = useCallback(
     (forSrc: string, size: { width: number; height: number }) => {
       setFailedSrc(null);
-      setNatural({ src: forSrc, ...size });
+      setNatural((prev) =>
+        prev &&
+        prev.src === forSrc &&
+        prev.width === size.width &&
+        prev.height === size.height
+          ? prev
+          : { src: forSrc, ...size },
+      );
       onLoadRef.current?.(size);
     },
     [],
@@ -261,16 +412,17 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
       forSrc: string,
       event: "load" | "error" | "check",
     ) => {
-      if (settledRef.current === forSrc) return;
+      const key = `${forSrc}\n${event === "error" ? "error" : img.currentSrc}`;
+      if (settledRef.current === key) return;
       if (event === "error") {
-        settledRef.current = forSrc;
+        settledRef.current = key;
         setNatural(null);
         setFailedSrc(forSrc);
         onErrorRef.current?.();
         return;
       }
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        settledRef.current = forSrc;
+        settledRef.current = key;
         succeed(forSrc, { width: img.naturalWidth, height: img.naturalHeight });
         return;
       }
@@ -278,9 +430,15 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
       // error. A check of an already-complete image cannot tell that from a
       // failure, so it waits for the events.
       if (event === "load") {
-        settledRef.current = forSrc;
-        void readSvgViewBox(forSrc).then((box) => {
+        settledRef.current = key;
+        void readSvgViewBox(img.currentSrc || forSrc).then((box) => {
           if (srcRef.current !== forSrc) return;
+          if (!box) {
+            warnOnce(
+              `sizeless:${forSrc.slice(0, 80)}`,
+              `the image has no natural size and no readable viewBox; using ${DEFAULT_SIZE.width} x ${DEFAULT_SIZE.height}.`,
+            );
+          }
           succeed(forSrc, box ?? DEFAULT_SIZE);
         });
       }
@@ -315,6 +473,28 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   const failed = failedSrc === src;
   const nat = !failed && natural?.src === src ? natural : null;
 
+  // The image's aspect (height over width) that the page height is made from. A
+  // srcset rendition within 0.5 % of the first keeps the first's, so its
+  // rounding does not make the layer start over (a new page size does).
+  const aspectRef = useRef<{ src: string; aspect: number } | null>(null);
+  let aspect = nat ? nat.height / nat.width : 1;
+  if (nat) {
+    const kept = aspectRef.current;
+    if (kept && kept.src === src && Math.abs(aspect / kept.aspect - 1) < ASPECT_STABLE) {
+      aspect = kept.aspect;
+    } else {
+      aspectRef.current = { src, aspect };
+    }
+  }
+
+  const reference = nat ? referenceOf(coordinateSpace, nat, aspect) : null;
+  // The image's extent in space units: the page height. One scale for both
+  // axes, so an explicit space of another aspect is never stretched.
+  const pageHeight = reference ? reference.width * aspect : 0;
+  const aspectMismatch =
+    reference !== null &&
+    Math.abs(reference.height / reference.width / aspect - 1) > ASPECT_TOLERANCE;
+
   // Before there is a good measure (the box was hidden from the start): the
   // natural width, capped by a numeric `width` and `maxHeight`
   let fit = measured;
@@ -327,28 +507,113 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   }
 
   // The stage is a whole number of CSS pixels, as the layer's canvas is
-  // (`round(native * scale)`), so the canvas and the image have the same box.
+  // (`round(page * scale)`), so the canvas and the image have the same box.
   const factor = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   let stage: { width: number; height: number; scale: number } | null = null;
-  if (nat && fit !== null && fit > 0) {
+  if (nat && reference && fit !== null && fit > 0) {
     const stageWidth = Math.max(1, Math.round(fit * factor));
-    const scale = stageWidth / nat.width;
-    const stageHeight = Math.max(1, Math.round(nat.height * scale));
+    const scale = stageWidth / reference.width;
+    const stageHeight = Math.max(1, Math.round(pageHeight * scale));
     stage = { width: stageWidth, height: stageHeight, scale };
   }
+
+  // The canvas buffer must stay inside the browsers' limits: over them, one
+  // pixel per CSS pixel (softer marks, never wrong ones)
+  const dpr =
+    typeof window === "undefined" ? 1 : Math.max(1, window.devicePixelRatio || 1);
+  const fitsAt = (d: number): boolean =>
+    stage === null ||
+    (stage.width * d <= MAX_CANVAS_SIDE &&
+      stage.height * d <= MAX_CANVAS_SIDE &&
+      stage.width * d * stage.height * d <= MAX_CANVAS_AREA);
+  const highDPI = dpr <= 1 || fitsAt(dpr);
 
   const stageWidth = stage?.width;
   const stageHeight = stage?.height;
   const stageScale = stage?.scale;
+  const spaceWidth = reference?.width;
+  const spaceHeight = reference ? round2(reference.height) : undefined;
+  const natWidth = nat?.width;
+  const natHeight = nat?.height;
   useEffect(() => {
-    if (stageWidth && stageHeight && stageScale) {
+    if (
+      stageWidth &&
+      stageHeight &&
+      stageScale &&
+      spaceWidth &&
+      spaceHeight &&
+      natWidth &&
+      natHeight
+    ) {
       onLayoutRef.current?.({
         scale: stageScale,
         width: stageWidth,
         height: stageHeight,
+        space: { width: spaceWidth, height: spaceHeight },
+        natural: { width: natWidth, height: natHeight },
+        aspectMismatch,
       });
     }
-  }, [stageWidth, stageHeight, stageScale]);
+  }, [
+    stageWidth,
+    stageHeight,
+    stageScale,
+    spaceWidth,
+    spaceHeight,
+    natWidth,
+    natHeight,
+    aspectMismatch,
+  ]);
+
+  useEffect(() => {
+    if (!aspectMismatch || !spaceWidth || !spaceHeight || !natWidth || !natHeight) return;
+    warnOnce(
+      `aspect:${src.slice(0, 80)}:${spaceWidth}x${spaceHeight}:${natWidth}x${natHeight}`,
+      `the image is ${natWidth} x ${natHeight} (aspect ${(natHeight / natWidth).toFixed(4)}) but coordinateSpace is ${spaceWidth} x ${spaceHeight} (aspect ${(spaceHeight / spaceWidth).toFixed(4)}). Marks are placed with one scale by width, not stretched, and your data is not changed.`,
+    );
+  }, [aspectMismatch, src, spaceWidth, spaceHeight, natWidth, natHeight]);
+
+  const canvasW = stageWidth;
+  const canvasH = stageHeight;
+  useEffect(() => {
+    if (!canvasW || !canvasH || highDPI) {
+      if (canvasW && canvasH && !fitsAt(1)) {
+        warnOnce(
+          `canvas-huge:${canvasW}x${canvasH}`,
+          `a ${canvasW} x ${canvasH} px canvas is over the size some browsers allow (${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px); marks may not draw there. Show the image smaller.`,
+        );
+      }
+      return;
+    }
+    warnOnce(
+      `canvas-cap:${canvasW}x${canvasH}:${dpr}`,
+      `a ${canvasW} x ${canvasH} px canvas at device pixel ratio ${dpr} is over the size browsers allow (${MAX_CANVAS_SIDE} px a side, ${MAX_CANVAS_AREA / 1_000_000} M px); the annotation canvas uses one pixel per CSS pixel (softer marks).`,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvasW, canvasH, highDPI, dpr]);
+
+  // What leaves the component is rounded to 2 decimals, for shapes that
+  // changed only: the shapes the host passed in come back as the same objects,
+  // and a shape is rounded once (the controller keeps its own copy, so the
+  // same edited shape comes back as the same rounded object)
+  const canonicalRef = useRef(new WeakSet<object>());
+  const roundedRef = useRef(new WeakMap<object, DrawShape>());
+  if (shapes) for (const shape of shapes) canonicalRef.current.add(shape);
+  const handleShapesChange = useCallback((next: DrawShape[]) => {
+    const canonical = canonicalRef.current;
+    const rounded = roundedRef.current;
+    const out = next.map((shape) => {
+      if (canonical.has(shape)) return shape;
+      let result = rounded.get(shape);
+      if (!result) {
+        result = roundValue(shape) as DrawShape;
+        rounded.set(shape, result);
+        canonical.add(result);
+      }
+      return result;
+    });
+    onShapesChangeRef.current?.(out);
+  }, []);
 
   // The sizer's width: the wrapper's, up to `maxHeight` at the image's aspect
   let sizerMaxWidth = "100%";
@@ -418,6 +683,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
           <img
             ref={imgRef}
             src={src}
+            srcSet={srcSet}
+            sizes={sizes}
             alt={alt}
             crossOrigin={crossOrigin}
             referrerPolicy={referrerPolicy}
@@ -432,13 +699,13 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               height: stage ? "100%" : "auto",
             }}
           />
-          {nat && stage ? (
+          {nat && reference && stage ? (
             <PageAnnotationLayer
-              pageWidth={nat.width}
-              pageHeight={nat.height}
+              pageWidth={reference.width}
+              pageHeight={pageHeight}
               scale={stage.scale}
               shapes={shapes}
-              onShapesChange={onShapesChange}
+              onShapesChange={handleShapesChange}
               tool={tool}
               style={shapeStyle}
               textStyle={textStyle}
@@ -449,6 +716,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               enablePing={enablePing}
               defaultActivationAnimation={defaultActivationAnimation}
               controllerRef={controllerRef as PageAnnotationControllerRef}
+              enableHighDPI={highDPI}
+              usePool={highDPI}
             />
           ) : null}
           {stage && children ? (
