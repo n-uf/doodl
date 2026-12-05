@@ -133,6 +133,15 @@ describe("a page with 20 notes", () => {
   });
 });
 
+describe("a note's colour", () => {
+  it("goes through a link and comes back; a note without one stays without", async () => {
+    const doc = pageWith(2);
+    doc.notes[0]!.color = "#8e4ec6";
+    const read = parseNotes(await decodeLink(await encodeLink(serializeNotes(compactForLink(doc), 0))));
+    expect(read.notes.map((note) => note.color)).toEqual(["#8e4ec6", undefined]);
+  });
+});
+
 describe("linkVerdict", () => {
   it("says nothing of the size up to the near mark", () => {
     for (const length of [1, 3000, NEAR_LINK_CHARS]) expect(linkVerdict(length)).toEqual({ size: "ok", message: "Copied the link." });
