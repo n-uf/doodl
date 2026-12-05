@@ -36,8 +36,9 @@ export function isEditable(doc: Document, target: unknown, strict = true): boole
   }
   if (isFormControl(element) || isEditableRegion(element)) return true;
   if (TEXT_ROLES.has((element.getAttribute("role") ?? "").toLowerCase())) return true;
-  // A custom element that holds the focus while its insides are hidden (a closed shadow root) may well be a field.
-  return element.localName.includes("-") && element.shadowRoot === null && doc.activeElement === element;
+  // A custom element that holds the focus while its insides are hidden (a closed shadow root) may well be a field. The
+  // focus is followed into open shadow roots, so a closed one inside an open root counts too.
+  return element.localName.includes("-") && element.shadowRoot === null && deepActive(doc) === element;
 }
 
 /** The element that has the focus, followed into open shadow roots. */
