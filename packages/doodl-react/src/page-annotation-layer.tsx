@@ -126,14 +126,20 @@ export interface PageAnnotationLayerProps {
   /** Use canvas pool for reuse (default: true) */
   usePool?: boolean;
   /**
-   * Size the canvas buffer at the device pixel ratio (default: true). Off, it
-   * is one pixel per CSS pixel: softer marks, for a canvas too large for the
-   * browser's limits.
-   *
-   * @internal Used by `ImageAnnotation`; not public API. It will be replaced
-   * by the core's `maxDevicePixelRatio` and removed.
+   * Cap on the device pixel ratio the canvas buffer is sized by (default: no
+   * cap), the core's `performanceConfig.rendering.maxDevicePixelRatio`. A value
+   * below the display's ratio, even below 1, keeps a very large canvas inside
+   * a browser's size limits: marks are softer, never wrong. Hit tests and
+   * pointer input are in CSS pixels and do not change.
    */
-  enableHighDPI?: boolean;
+  maxDevicePixelRatio?: number;
+  /**
+   * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
+   * no floor): the core's `minStrokePx`. A mark drawn at a small `scale` keeps
+   * a visible stroke; stored widths are not changed, and a
+   * `screenSpaceStroke` stroke keeps its own width.
+   */
+  minStrokePx?: number;
   /** Callback when shapes change (receives page coordinates) */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when the text style for new text changes */
@@ -164,7 +170,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
   usePool = true,
-  enableHighDPI = true,
+  maxDevicePixelRatio,
+  minStrokePx,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -326,7 +333,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       readOnly,
       enablePing,
       defaultActivationAnimation,
-      enableHighDPI,
+      maxDevicePixelRatio,
+      minStrokePx,
     });
     // It starts from the prop: that is what the prop has been synced to
     syncedTextStyleRef.current = syncedOf(textStyleRef.current);
@@ -359,8 +367,9 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     const container = containerRef.current;
     const controller = controllerRef.current;
     if (!container || !controller || !enabled) return;
-    // Read by the attach below (a change of it re-runs this effect)
-    controller.setEnableHighDPI(enableHighDPI);
+    // Read by the attach below (a change of either re-runs this effect)
+    controller.setMaxDevicePixelRatio(maxDevicePixelRatio);
+    controller.setMinStrokePx(minStrokePx);
 
     // Acquire canvas from pool (DPR-aware, GPU-optimized)
     const canvas = usePool
@@ -369,7 +378,13 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
     // Configure non-pooled canvas for DPR
     if (!usePool) {
-      const dpr = enableHighDPI ? window.devicePixelRatio ?? 1 : 1;
+      const device = window.devicePixelRatio ?? 1;
+      const dpr =
+        maxDevicePixelRatio !== undefined &&
+        Number.isFinite(maxDevicePixelRatio) &&
+        maxDevicePixelRatio > 0
+          ? Math.min(device, maxDevicePixelRatio)
+          : device;
       canvas.width = Math.round(canvasWidth * dpr);
       canvas.height = Math.round(canvasHeight * dpr);
       canvas.style.width = `${canvasWidth}px`;
@@ -412,7 +427,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     enabled,
     resolvedTextLayer,
     usePool,
-    enableHighDPI,
+    maxDevicePixelRatio,
+    minStrokePx,
   ]);
 
   // Sync scale
