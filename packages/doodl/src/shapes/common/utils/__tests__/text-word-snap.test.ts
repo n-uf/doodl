@@ -181,16 +181,33 @@ describe("snapToWords: a small mark inside one word", () => {
     expect(snapToWords(chars, [left, right], true)).toBe("abcde fghij");
   });
 
-  it("Han and kana characters are words of their own, written without spaces", () => {
+  it("text written without spaces is cut into dictionary words, joined without spaces", () => {
+    // 这 是 中文 句子, x 0..60 (the dictionary takes 中文 and 句子 as words).
     const chars = line(["这是中文句子"]);
 
-    // Characters x 0..60: 这 是 中 文 句 子.
-    expect(snapToWords(chars, { x: 20, y: 0, width: 20, height: 20 })).toBe("中文");
-    // Half of 中 is enough, less is not.
-    expect(snapToWords(chars, { x: 25, y: 0, width: 15, height: 20 })).toBe("中文");
-    expect(snapToWords(chars, { x: 26, y: 0, width: 14, height: 20 })).toBe("文");
-    // Latin words around them keep their spaces.
-    expect(snapToWords(line(["abc 中文 def"]), { x: 0, y: 0, width: 200, height: 20 })).toBe("abc 中文 def");
+    expect(snapToWords(chars, { x: 20, y: 0, width: 40, height: 20 })).toBe("中文句子");
+    // Half of a two-character word is enough, less is not.
+    expect(snapToWords(chars, { x: 30, y: 0, width: 30, height: 20 }, true)).toBe("中文句子");
+    expect(snapToWords(chars, { x: 31, y: 0, width: 29, height: 20 }, true)).toBe("句子");
+  });
+
+  it("Thai is cut into dictionary words, not taken as one run", () => {
+    // สวัสดี ครับ ยินดี ต้อนรับ, then a space and ทุกคน.
+    const text = "สวัสดีครับยินดีต้อนรับ ทุกคน";
+    const chars = line([text]);
+    const at = text.indexOf("ยินดี");
+    const mark = { x: at * 10, y: 0, width: 5 * 10, height: 20 };
+
+    expect(snapToWords(chars, mark, true)).toBe("ยินดี");
+  });
+
+  it("spaces: none inside a run, one where the source has one", () => {
+    const area = { x: 0, y: 0, width: 400, height: 20 };
+
+    expect(snapToWords(line(["iPhone の画面を"]), area)).toBe("iPhone の画面を");
+    expect(snapToWords(line(["iPhoneの画面を"]), area)).toBe("iPhoneの画面を");
+    expect(snapToWords(line(["两个 词语"]), area)).toBe("两个 词语");
+    expect(snapToWords(line(["abc 中文 def"]), area)).toBe("abc 中文 def");
   });
 
   it("a thin mark between two lines takes words only from the line it overlaps more", () => {

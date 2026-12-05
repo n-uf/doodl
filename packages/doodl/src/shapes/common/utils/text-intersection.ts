@@ -434,14 +434,6 @@ const WORD_TAKE_RATIO = 0.5;
  */
 const EDGE_CLASS =
   "[\\s:;,.!?\\-\\u2010-\\u2015\\u2212\\u2026\\u2022\\u2023\\u25E6\\u2043\\u2219\\u00B7\\u25CF\\u25CB\\u25AA\\u25A0]";
-/**
- * Han, kana and CJK or full-width punctuation: written without spaces, so each
- * character is a word. Hangul is not here: Korean puts spaces between words.
- */
-const CJK_CLASS = "[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]";
-const CJK = new RegExp(CJK_CLASS);
-/** A space between two such characters (the join of two words). */
-const CJK_GAP = new RegExp(`(${CJK_CLASS}) (?=${CJK_CLASS})`, "g");
 const LEADING_EDGE = new RegExp(`^${EDGE_CLASS}+`);
 const TRAILING_EDGE = new RegExp(`${EDGE_CLASS}+$`);
 
@@ -456,6 +448,8 @@ interface TextWord {
   chars: MeasuredChar[];
   /** The word comes from a rotated span (its box is the union of its characters' boxes). */
   rotated: boolean;
+  /** The word before it in the same run, with no space between them (see `splitLineIntoWords`). */
+  glue?: TextWord;
 }
 
 /** Build a word from its characters (in text order). */
@@ -601,25 +595,41 @@ function orderLine(chars: MeasuredChar[]): MeasuredChar[] {
  * Split one line (left to right) into words: runs of non-space characters. A run
  * continues across two spans when there is no whitespace and no visible gap
  * between them.
+ *
+ * A run of text written without spaces (Chinese, Japanese, Thai, Lao, Khmer,
+ * Myanmar) is cut into its dictionary words by `Intl.Segmenter`: at a break
+ * between two adjacent word segments. Punctuation stays with the word before
+ * it (or the one after, at the start), as in Latin text, so a Latin run is one
+ * word as before. A word cut from a run is `glue`d to the one before it: the
+ * text joins them without a space.
  */
 function splitLineIntoWords(line: MeasuredChar[]): TextWord[] {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
   const words: TextWord[] = [];
   let current: MeasuredChar[] = [];
 
   const flush = (): void => {
-    if (current.length === 0) return;
-    words.push(makeWord(current, false));
+    let from = 0;
+    let wasWord = false;
+    const add = (to: number): void => {
+      const word = makeWord(current.slice(from, to), false);
+      if (from) word.glue = words[words.length - 1];
+      words.push(word);
+      from = to;
+    };
+    for (const { index, isWordLike } of segmenter.segment(
+      current.map((c) => c.char).join("")
+    )) {
+      if (wasWord && isWordLike) add(index);
+      wasWord = !!isWordLike;
+    }
+    if (current.length > 0) add(current.length);
     current = [];
   };
 
   for (const c of line) {
     if (/\s/.test(c.char)) {
       flush();
-      continue;
-    }
-    if (CJK.test(c.char)) {
-      flush();
-      words.push(makeWord([c], false));
       continue;
     }
     const prev = current[current.length - 1];
@@ -758,8 +768,10 @@ function snapToWords(
       ? taken
       : touchedWordsOnBestLine(lineWords, areas[0] as Bounds);
 
-  // Han and kana characters are words of their own and run together.
-  return trimEdges(chosen.map((w) => w.text).join(" ").replace(CJK_GAP, "$1"));
+  // Words cut from one run join without a space; everything else with one.
+  return trimEdges(
+    chosen.map((w, i) => (w.glue && w.glue === chosen[i - 1] ? "" : " ") + w.text).join("")
+  );
 }
 
 /**
