@@ -123,7 +123,8 @@ describe("the dock and the adding session", () => {
     expect(await adding(page)).toBe(false);
     expect(await page.locator(".dock .launcher").isVisible()).toBe(true);
     expect(await page.locator(".dock .done").isVisible()).toBe(false);
-    expect((await page.locator(".notes-list").textContent())!.trim()).toBe("3 notes");
+    expect((await page.locator(".notes-list").textContent())!.trim()).toBe("3");
+    expect(await page.getByRole("button", { name: "3 notes" }).count()).toBe(1);
     expect(errors).toEqual([]);
   });
 
@@ -290,7 +291,10 @@ describe("the dock and the adding session", () => {
     expect(await page.locator(".dock .copy").isVisible()).toBe(true);
     expect(await page.locator(".dock .more").isVisible()).toBe(false);
     await page.locator(".dock .copy").click();
-    await page.locator(".dock .copy", { hasText: "Copied" }).waitFor();
+    // The icon turns into a check (the name stays the same).
+    await page.locator(".dock .copy[data-copied]").waitFor();
+    expect(await page.locator(".dock .copy[data-copied] path").getAttribute("d")).toBe("M5 10.5l3 3 7-7");
+    expect(await page.locator(".dock .copy").getAttribute("aria-label")).toBe("Copy for agent");
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     // (The time of the export moves on between the two.)
     const noTime = (text: string) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
@@ -300,7 +304,7 @@ describe("the dock and the adding session", () => {
     expect(clip).toContain("Make this button stand out");
     // No toast for a success (it is the button that says it), and the label goes back.
     expect(await page.locator(".toast:not([hidden])").count()).toBe(0);
-    await page.locator(".dock .copy", { hasText: "Copy for agent" }).waitFor();
+    await page.locator(".dock .copy:not([data-copied])").waitFor();
     expect(errors).toEqual([]);
   });
 
@@ -424,8 +428,12 @@ describe("the dock and the adding session", () => {
     const { page } = await open();
     const dock = page.getByRole("toolbar", { name: "Notes" });
     expect(await dock.count()).toBe(1);
-    expect(await page.locator(".launcher").textContent()).toContain("Add note");
-    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add a note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    // The idle dock is icons only: every control has its name as the accessible name (and the tooltip).
+    expect(await page.locator(".launcher").textContent()).toBe("");
+    expect(await dock.getByRole("button", { name: "Add note", exact: true }).count()).toBe(1);
+    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    expect(await dock.getByRole("button", { name: "Move the notes bar" }).count()).toBe(1);
+    expect(await dock.getByRole("button", { name: "More", exact: true }).count()).toBe(1);
     expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
 
     await page.locator(".launcher").click();
@@ -470,12 +478,13 @@ describe("the dock and the adding session", () => {
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
     const count = page.locator(".dock .notes-list");
-    expect((await count.textContent())!.trim()).toBe("1 note");
-    expect(await count.getAttribute("aria-label")).toBe("1 note on this page");
+    expect((await count.textContent())!.trim()).toBe("1");
+    expect(await count.getAttribute("aria-label")).toBe("1 note");
+    expect(await count.getAttribute("title")).toBe("Notes on this page");
     expect(await count.locator(".warn").isVisible()).toBe(false);
     await testid(page, "pricing-cta").evaluate((button) => button.remove());
     await count.locator(".warn").waitFor({ state: "visible" });
-    expect(await count.getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
+    expect(await count.getAttribute("aria-label")).toBe("1 note, 1 not found");
   });
 
   it("ends the session the same way with Done and with the toggle key: a typed comment is kept as a note, an empty one is dropped", async () => {
@@ -703,13 +712,48 @@ describe("the dock and the adding session", () => {
           bar: style(".dock").backgroundColor,
           add: [style(".dock .launcher").color, style(".dock .launcher").backgroundColor],
           list: style(".dock .notes-list").color,
+          share: style(".dock .share").color,
           copy: style(".dock .copy").color,
+          handoff: style(".dock .handoff").color,
+          grip: style(".dock .grip").color,
+          count: [style(".dock .count").color, style(".dock .count").backgroundColor],
           warn: style(".dock .warn").backgroundColor,
         };
       });
+      // Icons (3:1 against the bar): the filled Add note on its accent (4.5:1), the list, share, copy and the arrow, the grip.
       expect(contrast(channels(idle_.add[0]!), channels(idle_.add[1]!)), "Add note").toBeGreaterThanOrEqual(4.5);
-      expect(contrast(channels(idle_.list), channels(idle_.bar)), "the count").toBeGreaterThanOrEqual(4.5);
-      expect(contrast(channels(idle_.copy), channels(idle_.bar)), "Copy for agent").toBeGreaterThanOrEqual(4.5);
+      for (const name of ["list", "share", "copy", "handoff", "grip"] as const) {
+        expect(contrast(channels(idle_[name]), channels(idle_.bar)), `the ${name} icon`).toBeGreaterThanOrEqual(3);
+      }
+      // The small count is text: 4.5:1 on its own pill, and the pill (a shape) 3:1 on the bar.
+      expect(contrast(channels(idle_.count[0]!), channels(idle_.count[1]!)), "the count").toBeGreaterThanOrEqual(4.5);
+      expect(contrast(channels(idle_.count[1]!), channels(idle_.bar)), "the count's pill").toBeGreaterThanOrEqual(3);
+      // Every control is a square of 32 to 36 px (the arrow of the split button is 32 by 36), and takes a visible focus ring.
+      const sizes = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        return [".launcher", ".notes-list", ".share", ".copy", ".handoff"].map((selector) => {
+          const r = root.querySelector(`.dock ${selector}`)!.getBoundingClientRect();
+          return [selector, r.width, r.height] as const;
+        });
+      });
+      for (const [selector, width, height] of sizes) {
+        expect(width, `${selector} width`).toBeGreaterThanOrEqual(32);
+        expect(width, `${selector} width`).toBeLessThanOrEqual(36);
+        expect(height, `${selector} height`).toBeLessThanOrEqual(36);
+      }
+      await page.locator(".dock .grip").focus();
+      for (const selector of [".grip", ".launcher", ".notes-list", ".share", ".copy", ".handoff"]) {
+        const ring = await page.evaluate(() => {
+          const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement;
+          const style = getComputedStyle(active);
+          return { name: active.className, style: style.outlineStyle, width: parseFloat(style.outlineWidth), visible: active.matches(":focus-visible") };
+        });
+        expect(ring.name, "the control that has the focus").toContain(selector.slice(1));
+        expect(ring.visible, `${selector} shows a focus ring`).toBe(true);
+        expect(ring.style, `${selector} focus ring`).toBe("solid");
+        expect(ring.width, `${selector} focus ring`).toBeGreaterThanOrEqual(2);
+        await page.keyboard.press("Tab");
+      }
       expect(contrast(channels(idle_.warn), channels(idle_.bar)), "the amber dot").toBeGreaterThanOrEqual(3);
       expect(errors).toEqual([]);
     });

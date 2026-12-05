@@ -368,6 +368,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       add: () => startAdding(),
       list: () => toggleList(),
       copy: () => void overlay.copyForAgent(),
+      share: () => void overlay.copyLink(),
       menu: () => toggleMenu(),
       done: () => finish(),
       tool: (next) => pickTool(next),

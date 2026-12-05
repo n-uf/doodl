@@ -87,7 +87,7 @@ for (const dpr of [1, 2]) {
     /** How many notes of this kind the overlay shows. */
     const count = (page: Page, selector: string) =>
       page.evaluate((s) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s).length, selector);
-    /** The "N notes" button: its text counts the notes; an amber dot says some are not on the page. */
+    /** The notes button: its number counts the notes; an amber dot says some are not on the page. */
     const notesLabel = async (page: Page) => (await page.locator(".notes-list").textContent())!.trim();
     /** Press an item of the dock's menu (the arrow, or the "⋯" when there are no notes). */
     async function menuItem(page: Page, selector: string): Promise<void> {
@@ -168,7 +168,7 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note .tag:not([hidden])")?.textContent === "page changed here");
       // Still on the button, not listed as missing, not dashed.
       expect(await count(page, ".note.lost")).toBe(0);
-      expect(await notesLabel(page)).toBe("1 note");
+      expect(await notesLabel(page)).toBe("1");
       const note = (await page.locator(".note canvas").boundingBox())!;
       const button = (await cta.boundingBox())!;
       expect(button.x + button.width / 2).toBeGreaterThan(note.x);
@@ -188,7 +188,7 @@ for (const dpr of [1, 2]) {
       await waitCount(page, ".note.lost:not([hidden])", 1);
       // The Notes button says so, and the list tells which.
       await page.locator(".notes-list .warn").waitFor();
-      expect(await page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
+      expect(await page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note, 1 not found");
       await page.locator(".notes-list").click();
       await waitCount(page, ".list button", 1);
       expect(await page.locator(".list button").textContent()).toContain("Make this stand out");
@@ -216,7 +216,7 @@ for (const dpr of [1, 2]) {
         document.querySelector(".plan:nth-child(2)")!.append(b);
       });
       await waitCount(page, ".note.lost", 0);
-      await page.locator(".notes-list", { hasText: /^1 note$/ }).waitFor();
+      await page.locator(".notes-list", { hasText: /^1$/ }).waitFor();
       await page.locator(".notes-list .warn").waitFor({ state: "hidden" });
       expect(await page.locator(".note:not([hidden])").count()).toBe(1);
       expect(errors).toEqual([]);
@@ -236,7 +236,7 @@ for (const dpr of [1, 2]) {
       await page.reload();
       await page.waitForFunction(() => window.overlay !== undefined);
       // One note of ours and two of a newer kind: all three are counted, and the two are told in the list (not clickable).
-      await page.locator(".notes-list", { hasText: /^3 notes$/ }).click();
+      await page.locator(".notes-list", { hasText: /^3$/ }).click();
       await waitCount(page, ".list p", 2);
       expect(await page.locator(".list p").first().textContent()).toContain("made by a newer doodl, can't show");
       expect(await page.locator(".list p").nth(1).textContent()).toBe(" (made by a newer doodl, can't show)");
@@ -261,10 +261,10 @@ for (const dpr of [1, 2]) {
       expect(await testid(late.page, "pricing-cta").count()).toBe(0);
       await waitCount(late.page, ".note", 1);
       expect(await count(late.page, ".note:not([hidden])")).toBe(0);
-      expect(await notesLabel(late.page)).toBe("1 note");
+      expect(await notesLabel(late.page)).toBe("1");
       await waitCount(late.page, ".note:not([hidden])", 1);
       expect(await count(late.page, ".note.lost")).toBe(0);
-      expect(await notesLabel(late.page)).toBe("1 note");
+      expect(await notesLabel(late.page)).toBe("1");
       expect(await late.page.locator(".notes-list .warn").isVisible()).toBe(false);
       expect(await brief(late.page)).toContain("- Status: exact");
       const note = (await late.page.locator(".note canvas").boundingBox())!;
@@ -278,7 +278,7 @@ for (const dpr of [1, 2]) {
       const later = await open("?late=3500", undefined, context);
       await waitCount(later.page, ".note.lost:not([hidden])", 1);
       await later.page.locator(".notes-list .warn").waitFor();
-      expect(await later.page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note on this page, 1 not found");
+      expect(await later.page.locator(".notes-list").getAttribute("aria-label")).toBe("1 note, 1 not found");
       expect(await dashes(later.page)).toBeGreaterThan(0);
       await waitCount(later.page, ".note.lost", 0);
       await later.page.locator(".notes-list .warn").waitFor({ state: "hidden" });
