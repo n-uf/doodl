@@ -87,6 +87,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
     value: options.value ?? "",
   });
   field.setAttribute("aria-label", "Comment");
+  // The overlay itself reads left to right on every page; what is typed takes the direction of its own text.
+  field.dir = "auto";
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
 

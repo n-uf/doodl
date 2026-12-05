@@ -4,15 +4,16 @@
  *
  * - idle, icons only (each control a square with its name as the accessible name and the tooltip): the grip, `[+]`
  *   (Add note, the one filled button), `[≡ N]` (the list, the count a small number on the icon; hidden at 0, with an
- *   amber dot when a note is not found), then, once there are notes, share (Copy share link), Copy for agent (the copy
+ *   amber dot when a note is not found), then, once there are notes, share (Copy share link, with the menu item's link
+ *   icon: they do the same thing), Copy for agent (the copy
  *   glyph with a sparkle; a check for a moment after a click) and `[▾]` for the rest (replaced by `⋯` when there are no notes);
  * - adding: the tools Pen, Oval, Box and Highlight (icon buttons, one pressed), the six colour dots (one pressed, the
  *   colour of the tool chosen) and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
- *   dividers), never by a button. On release it snaps to the nearest corner: a bar within 48 px of a corner's default
- *   margin (16 px) goes to that margin, and otherwise stays where it was dropped, remembered as that corner plus an
- *   offset, so a window resize keeps it in the same relative spot. The place is the person's (`DockPlace.onPlace`
- *   stores it); the site's default is one of the four corners. Double-clicking the grip puts it back. The column of
+ *   dividers), never by a button. On release it snaps to a corner: a bar within 48 px of that corner's default margin
+ *   (16 px) on BOTH sides goes to the margin, and otherwise stays where it was dropped, remembered as the nearest corner
+ *   plus an offset, so a window resize keeps it in the same relative spot. The place is the person's (`DockPlace.onPlace`
+ *   stores it); the site's default is one of the four corners. Double-clicking the grip, or Home or Enter on it, puts it back. The column of
  *   panels (`stack`: the tip, hint, menu, list, import panel and toast) is anchored to the bar in whatever corner it is
  *   in and opens away from the screen's edge.
  *
@@ -133,7 +134,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
   const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
   list.title = "Notes on this page";
-  const share = button("quiet share", "Copy share link", [icon(doc, "share")], handlers.share);
+  // The same icon as the menu's "Copy share link": the two do the same thing.
+  const share = button("quiet share", "Copy share link", [icon(doc, "link")], handlers.share);
   share.title = "Copy share link";
   const copy = button("quiet copy", "Copy for agent", [icon(doc, "copyAgent")], handlers.copy);
   copy.title = "Copy for agent";
@@ -168,7 +170,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), done);
 
-  const grip = gripFor(doc, "Move the notes bar");
+  const grip = gripFor(doc, "Move the notes bar", true);
   const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
   bar.setAttribute("role", "toolbar");
 
@@ -189,6 +191,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
 
   const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   let lastAdding = false;
+  /** The bar is growing or shrinking into the other variant (its width is the animation's until it ends). */
+  let growing = false;
 
   // ── Where the bar is ──
   const { stack, home } = place;
@@ -264,6 +268,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     place.onPlace(next && !isHome(next) ? next : undefined);
     glide(from);
   };
+  const reset = (): void => settle(bar.getBoundingClientRect(), undefined);
   let started: DockSpot = spot;
   let origin: DOMRect;
   const drag = draggable(bar, {
@@ -283,21 +288,21 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       apply();
     },
     end(by) {
-      // Dropped near a corner's default margin (on either side): pulled to it. Anywhere else it stays where it was
-      // dropped. (An arrow key's small step is never pulled back.)
-      const near = (n: number): number => (by === "pointer" && Math.abs(n - MARGIN) <= SNAP ? MARGIN : n);
+      // Dropped near a corner (within the snap distance of its margin on BOTH sides): pulled to that corner. Anywhere
+      // else it stays where it was dropped, as the nearest corner and an offset. (An arrow key's small step is never
+      // pulled back.)
+      const snap = by === "pointer" && Math.abs(spot.dx - MARGIN) <= SNAP && Math.abs(spot.dy - MARGIN) <= SNAP;
       const dropped = bar.getBoundingClientRect();
-      settle(dropped, kept({ corner: spot.corner, dx: near(spot.dx), dy: near(spot.dy) }));
+      settle(dropped, kept({ corner: spot.corner, dx: snap ? MARGIN : spot.dx, dy: snap ? MARGIN : spot.dy }));
     },
     cancel() {
       spot = started;
       apply();
     },
+    // Home and Enter on the grip, like a double click on it: the default place.
+    home: reset,
   });
-  grip.addEventListener("dblclick", () => {
-    const from = bar.getBoundingClientRect();
-    settle(from, undefined);
-  });
+  grip.addEventListener("dblclick", reset);
   apply();
   watch();
 
@@ -337,11 +342,21 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const after = bar.offsetWidth;
       if (view.adding !== lastAdding && before && after && before !== after && !reduced() && bar.animate) {
         bar.style.overflow = "hidden";
-        bar.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 200, easing: "ease-out" }).onfinish = () => (bar.style.overflow = "");
+        growing = true;
+        const animation = bar.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 200, easing: "ease-out" });
+        // The bar's size is read once it has grown (while it grows, its width is the animation's), and only then a bar
+        // that was put near an edge is brought back on screen.
+        const grown = (): void => {
+          bar.style.overflow = "";
+          growing = false;
+          reclamp();
+        };
+        animation.onfinish = grown;
+        animation.oncancel = grown;
       }
       lastAdding = view.adding;
       // The bar changed size, so a bar that was put near an edge may stick out now.
-      reclamp();
+      if (!growing) reclamp();
     },
     setKeys(on, toggle) {
       launcher.title = on && toggle ? `Add note (${toggle.label})` : "Add note";

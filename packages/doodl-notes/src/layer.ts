@@ -104,6 +104,8 @@ interface Entry {
   drawn?: { scale: number; dpr: number; lost: boolean; note: Note };
   /** The badge is being dragged: a placement leaves it where the pointer has it. */
   dragging?: boolean;
+  /** The badge's drag: taking the note away (or the layer) cancels a drag in progress. */
+  drag?: { destroy(): void };
 }
 
 export interface NotesLayer {
@@ -259,7 +261,7 @@ export function createNotesLayer(
     let start = { x: 0, y: 0 };
     let now = start;
     let zone = { x: [0, 0], y: [0, 0] } as { x: [number, number]; y: [number, number] };
-    draggable(entry.badge, {
+    entry.drag = draggable(entry.badge, {
       grab: () => pins.can(entry.note.id),
       begin() {
         entry.dragging = true;
@@ -511,6 +513,7 @@ export function createNotesLayer(
       const keep = new Set(notes.map((note) => note.id));
       for (const [id, entry] of entries) {
         if (!keep.has(id)) {
+          entry.drag?.destroy();
           entry.element.remove();
           entries.delete(id);
         }
@@ -580,6 +583,7 @@ export function createNotesLayer(
       destroyed = true;
       if (frame) win.cancelAnimationFrame(frame);
       if (followFrame) win.cancelAnimationFrame(followFrame);
+      for (const entry of entries.values()) entry.drag?.destroy();
       entries.clear();
       stopWatching();
       container.remove();

@@ -81,7 +81,7 @@ The overlay is one small bar, the **dock**, at the bottom right of the page (it 
 only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
 dots) that moves it; **+** (Add note, the one filled button; its tooltip names the key); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
-notes, **share** (the three connected circles: Copy share link), **Copy for agent** (the copy icon with a sparkle) and
+notes, **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon with a sparkle) and
 **▾** for the rest (a "⋯" menu when there are none).
 
 1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
@@ -120,11 +120,13 @@ starting a note) hides it for good on that origin.
   area or its scrollbar, or a mark while idle (the page keeps its clicks). A press has to move about 4 px before it is a
   drag, so a click is still a click. Esc during a drag puts the piece back. Every piece stays on screen (8 px margin)
   and is put back in view when the window is resized. Only the main mouse button drags, and while a drag is on the page
-  neither scrolls nor selects text.
-- **The dock** moves by its grip or any empty part of the bar. Dropped near a corner (within 48 px of its 16 px margin)
-  it snaps to that corner; dropped elsewhere it stays there, kept as the nearest corner plus an offset, so a resize
-  keeps its place. It is remembered per site, in the overlay's settings key (`doodl-notes:settings`), and
-  double-clicking the grip puts it back to the default (`data-position`, bottom right unless set). The menu, the list,
+  neither scrolls nor selects text. A press on a grab area does not move the focus: the caret stays in a comment field
+  that is being typed in, and a drag that starts from the page moves the focus to the piece's grip, inside the overlay.
+- **The dock** moves by its grip or any empty part of the bar. Dropped near a corner (within 48 px of that corner's
+  16 px margin on **both** sides) it snaps to the corner; dropped anywhere else it stays where it was dropped, kept as
+  the nearest corner plus an offset, so a resize keeps its place. It is remembered per site, in the overlay's settings
+  key (`doodl-notes:settings`), and double-clicking the grip (or Home or Enter on it) puts it back to the default
+  (`data-position`, bottom right unless set). The overlay reads left to right on a right-to-left page too; the menu, the list,
   the import panel, the hint and the messages are anchored to the dock in whatever corner it is in, and open away from
   the screen's edge. With reduced motion the snap has no animation.
 - **The comment box, an open note's card, the list and the import panel** move by their header (the card and the
@@ -136,9 +138,11 @@ starting a note) hides it for good on that origin.
   units as the marks, so it scales with them), and kept by export, import and share links. Files and links without it
   load as before, and a value that is not two sane numbers is dropped. In the shared read-only view pins do not move.
 - **Keys:** with a grip focused (tab to it; `role="button"`, named "Move the notes bar" or "Move this box"), the arrow
-  keys move its piece by 8 px, 32 with Shift. The keys are read only on the overlay's own elements, so they never reach
-  a field of the site. Pins have no key to move them: the list is the way to them. The only window listener a drag adds
-  is a `keydown` for Esc, for as long as the mouse button is held.
+  keys move its piece by 16 px, 64 with Shift; on the dock's grip Home and Enter put it back, and on the others Home,
+  Enter and Space do nothing (and do not scroll the page). The keys, and Esc during a drag, are read only on the
+  overlay's own elements, so they never reach a field of the site, and a drag adds no listener on the window or the
+  document, with the shortcuts off too. Pins have no key to move them: the list is the way to them. Taking the overlay
+  off (`unmount()`) in the middle of a drag cancels it: nothing is stored and no listener is left.
 
 A note has one of six colours (red, orange, yellow, green, blue, purple), chosen in the dock before drawing or changed
 in the open note. It is the optional `color` field of the note in the notes

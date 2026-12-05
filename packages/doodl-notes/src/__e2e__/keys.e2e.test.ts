@@ -313,6 +313,46 @@ describe("the overlay's keys and the site's inputs", () => {
     expect((await page.evaluate(() => (window as unknown as W).__keyLog())).some((entry) => entry.key === "Escape")).toBe(true);
   });
 
+  // ── Dragging adds no key listener: Esc and the arrows are read on the overlay's own elements ──
+  describe("a drag", () => {
+    /** Press on the dock's grip and drag it (the button stays down), with the focus on a site's own field to begin with. */
+    async function startDrag(page: Page): Promise<void> {
+      await page.locator("#text").click();
+      const grip = (await page.locator(".dock .grip").boundingBox())!;
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x - 300, grip.y - 200, { steps: 6 });
+    }
+    const dockLeft = (page: Page) => page.locator(".dock").evaluate((element) => element.getBoundingClientRect().left);
+
+    for (const keys of ["off", "on"] as const) {
+      it(`keeps the window and document keydown listeners at baseline, with the shortcuts ${keys}, and Esc cancels it from the overlay's own elements`, async () => {
+        const nomount = await baseline("/inputs.html?nomount");
+        const { page, errors } = await open(keys === "off" ? "/inputs.html?keys=off" : "/inputs.html");
+        const idle = await listeners(page);
+        expect(idle, "idle").toBe(keys === "off" ? nomount : nomount + 1);
+        const left = await dockLeft(page);
+        await startDrag(page);
+        expect(await dockLeft(page)).toBeLessThan(left - 200);
+        expect(await listeners(page), "during a drag").toBe(idle);
+        // The focus moved into the overlay (to the grip), so Esc reaches its own listener, and never the site.
+        await page.keyboard.press("Escape");
+        expect(await dockLeft(page)).toBe(left);
+        expect(await listeners(page), "after Esc").toBe(idle);
+        await page.mouse.up();
+        expect(await listeners(page), "after the drop").toBe(idle);
+        // The site never saw the Esc that cancelled the drag.
+        const seen = await page.evaluate(() => (window as unknown as W).__keyLog());
+        expect(seen.filter((entry) => entry.key === "Escape")).toEqual([]);
+        // And a drop in the ordinary way adds none either.
+        await startDrag(page);
+        await page.mouse.up();
+        expect(await listeners(page), "after a drop").toBe(idle);
+        expect(errors).toEqual([]);
+      });
+    }
+  });
+
   // ── The switch: the site's, and the person's ──
   describe("with the shortcuts off", () => {
     it("by data-keys=off: the overlay attaches no keydown listener to the window or the document, in any state, and the keys inside its own parts still work", async () => {

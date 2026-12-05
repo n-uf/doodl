@@ -140,7 +140,7 @@ describe("dragging", () => {
       const handle = grip(page);
       expect(await handle.getAttribute("role")).toBe("button");
       expect(await handle.getAttribute("aria-label")).toBe("Move the notes bar");
-      expect(await handle.getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowRight ArrowUp ArrowDown");
+      expect(await handle.getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowRight ArrowUp ArrowDown Home Enter");
       expect(await handle.getAttribute("tabindex")).toBe("0");
       // The grip is the bar's first part, at its left, with six dots.
       const g = await box(handle);
@@ -326,26 +326,44 @@ describe("dragging", () => {
       }
     });
 
-    it("moves with the arrow keys from the focused grip: 8 px, 32 with Shift, and Esc still ends nothing it should not", async () => {
+    it("moves with the arrow keys from the focused grip: 16 px, 64 with Shift; Home or Enter puts it back, and Space does nothing (it does not scroll the page)", async () => {
       const { page, errors } = await open();
       const before = await box(bar(page));
       await grip(page).focus();
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
       let r = await box(bar(page));
-      near(r.x, before.x - 16);
+      near(r.x, before.x - 32);
       near(r.y, before.y);
       await page.keyboard.press("Shift+ArrowUp");
       r = await box(bar(page));
-      near(r.y, before.y - 32);
+      near(r.y, before.y - 64);
       // Not pulled back to the corner by the next step, and remembered.
       await page.keyboard.press("ArrowRight");
       r = await box(bar(page));
-      near(r.x, before.x - 8);
+      near(r.x, before.x - 16);
       const stored = (await settings(page)).dock;
       expect(stored.corner).toBe("bottom-right");
-      near(stored.dx, 16 + 8);
-      near(stored.dy, 16 + 32);
+      near(stored.dx, 16 + 16);
+      near(stored.dy, 16 + 64);
+      // Space is not a scroll of the page, and moves nothing.
+      const scroll = await page.evaluate(() => window.scrollY);
+      await page.keyboard.press("Space");
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+      near((await box(bar(page))).x, before.x - 16);
+      // Home puts it back (nothing stored), and so does Enter.
+      await page.keyboard.press("Home");
+      await page.waitForTimeout(250);
+      near((await box(bar(page))).x, before.x);
+      near((await box(bar(page))).y, before.y);
+      expect((await settings(page)).dock).toBeUndefined();
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+      await page.keyboard.press("Shift+ArrowLeft");
+      near((await box(bar(page))).x, before.x - 64);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(250);
+      near((await box(bar(page))).x, before.x);
+      expect((await settings(page)).dock).toBeUndefined();
       expect(errors).toEqual([]);
     });
 
@@ -357,7 +375,7 @@ describe("dragging", () => {
       near((await box(bar(page))).x, before.x, 0.5);
       await grip(page).focus();
       await page.keyboard.press("ArrowLeft");
-      near((await box(bar(page))).x, before.x - 8);
+      near((await box(bar(page))).x, before.x - 16);
       expect(errors).toEqual([]);
     });
 
@@ -433,6 +451,8 @@ describe("dragging", () => {
       const { page, errors } = await open();
       await page.locator(".dock .launcher").click();
       await waitState(page, "drawing");
+      // (The bar is growing into the drawing bar.)
+      await page.waitForTimeout(300);
       await moveDock(page, 40, 40);
       const r = await box(bar(page));
       near(r.x, 16);
@@ -447,6 +467,155 @@ describe("dragging", () => {
       await page.keyboard.press("Control+Enter");
       await waitState(page, "drawing");
       expect((await notes(page)).map((n) => n.comment)).toEqual(["From the top"]);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  describe("keys, focus, snapping, unmounting and right-to-left", () => {
+    it("snaps to a corner only when both distances are near it: dropped near one edge only, the dock stays where it was dropped", async () => {
+      const { page, errors } = await open();
+      const rect = await box(bar(page));
+      // 20 px from the bottom (near), 600 px from the left (not near a corner): no snap to the edge.
+      await moveDock(page, 600, VIEW.height - rect.height - 20);
+      let stored = (await settings(page)).dock;
+      expect(stored.corner).toBe("bottom-left");
+      near(stored.dx, 600, 2);
+      near(stored.dy, 20, 2);
+      // Near both: the corner, at its margin.
+      await moveDock(page, 30, VIEW.height - rect.height - 30);
+      stored = (await settings(page)).dock;
+      expect(stored).toEqual({ corner: "bottom-left", dx: 16, dy: 16 });
+      // Near the corner on one axis and just past the snap distance on the other: not pulled.
+      await moveDock(page, 16 + 60, VIEW.height - rect.height - 16);
+      stored = (await settings(page)).dock;
+      near(stored.dx, 76, 2);
+      near(stored.dy, 16, 2);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps the caret in a field when a box is dragged by its header, and the arrow keys and Esc work from the grip the focus moves to when a drag starts from the page", async () => {
+      const { page, errors } = await open("inputs.html?keys=off");
+      const active = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? null);
+      // The focus is on the page (a site's own field): a drag of the dock moves it to the grip, inside the overlay.
+      await page.locator("#text").click();
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe("text");
+      const before = await box(bar(page));
+      const g = await box(grip(page));
+      await dragTo(page, g, { x: 500, y: 300 }, false);
+      expect(await active()).toBe("grip");
+      expect((await box(bar(page))).x).toBeLessThan(before.x - 200);
+      // Esc is read on the overlay's own elements: it works with the shortcuts off, and the page never saw it.
+      await page.keyboard.press("Escape");
+      expect(await box(bar(page))).toEqual(before);
+      await page.mouse.up();
+      expect(await state(page)).toBe("idle");
+      expect((await settings(page)).dock).toBeUndefined();
+      expect(errors).toEqual([]);
+    });
+
+    it("cancels a drag in progress when the overlay is unmounted: nothing is stored, no listener is left, and no error", async () => {
+      const { page, errors } = await open();
+      await addNote(page, testid(page, "pricing-cta"), "Unmount me");
+      // (The note is autosaved 500 ms after it was made, and the bar is growing back to its idle size.)
+      await page.waitForTimeout(700);
+      // Count the pointer listeners on the window from here on.
+      await page.evaluate(() => {
+        const live = new Set<string>();
+        const ids = new WeakMap<object, number>();
+        let next = 1;
+        const isPointer = (type: string) => type === "pointermove" || type === "pointerup" || type === "pointercancel" || type === "wheel";
+        const name = (type: string, fn: unknown, capture: unknown) => {
+          if (!ids.has(fn as object)) ids.set(fn as object, next++);
+          return `${type}:${ids.get(fn as object)}:${typeof capture === "boolean" ? capture : Boolean((capture as { capture?: boolean } | undefined)?.capture)}`;
+        };
+        const add = window.addEventListener.bind(window);
+        const remove = window.removeEventListener.bind(window);
+        window.addEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+          if (isPointer(type) && fn) live.add(name(type, fn, opts));
+          return add(type, fn, opts as AddEventListenerOptions);
+        }) as typeof window.addEventListener;
+        window.removeEventListener = ((type: string, fn: EventListener, opts?: unknown) => {
+          if (isPointer(type) && fn) live.delete(name(type, fn, opts));
+          return remove(type, fn, opts as EventListenerOptions);
+        }) as typeof window.removeEventListener;
+        (window as any).__pointerListeners = () => live.size;
+      });
+      const baseline = await page.evaluate(() => (window as any).__pointerListeners());
+      const notesStored = await page.evaluate(() => localStorage.getItem([...Object.keys(localStorage)].find((k) => k.startsWith("doodl-notes:notes:"))!));
+
+      // The dock, mid-drag.
+      const handle = await box(grip(page));
+      await dragTo(page, handle, { x: 400, y: 300 }, false);
+      expect(await page.evaluate(() => (window as any).__pointerListeners())).toBeGreaterThan(baseline);
+      await page.evaluate(() => (window as W).overlay!.unmount());
+      await page.mouse.move(300, 200, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+      expect(await page.evaluate(() => (window as any).__pointerListeners())).toBe(baseline);
+      expect(await settings(page)).toEqual({ hint: true });
+      expect(await page.locator("doodl-notes").count()).toBe(0);
+
+      // The pin, mid-drag, in a fresh overlay (the stored note comes back).
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      await page.waitForSelector(".badge");
+      await page.waitForTimeout(150);
+      const b = await box(page.locator(".badge").first());
+      await dragTo(page, b, { x: b.x + b.width / 2 + 40, y: b.y + b.height / 2 + 30 }, false);
+      await page.evaluate(() => (window as W).overlay!.unmount());
+      await page.mouse.move(b.x + 100, b.y + 60, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForTimeout(700);
+      // Nothing was written by the dropped pin: the stored notes are as they were before the drag.
+      expect(await page.evaluate(() => localStorage.getItem([...Object.keys(localStorage)].find((k) => k.startsWith("doodl-notes:notes:"))!))).toBe(notesStored);
+      expect(errors).toEqual([]);
+    });
+
+    it("reads left to right on a right-to-left page: the dock and its panels keep their order and place, and a comment takes the direction of its own text", async () => {
+      const { page, errors } = await open();
+      await page.evaluate(() => {
+        document.documentElement.dir = "rtl";
+        document.documentElement.lang = "he";
+      });
+      await addNote(page, testid(page, "pricing-cta"), "RTL");
+      // (The bar is still growing back to its idle size.)
+      await page.waitForTimeout(300);
+      const host = await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!).direction);
+      expect(host).toBe("ltr");
+      expect(await bar(page).evaluate((element) => getComputedStyle(element).direction)).toBe("ltr");
+      expect(await page.locator(".stack").evaluate((element) => getComputedStyle(element).direction)).toBe("ltr");
+      // The order of the controls is the same, left to right, and the dock is still at the bottom right.
+      const xs = await page.evaluate(() =>
+        [".grip", ".launcher", ".notes-list", ".share", ".copy", ".handoff"].map((selector) => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(`.dock ${selector}`)!.getBoundingClientRect().left),
+      );
+      expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+      const rect = await box(bar(page));
+      near(rect.x + rect.width, VIEW.width - 16);
+      // Dragging still works.
+      const moved = await moveDock(page, 40, 40);
+      near(moved.x, 16);
+      near(moved.y, 16);
+      // A menu opens below the dock, lined up with its left edge.
+      await page.locator(".dock .handoff").click();
+      const menu = await box(page.locator(".menu"));
+      near(menu.x, moved.x, 1);
+      expect(menu.y).toBeGreaterThanOrEqual(moved.y + moved.height);
+      await page.keyboard.press("Escape");
+      // The comment field takes the direction of what is typed in it.
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "team-cta"));
+      await waitState(page, "commenting");
+      const field = page.locator(".comment textarea");
+      expect(await field.getAttribute("dir")).toBe("auto");
+      await page.keyboard.type("שלום עולם");
+      expect(await field.evaluate((element) => element.matches(":dir(rtl)"))).toBe(true);
+      await field.fill("hello");
+      expect(await field.evaluate((element) => element.matches(":dir(ltr)"))).toBe(true);
+      // The box itself stays left to right (its grip first).
+      const comment = page.locator(".comment");
+      const [gripBox, headBox] = [await box(comment.locator(".grip")), await box(comment.locator(".head"))];
+      expect(gripBox.x - headBox.x).toBeLessThan(20);
       expect(errors).toEqual([]);
     });
   });
@@ -468,8 +637,14 @@ describe("dragging", () => {
       // No text in any of them: icons, and the count's number.
       expect(await page.locator(".dock .launcher, .dock .share, .dock .copy, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", "", ""]);
       expect(await page.locator(".dock .notes-list").textContent()).toBe("1");
-      // The share glyph is three circles joined by two lines; the copy glyph has the sparkle (a filled path).
-      expect(await page.locator(".dock .share circle").count()).toBe(3);
+      // The share button has the same icon as the menu item of the same name (the link icon); the copy glyph has the sparkle (a filled path).
+      const iconPath = (selector: string) => page.locator(`${selector} svg path`).first().getAttribute("d");
+      const shareIcon = await iconPath(".dock .share");
+      await page.locator(".dock .handoff").click();
+      expect(await iconPath(".menu .copy-link")).toBe(shareIcon);
+      expect(shareIcon).toMatch(/^M8\.5 11\.5/);
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
       expect(await page.locator(".dock .copy path[fill='currentColor']").count()).toBe(1);
       expect(await page.locator(".dock .share").getAttribute("title")).toBe("Copy share link");
       expect(await page.locator(".dock .copy").getAttribute("title")).toBe("Copy for agent");
@@ -755,12 +930,15 @@ describe("dragging", () => {
       await dragTo(page, { x: moved.x + 3, y: moved.y + moved.height / 2, width: 0, height: 0 }, { x: moved.x + 3 + 40, y: moved.y + moved.height / 2 + 10 });
       const framed = await box(comment);
       near(framed.x, moved.x + 40, 2);
-      // Typing and saving still work from where it is.
-      await page.locator(".comment textarea").click();
-      await page.keyboard.type("Dragged box");
+      // The caret stayed in the field through both drags, so typing goes on straight away, with no click on it: the text
+      // lands in the field, and none of it is a key of the page ("/" is one: the page counts it).
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.localName)).toBe("textarea");
+      await page.keyboard.type("Dragged/box");
+      expect(await page.locator(".comment textarea").inputValue()).toBe("Dragged/box");
+      expect(await page.evaluate(() => [(window as any).__slash, (window as any).__slashCapture])).toEqual([0, 0]);
       await page.keyboard.press("Control+Enter");
       await waitState(page, "drawing");
-      expect((await notes(page)).map((n) => n.comment)).toEqual(["Dragged box"]);
+      expect((await notes(page)).map((n) => n.comment)).toEqual(["Dragged/box"]);
       expect(await page.locator(".comment").count()).toBe(0);
       // Not stored: no field of the note holds it, and the settings have no trace of it.
       const stored = JSON.stringify(await notes(page)) + JSON.stringify(await settings(page));
@@ -910,7 +1088,7 @@ describe("dragging", () => {
       expect(errors).toEqual([]);
     });
 
-    it("moves boxes with the arrow keys from their grips: 8 px, 32 with Shift", async () => {
+    it("moves boxes with the arrow keys from their grips: 16 px, 64 with Shift; Home, Enter and Space do nothing there, and do not scroll the page", async () => {
       const { page, errors } = await open();
       await addNote(page, testid(page, "pricing-cta"), "Keys");
       await page.locator('.badge[aria-label="Open note 1"]').click();
@@ -921,10 +1099,18 @@ describe("dragging", () => {
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Shift+ArrowRight");
       const moved = await box(card);
-      near(moved.y, before.y + 8, 1);
-      near(moved.x, before.x + 32, 1);
+      near(moved.y, before.y + 16, 1);
+      near(moved.x, before.x + 64, 1);
       expect(await card.locator(".grip").getAttribute("aria-label")).toBe("Move this box");
       expect(await card.locator(".grip").getAttribute("role")).toBe("button");
+      expect(await card.locator(".grip").getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowRight ArrowUp ArrowDown");
+      // Home, Enter and Space on a box's grip: nothing moves, the note stays open, the page does not scroll.
+      const scroll = await page.evaluate(() => window.scrollY);
+      for (const key of ["Home", "Enter", "Space"]) await page.keyboard.press(key);
+      near((await box(card)).x, moved.x, 0.5);
+      near((await box(card)).y, moved.y, 0.5);
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+      expect(await card.count()).toBe(1);
       expect(errors).toEqual([]);
     });
 
