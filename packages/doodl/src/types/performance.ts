@@ -28,6 +28,18 @@ export interface RenderingQualityConfig {
    * rendering on high-DPI displays (2x, 3x).
    */
   enableHighDPI?: boolean;
+  /**
+   * Cap on the device pixel ratio the canvas is sized and scaled by
+   * (default: no cap)
+   *
+   * The canvas buffer uses `min(window.devicePixelRatio, maxDevicePixelRatio)`,
+   * so a very large canvas can stay under a browser's canvas size limit by
+   * trading sharpness (a value below the display's ratio, 1.5 for instance, is
+   * allowed). Marks are never wrong, only softer. Hit tests, pointer input and
+   * the CSS size are in CSS pixels and do not change. A value that is not a
+   * positive finite number is ignored.
+   */
+  maxDevicePixelRatio?: number;
 
   /**
    * Image smoothing mode for canvas rendering
@@ -138,6 +150,7 @@ export interface DoodlPerformanceConfig {
  */
 export const DEFAULT_RENDERING_CONFIG: Required<RenderingQualityConfig> = {
   enableHighDPI: true,
+  maxDevicePixelRatio: Number.POSITIVE_INFINITY,
   imageSmoothingMode: "disabled",
   enablePixelSnapping: true,
   useGPUOptimizedContext: true,
