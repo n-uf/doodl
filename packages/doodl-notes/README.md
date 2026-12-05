@@ -144,11 +144,17 @@ starts empty on a reload and when a single-page app changes the path. Undo and r
 (not while a comment is being written or edited, or the import panel is open).
 
 Keys: **Ctrl/⌘+Z** undoes, **Shift+Ctrl/⌘+Z** redoes, and **Ctrl+Y** redoes where that is not a Mac. They follow the
-same rule as every other key of the overlay: they act only while adding, or while idle when the focus is the overlay's
-or nobody's, never when the focus is in any field or editable element of the page or in the overlay's own comment
-field (there Ctrl+Z stays the text's own undo), not on auto-repeat, and only when there is a step to undo or redo
-(otherwise the key goes to the page untouched). With the shortcuts off no key is read; the buttons work. A draw
-session's core is given no keyboard of its own, so there is one Ctrl+Z and it means this undo.
+same rule as every other key of the overlay: while an adding session is on they act when the focus is the overlay's or
+nobody's (the body); **while idle they act only when the focus is inside the overlay** (the dock, the list, a box), so a
+site with a Ctrl+Z of its own on the document keeps it whenever doodl is not in use. Never when the focus is in any
+field or editable element of the page or in the overlay's own comment field (there Ctrl+Z stays the text's own undo),
+not on auto-repeat, and only when there is a step to undo or redo (otherwise the key goes to the page untouched).
+With the shortcuts off no key is read; the buttons work. A draw session's core is given no keyboard of its own, so
+there is one Ctrl+Z and it means this undo.
+
+Two more keys with Select: **Esc** during a move or a resize cancels it (the mark goes back, nothing is saved, no step
+is added, the mark stays selected); **Delete** or **Backspace** deletes the note whose mark is selected, as one step
+(Undo brings it back), under the same rule: never in a field, not on auto-repeat, only with the shortcuts on.
 
 **Moving things.** Whatever is in your way can be moved, by one model for all of it:
 
