@@ -10,8 +10,14 @@ import { defineConfig } from "vitest/config";
  * optional: unset, Playwright launches its own Chromium (in CI, the headless
  * shell the browser job installs); set it to an executable to use another one.
  * Not part of `test` (Node only); it is a step of the CI browser job.
+ *
+ * The core is read from its source (the `@n-uf/source` condition), like the bundles the try script builds: the CI
+ * step runs with no built core, so a test file that imports a module of this package that imports the core (the
+ * share link code) would not find the package's entry otherwise.
  */
 export default defineConfig({
+  resolve: { conditions: ["@n-uf/source"] },
+  ssr: { resolve: { conditions: ["@n-uf/source"] } },
   test: {
     name: "doodl-notes-e2e",
     environment: "node",
