@@ -585,7 +585,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
       Math.sqrt(MAX_CANVAS_AREA / (stage.width * stage.height)),
     );
     // rounded down, so the buffer never goes a pixel over
-    if (fits < dpr) effectiveRatio = Math.floor(fits * 1000) / 1000;
+    // (never below 0.001: the engine reads 0 as "no cap")
+    if (fits < dpr) effectiveRatio = Math.max(0.001, Math.floor(fits * 1000) / 1000);
   }
   const capped = effectiveRatio < dpr;
   const maxRatio = capped ? effectiveRatio : undefined;
@@ -671,16 +672,30 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
     [toOutput],
   );
 
-  // The style of new shapes. With `strokeScaling="screen"` it carries
-  // `screenSpaceStroke`, so a shape keeps its stroke width in CSS pixels when
-  // the image is zoomed; the flag is stored on the shape.
+  // The style of new shapes, as the layer is given it (a partial style: the
+  // layer sends what is given and the controller merges it, so a style the host
+  // set with `controllerRef.current.setStyle` keeps the fields this does not
+  // name). With `strokeScaling="screen"` it carries `screenSpaceStroke`, so a
+  // shape keeps its stroke width in CSS pixels when the image is zoomed; the
+  // flag is stored on the shape. Back to `"image"` it carries `false`, since
+  // the controller's style would otherwise keep the `true`; before any
+  // `"screen"` the field is left off, so image shapes do not carry it at all.
+  const usedScreenRef = useRef(false);
+  if (strokeScaling === "screen") usedScreenRef.current = true;
   const newShapeStyle = useMemo<ShapeStyle | undefined>(
     () =>
       strokeScaling === "screen"
-        ? { ...DEFAULT_SHAPE_STYLE, ...shapeStyle, screenSpaceStroke: true }
-        : shapeStyle,
+        ? { ...shapeStyle, screenSpaceStroke: true }
+        : usedScreenRef.current
+          ? { ...shapeStyle, screenSpaceStroke: false }
+          : shapeStyle,
     [strokeScaling, shapeStyle],
   );
+  // A controller starts from this complete style: the engine's initial style
+  // replaces its defaults rather than merging into them, so a partial one
+  // would leave new shapes with no fill or stroke
+  const startStyleRef = useRef<ShapeStyle>(DEFAULT_SHAPE_STYLE);
+  startStyleRef.current = { ...DEFAULT_SHAPE_STYLE, ...newShapeStyle };
 
   // The controller the host gets through `controllerRef` is the layer's, seen
   // through a thin wrapper whose `getShapes` returns what `onShapesChange`
@@ -714,6 +729,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
       },
       set current(controller: PageAnnotationController | null) {
         inner = controller;
+        // a new controller (its own initial style is the partial one): complete it
+        if (controller) controller.setStyle(startStyleRef.current);
         const external = externalRef.current;
         if (external) external.current = controller ? expose(controller) : null;
       },
