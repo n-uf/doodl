@@ -93,18 +93,23 @@ export class PageAnnotationController {
 
   /**
    * Cap on the device pixel ratio the canvas buffer is sized by (`undefined`:
-   * no cap). It takes effect on the next `attach`.
+   * no cap). An attached canvas is resized to the new ratio at once, with the
+   * selection and the undo history kept; without one it is read at the next
+   * `attach`.
    */
   setMaxDevicePixelRatio(ratio: number | undefined): void {
     this._maxDevicePixelRatio = ratio;
+    this._doodl?.setMaxDevicePixelRatio(ratio);
   }
 
   /**
    * Smallest stroke width in CSS pixels a stroke is drawn with (`undefined` or
-   * 0: no floor). It takes effect on the next `attach`.
+   * 0: no floor). An attached canvas is redrawn at once, with the selection
+   * and the undo history kept; without one it is read at the next `attach`.
    */
   setMinStrokePx(px: number | undefined): void {
     this._minStrokePx = px;
+    this._doodl?.setMinStrokePx(px);
   }
 
   // ═══════════════════════════════════════════════════════════════

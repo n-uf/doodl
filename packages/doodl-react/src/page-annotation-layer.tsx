@@ -87,7 +87,7 @@ export interface PageAnnotationLayerProps {
    * Current scale factor. A change (a zoom, a window resize) resizes the canvas
    * in place and redraws it: the selection and the undo history are kept. A
    * change of `pageWidth` or `pageHeight` is another page: the controller is
-   * made anew, with a fresh history.
+   * made anew, with a fresh history, and so is toggling `enabled` or `usePool`.
    */
   scale: number;
   /** Ref to text layer element (for text-highlight tool) */
@@ -135,18 +135,16 @@ export interface PageAnnotationLayerProps {
    * cap), the core's `performanceConfig.rendering.maxDevicePixelRatio`. A value
    * below the display's ratio, even below 1, keeps a very large canvas inside
    * a browser's size limits: marks are softer, never wrong. Hit tests and
-   * pointer input are in CSS pixels and do not change. Changing it re-attaches
-   * the canvas, which starts a fresh undo history and clears the selection (a
-   * zoom or a size change does neither: the canvas is resized in place).
+   * pointer input are in CSS pixels and do not change. A change resizes the
+   * canvas buffer in place: the selection and the undo history are kept.
    */
   maxDevicePixelRatio?: number;
   /**
    * Smallest stroke width, in CSS pixels, a stroke is drawn with (default: 0,
    * no floor): the core's `minStrokePx`. A mark drawn at a small `scale` keeps
    * a visible stroke; stored widths are not changed, and a
-   * `screenSpaceStroke` stroke keeps its own width. Changing it re-attaches the
-   * canvas, which starts a fresh undo history and clears the selection (a zoom
-   * or a size change does neither: the canvas is resized in place).
+   * `screenSpaceStroke` stroke keeps its own width. A change redraws the marks
+   * in place: the selection and the undo history are kept.
    */
   minStrokePx?: number;
   /** Callback when shapes change (receives page coordinates) */
@@ -375,12 +373,15 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // is not a dependency: the attached canvas is resized in place (the scale
   // effect below), so the engine instance, with its selection and undo
   // history, stays. The text layer is not one either: `setTextLayer` hands the
-  // engine a new element. A new controller (the page size changed) is.
+  // engine a new element, and a new pixel ratio cap or stroke floor goes
+  // through the engine's setters. A new controller (the page size changed),
+  // `enabled` and `usePool` are dependencies.
   useEffect(() => {
     const container = containerRef.current;
     const controller = controllerRef.current;
     if (!container || !controller || !enabled) return;
-    // Read by the attach below (a change of either re-runs this effect)
+    // Read by the attach below (a later change goes to the engine through the
+    // effects further down, with no new attach)
     controller.setMaxDevicePixelRatio(maxDevicePixelRatio);
     controller.setMinStrokePx(minStrokePx);
 
@@ -434,16 +435,20 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
       canvasRef.current = null;
     };
-    // canvasWidth/canvasHeight and the text layer are read at attach only (see above)
+    // canvasWidth/canvasHeight, the text layer and the pixel ratio and stroke
+    // floor are read at attach only (see above)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    pageWidth,
-    pageHeight,
-    enabled,
-    usePool,
-    maxDevicePixelRatio,
-    minStrokePx,
-  ]);
+  }, [pageWidth, pageHeight, enabled, usePool]);
+
+  // Sync the pixel ratio cap and the stroke floor: the engine applies them at
+  // once, with the selection and the undo history kept
+  useEffect(() => {
+    controllerRef.current?.setMaxDevicePixelRatio(maxDevicePixelRatio);
+  }, [maxDevicePixelRatio]);
+
+  useEffect(() => {
+    controllerRef.current?.setMinStrokePx(minStrokePx);
+  }, [minStrokePx]);
 
   // Sync scale: the attached canvas is resized in place and redrawn, the
   // selection and the undo history are kept
@@ -451,10 +456,11 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     controllerRef.current?.setScale(scale);
     const canvas = canvasRef.current;
     if (canvas && usePool) {
-      // The core sized the pooled canvas; the pool's book-keeping follows
+      // The engine sized the pooled canvas (and its ratio, which the cap may
+      // have changed); the pool's book-keeping follows
       annotationCanvasPool.resized(canvas, canvasWidth, canvasHeight);
     }
-  }, [scale, canvasWidth, canvasHeight, usePool]);
+  }, [scale, canvasWidth, canvasHeight, usePool, maxDevicePixelRatio]);
 
   // Sync tool
   useEffect(() => {
