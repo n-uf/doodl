@@ -4,7 +4,7 @@
 
 Behaviour changes first.
 
-- Change: `updateShape(id, updates)` is now `updateShapes([{ id, updates }])`. An unknown id, or an update that changes nothing, makes no undo step and fires no `shapesChange` (it always pushed a step and fired before). A change of the shape's bounds goes through the bounds policy (it applied none before): a shape moved past the edge is held to the canvas, and `"reject"` keeps it as it was. An update can no longer change the shape's `type` (nor, as before, its `id`).
+- Change: `updateShape(id, updates)` is now `updateShapes([{ id, updates }])`. An unknown id, or an update that changes nothing, makes no undo step and fires no `shapesChange` and no `stateChange` (it always pushed a step and fired both before). An update to a shape that is not tracked (the `transient` preset, say) pushes no step either (it did before). A change of the shape's bounds goes through the bounds policy (it applied none before): a shape moved past the edge is held to the canvas, and `"reject"` keeps it as it was. An update can no longer change the shape's `id` or `type` (an update that named another `id` used to rename the shape).
 - Change: a drag with the Select tool that is cancelled puts the shapes back where they were, and adds no undo step. Escape, `setTool` and `setReadOnly` cancel a drag; each fires `shapesChange` and `stateChange` once. Before, the shapes stayed where the pointer last was.
   - While the pointer is down, `undo()` and `redo()` do nothing and `canUndo()` and `canRedo()` are false; Ctrl+Z is left to the page then.
   - `setShapes`, `importJSON` and `setState` during a drag do not end it (a host may call `setShapes` to keep in step, on zoom for example): the changes so far become their own undo step and the drag goes on.

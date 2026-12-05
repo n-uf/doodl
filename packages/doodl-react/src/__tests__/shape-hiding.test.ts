@@ -21,6 +21,19 @@ const shape = (id: string): DrawShape =>
     style: { fill: "#000" },
   }) as unknown as DrawShape;
 
+/** A find match or a backdrop: not persisted */
+const temporary = (id: string): DrawShape =>
+  ({
+    id,
+    type: "rect",
+    x: 0,
+    y: 0,
+    width: 5,
+    height: 5,
+    style: { fill: "#ff0" },
+    behavior: "backdrop",
+  }) as unknown as DrawShape;
+
 const ids = (shapes: DrawShape[] | null): string[] | null =>
   shapes && shapes.map((s) => s.id);
 
@@ -73,10 +86,21 @@ describe("placeHiddenShape", () => {
     expect(placeHiddenShape([shape("t"), shape("q")], hidden())).toBeNull();
   });
 
-  test("when it was the only shape, a drawing that shows up replaced it; an empty one does not say so", () => {
+  test("when it was the only persisted shape it is always kept, whatever shows up", () => {
     const only = hidden({ below: null, index: 0, rest: [] });
     expect(ids(placeHiddenShape([], only))).toEqual(["t"]);
-    expect(placeHiddenShape([shape("n")], only)).toBeNull();
+    expect(ids(placeHiddenShape([shape("n")], only))).toEqual(["t", "n"]);
+    expect(ids(placeHiddenShape([temporary("m1")], only))).toEqual(["t", "m1"]);
+  });
+
+  test("temporary shapes (find matches, backdrops) say nothing about the drawing", () => {
+    // the drawing's own shapes are gone, a find match is there: replaced
+    expect(placeHiddenShape([temporary("m1")], hidden())).toBeNull();
+    // the drawing's shapes are there next to matches: not replaced
+    const now = [temporary("m1"), ...["a", "b", "c", "d"].map(shape)];
+    expect(ids(placeHiddenShape(now, hidden()))).toEqual(["m1", "a", "b", "t", "c", "d"]);
+    // a shape that only looks like a rest shape but is temporary does not count
+    expect(placeHiddenShape([temporary("a")], hidden())).toBeNull();
   });
 });
 
