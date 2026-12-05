@@ -38,7 +38,6 @@ export class FreehandController implements DrawingController<DrawShape> {
   private _isDrawing: boolean = false;
   private _points: Point[] = [];
   private _style: ShapeStyle | null = null;
-  private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
   private _epsilon: number = DEFAULT_EPSILON;
   private _closePath: boolean = false;
 
@@ -59,20 +58,19 @@ export class FreehandController implements DrawingController<DrawShape> {
   onStart(
     point: Point,
     style: ShapeStyle,
-    modifiers: DrawModifiers,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Parameters prefixed with _ are intentionally unused: a path takes no modifiers
+    _modifiers: DrawModifiers,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Parameter prefixed with _ is intentionally unused
     _context: ControllerContext<DrawShape>
   ): ControllerAction<DrawShape> {
     this._isDrawing = true;
     this._points = [{ ...point }];
     this._style = { ...style };
-    this._modifiers = { ...modifiers };
     return { preview: this.createPreview() };
   }
 
-  onMove(point: Point, modifiers: DrawModifiers): ControllerAction<DrawShape> {
+  onMove(point: Point): ControllerAction<DrawShape> {
     if (!this._isDrawing) return NO_ACTION;
-    this._modifiers = { ...modifiers };
 
     // Only add point if it's far enough from the last point
     const lastPoint = this._points[this._points.length - 1];
@@ -127,7 +125,6 @@ export class FreehandController implements DrawingController<DrawShape> {
     this._isDrawing = false;
     this._points = [];
     this._style = null;
-    this._modifiers = { shift: false, ctrl: false, alt: false };
     this._closePath = false;
   }
 

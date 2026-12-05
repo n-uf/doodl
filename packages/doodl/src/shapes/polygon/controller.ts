@@ -29,13 +29,12 @@ export class PolygonController implements MultiClickController<DrawShape> {
   private _points: Point[] = [];
   private _currentPoint: Point | null = null;
   private _style: ShapeStyle | null = null;
-  private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   /* eslint-disable @typescript-eslint/no-unused-vars */ // Parameters prefixed with _ are intentionally unused
   onStart(
     point: Point,
     style: ShapeStyle,
-    modifiers: DrawModifiers,
+    _modifiers: DrawModifiers,
     _context: ControllerContext<DrawShape>
   ): ControllerAction<DrawShape> {
     if (!this._isDrawing) {
@@ -44,7 +43,6 @@ export class PolygonController implements MultiClickController<DrawShape> {
       this._points = [{ ...point }];
       this._currentPoint = { ...point };
       this._style = { ...style };
-      this._modifiers = { ...modifiers };
     } else {
       // Subsequent click - add vertex
       this.addVertex(point);
@@ -52,10 +50,9 @@ export class PolygonController implements MultiClickController<DrawShape> {
     return { preview: this.createPreview() };
   }
 
-  onMove(point: Point, modifiers: DrawModifiers): ControllerAction<DrawShape> {
+  onMove(point: Point): ControllerAction<DrawShape> {
     if (!this._isDrawing) return NO_ACTION;
     this._currentPoint = { ...point };
-    this._modifiers = { ...modifiers };
     return { preview: this.createPreview() };
   }
 
@@ -109,7 +106,6 @@ export class PolygonController implements MultiClickController<DrawShape> {
     this._points = [];
     this._currentPoint = null;
     this._style = null;
-    this._modifiers = { shift: false, ctrl: false, alt: false };
   }
 
   /**
