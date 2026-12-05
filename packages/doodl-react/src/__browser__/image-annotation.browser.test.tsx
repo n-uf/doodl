@@ -649,13 +649,45 @@ describe("ImageAnnotation: a hidden container", () => {
     expect(controller.getShapes()).toHaveLength(0);
     expect(controller.redo()).toBe(true);
 
-    // shown at another width: it follows, the controller and shapes are the same
-    // (a size change re-attaches the canvas, as a PDF zoom does, which starts a
-    // fresh undo history: that is the page layer's behaviour, not this test's subject)
+    // shown at another width: it follows, the controller, the shapes and the
+    // undo history are the same (the canvas is resized in place)
     h.setWidth(150);
     await until(() => canvasOf(h)!.getBoundingClientRect().width === 150);
     expect(h.controllerRef.current).toBe(controller);
     expect(controller.getShapes()).toHaveLength(1);
+    expect(controller.canUndo()).toBe(true);
+  });
+
+  it("a resize keeps the undo history: undo after it removes the mark, redo brings it back", async () => {
+    const h = mount({ containerWidth: 400, tool: "rect", uncontrolled: true });
+    await ready(h);
+    const controller = h.controllerRef.current!;
+    await drag(h, { x: 40, y: 30 }, { x: 160, y: 110 });
+    expect(controller.getShapes()).toHaveLength(1);
+    expect(controller.canUndo()).toBe(true);
+    const drawn = JSON.stringify(controller.getShapes());
+
+    // the container is resized (a window resize): the canvas follows
+    h.setWidth(220);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 220);
+    await nextFrames();
+    expect(h.controllerRef.current).toBe(controller);
+    expectSameBox(h);
+    expect(controller.canUndo()).toBe(true);
+    expect(controller.canRedo()).toBe(false);
+    expect(JSON.stringify(controller.getShapes())).toBe(drawn);
+
+    expect(controller.undo()).toBe(true);
+    expect(controller.getShapes()).toHaveLength(0);
+    expect(controller.canRedo()).toBe(true);
+
+    // another resize with a step undone: redo is still there
+    h.setWidth(300);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 300);
+    await nextFrames();
+    expect(controller.canRedo()).toBe(true);
+    expect(controller.redo()).toBe(true);
+    expect(JSON.stringify(controller.getShapes())).toBe(drawn);
   });
 
   it("hidden from the start: the layer mounts at the natural width, then follows the real width", async () => {

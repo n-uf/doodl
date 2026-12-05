@@ -3,14 +3,15 @@
  *
  * Every PDF page builds its own complete drawing engine, so with two pages
  * mounted selection, history and the keyboard are per page, not per document.
- * A1-A5 state what a document-level engine must do. A1-A4 fail today, so each
+ * A1-A5 state what a document-level engine must do. A1-A3 fail today, so each
  * wraps only its target assertions in `expect(() => { ... }).toThrow(/expected/)`
  * (only an assertion failure counts, and only assertions the named bug breaks
  * sit inside): setup and preconditions run normally, and a harness error
  * (missing canvas, timeout, a precondition that does not hold) turns the test
  * red instead of passing as an expected failure. When the rework lands (S3/S4)
- * each wrapper comes off and the assertions stand alone. A5 passes already: the
- * core made a drag one undo step, so its assertions stand alone.
+ * each wrapper comes off and the assertions stand alone. A4 and A5 pass: a zoom
+ * keeps the engine (A4), and the core made a drag one undo step (A5), so their
+ * assertions stand alone.
  *
  * Input is real pointer and keyboard input through Vitest browser's
  * `userEvent` (Playwright). Assertions go through the public API: the
@@ -266,8 +267,9 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     }).toThrow(/expected/);
   });
 
-  // A4: a scale change re-attaches the engine (new Doodl instance), which
-  // drops its history and its selection.
+  // A4: a scale change resizes the canvas in place (the same Doodl instance),
+  // so the history and the selection stay. The fuller cases are in
+  // `page-zoom.browser.test.tsx`.
   it("A4: a scale (zoom) change keeps undo history and selection", async () => {
     await drawRect(1, RECT_1.from, RECT_1.to);
     expect(fx().controller(1).canUndo()).toBe(true);
@@ -276,11 +278,8 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     await fx().update({ scale: 1.5 });
 
     expect(shapesOf(1)).toHaveLength(1);
-    // S3/S4: remove the wrapper; the assertions stay.
-    expect(() => {
-      expect(fx().controller(1).canUndo()).toBe(true);
-      expect(selectedOf(1)).toHaveLength(1);
-    }).toThrow(/expected/);
+    expect(fx().controller(1).canUndo()).toBe(true);
+    expect(selectedOf(1)).toHaveLength(1);
   });
 
   // A5: a move is one history step, so undo moves the mark back (it used to
