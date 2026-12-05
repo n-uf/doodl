@@ -801,7 +801,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (tool === "highlight") {
       setState("highlighting");
     } else {
-      session = startDrawSession({ doc, root, tool, color: colors.draw, onDone: commit, onMessage: (text) => (dock.message(text), announce(text)) });
+      // With the shortcuts off the core attaches no key listener either (so none is on the window in a draw session). The
+      // person's switch is in the menu, which is not shown while adding, so a change applies from the next session.
+      session = startDrawSession({
+        doc,
+        root,
+        tool,
+        color: colors.draw,
+        keyboard: keysOn,
+        onDone: commit,
+        onMessage: (text) => (dock.message(text), announce(text)),
+      });
       setState("drawing");
     }
     dock.focusTool(tool);
