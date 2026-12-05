@@ -938,18 +938,14 @@ export class Doodl {
           return true;
         }
         // Fallback: cancel current operation (also in readOnly). Escape is
-        // ours only when there was something to cancel: a gesture (a pointer
-        // press, a drag), a preview (a polygon under way) or a selection.
-        // Otherwise it belongs to the page (a dialog, a menu), so we report
-        // false and the driver leaves the event alone.
+        // ours only when it cancelled a gesture (a pointer press, a drag) or
+        // a preview (a polygon under way). Otherwise it belongs to the page
+        // (a dialog, a menu, the studio's own panels), so we report false and
+        // the driver leaves the event alone. A selection is never cleared by
+        // Escape: every mounted instance gets the key.
         const gesture = this._gestureInProgress();
         this._cancelCurrentOperation();
-        if (gesture) return true; // the selection stays, as it always did
-        if (this._selectedIds.size > 0) {
-          this._setSelection([]);
-          return true;
-        }
-        return false;
+        return gesture;
       }
     }
   }
