@@ -473,7 +473,7 @@ describe("dragging", () => {
       near(at.x, 0, 1);
       near(at.y, 0, 1);
       expect((await notes(page))[0]).not.toHaveProperty("pin");
-      expect(await badge(page).evaluate((element) => element.classList.contains("movable"))).toBe(true);
+      expect(await badge(page).evaluate((element) => element.hasAttribute("data-movable"))).toBe(true);
       expect(errors).toEqual([]);
     });
 
@@ -628,7 +628,7 @@ describe("dragging", () => {
       await badge(shared.page).scrollIntoViewIfNeeded();
       await shared.page.waitForTimeout(100);
       const sharedBadge = await box(badge(shared.page));
-      expect(await badge(shared.page).evaluate((element) => element.classList.contains("movable"))).toBe(false);
+      expect(await badge(shared.page).evaluate((element) => element.hasAttribute("data-movable"))).toBe(false);
       await dragTo(shared.page, sharedBadge, { x: centre(sharedBadge).x + 60, y: centre(sharedBadge).y + 40 });
       await shared.page.waitForTimeout(100);
       const stays = await box(badge(shared.page));
@@ -882,7 +882,22 @@ describe("dragging", () => {
       expect(errors).toEqual([]);
     });
 
-    it("keeps the comment box and the card on screen when the window shrinks", async () => {
+    it("keeps the comment box on screen when the window shrinks, wherever it was put", async () => {
+      const { page, errors } = await open();
+      await page.locator(".dock .launcher").click();
+      await waitState(page, "drawing");
+      await loop(page, testid(page, "pricing-cta"));
+      await waitState(page, "commenting");
+      const head = await box(page.locator(".comment .head"));
+      await dragTo(page, { x: head.x + 60, y: head.y + 4, width: 0, height: 0 }, { x: 1350, y: 850 });
+      const size = { width: 700, height: 500 };
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+      expect(offscreen(await box(page.locator(".comment")), size)).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps the card on screen when the window shrinks", async () => {
       const { page, errors } = await open();
       await addNote(page, testid(page, "pricing-cta"), "Small window");
       await page.locator('.badge[aria-label="Open note 1"]').click();
