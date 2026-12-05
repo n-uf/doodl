@@ -115,16 +115,24 @@ function moveCaret(
   if (typeof selection.modify === "function") {
     const direction = forward ? "forward" : "backward";
     const granularity = toDocument ? "documentboundary" : "lineboundary";
+    // A plain move, or Shift on a caret: the browser does it as it does
+    // natively. Collapsing first would drop the caret's side of a soft wrap
+    // (End on a wrapped line must stay at the end of that line, not jump on)
+    if (!shift || selection.isCollapsed) {
+      selection.modify(shift ? "extend" : "move", direction, granularity);
+      return;
+    }
+    // Shift on a selection: Chrome's "extend" moves the start for a backward
+    // step and the end for a forward one, wherever the anchor is, so with the
+    // anchor in the middle Shift+Home after Shift+End would not turn the
+    // selection around. Move the caret from the focus, then select from the
+    // anchor to where it went
     const { anchorNode, anchorOffset } = selection;
-    // Chrome's "extend" moves the start for a backward step and the end for a
-    // forward one, wherever the anchor is: with the anchor in the middle,
-    // Shift+Home after Shift+End would not turn the selection around. So move
-    // the caret from the focus, then select from the anchor to where it went
     if (selection.focusNode) {
       selection.collapse(selection.focusNode, selection.focusOffset);
     }
     selection.modify("move", direction, granularity);
-    if (shift && anchorNode && selection.focusNode) {
+    if (anchorNode && selection.focusNode) {
       selection.setBaseAndExtent(
         anchorNode,
         anchorOffset,
