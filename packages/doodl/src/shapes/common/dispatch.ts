@@ -21,6 +21,7 @@ import {
   calculateConstrainDelta,
   calculateOverflow,
 } from "../../types/bounds-policy";
+import { HANDLE_SIZE } from "../../config";
 import type { Bounds, Point } from "../../types/geometry";
 import type { ShapeStyle } from "../../types/style";
 import { getShapeModule, getShapeModuleByType, isShapeType } from "./registry";
@@ -33,6 +34,8 @@ import {
 } from "./types/text-extract";
 import { applyStyle, resetStyle } from "./utils/canvas";
 import { DEFAULT_STROKE_TOLERANCE } from "./utils/geometry";
+import { getShapeRenderContext } from "./utils/render-context";
+import { safeScale } from "./utils/scale";
 
 // Re-export types
 export type { HitTestResult, ShapeEditState } from "./types/module";
@@ -268,10 +271,48 @@ export function isShapeDeletable<T extends DrawShape>(shape: T): boolean {
 // =============================================================================
 
 /**
+ * How the shapes are shown, for the stroke width a hit test measures.
+ * `tolerance` is in shape units; the caller divides its CSS pixel tolerance
+ * by the scale.
+ */
+export interface HitTestView {
+  /** Render scale (CSS pixels per shape unit; default 1) */
+  scale?: number;
+  /** The instance's `minStrokePx` (default 0) */
+  minStrokePx?: number;
+}
+
+/**
+ * The shape as it looks on screen to a hit test: a `screenSpaceStroke` stroke
+ * is `strokeWidth` CSS px wide, so `strokeWidth / scale` shape units; a scaled
+ * stroke is never thinner than `minStrokePx` CSS px. The stored shape is not
+ * touched: the copy only carries the width the stroke is drawn with.
+ */
+function shapeAsDrawn<T extends DrawShape>(shape: T, view?: HitTestView): T {
+  if (view === undefined) return shape;
+  const scale = safeScale(view.scale);
+  const style = shape.style;
+  const stored = style.strokeWidth ?? 2;
+  let drawn = stored;
+  if (style.screenSpaceStroke ?? false) {
+    drawn = stored / scale;
+  } else if (stored > 0) {
+    drawn = Math.max(stored, (view.minStrokePx ?? 0) / scale);
+  }
+  if (drawn === stored) return shape;
+  return { ...shape, style: { ...style, strokeWidth: drawn } };
+}
+
+/**
  * Hit test a shape
  *
  * `ctx` (optional) is a canvas context used to measure text. Without one a
  * text shape's width is estimated from its font size.
+ *
+ * `tolerance` is in shape units (default `DEFAULT_STROKE_TOLERANCE`, CSS
+ * pixels at scale 1); the stroke's half width comes on top. Pass `view` when
+ * the shapes are shown at another scale, or with a `minStrokePx` floor, so a
+ * `screenSpaceStroke` stroke is hit along its visible width.
  */
 export function hitTestShape<T extends DrawShape>(
   point: Point,
@@ -282,13 +323,15 @@ export function hitTestShape<T extends DrawShape>(
   point: Point,
   shape: T,
   tolerance: number | undefined,
-  ctx: CanvasRenderingContext2D | undefined
+  ctx: CanvasRenderingContext2D | undefined,
+  view?: HitTestView
 ): HitTestResult;
 export function hitTestShape<T extends DrawShape>(
   point: Point,
   shape: T,
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
-  ctx?: CanvasRenderingContext2D
+  ctx?: CanvasRenderingContext2D,
+  view?: HitTestView
 ): HitTestResult {
   const module = getShapeModule(shape);
   const hasFill = shape.style.fill !== "none" && shape.style.fill !== undefined;
@@ -303,14 +346,20 @@ export function hitTestShape<T extends DrawShape>(
   }
 
   if (hasStroke && !onFill && module.hitTestStroke) {
-    onStroke = module.hitTestStroke(point, shape, tolerance, ctx);
+    onStroke = module.hitTestStroke(
+      point,
+      shapeAsDrawn(shape, view),
+      tolerance,
+      ctx
+    );
   }
 
   return { hit: onFill || onStroke, onFill, onStroke };
 }
 
 /**
- * Test if point is in shape (simple boolean)
+ * Test if point is in shape (simple boolean; `tolerance`, `ctx` and `view`:
+ * see {@link hitTestShape})
  */
 export function isPointInShape<T extends DrawShape>(
   point: Point,
@@ -321,20 +370,27 @@ export function isPointInShape<T extends DrawShape>(
   point: Point,
   shape: T,
   tolerance: number | undefined,
-  ctx: CanvasRenderingContext2D | undefined
+  ctx: CanvasRenderingContext2D | undefined,
+  view?: HitTestView
 ): boolean;
 export function isPointInShape<T extends DrawShape>(
   point: Point,
   shape: T,
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
-  ctx?: CanvasRenderingContext2D
+  ctx?: CanvasRenderingContext2D,
+  view?: HitTestView
 ): boolean {
-  return hitTestShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
-    .hit;
+  return hitTestShape(
+    point,
+    shape,
+    tolerance,
+    ctx as CanvasRenderingContext2D,
+    view
+  ).hit;
 }
 
 /**
- * Find all shapes at a point (`ctx`: see {@link hitTestShape})
+ * Find all shapes at a point (`ctx`, `view`: see {@link hitTestShape})
  */
 export function findShapesAtPoint<T extends DrawShape>(
   point: Point,
@@ -345,21 +401,29 @@ export function findShapesAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
   tolerance: number | undefined,
-  ctx: CanvasRenderingContext2D | undefined
+  ctx: CanvasRenderingContext2D | undefined,
+  view?: HitTestView
 ): T[];
 export function findShapesAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
-  ctx?: CanvasRenderingContext2D
+  ctx?: CanvasRenderingContext2D,
+  view?: HitTestView
 ): T[] {
   return shapes.filter((shape) =>
-    isPointInShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
+    isPointInShape(
+      point,
+      shape,
+      tolerance,
+      ctx as CanvasRenderingContext2D,
+      view
+    )
   );
 }
 
 /**
- * Find topmost shape at a point (`ctx`: see {@link hitTestShape})
+ * Find topmost shape at a point (`ctx`, `view`: see {@link hitTestShape})
  */
 export function findTopmostShapeAtPoint<T extends DrawShape>(
   point: Point,
@@ -370,18 +434,26 @@ export function findTopmostShapeAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
   tolerance: number | undefined,
-  ctx: CanvasRenderingContext2D | undefined
+  ctx: CanvasRenderingContext2D | undefined,
+  view?: HitTestView
 ): T | null;
 export function findTopmostShapeAtPoint<T extends DrawShape>(
   point: Point,
   shapes: T[],
   tolerance: number = DEFAULT_STROKE_TOLERANCE,
-  ctx?: CanvasRenderingContext2D
+  ctx?: CanvasRenderingContext2D,
+  view?: HitTestView
 ): T | null {
   for (let i = shapes.length - 1; i >= 0; i--) {
     const shape = shapes[i]!;
     if (
-      isPointInShape(point, shape, tolerance, ctx as CanvasRenderingContext2D)
+      isPointInShape(
+        point,
+        shape,
+        tolerance,
+        ctx as CanvasRenderingContext2D,
+        view
+      )
     ) {
       return shape;
     }
@@ -539,12 +611,16 @@ function renderDefaultSelection<T extends DrawShape>(
   // These are from select/selection-ui.ts
   const bounds = getShapeBounds(shape, ctx);
 
+  // The context is scaled to the instance's render scale: the outline and the
+  // handles are sized in CSS pixels, so they look the same at any zoom.
+  const scale = safeScale(getShapeRenderContext().scale);
+
   ctx.save();
 
   // Selection outline
   ctx.strokeStyle = "#3B82F6";
-  ctx.lineWidth = 1;
-  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1 / scale;
+  ctx.setLineDash([4 / scale, 4 / scale]);
   ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
 
   // Resize handles only when editable
@@ -554,7 +630,7 @@ function renderDefaultSelection<T extends DrawShape>(
   }
 
   ctx.setLineDash([]);
-  const handleSize = 8;
+  const handleSize = HANDLE_SIZE / scale;
   const halfHandle = handleSize / 2;
 
   const handlePositions = [
@@ -581,7 +657,7 @@ function renderDefaultSelection<T extends DrawShape>(
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(pos.x, pos.y, handleSize, handleSize);
     ctx.strokeStyle = "#3B82F6";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / scale;
     ctx.strokeRect(pos.x, pos.y, handleSize, handleSize);
   }
 

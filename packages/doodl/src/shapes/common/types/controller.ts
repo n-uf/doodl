@@ -30,6 +30,12 @@ export interface ControllerContext<TShape = { id: string }> {
    * pass it to `getShapeBounds` so a text shape's extent is its real width.
    */
   ctx?: CanvasRenderingContext2D;
+  /**
+   * The instance's render scale (CSS pixels per shape unit; default 1).
+   * Controllers size their hit areas (handles, vertices) in CSS pixels, so
+   * they divide by it.
+   */
+  scale?: number;
 }
 
 // =============================================================================

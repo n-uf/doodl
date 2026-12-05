@@ -7,15 +7,20 @@
 
 import type { Bounds, DrawShape, Point } from "../../types";
 import { getShapeBounds, isEditable } from "../../types";
+import { HANDLE_SIZE } from "../../config";
 import { isPointInBounds, mergeBounds } from "../common/utils/geometry";
-import { snapToPixel, snapToPixelFloor } from "../common/utils/canvas";
+import { getShapeRenderContext } from "../common/utils/render-context";
+import { safeScale } from "../common/utils/scale";
 
 // =============================================================================
 // CONFIGURATION
 // =============================================================================
 
-/** Handle size in pixels */
-export const HANDLE_SIZE = 8;
+/**
+ * Handle size in CSS pixels, drawn and hit-tested at any scale (one source
+ * with config.ts)
+ */
+export { HANDLE_SIZE };
 
 /** Handle border width */
 export const HANDLE_BORDER_WIDTH = 1;
@@ -53,10 +58,15 @@ export type HandlePosition =
   | "left";
 
 /**
- * Get handle positions for a bounding box
+ * Get handle positions for a bounding box: the top-left corner of each
+ * handle's box, in shape units. A handle is `HANDLE_SIZE` CSS pixels, so
+ * `HANDLE_SIZE / scale` shape units at `scale` (default 1).
  */
-export function getHandlePositions(bounds: Bounds): Map<HandlePosition, Point> {
-  const halfHandle = HANDLE_SIZE / 2;
+export function getHandlePositions(
+  bounds: Bounds,
+  scale: number = 1
+): Map<HandlePosition, Point> {
+  const halfHandle = HANDLE_SIZE / safeScale(scale) / 2;
   const { x, y, width, height } = bounds;
 
   return new Map<HandlePosition, Point>([
@@ -93,20 +103,28 @@ export function getHandleCursor(position: HandlePosition): string {
 
 /**
  * Hit test for handle at a point
+ *
+ * `tolerance` is extra CSS pixels on each side of a handle (default 0; the
+ * Select tool passes `HANDLE_HIT_TOLERANCE`). The handle and its padding are
+ * the same size on screen at any `scale` (default 1).
  */
 export function hitTestHandle(
   point: Point,
   bounds: Bounds,
-  tolerance: number = 0
+  tolerance: number = 0,
+  scale: number = 1
 ): HandlePosition | null {
-  const positions = getHandlePositions(bounds);
+  const s = safeScale(scale);
+  const positions = getHandlePositions(bounds, s);
+  const pad = tolerance / s;
+  const size = HANDLE_SIZE / s;
 
   for (const [position, handlePoint] of positions) {
     const handleBounds: Bounds = {
-      x: handlePoint.x - tolerance,
-      y: handlePoint.y - tolerance,
-      width: HANDLE_SIZE + tolerance * 2,
-      height: HANDLE_SIZE + tolerance * 2,
+      x: handlePoint.x - pad,
+      y: handlePoint.y - pad,
+      width: size + pad * 2,
+      height: size + pad * 2,
     };
 
     if (isPointInBounds(point, handleBounds)) {
@@ -133,26 +151,49 @@ export function renderSelectionOutline(
 }
 
 /**
+ * The scale the selection UI is drawn at: the instance's render scale, which
+ * the render driver sets while it paints (1 outside a render). The UI is sized
+ * in CSS pixels, so it is divided by this scale.
+ */
+function selectionScale(scale: number | undefined): number {
+  return safeScale(scale ?? getShapeRenderContext().scale);
+}
+
+/** A coordinate rounded to a whole CSS pixel on screen, in shape units */
+function snapPx(value: number, scale: number): number {
+  return Math.round(value * scale) / scale;
+}
+
+/** The same, on the pixel's centre, so a 1 px line is crisp */
+function snapLinePx(value: number, scale: number): number {
+  return (Math.round(value * scale) + 0.5) / scale;
+}
+
+/**
  * Render selection outline for bounds
  *
- * Uses pixel snapping for crisp 1px lines.
+ * Uses pixel snapping for crisp 1px lines. The line and its dashes are
+ * `SELECTION_OUTLINE_WIDTH` and `SELECTION_OUTLINE_DASH` CSS pixels at any
+ * `scale` (default: the render scale).
  */
 export function renderSelectionBounds(
   ctx: CanvasRenderingContext2D,
-  bounds: Bounds
+  bounds: Bounds,
+  scale?: number
 ): void {
+  const s = selectionScale(scale);
   ctx.save();
 
   ctx.strokeStyle = SELECTION_OUTLINE_COLOR;
-  ctx.lineWidth = SELECTION_OUTLINE_WIDTH;
-  ctx.setLineDash(SELECTION_OUTLINE_DASH);
+  ctx.lineWidth = SELECTION_OUTLINE_WIDTH / s;
+  ctx.setLineDash(SELECTION_OUTLINE_DASH.map((d) => d / s));
 
   // Snap to pixel boundaries for crisp 1px lines
   // The +0.5 offset ensures the line falls on physical pixels
-  const x = snapToPixel(bounds.x);
-  const y = snapToPixel(bounds.y);
-  const w = snapToPixelFloor(bounds.width);
-  const h = snapToPixelFloor(bounds.height);
+  const x = snapLinePx(bounds.x, s);
+  const y = snapLinePx(bounds.y, s);
+  const w = snapPx(bounds.width, s);
+  const h = snapPx(bounds.height, s);
 
   ctx.strokeRect(x, y, w, h);
 
@@ -177,27 +218,30 @@ export function renderSelectionHandles(
  */
 export function renderHandlesForBounds(
   ctx: CanvasRenderingContext2D,
-  bounds: Bounds
+  bounds: Bounds,
+  scale?: number
 ): void {
+  const s = selectionScale(scale);
+  const size = HANDLE_SIZE / s;
   ctx.save();
 
-  const positions = getHandlePositions(bounds);
+  const positions = getHandlePositions(bounds, s);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- _position is intentionally unused in destructuring
   for (const [_position, point] of positions) {
     // Snap to pixel boundaries for crisp rendering
-    const x = snapToPixelFloor(point.x);
-    const y = snapToPixelFloor(point.y);
+    const x = snapPx(point.x, s);
+    const y = snapPx(point.y, s);
 
     // Fill (no snapping offset needed for fills)
     ctx.fillStyle = HANDLE_FILL_COLOR;
-    ctx.fillRect(x, y, HANDLE_SIZE, HANDLE_SIZE);
+    ctx.fillRect(x, y, size, size);
 
     // Border with pixel snapping for crisp 1px stroke
     ctx.strokeStyle = HANDLE_BORDER_COLOR;
-    ctx.lineWidth = HANDLE_BORDER_WIDTH;
+    ctx.lineWidth = HANDLE_BORDER_WIDTH / s;
     ctx.setLineDash([]);
-    ctx.strokeRect(snapToPixel(point.x), snapToPixel(point.y), HANDLE_SIZE, HANDLE_SIZE);
+    ctx.strokeRect(snapLinePx(point.x, s), snapLinePx(point.y, s), size, size);
   }
 
   ctx.restore();

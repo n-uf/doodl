@@ -11,6 +11,12 @@ export interface ShapeRenderContext {
   enablePixelSnapping: boolean;
   /** Page → CSS scale factor currently applied via the context transform */
   scale: number;
+  /**
+   * The thinnest a scaled stroke is drawn, in CSS px (default 0: no floor).
+   * Set by RenderDriver from the instance's `minStrokePx`; a painter called
+   * outside a render (an export) sees none.
+   */
+  minStrokePx?: number;
 }
 
 const DEFAULT_SHAPE_RENDER_CONTEXT: ShapeRenderContext = {

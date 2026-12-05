@@ -10,6 +10,7 @@ import {
   alignedEllipseRadii,
   applyShapeShadow,
   applyStrokePaint,
+  resolveStrokeWidth,
   resolveStyleLength,
 } from "../common/utils/stroke";
 
@@ -59,7 +60,11 @@ export function renderEllipse(
 
   // Stroke with optional align (inflate/deflate radii)
   if (style.stroke && style.stroke !== "none") {
-    const strokeWidth = toPage(style.strokeWidth ?? 2);
+    const strokeWidth = resolveStrokeWidth(
+      style,
+      scale,
+      renderContext.minStrokePx
+    );
     if (strokeWidth > 0) {
       const align: StrokeAlign = style.strokeAlign ?? "center";
       const radii = alignedEllipseRadii(
