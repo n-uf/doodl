@@ -249,6 +249,11 @@ export interface MovableOptions {
   handles?: readonly Element[];
   /** A press on the piece's own padding drags too (default true; not for a scroll area, whose scrollbar is there). */
   frame?: boolean;
+  /**
+   * The piece was moved by the person: `"drag"` at every step of a drag, `"settled"` when it ended (a drop, Esc, or one
+   * arrow key). Not called for `clamp` or `shiftBy`, which the caller makes itself.
+   */
+  moved?(phase: "drag" | "settled"): void;
 }
 
 export interface Movable {
@@ -256,6 +261,8 @@ export interface Movable {
   shift(): { x: number; y: number };
   /** Put it back on screen (after the window or the piece changed size or place). */
   clamp(): void;
+  /** Move the piece a little more (kept on screen). */
+  shiftBy(dx: number, dy: number): void;
   destroy(): void;
 }
 
@@ -264,7 +271,7 @@ export interface Movable {
  * moved by `translate` from there, kept inside the window with an 8 px margin, and clamped again on a resize and
  * whenever `clamp` is called (the caller placed it again). Not stored: the piece is gone when it closes.
  */
-export function movable(piece: HTMLElement, { grip, handles = [], frame = true }: MovableOptions): Movable {
+export function movable(piece: HTMLElement, { grip, handles = [], frame = true, moved }: MovableOptions): Movable {
   const doc = piece.ownerDocument;
   const win = doc.defaultView as Window;
   let x = 0;
@@ -291,13 +298,21 @@ export function movable(piece: HTMLElement, { grip, handles = [], frame = true }
     begin() {
       [sx, sy] = [x, y];
     },
-    move: (dx, dy) => set(sx + dx, sy + dy),
-    cancel: () => set(sx, sy),
+    move(dx, dy) {
+      set(sx + dx, sy + dy);
+      moved?.("drag");
+    },
+    end: () => moved?.("settled"),
+    cancel() {
+      set(sx, sy);
+      moved?.("settled");
+    },
   });
   win.addEventListener("resize", clamp, { passive: true });
   return {
     shift: () => ({ x, y }),
     clamp,
+    shiftBy: (dx, dy) => set(x + dx, y + dy),
     destroy() {
       drag.destroy();
       win.removeEventListener("resize", clamp);

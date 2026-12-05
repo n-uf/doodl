@@ -95,7 +95,12 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", `Note ${options.number}`);
   card.style.width = `${WIDTH}px`;
-  const move = movable(card, { grip, handles: [head] });
+  const move = movable(card, {
+    grip,
+    handles: [head],
+    // The person's move wins, but a box dropped on the list is pushed off it (see `pushOffList`).
+    moved: (phase) => phase === "settled" && place(),
+  });
   /** Is the box over the list of notes (`options.avoid`)? */
   const overlapsList = (list: DOMRect): boolean => {
     const c = card.getBoundingClientRect();
@@ -133,13 +138,36 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     else if (list.left - 8 - WIDTH >= SCREEN_MARGIN) put(list.left - 8 - WIDTH, here.top);
     else put(here.left, list.top - 8 - h >= SCREEN_MARGIN ? list.top - 8 - h : list.bottom + 8);
   }
-  // Beside the badge (not on the list of notes), inside the window, plus the person's move: again whenever the box
-  // changes its height, the page scrolls, the list changes or the window is resized.
+  /**
+   * A box the person moved keeps the place they gave it, unless it sits on the list (they dropped it there, or the list
+   * was dropped on it): then it is pushed off the list, the shortest way that keeps it on screen. When there is no such
+   * way it stays where it is.
+   */
+  function pushOffList(): void {
+    const list = options.avoid?.();
+    const shifted = move.shift();
+    if (!list || !(shifted.x || shifted.y) || !overlapsList(list)) return;
+    const { width: vw, height: vh } = viewportSize(doc);
+    const c = card.getBoundingClientRect();
+    const pushes: [number, number][] = [
+      [list.right + 8 - c.left, 0],
+      [list.left - 8 - c.right, 0],
+      [0, list.bottom + 8 - c.top],
+      [0, list.top - 8 - c.bottom],
+    ];
+    const fits = ([dx, dy]: [number, number]): boolean =>
+      c.left + dx >= SCREEN_MARGIN && c.right + dx <= vw - SCREEN_MARGIN && c.top + dy >= SCREEN_MARGIN && c.bottom + dy <= vh - SCREEN_MARGIN;
+    const best = pushes.filter(fits).sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - (Math.abs(b[0]) + Math.abs(b[1])))[0];
+    if (best) move.shiftBy(best[0], best[1]);
+  }
+  // Beside the badge (not on the list of notes), inside the window, plus the person's move (not on the list either):
+  // again whenever the box changes its height, the page scrolls, the list moves or changes, or the window is resized.
   const place = (): void => {
     const near = options.near();
     placeNear(doc, card, near, WIDTH);
     clearOfList(near);
     move.clamp();
+    pushOffList();
   };
 
   /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
