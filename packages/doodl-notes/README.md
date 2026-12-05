@@ -81,7 +81,7 @@ The overlay is one small bar, the **dock**, at the bottom right of the page (it 
 only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
 dots) that moves it; **+** (Add note, the one filled button; its tooltip names the key); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
-notes, **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon with a sparkle) and
+notes, **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) and
 **▾** for the rest (a "⋯" menu when there are none).
 
 1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
@@ -103,7 +103,7 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    opened and read (its button says Close), not changed. The "N notes" button lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
-4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check for a moment, and a
+4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check, beside "AI", for a moment, and a
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
    "Download notes file (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
