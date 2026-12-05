@@ -16,9 +16,9 @@
  *   !important one. (`all` leaves custom properties alone; the colours and the
  *   font are set !important too, or the reset would win over them.);
  * - the `@media print` rule comes after the display rule, so it wins at equal weight;
- * - `.dock` is the bar at the bottom right (grip, `.group`s of buttons: `.launcher`, `.notes-list` with its `.warn`
+ * - `.dock` is the bar at the bottom right (`.group`s of buttons: `.launcher`, `.notes-list` with its `.warn`
  *   dot, the `.split` of `.copy` and `.handoff`, `.more`; while adding the `.tool`s, the `.swatch`es and `.done`),
- *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. They all sit 8 px above it;
+ *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. Those, the list, the import panel and the toast are in `.stack`, one column 8 px above the dock (the toast on top), so none covers another; `--doodl-notes-ring` is the 1 px ring of a colour dot (it brings the yellow to 3:1 on the light dock);
  * - `.notes`: the layer sets the width to the page's own scroll width, so notes
  *   never add a horizontal scrollbar. The height stays 0 and is never clipped:
  *   notes add no scroll height of their own, and nothing can go stale when the
@@ -36,10 +36,10 @@
  *   (no outline, left); `kbd` is the shortcut written on it.
  */
 const DARK =
-  "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524";
+  "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524;--doodl-notes-ring:rgba(255,255,255,.35)";
 
 export const OVERLAY_CSS = `
-:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
+:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 @media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){${DARK}}}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
 :host([data-doodl-theme="light"]){color-scheme:light!important}
@@ -59,7 +59,10 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .toast,.bar,.comment,.import,.card,.list,.menu,.hint,.tip,.dock{position:fixed;z-index:3;padding:8px;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:12px;box-shadow:var(--doodl-notes-sh);pointer-events:auto}
 .comment,.card{border-color:var(--c)}
 .toast,.import,.list,.menu,.hint,.tip{max-width:min(340px,calc(100vw - 32px))}
-.toast,.import,.list,.menu,.hint,.tip{right:16px;bottom:68px}
+.stack{position:fixed;right:16px;bottom:68px;z-index:3;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:8px;pointer-events:none}
+.stack>*{position:static}
+.stack>.import{width:340px}
+.stack>.toast{order:1}
 .toast{padding:8px 12px;cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
@@ -69,8 +72,6 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock button,.menu button,.hint button{border:0;border-radius:8px;font-weight:600}
 .dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
 .dock .quiet{color:var(--doodl-notes-fg)}
-.grip{display:flex;flex:none;width:10px;color:var(--doodl-notes-quiet);justify-content:center;overflow:visible}
-.grip svg{width:14px;height:14px;flex:none}
 .split{display:flex}
 .split .copy{border-radius:8px 0 0 8px}
 .split .handoff{width:28px;padding:0;border-radius:0 8px 8px 0}
@@ -81,8 +82,8 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock :disabled{opacity:.5;cursor:default}
 .rule{flex:none;width:1px;height:20px;margin:0 4px;background:var(--doodl-notes-line)}
 .dock .swatches{gap:10px;padding:0 4px}
-.dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%}
-.dock .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
+.dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--doodl-notes-ring)}
+.dock .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--doodl-notes-ring),0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
 .tip{padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
 .hint button{padding:6px 12px}
@@ -109,7 +110,8 @@ button.text{cursor:text}
 button.text:hover{background:rgba(128,128,128,.15)}
 .inline{position:relative}
 .inline textarea{padding-bottom:30px;resize:none;overflow:hidden}
-.inline button{position:absolute;right:6px;bottom:6px;padding:2px 8px;font-size:12px}
+.corner{position:absolute;right:6px;bottom:6px;display:flex;gap:4px}
+.corner button{padding:2px 8px;font-size:12px}
 .head{display:flex;gap:6px;align-items:center;font-weight:600}
 .muted{opacity:.75}
 .head .muted{margin-left:auto;font-weight:400}

@@ -11,7 +11,8 @@ import { colorOf } from "./palette";
 
 export interface NoteListOptions {
   doc: Document;
-  root: ShadowRoot;
+  /** Where the panel goes: the overlay's stack of panels above the dock. */
+  root: ParentNode;
   /** Every note shown, in badge order. */
   notes: readonly Note[];
   /** What is wrong with a note ("not found", "page changed here", "shared, read-only"), or nothing. */

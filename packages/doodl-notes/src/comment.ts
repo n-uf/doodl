@@ -54,8 +54,8 @@ export interface CommentFormOptions {
   onSave(comment: string): void;
   onCancel(): void;
   /**
-   * An edit in place (the open note): no Cancel button (Esc cancels, for the caller), a small Save button inside the
-   * field's bottom-right corner, and a field that grows with what is typed (`onGrow` tells the caller it did).
+   * An edit in place (the open note): small Cancel (Esc) and Save buttons inside the field's bottom-right corner, and
+   * a field that grows with what is typed (`onGrow` tells the caller it did). Cancel does what Esc does (`onCancel`).
    */
   inline?: { onGrow(): void };
 }
@@ -91,7 +91,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
   const submit = (): void => options.onSave(value());
   const { inline } = options;
   guardKeys(save);
-  const cancel = action(doc, "Discard", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
+  // ("Cancel" for an edit in place: it drops the edit; "Discard" for a new note: it drops the mark.)
+  const cancel = action(doc, inline ? "Cancel" : "Discard", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
   guardKeys(cancel);
   // Inline: the Save button sits in the field's corner, and the field is as tall as its text.
   const grow = (): void => {
@@ -109,7 +110,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
         submit();
       },
     },
-    inline ? el(doc, "div", { className: "inline" }, field, save) : field,
+    // Inline: in the field's corner, Cancel (quiet, Esc) then Save (filled), left to right, which is the tab order too.
+    inline ? el(doc, "div", { className: "inline" }, field, el(doc, "div", { className: "corner" }, cancel, save)) : field,
     ...(inline ? [] : [el(doc, "div", { className: "actions" }, cancel, save)]),
   );
   return {
