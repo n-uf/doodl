@@ -218,11 +218,11 @@ describe("a page's own CSS cannot hide the overlay", () => {
     const rect = launcher.getBoundingClientRect();
     expect(rect.width).toBeGreaterThan(20);
     expect(getComputedStyle(launcher).visibility).toBe("visible");
-    // The launcher is the element at its own centre, so a click reaches it.
+    // The launcher is the element at its own centre (its icon, now that it has no text: part of it), so a click reaches it.
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     expect(document.elementFromPoint(x, y)).toBe(overlay.host);
-    expect(overlay.host.shadowRoot!.elementFromPoint(x, y)).toBe(launcher);
+    expect(launcher.contains(overlay.host.shadowRoot!.elementFromPoint(x, y))).toBe(true);
   });
 });
 
