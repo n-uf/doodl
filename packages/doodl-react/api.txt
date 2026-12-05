@@ -55,6 +55,7 @@ type GlobalHistoryEntry
 type HistoryConfig
 type HistoryMode
 type HistoryState
+type ImageAnnotationLayout
 type ImageAnnotationProps
 type PageAnnotationControllerOptions
 type PageAnnotationEventName
