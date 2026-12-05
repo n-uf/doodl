@@ -9,10 +9,17 @@
  * pointerdown; a touch or pen tap on the click the browser sends after it, at
  * the pointerdown point, when the pointer moved 8 px or less (a swipe that
  * scrolls the page, a long press, or a touch that stops a scrolling page sends
- * no click and opens nothing, so a phone's keyboard does not rise). A
- * double-click on placed text
- * opens it on that text (it keeps its id, font, width and rotation: only the
- * words change); Enter commits, Escape cancels and puts the text back.
+ * no click and opens nothing, so a phone's keyboard does not rise). With any
+ * tool a double-click on placed text opens it on that text. The text keeps its
+ * id, font, width and rotation: only the words change. Enter commits, Escape
+ * cancels and puts the text back.
+ *
+ * An edit of placed text is ONE undo step, and none when it is cancelled or
+ * nothing changed. While the editor is open the text is hidden from the canvas
+ * with no history (`hideShape`), so the canvas does not draw it under the
+ * editor; a commit puts it back as it was (`showShape`, no bounds policy) and
+ * then changes its words with `updateShape`: one step, whose undo restores the
+ * old words, with the id kept.
  *
  * The hook owns the editing state and returns the pieces to render inside a
  * positioned box that sits over the canvas, at the canvas's top-left corner:
@@ -37,17 +44,20 @@ import React, {
   useState,
 } from "react";
 import { TextEditor, type TextEditorState } from "./components";
+import type { HiddenShape } from "./shape-hiding";
 import { createStyledTextShape, newTextShapeStyle } from "./text-shape";
 
 /**
  * What the inline editor is doing: the editor's own state, plus the text style
  * it was opened with (so what you type looks like what you get, even if the
  * `textStyle` prop changes meanwhile) and, when editing placed text, the
- * original shape, which a commit or a cancel puts back with its own font.
+ * original shape (a commit changes its words, a cancel leaves it as it was)
+ * and the hidden copy that puts it back on the canvas.
  */
 interface TextEditSession extends TextEditorState {
   textStyle: TextStyle;
   shape?: TextShape;
+  hidden?: HiddenShape | null;
 }
 
 /** A press of a finger or pen with the text tool: it opens the editor if it ends as a tap */
@@ -100,13 +110,20 @@ export interface UseTextEditingOptions {
   /** Add the committed shape (one undo step) */
   addShape: (shape: DrawShape) => void;
   /**
-   * Put placed text back after it was edited (cancel, or a commit of the same
-   * shape with new words): exactly as it was, so the bounds policy must not
-   * move it (text may sit past the page edge). One undo step, as `addShape`.
+   * Change placed text as one undo step, with the bounds policy applied (a
+   * lengthened text is held to the page). The id is kept.
    */
-  restoreShape: (shape: DrawShape) => void;
-  /** Take placed text off the canvas while it is edited */
-  removeShape: (id: string) => void;
+  updateShape: (id: string, patch: Partial<DrawShape>) => void;
+  /**
+   * Take placed text off the canvas while it is edited, with no undo step
+   * (null when there is no canvas to take it off)
+   */
+  hideShape: (id: string) => HiddenShape | null;
+  /**
+   * Put hidden text back exactly as it was, with no undo step and no bounds
+   * policy (text may sit past the page edge)
+   */
+  showShape: (hidden: HiddenShape) => void;
   /** Extra style of the text tool's overlay (for example `pointerEvents`) */
   overlayStyle?: React.CSSProperties;
   /** No editing at all (a read-only page): no overlay, and a double-click does nothing */
@@ -165,6 +182,44 @@ export function useTextEditing(
     },
     []
   );
+
+  // The topmost editable text shape under `point`. The bounds are the core's,
+  // measured on the canvas, so they follow the font (a serif or cursive text
+  // is not 0.6 em per character) and the alignment.
+  const findEditableText = useCallback((point: Point): TextShape | undefined => {
+    const ctx = optionsRef.current.getCanvas()?.getContext("2d") ?? undefined;
+    const shapes = optionsRef.current.getShapes();
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const s = shapes[i]!;
+      if (s.type !== "text") continue;
+      // Text that cannot be edited (an anchored or backdrop shape) stays shut
+      if (!isEditable(s.behavior)) continue;
+      const b = getShapeBounds(s, ctx);
+      if (
+        point.x >= b.x &&
+        point.x <= b.x + b.width &&
+        point.y >= b.y &&
+        point.y <= b.y + b.height
+      ) {
+        return s as TextShape;
+      }
+    }
+    return undefined;
+  }, []);
+
+  // Open the editor on placed text. It keeps its own font, size and colour
+  // while it is edited, and is hidden from the canvas (no undo step) until the
+  // editor closes.
+  const openShape = useCallback((textShape: TextShape) => {
+    setTextEditState({
+      position: { x: textShape.x, y: textShape.y },
+      editingShapeId: textShape.id,
+      initialText: textShape.text,
+      textStyle: textStyleOfShape(textShape),
+      shape: textShape,
+      hidden: optionsRef.current.hideShape(textShape.id),
+    });
+  }, []);
 
   // Open the editor for new text at `point`, in the text style as of now
   const openNewText = useCallback((point: Point) => {
@@ -271,44 +326,14 @@ export function useTextEditing(
     (e: React.MouseEvent) => {
       if (textEditState || disabled) return;
 
-      const point = getCanvasPoint(e);
-
-      // Find text shape at this point. The bounds are the core's, measured on
-      // the canvas, so they follow the font (a serif or cursive text is not
-      // 0.6 em per character) and the alignment.
-      const ctx = optionsRef.current.getCanvas()?.getContext("2d") ?? undefined;
-      const textShape = optionsRef.current
-        .getShapes()
-        .find((s): s is TextShape => {
-          if (s.type !== "text") return false;
-          // Text that cannot be edited (an anchored or backdrop shape) stays shut
-          if (!isEditable(s.behavior)) return false;
-          const b = getShapeBounds(s, ctx);
-          return (
-            point.x >= b.x &&
-            point.x <= b.x + b.width &&
-            point.y >= b.y &&
-            point.y <= b.y + b.height
-          );
-        });
-
+      const textShape = findEditableText(getCanvasPoint(e));
       if (textShape) {
-        // Enter edit mode for this shape
         e.stopPropagation();
         e.preventDefault();
-        setTextEditState({
-          position: { x: textShape.x, y: textShape.y },
-          editingShapeId: textShape.id,
-          initialText: textShape.text,
-          // The text keeps its own font, size and colour while it is edited
-          textStyle: textStyleOfShape(textShape),
-          shape: textShape,
-        });
-        // Remove the shape while editing (will re-add on commit)
-        optionsRef.current.removeShape(textShape.id);
+        openShape(textShape);
       }
     },
-    [textEditState, disabled, getCanvasPoint]
+    [textEditState, disabled, getCanvasPoint, findEditableText, openShape]
   );
 
   // Handle text commit
@@ -319,14 +344,16 @@ export function useTextEditing(
       // Edited text keeps its own font and style (only the words change); new
       // text is made as the core's text tool makes it, from the text style the
       // editor was opened with.
-      if (textEditState.shape && text === textEditState.shape.text) {
-        // Unchanged placed text goes back where it was: the bounds policy is
-        // off for it (it may sit past the edge)
-        optionsRef.current.restoreShape(textEditState.shape);
-      } else if (textEditState.shape) {
-        // New words: the text is added as an edit, so the bounds policy holds a
-        // lengthened text to the canvas as it does on develop
-        optionsRef.current.addShape({ ...textEditState.shape, text });
+      if (textEditState.shape) {
+        const { shape, hidden } = textEditState;
+        // The text goes back where it was, exactly: the bounds policy is off
+        // for it (it may sit past the edge), and it is no undo step
+        if (hidden) optionsRef.current.showShape(hidden);
+        // New words are the one undo step, and the bounds policy holds a
+        // lengthened text to the canvas. The same words change nothing.
+        if (text !== shape.text) {
+          optionsRef.current.updateShape(shape.id, { text });
+        }
       } else {
         optionsRef.current.addShape(
           createStyledTextShape(
@@ -345,9 +372,9 @@ export function useTextEditing(
 
   // Handle text cancel
   const handleTextCancel = useCallback(() => {
-    // If we were editing an existing shape, put it back as it was
-    if (textEditState?.shape) {
-      optionsRef.current.restoreShape(textEditState.shape);
+    // If we were editing an existing shape, put it back as it was (no undo step)
+    if (textEditState?.hidden) {
+      optionsRef.current.showShape(textEditState.hidden);
     }
     setTextEditState(null);
   }, [textEditState]);

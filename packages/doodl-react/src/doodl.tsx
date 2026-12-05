@@ -22,6 +22,7 @@ import React, {
   useMemo,
   useRef,
 } from "react";
+import { hideShape, showShape } from "./shape-hiding";
 import { useTextEditing } from "./use-text-editing";
 import { useDoodl, type UseDoodlOptions } from "./use-doodl";
 
@@ -225,18 +226,14 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     // New text takes the instance's text style, as of now
     getTextStyle: () => doodl?.getTextStyle() ?? textStyle,
     addShape: (shape) => doodl?.addShape(shape),
-    // Placed text comes back as it was: text past the edge is not moved
-    restoreShape: (shape) => {
-      if (!doodl) return;
-      const policy = doodl.getBoundsPolicy();
-      doodl.setBoundsPolicy("allow");
-      try {
-        doodl.addShape(shape);
-      } finally {
-        doodl.setBoundsPolicy(policy);
-      }
+    // An edit of placed text is one undo step: the text is hidden while it is
+    // edited (no history), put back as it was (text past the edge is not
+    // moved), and a commit changes its words
+    updateShape: (id, patch) => doodl?.updateShapes([{ id, patch }]),
+    hideShape: (id) => (doodl ? hideShape(doodl, id) : null),
+    showShape: (hidden) => {
+      if (doodl) showShape(doodl, hidden);
     },
-    removeShape: (id) => doodl?.removeShape(id),
   });
 
   // Determine if current tool requires text selection (shape-centric)
