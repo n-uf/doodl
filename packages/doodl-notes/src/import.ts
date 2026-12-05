@@ -106,7 +106,7 @@ export function openImportPanel({ doc, root, onText, onClose }: ImportPanelOptio
   const grip = gripFor(doc, "Move the import panel");
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, doc.createTextNode("Import notes"));
   const file = el<HTMLInputElement>(doc, "input", { type: "file", accept: ".json,application/json" });
-  const field = el<HTMLTextAreaElement>(doc, "textarea", { rows: 5, placeholder: "Or paste notes JSON here" });
+  const field = el<HTMLTextAreaElement>(doc, "textarea", { rows: 5, placeholder: "Or paste notes JSON here", dir: "auto" });
   const message = el<HTMLDivElement>(doc, "div", { className: "status" });
   // What is typed here is not the page's: it stays inside the overlay (Escape goes on to the overlay's own listener).
   guardKeys(field);
