@@ -102,4 +102,137 @@ describe("editable elements in the light DOM", () => {
     el.setAttribute("contenteditable", "false");
     expect(isEditableKeyboardTarget(el)).toBe(false);
   });
+
+  test('contenteditable="plaintext-only" is editable', () => {
+    const el = document.createElement("div");
+    el.setAttribute("contenteditable", "plaintext-only");
+    expect(isEditableKeyboardTarget(el)).toBe(true);
+  });
+});
+
+describe("text roles and closed shadow roots", () => {
+  test("role textbox, searchbox and combobox are editable; other roles are not", () => {
+    for (const role of ["textbox", "searchbox", "combobox", "TextBox", " textbox ", "textbox presentation"]) {
+      const el = document.createElement("div");
+      el.setAttribute("role", role);
+      expect(isEditableKeyboardTarget(el), role).toBe(true);
+    }
+    for (const role of ["button", "link", "dialog", "listbox", "presentation textbox", ""]) {
+      const el = document.createElement("div");
+      el.setAttribute("role", role);
+      expect(isEditableKeyboardTarget(el), role).toBe(false);
+    }
+  });
+
+  test("a custom element with a closed shadow root is editable, one with an open root or a built-in is not", () => {
+    class ClosedHost extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "closed" }).innerHTML = "<input>";
+      }
+    }
+    class OpenHost extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).innerHTML = "<input>";
+      }
+    }
+    customElements.define("closed-host-a", ClosedHost);
+    customElements.define("open-host-a", OpenHost);
+
+    expect(isEditableKeyboardTarget(document.createElement("closed-host-a"))).toBe(true);
+    expect(isEditableKeyboardTarget(document.createElement("open-host-a"))).toBe(false);
+    // a built-in element has a null shadowRoot too, and stays non-editable
+    expect(isEditableKeyboardTarget(document.createElement("div"))).toBe(false);
+    expect(isEditableKeyboardTarget(document.createElement("a"))).toBe(false);
+  });
+
+  test("Backspace / Escape / Ctrl+Z from an input in a closed shadow root are not prevented", () => {
+    class ClosedHost2 extends HTMLElement {
+      inner: HTMLInputElement;
+      constructor() {
+        super();
+        this.inner = document.createElement("input");
+        this.attachShadow({ mode: "closed" }).appendChild(this.inner);
+      }
+    }
+    customElements.define("closed-host-b", ClosedHost2);
+    const onCommand = vi.fn(() => true);
+    const driver = new KeyboardDriver({ onCommand }, { target: window });
+    const host = document.createElement("closed-host-b") as ClosedHost2;
+    document.body.appendChild(host);
+
+    expect(press(host.inner, "Backspace").prevented).toBe(false);
+    expect(press(host.inner, "Escape").prevented).toBe(false);
+    expect(press(host.inner, "z", { ctrlKey: true }).prevented).toBe(false);
+    expect(onCommand).not.toHaveBeenCalled();
+    driver.destroy();
+  });
+});
+
+describe("the drawing surface scope", () => {
+  function setup() {
+    const container = document.createElement("div");
+    const surface = document.createElement("canvas");
+    const inside = document.createElement("button");
+    container.append(surface, inside);
+    const outside = document.createElement("a");
+    outside.href = "#z";
+    document.body.append(container, outside);
+    const onCommand = vi.fn(() => true);
+    const driver = new KeyboardDriver({ onCommand }, { target: window, surface });
+    return { container, surface, inside, outside, onCommand, driver };
+  }
+
+  test("acts on the surface, the page and the container, not on other host elements", () => {
+    const { surface, inside, outside, onCommand, driver } = setup();
+
+    expect(press(surface, "Escape").prevented).toBe(true);
+    expect(press(inside, "Escape").prevented).toBe(true);
+    expect(press(document.body, "Escape").prevented).toBe(true);
+    expect(press(document.documentElement, "Escape").prevented).toBe(true);
+    expect(onCommand).toHaveBeenCalledTimes(4);
+
+    expect(press(outside, "Escape").prevented).toBe(false);
+    expect(press(outside, "Backspace").prevented).toBe(false);
+    expect(press(outside, "z", { ctrlKey: true }).prevented).toBe(false);
+    expect(onCommand).toHaveBeenCalledTimes(4);
+    driver.destroy();
+  });
+
+  test("modifiers still follow keys aimed at other elements", () => {
+    const { outside, driver } = setup();
+    press(outside, "Shift", { shiftKey: true });
+    expect(driver.getModifiers().shift).toBe(true);
+    driver.destroy();
+  });
+
+  test("a surface straight in the body: only the surface and the page are in scope", () => {
+    const surface = document.createElement("canvas");
+    const sibling = document.createElement("button");
+    document.body.append(surface, sibling);
+    const onCommand = vi.fn(() => true);
+    const driver = new KeyboardDriver({ onCommand }, { target: window, surface });
+
+    expect(press(sibling, "Delete").prevented).toBe(false);
+    expect(press(surface, "Delete").prevented).toBe(true);
+    expect(press(document.body, "Delete").prevented).toBe(true);
+    expect(onCommand).toHaveBeenCalledTimes(2);
+    driver.destroy();
+  });
+
+  test("a surface that is the first child of a shadow root: only the surface is in scope", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    const surface = document.createElement("canvas");
+    const sibling = document.createElement("button");
+    root.append(surface, sibling);
+    const onCommand = vi.fn(() => true);
+    const driver = new KeyboardDriver({ onCommand }, { target: window, surface });
+
+    expect(press(sibling, "Delete").prevented).toBe(false);
+    expect(press(surface, "Delete").prevented).toBe(true);
+    driver.destroy();
+  });
 });
