@@ -69,7 +69,11 @@ export class FreehandController implements DrawingController<DrawShape> {
     return { preview: this.createPreview() };
   }
 
-  onMove(point: Point): ControllerAction<DrawShape> {
+  onMove(
+    point: Point,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Parameter prefixed with _ is intentionally unused: a path takes no modifiers
+    _modifiers: DrawModifiers
+  ): ControllerAction<DrawShape> {
     if (!this._isDrawing) return NO_ACTION;
 
     // Only add point if it's far enough from the last point
