@@ -34,7 +34,7 @@
  *
  * A note whose anchor is not found is `lost`, and is not dropped: it is drawn dashed where it was recorded
  * (its position in the document, scaled by the window width over the recorded width), and reported to the
- * overlay (`onLost`) for its panel. A note that has never been found gets a grace period: anchors that
+ * overlay (`onLost`) for its list. A note that has never been found gets a grace period: anchors that
  * only exist after the page's scripts ran (hydration) are looked for again every 250 ms for about 2 s
  * before the note counts as lost. (After that, a node change finds it by itself.)
  */
@@ -85,12 +85,16 @@ interface Entry {
   /** When the note was first shown (see the grace period); minus infinity once its anchor was found. */
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
-  drawn?: { scale: number; dpr: number; lost: boolean };
+  drawn?: { scale: number; dpr: number; lost: boolean; color: string | undefined };
 }
 
 export interface NotesLayer {
   /** Show exactly these notes (new ones are drawn, gone ones removed), then place them. */
   setNotes(notes: readonly Note[]): void;
+  /** The badge of a note (the number you click to open it), or undefined when the note is not shown. */
+  badge(id: string): HTMLElement | undefined;
+  /** Scroll the page (and the scrollers around the note) so the note's place is in view. */
+  reveal(id: string): void;
   /** Place the notes again on the next frame. */
   refresh(): void;
   destroy(): void;
@@ -100,8 +104,10 @@ export function createNotesLayer(
   doc: Document,
   root: ShadowRoot,
   host: HTMLElement,
-  /** Called after every placement with the ids of the lost notes. */
-  onLost: (ids: ReadonlySet<string>) => void = () => {},
+  /** Called after every placement with the notes that are not as they were: "lost" (not on the page) or "moved" (the content there changed). */
+  onLost: (states: ReadonlyMap<string, "lost" | "moved">) => void = () => {},
+  /** Called when a note's badge is clicked (or pressed with the keyboard). */
+  onOpen: (id: string) => void = () => {},
 ): NotesLayer {
   const win = doc.defaultView as Window & typeof globalThis;
   const container = el<HTMLElement>(doc, "div", { className: "notes" });
@@ -256,8 +262,9 @@ export function createNotesLayer(
   function draw(entry: Entry, scale: number, lost = false): void {
     const dpr = win.devicePixelRatio || 1;
     const last = entry.drawn;
+    const { color } = entry.note;
     // A highlight's rectangles can change with the page's layout: it is drawn again at every placement.
-    if (!entry.rects && last && last.scale === scale && last.dpr === dpr && last.lost === lost) return;
+    if (!entry.rects && last && last.scale === scale && last.dpr === dpr && last.lost === lost && last.color === color) return;
     const cssWidth = entry.bounds.width * scale;
     const cssHeight = entry.bounds.height * scale;
     const k = Math.min(dpr * scale, MAX_BUFFER / Math.max(entry.bounds.width, entry.bounds.height, 1));
@@ -271,17 +278,21 @@ export function createNotesLayer(
     ctx.setTransform(k, 0, 0, k, -entry.bounds.x * k, -entry.bounds.y * k);
     if (entry.rects) {
       // One path, filled once: rectangles that overlap (nested inline boxes) do not darken.
-      ctx.fillStyle = "rgba(255,200,0,.4)"; // translucent, so the text shows through
+      ctx.fillStyle = color ?? "rgb(255,200,0)"; // yellow unless the note has a colour
+      ctx.globalAlpha = 0.4; // translucent, so the text shows through
       ctx.beginPath();
       for (const rect of entry.rects) ctx.rect(...rect);
       ctx.fill();
     } else {
+      // The note's colour wins over the stroke the shapes carry; a lost note is dashed.
       renderShapes(
         ctx,
-        lost ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, strokeDash: LOST_DASH } })) : entry.note.shapes,
+        color || lost
+          ? entry.note.shapes.map((s) => ({ ...s, style: { ...s.style, ...(color ? { stroke: color } : {}), ...(lost ? { strokeDash: LOST_DASH } : {}) } }))
+          : entry.note.shapes,
       );
     }
-    entry.drawn = { scale, dpr, lost };
+    entry.drawn = { scale, dpr, lost, color };
   }
 
   function place(): void {
@@ -313,7 +324,7 @@ export function createNotesLayer(
     originY = hostRect.top + sy;
 
     const nowObserved = new Set<Element>();
-    const lostIds = new Set<string>();
+    const states = new Map<string, "lost" | "moved">();
     const now = Date.now();
     let waiting = false;
     placed.clear();
@@ -350,7 +361,7 @@ export function createNotesLayer(
         // the page (so it adds no scroll size). Nothing else to compare: only a node, class or attribute change can
         // bring a missing element back, and those schedule a placement by themselves.
         // (A highlight has no marks to dash: it loses its rectangles, and only its badge shows where its anchor was.)
-        lostIds.add(note.id);
+        states.set(note.id, "lost");
         if (highlight) entry.rects = undefined;
         const s = win.innerWidth / note.viewport.width;
         const { box } = note.target;
@@ -388,11 +399,12 @@ export function createNotesLayer(
       // A highlight's anchor may be the panel itself (a selection across its paragraphs): it counts as in it.
       if (note.mode !== "document") entry.pin = pinOf(result.element, highlight);
       const at = spot(entry, rect, scale);
+      if (result.status === "moved") states.set(note.id, "moved");
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
     syncFollowed();
 
-    onLost(lostIds);
+    onLost(states);
     if (waiting && retryTimer === undefined) {
       retryTimer = win.setTimeout(() => {
         retryTimer = undefined;
@@ -426,7 +438,7 @@ export function createNotesLayer(
           const bounds = note.kind === "highlight" ? { x: 0, y: 0, width: 0, height: 0 } : marksExtent(note.shapes);
           if (!bounds) return;
           const canvas = el<HTMLCanvasElement>(doc, "canvas");
-          const badge = el<HTMLElement>(doc, "span", { className: "badge" });
+          const badge = el<HTMLButtonElement>(doc, "button", { type: "button", className: "badge", onclick: () => onOpen(note.id) });
           const tag = el<HTMLElement>(doc, "span", { className: "tag", hidden: true });
           const element = el<HTMLElement>(doc, "div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
           element.dataset.noteId = note.id;
@@ -445,6 +457,10 @@ export function createNotesLayer(
         entry.note = note;
         entry.badge.textContent = String(index + 1);
         entry.badge.title = note.comment;
+        entry.badge.setAttribute("aria-label", `Open note ${index + 1}`);
+        // The badge (and a highlight's fill) take the note's colour; without one the style sheet's red stays.
+        if (note.color) entry.element.style.setProperty("--c", note.color);
+        else entry.element.style.removeProperty("--c");
         entry.element.setAttribute("aria-label", note.comment ? `Note ${index + 1}: ${note.comment}` : `Note ${index + 1}`);
       });
       if (entries.size > 0) {
@@ -452,10 +468,20 @@ export function createNotesLayer(
         schedule();
       } else {
         stopWatching();
-        onLost(new Set());
+        onLost(new Map());
         // An empty container must not hold a stale size: it would count toward the page's scroll size.
         container.style.width = "0";
       }
+    },
+    badge: (id) => entries.get(id)?.badge,
+    reveal(id) {
+      const entry = entries.get(id);
+      if (!entry) return;
+      // The anchor (or the highlight's text) scrolls every scroller around it into view; a lost note has none, and is
+      // drawn where it was recorded.
+      const { subject } = entry;
+      const where = entry.drawn?.lost || !subject ? entry.element : subject instanceof Element ? subject : subject.startContainer.parentElement;
+      (where ?? entry.element).scrollIntoView({ block: "center", inline: "nearest" });
     },
     refresh: schedule,
     destroy() {

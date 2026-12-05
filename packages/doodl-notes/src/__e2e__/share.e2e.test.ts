@@ -115,7 +115,6 @@ describe("share links", () => {
   }
 
   async function saveNote(page: Page, comment: string): Promise<void> {
-    await page.locator('button[data-action="done"]').click();
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
     await page.locator(".comment textarea").fill(comment);
     await page.locator('.comment button[type="submit"]').click();
@@ -125,7 +124,8 @@ describe("share links", () => {
   async function startDrawing(page: Page, tool?: "ellipse" | "rect"): Promise<void> {
     await page.keyboard.press("Alt+Shift+D");
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
-    if (tool) await page.locator(`[data-tool="${tool}"]`).click();
+    // The tool chosen for one note stays chosen for the next: say which ("freehand" is the pen).
+    await page.locator(`[data-tool="${tool ?? "freehand"}"]`).click();
   }
 
   /** One real note on the pricing button, and the link to it, copied with the "Copy link" button. */

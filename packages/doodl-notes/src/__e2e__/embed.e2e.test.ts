@@ -160,7 +160,6 @@ for (const dpr of [1, 2]) {
       await target.scrollIntoViewIfNeeded();
       await startDrawing(page);
       await circle(page, target);
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
       await page.locator('.comment button[type="submit"]').click();
@@ -185,7 +184,6 @@ for (const dpr of [1, 2]) {
       await cta.scrollIntoViewIfNeeded();
       await startDrawing(page);
       await circle(page, cta);
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       const field = page.locator(".comment textarea");
       await field.type("Make this bluee");
@@ -529,7 +527,6 @@ for (const dpr of [1, 2]) {
       await testid(page, "pricing-cta").scrollIntoViewIfNeeded();
       await startDrawing(page);
       await circle(page, testid(page, "pricing-cta"));
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type("Typed while the route changes");
 
@@ -560,7 +557,6 @@ for (const dpr of [1, 2]) {
       // Discarding instead: the swap happens when the field closes, and the discarded note is not kept.
       await startDrawing(page);
       await circle(page, testid(page, "pricing-cta"));
-      await page.locator('button[data-action="done"]').click();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await link("About").click();
       await page.waitForTimeout(900);
@@ -722,7 +718,7 @@ for (const dpr of [1, 2]) {
         expect(await first.page.evaluate(() => window.__animTicks!)).toBeGreaterThan(50);
         // After it, the lost note is drawn dashed where it was recorded, and listed.
         await first.page.waitForFunction(() => document.querySelectorAll("doodl-notes")[0]!.shadowRoot!.querySelectorAll(".note.lost:not([hidden])").length === 1);
-        expect(await first.page.locator(".missing li").count()).toBe(1);
+        await first.page.locator(".notes-list", { hasText: "1 not found" }).waitFor();
         await first.page.waitForTimeout(500);
 
         // Over the idle window: no frame, though the page changes inline styles all the time.
