@@ -14,11 +14,12 @@ import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ImageAnnotation,
   type ImageAnnotationLayout,
   type ImageAnnotationProps,
+  type ImageCoordinateSpace,
 } from "../image-annotation";
 import type { PageAnnotationController } from "../page-annotation-controller";
 
@@ -78,17 +79,41 @@ interface RectLike {
 const rectOf = (shape: DrawShape | undefined): RectLike =>
   shape as unknown as RectLike;
 
-/** A filled red rect, as stored (image pixels). */
+/**
+ * The coordinate space the harness mounts with, and how many of its units are
+ * one pixel of the 400x300 test image: the default "relative" space is 1000
+ * units wide (2.5 per pixel).
+ */
+let SPACE: ImageCoordinateSpace = "relative";
+let K = 1000 / NAT_W;
+
+/** A filled red rect from IMAGE PIXELS, as stored in the current space. */
 const redRect = (x: number, y: number, width: number, height: number): DrawShape =>
   ({
     id: "red",
     type: "rect",
-    x,
-    y,
-    width,
-    height,
+    x: x * K,
+    y: y * K,
+    width: width * K,
+    height: height * K,
     style: { fill: "#ff0000", fillOpacity: 1, stroke: "#ff0000", strokeWidth: 2 },
   }) as unknown as DrawShape;
+
+/** A drawn rect is where the image pixels (x, y, width, height) say, in the current space (within half a pixel). */
+function expectRect(
+  shape: DrawShape | undefined,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  const r = rectOf(shape);
+  const tolerance = 0.6 * K;
+  expect(Math.abs(r.x - x * K)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(r.y - y * K)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(r.width - width * K)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(r.height - height * K)).toBeLessThanOrEqual(tolerance);
+}
 
 // Vitest's userEvent forwards the options to Playwright (offsets inside the
 // element); its public types leave them out. Pass fresh objects on each call.
@@ -173,6 +198,7 @@ function mount(
             src={SRC}
             alt="A grid"
             controllerRef={controllerRef}
+            coordinateSpace={SPACE}
             onError={() => errors.push(1)}
             onLoad={(size) => loads.push(size)}
             onLayout={(layout) => layouts.push(layout)}
@@ -183,6 +209,7 @@ function mount(
           <Controlled
             log={log}
             controllerRef={controllerRef}
+            coordinateSpace={SPACE}
             onError={() => errors.push(1)}
             onLoad={(size) => loads.push(size)}
             onLayout={(layout) => layouts.push(layout)}
@@ -282,6 +309,8 @@ async function drag(
 
 beforeEach(() => {
   setDpr(1);
+  SPACE = "relative";
+  K = 1000 / NAT_W;
 });
 
 afterEach(() => {
@@ -349,7 +378,21 @@ describe("ImageAnnotation: the image", () => {
   });
 });
 
-describe("ImageAnnotation: marks in image pixels", () => {
+// The same alignment checks hold in every space: the space is one reference
+// size, and `K` (units per image pixel) is all they need to know of it
+const SPACES: Array<[string, ImageCoordinateSpace, number]> = [
+  ["relative (default)", "relative", 1000 / NAT_W],
+  ["pixels", "pixels", 1],
+  ["explicit 800 x 600", { width: 800, height: 600 }, 2],
+];
+
+for (const [label, space, k] of SPACES)
+describe(`ImageAnnotation: marks stay on the image, space ${label}`, () => {
+  beforeEach(() => {
+    SPACE = space;
+    K = k;
+  });
+
   it("reports a mark drawn at scale 0.5 in image pixels (about twice the screen point)", async () => {
     const h = mount({ containerWidth: 200, tool: "rect" });
     const canvas = await ready(h);
@@ -360,11 +403,7 @@ describe("ImageAnnotation: marks in image pixels", () => {
     expect(h.log.length).toBeGreaterThan(0);
     const shapes = h.log.at(-1)!;
     expect(shapes).toHaveLength(1);
-    const r = rectOf(shapes[0]);
-    expect(r.x).toBeCloseTo(40, 0);
-    expect(r.y).toBeCloseTo(20, 0);
-    expect(r.width).toBeCloseTo(160, 0);
-    expect(r.height).toBeCloseTo(100, 0);
+    expectRect(shapes[0], 40, 20, 160, 100);
   });
 
   it("draws in image pixels at DPR 2 too, and the buffer is 2x the box", async () => {
@@ -376,11 +415,7 @@ describe("ImageAnnotation: marks in image pixels", () => {
     expectSameBox(h);
 
     await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
-    const r = rectOf(h.log.at(-1)![0]);
-    expect(r.x).toBeCloseTo(40, 0);
-    expect(r.y).toBeCloseTo(20, 0);
-    expect(r.width).toBeCloseTo(160, 0);
-    expect(r.height).toBeCloseTo(100, 0);
+    expectRect(h.log.at(-1)![0], 40, 20, 160, 100);
   });
 
   it("renders controlled shapes (image pixels) in the right place", async () => {
@@ -425,7 +460,9 @@ describe("ImageAnnotation: marks in image pixels", () => {
 
     expect(h.log).toHaveLength(0);
     expect(JSON.stringify(shapes)).toBe(before);
-    expect(JSON.stringify(h.controllerRef.current?.getShapes())).toContain('"x":100');
+    expect(JSON.stringify(h.controllerRef.current?.getShapes())).toContain(
+      `"x":${100 * K}`,
+    );
   });
 
   it("a mark drawn, then the container resized, is saved the same in image pixels", async () => {
@@ -448,11 +485,7 @@ describe("ImageAnnotation: marks in image pixels", () => {
     await drag(h, { x: 250, y: 150 }, { x: 375, y: 225 });
     const second = h.log.at(-1)!;
     expect(second).toHaveLength(2);
-    const r = rectOf(second[1]);
-    expect(r.x).toBeCloseTo(200, 0);
-    expect(r.y).toBeCloseTo(120, 0);
-    expect(r.width).toBeCloseTo(100, 0);
-    expect(r.height).toBeCloseTo(60, 0);
+    expectRect(second[1], 200, 120, 100, 60);
   });
 
   it("zoom 2 makes the image twice as wide, the marks follow, the data is unchanged", async () => {
@@ -485,11 +518,7 @@ describe("ImageAnnotation: marks in image pixels", () => {
     // 300 px wide: scale 0.75
     expect(canvasOf(h)!.getBoundingClientRect().width).toBeCloseTo(300, 1);
     await drag(h, { x: 30, y: 15 }, { x: 120, y: 75 });
-    const r = rectOf(h.log.at(-1)![0]);
-    expect(r.x).toBeCloseTo(40, 0);
-    expect(r.y).toBeCloseTo(20, 0);
-    expect(r.width).toBeCloseTo(120, 0);
-    expect(r.height).toBeCloseTo(80, 0);
+    expectRect(h.log.at(-1)![0], 40, 20, 120, 80);
   });
 
   it("aligns at DPR 2: resize and zoom", async () => {
@@ -566,7 +595,8 @@ describe("ImageAnnotation: parents that shrink to their content, zoom is stable"
         expectSameBox(h);
         expectRedRectAligned(canvasOf(h)!);
         // the fit box is the natural width: only the zoomed stage differs
-        expect(h.layouts.at(-1)?.scale).toBeCloseTo(zoom, 3);
+        // CSS px per space unit: the relative space is 1000 units wide
+        expect(h.layouts.at(-1)?.scale).toBeCloseTo((NAT_W * zoom) / 1000, 4);
         expect(h.layouts.length).toBeLessThanOrEqual(3);
       });
     }
@@ -650,7 +680,7 @@ describe("ImageAnnotation: maxHeight", () => {
     expect(img.height).toBeCloseTo(150, 0);
     expectSameBox(h);
     expect(h.layouts.at(-1)).toMatchObject({ width: 200, height: 150 });
-    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.5, 3);
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.2, 4); // 200 px over 1000 units
   });
 
   it("the width wins when it is the smaller one, and a CSS length works", async () => {
@@ -676,11 +706,7 @@ describe("ImageAnnotation: maxHeight", () => {
     await until(() => Math.abs(imgOf(h).getBoundingClientRect().width - 400) < 1);
     await ready(h);
     await drag(h, { x: 40, y: 30 }, { x: 200, y: 150 });
-    const r = rectOf(h.log.at(-1)![0]);
-    expect(r.x).toBeCloseTo(40, 0);
-    expect(r.y).toBeCloseTo(30, 0);
-    expect(r.width).toBeCloseTo(160, 0);
-    expect(r.height).toBeCloseTo(120, 0);
+    expectRect(h.log.at(-1)![0], 40, 30, 160, 120);
   });
 });
 
@@ -688,12 +714,18 @@ describe("ImageAnnotation: onLayout and children", () => {
   it("reports the scale and the stage size when the size changes", async () => {
     const h = mount({ containerWidth: 200 });
     await ready(h);
-    expect(h.layouts.at(-1)).toMatchObject({ width: 200, height: 150 });
-    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.5, 3);
+    expect(h.layouts.at(-1)).toMatchObject({
+      width: 200,
+      height: 150,
+      space: { width: 1000, height: 750 },
+      natural: { width: NAT_W, height: NAT_H },
+      aspectMismatch: false,
+    });
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.2, 4); // CSS px per space unit
 
     h.setWidth(400);
     await until(() => h.layouts.at(-1)?.width === 400);
-    expect(h.layouts.at(-1)!.scale).toBeCloseTo(1, 3);
+    expect(h.layouts.at(-1)!.scale).toBeCloseTo(0.4, 4);
     h.rerender({ zoom: 2 });
     await until(() => h.layouts.at(-1)?.width === 800);
     expect(h.layouts.at(-1)).toMatchObject({ width: 800, height: 600 });
@@ -737,7 +769,7 @@ describe("ImageAnnotation: onLayout and children", () => {
       document.elementFromPoint(box.left + 160, box.top + 110),
     ).toBe(h.host.querySelector('[data-testid="hotspot"]'));
     await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
-    expect(rectOf(h.log.at(-1)![0]).width).toBeCloseTo(160, 0);
+    expectRect(h.log.at(-1)![0], 40, 20, 160, 100);
   });
 });
 
@@ -841,5 +873,332 @@ describe("ImageAnnotation: accessibility and img attributes", () => {
     await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
     const shape = h.log.at(-1)![0] as unknown as { style: { fill: string } };
     expect(shape.style.fill).toBe("#00ff00");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I1: the coordinate space (relative by default), renditions, rounding, guards
+// ---------------------------------------------------------------------------
+
+/** The grid picture at `k` times the size (400k x 300k, a line every 50k px): a rendition of the same picture. */
+const gridAt = (k: number): string => {
+  const canvas = document.createElement("canvas");
+  canvas.width = NAT_W * k;
+  canvas.height = NAT_H * k;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#333333";
+  for (let x = 0; x < NAT_W; x += 50) ctx.fillRect(x * k, 0, k, canvas.height);
+  for (let y = 0; y < NAT_H; y += 50) ctx.fillRect(0, y * k, canvas.width, k);
+  return canvas.toDataURL("image/png");
+};
+
+const ellipseOf = (shape: DrawShape | undefined) =>
+  shape as unknown as { type: string; rx: number; ry: number; cx: number; cy: number };
+
+describe("ImageAnnotation: the coordinate space", () => {
+  it("relative is the default: 1000 units wide, 1000 x aspect high, one scale on both axes", async () => {
+    const h = mount({ containerWidth: 300, coordinateSpace: undefined });
+    await ready(h);
+    expect(h.layouts.at(-1)).toMatchObject({
+      space: { width: 1000, height: 750 },
+      natural: { width: 400, height: 300 },
+      aspectMismatch: false,
+    });
+    expect(h.controllerRef.current?.getScale()).toBeCloseTo(0.3, 6);
+  });
+
+  it("pixels is the natural size; an explicit reference is used as given", async () => {
+    const px = mount({ containerWidth: 200, coordinateSpace: "pixels" });
+    await ready(px);
+    expect(px.layouts.at(-1)).toMatchObject({ space: { width: 400, height: 300 } });
+    expect(px.controllerRef.current?.getScale()).toBeCloseTo(0.5, 6);
+    px.root.unmount();
+    px.host.remove();
+
+    const ex = mount({ containerWidth: 200, coordinateSpace: { width: 800, height: 600 } });
+    await ready(ex);
+    expect(ex.layouts.at(-1)).toMatchObject({
+      space: { width: 800, height: 600 },
+      aspectMismatch: false,
+    });
+    expect(ex.controllerRef.current?.getScale()).toBeCloseTo(0.25, 6);
+  });
+
+  it("the same stored shapes land on the same image spot in 1x and 2x renditions", async () => {
+    const h = mount({ containerWidth: 300, src: gridAt(1), shapes: [redRect(100, 75, 100, 50)] });
+    await ready(h);
+    expectRedRectAligned(canvasOf(h)!);
+    expect(h.loads.at(-1)).toEqual({ width: 400, height: 300 });
+
+    h.rerender({ src: gridAt(2) });
+    await until(() => h.loads.at(-1)?.width === 800);
+    await ready(h);
+    expect(h.loads.at(-1)).toEqual({ width: 800, height: 600 });
+    expectRedRectAligned(canvasOf(h)!);
+    expect(h.log).toHaveLength(0);
+  });
+
+  it("srcSet and sizes reach the img, the rendition the browser picks is what is measured", async () => {
+    const small = gridAt(1);
+    const big = gridAt(2);
+    const h = mount({
+      containerWidth: 300,
+      src: small,
+      srcSet: `${small} 400w, ${big} 800w`,
+      sizes: "800px",
+      shapes: [redRect(100, 75, 100, 50)],
+    });
+    await ready(h);
+    const img = imgOf(h);
+    expect(img.getAttribute("srcset")).toContain("800w");
+    expect(img.getAttribute("sizes")).toBe("800px");
+    expect(img.currentSrc).toBe(big);
+    expectRedRectAligned(canvasOf(h)!);
+    // the space is the same whichever file was picked
+    expect(h.layouts.at(-1)).toMatchObject({ space: { width: 1000, height: 750 } });
+  });
+
+  it("a thumbnail with an explicit space of the original's pixels lands on the same features", async () => {
+    SPACE = { width: NAT_W, height: NAT_H }; // the original's pixels
+    K = 1;
+    const h = mount({
+      containerWidth: 200,
+      src: gridAt(0.5), // a 200 x 150 thumbnail
+      shapes: [redRect(100, 75, 100, 50)],
+    });
+    await ready(h);
+    expect(h.loads.at(-1)).toEqual({ width: 200, height: 150 });
+    expect(h.layouts.at(-1)).toMatchObject({
+      space: { width: 400, height: 300 },
+      natural: { width: 200, height: 150 },
+      aspectMismatch: false,
+    });
+    expectRedRectAligned(canvasOf(h)!);
+  });
+
+  it("pixels mode with a 1x and a 2x file: the same shapes are for 1x only (documented)", async () => {
+    SPACE = "pixels";
+    K = 1;
+    const h = mount({ containerWidth: 400, src: gridAt(1), shapes: [redRect(100, 75, 100, 50)] });
+    await ready(h);
+    expectRedRectAligned(canvasOf(h)!);
+    h.rerender({ src: gridAt(2) });
+    await until(() => h.layouts.at(-1)?.space.width === 800);
+    await ready(h);
+    // the space is now the 2x file's: the same numbers sit at half the place
+    const canvas = canvasOf(h)!;
+    expect(isRed(pixelAt(canvas, 75, 56))).toBe(true);
+    expect(isEmpty(pixelAt(canvas, 150, 100))).toBe(true);
+  });
+});
+
+describe("ImageAnnotation: shapes keep their form", () => {
+  it("a circle drawn on a 2:1 image is a circle in the data", async () => {
+    const h = mount({ containerWidth: 400, tool: "ellipse", src: gridImage(400, 200) });
+    await ready(h);
+    expect(h.layouts.at(-1)).toMatchObject({ space: { width: 1000, height: 500 } });
+    await drag(h, { x: 100, y: 40 }, { x: 200, y: 140 }); // a 100 x 100 screen square
+    const e = ellipseOf(h.log.at(-1)![0]);
+    expect(e.type).toBe("ellipse");
+    expect(Math.abs(e.rx - e.ry)).toBeLessThanOrEqual(0.01);
+    // 50 CSS px radius at 0.4 px per unit is 125 units
+    expect(e.rx).toBeCloseTo(125, 0);
+  });
+
+  it("an edit changes only the edited shape: the others come back as the same objects, byte for byte", async () => {
+    const a = { ...redRect(0, 0, 10, 10), id: "a", x: 12.345678, y: 100.987654321, width: 50.123456, height: 20.5 };
+    const b = { ...redRect(0, 0, 10, 10), id: "b", x: 400.1, y: 300.2, width: 80.05, height: 90.0049 };
+    // 333 px for 1000 units: 20 px is 60.060060... units, which is rounded on the way out
+    const h = mount({ containerWidth: 333, tool: "rect", shapes: [a, b] });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const out = h.log.at(-1)!;
+    expect(out).toHaveLength(3);
+    expect(out[0]).toBe(a);
+    expect(out[1]).toBe(b);
+    expect(JSON.stringify(out[0])).toBe(JSON.stringify(a));
+    expect(JSON.stringify(out[1])).toBe(JSON.stringify(b));
+    // the new one is rounded to 2 decimals
+    expect(rectOf(out[2]).x).toBeCloseTo(60.06, 5);
+    for (const v of [rectOf(out[2]).x, rectOf(out[2]).y, rectOf(out[2]).width, rectOf(out[2]).height]) {
+      expect(Math.abs(v * 100 - Math.round(v * 100))).toBeLessThan(1e-6);
+    }
+  });
+
+  it("feeding the output back causes no further emit, and the data round-trips byte for byte", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect" });
+    await ready(h);
+    await drag(h, { x: 21, y: 13 }, { x: 97, y: 61 });
+    await nextFrames(4);
+    const count = h.log.length;
+    expect(count).toBeGreaterThan(0);
+    const saved = JSON.stringify(h.log.at(-1));
+    // the harness fed the output back as `shapes`; the controller holds the same
+    expect(JSON.stringify(h.controllerRef.current?.getShapes())).toBe(saved);
+    await nextFrames(6);
+    expect(h.log.length).toBe(count);
+
+    // a fresh component at another size loads that file: the same bytes come out of it
+    h.root.unmount();
+    h.host.remove();
+    const again = mount({ containerWidth: 530, shapes: JSON.parse(saved) });
+    await ready(again);
+    expect(JSON.stringify(again.controllerRef.current?.getShapes())).toBe(saved);
+    expect(again.log).toHaveLength(0);
+  });
+
+  it("100 zoom and resize cycles write nothing and change nothing", async () => {
+    const shapes = [redRect(100, 75, 100, 50), { ...redRect(10, 10, 20, 20), id: "other", x: 3.14159265 }];
+    const before = JSON.stringify(shapes);
+    const h = mount({ containerWidth: 300, shapes });
+    await ready(h);
+    const widths = [300, 520, 180, 410, 300];
+    for (let i = 0; i < 100; i++) {
+      const w = widths[i % widths.length]!;
+      const z = i % 2 === 0 ? 1 : 1.5;
+      h.setWidth(w);
+      h.rerender({ zoom: z });
+      await until(() => {
+        const c = canvasOf(h);
+        return c && Math.abs(c.getBoundingClientRect().width - Math.round(w * z)) < 1.01;
+      });
+    }
+    await nextFrames(4);
+    expect(h.log).toHaveLength(0);
+    expect(JSON.stringify(h.controllerRef.current?.getShapes())).toBe(before);
+    expectRedRectAligned(canvasOf(h)!);
+  }, 60000);
+});
+
+describe("ImageAnnotation: a different picture than the space expects", () => {
+  it("an aspect more than 1 % off is reported, not stretched, and the data is not touched", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // 400 x 300 is 0.75; this space is 0.76125 (1.5 % taller)
+      const shapes = [redRect(100, 75, 100, 50)];
+      const before = JSON.stringify(shapes);
+      SPACE = { width: 1000, height: 761.25 };
+      const h = mount({ containerWidth: 300, shapes });
+      await ready(h);
+      expect(h.layouts.at(-1)).toMatchObject({
+        aspectMismatch: true,
+        space: { width: 1000, height: 761.25 },
+        natural: { width: 400, height: 300 },
+      });
+      // the image box is the image's aspect, the canvas has the same box...
+      expect(imgOf(h).getBoundingClientRect().height).toBeCloseTo(225, 0);
+      expectSameBox(h);
+      // ...and the marks are placed by one scale by width: not stretched
+      expectRedRectAligned(canvasOf(h)!);
+      expect(JSON.stringify(shapes)).toBe(before);
+      expect(h.log).toHaveLength(0);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("aspect"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("an aspect within 1 % is not a mismatch", async () => {
+    SPACE = { width: 1000, height: 753.75 }; // 0.5 % off
+    const h = mount({ containerWidth: 300 });
+    await ready(h);
+    expect(h.layouts.at(-1)?.aspectMismatch).toBe(false);
+  });
+
+  it("a replaced image of another aspect leaves the stored shapes alone; putting the right one back restores them", async () => {
+    const shapes = [redRect(100, 75, 100, 50)];
+    SPACE = { width: 1000, height: 750 };
+    const h = mount({ containerWidth: 300, shapes });
+    await ready(h);
+    h.rerender({ src: gridImage(400, 400) }); // 1:1 instead of 4:3
+    await until(() => h.layouts.at(-1)?.aspectMismatch === true);
+    expect(h.log).toHaveLength(0);
+    h.rerender({ src: SRC });
+    await until(() => h.layouts.at(-1)?.aspectMismatch === false);
+    await ready(h);
+    expectRedRectAligned(canvasOf(h)!);
+    expect(JSON.stringify(h.controllerRef.current?.getShapes())).toBe(JSON.stringify(shapes));
+  });
+});
+
+/** A 300 x 200 landscape JPEG with an EXIF orientation of 6 (rotate 90 degrees): shown as 200 x 300. */
+async function exifPortraitJpeg(): Promise<string> {
+  const canvas = document.createElement("canvas");
+  canvas.width = 300;
+  canvas.height = 200;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#6699cc";
+  ctx.fillRect(0, 0, 300, 200);
+  const blob = await new Promise<Blob>((resolve) =>
+    canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.9),
+  );
+  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  // SOI, then an APP1 "Exif" segment holding one IFD0 entry: Orientation (0x0112) = 6
+  const exif = new Uint8Array([
+    0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00,
+  ]);
+  const out = new Uint8Array(jpeg.length + exif.length);
+  out.set(jpeg.subarray(0, 2), 0);
+  out.set(exif, 2);
+  out.set(jpeg.subarray(2), 2 + exif.length);
+  return URL.createObjectURL(new Blob([out], { type: "image/jpeg" }));
+}
+
+describe("ImageAnnotation: images as displayed", () => {
+  it("an EXIF-rotated photo is stored in the oriented space", async () => {
+    const src = await exifPortraitJpeg();
+    const h = mount({ containerWidth: 200, src, alt: "Portrait" });
+    await ready(h);
+    expect(h.loads.at(-1)).toEqual({ width: 200, height: 300 });
+    expect(h.layouts.at(-1)).toMatchObject({
+      space: { width: 1000, height: 1500 },
+      natural: { width: 200, height: 300 },
+    });
+    expectSameBox(h);
+    expect(imgOf(h).getBoundingClientRect().height).toBeCloseTo(300, 0);
+  });
+
+  it("a very tall image (1:20) at 1000 px wide and DPR 2 renders, with the canvas kept inside the limits", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      setDpr(2);
+      // a 200 x 4000 picture: 1000 x 20000 units, 1000 x 20000 CSS px
+      const tall = gridImage(200, 4000);
+      // image px (50, 2000, 50, 100) are units (250, 10000, 250, 500)
+      const shape = {
+        ...redRect(0, 0, 0, 0),
+        x: 250,
+        y: 10000,
+        width: 250,
+        height: 500,
+      } as unknown as DrawShape;
+      const h = mount({ hostCss: "width:1000px", src: tall, shapes: [shape] });
+      const canvas = await until(() => canvasOf(h));
+      await until(() => canvas.getBoundingClientRect().height > 19000);
+      await nextFrames();
+      expect(canvas.getBoundingClientRect().width).toBeCloseTo(1000, 0);
+      expect(canvas.getBoundingClientRect().height).toBeCloseTo(20000, 0);
+      // one pixel per CSS pixel, not 2x (2000 x 40000 is over the limits)
+      expect(canvas.width).toBe(1000);
+      expect(canvas.height).toBe(20000);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("canvas"))).toBe(true);
+      // and the mark is drawn where it should be
+      expect(isRed(pixelAt(canvas, 75, 2050, 200, 4000))).toBe(true);
+      expect(isEmpty(pixelAt(canvas, 75, 1980, 200, 4000))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  }, 30000);
+
+  it("a normal image keeps the full device pixel ratio", async () => {
+    setDpr(2);
+    const h = mount({ containerWidth: 300 });
+    const canvas = await ready(h);
+    expect(canvas.width).toBe(600);
   });
 });
