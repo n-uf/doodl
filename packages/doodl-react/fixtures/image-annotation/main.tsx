@@ -67,6 +67,7 @@ function App(): React.ReactElement {
   const [layout, setLayout] = useState<ImageAnnotationLayout | null>(null);
   const [pinClicks, setPinClicks] = useState(0);
   const [spaceKey, setSpaceKey] = useState<keyof typeof SPACES>("relative");
+  const [screenStrokes, setScreenStrokes] = useState(false);
 
   return (
     <>
@@ -127,6 +128,10 @@ function App(): React.ReactElement {
           </select>
         </label>
         <label>
+          <input type="checkbox" checked={screenStrokes} onChange={(e) => setScreenStrokes(e.target.checked)} />{" "}
+          strokeScaling screen (new marks keep their CSS px width)
+        </label>
+        <label>
           <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> read only
         </label>
         <label>
@@ -147,7 +152,8 @@ function App(): React.ReactElement {
           zoom={zoom}
           maxHeight={capHeight ? 250 : undefined}
           onLayout={setLayout}
-          shapeStyle={{ stroke: "#e11d48", strokeWidth: 4, fill: "none" }}
+          strokeScaling={screenStrokes ? "screen" : "image"}
+          shapeStyle={{ stroke: "#e11d48", strokeWidth: screenStrokes ? 3 : 4, fill: "none" }}
         >
           {/* A pin at the middle of the image, in space units: children are placed
               with the scale onLayout reports. The container takes no pointer
