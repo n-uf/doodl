@@ -1191,18 +1191,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     return false;
   }
 
+  /** A field of the overlay is open (the comment box, the import panel, an open note): what is typed there is not the page's, and not the shortcuts'. */
+  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing";
   /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
   const onKey = (event: KeyboardEvent): void => {
     if (handled.has(event)) return;
     const origin = event.composedPath()[0];
     const inside = origin instanceof Node && origin.getRootNode() === root;
-    // (The list of notes is a panel of the overlay's own too: what is typed in it is not the page's.)
-    const fieldOpen = state === "commenting" || state === "importing" || state === "viewing" || listPanel !== undefined;
+    const fieldOpen = fieldState();
+    // (A key from inside the open list of notes is the overlay's own too, but only from there: the dock's tool and
+    // colour keys and the toggle work from the dock while the list is open, and the toggle from a row of it.)
+    const inList = inside && listPanel?.contains(origin as Node) === true;
     if (inside) {
       // Keys typed in the overlay's own comment field (or import panel, or open note) are not the page's: not even a
       // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
       // overlay was mounted.
-      if (fieldOpen) event.stopImmediatePropagation();
+      if (fieldOpen || inList) event.stopImmediatePropagation();
       if (ownKey(event, true) || fieldOpen) return;
     } else if (event.key === "Escape" && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
       if (ownKey(event, false)) return;
@@ -1246,12 +1250,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** While the comment field is open: keyup and keypress from the field stop here too. */
   const onKeyOther = (event: KeyboardEvent): void => {
     const origin = event.composedPath()[0];
-    if (origin instanceof Node && origin.getRootNode() === root) event.stopImmediatePropagation();
+    if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true)) event.stopImmediatePropagation();
   };
   /** The window listeners that are on now, by event type. */
   const listening = new Set<string>();
   syncKeys = (): void => {
-    const field = state === "commenting" || state === "importing" || state === "viewing" || listPanel !== undefined;
+    // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
+    const field = fieldState() || listPanel !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     const wanted: [string, (event: never) => void, boolean][] = [
