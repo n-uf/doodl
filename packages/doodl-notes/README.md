@@ -30,10 +30,11 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   keys and the window-level Escape. The overlay then attaches no `keydown` listener to the window or the document
   (adding starts with the Add note button, and the tooltips name no key). The keys inside the overlay's own parts, which
   act only where the person already is (Escape and Ctrl/⌘+Enter in a comment, the arrows in a menu), stay on. In code:
-  `keys: false` in `mount()` and `keys={false}` on `<DoodlNotes />`. A draw session still has the core's own key
-  listener (undo, delete) while a stroke can be drawn; the overlay adds none. A person can turn the shortcuts off for
-  themselves too, with the "Keyboard shortcuts" switch in the dock's menu (remembered per site; with `data-keys="off"`
-  it shows as off and disabled, "Turned off by this site").
+  `keys: false` in `mount()` and `keys={false}` on `<DoodlNotes />`. A draw session is asked for no keyboard either
+  (`keyboard: false` for the core), so not even the core's undo and delete keys listen on the window while a stroke can
+  be drawn. A person can turn the shortcuts off for themselves too, with the "Keyboard shortcuts" switch in the dock's
+  menu (remembered per site; with `data-keys="off"` it shows as off and disabled, "Turned off by this site"). The switch
+  is in the menu, which is not shown while notes are added, so a change applies from the next session.
 - `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference).
 
 `embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`). One overlay at most is
