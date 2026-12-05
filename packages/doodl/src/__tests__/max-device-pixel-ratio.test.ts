@@ -110,6 +110,60 @@ describe("maxDevicePixelRatio", () => {
     expect(canvas.style.width).toBe("800px");
   });
 
+  test("setMaxDevicePixelRatio resizes the buffer of a live instance and keeps shapes, selection and history", () => {
+    setDpr(3);
+    const { canvas, transforms, doodl } = make(undefined, 2);
+    expect(canvas.width).toBe(W * 3);
+    const rect = (id: string, x: number) =>
+      ({
+        id,
+        type: "rect",
+        x,
+        y: 10,
+        width: 20,
+        height: 20,
+        style: { stroke: "#000", strokeWidth: 2, fill: "#f00" },
+      }) as never;
+    doodl.setShapes([rect("r", 100)]);
+    doodl.addShape(rect("s", 10));
+    doodl.select(["s"]);
+
+    doodl.setMaxDevicePixelRatio(1.5);
+    expect(canvas.width).toBe(W * 1.5);
+    expect(canvas.height).toBe(H * 1.5);
+    // CSS size is unchanged
+    expect(canvas.style.width).toBe(`${W}px`);
+    expect(canvas.style.height).toBe(`${H}px`);
+    transforms.length = 0;
+    doodl.render();
+    expect(transforms[0]).toBe(3); // 1.5 * scale 2
+    expect(doodl.getSelectedIds()).toEqual(["s"]);
+    expect(doodl.canUndo()).toBe(true);
+    expect(doodl.getShapes()).toHaveLength(2);
+
+    // raised above the display's ratio, lowered, removed: the buffer follows
+    doodl.setMaxDevicePixelRatio(4);
+    expect(canvas.width).toBe(W * 3);
+    doodl.setMaxDevicePixelRatio(1);
+    expect(canvas.width).toBe(W);
+    doodl.setMaxDevicePixelRatio(undefined);
+    expect(canvas.width).toBe(W * 3);
+    // a value that is not a positive finite number means no cap
+    doodl.setMaxDevicePixelRatio(1);
+    doodl.setMaxDevicePixelRatio(Number.NaN);
+    expect(canvas.width).toBe(W * 3);
+    expect(doodl.canUndo()).toBe(true);
+  });
+
+  test("a cap set later is kept by setDimensions", () => {
+    setDpr(3);
+    const { canvas, doodl } = make(undefined);
+    doodl.setMaxDevicePixelRatio(1);
+    doodl.setDimensions(800, 500);
+    expect(canvas.width).toBe(800);
+    expect(canvas.height).toBe(500);
+  });
+
   test("pointer input and hit tests stay in CSS pixels", () => {
     setDpr(3);
     const { canvas, doodl } = make(1);
