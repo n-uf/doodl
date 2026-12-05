@@ -40,6 +40,7 @@
  */
 
 import { renderShapes } from "@n-uf/doodl";
+import type { DrawShape } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import { clampTo, draggable, viewportSize } from "./drag";
@@ -48,7 +49,7 @@ import { colorOf, inkOn } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
 import { pinOf, resolvable } from "./scroll";
 import type { Pin } from "./scroll";
-import { marksExtent } from "./shape-geometry";
+import { marksExtent, placeShape } from "./shape-geometry";
 
 
 /** Browsers cap a canvas; stay well under the common 16k limit. */
@@ -129,6 +130,19 @@ export interface NotesLayer {
   flash(id: string): void;
   /** Place the notes again on the next frame. */
   refresh(): void;
+  /** Place the notes now, if a placement is waiting for the next frame (a note was just replaced: its pin and marks are where they go). */
+  settle(): void;
+  /**
+   * The marks of a note as they are on the screen now, in viewport px (scaled and moved as drawn, in the note's colour),
+   * or undefined for a note that is not shown (a highlight has none). It places the notes first if a placement waits.
+   */
+  marks(id: string): DrawShape[] | undefined;
+  /** The box of a note's mark and its pin now, in viewport px (a box beside the note goes outside it, not on it); undefined when it has none. */
+  box(id: string): { x: number; y: number; width: number; height: number } | undefined;
+  /** The notes whose marks are not drawn here (a draw session shows them); the badges stay. */
+  hideMarks(ids: ReadonlySet<string>): void;
+  /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
+  shift(id: string, by: { x: number; y: number } | undefined): void;
   destroy(): void;
 }
 
@@ -640,6 +654,8 @@ export function createNotesLayer(
           entries.set(note.id, entry);
           dragPin(entry);
         }
+        // Marks that changed (moved, resized, re-anchored): the canvas is made for the new box.
+        if (entry.note.shapes !== note.shapes && note.kind !== "highlight") entry.bounds = marksExtent(note.shapes) ?? entry.bounds;
         entry.note = note;
         // (A shared, read-only note's badge only opens it.)
         entry.badge.toggleAttribute("data-movable", pins?.own(note.id) === true);
@@ -702,6 +718,40 @@ export function createNotesLayer(
       );
     },
     refresh: schedule,
+    settle() {
+      if (!frame || destroyed) return;
+      win.cancelAnimationFrame(frame);
+      frame = 0;
+      place();
+    },
+    marks(id) {
+      const entry = entries.get(id);
+      if (!entry || destroyed) return undefined;
+      // A placement that waits is done now, and the pinned notes follow their scroller, so the marks are where they are.
+      this.settle();
+      follow();
+      if (entry.rects || entry.element.hidden || !entry.drawn) return undefined;
+      const rect = entry.canvas.getBoundingClientRect();
+      const { scale } = entry.drawn;
+      const [dx, dy] = [rect.left - entry.bounds.x * scale, rect.top - entry.bounds.y * scale];
+      const { color } = entry.note;
+      return entry.note.shapes.map((shape) => placeShape(color ? { ...shape, style: { ...shape.style, stroke: color } } : shape, scale, dx, dy));
+    },
+    box(id) {
+      const entry = entries.get(id);
+      if (!entry || destroyed) return undefined;
+      this.settle();
+      follow();
+      const found = markBox(entry);
+      return found && { x: found.left, y: found.top, width: found.right - found.left, height: found.bottom - found.top };
+    },
+    hideMarks(ids) {
+      for (const [id, entry] of entries) entry.element.classList.toggle("bare", ids.has(id));
+    },
+    shift(id, by) {
+      const entry = entries.get(id);
+      if (entry) entry.element.style.translate = by ? `${by.x}px ${by.y}px` : "";
+    },
     destroy() {
       destroyed = true;
       if (frame) win.cancelAnimationFrame(frame);
