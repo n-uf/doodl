@@ -73,24 +73,26 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 ## Use it
 
-The overlay is one small bar, the **dock**, at the bottom right of the page: a grip, **Add note** (the one filled
+The overlay is one small bar, the **dock**, at the bottom right of the page: **Add note** (the one filled
 button), "N notes" (hidden at 0, with an amber dot when a note is not found) and, once there are notes, **Copy for
 agent** with an arrow for the rest (a "⋯" menu when there are none).
 
 1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
    the drawing bar, with the tools Pen, Oval, Box and Highlight (P, O, B and H), six colour dots (1 to 6: red, orange,
    yellow, green, blue, purple) and **Done**, and the focus moves to it. Draw one mark: a pen stroke, an oval or a box.
-   Each tool keeps its own last colour (Highlight stays yellow), and the next session starts with the tool and colour
-   you left.
+   A colour you pick carries across Pen, Oval and Box; Highlight keeps its own (yellow to begin with), and switching to
+   it and back restores both. The next session starts with the tool and colours you left.
 2. The mark is the note: the comment box opens as soon as the stroke ends. Type a comment and press "Add note" (the
    main button, on the right; or Ctrl/Cmd+Enter), and you are back to drawing the next one, with the same tool and
-   colour: no need to touch the dock between notes. "Discard" (on the left; or Escape) drops the mark. **Done**, or
-   Escape while no comment box is open, ends the session; Escape steps back one level at a time (the comment box, then
-   the session). One note is one mark; a notes file with several marks in a note still loads and is drawn.
+   colour: no need to touch the dock between notes. "Discard" (on the left; or Escape) drops the mark. **Done**, the
+   toggle key, or Escape while no comment box is open, ends the session (Done and the toggle key keep a comment that was
+   typed, and drop an empty one); Escape steps back one level at a time (the comment box, then the session). In
+   Highlight, the mouse-up that makes a note also takes the click that follows it, so a link or a card under the
+   selection does not fire. One note is one mark; a notes file with several marks in a note still loads and is drawn.
 3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
    the status line for a few seconds) and Done (Escape). Click the comment (or press Enter on it) to edit it in place:
-   it becomes a field that grows with the text, with a small Save button in its corner; Ctrl/⌘+Enter saves, Escape
-   cancels, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
+   it becomes a field that grows with the text, with small Cancel (Escape) and Save buttons in its corner; Ctrl/⌘+Enter
+   saves, Escape or Cancel drops the edit, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
    opened and read (its button says Close), not changed. The "N notes" button lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there); picking one scrolls to it and opens it. Notes the page cannot find are in that list too.
