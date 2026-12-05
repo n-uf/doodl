@@ -244,9 +244,12 @@ Shapes and their boxes:
   width, in space units; a `screenSpaceStroke` stroke is not widened) but no COCO segmentation,
   since a stroke is not an area. That is recorded in `skipped` (`segmentation: an open path...`)
   while the box is still given.
-- **Everything is clipped to the image**: the box and the COCO polygon are cut at its edges, and
-  the COCO area is the clipped one. A mark wholly outside the image, only touching its edge, or
-  with no width or height, gets no box (W3C forbids an empty region).
+- **Everything is clipped to the image**: a closed outline is clipped first and its box is the
+  bounds of what is left of it (so a triangle across the corner has the box of the part inside,
+  and the box always matches the COCO polygon), and the COCO area is the clipped one. A mark
+  with nothing of it inside the image (wholly outside, only touching its edge, or with no width
+  or height left, even when its bounds overlap the image) gets no box (W3C forbids an empty
+  region).
 - **Nothing is dropped silently**: such marks, text (its width is only an estimate without a
   canvas), a text highlight and a region (not marks on an image) and anything with bad numbers
   come back in `skipped` with their `id`, `type` and a `reason`.
