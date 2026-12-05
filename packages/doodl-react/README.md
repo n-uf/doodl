@@ -69,6 +69,10 @@ off), so a thin mark stays visible on a small display; this is display only, the
 are not changed. `strokeScaling="screen"` gives the annotation-tool behaviour instead: new
 shapes get `style.screenSpaceStroke`, so their stroke keeps its width in CSS pixels at any
 size or zoom (`strokeWidth` is then in CSS pixels, and the flag is stored on each shape).
+Switching back to `"image"` stores new shapes without it again. `shapeStyle` is merged over the
+default style, and a later change of `shapeStyle` (or a style you set with
+`controllerRef.current.setStyle`) only touches the fields it names. Changing `minStrokePx`
+re-attaches the canvas, which starts a fresh undo history.
 Hit tolerance and selection handles are constant on screen, so a thin mark is as easy to
 select on a thumbnail as at full size.
 
