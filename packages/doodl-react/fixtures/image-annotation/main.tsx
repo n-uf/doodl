@@ -6,7 +6,11 @@
 import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ImageAnnotation, type ImageAnnotationLayout } from "../../src/image-annotation";
+import {
+  ImageAnnotation,
+  type ImageAnnotationLayout,
+  type ImageCoordinateSpace,
+} from "../../src/image-annotation";
 
 const NAT_W = 1200;
 const NAT_H = 800;
@@ -42,7 +46,15 @@ function makeImage(): string {
   return canvas.toDataURL("image/png");
 }
 
-const TOOLS: DrawTool[] = ["select", "rect", "ellipse", "freehand", "text"];
+/** The spaces to try; the last one is 5 % taller than the picture, to show `aspectMismatch`. */
+const SPACES = {
+  relative: "relative",
+  pixels: "pixels",
+  "explicit 1200 x 800": { width: 1200, height: 800 },
+  "explicit 1000 x 700 (mismatch)": { width: 1000, height: 700 },
+} as const satisfies Record<string, ImageCoordinateSpace>;
+
+const TOOLS: DrawTool[] =["select", "rect", "ellipse", "freehand", "text"];
 
 function App(): React.ReactElement {
   const src = useMemo(makeImage, []);
@@ -54,12 +66,14 @@ function App(): React.ReactElement {
   const [capHeight, setCapHeight] = useState(false);
   const [layout, setLayout] = useState<ImageAnnotationLayout | null>(null);
   const [pinClicks, setPinClicks] = useState(0);
+  const [spaceKey, setSpaceKey] = useState<keyof typeof SPACES>("relative");
 
   return (
     <>
       <p>
-        <strong>ImageAnnotation</strong>: marks are saved in image pixels ({NAT_W}x{NAT_H}), whatever size the
-        image is shown at.
+        <strong>ImageAnnotation</strong>: marks are saved in a coordinate space of their own (by default 1000 units
+        wide, the same scale on both axes), whatever size or resolution the image is shown at. The picture here is{" "}
+        {NAT_W}x{NAT_H} px.
       </p>
       <p style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         {TOOLS.map((t) => (
@@ -96,6 +110,23 @@ function App(): React.ReactElement {
           />
         </label>
         <label>
+          coordinateSpace{" "}
+          <select
+            data-testid="space"
+            value={spaceKey}
+            onChange={(e) => {
+              setSpaceKey(e.target.value as keyof typeof SPACES);
+              setShapes([]); // stored shapes belong to one space
+            }}
+          >
+            {Object.keys(SPACES).map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> read only
         </label>
         <label>
@@ -107,6 +138,7 @@ function App(): React.ReactElement {
         <ImageAnnotation
           src={src}
           alt="A labelled grid, 1200 by 800 pixels"
+          coordinateSpace={SPACES[spaceKey]}
           annotationsLabel="Grid with your marks"
           shapes={shapes}
           onShapesChange={setShapes}
@@ -117,18 +149,18 @@ function App(): React.ReactElement {
           onLayout={setLayout}
           shapeStyle={{ stroke: "#e11d48", strokeWidth: 4, fill: "none" }}
         >
-          {/* A pin at image pixel (600, 400): children are placed with the scale
-              onLayout reports. The container takes no pointer events (so drawing
-              goes through); the pin opts in. */}
+          {/* A pin at the middle of the image, in space units: children are placed
+              with the scale onLayout reports. The container takes no pointer
+              events (so drawing goes through); the pin opts in. */}
           {layout ? (
             <button
               data-testid="pin"
-              title="Pin at image pixel (600, 400)"
+              title="Pin at the middle of the space"
               onClick={() => setPinClicks((n) => n + 1)}
               style={{
                 position: "absolute",
-                left: 600 * layout.scale,
-                top: 400 * layout.scale,
+                left: (layout.space.width / 2) * layout.scale,
+                top: (layout.space.height / 2) * layout.scale,
                 width: 16,
                 height: 16,
                 padding: 0,
@@ -144,8 +176,12 @@ function App(): React.ReactElement {
         </ImageAnnotation>
       </div>
       <p data-testid="layout">
-        onLayout: scale {layout ? layout.scale.toFixed(4) : "-"}, stage {layout ? `${layout.width}x${layout.height}` : "-"} CSS
-        px; pin clicked {pinClicks} times
+        onLayout: space {layout ? `${layout.space.width} x ${layout.space.height}` : "-"} units, natural{" "}
+        {layout ? `${layout.natural.width} x ${layout.natural.height}` : "-"} px, scale{" "}
+        {layout ? layout.scale.toFixed(4) : "-"} CSS px per unit, stage{" "}
+        {layout ? `${layout.width}x${layout.height}` : "-"} CSS px, aspectMismatch{" "}
+        {layout ? String(layout.aspectMismatch) : "-"}; pin clicked {pinClicks} times. Saved values below are in the
+        space (2 decimals).
       </p>
       <pre data-testid="shapes" style={{ maxHeight: 220, overflow: "auto", background: "#fff", padding: 8 }}>
         {JSON.stringify(
