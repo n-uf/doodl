@@ -25,10 +25,12 @@ describe("where a note's text goes", () => {
 
   it("is narrowed to the window, and left to the zone alone when the mark is out of it", () => {
     // A mark 30 px from the window's left edge: the text (120 wide) may go back 30 px, and forward up to the window's right edge.
-    expect(onScreen([-168, 148], 30, 120, 1000)).toEqual([-30, 148]);
-    expect(onScreen([-168, 900], 30, 120, 1000)).toEqual([-30, 850]);
+    expect(onScreen([-168, 148], 30, 120, 0, 1000)).toEqual([-30, 148]);
+    expect(onScreen([-168, 900], 30, 120, 0, 1000)).toEqual([-30, 850]);
+    // A scroller shows only 100 to 400 of the window: the text stays inside that.
+    expect(onScreen([-168, 900], 150, 120, 100, 400)).toEqual([-50, 130]);
     // The mark is scrolled far off to the left: no place is on screen and in the zone, so the zone holds.
-    expect(onScreen([-168, 148], -2000, 120, 1000)).toEqual([-168, 148]);
+    expect(onScreen([-168, 148], -2000, 120, 0, 1000)).toEqual([-168, 148]);
   });
 
   it("keeps the opposite corner where it is when it is resized from a corner", () => {

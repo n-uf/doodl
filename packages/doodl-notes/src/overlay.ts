@@ -270,6 +270,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** "Show note text" (the dock's switch): the notes' comments are shown on the page. Off until the person turns it on; remembered per site. */
   let textOn = settings.text === true;
   const NO_IDS: ReadonlySet<string> = new Set();
+  /** The notes whose text is not on the page now: the one whose comment box is open, and the one whose card is open (its comment is in the card). */
+  const hiddenText = (): ReadonlySet<string> => {
+    const ids = [pending?.id, viewerId, selCardId].filter((id): id is string => id !== undefined);
+    return ids.length > 0 ? new Set(ids) : NO_IDS;
+  };
 
   // ── The host and its shadow root ──
   const host = doc.createElement("doodl-notes");
@@ -561,8 +566,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
 
   const showNotes = (): void => {
-    // (The text of a note is shown for saved notes only: never for the one whose comment box is open.)
-    layer.setLabels(textOn, pending ? new Set([pending.id]) : NO_IDS);
+    // (The text of a note is shown for saved notes only: never for the one whose comment box is open, nor one whose card is.)
+    layer.setLabels(textOn, hiddenText());
     layer.setNotes([...notes, ...sharedNotes(), ...(pending ? [pending] : [])]);
     syncDock();
     // The list, if it is open, shows the notes as they are now (added, deleted, recoloured, renumbered).
@@ -727,6 +732,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     viewer?.destroy();
     viewer = undefined;
     viewerId = undefined;
+    layer.setLabels(textOn, hiddenText());
   }
   /** Close the list (`focus`: the focus goes back to the Notes button). Only the person does this: its × button, the Notes button, Esc in it. */
   function closeList(focus = false): void {
@@ -792,6 +798,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...(own && note.kind === "drawing" && note.shapes.length > 0 ? { onAdjust: () => adjustMark(id) } : {}),
     });
     viewerId = id;
+    layer.setLabels(textOn, hiddenText());
   }
 
   /** What an open note's box does with its comment and its colour (the box of a mark selected with Select does the same). */
@@ -841,7 +848,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (unmounted) return;
     textOn = !textOn;
     void saveSettings(win, { text: textOn });
-    layer.setLabels(textOn, pending ? new Set([pending.id]) : NO_IDS);
+    layer.setLabels(textOn, hiddenText());
     syncDock();
     announce(textOn ? "Note text shown on the page" : "Note text hidden");
   }
@@ -1489,6 +1496,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     selCard.destroy();
     selCard = undefined;
     selCardId = undefined;
+    layer.setLabels(textOn, hiddenText());
     syncKeys();
   }
 
@@ -1528,6 +1536,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
     });
+    layer.setLabels(textOn, hiddenText());
     syncKeys();
   }
 
@@ -1790,7 +1799,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     const wanted: [string, (event: never) => void, boolean][] = [
-      ["keydown", onKey, keys && (combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
+      ["keydown", onKey, keys && (field || combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
       // (Also while a highlight's box is open: a new selection is the next highlight.)
       ["mouseup", onSelect, !unmounted && (state === "highlighting" || (state === "commenting" && adding && tool === "highlight"))],
       ["mousedown", onOutside, !unmounted && (state === "viewing" || menu !== undefined)],
