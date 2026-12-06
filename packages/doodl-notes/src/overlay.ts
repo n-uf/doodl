@@ -267,6 +267,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const settings = loadSettings(win);
   let keysOn = !siteKeysOff && settings.keys !== false;
   let hintSeen = settings.hint === true;
+  /** "Show note text" (the dock's switch): the notes' comments are shown on the page. Off until the person turns it on; remembered per site. */
+  let textOn = settings.text === true;
+  const NO_IDS: ReadonlySet<string> = new Set();
 
   // ── The host and its shadow root ──
   const host = doc.createElement("doodl-notes");
@@ -401,6 +404,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         );
       },
     },
+    {
+      // The note's text: the person's own notes only, and not while the same comment is edited in a box (or the import panel is open).
+      own: (id) => notes.some((item) => item.id === id),
+      can: (id) => notes.some((item) => item.id === id) && state !== "importing" && !viewer?.editing && !selCard?.editing,
+      set(id, label, what) {
+        change(
+          id,
+          (note) => {
+            const { label: _old, ...rest } = note;
+            return label ? { ...rest, label } : rest;
+          },
+          `${what} text of note`,
+        );
+      },
+      edit: (id, comment) => change(id, (item) => ({ ...item, comment }), "edit comment of note"),
+      editing() {
+        // The edit is a field of the overlay now (or it ended): its keys, the history and a route change wait or go on.
+        syncKeys();
+        syncDock();
+        applyDeferredPath();
+      },
+    },
   );
 
   // ── The dock: Add note, the list, and the hand-off; while notes are added, the tools, colours and Done ──
@@ -416,6 +441,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       undo: () => undoStep(),
       redo: () => redoStep(),
       list: () => toggleList(),
+      text: () => toggleText(),
       copy: () => void overlay.copyForAgent(),
       share: () => void overlay.copyLink(),
       menu: () => toggleMenu(),
@@ -511,6 +537,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       total,
       lost: [...states.values()].filter((s) => s === "lost").length,
       menuOpen: menu !== undefined,
+      text: textOn,
       undo: stepAllowed() ? history.peekUndo()?.label : undefined,
       redo: stepAllowed() ? history.peekRedo()?.label : undefined,
     });
@@ -534,6 +561,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
 
   const showNotes = (): void => {
+    // (The text of a note is shown for saved notes only: never for the one whose comment box is open.)
+    layer.setLabels(textOn, pending ? new Set([pending.id]) : NO_IDS);
     layer.setNotes([...notes, ...sharedNotes(), ...(pending ? [pending] : [])]);
     syncDock();
     // The list, if it is open, shows the notes as they are now (added, deleted, recoloured, renumbered).
@@ -581,7 +610,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Save this path's notes and swap to the notes of `next`, re-resolving them on the page. */
   function changePath(next: string): void {
     if (unmounted) return;
-    if (state === "commenting" || viewer?.editing || selCard?.editing) {
+    if (state === "commenting" || viewer?.editing || selCard?.editing || layer.labels.editing) {
       // A comment is being typed on a note of this path: leave it alone. The swap happens when the field closes
       // (the note is saved under this path first), or is dropped if the page came back to this path.
       deferredPath = next === path ? undefined : next;
@@ -805,7 +834,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
   function stepAllowed(): boolean {
-    return !unmounted && state !== "commenting" && state !== "importing" && !viewer?.editing && !selCard?.editing;
+    return !unmounted && state !== "commenting" && state !== "importing" && !viewer?.editing && !selCard?.editing && !layer.labels.editing;
+  }
+  /** "Show note text": the notes' comments on the page, or not. Remembered per site. */
+  function toggleText(): void {
+    if (unmounted) return;
+    textOn = !textOn;
+    void saveSettings(win, { text: textOn });
+    layer.setLabels(textOn, pending ? new Set([pending.id]) : NO_IDS);
+    syncDock();
+    announce(textOn ? "Note text shown on the page" : "Note text hidden");
   }
   /** Put the notes as they were before a step, or after it, and show them (the open note, the list, the pins, the marks, storage). */
   function restore(next: readonly Note[]): void {
@@ -1601,6 +1639,19 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       handled.add(event);
       return true;
     }
+    // A note's text being edited on the page: Esc drops the edit (it is not a step back), Ctrl/⌘+Enter saves it.
+    if (inside && layer.labels.editing && !event.isComposing) {
+      const esc = event.key === "Escape" && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
+      const send = event.key === "Enter" && (event.ctrlKey || event.metaKey);
+      if (esc || send) {
+        handled.add(event);
+        event.preventDefault();
+        event.stopPropagation();
+        if (esc) layer.labels.cancel();
+        else layer.labels.commit();
+        return true;
+      }
+    }
     // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
     if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined || focusInList())) {
       handled.add(event);
@@ -1620,7 +1671,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   /** A field of the overlay is open (the comment box, the import panel, an open note): what is typed there is not the page's, and not the shortcuts'. */
-  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true;
+  const fieldState = (): boolean => state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true || layer.labels.editing;
 
   /** Ctrl or ⌘ with Z is undo, with Shift too it is redo; Ctrl+Y is redo where that is not a Mac. */
   const historyKeyOf = (event: KeyboardEvent): "undo" | "redo" | undefined => {

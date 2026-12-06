@@ -28,6 +28,10 @@
  * anchors' document positions with the last placement and places only if one
  * moved. With no notes there are no observers and no listeners.
  *
+ * With "Show note text" on, a note's comment is shown beside its mark as text of the note's own (`note-label.ts`),
+ * a child of the note's element, so it is placed with the note and follows it for free. It is above the draw canvas,
+ * so a press on it is its own, and it takes no press outside its box.
+ *
  * What a note shows beside its marks (a small tag):
  * - `moved`: "page changed here" (the anchor is where it was, its content is not);
  * - a viewport on the other side of 640 px from the recorded one: "drawn at 1440 px".
@@ -44,6 +48,8 @@ import type { DrawShape } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import { clampTo, draggable, viewportSize } from "./drag";
+import { createNoteLabels } from "./note-label";
+import type { LabelHooks, LabelTarget, NoteLabels } from "./note-label";
 import type { Note, NotePin } from "./notes";
 import { colorOf, inkOn } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
@@ -108,6 +114,10 @@ interface Entry {
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
   drawn?: { scale: number; dpr: number; lost: boolean; note: Note };
+  /** The note's number in the list (its badge's), as of the last `setNotes`. */
+  number: number;
+  /** What the note's text is told of the note (see `note-label.ts`). */
+  target: LabelTarget;
   /** The badge is being dragged: a placement leaves it where the pointer has it. */
   dragging?: boolean;
   /** The badge's drag: taking the note away (or the layer) cancels a drag in progress. */
@@ -150,6 +160,13 @@ export interface NotesLayer {
   setMode(mode: "rest" | "adding" | "select"): void;
   /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
   shift(id: string, by: { x: number; y: number } | undefined): void;
+  /**
+   * Show the notes' comments as text beside their marks (`on`), except for the notes in `skip` (the one being written).
+   * A note with no comment has none. Also the way a changed `skip` is told.
+   */
+  setLabels(on: boolean, skip: ReadonlySet<string>): void;
+  /** The notes' texts: whether one is edited, and the ways to end that edit and to clear the selection (the overlay's keys and presses use them). */
+  readonly labels: NoteLabels;
   destroy(): void;
 }
 
@@ -163,11 +180,14 @@ export function createNotesLayer(
   onOpen: (id: string) => void = () => {},
   /** The pins can be dragged (without it they cannot). */
   pins?: PinHooks,
+  /** What the notes' texts ask of the overlay (without it they are not moved or edited). */
+  texts?: LabelHooks,
 ): NotesLayer {
   const win = doc.defaultView as Window & typeof globalThis;
   const container = el<HTMLElement>(doc, "div", { className: "notes" });
   root.append(container);
 
+  const labels = createNoteLabels(doc, texts);
   const entries = new Map<string, Entry>();
   let frame = 0;
   let destroyed = false;
@@ -548,6 +568,8 @@ export function createNotesLayer(
         const moved = pinOffset(entry, scale);
         paintPin(entry, moved.x, moved.y);
       }
+      // The note's text: right of the mark if the page has room to its right (the window, for a fixed note), else below it.
+      labels.place(note.id, (note.mode === "fixed" ? viewportSize(doc).width : pageWidth) - x);
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
@@ -633,6 +655,7 @@ export function createNotesLayer(
       for (const [id, entry] of entries) {
         if (!keep.has(id)) {
           entry.drag?.destroy();
+          labels.forget(id);
           entry.element.remove();
           entries.delete(id);
         }
@@ -649,7 +672,7 @@ export function createNotesLayer(
           const element = el<HTMLElement>(doc, "div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
           element.dataset.noteId = note.id;
           container.append(element);
-          entry = {
+          const made: Entry = {
             note,
             element,
             canvas,
@@ -657,13 +680,26 @@ export function createNotesLayer(
             tag,
             born: Date.now(),
             bounds,
+            number: index + 1,
+            target: {
+              element,
+              canvas,
+              note: () => made.note,
+              mark: () => {
+                const scale = made.drawn?.scale ?? 1;
+                return { width: made.bounds.width * scale, height: made.bounds.height * scale, scale };
+              },
+            },
           };
+          entry = made;
           entries.set(note.id, entry);
           dragPin(entry);
         }
         // Marks that changed (moved, resized, re-anchored): the canvas is made for the new box.
         if (entry.note.shapes !== note.shapes && note.kind !== "highlight") entry.bounds = marksExtent(note.shapes) ?? entry.bounds;
         entry.note = note;
+        entry.number = index + 1;
+        labels.sync(entry.target, entry.number);
         // (A shared, read-only note's badge only opens it.)
         entry.badge.toggleAttribute("data-movable", pins?.own(note.id) === true);
         entry.badge.textContent = String(index + 1);
@@ -763,8 +799,16 @@ export function createNotesLayer(
       const entry = entries.get(id);
       if (entry) entry.element.style.translate = by ? `${by.x}px ${by.y}px` : "";
     },
+    setLabels(on, skip) {
+      labels.want(on, skip);
+      for (const entry of entries.values()) labels.sync(entry.target, entry.number);
+      // The texts that were just made are placed with the notes.
+      if (entries.size > 0) schedule();
+    },
+    labels,
     destroy() {
       destroyed = true;
+      labels.destroy();
       if (frame) win.cancelAnimationFrame(frame);
       if (followFrame) win.cancelAnimationFrame(followFrame);
       for (const entry of entries.values()) entry.drag?.destroy();
