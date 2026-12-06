@@ -297,10 +297,11 @@ function renderMarkerHighlight(
 }
 
 /**
- * Build an organic marker-like path into a Path2D object (for caching)
+ * Build an organic marker-like path into a Path2D object (for caching), or
+ * onto the current path of a context (direct drawing, see `drawMarkerPath`)
  */
 function buildMarkerPath(
-  path: Path2D,
+  path: Path2D | CanvasRenderingContext2D,
   x: number,
   y: number,
   width: number,
@@ -393,78 +394,8 @@ function drawMarkerPath(
   seed: number,
   waveIntensity: number
 ): void {
-  const s = markerSettings;
-  const capsuleRadius = Math.min(height * s.capsuleRatio, width * 0.2, 6);
-  const taper = height * s.endTaper * waveIntensity;
-
   ctx.beginPath();
-
-  // Start at top-left, after the left capsule
-  const startX = x + capsuleRadius;
-  const startY = y + taper * seededRandom(seed, 0);
-
-  ctx.moveTo(startX, startY);
-
-  // Top edge: wavy line going right
-  const topPoints = generateWavyEdge(
-    startX,
-    y,
-    x + width - capsuleRadius,
-    y,
-    s.edgeSegments,
-    s.waveAmplitude * waveIntensity,
-    seed + 1,
-    taper
-  );
-
-  for (const pt of topPoints) {
-    ctx.lineTo(pt.x, pt.y);
-  }
-
-  // Right capsule end (tapered)
-  const rightCenterY = y + height / 2;
-  const rightTaper = taper * seededRandom(seed, 2);
-  ctx.quadraticCurveTo(
-    x + width + capsuleRadius * 0.3,
-    y + rightTaper,
-    x + width,
-    rightCenterY
-  );
-  ctx.quadraticCurveTo(
-    x + width + capsuleRadius * 0.3,
-    y + height - rightTaper,
-    x + width - capsuleRadius,
-    y + height - taper * seededRandom(seed, 3)
-  );
-
-  // Bottom edge: wavy line going left
-  const bottomPoints = generateWavyEdge(
-    x + width - capsuleRadius,
-    y + height,
-    startX,
-    y + height,
-    s.edgeSegments,
-    s.waveAmplitude * waveIntensity,
-    seed + 4,
-    taper
-  );
-
-  for (const pt of bottomPoints) {
-    ctx.lineTo(pt.x, pt.y);
-  }
-
-  // Left capsule end (tapered)
-  const leftCenterY = y + height / 2;
-  const leftTaper = taper * seededRandom(seed, 5);
-  ctx.quadraticCurveTo(
-    x - capsuleRadius * 0.3,
-    y + height - leftTaper,
-    x,
-    leftCenterY
-  );
-  ctx.quadraticCurveTo(x - capsuleRadius * 0.3, y + leftTaper, startX, startY);
-
-  ctx.closePath();
+  buildMarkerPath(ctx, x, y, width, height, seed, waveIntensity);
 }
 
 // =============================================================================
