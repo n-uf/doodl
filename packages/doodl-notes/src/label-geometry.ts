@@ -43,6 +43,17 @@ export function defaultSpot(mark: Size, scale: number, room: number): Spot {
   return mark.width + LABEL_GAP_RIGHT + wrapWidth(scale) <= room ? { x: mark.width + LABEL_GAP_RIGHT, y: 0 } : { x: 0, y: mark.height + LABEL_GAP_BELOW };
 }
 
+/**
+ * The place kept from running past the end of the room (the page, the window, or the scroller's visible box: `room` is
+ * the space from the mark's left edge to it): a text below its mark that is wider than what is left of the room is
+ * moved left until its right edge is at the end, and no further than the zone's left limit. Only the horizontal place
+ * changes, and what is stored stays the offset from the default place.
+ */
+export function keepRoom(at: Spot, mark: Size, text: Size, room: number): Spot {
+  const least = zone(mark, text).x[0];
+  return { x: Math.max(least, Math.min(at.x, room - text.width)), y: at.y };
+}
+
 /** The range of places for the text's top-left corner that keep it within the zone of the mark's box (the two boxes are at most `LABEL_ZONE` apart). */
 export function zone(mark: Size, text: Size): { x: [number, number]; y: [number, number] } {
   return {
