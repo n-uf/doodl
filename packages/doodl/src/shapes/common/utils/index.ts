@@ -102,6 +102,7 @@ export {
   hasTextInTextLayer,
 } from "./text-bounds-finder";
 export type {
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   TextMatch,

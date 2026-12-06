@@ -236,6 +236,7 @@ export {
   resetStyle,
 } from "./src/shapes";
 export type {
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   TextMatch,

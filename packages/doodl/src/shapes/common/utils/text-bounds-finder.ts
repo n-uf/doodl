@@ -84,6 +84,22 @@ export interface FindTextResult {
 export type TextMatchMode = "substring" | "word";
 
 /**
+ * A host's test of one candidate, asked before the candidate can join an
+ * overlapping match and before any box is computed for it.
+ *
+ * `text` is the page's searched string: the text layer's concatenated text,
+ * the same string a match's `text`, `startIndex` and `endIndex` refer to.
+ * `start` and `end` are UTF-16 code-unit offsets into it (half-open), so
+ * `text.slice(start, end)` is the candidate. Return false to drop it. Must be
+ * pure and synchronous.
+ */
+export type FindTextAccept = (
+  text: string,
+  start: number,
+  end: number,
+) => boolean;
+
+/**
  * Options for findTextInTextLayer
  */
 export interface FindTextOptions {
@@ -104,6 +120,16 @@ export interface FindTextOptions {
    *   inside "STANDARD")
    */
   matchMode?: TextMatchMode;
+  /**
+   * A host's test that every candidate must pass, in addition to `matchMode`
+   * (default: none, every candidate the mode keeps is a match).
+   *
+   * Asked once per candidate, before it is merged with an overlapping one and
+   * before its box is computed, so a rejected candidate costs no geometry and
+   * cannot widen a match. Accepted candidates that overlap still become one
+   * match covering them all.
+   */
+  accept?: FindTextAccept;
 }
 
 // =============================================================================
@@ -719,7 +745,8 @@ function isNoSpaceScript(char: string | undefined): boolean {
  * Layer text and query are normalised alike (NFKC, whitespace runs, soft
  * hyphen, case) and `startIndex`/`endIndex` refer to the original text.
  * Overlapping occurrences ("aa" in "aaaa") are merged into one match covering
- * all of them, so matches never overlap and none is left uncovered.
+ * all of them, so matches never overlap and none is left uncovered. With
+ * `accept`, only candidates the host's test keeps take part in that merge.
  *
  * @param searchText - Text to search for
  * @param textLayer - The text layer DOM element
@@ -760,6 +787,7 @@ export function findTextInTextLayerDetailed(
     maxMatches = 50,
     mergeRects = true,
     matchMode = "substring",
+    accept,
   } = options;
 
   const empty: FindTextResult = { matches: [], truncated: false };
@@ -842,6 +870,13 @@ export function findTextInTextLayerDetailed(
       .slice(origStart, origEnd)
       .some((p) => p && !p.synthetic);
     if (!hasRealChars) {
+      searchIdx = matchStart + 1;
+      continue;
+    }
+
+    // The host's test, on the searched string and its offsets: before the
+    // merge (a rejected candidate never widens a match) and before any box.
+    if (accept && !accept(fullText, origStart, origEnd)) {
       searchIdx = matchStart + 1;
       continue;
     }

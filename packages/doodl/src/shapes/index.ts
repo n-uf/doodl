@@ -129,6 +129,7 @@ export type {
   RectAreaGeometry,
   TextAreaGeometry,
   TextRegion,
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   HitTestResult,
