@@ -88,6 +88,7 @@ export {
 export type {
   CanvasContextOptions,
   ExtractTextOptions,
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   IntersectionMode,
