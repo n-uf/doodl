@@ -24,6 +24,8 @@ const PARTS = {
     { tag: "rect", x: "3", y: "16.5", width: "14", height: "2", rx: "1", fill: "currentColor", stroke: "none", opacity: ".45" },
   ],
   plus: [path("M10 4v12M4 10h12")],
+  // A letter T: the notes' text on the page.
+  text: [path("M4.5 5.5h11M10 5.5v10M7.5 15.5h5")],
   list: [path("M4 6h12M4 10h12M4 14h8")],
   copy: [
     { tag: "rect", x: "7", y: "7", width: "10", height: "10", rx: "2" },

@@ -8,6 +8,8 @@
  *   icon: they do the same thing), Copy for agent (the copy icon and "AI" on a tint, so it stands out as the hand-off
  *   without competing with the filled +; a check and "AI" for a moment after a click) and `[▾]` for the rest (replaced
  *   by `⋯` when there are no notes);
+ * - "Show note text" (`[T]`, a switch with `aria-pressed`, off until the person turns it on; remembered per site) follows the
+ *   list, for as long as there are notes: the comments are shown on the page beside the marks (see `note-label.ts`);
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
@@ -53,6 +55,8 @@ export interface DockHandlers {
   undo(): void;
   redo(): void;
   list(): void;
+  /** The "Show note text" switch was pressed. */
+  text(): void;
   copy(): void;
   /** The share button: copy the share link (the menu item does the same). */
   share(): void;
@@ -79,6 +83,8 @@ export interface DockView {
   /** How many are not found on the page. */
   lost: number;
   menuOpen: boolean;
+  /** "Show note text" is on: the notes' comments are shown on the page. */
+  text: boolean;
   /** The step Undo would undo and the step Redo would redo, named ("delete note 3"); undefined when there is none, or when it cannot be done now. */
   undo: string | undefined;
   redo: string | undefined;
@@ -159,6 +165,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
   const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
   list.title = "Notes on this page";
+  // "Show note text": a switch (pressed while the comments are on the page), next to the list, for as long as there are notes.
+  const showText = button("quiet show-text", "Show note text", [icon(doc, "text")], handlers.text);
+  showText.title = "Show note text";
   // The same icon as the menu's "Copy share link": the two do the same thing.
   const share = button("quiet share", "Copy share link", [icon(doc, "link")], handlers.share);
   share.title = "Copy share link";
@@ -176,7 +185,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     opener.setAttribute("aria-haspopup", "menu");
     opener.setAttribute("aria-expanded", "false");
   }
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, history[0].undo, history[0].redo, list, share, split, more);
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, history[0].undo, history[0].redo, list, showText, share, split, more);
 
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
@@ -358,6 +367,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       list.hidden = view.total === 0;
       list.setAttribute("aria-label", `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`);
       warn.hidden = view.lost === 0;
+      showText.hidden = view.total === 0;
+      showText.setAttribute("aria-pressed", String(view.text));
       // Sharing and copying need the person's own notes.
       share.hidden = split.hidden = view.own === 0;
       more.hidden = view.own > 0;
