@@ -96,7 +96,7 @@ export function usePdfAnnotations(
   // Only sync if we haven't received annotations before and now we have them
   useEffect(() => {
     if (initialAnnotations && initialAnnotations.size > 0 && !hasSyncedRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from async-loaded initial data
+      // One-time sync from async-loaded initial data.
       setAnnotations(initialAnnotations);
       hasSyncedRef.current = true;
     }
