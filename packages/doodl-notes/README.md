@@ -110,7 +110,7 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    gets it.
    **The cursor** says what a press would do. With Select: the arrow over empty page (the canvas covers it), `move` over
    a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is
-   moved (a resize keeps its handle's) and the pointer over a pin. Pen, Box and Oval: the crosshair. Highlight: the page's
+   moved (a resize keeps its handle's) and the pointer over a pin. Pen: a small ring (dark, with a white halo, its centre where the ink starts). Box and Oval: the crosshair. Highlight: the page's
    own cursors (nothing of the overlay is over the page: the text cursor over text). At rest the page's own cursors are
    untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
    the pointer. While a note is being written the page keeps its own cursors, and `move` is over the mark.
