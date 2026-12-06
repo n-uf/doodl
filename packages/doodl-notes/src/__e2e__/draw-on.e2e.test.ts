@@ -415,4 +415,199 @@ describe("drawing the next mark while a comment box is open", () => {
     expect(await downs()).toBe(1);
     expect(errors).toEqual([]);
   });
+
+  // ── Picking a tool while a box is open ──
+  /** What the pointer shows over this point (the overlay's element, or the page's), after moving it there. */
+  const cursorAt = async (page: Page, x: number, y: number) => {
+    await page.mouse.move(x, y);
+    return page.evaluate(
+      ([px, py]) => {
+        const top = document.elementFromPoint(px!, py!);
+        const inner = top?.localName === "doodl-notes" ? top.shadowRoot!.elementFromPoint(px!, py!) : null;
+        return { cursor: getComputedStyle((inner ?? top)!).cursor, overlay: inner !== null };
+      },
+      [x, y],
+    );
+  };
+  const pressed = (page: Page, tool: string) => page.locator(`.dock [data-tool="${tool}"]`).getAttribute("aria-pressed");
+  /** Take the focus off the box's field without a press on the page (a press there starts the next mark). */
+  const blurField = (page: Page) => page.evaluate(() => (document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement | null)?.blur());
+
+  it("switches the tool for the next mark from the dock while a box is open: the box stays, the note is saved when the next mark starts", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "rect");
+    await page.keyboard.type("box note");
+    await page.locator('.dock [data-tool="ellipse"]').click();
+    // The tool changed, and nothing else: the box is open, with its text and the caret in it, and nothing is saved.
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await pressed(page, "rect")).toBe("false");
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(await field(page).inputValue()).toBe("box note");
+    await page.keyboard.type("!");
+    expect(await field(page).inputValue()).toBe("box note!");
+    // The pointer over empty page is the Oval's (the crosshair), and the open mark is still the box's to move.
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "crosshair", overlay: true });
+    // The next mark is an oval, and the box note was saved by the press that started it.
+    await drawMark(page, "ellipse", await around(team(page)));
+    await waitState(page, "commenting");
+    const saved = await notes(page);
+    expect(saved.map((note) => [note.comment, note.shapes[0].type])).toEqual([["box note!", "rect"]]);
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+    expect((await notes(page)).map((note) => note.shapes[0].type)).toEqual(["rect", "ellipse"]);
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("shows the Pen's ring over empty page once the Pen is picked with a box open", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "rect");
+    await page.locator('.dock [data-tool="freehand"]').click();
+    const over = await cursorAt(page, 700, 60);
+    expect(over.overlay).toBe(true);
+    expect(over.cursor).toMatch(/^url\(/);
+    await drawMark(page, "freehand", await around(team(page)));
+    await waitState(page, "commenting");
+    expect((await notes(page)).map((note) => note.shapes[0].type)).toEqual(["rect"]);
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    expect(errors).toEqual([]);
+  });
+
+  it("switches the tool with its key while a box is open, unless the focus is in the box's field, where the letter is text", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "rect");
+    // In the field: "o" and "p" are text, and the tool is still the Box.
+    await page.keyboard.type("opo");
+    expect(await field(page).inputValue()).toBe("opo");
+    expect(await pressed(page, "rect")).toBe("true");
+    // Out of it: O picks the Oval, and the box is open and unsaved.
+    await blurField(page);
+    await page.keyboard.press("o");
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(await field(page).inputValue()).toBe("opo");
+    // The colour keys are not for a note being written.
+    await page.keyboard.press("5");
+    expect(await page.locator('.dock .swatch[aria-pressed="true"]').getAttribute("title")).toMatch(/^Red/);
+    await drawMark(page, "ellipse", await around(team(page)));
+    await waitState(page, "commenting");
+    expect((await notes(page)).map((note) => [note.comment, note.shapes[0].type])).toEqual([["opo", "rect"]]);
+    // Back in the new box's field the keys are text again.
+    await page.keyboard.type("b");
+    expect(await field(page).inputValue()).toBe("b");
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("picks Select with a box open: the box stays, and a press on empty page draws nothing and saves nothing", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "rect");
+    await page.keyboard.type("keep me");
+    await page.locator('.dock [data-tool="select"]').click();
+    expect(await pressed(page, "select")).toBe("true");
+    expect(await state(page)).toBe("commenting");
+    await drawMark(page, "rect", await around(team(page)));
+    await page.waitForTimeout(150);
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(await field(page).inputValue()).toBe("keep me");
+    expect(await page.locator(".comment").count()).toBe(1);
+    // Add: the session goes on with the tool picked (Select).
+    await page.locator('.comment button[type="submit"]').click();
+    await waitState(page, "drawing");
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["keep me"]);
+    expect(await pressed(page, "select")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("picks Highlight with a drawing's box open: the page takes the presses, and the next selection of text saves the drawing and opens the highlight's box", async () => {
+    const { page, errors } = await open();
+    const corners = await firstMark(page, "rect");
+    await page.keyboard.type("the box");
+    await page.locator('.dock [data-tool="highlight"]').click();
+    expect(await pressed(page, "highlight")).toBe("true");
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    // The page is the pointer's now, outside the mark: its own cursor (the text cursor over text), no canvas over it.
+    expect((await cursorAt(page, 400, 200)).overlay).toBe(false);
+    // The mark and its handles are still the canvas's.
+    expect((await cursorAt(page, corners.x1, (corners.y1 + corners.y2) / 2)).overlay).toBe(true);
+    // Select some text, away from the box: the "Pricing" heading, above the plans.
+    const heading = await box(page.locator("#pricing"));
+    await page.mouse.move(heading.x + 2, heading.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(heading.x + 70, heading.y + 18, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => (window as W).overlay!.getDocument().notes.length === 1);
+    await waitState(page, "commenting");
+    expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([["drawing", "the box"]]);
+    expect(await field(page).inputValue()).toBe("");
+    expect((await page.locator(".comment .head").textContent())!.trim()).toBe("Note 2");
+    await page.keyboard.type("the quote");
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "highlighting");
+    expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([
+      ["drawing", "the box"],
+      ["highlight", "the quote"],
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it("picks a drawing tool with a highlight's box open, and the next mark is drawn with it", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => (window as W).overlay!.startHighlighting());
+    await waitState(page, "highlighting");
+    const paragraph = page.locator("article p").nth(0);
+    await paragraph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const p = await box(paragraph);
+    await page.mouse.move(p.x + 2, p.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 260, p.y + 8, { steps: 6 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    await page.keyboard.type("a quote");
+    await page.locator('.dock [data-tool="ellipse"]').click();
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(await field(page).inputValue()).toBe("a quote");
+    // An oval, drawn clear of the box (a paragraph further down, in the window as it is).
+    await drawMark(page, "ellipse", await around(page.locator("article p").nth(7), 4));
+    await waitState(page, "commenting");
+    expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([["highlight", "a quote"]]);
+    await page.keyboard.press("Control+Enter");
+    await waitState(page, "drawing");
+    expect((await notes(page)).map((note) => [note.kind, note.shapes[0]?.type])).toEqual([
+      ["highlight", undefined],
+      ["drawing", "ellipse"],
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it("scrolls the page with the wheel while a drawing's box is open, and the box follows its mark", async () => {
+    const { page, errors } = await open();
+    const corners = await firstMark(page, "rect");
+    const [formBefore, scrollBefore] = [await box(page.locator(".comment")), await page.evaluate(() => window.scrollY)];
+    await page.mouse.move(700, 60);
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction((was) => window.scrollY > was + 100, scrollBefore);
+    await page.waitForTimeout(150);
+    const moved = (await page.evaluate(() => window.scrollY)) - scrollBefore;
+    // The page moved, the box is still open, and it is where the mark is now (it went up with the page).
+    expect(await state(page)).toBe("commenting");
+    near((await box(page.locator(".comment"))).y, formBefore.y - moved, 6);
+    // So is the mark: a press on its edge still moves it, not the page's press.
+    const edge = { x: corners.x1, y: corners.y1 - moved + (corners.y2 - corners.y1) * 0.25 };
+    await page.mouse.move(edge.x, edge.y);
+    await page.mouse.down();
+    await page.mouse.move(edge.x - 20, edge.y + 10, { steps: 6 });
+    await page.mouse.up();
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });
