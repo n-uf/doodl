@@ -216,27 +216,32 @@ describe("the notes' text on the page", () => {
 
   /** The halo of the text now: the colour set on it, and the shadow it is drawn with. */
   const halo = (page: Page) => label(page).evaluate((element) => ({ color: element.style.getPropertyValue("--halo"), shadow: getComputedStyle(element).textShadow }));
-  /** Set the page's backgrounds before the note is made: every ancestor of the button clear, the body and the section as given. */
-  async function withBackdrop(body: string, section?: string) {
+  /** The page's backgrounds, cleared (every ancestor of the button, and every plan card), before the note is made: the tests then set the ones they want. */
+  async function clearBackdrops(page: Page): Promise<void> {
+    await cta(page).evaluate((button) => {
+      for (let element = button.parentElement; element && element !== document.documentElement; element = element.parentElement) element.style.setProperty("background", "transparent", "important");
+      document.querySelectorAll<HTMLElement>(".plan").forEach((card) => card.style.setProperty("background", "transparent", "important"));
+    });
+  }
+  /** A page whose backgrounds are cleared, then set by `prepare` (which runs in the page, given the button), with a note on the button and its text shown. */
+  async function withBackdrop(prepare: (button: HTMLElement) => void = () => undefined) {
     const opened = await open();
-    await cta(opened.page).evaluate(
-      (button, { body, section }) => {
-        for (let element = button.parentElement; element && element !== document.documentElement; element = element.parentElement) element.style.setProperty("background", "transparent", "important");
-        document.body.style.setProperty("background", body, "important");
-        // (The section is the grid of the plans, which the text beside the button is over: the card itself is narrower than the text's reach.)
-        if (section) button.parentElement!.parentElement!.style.setProperty("background", section, "important");
-      },
-      { body, section },
-    );
+    await clearBackdrops(opened.page);
+    await cta(opened.page).evaluate(prepare);
     await addNote(opened.page, cta(opened.page), "Make this clearer");
     await toggle(opened.page).click();
     await label(opened.page).waitFor();
     await settled(opened.page);
     return opened;
   }
+  /** (What `prepare` runs is serialised into the page: it names nothing of this file. The grid of the plans, `button.parentElement.parentElement`, is the section the text beside the button is over: the card itself is narrower than the text's reach.) */
+  const bodyWhite = () => void document.body.style.setProperty("background", "#fff", "important");
+  /** Wait for the text's halo colour. */
+  const waitHalo = (page: Page, color: string) =>
+    page.waitForFunction((want) => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo") === want, color);
 
   it("has a thin halo in the page's background colour: white for a mark over a white page", async () => {
-    const { page, errors } = await withBackdrop("#fff");
+    const { page, errors } = await withBackdrop(bodyWhite);
     const { color, shadow } = await halo(page);
     // (Not the blue of the button the mark is on: the text beside it is not over the button.)
     expect(color).toBe("rgb(255, 255, 255)");
@@ -248,24 +253,108 @@ describe("the notes' text on the page", () => {
   });
 
   it("takes the colour of the dark section the mark sits in, and again when the text is laid out again", async () => {
-    const { page, errors } = await withBackdrop("#fff", "rgb(17, 24, 39)");
+    const { page, errors } = await withBackdrop((button) => {
+      document.body.style.setProperty("background", "#fff", "important");
+      button.parentElement!.parentElement!.style.setProperty("background", "rgb(17, 24, 39)", "important");
+    });
     expect((await halo(page)).color).toBe("rgb(17, 24, 39)");
     expect((await halo(page)).shadow).toContain("rgb(17, 24, 39) 2px 0px 0px");
-    // The section turns light and the window is resized (a layout of the notes): the halo follows, with no observer of its own.
+    // The section turns light and the window is resized (a layout of the notes): the halo follows.
     await cta(page).evaluate((button) => button.parentElement!.parentElement!.style.setProperty("background", "rgb(250, 240, 230)", "important"));
     await page.setViewportSize({ width: 1400, height: 900 });
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo") === "rgb(250, 240, 230)");
+    await waitHalo(page, "rgb(250, 240, 230)");
+    expect(errors).toEqual([]);
+  });
+
+  it("blends a see-through background over what is under it into one opaque colour: a 4% tint on white is not a 4% halo", async () => {
+    const { page, errors } = await withBackdrop((button) => {
+      document.body.style.setProperty("background", "#fff", "important");
+      button.parentElement!.parentElement!.style.setProperty("background", "rgba(0, 0, 0, 0.04)", "important");
+    });
+    const channels = (await halo(page)).color.match(/^rgb\((\d+), (\d+), (\d+)\)$/)!.slice(1).map(Number);
+    // (255 x 0.96 = 244.8: 245, or 244 where the canvas truncates.)
+    for (const channel of channels) near(channel, 245, 1);
+    // Two tints over the page: a tint in a notation that is not rgb (oklch) is read by the canvas too, and is no longer the page's white.
+    await cta(page).evaluate((button) => button.parentElement!.parentElement!.style.setProperty("background", "oklch(0.3 0.1 250 / 0.5)", "important"));
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.waitForFunction(() => /^rgb\(/.test(document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo")) && document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo") !== "rgb(245, 245, 245)");
+    const [r, g, b] = (await halo(page)).color.match(/\d+/g)!.map(Number);
+    // Half of a dark blue over white: mid-tone, blue the strongest.
+    expect(r! > 60 && r! < 200 && b! > r!).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it("takes the colour under where the text is, not only the mark's own ancestors: a dark sibling under a text that was moved", async () => {
+    const { page, errors } = await withBackdrop(bodyWhite);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    const t0 = await box(label(page));
+    // A dark block of the page below the text's first place (not an ancestor of the button): the text is dragged onto it.
+    await page.evaluate(({ x, y }) => {
+      const block = document.createElement("div");
+      block.id = "dark-block";
+      block.style.cssText = `position:absolute;left:${x + scrollX - 10}px;top:${y + scrollY + 32}px;width:300px;height:160px;background:rgb(20, 30, 40)`;
+      document.body.append(block);
+    }, { x: t0.x, y: t0.y });
+    await drag(page, mid(t0), mid(t0, 0, 50));
+    await waitHalo(page, "rgb(20, 30, 40)");
+    expect(errors).toEqual([]);
+  });
+
+  it("follows a change of the page's theme at once: data-theme on <html>, a style on the body, the system's dark mode, and the meta tag", async () => {
+    const opened = await open();
+    const { page, errors } = opened;
+    await page.evaluate(() => {
+      const sheet = document.createElement("style");
+      sheet.id = "theme-test";
+      sheet.textContent = '.plan,.grid,main{background:transparent!important}body{background:#fff}html[data-theme="dark"] body{background:rgb(34, 34, 34)}';
+      document.head.append(sheet);
+    });
+    await addNote(page, cta(page), "Make this clearer");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    // An attribute of <html> (a theme switch of the page's own).
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await waitHalo(page, "rgb(34, 34, 34)");
+    // A theme set only through a style.
+    await page.evaluate(() => document.body.style.setProperty("background", "rgb(1, 2, 3)", "important"));
+    await waitHalo(page, "rgb(1, 2, 3)");
+    // The system's dark mode, on a page that follows it (the canvas: nothing in the page has a colour).
+    await page.evaluate(() => {
+      document.documentElement.removeAttribute("data-theme");
+      document.body.style.removeProperty("background");
+      // (The page's own colours go; the cards stay clear.)
+      document.querySelector("#theme-test")!.textContent = ".plan,.grid,main,body{background:transparent!important}";
+      document.documentElement.style.setProperty("color-scheme", "light dark");
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+    await waitHalo(page, "#fff");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await waitHalo(page, "#111");
+    expect(errors).toEqual([]);
+  });
+
+  it("reads the color-scheme meta tag of a page whose root says nothing: dark, and near-black for a canvas with no colour", async () => {
+    const opened = await open();
+    const { page, errors } = opened;
+    await clearBackdrops(page);
+    await page.evaluate(() => document.head.insertAdjacentHTML("beforeend", '<meta name="color-scheme" content="dark">'));
+    await addNote(page, cta(page), "Make this clearer");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("normal");
+    await waitHalo(page, "#111");
     expect(errors).toEqual([]);
   });
 
   it("falls back to the page's colour scheme when no ancestor has a colour: white, or near-black for a dark page", async () => {
-    const light = await withBackdrop("transparent");
+    const light = await withBackdrop();
     expect((await halo(light.page)).color).toBe("#fff");
     const dark = await open();
-    await cta(dark.page).evaluate((button) => {
-      for (let element = button.parentElement; element; element = element.parentElement) element.style.setProperty("background", "transparent", "important");
-      document.documentElement.style.setProperty("color-scheme", "dark");
-    });
+    await clearBackdrops(dark.page);
+    await dark.page.evaluate(() => document.documentElement.style.setProperty("color-scheme", "dark"));
     await addNote(dark.page, cta(dark.page), "Make this clearer");
     await toggle(dark.page).click();
     await label(dark.page).waitFor();
@@ -274,7 +363,7 @@ describe("the notes' text on the page", () => {
   });
 
   it("takes no room for the halo: the text's box is as wide and as high as without it, and the edit field has it too", async () => {
-    const { page, errors } = await withBackdrop("#fff");
+    const { page, errors } = await withBackdrop(bodyWhite);
     const before = await box(label(page));
     const { shadow } = await halo(page);
     expect(shadow).not.toBe("none");
