@@ -244,7 +244,9 @@ function npmView(spec, field, registry, extraArgs = []) {
     }).trim();
   } catch (error) {
     if (isNotFound(error.stderr)) return null;
-    throw new Error(`Could not check ${registry} for ${spec}: ${String(error.stderr || error.message).trim()}`);
+    throw new Error(`Could not check ${registry} for ${spec}: ${String(error.stderr || error.message).trim()}`, {
+      cause: error,
+    });
   }
 }
 
