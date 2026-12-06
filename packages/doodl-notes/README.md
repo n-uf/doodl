@@ -210,7 +210,10 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
 - **A note's text on the page** (the dock's **Show note text** switch, off until you turn it on, remembered per site in
   the overlay's settings, no key): each saved note's comment is shown as frameless text in the note's colour beside its
   mark (to the right of it, or below it when the page has no room), in the look of doodl's Text tool: 16 px sans-serif,
-  wrapped at 220 px. It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
+  wrapped at 220 px, with a thin (2 px) outline in the colour of the page behind it so it reads over the page's own
+  text (the first background colour that is not clear on the way up from the mark's anchor, where it is behind the
+  text, then the body's, then the page's: white, or near-black for a dark page; it takes no room, and the edit has it
+  too). It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
   card. A note with no comment (or blanks only) shows none, and neither does the note whose comment box or card is open
   (its comment is in the box). The text is above the page and the notes' marks, and below the pins at rest and with
   Select (with another tool adding, it is above the drawing layer, so a press on it is its own). A text below its mark
