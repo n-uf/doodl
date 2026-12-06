@@ -1,0 +1,548 @@
+/**
+ * "Show note text": the notes' comments on the page as frameless text in the note's colour beside the mark, in real
+ * Chromium with real input. The dock's switch (off by default, remembered per site), the look of the text, selecting it
+ * (dashed bounds, four handles), moving it within the pin's zone, scaling it from a corner, editing it in place (Esc
+ * cancels, a click away saves, one undo step, no doodl key while typing), its presses being its own (the next mark does
+ * not start on it, nothing outside its box is taken), the pin still opening the card, a share link, the read-only view
+ * and fifty notes following a scroll. See `vitest.e2e.config.ts` for how to run it.
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+interface Handle {
+  state: string;
+  getDocument(): { notes: Array<Record<string, any>> };
+  getLink(): Promise<string | undefined>;
+  importNotes(text: string): { ok: boolean; added: number; message: string };
+}
+/** (The handle is typed here, not on `Window`: the other e2e files declare theirs, and the declarations would clash.) */
+type W = Window & { overlay?: Handle; __slash?: number };
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+describe("the notes' text on the page", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(path = "") {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    contexts.push(context);
+    // The first-contact hint is marked seen, as for a returning person (only when nothing is stored: a reload keeps what was set).
+    await context.addInitScript(() => {
+      if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true }));
+    });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto(tryout.url + path);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    return { page, errors };
+  }
+
+  const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
+  const notes = (page: Page) => page.evaluate(() => (window as W).overlay!.getDocument().notes);
+  const settings = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings") ?? "{}"));
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
+  const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
+  const box = async (locator: Locator): Promise<Rect> => (await locator.boundingBox())!;
+  const near = (actual: number, expected: number, within = 1.5) => expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(within);
+  const label = (page: Page) => page.locator(".label");
+  const toggle = (page: Page) => page.locator(".dock .show-text");
+  const mark = (page: Page) => page.locator(".note canvas").first();
+  const undo = (page: Page) => page.locator(".dock .undo:visible");
+  const centre = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+  /** The middle of a box, moved by (dx, dy): a press there is on the text itself, well clear of the corner handles' reach. */
+  const mid = (r: Rect, dx = 0, dy = 0) => ({ x: r.x + r.width / 2 + dx, y: r.y + r.height / 2 + dy });
+
+  async function startDrawing(page: Page): Promise<void> {
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+  }
+  async function loop(page: Page, target: Locator, pad = 14): Promise<void> {
+    const r = (await target.boundingBox())!;
+    const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+    const [rx, ry] = [r.width / 2 + pad, r.height / 2 + pad];
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      const angle = (i / 40) * Math.PI * 2;
+      await page.mouse.move(cx + rx * Math.cos(angle), cy + ry * Math.sin(angle));
+    }
+    await page.mouse.up();
+  }
+  async function endSession(page: Page): Promise<void> {
+    await page.waitForFunction(() => ["drawing", "highlighting"].includes((window as W).overlay!.state));
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+  }
+  /** Draw a note round the element and add it with this comment. */
+  async function addNote(page: Page, target: Locator, comment: string): Promise<void> {
+    await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await startDrawing(page);
+    await loop(page, target);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill(comment);
+    await page.locator('.comment button[type="submit"]').click();
+    await endSession(page);
+  }
+  /** A note with the text switched on, the text placed (its box measured). */
+  async function withText(comment = "Make this clearer") {
+    const opened = await open();
+    await addNote(opened.page, cta(opened.page), comment);
+    await toggle(opened.page).click();
+    await label(opened.page).waitFor();
+    await settled(opened.page);
+    return opened;
+  }
+  /** Wait for the text to be placed (one frame after it was made, and one for its size). */
+  const settled = (page: Page) => page.waitForTimeout(120);
+  async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, release = true): Promise<void> {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    if (release) await page.mouse.up();
+  }
+  const stored = async (page: Page) => (await notes(page))[0]!.label as { dx: number; dy: number; scale: number } | undefined;
+  /** How far the text's box is from the mark's box on each axis (px, 0 when they touch or overlap there). */
+  const gap = (a: Rect, b: Rect) => ({ x: Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), y: Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)) });
+
+  it("has a switch in the dock, off by default, and shows no text until it is on; remembered per site", async () => {
+    const { page, errors } = await open();
+    // No notes: nothing to switch.
+    expect(await toggle(page).isHidden()).toBe(true);
+    await addNote(page, cta(page), "Make this clearer");
+    expect(await toggle(page).isVisible()).toBe(true);
+    expect(await toggle(page).getAttribute("aria-pressed")).toBe("false");
+    expect(await toggle(page).getAttribute("aria-label")).toBe("Show note text");
+    expect(await label(page).count()).toBe(0);
+    // No key for it: the toolbar's keys are unchanged.
+    expect(await toggle(page).getAttribute("aria-keyshortcuts")).toBeNull();
+
+    await toggle(page).click();
+    expect(await toggle(page).getAttribute("aria-pressed")).toBe("true");
+    await label(page).waitFor();
+    expect(await label(page).textContent()).toBe("Make this clearer");
+    expect((await settings(page)).text).toBe(true);
+
+    // After a reload: still on, with the text there.
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await label(page).waitFor();
+    expect(await toggle(page).getAttribute("aria-pressed")).toBe("true");
+
+    await toggle(page).click();
+    expect(await label(page).count()).toBe(0);
+    expect((await settings(page)).text).toBe(false);
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await toggle(page).waitFor();
+    expect(await toggle(page).getAttribute("aria-pressed")).toBe("false");
+    expect(await label(page).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("shows the comment as frameless text in the note's colour, 16 px, beside the mark, and keeps the pin that opens the card", async () => {
+    const { page, errors } = await withText("Make this clearer");
+    const style = await label(page).evaluate((element) => {
+      const css = getComputedStyle(element);
+      return { size: css.fontSize, family: css.fontFamily, color: css.color, background: css.backgroundColor, border: css.borderTopWidth, width: css.maxWidth, events: css.pointerEvents };
+    });
+    expect(style).toMatchObject({ size: "16px", family: "sans-serif", color: "rgb(229, 72, 77)", background: "rgba(0, 0, 0, 0)", border: "0px", width: "220px" });
+    // Right of the mark, level with its top, and no further than the gap.
+    const m = await box(mark(page));
+    const t = await box(label(page));
+    near(t.x, m.x + m.width + 8, 1);
+    near(t.y, m.y, 1);
+    // The pin is still there and still opens the card.
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    expect(await page.locator(".card .text").textContent()).toBe("Make this clearer");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(errors).toEqual([]);
+  });
+
+  it("shows no text for a note with no comment, or blanks only, or the note whose comment box is open", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "First comment");
+    await toggle(page).click();
+    await label(page).waitFor();
+    // A second note whose box is open: its (empty) comment shows nothing, and the first one's text stays.
+    const team = page.locator('[data-testid="team-cta"]');
+    await team.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await startDrawing(page);
+    await loop(page, team);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill("Being written");
+    expect(await label(page).count()).toBe(1);
+    expect(await label(page).textContent()).toBe("First comment");
+    await page.locator('.comment button[type="submit"]').click();
+    await label(page).nth(1).waitFor();
+    expect(await label(page).count()).toBe(2);
+    await endSession(page);
+    // Blanks only (an older file's comment) is none, as in the agent brief.
+    const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+    const blank = { ...doc.notes[0], id: "blank-note", comment: "   " };
+    expect((await page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify({ ...doc, notes: [blank] }))).ok).toBe(true);
+    await page.waitForTimeout(150);
+    expect(await label(page).count()).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  it("selects on a click: dashed bounds and four square corner handles, gone when the page is pressed", async () => {
+    const { page, errors } = await withText();
+    expect(await page.locator(".label .frame, .label .handle").count()).toBe(0);
+    const t = await box(label(page));
+    await page.mouse.click(t.x + 6, t.y + 6);
+    expect(await page.locator(".label .handle").count()).toBe(4);
+    const frame = await page.locator(".label .frame").evaluate((element) => {
+      const css = getComputedStyle(element);
+      return { style: css.borderTopStyle, color: css.borderTopColor, width: css.borderTopWidth };
+    });
+    expect(frame).toEqual({ style: "dashed", color: "rgb(59, 130, 246)", width: "1px" });
+    const handle = await page.locator('.label .handle[data-corner="se"]').evaluate((element) => {
+      const css = getComputedStyle(element);
+      const r = element.getBoundingClientRect();
+      return { w: r.width, h: r.height, fill: css.backgroundColor, border: css.borderTopColor };
+    });
+    expect(handle).toEqual({ w: 9, h: 9, fill: "rgb(255, 255, 255)", border: "rgb(59, 130, 246)" });
+    // The corners are the box's corners.
+    const nw = await box(page.locator('.label .handle[data-corner="nw"]'));
+    const se = await box(page.locator('.label .handle[data-corner="se"]'));
+    near(centre(nw).x, t.x, 1);
+    near(centre(nw).y, t.y, 1);
+    near(centre(se).x, t.x + t.width, 1);
+    near(centre(se).y, t.y + t.height, 1);
+    // A press on the page clears it.
+    await page.mouse.click(30, 300);
+    expect(await page.locator(".label .handle").count()).toBe(0);
+    expect(await page.locator(".label .frame").count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("moves with a drag within 48 px of the mark and on screen, and keeps the move", async () => {
+    const { page, errors } = await withText();
+    const m = await box(mark(page));
+    const t0 = await box(label(page));
+    // A small move: by exactly what the pointer did.
+    await drag(page, mid(t0), mid(t0, -30, 25));
+    const t1 = await box(label(page));
+    near(t1.x, t0.x - 30, 1.5);
+    near(t1.y, t0.y + 25, 1.5);
+    expect(await stored(page)).toEqual({ dx: -30, dy: 25, scale: 1 });
+    // One step of the history, named for the move.
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: move text of note 1");
+    // Far away: stopped at the zone (the boxes at most 48 px apart).
+    await drag(page, mid(t1), mid(t1, 700, 400));
+    const t2 = await box(label(page));
+    expect(gap(t2, m).x).toBeCloseTo(48, 0);
+    expect(gap(t2, m).y).toBeCloseTo(48, 0);
+    expect((await stored(page))!.dx).toBe(40);
+    // And the other way, past the mark's top-left: still 48 px from it at most, and on screen.
+    await drag(page, mid(t2), mid(t2, -1200, -700));
+    const t3 = await box(label(page));
+    expect(gap(t3, m).x).toBeLessThanOrEqual(48.5);
+    expect(gap(t3, m).y).toBeLessThanOrEqual(48.5);
+    expect(t3.x).toBeGreaterThanOrEqual(0);
+    expect(t3.y).toBeGreaterThanOrEqual(0);
+    expect(t3.x + t3.width).toBeLessThanOrEqual(m.x + 0.5);
+    // Kept after a reload.
+    const before = await box(label(page));
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await label(page).waitFor();
+    await settled(page);
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".label") !== null);
+    const after = await box(label(page));
+    // (The page comes back at the top: compare where the text is from the mark.)
+    const markNow = await box(mark(page));
+    near(after.x - markNow.x, before.x - m.x, 1.5);
+    near(after.y - markNow.y, before.y - m.y, 1.5);
+    expect(errors).toEqual([]);
+  });
+
+  it("an Esc in the middle of a drag puts the text back, and a press that moves under 4 px is only a select", async () => {
+    const { page, errors } = await withText();
+    const t0 = await box(label(page));
+    await drag(page, mid(t0), mid(t0, 30, 20), false);
+    expect((await box(label(page))).x).toBeGreaterThan(t0.x + 25);
+    await page.keyboard.press("Escape");
+    near((await box(label(page))).x, t0.x, 0.5);
+    await page.mouse.up();
+    expect(await stored(page)).toBeUndefined();
+    // A click: selected, not moved, nothing stored.
+    await page.mouse.click(mid(t0).x, mid(t0).y);
+    expect(await page.locator(".label .handle").count()).toBe(4);
+    expect(await stored(page)).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+
+  it("scales the font from a corner, the opposite corner staying put, and keeps the size", async () => {
+    const { page, errors } = await withText("Make this clearer");
+    const t0 = await box(label(page));
+    await page.mouse.click(mid(t0).x, mid(t0).y);
+    // The bottom-right handle, out along the diagonal.
+    const se = centre(await box(page.locator('.label .handle[data-corner="se"]')));
+    await drag(page, se, { x: se.x + 60, y: se.y + 30 });
+    const t1 = await box(label(page));
+    const size = await label(page).evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    expect(size).toBeGreaterThan(18);
+    expect(t1.width).toBeGreaterThan(t0.width);
+    // The top-left corner stayed.
+    near(t1.x, t0.x, 1.5);
+    near(t1.y, t0.y, 1.5);
+    const scale = (await stored(page))!.scale;
+    near(scale * 16, size, 0.2);
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: resize text of note 1");
+
+    // The top-left handle, out: bigger still, the bottom-right corner staying.
+    const nw = centre(await box(page.locator('.label .handle[data-corner="nw"]')));
+    await drag(page, nw, { x: nw.x - 30, y: nw.y - 15 });
+    const t2 = await box(label(page));
+    expect(t2.width).toBeGreaterThan(t1.width);
+    near(t2.x + t2.width, t1.x + t1.width, 1.5);
+    near(t2.y + t2.height, t1.y + t1.height, 1.5);
+    const bigger = (await stored(page))!.scale;
+    expect(bigger).toBeGreaterThan(scale);
+
+    // Never past the limits: a very long drag in stops at half size.
+    const se2 = centre(await box(page.locator('.label .handle[data-corner="se"]')));
+    await drag(page, se2, { x: se2.x - 4000, y: se2.y - 4000 });
+    expect((await stored(page))!.scale).toBe(0.5);
+    // It wraps by what it grows to (220 px at size 1).
+    expect(await label(page).evaluate((element) => getComputedStyle(element).maxWidth)).toBe("110px");
+
+    // After a reload the size is back.
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await label(page).waitFor();
+    expect(await label(page).evaluate((element) => getComputedStyle(element).fontSize)).toBe("8px");
+    expect(errors).toEqual([]);
+  });
+
+  it("edits in place on a double click: a click away saves as one undo step, Esc cancels, and the doodl keys stay quiet", async () => {
+    const { page, errors } = await withText("Make this clearer");
+    const t = await box(label(page));
+    await page.mouse.dblclick(mid(t).x, mid(t).y);
+    const area = page.locator(".label-edit");
+    await area.waitFor();
+    expect(await area.inputValue()).toBe("Make this clearer");
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className)).toBe("label-edit");
+    // The look of the text: no frame or border of its own.
+    expect(await area.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+
+    // Esc: cancelled, the text is as it was, and nothing else was left (the session is not what Esc ends).
+    await page.keyboard.type(" and shorter");
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".label-edit").count()).toBe(0);
+    expect(await label(page).textContent()).toBe("Make this clearer");
+    expect((await notes(page))[0]!.comment).toBe("Make this clearer");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 1");
+
+    // Edit again; type page and doodl keys (tool letters, a digit, the page's own "/"): they are text.
+    await page.mouse.dblclick(mid(t).x, mid(t).y);
+    await page.locator(".label-edit").waitFor();
+    await page.locator(".label-edit").fill("");
+    await page.keyboard.type("vhbop1/ Made clear");
+    expect(await page.locator(".label-edit").inputValue()).toBe("vhbop1/ Made clear");
+    expect(await state(page)).toBe("idle");
+    expect(await page.evaluate(() => (window as W).__slash)).toBe(0);
+    // A click away saves.
+    await page.mouse.click(30, 300);
+    expect(await page.locator(".label-edit").count()).toBe(0);
+    expect(await label(page).textContent()).toBe("vhbop1/ Made clear");
+    expect((await notes(page))[0]!.comment).toBe("vhbop1/ Made clear");
+    // One step: "edit comment of note 1".
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: edit comment of note 1");
+    await undo(page).click();
+    expect((await notes(page))[0]!.comment).toBe("Make this clearer");
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".label")!.textContent === "Make this clearer");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 1");
+
+    // Ctrl+Enter saves too; emptied, the text goes (an empty comment shows none).
+    const t2 = await box(label(page));
+    await page.mouse.dblclick(mid(t2).x, mid(t2).y);
+    await page.locator(".label-edit").waitFor();
+    await page.locator(".label-edit").fill("");
+    await page.keyboard.type("Via keys");
+    await page.keyboard.press("Control+Enter");
+    expect(await label(page).textContent()).toBe("Via keys");
+    expect(errors).toEqual([]);
+  });
+
+  it("edits with the keyboard (Tab to the text, Enter), and Esc in an edit during a session leaves the session on", async () => {
+    const { page, errors } = await withText("Keyboard comment");
+    await label(page).evaluate((element) => (element as HTMLElement).focus());
+    await page.keyboard.press("Enter");
+    await page.locator(".label-edit").waitFor();
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".label-edit").count()).toBe(0);
+    // Inside an adding session: Esc drops the edit and the session goes on.
+    await startDrawing(page);
+    const t = await box(label(page));
+    await page.mouse.dblclick(mid(t).x, mid(t).y);
+    await page.locator(".label-edit").waitFor();
+    // (Tool letters typed in the edit are text: the Pen stays the tool, and nothing was picked.)
+    await page.keyboard.type("vhbo1");
+    expect(await page.locator(".label-edit").inputValue()).toBe("Keyboard commentvhbo1");
+    expect(await page.locator('.dock .tool[aria-pressed="true"]').getAttribute("data-tool")).toBe("freehand");
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".label-edit").count()).toBe(0);
+    expect(await state(page)).toBe("drawing");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect((await notes(page))[0]!.comment).toBe("Keyboard comment");
+    expect(errors).toEqual([]);
+  });
+
+  it("takes the press for itself while notes are added: no next mark starts on the text, and nothing outside its box is taken", async () => {
+    const { page, errors } = await withText();
+    await startDrawing(page);
+    const t = await box(label(page));
+    const count = (await notes(page)).length;
+    // A pen press and drag on the text moves it (it is the text's), and no mark begins.
+    await drag(page, mid(t), mid(t, 0, 30));
+    expect(await state(page)).toBe("drawing");
+    expect((await notes(page)).length).toBe(count);
+    near((await box(label(page))).y, t.y + 30, 1.5);
+    // A press that only selects it does the same.
+    const t1 = await box(label(page));
+    await page.mouse.click(mid(t1).x, mid(t1).y);
+    expect(await state(page)).toBe("drawing");
+    expect(await page.locator(".label .handle").count()).toBe(4);
+    // Just outside the box (the handles' own reach is a few px), the press is the page's: it starts the next mark.
+    await page.mouse.move(t1.x + t1.width + 20, t1.y + t1.height + 20);
+    await page.mouse.down();
+    await page.mouse.move(t1.x + t1.width + 70, t1.y + t1.height + 20, { steps: 6 });
+    await page.mouse.move(t1.x + t1.width + 70, t1.y + t1.height + 70, { steps: 6 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    expect(errors).toEqual([]);
+  });
+
+  it("takes no press outside its own box: the page under the text beside it is reachable", async () => {
+    const { page } = await withText();
+    const t = await box(label(page));
+    // The element at a point right beside the text's box is the page's, and so is the one just under its box.
+    const hits = await page.evaluate(
+      ({ x, y, w, h }) => {
+        const host = document.querySelector("doodl-notes")!;
+        const at = (px: number, py: number) => document.elementsFromPoint(px, py).includes(host);
+        return { inside: at(x + w / 2, y + h / 2), right: at(x + w + 12, y + h / 2), below: at(x + w / 2, y + h + 12) };
+      },
+      { x: t.x, y: t.y, w: t.width, h: t.height },
+    );
+    expect(hits).toEqual({ inside: true, right: false, below: false });
+  });
+
+  it("goes through a share link with its place and size, and the read-only view shows it without letting it be changed", async () => {
+    const { page } = await withText("Shared words");
+    const t0 = await box(label(page));
+    // (The press selects it: its handles are there after the move.)
+    await drag(page, mid(t0), mid(t0, -20, 20));
+    const se = centre(await box(page.locator('.label .handle[data-corner="se"]')));
+    await drag(page, se, { x: se.x + 40, y: se.y + 20 });
+    const want = (await stored(page))!;
+    expect(want.dx).toBeLessThan(0);
+    expect(want.scale).toBeGreaterThan(1);
+    const m = await box(mark(page));
+    const t = await box(label(page));
+    const link = (await page.evaluate(() => (window as W).overlay!.getLink()))!;
+
+    const reader = await open(link.slice(tryout.url.length));
+    await reader.page.locator(".shared").waitFor();
+    await toggle(reader.page).click();
+    await label(reader.page).waitFor();
+    // (The note's mark is down the page: bring it into the window, as the maker's was.)
+    await reader.page.evaluate(() => document.querySelector('[data-testid="pricing-cta"]')!.scrollIntoView({ block: "center" }));
+    await reader.page.waitForTimeout(250);
+    const rm = await box(mark(reader.page));
+    const rt = await box(label(reader.page));
+    expect(await label(reader.page).textContent()).toBe("Shared words");
+    near(rt.x - rm.x, t.x - m.x, 1.5);
+    near(rt.y - rm.y, t.y - m.y, 1.5);
+    near(rt.width, t.width, 1.5);
+    // Read-only: no handle on a click, no edit on a double click, no drag, and it takes no press.
+    expect(await label(reader.page).evaluate((element) => ({ own: element.hasAttribute("data-own"), events: getComputedStyle(element).pointerEvents, tab: element.getAttribute("tabindex") }))).toEqual({ own: false, events: "none", tab: null });
+    await reader.page.mouse.dblclick(mid(rt).x, mid(rt).y);
+    expect(await reader.page.locator(".label-edit, .label .handle").count()).toBe(0);
+    await drag(reader.page, mid(rt), mid(rt, 50, 30));
+    near((await box(label(reader.page))).x, rt.x, 0.5);
+    expect(await reader.page.evaluate(() => (window as W).overlay!.getDocument().notes.length)).toBe(0);
+  });
+
+  it("is in the notes file and an import of it, an older note without it loads, and nonsense in it is dropped", async () => {
+    const { page, errors } = await withText("In the file");
+    const t0 = await box(label(page));
+    await drag(page, mid(t0), mid(t0, 20, 10));
+    const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+    expect(doc.notes[0]!.label).toEqual({ dx: 20, dy: 10, scale: 1 });
+    const other = await open();
+    const without = JSON.parse(JSON.stringify(doc));
+    delete without.notes[0].label;
+    without.notes[0].id = "old-note";
+    expect((await other.page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify(without))).ok).toBe(true);
+    await other.page.locator(".dock .show-text").click();
+    await other.page.locator(".label").waitFor();
+    const broken = JSON.parse(JSON.stringify(doc));
+    broken.notes[0].id = "broken";
+    broken.notes[0].label = { dx: "far", dy: null, scale: "big" };
+    expect((await other.page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify(broken))).ok).toBe(true);
+    expect((await notes(other.page)).map((note) => note.label)).toEqual([undefined, undefined]);
+    expect((await other.page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify(doc))).ok).toBe(true);
+    expect((await notes(other.page))[2]!.label).toEqual({ dx: 20, dy: 10, scale: 1 });
+    expect(errors).toEqual([]);
+    expect(other.errors).toEqual([]);
+  });
+
+  it("follows the page with fifty notes: every text keeps its place from its mark through a scroll", async () => {
+    const { page, errors } = await withText("Fifty");
+    const doc = await page.evaluate(() => (window as W).overlay!.getDocument());
+    const many = Array.from({ length: 49 }, (_, i) => ({ ...doc.notes[0], id: `many-${i}`, comment: `Note text ${i + 2}`, label: { dx: i % 7, dy: (i % 5) * 3, scale: 1 + (i % 3) / 4 } }));
+    expect((await page.evaluate((text) => (window as W).overlay!.importNotes(text), JSON.stringify({ ...doc, notes: many }))).ok).toBe(true);
+    await page.waitForFunction(() => document.querySelectorAll("doodl-notes").length === 1 && document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".label").length === 50);
+    await settled(page);
+    const offsets = () =>
+      page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        return [...root.querySelectorAll(".note")].map((note) => {
+          const m = note.querySelector("canvas")!.getBoundingClientRect();
+          const l = note.querySelector(".label")!.getBoundingClientRect();
+          return [Math.round((l.left - m.left) * 10) / 10, Math.round((l.top - m.top) * 10) / 10, Math.round(l.width), Math.round(l.height)];
+        });
+      });
+    const before = await offsets();
+    expect(before).toHaveLength(50);
+    for (const y of [180, 700, 40]) {
+      await page.evaluate((to) => window.scrollTo(0, to), y);
+      await page.waitForTimeout(100);
+      expect(await offsets()).toEqual(before);
+    }
+    expect(errors).toEqual([]);
+  });
+});
