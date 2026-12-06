@@ -568,8 +568,12 @@ export function createNotesLayer(
         const moved = pinOffset(entry, scale);
         paintPin(entry, moved.x, moved.y);
       }
-      // The note's text: right of the mark if the page has room to its right (the window, for a fixed note), else below it.
-      labels.place(note.id, (note.mode === "fixed" ? viewportSize(doc).width : pageWidth) - x);
+      // The note's text: right of the mark if there is room to its right (to the end of the page, of the window for a
+      // fixed note, of the box of the scroller the note sits in: it is clipped to that), else below it.
+      const holder = entry.pin?.scrollers[0];
+      const end = note.mode === "fixed" ? viewportSize(doc).width : pageWidth;
+      const clipped = holder ? holder.getBoundingClientRect().left + holder.clientLeft + holder.clientWidth + offset(entry)[0] : end;
+      labels.place(note.id, Math.min(end, clipped) - x);
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
@@ -688,6 +692,19 @@ export function createNotesLayer(
               mark: () => {
                 const scale = made.drawn?.scale ?? 1;
                 return { width: made.bounds.width * scale, height: made.bounds.height * scale, scale };
+              },
+              visible: () => {
+                const { width, height } = viewportSize(doc);
+                const holder = made.pin?.scrollers[0];
+                if (!holder) return { left: 0, top: 0, right: width, bottom: height };
+                const r = holder.getBoundingClientRect();
+                const [left, top] = [r.left + holder.clientLeft, r.top + holder.clientTop];
+                return {
+                  left: Math.max(0, left),
+                  top: Math.max(0, top),
+                  right: Math.min(width, left + holder.clientWidth),
+                  bottom: Math.min(height, top + holder.clientHeight),
+                };
               },
             },
           };

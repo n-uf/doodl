@@ -51,10 +51,14 @@ export function zone(mark: Size, text: Size): { x: [number, number]; y: [number,
   };
 }
 
-/** `[lo, hi]` of one axis narrowed to what also keeps the text on screen; the zone alone when no place is both (a mark scrolled out of the window). */
-export function onScreen(range: [number, number], markAt: number, textSize: number, windowSize: number): [number, number] {
-  const lo = Math.max(range[0], -markAt);
-  const hi = Math.min(range[1], windowSize - markAt - textSize);
+/**
+ * `[lo, hi]` of one axis narrowed to what also keeps the text on screen: inside `from` to `to` (the window, or the part of
+ * it a scroller shows) when the mark is at `markAt` in the same space. The zone alone when no place is both (a mark
+ * scrolled out of the window).
+ */
+export function onScreen(range: [number, number], markAt: number, textSize: number, from: number, to: number): [number, number] {
+  const lo = Math.max(range[0], from - markAt);
+  const hi = Math.min(range[1], to - markAt - textSize);
   return lo <= hi ? [lo, hi] : range;
 }
 
