@@ -35,4 +35,23 @@ import { createDoodl } from "@n-uf/doodl";
 const doodl = createDoodl(canvasElement);
 ```
 
+## Touch and pen
+
+A finger or a pen draws like the mouse (the primary pointer only: a second finger is
+ignored). The instance sets `touch-action` on the canvas, so the page and the drawing
+share the finger:
+
+| Tool or mode | `touch-action` | A finger drag |
+| --- | --- | --- |
+| Rectangle, ellipse, polygon, freehand, highlight, text, text marker | `none` | draws; the page does not scroll |
+| Select | `pan-x pan-y pinch-zoom` | on empty page space or an unselected shape: the page scrolls, nothing changes. On a resize handle or a selected shape: resizes or moves it, and the page does not scroll |
+| `readOnly` (any tool) | `pan-x pan-y pinch-zoom` | the page scrolls; a tap selects |
+
+With Select the browser needs the answer before the drag starts, so the instance hit-tests
+at the finger-down and only a touch that lands on something it can drag is taken from
+the browser. A tap still selects the shape under it. When the browser cancels a touch
+(`pointercancel`) the gesture is cancelled like Escape: no shape, no undo step, the
+selection is kept. The mouse is handled as before. `destroy()` clears the canvas's
+`touch-action`.
+
 See the [repository README](../../README.md) for package graph and docs links.
