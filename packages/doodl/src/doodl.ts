@@ -863,7 +863,7 @@ export class Doodl {
 
     // Re-extract text for updated geometric shapes (position may have changed)
     const processedShapes = shapes.map((shape) => {
-      if (this._textLayer && this._shouldExtractText(shape)) {
+      if (this._textLayer && shapeWantsCapturedText(shape)) {
         return this._extractAndStoreText(shape);
       }
       return shape;
@@ -1140,8 +1140,8 @@ export class Doodl {
 
     // Extract and store text for geometric shapes (like text-highlight does)
     // This provides fallback text when DOM extraction fails (e.g., during zoom)
-    if (this._textLayer && this._shouldExtractText(shape)) {
-      finalShape = this._extractAndStoreText(finalShape);
+    if (this._textLayer && shapeWantsCapturedText(shape)) {
+      finalShape =this._extractAndStoreText(finalShape);
     }
 
     // Inter-shape merge for text-highlight when enabled
@@ -1181,16 +1181,6 @@ export class Doodl {
 
     this._emit("shapesChange", this._shapes);
     this._emitStateChange();
-  }
-
-  /**
-   * Check if shape wants text captured on creation/transform
-   *
-   * Delegates to shape module's capturesTextOnTransform flag.
-   * This is shape-centric - each module declares its own capability.
-   */
-  private _shouldExtractText(shape: DrawShape): boolean {
-    return shapeWantsCapturedText(shape);
   }
 
   /**
@@ -1406,8 +1396,8 @@ export class Doodl {
         shape = held;
       }
       // Last, as drawing does: the text a geometric shape covers follows where it ended up
-      if (this._textLayer && this._shouldExtractText(shape)) {
-        shape = this._extractAndStoreText(shape);
+      if (this._textLayer && shapeWantsCapturedText(shape)) {
+        shape =this._extractAndStoreText(shape);
       }
       next.set(id, shape);
     }
