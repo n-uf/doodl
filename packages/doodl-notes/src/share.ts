@@ -14,7 +14,7 @@
 
 import { simplifyPath } from "@n-uf/doodl";
 import type { DrawShape, Point } from "@n-uf/doodl";
-import type { NotesDocument } from "./notes";
+import type { NoteLabel, NotesDocument } from "./notes";
 
 export const LINK_KEY = "#doodl=";
 
@@ -63,17 +63,29 @@ export function compactForLink(doc: NotesDocument): NotesDocument {
     ...doc,
     notes: doc.notes.map((note) => {
       const { box } = note.target;
+      const { label, ...rest } = note;
       return {
-        ...note,
+        ...rest,
         target: { ...note.target, box: { ...box, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } },
         shapes: note.shapes.map(compactShape),
         // (The pin's offset is kept, in whole pixels.)
         ...(note.pin ? { pin: { dx: Math.round(note.pin.dx), dy: Math.round(note.pin.dy) } } : {}),
         // (So is the text's: whole pixels, and its size to two decimals.)
-        ...(note.label ? { label: { dx: Math.round(note.label.dx), dy: Math.round(note.label.dy), scale: Math.round(note.label.scale * 100) / 100 } } : {}),
+        ...compactLabel(label),
       };
     }),
   };
+}
+
+/** The text's place and size for a link: only what is not the default (a missing field is read as its default), nothing at all when none is. */
+function compactLabel(label: NoteLabel | undefined): { label?: NoteLabel } {
+  if (!label) return {};
+  const dx = Math.round(label.dx);
+  const dy = Math.round(label.dy);
+  const scale = Math.round(label.scale * 100) / 100;
+  const kept = { ...(dx !== 0 ? { dx } : {}), ...(dy !== 0 ? { dy } : {}), ...(scale !== 1 ? { scale } : {}) };
+  // (Typed as a whole label: the file reader fills in what is missing, so the link need not carry it.)
+  return Object.keys(kept).length > 0 ? { label: kept as NoteLabel } : {};
 }
 
 /** Text to the link's payload: deflate-raw, then base64url without padding. */
