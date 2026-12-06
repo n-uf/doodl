@@ -214,6 +214,88 @@ describe("the notes' text on the page", () => {
     expect(errors).toEqual([]);
   });
 
+  /** The halo of the text now: the colour set on it, and the shadow it is drawn with. */
+  const halo = (page: Page) => label(page).evaluate((element) => ({ color: element.style.getPropertyValue("--halo"), shadow: getComputedStyle(element).textShadow }));
+  /** Set the page's backgrounds before the note is made: every ancestor of the button clear, the body and the section as given. */
+  async function withBackdrop(body: string, section?: string) {
+    const opened = await open();
+    await cta(opened.page).evaluate(
+      (button, { body, section }) => {
+        for (let element = button.parentElement; element && element !== document.documentElement; element = element.parentElement) element.style.setProperty("background", "transparent", "important");
+        document.body.style.setProperty("background", body, "important");
+        // (The section is the grid of the plans, which the text beside the button is over: the card itself is narrower than the text's reach.)
+        if (section) button.parentElement!.parentElement!.style.setProperty("background", section, "important");
+      },
+      { body, section },
+    );
+    await addNote(opened.page, cta(opened.page), "Make this clearer");
+    await toggle(opened.page).click();
+    await label(opened.page).waitFor();
+    await settled(opened.page);
+    return opened;
+  }
+
+  it("has a thin halo in the page's background colour: white for a mark over a white page", async () => {
+    const { page, errors } = await withBackdrop("#fff");
+    const { color, shadow } = await halo(page);
+    // (Not the blue of the button the mark is on: the text beside it is not over the button.)
+    expect(color).toBe("rgb(255, 255, 255)");
+    // Twelve shadows of the halo's colour, none of them further than 2 px from the glyph.
+    expect(shadow.split("rgb(255, 255, 255)").length - 1).toBe(12);
+    expect(shadow).not.toContain("blur");
+    expect([...shadow.matchAll(/(-?[\d.]+)px/g)].every((m) => Math.abs(Number(m[1])) <= 2)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it("takes the colour of the dark section the mark sits in, and again when the text is laid out again", async () => {
+    const { page, errors } = await withBackdrop("#fff", "rgb(17, 24, 39)");
+    expect((await halo(page)).color).toBe("rgb(17, 24, 39)");
+    expect((await halo(page)).shadow).toContain("rgb(17, 24, 39) 2px 0px 0px");
+    // The section turns light and the window is resized (a layout of the notes): the halo follows, with no observer of its own.
+    await cta(page).evaluate((button) => button.parentElement!.parentElement!.style.setProperty("background", "rgb(250, 240, 230)", "important"));
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!.style.getPropertyValue("--halo") === "rgb(250, 240, 230)");
+    expect(errors).toEqual([]);
+  });
+
+  it("falls back to the page's colour scheme when no ancestor has a colour: white, or near-black for a dark page", async () => {
+    const light = await withBackdrop("transparent");
+    expect((await halo(light.page)).color).toBe("#fff");
+    const dark = await open();
+    await cta(dark.page).evaluate((button) => {
+      for (let element = button.parentElement; element; element = element.parentElement) element.style.setProperty("background", "transparent", "important");
+      document.documentElement.style.setProperty("color-scheme", "dark");
+    });
+    await addNote(dark.page, cta(dark.page), "Make this clearer");
+    await toggle(dark.page).click();
+    await label(dark.page).waitFor();
+    await settled(dark.page);
+    expect((await halo(dark.page)).color).toBe("#111");
+  });
+
+  it("takes no room for the halo: the text's box is as wide and as high as without it, and the edit field has it too", async () => {
+    const { page, errors } = await withBackdrop("#fff");
+    const before = await box(label(page));
+    const { shadow } = await halo(page);
+    expect(shadow).not.toBe("none");
+    const without = await label(page).evaluate((element) => {
+      const text = element.style.textShadow;
+      element.style.textShadow = "none";
+      const r = element.getBoundingClientRect();
+      element.style.textShadow = text;
+      return { width: r.width, height: r.height };
+    });
+    near(before.width, without.width, 0.5);
+    near(before.height, without.height, 0.5);
+    // The edit reads the same: the field takes the halo of the text it replaces.
+    await page.mouse.dblclick(mid(before).x, mid(before).y);
+    const area = page.locator(".label-edit");
+    await area.waitFor();
+    expect(await area.evaluate((element) => getComputedStyle(element).textShadow)).toBe(shadow);
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+  });
+
   it("shows no text for the note whose card is open with Select either, and it comes back when the card goes", async () => {
     const { page, errors } = await withText("Make this clearer");
     await startDrawing(page);
@@ -717,6 +799,9 @@ describe("the notes' text on the page", () => {
     const rm = await box(mark(reader.page));
     const rt = await box(label(reader.page));
     expect(await label(reader.page).textContent()).toBe("Shared words");
+    // The read-only view has the halo too (the page's own white or off-white behind the text, not the button's blue).
+    expect(["rgb(255, 255, 255)", "rgb(250, 250, 247)"]).toContain((await halo(reader.page)).color);
+    expect((await halo(reader.page)).shadow).not.toBe("none");
     near(rt.x - rm.x, t.x - m.x, 1.5);
     near(rt.y - rm.y, t.y - m.y, 1.5);
     near(rt.width, t.width, 1.5);
