@@ -8,9 +8,10 @@
  * - Managing window-level listeners during drag operations
  *
  * The mouse is driven by mouse events. Touch and pen are driven by pointer
- * events (the primary pointer only): once a touch or pen press has been seen,
- * the mouse events the browser derives from it are ignored, so one press is
- * one gesture.
+ * events (the primary pointer only) when the `ownsTouch` option is given; with
+ * no `ownsTouch` the driver does not look at pointer events at all, as before.
+ * Once a touch or pen press has been seen, the mouse events the browser
+ * derives from it are ignored, so one press is one gesture.
  *
  * A touch or pen press the host does not own (`ownsTouch` false: with Select,
  * a finger on empty page space) leaves the gesture to the browser, so the
@@ -59,10 +60,12 @@ export interface MouseDriverOptions {
    */
   getLogicalSize?: () => { width: number; height: number };
   /**
-   * Asked at a touch or pen press, with the point under it: whether the
-   * gesture belongs to us (true, the default) or to the browser (false, a
-   * scroll or a pinch). A press that is ours also stops the browser from
-   * scrolling for as long as the finger moves. The mouse is never asked.
+   * Turns touch and pen on. Asked at a touch or pen press, with the point
+   * under it: whether the gesture belongs to us (true) or to the browser
+   * (false, a scroll or a pinch). A press that is ours also stops the
+   * browser from scrolling for as long as the finger moves. The mouse is never
+   * asked. Not given (the default): pointer events are ignored, and a touch
+   * reaches the callbacks only as the mouse events the browser sends after it.
    */
   ownsTouch?: (point: Point) => boolean;
 }
@@ -93,6 +96,8 @@ export class MouseDriver {
   private _pointerId: number | null = null;
   /** The tracked press is ours (`onStart` ran); false: the browser's, or a tap */
   private _pointerOwned = false;
+  /** `cancel()` dropped the owned press: its touch moves still must not scroll */
+  private _scrollLock = false;
   /** An unowned press that is a tap so far: where it began, and its point */
   private _tap: { x: number; y: number; point: Point } | null = null;
 
@@ -156,6 +161,7 @@ export class MouseDriver {
       "mousemove",
       this._boundHandleCanvasMouseMove
     );
+    if (!this._ownsTouch) return;
     this._canvas.addEventListener("pointerdown", this._boundHandlePointerDown);
     this._canvas.addEventListener(
       "pointermove",
@@ -256,8 +262,9 @@ export class MouseDriver {
   private _handleMouseDown(e: MouseEvent): void {
     // Only the primary button draws, selects and drags
     if (this._disabled || e.button !== 0) return;
-    // The mouse event a touch or pen press leaves behind: already handled
-    if (this._touched) return;
+    // The mouse event a touch or pen press leaves behind: already handled.
+    // A finger or pen gesture under way (a touch laptop) is not broken either.
+    if (this._touched || this._pointerId !== null) return;
 
     this._updateModifiers(e);
     const point = this._getCanvasPoint(e.clientX, e.clientY);
@@ -329,6 +336,8 @@ export class MouseDriver {
     // only, by its contact button: a second finger draws nothing.
     if (e.pointerType === "mouse" || this._disabled) return;
     if (!e.isPrimary || e.button !== 0) return;
+    // A mouse gesture under way (a touch laptop) is not broken by a finger
+    if (this._isActive && this._pointerId === null) return;
     // A press that never ended (no up or cancel came): it is cancelled here
     this._cancelPointer();
 
@@ -337,7 +346,7 @@ export class MouseDriver {
     this._pointerId = e.pointerId;
     this._attachPointerWindowEvents();
 
-    if (this._ownsTouch?.(point) ?? true) {
+    if (this._ownsTouch!(point)) {
       this._pointerOwned = true;
       this._isActive = true;
       try {
@@ -392,19 +401,23 @@ export class MouseDriver {
   /**
    * While an owned touch moves, the browser must not scroll or zoom the page.
    * (The first touch move is the last one it lets us stop; `touch-action`
-   * does the rest where the tool never scrolls.)
+   * does the rest where the tool never scrolls.) A press that `cancel()` ended
+   * stays locked until its finger lifts.
    */
   private _handleTouchMove(e: TouchEvent): void {
-    if (this._pointerOwned && e.cancelable) e.preventDefault();
+    if ((this._pointerOwned || this._scrollLock) && e.cancelable) {
+      e.preventDefault();
+    }
   }
 
   /** Forget the tracked touch or pen press; no callback (the browser frees its capture) */
   private _resetPointer(): void {
     this._detachPointerWindowEvents();
+    // (only a press's own gesture ends: a mouse gesture is not ended by it)
+    if (this._pointerId !== null) this._isActive = false;
     this._pointerId = null;
-    this._pointerOwned = false;
+    this._pointerOwned = this._scrollLock = false;
     this._tap = null;
-    this._isActive = false;
   }
 
   /** End the tracked press as cancelled: an unowned one began nothing */
@@ -451,7 +464,11 @@ export class MouseDriver {
       this._isActive = false;
       this._detachWindowEvents();
     }
-    this._resetPointer();
+    // A touch or pen press stays tracked until it lifts (it may still move:
+    // its scroll stays blocked), but it draws nothing more
+    if (this._pointerOwned) this._scrollLock = true;
+    this._pointerOwned = false;
+    this._tap = null;
   }
 }
 
