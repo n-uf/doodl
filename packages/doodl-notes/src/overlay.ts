@@ -1059,15 +1059,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (next === "highlight" && pending.kind === "highlight") closeSession();
     else {
       if (!session) openSession(next === "highlight" ? "select" : (next as DrawTool));
-      if (next !== "highlight" && next !== "select") {
+      if (next !== "highlight") {
+        // (Select too: a canvas that was drawing, because a drawing tool was picked before it, goes back to selecting.)
         session!.setTool(next as DrawTool);
-        session!.setColor(colors.draw);
+        if (next !== "select") session!.setColor(colors.draw);
       }
       session!.setOffMark(next === "highlight" ? "page" : next === "select" ? "none" : "next");
     }
+    // (The focus is not moved. A click on a tool in the dock takes none while a box is open, see `dock.ts`, so the person
+    // goes on typing in the field; with a key, or from the keyboard on a button, it is where it was, and the next key is a tool's.)
     syncDock();
-    // A click on the dock took the focus from the field: the person goes on typing (a key does not: the next key is a tool's).
-    if (dock.bar.contains(root.activeElement)) commentField?.focus();
   }
 
   function pickTool(next: AddTool): void {
