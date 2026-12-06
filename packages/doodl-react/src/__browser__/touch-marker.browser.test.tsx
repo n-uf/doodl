@@ -317,6 +317,99 @@ describe("the marker by touch on <Doodl>", () => {
     expect(window.getSelection()!.isCollapsed).toBe(true);
   });
 
+  it("with the marker a finger drag outside the text layer still scrolls the box", async () => {
+    await mount("text-highlight");
+    host.scrollTop = 300; // the box now shows what is below the Doodl
+    await nextFrames(2);
+    const r = host.getBoundingClientRect();
+    const frame = window.frameElement?.getBoundingClientRect();
+    const k = frame ? frame.width / window.innerWidth : 1;
+    const at = (y: number): Pt => ({
+      x: (frame?.left ?? 0) + (r.left + 300) * k,
+      y: (frame?.top ?? 0) + (r.top + y) * k,
+    });
+    // (the finger lands below the Doodl, on the host's own content)
+    expect(canvas().getBoundingClientRect().bottom).toBeLessThanOrEqual(r.top + 100);
+    await touch("touchStart", [{ ...at(150), id: 1 }]);
+    for (let i = 1; i <= 10; i++) {
+      await touch("touchMove", [{ ...at(150 + i * 10), id: 1 }]);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    await touch("touchEnd", []);
+    await nextFrames(4);
+    expect(host.scrollTop).toBeLessThan(260);
+    expect(seen).toHaveLength(0);
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+  });
+
+  it("a tool change during a press leaves no selection and no highlight", async () => {
+    await mount("text-highlight");
+    const a = toViewport(...FROM());
+    await touch("touchStart", [{ ...a, id: 1 }]);
+    for (let i = 1; i <= 4; i++) {
+      await touch("touchMove", [{ ...toViewport(...pointAt(6 + i)), id: 1 }]);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    expect(window.getSelection()!.isCollapsed).toBe(false);
+    ref.current!.setTool("rect");
+    await nextFrames(2);
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(textLayer().style.touchAction).toBe("");
+    await touch("touchMove", [{ ...toViewport(...TO()), id: 1 }]);
+    await touch("touchEnd", []);
+    await nextFrames(4);
+    expect(marks()).toHaveLength(0);
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+  });
+
+  /** A mouse press, moves and release with the button down (touch emulation stays on) */
+  const mouse = (type: "mouseMoved" | "mousePressed" | "mouseReleased", p: Pt, down: boolean) =>
+    session.send("Input.dispatchMouseEvent", {
+      type,
+      x: p.x,
+      y: p.y,
+      pointerType: "mouse",
+      ...(type === "mouseMoved" && !down ? null : { button: "left", clickCount: type === "mouseMoved" ? 0 : 1 }),
+      buttons: down ? 1 : 0,
+    });
+
+  it("a mouse click during a finger drag does not change the finger's highlight", async () => {
+    await mount("text-highlight");
+    await touch("touchStart", [{ ...toViewport(...FROM()), id: 1 }]);
+    await touch("touchMove", [{ ...toViewport(...pointAt(9)), id: 1 }]);
+    const m = toViewport(...pointAt(1));
+    await mouse("mouseMoved", m, false);
+    await mouse("mousePressed", m, true);
+    await mouse("mouseReleased", m, false);
+    await nextFrames(3);
+    expect(marks()).toHaveLength(0); // the finger is still down
+    await touch("touchMove", [{ ...toViewport(...TO()), id: 1 }]);
+    await touch("touchEnd", []);
+    await nextFrames(4);
+    expect(marks()).toHaveLength(1);
+    expect(textOf(marks()[0]!)).toBe("beta gamma");
+  });
+
+  it("a finger landing during a mouse drag does not change the mouse's highlight", async () => {
+    await mount("text-highlight");
+    const from = toViewport(...FROM());
+    const to = toViewport(...TO());
+    await mouse("mouseMoved", from, false);
+    await mouse("mousePressed", from, true);
+    await mouse("mouseMoved", toViewport(...pointAt(11)), true);
+    // a finger drags elsewhere in the text, and lifts
+    await touch("touchStart", [{ ...toViewport(...pointAt(0)), id: 1 }]);
+    await touch("touchMove", [{ ...toViewport(...pointAt(4)), id: 1 }]);
+    await touch("touchEnd", []);
+    await nextFrames(3);
+    expect(marks()).toHaveLength(0); // the mouse is still down
+    await mouse("mouseMoved", to, true);
+    await mouse("mouseReleased", to, false);
+    await nextFrames(4);
+    expect(marks()).toHaveLength(1);
+    expect(textOf(marks()[0]!)).toBe("beta gamma");
+  });
+
   it("the text layer takes touch-action none only while a text tool is active", async () => {
     await mount("select");
     textLayer().style.touchAction = "pan-y";

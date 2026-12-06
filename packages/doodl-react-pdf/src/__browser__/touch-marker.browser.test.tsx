@@ -39,6 +39,8 @@ const nextFrames = async (n = 3): Promise<void> => {
 };
 
 let shapes: DrawShape[] = [];
+/** How often each page reported a change of its shapes */
+let changes = { 1: 0, 2: 0 };
 let file: { data: Uint8Array };
 
 function Harness({ tool }: { tool: DrawTool }) {
@@ -54,6 +56,7 @@ function Harness({ tool }: { tool: DrawTool }) {
           tool={tool}
           shapes={n === 1 ? own : []}
           onShapesChange={(next) => {
+            changes[n as 1 | 2]++;
             if (n === 1) setOwn(next.filter((s) => isPersisted(s.behavior)));
           }}
         />
@@ -92,11 +95,12 @@ const marks = (): DrawShape[] => shapes.filter((s) => s.type === "text-highlight
 const textOf = (s: DrawShape): string => (s as unknown as { text: string }).text;
 const rectsOf = (s: DrawShape): unknown => (s as unknown as { rects: unknown }).rects;
 
-async function mount(tool: DrawTool): Promise<void> {
+async function mount(tool: DrawTool, box = BOX): Promise<void> {
   shapes = [];
+  changes = { 1: 0, 2: 0 };
   file = { data: makePdf(2) };
   host = document.createElement("div");
-  host.style.cssText = `position:absolute;left:0;top:0;width:700px;height:${BOX}px;overflow:auto`;
+  host.style.cssText = `position:absolute;left:0;top:0;width:700px;height:${box}px;overflow:auto`;
   document.body.appendChild(host);
   root = createRoot(host);
   flushSync(() => root!.render(<Harness tool={tool} />));
@@ -110,11 +114,14 @@ async function mount(tool: DrawTool): Promise<void> {
       pageEl(2)!.querySelector(".textLayer span")
   );
   await nextFrames(6);
-  // The fixture's fallback font has a taller glyph box than the span's line
-  // box (line-height 1): a selection rect would start 3 px above its span and
-  // the marker's span validation (2 px) would drop it, mouse drag or touch.
-  // The box is made as tall as the glyphs, as an embedded font's would be.
-  for (const s of textLayer().querySelectorAll<HTMLElement>("span")) s.style.lineHeight = "normal";
+  // PDF.js text-layer spans use the fallback font (the PDF's own font is not
+  // used for the text), whose glyph box is taller than the span's line box
+  // (line-height 1): a selection rect starts 3 px above its span, and the
+  // selection validation drops it (`SELECTION_OVERLAP_TOLERANCE` = 2 px,
+  // selection-rect-validation.ts), mouse drag or touch alike. That is an
+  // existing tolerance issue, tracked separately; here the span box is made as
+  // tall as the glyphs so the test is about the touch path.
+  for (const s of host.querySelectorAll<HTMLElement>(".textLayer span")) s.style.lineHeight = "normal";
 }
 
 async function setTool(tool: DrawTool): Promise<void> {
@@ -236,6 +243,30 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
     expect(textOf(byTouch[0]!)).toBe("text layer");
     expect(rectsOf(byTouch[0]!)).toStrictEqual(rectsOf(byMouse[0]!));
     expect(host!.scrollTop).toBe(0);
+  });
+
+  it("page 2 stays inert: a drag on page 1 makes no change on page 2", async () => {
+    await mount("text-highlight", 700);
+    await swipe(FROM(), TO());
+    expect(marks()).toHaveLength(1);
+    expect(changes[1]).toBeGreaterThan(0);
+    expect(changes[2]).toBe(0);
+  });
+
+  it("a drag that runs on past page 1 into page 2's text still highlights page 1's words", async () => {
+    await mount("text-highlight", 700);
+    const span2 = [...pageEl(2)!.querySelectorAll<HTMLElement>(".textLayer span")].find((s) =>
+      s.textContent?.includes(pageText(2))
+    )!;
+    const r2 = span2.getBoundingClientRect();
+    const c1 = layerCanvas(1)!.getBoundingClientRect();
+    const [x, y] = FROM();
+    // the middle of page 2's line, in page-1 coordinates
+    await swipe([x, y], [r2.left - c1.left + 60, r2.top - c1.top + r2.height / 2], { steps: 20 });
+    expect(marks()).toHaveLength(1);
+    // and the text of page 2 is not in it
+    expect(textOf(marks()[0]!).trim()).toBe("text layer");
+    expect(changes[2]).toBe(0);
   });
 
   it("a touch the browser cancels mid-drag makes no highlight", async () => {
