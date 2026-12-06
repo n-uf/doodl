@@ -17,7 +17,7 @@ interface Handle {
   importNotes(text: string): { ok: boolean; added: number; message: string };
 }
 /** (The handle is typed here, not on `Window`: the other e2e files declare theirs, and the declarations would clash.) */
-type W = Window & { overlay?: Handle; __slash?: number };
+type W = Window & { overlay?: Handle; __slash?: number; __slashCapture?: number };
 interface Rect {
   x: number;
   y: number;
@@ -48,14 +48,24 @@ describe("the notes' text on the page", () => {
     await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
   });
 
-  async function open(path = "") {
+  /** The pages opened without a toggle key (`data-key="off"`): adding starts with the Add note button. */
+  const noToggleKey = new WeakSet<Page>();
+  async function open(path = "", options: { toggleKey?: false } = {}) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     contexts.push(context);
+    if (options.toggleKey === false) {
+      await context.route("**/*", async (route) => {
+        if (route.request().resourceType() !== "document") return route.continue();
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replace('data-key="Alt+Shift+D"', 'data-key="off"') });
+      });
+    }
     // The first-contact hint is marked seen, as for a returning person (only when nothing is stored: a reload keeps what was set).
     await context.addInitScript(() => {
       if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true }));
     });
     const page = await context.newPage();
+    if (options.toggleKey === false) noToggleKey.add(page);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
@@ -80,7 +90,8 @@ describe("the notes' text on the page", () => {
   const mid = (r: Rect, dx = 0, dy = 0) => ({ x: r.x + r.width / 2 + dx, y: r.y + r.height / 2 + dy });
 
   async function startDrawing(page: Page): Promise<void> {
-    await page.keyboard.press("Alt+Shift+D");
+    if (noToggleKey.has(page)) await page.locator(".launcher").click();
+    else await page.keyboard.press("Alt+Shift+D");
     await waitState(page, "drawing");
   }
   async function loop(page: Page, target: Locator, pad = 14): Promise<void> {
@@ -101,10 +112,10 @@ describe("the notes' text on the page", () => {
     await waitState(page, "idle");
   }
   /** Draw a note round the element and add it with this comment. */
-  async function addNote(page: Page, target: Locator, comment: string): Promise<void> {
+  async function addNote(page: Page, target: Locator, comment: string, pad = 14): Promise<void> {
     await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await startDrawing(page);
-    await loop(page, target);
+    await loop(page, target, pad);
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
     await page.locator('.comment button[type="submit"]').click();
@@ -130,6 +141,14 @@ describe("the notes' text on the page", () => {
   const stored = async (page: Page) => (await notes(page))[0]!.label as { dx: number; dy: number; scale: number } | undefined;
   /** How far the text's box is from the mark's box on each axis (px, 0 when they touch or overlap there). */
   const gap = (a: Rect, b: Rect) => ({ x: Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), y: Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)) });
+  /** Whether the focus is on a note's text (the focused one of the overlay's own elements). */
+  const focusOnLabel = (page: Page) => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.classList.contains("label") === true);
+  /** The element on top at a point, among the overlay's own: which of its parts a press there would reach. */
+  const topAt = (page: Page, at: { x: number; y: number }) =>
+    page.evaluate(({ x, y }) => {
+      const top = document.querySelector("doodl-notes")!.shadowRoot!.elementsFromPoint(x, y)[0];
+      return top ? (top.closest(".badge") ? "badge" : top.closest(".label") ? "label" : top.tagName.toLowerCase()) : "none";
+    }, at);
 
   it("has a switch in the dock, off by default, and shows no text until it is on; remembered per site", async () => {
     const { page, errors } = await open();
@@ -178,12 +197,36 @@ describe("the notes' text on the page", () => {
     const t = await box(label(page));
     near(t.x, m.x + m.width + 8, 1);
     near(t.y, m.y, 1);
-    // The pin is still there and still opens the card.
+    // The text does not take the page's scroll gestures (the overlay is mouse-only: nothing to cancel the browser's panning for).
+    expect(await label(page).evaluate((element) => getComputedStyle(element).touchAction)).not.toBe("none");
+    // A name that says whose text it is, and the key that edits it.
+    expect(await label(page).getAttribute("aria-label")).toBe("Note 1 text: Make this clearer");
+    expect(await label(page).getAttribute("aria-keyshortcuts")).toBe("Enter");
+    // The pin is still there and still opens the card: and while the card is open its comment is in the card, not on the page too.
     await page.locator(".badge").click();
     await waitState(page, "viewing");
     expect(await page.locator(".card .text").textContent()).toBe("Make this clearer");
+    expect(await label(page).count()).toBe(0);
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
+    await label(page).waitFor();
+    expect(await label(page).textContent()).toBe("Make this clearer");
+    expect(errors).toEqual([]);
+  });
+
+  it("shows no text for the note whose card is open with Select either, and it comes back when the card goes", async () => {
+    const { page, errors } = await withText("Make this clearer");
+    await startDrawing(page);
+    await page.keyboard.press("v");
+    await page.locator(".badge").click();
+    await page.locator(".card").waitFor();
+    expect(await label(page).count()).toBe(0);
+    // Esc deselects: the card goes, the session stays, and the text is back.
+    await page.keyboard.press("Escape");
+    await page.locator(".card").waitFor({ state: "detached" });
+    expect(await state(page)).toBe("drawing");
+    await label(page).waitFor();
+    expect(await label(page).textContent()).toBe("Make this clearer");
     expect(errors).toEqual([]);
   });
 
@@ -363,6 +406,8 @@ describe("the notes' text on the page", () => {
     expect(await label(page).textContent()).toBe("Make this clearer");
     expect((await notes(page))[0]!.comment).toBe("Make this clearer");
     expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 1");
+    // The focus is back on the text (a keyboard person is where they were).
+    expect(await focusOnLabel(page)).toBe(true);
 
     // Edit again; type page and doodl keys (tool letters, a digit, the page's own "/"): they are text.
     await page.mouse.dblclick(mid(t).x, mid(t).y);
@@ -392,6 +437,97 @@ describe("the notes' text on the page", () => {
     await page.keyboard.type("Via keys");
     await page.keyboard.press("Control+Enter");
     expect(await label(page).textContent()).toBe("Via keys");
+    expect(await focusOnLabel(page)).toBe(true);
+    // (A click away does not pull the focus back: it went where the person pressed.)
+    const t3 = await box(label(page));
+    await page.mouse.dblclick(mid(t3).x, mid(t3).y);
+    await page.locator(".label-edit").waitFor();
+    await page.mouse.click(30, 300);
+    expect(await page.locator(".label-edit").count()).toBe(0);
+    expect(await focusOnLabel(page)).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("saves an edit when the press that ends it is cancelled by its target: a pin, a mark with Select, a dock tool", async () => {
+    const { page, errors } = await withText("Make this clearer");
+    const edit = async (words: string) => {
+      const t = await box(label(page));
+      await page.mouse.dblclick(mid(t).x, mid(t).y);
+      await page.locator(".label-edit").waitFor();
+      await page.locator(".label-edit").fill(words);
+    };
+    const saved = async (words: string) => {
+      await page.waitForFunction((w) => (window as W).overlay!.getDocument().notes[0]!.comment === w, words);
+      expect(await page.locator(".label-edit").count()).toBe(0);
+    };
+
+    // A pin (its press is cancelled, so the field never loses its focus): the edit is saved, and the card opens.
+    await edit("Via the pin");
+    await page.locator(".badge").click();
+    await saved("Via the pin");
+    await waitState(page, "viewing");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await label(page).waitFor();
+
+    // A mark with Select, in a session.
+    await startDrawing(page);
+    await page.keyboard.press("v");
+    await settled(page);
+    await edit("Via the mark");
+    const m = await box(mark(page));
+    await page.mouse.click(m.x + m.width - 2, m.y + m.height / 2);
+    await saved("Via the mark");
+
+    // A dock tool.
+    await edit("Via the tool");
+    await page.locator('.dock .tool[data-tool="freehand"]').click();
+    await saved("Via the tool");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the page's keys out of an edit at rest too: no toggle key, a reload (no history), nothing else open", async () => {
+    // (With a toggle key the overlay listens on the window at rest anyway, for that key: the guard must not depend on it.)
+    const { page, errors } = await open("", { toggleKey: false });
+    await addNote(page, cta(page), "Reload me");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    await label(page).waitFor();
+    await settled(page);
+    const t = await box(label(page));
+    await page.mouse.dblclick(mid(t).x, mid(t).y);
+    await page.locator(".label-edit").waitFor();
+    await page.keyboard.type("/j/k");
+    expect(await page.locator(".label-edit").inputValue()).toBe("Reload me/j/k");
+    // The page's own "/" shortcut, on the document in the capture phase and on the window, saw none of it.
+    expect(await page.evaluate(() => [(window as W).__slashCapture, (window as W).__slash])).toEqual([0, 0]);
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+  });
+
+  it("ends an edit started in a single-page app when the route changes: the text is saved under the old path", async () => {
+    const { page, errors } = await open("spa/pricing");
+    await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Pricing words");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    const t = await box(label(page));
+    await page.mouse.dblclick(mid(t).x, mid(t).y);
+    await page.locator(".label-edit").waitFor();
+    await page.locator(".label-edit").fill("Edited words");
+    // The app's own link, clicked by script (a real press would end the edit first).
+    await page.locator("a[data-link]", { hasText: "About" }).evaluate((element) => (element as HTMLElement).click());
+    await page.waitForFunction(() => location.pathname === "/spa/about");
+    await page.waitForTimeout(700);
+    expect(await page.locator(".label-edit").count()).toBe(1);
+    await page.keyboard.press("Control+Enter");
+    // The notes of the new path are on now; the old path's are in storage with the edit.
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:notes:/spa/pricing")!).notes.map((note: { comment: string }) => note.comment));
+    expect(kept).toEqual(["Edited words"]);
+    expect(await notes(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -458,6 +594,79 @@ describe("the notes' text on the page", () => {
       { x: t.x, y: t.y, w: t.width, h: t.height },
     );
     expect(hits).toEqual({ inside: true, right: false, below: false });
+  });
+
+  it("keeps the pin of a neighbour reachable when a text lies over it: the pin is above the text, and opens its own card", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "A note whose words are long enough to fill the whole width of a line of its text");
+    await addNote(page, page.locator('[data-testid="team-cta"]'), "The neighbour");
+    await toggle(page).click();
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".label").length === 2);
+    await settled(page);
+    const a = label(page).first();
+    const pinB = page.locator(".badge").nth(1);
+    // Put A's text over B's pin (a drag within A's zone).
+    const ta = await box(a);
+    const pb = centre(await box(pinB));
+    if (!(pb.x >= ta.x && pb.x <= ta.x + ta.width && pb.y >= ta.y && pb.y <= ta.y + ta.height)) {
+      await drag(page, mid(ta), mid(ta, pb.x - mid(ta).x, pb.y - mid(ta).y));
+      await settled(page);
+    }
+    const covered = await box(a);
+    const pin = centre(await box(pinB));
+    expect(pin.x, "the pin is under the text").toBeGreaterThanOrEqual(covered.x);
+    expect(pin.x).toBeLessThanOrEqual(covered.x + covered.width);
+    expect(pin.y).toBeGreaterThanOrEqual(covered.y);
+    expect(pin.y).toBeLessThanOrEqual(covered.y + covered.height);
+    expect(await topAt(page, pin)).toBe("badge");
+    await page.mouse.click(pin.x, pin.y);
+    await waitState(page, "viewing");
+    expect(await page.locator(".card .text").textContent()).toBe("The neighbour");
+    expect(errors).toEqual([]);
+  });
+
+  it("is above the drawing layer for a note on a fixed element too: a pen press on it draws no mark and selects it", async () => {
+    const { page, errors } = await open("panel.html");
+    await addNote(page, page.locator('[data-testid="head-cta"]'), "Sign in words", 8);
+    expect((await notes(page))[0]!.mode).toBe("fixed");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    await startDrawing(page);
+    const t = await box(label(page));
+    expect(await topAt(page, mid(t))).toBe("label");
+    await page.mouse.click(mid(t).x, mid(t).y);
+    expect(await state(page)).toBe("drawing");
+    expect(await page.locator(".label .handle").count()).toBe(4);
+    expect((await notes(page)).length).toBe(1);
+    // (And a drag with the pen on it moves it, drawing nothing.)
+    await drag(page, mid(t), mid(t, 24, 0));
+    expect(await state(page)).toBe("drawing");
+    expect((await stored(page))!.dx).toBeGreaterThan(10);
+    expect((await notes(page)).length).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("stays within the scroller its note is in: no text is cut off at the scroller's edge, and a drag stops there", async () => {
+    const { page, errors } = await open("panel.html");
+    // (A mark inside the panel, circled close: one that reaches out of it would be a note of the page.)
+    await addNote(page, page.locator('[data-testid="rowbtn-3"]'), "Open first", 6);
+    expect((await notes(page))[0]!.mode).toBe("scroller");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    const panel = await box(page.locator("#panel"));
+    const inside = (r: Rect) => {
+      expect(r.x, `left ${r.x} of ${panel.x}`).toBeGreaterThanOrEqual(panel.x - 0.5);
+      expect(r.x + r.width, `right ${r.x + r.width} of ${panel.x + panel.width}`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+    };
+    // The row's button is at the panel's right edge: there is no room beside it (the page has plenty), so the text is below it, whole.
+    inside(await box(label(page)));
+    // A drag to the right (far) is stopped at the panel's edge.
+    const t = await box(label(page));
+    await drag(page, mid(t), mid(t, 400, 0));
+    inside(await box(label(page)));
+    expect(errors).toEqual([]);
   });
 
   it("goes through a share link with its place and size, and the read-only view shows it without letting it be changed", async () => {
