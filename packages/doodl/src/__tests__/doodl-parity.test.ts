@@ -48,8 +48,8 @@ describe("standalone Doodl parity", () => {
     expect(m.doodl.getSelectedIds()).toEqual([]);
   });
 
-  // A5: today a move records no history, so undo removes the rect instead.
-  it.fails("moves a selected rect, and one undo puts it back", () => {
+  // A5: a move is one undo step (develop's e825886), so one undo puts the rect back.
+  it("moves a selected rect, and one undo puts it back", () => {
     m = mountDoodl({ initialTool: "rect" });
     drag(m.canvas, [10, 10], [40, 40]);
     m.doodl.setTool("select");
