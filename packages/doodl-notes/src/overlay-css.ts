@@ -34,7 +34,8 @@
  *   text, wrapped at 220 px (the layer sets the font size and the width for the person's size). It sits above the
  *   draw canvas and takes presses on its own box only (the person's own, `data-own`; a shared one takes none). `.selected`
  *   adds `.frame` (dashed bounds) and four `.handle`s (9 px white squares with a blue border, at the corners), and
- *   `.label-edit` is the borderless field of the edit in place;
+ *   `.label-edit` is the borderless field of the edit in place (it inherits the text's halo: `text-shadow` of
+ *   `--halo`, the page's background behind the mark, set per text; until it is set, the overlay's own background);
  * - `.toast` is the status line: its text (`.msg`, the live region), a button when there is one (`.act`) and a small `.x`
  *   to close it; it slides in only when the person has not asked for reduced motion (see toast.ts for how long it stays);
  * - in the `.list`, a `.row` is the note's button (`.pick`) and its `.trash` button, which shows on hover and focus (always
@@ -50,6 +51,17 @@
  */
 const DARK =
   "--doodl-notes-bg:#1e2024;--doodl-notes-fg:#ecedef;--doodl-notes-line:#34373d;--doodl-notes-quiet:#a0a6af;--doodl-notes-accent:#5b7fff;--doodl-notes-accent-fg:#000;--doodl-notes-tint:#26304f;--doodl-notes-ai-bg:#2a3566;--doodl-notes-ai-fg:#b8c6ff;--doodl-notes-danger:#ff6b70;--doodl-notes-warn:#f5a524;--doodl-notes-ring:rgba(255,255,255,.35)";
+
+/**
+ * A note's text halo: a `text-shadow` of `--halo` (the page's background behind the mark, set by `label-halo.ts`) at
+ * twelve points on a 2 px circle, 30 degrees apart. A shadow takes no room (no width or line-height change: the box,
+ * its frame and handles stay put), works the same in Chromium, Firefox and Safari, and has no spikes at a glyph's
+ * sharp corners, which `-webkit-text-stroke` with `paint-order` (a miter join, and an older engine that ignores
+ * `paint-order` strokes over the fill and thins the text) can have.
+ */
+const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.73px 1px", "-2px 0", "-1.73px -1px", "-1px -1.73px", "0 -2px", "1px -1.73px", "1.73px -1px"]
+  .map((offset) => `${offset} var(--halo)`)
+  .join(",");
 
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
@@ -135,7 +147,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .notes.adding:not(.select) .fix .badge{pointer-events:none}
 .note canvas{display:block}
 .note.bare canvas{visibility:hidden}
-.label{position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;pointer-events:none}
+.label{--halo:var(--doodl-notes-bg);position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);text-shadow:${HALO};font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;pointer-events:none}
 .notes:not(.adding) .label{z-index:0}
 .notes.select .label{z-index:1}
 .label[data-own]{pointer-events:auto;cursor:grab}
@@ -148,7 +160,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .handle[data-corner="se"]{left:100%;top:100%;cursor:nwse-resize}
 .handle[data-corner="sw"]{left:0;top:100%;cursor:nesw-resize}
 .label.editing .handle{display:none}
-.label .label-edit{display:block;width:100%;height:auto;margin:0;padding:0;border:0;border-radius:0;outline:0;background:transparent;color:inherit;font:inherit;resize:none;overflow:hidden;user-select:text;cursor:text;pointer-events:auto}
+.label .label-edit{display:block;width:100%;height:auto;margin:0;padding:0;border:0;border-radius:0;outline:0;background:transparent;color:inherit;font:inherit;text-shadow:inherit;resize:none;overflow:hidden;user-select:text;cursor:text;pointer-events:auto}
 .badge,.tag{position:absolute;z-index:1;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
