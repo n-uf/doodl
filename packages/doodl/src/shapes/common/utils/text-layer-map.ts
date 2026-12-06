@@ -55,8 +55,8 @@ const LINE_OFFSET_RATIO = 0.5;
 
 const SOFT_HYPHEN = "­";
 /** Whitespace other than U+FEFF (a BOM is not whitespace for this decision), at the end / start of a string. */
-const SPACE_AT_END_RE = /[^\S﻿]$/u;
-const SPACE_AT_START_RE = /^[^\S﻿]/u;
+const SPACE_AT_END_RE = /[^\S\u{feff}]$/u;
+const SPACE_AT_START_RE = /^[^\S\u{feff}]/u;
 
 /** A box in any one coordinate space (screen pixels for a DOM layer). */
 export interface MapBox {

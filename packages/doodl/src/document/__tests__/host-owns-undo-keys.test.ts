@@ -139,7 +139,7 @@ const PLACES: { name: string; options: DocumentInputOptions; target: (m: Mounted
   {
     name: "outside the root, with keyTarget window",
     options: { keyTarget: "window" },
-    target: (m) => {
+    target: () => {
       const elsewhere = document.createElement("div");
       document.body.appendChild(elsewhere);
       return elsewhere;
