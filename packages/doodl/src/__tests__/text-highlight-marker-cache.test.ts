@@ -1,0 +1,136 @@
+/**
+ * The text-highlight marker painter caches Path2D objects, and the cache key
+ * leaves out the global marker settings. A settings change therefore has to
+ * drop the cache: the same highlight must be drawn with the new look.
+ *
+ * Node has no Path2D, so a recording stand-in logs every path call, and a
+ * recording context logs each fill with the ops of the path it filled.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  clearPathCache,
+  getPathCacheSize,
+  renderTextHighlight,
+  resetMarkerSettings,
+  setMarkerSettings,
+} from "../shapes/text-highlight/render";
+import type { TextHighlightShape } from "../shapes/text-highlight/types";
+
+class RecordingPath2D {
+  readonly ops: string[] = [];
+  moveTo(x: number, y: number): void {
+    this.ops.push(`M${x},${y}`);
+  }
+  lineTo(x: number, y: number): void {
+    this.ops.push(`L${x},${y}`);
+  }
+  quadraticCurveTo(cx: number, cy: number, x: number, y: number): void {
+    this.ops.push(`Q${cx},${cy},${x},${y}`);
+  }
+  closePath(): void {
+    this.ops.push("Z");
+  }
+}
+
+/** Each fill, as the ops of the path it filled joined to one string. */
+function recordingContext(): { ctx: CanvasRenderingContext2D; fills: string[] } {
+  const fills: string[] = [];
+  const target: Record<string, unknown> = {
+    save() {},
+    restore() {},
+    fill(path: RecordingPath2D) {
+      fills.push(path.ops.join(" "));
+    },
+  };
+  return { ctx: target as unknown as CanvasRenderingContext2D, fills };
+}
+
+function highlight(x: number, y = 10): TextHighlightShape {
+  return {
+    id: `h-${x}-${y}`,
+    type: "text-highlight",
+    rects: [{ x, y, width: 120, height: 18 }],
+    text: "marked",
+    style: { fill: "#ffe600" },
+  } as unknown as TextHighlightShape;
+}
+
+const globalWithPath = globalThis as unknown as { Path2D?: unknown };
+let savedPath2D: unknown;
+
+beforeAll(() => {
+  savedPath2D = globalWithPath.Path2D;
+  globalWithPath.Path2D = RecordingPath2D;
+  return () => {
+    globalWithPath.Path2D = savedPath2D;
+  };
+});
+
+beforeEach(() => {
+  resetMarkerSettings();
+  clearPathCache();
+});
+
+afterEach(() => {
+  resetMarkerSettings();
+  clearPathCache();
+});
+
+describe("marker path cache and marker settings", () => {
+  test("the same highlight is drawn with the new look after setMarkerSettings", () => {
+    const shape = highlight(40);
+
+    const before = recordingContext();
+    renderTextHighlight(before.ctx, shape);
+    expect(before.fills).toHaveLength(3);
+    expect(getPathCacheSize()).toBe(3);
+
+    // A second draw with the same settings is served by the cache: same paths.
+    const again = recordingContext();
+    renderTextHighlight(again.ctx, shape);
+    expect(again.fills).toEqual(before.fills);
+
+    setMarkerSettings({ waveAmplitude: 4.5, endTaper: 0.6 });
+    expect(getPathCacheSize()).toBe(0);
+
+    const after = recordingContext();
+    renderTextHighlight(after.ctx, shape);
+    expect(after.fills).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      expect(after.fills[i]).not.toEqual(before.fills[i]);
+    }
+  });
+
+  test("resetMarkerSettings brings the default look back", () => {
+    const shape = highlight(40);
+    const original = recordingContext();
+    renderTextHighlight(original.ctx, shape);
+
+    setMarkerSettings({ edgeSegments: 14 });
+    const changed = recordingContext();
+    renderTextHighlight(changed.ctx, shape);
+    expect(changed.fills).not.toEqual(original.fills);
+
+    resetMarkerSettings();
+    expect(getPathCacheSize()).toBe(0);
+    const restored = recordingContext();
+    renderTextHighlight(restored.ctx, shape);
+    expect(restored.fills).toEqual(original.fills);
+  });
+
+  test("the cache stays at or below 500 paths", () => {
+    const { ctx } = recordingContext();
+    // 3 paths per rect: 300 distinct highlights ask for 900 paths.
+    for (let i = 0; i < 300; i++) {
+      renderTextHighlight(ctx, highlight(i * 7, 10 + i));
+      expect(getPathCacheSize()).toBeLessThanOrEqual(500);
+    }
+    expect(getPathCacheSize()).toBe(500);
+
+    setMarkerSettings({ glowExpand: 3 });
+    expect(getPathCacheSize()).toBe(0);
+    renderTextHighlight(ctx, highlight(5));
+    expect(getPathCacheSize()).toBe(3);
+  });
+});
