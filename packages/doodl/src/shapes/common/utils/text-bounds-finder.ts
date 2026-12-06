@@ -1056,6 +1056,7 @@ export function hasTextInTextLayer(
 
 // Exported for unit tests
 export const __testOnly = {
+  buildTextLayerMap,
   collectMatchSegments,
   mergeAdjacentBounds,
   splitIntoRows,
