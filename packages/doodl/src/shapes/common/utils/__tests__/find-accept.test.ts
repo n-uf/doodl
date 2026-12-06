@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { mapTextLayer } from "../text-layer-map";
 import {
   __testOnly,
   findTextInTextLayer,
@@ -25,7 +24,7 @@ import {
   stubDom,
 } from "./find-cases";
 
-const { normalizeWithMap, normalizeQuery } = __testOnly;
+const { buildTextLayerMap, normalizeWithMap, normalizeQuery } = __testOnly;
 
 beforeEach(() => stubDom());
 afterEach(() => vi.unstubAllGlobals());
@@ -87,20 +86,26 @@ describe("find accept: properties over generated pages and phrases", () => {
       const measured: [FakeText, number][] = [];
       stubDom(measured);
       const layer = layerOf(c);
-      const map = mapTextLayer(layer);
+      // The finder's own map of the searched string to text nodes; a run is a text node, in layer order
+      const { charPositions } = buildTextLayerMap(layer);
+      const runs: unknown[] = [];
+      for (const p of charPositions) if (p.textNode && !runs.includes(p.textNode)) runs.push(p.textNode);
       const { accept, calls } = recorded(someRejected(n));
       findTextInTextLayerDetailed(c.query, layer, { ...optionsOf(c), accept });
 
       const charsOf = (start: number, end: number) => {
         const keys: string[] = [];
-        for (let i = start; i < end; i++) if ((map.runOf[i] ?? -1) >= 0) keys.push(`${map.runOf[i]}:${map.charOf[i]}`);
+        for (let i = start; i < end; i++) {
+          const p = charPositions[i];
+          if (p && !p.synthetic && p.textNode) keys.push(`${runs.indexOf(p.textNode)}:${p.charIndex}`);
+        }
         return keys;
       };
       const allowed = new Set(calls.filter((k) => k.kept).flatMap((k) => charsOf(k.start, k.end)));
       if (calls.some((k) => !k.kept && charsOf(k.start, k.end).some((key) => !allowed.has(key)))) sharpCases++;
       measuredTotal += measured.length;
       for (const [node, index] of measured) {
-        const run = map.runs.findIndex((r) => (r.key as unknown) === node);
+        const run = runs.indexOf(node);
         expect(allowed.has(`${run}:${index}`), `measured only accepted: ${JSON.stringify(c.spans)} / ${c.query}, char ${run}:${index}`).toBe(true);
       }
     });
@@ -113,7 +118,7 @@ describe("find accept: properties over generated pages and phrases", () => {
     let callsTotal = 0;
     CASES.forEach((c, n) => {
       const layer = layerOf(c);
-      const searched = mapTextLayer(layer).text;
+      const searched = buildTextLayerMap(layer).fullText;
       const { accept, calls } = recorded(someRejected(n));
       const result = findTextInTextLayerDetailed(c.query, layer, { ...optionsOf(c), accept });
       const query = normalizeQuery(c.query, c.ignoreCase);
