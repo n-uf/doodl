@@ -17,9 +17,16 @@ declare module "@vitest/browser/context" {
 export const moveTo = (x: number, y: number, steps = 1): Promise<void> =>
   commands.mouse({ action: "move", x, y, steps });
 
-export const press = (): Promise<void> => commands.mouse({ action: "down" });
+/** Press the button (`clickCount` 2 or 3: a double or triple click's later press). */
+export const press = (clickCount?: number): Promise<void> =>
+  commands.mouse({ action: "down", clickCount });
 
-export const release = (): Promise<void> => commands.mouse({ action: "up" });
+export const release = (clickCount?: number): Promise<void> =>
+  commands.mouse({ action: "up", clickCount });
+
+/** Hold or let go of a key (the mouse's events carry it: Shift). */
+export const holdKey = (key: string, state: "down" | "up"): Promise<void> =>
+  commands.mouse({ action: "key", key, state });
 
 /** A trusted wheel turn at the pointer (it scrolls what is under it). */
 export const wheel = (deltaY: number): Promise<void> =>
