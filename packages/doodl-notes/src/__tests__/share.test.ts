@@ -149,6 +149,18 @@ describe("a note's text place and size", () => {
     const read = parseNotes(await decodeLink(await encodeLink(serializeNotes(compactForLink(doc), 0))));
     expect(read.notes.map((note) => note.label)).toEqual([{ dx: 12, dy: -31, scale: 1.46 }, undefined]);
   });
+
+  it("leaves out what is the default (a missing field is read as its default), and a text that is all default altogether", async () => {
+    const doc = pageWith(3);
+    doc.notes[0]!.label = { dx: 12, dy: 0, scale: 1 };
+    doc.notes[1]!.label = { dx: 0.2, dy: -0.4, scale: 1.001 };
+    doc.notes[2]!.label = { dx: 0, dy: 5, scale: 2 };
+    const compact = compactForLink(doc);
+    expect(compact.notes.map((note) => note.label)).toEqual([{ dx: 12 }, undefined, { dy: 5, scale: 2 }]);
+    expect(Object.keys(compact.notes[1]!)).not.toContain("label");
+    const read = parseNotes(await decodeLink(await encodeLink(serializeNotes(compact, 0))));
+    expect(read.notes.map((note) => note.label)).toEqual([{ dx: 12, dy: 0, scale: 1 }, undefined, { dx: 0, dy: 5, scale: 2 }]);
+  });
 });
 
 describe("a note's colour", () => {
