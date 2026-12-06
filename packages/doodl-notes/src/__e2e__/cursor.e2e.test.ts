@@ -208,6 +208,36 @@ describe("the cursor of every tool and state", () => {
     });
   }
 
+  // Leaving Select (or Highlight) starts a new canvas, which the core must give its tool's cursor itself.
+  for (const [from, to, name] of [
+    ["select", "freehand", "Select to Pen"],
+    ["select", "rect", "Select to Box"],
+    ["highlight", "freehand", "Highlight to Pen"],
+    ["freehand", "select", "Pen to Select to Pen"],
+  ] as const) {
+    it(`${name}: the new tool's own cursor, not the style sheet's crosshair or a leftover`, async () => {
+      const { page, errors } = await open();
+      await oneNote(page);
+      await startAdding(page);
+      await pick(page, from);
+      await frames(page);
+      await pick(page, to);
+      await frames(page);
+      if (name === "Pen to Select to Pen") {
+        await pick(page, "freehand");
+        await frames(page);
+      }
+      const finalTool = name === "Pen to Select to Pen" ? "freehand" : to;
+      const canvasCursor = await page.locator(".draw").evaluate((canvas) => getComputedStyle(canvas).cursor);
+      if (finalTool === "freehand") expect(canvasCursor).toMatch(RING);
+      else expect(canvasCursor).toBe("crosshair");
+      // The core sets it inline (the canvas's own style sheet only has the crosshair).
+      const inline = await page.locator(".draw").evaluate((canvas) => (canvas as HTMLElement).style.cursor);
+      if (finalTool === "freehand") expect(inline).toMatch(RING);
+      expect(errors).toEqual([]);
+    });
+  }
+
   async function centreOf(target: Locator): Promise<[number, number]> {
     const r = (await target.boundingBox())!;
     return [r.x + r.width / 2, r.y + r.height / 2];
