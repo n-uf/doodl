@@ -114,6 +114,7 @@ export type {
   DrawShape,
   ExtractedText,
   ExtractTextOptions,
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   HitTestResult,
