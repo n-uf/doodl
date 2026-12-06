@@ -11,7 +11,6 @@ import {
   applyShapeShadow,
   applyStrokePaint,
   resolveStrokeWidth,
-  resolveStyleLength,
 } from "../common/utils/stroke";
 
 /**
@@ -25,10 +24,7 @@ export function renderEllipse(
 
   const renderContext = getShapeRenderContext();
   const style = ellipse.style;
-  const screenSpace = style.screenSpaceStroke ?? false;
   const scale = renderContext.scale;
-  const toPage = (value: number): number =>
-    resolveStyleLength(value, screenSpace, scale);
 
   if (ellipse.rotation) {
     ctx.translate(ellipse.cx, ellipse.cy);

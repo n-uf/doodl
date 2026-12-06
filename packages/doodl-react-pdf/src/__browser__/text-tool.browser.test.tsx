@@ -40,8 +40,7 @@ registerBuiltinShapes();
 
 const WORD = "abcdef";
 const FONT_SIZE = 20;
-const ALIGNS = ["left", "center", "right"] as const;
-type Align = (typeof ALIGNS)[number];
+type Align = "left" | "center" | "right";
 
 const nextFrames = async (n = 3): Promise<void> => {
   for (let i = 0; i < n; i++) {

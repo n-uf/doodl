@@ -42,7 +42,7 @@ function PdfPage({ n, api, internal, eager }: PageProps): React.ReactElement {
     if (eager) return;
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") {
-      setNear(true); // eslint-disable-line react-hooks/set-state-in-effect
+      setNear(true);
       return;
     }
     const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
