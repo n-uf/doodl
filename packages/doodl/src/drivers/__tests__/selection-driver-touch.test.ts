@@ -328,3 +328,213 @@ describe("SelectionDriver by touch and pen", () => {
     }
   });
 });
+
+/** A native (mouse) selection of characters `from` to `to` */
+function nativeSelect(node: Node, from: number, to: number): void {
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+const mouseDown = (target: EventTarget): MouseEvent => {
+  const e = new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientY: 20 });
+  target.dispatchEvent(e);
+  return e;
+};
+const mouseUp = (): void => {
+  document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientY: 20 }));
+};
+
+describe("SelectionDriver: a mouse and a finger at once", () => {
+  test("a finger landing during a mouse drag starts nothing and leaves the mouse's selection", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 0, { pointerType: "mouse" });
+    mouseDown(h.container);
+    nativeSelect(h.node, 0, 5);
+    expect(h.driver.isSelecting()).toBe(true);
+
+    pointer("pointerdown", 6, { pointerId: 2 });
+    pointer("pointermove", 11, { pointerId: 2 });
+    pointer("pointerup", 11, { pointerId: 2 });
+    // what the browser sends after a finger tap
+    const copy = mouseDown(h.container);
+    expect(copy.defaultPrevented).toBe(true);
+
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(1);
+    expect(window.getSelection()!.toString()).toBe("Hello");
+    expect(h.driver.isSelecting()).toBe(true);
+    mouseUp();
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("Hello");
+  });
+
+  test("a mouse press during a finger drag does not start, move or end the finger's selection", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 6);
+    pointer("pointermove", 9);
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(1);
+
+    pointer("pointerdown", 0, { pointerId: 9, pointerType: "mouse" });
+    const down = mouseDown(h.container);
+    document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: 300 }));
+    mouseUp();
+    expect(down.defaultPrevented).toBe(true);
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd).not.toHaveBeenCalled();
+    expect(h.driver.isSelecting()).toBe(true);
+
+    pointer("pointermove", 11);
+    pointer("pointerup", 11);
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("plain");
+    // the mouse copy of the finger's lift is still the finger's
+    expect(mouseDown(h.container).defaultPrevented).toBe(true);
+  });
+});
+
+describe("SelectionDriver: touch details", () => {
+  /** jsdom's style object drops `-webkit-touch-callout`: keep it where the test can read it */
+  function trackCallout(el: HTMLElement): { value: () => string; set: (v: string) => void; calls: string[][] } {
+    const store = new Map<string, string>();
+    const calls: string[][] = [];
+    vi.spyOn(el.style, "setProperty").mockImplementation((p: string, v: string | null) => {
+      calls.push([p, v ?? ""]);
+      if (p === "-webkit-touch-callout") store.set(p, v ?? "");
+    });
+    vi.spyOn(el.style, "getPropertyValue").mockImplementation((p: string) => store.get(p) ?? "");
+    return {
+      value: () => store.get("-webkit-touch-callout") ?? "",
+      set: (v) => void store.set("-webkit-touch-callout", v),
+      calls,
+    };
+  }
+
+  test("the container takes -webkit-touch-callout none while enabled and gets its own value back", () => {
+    const h = setup({ touch: true }, false);
+    const callout = trackCallout(h.container);
+    callout.set("default");
+    h.driver.enable();
+    expect(callout.value()).toBe("none");
+    h.driver.disable();
+    expect(callout.value()).toBe("default");
+
+    callout.set("");
+    h.driver.enable();
+    h.driver.destroy();
+    expect(callout.value()).toBe("");
+  });
+
+  test("touch off: -webkit-touch-callout is not touched", () => {
+    const h = setup({}, false);
+    const callout = trackCallout(h.container);
+    h.driver.enable();
+    h.driver.disable();
+    expect(callout.calls).toEqual([]);
+  });
+
+  test("a context menu (long press) is prevented only while a finger is down", () => {
+    const h = setup({ touch: true });
+    const menu = () => {
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      h.container.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(menu()).toBe(false);
+    pointer("pointerdown", 6);
+    expect(menu()).toBe(true);
+    pointer("pointerup", 6);
+    expect(menu()).toBe(false);
+    h.driver.disable();
+    pointer("pointerdown", 6);
+    expect(menu()).toBe(false);
+  });
+
+  test("touch off: a context menu is left alone", () => {
+    const h = setup({});
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    h.container.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  test("a point over text outside the container extends nothing", () => {
+    const h = setup({ touch: true });
+    const other = document.createElement("p");
+    other.textContent = "another page";
+    document.body.append(other);
+    const real = (document as unknown as { caretPositionFromPoint: (x: number) => unknown })
+      .caretPositionFromPoint;
+    (document as unknown as { caretPositionFromPoint: unknown }).caretPositionFromPoint = (x: number) =>
+      x > LEFT + 14 * CHAR_W ? { offsetNode: other.firstChild, offset: 5 } : real(x);
+
+    pointer("pointerdown", 6);
+    pointer("pointermove", 9);
+    pointer("pointermove", 15);
+    expect(window.getSelection()!.toString()).toBe("pla");
+    pointer("pointerup", 15);
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("pla");
+  });
+
+  test("disabling during a press drops the selection the driver made", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 6);
+    pointer("pointermove", 11);
+    expect(window.getSelection()!.toString()).toBe("plain");
+    h.driver.disable();
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
+    expect(h.driver.isSelecting()).toBe(false);
+    pointer("pointerup", 11);
+    expect(h.onSelectionEnd).not.toHaveBeenCalled();
+  });
+
+  test("disabling with no press under way leaves a selection that is not the driver's", () => {
+    const h = setup({ touch: true });
+    nativeSelect(h.node, 0, 5);
+    h.driver.disable();
+    expect(window.getSelection()!.toString()).toBe("Hello");
+    expect(h.onSelectionCancel).not.toHaveBeenCalled();
+  });
+
+  test("a text layer in a shadow root takes a finger drag (the press is found by its composed path)", () => {
+    document.body.innerHTML = `<canvas></canvas><div id="host"></div>`;
+    const canvas = document.querySelector("canvas")!;
+    const hostEl = document.getElementById("host")!;
+    const shadow = hostEl.attachShadow({ mode: "open" });
+    const container = document.createElement("div");
+    container.textContent = TEXT;
+    container.getBoundingClientRect = () => rect(0, 0, 600, 400);
+    shadow.append(container);
+    const node = container.firstChild!;
+    const seen: unknown[] = [];
+    (document as unknown as { caretPositionFromPoint: unknown }).caretPositionFromPoint = (
+      x: number,
+      _y: number,
+      options?: unknown,
+    ) => {
+      seen.push(options);
+      return { offsetNode: node, offset: Math.round((x - LEFT) / CHAR_W) };
+    };
+    const onSelectionStart = vi.fn();
+    const driver = new SelectionDriver(canvas, container, { onSelectionStart, onSelectionEnd: vi.fn() }, {
+      touch: true,
+    });
+    driver.enable();
+
+    // seen from `document` the target is the host: the composed path has the container
+    const down = new MouseEvent("pointerdown", { bubbles: true, composed: true, cancelable: true, clientX: x(6), clientY: 20 });
+    Object.defineProperties(down, {
+      pointerId: { value: 1 },
+      pointerType: { value: "touch" },
+      isPrimary: { value: true },
+    });
+    container.dispatchEvent(down);
+    expect(onSelectionStart).toHaveBeenCalledTimes(1);
+    // the shadow root is handed to the caret lookup
+    expect(seen[0]).toEqual({ shadowRoots: [shadow] });
+    driver.destroy();
+  });
+});
