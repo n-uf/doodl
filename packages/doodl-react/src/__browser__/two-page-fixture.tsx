@@ -64,6 +64,8 @@ export interface FixtureState {
    * a viewer stacks its pages in one shared scroller; null: no scroller.
    */
   scrollerHeight: number | null;
+  /** The document's history at creation: `false` for a host that keeps its own undo (default: a history). */
+  history?: false;
 }
 
 export interface TwoPageFixtureProps extends FixtureState {
@@ -161,12 +163,13 @@ function Page(props: {
 }
 
 export function TwoPageFixture(props: TwoPageFixtureProps): React.ReactElement {
-  const { scale, tool, page1, text, positioned, scrollerHeight, controllerRefs, docRef, log } =
+  const { scale, tool, page1, text, positioned, scrollerHeight, history, controllerRefs, docRef, log } =
     props;
   const [shapes, setShapes] = useState<Map<string, DrawShape[]>>(() => new Map());
   const doc = useAnnotationDocument({
     tool,
     shapes,
+    history,
     onShapesChange: (pageId, next, meta) => {
       log.push({ page: Number(pageId) as PageNumber, shapes: next, meta });
       setShapes((prev) => new Map(prev).set(pageId, next));
@@ -278,6 +281,7 @@ export async function mountTwoPageFixture(
     text: initial.text ?? false,
     positioned: initial.positioned ?? false,
     scrollerHeight: initial.scrollerHeight ?? null,
+    history: initial.history,
   };
 
   const render = (): void => {
