@@ -1016,26 +1016,63 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (tool === "highlight") {
       setState("highlighting");
     } else {
-      session = startDrawSession({
-        doc,
-        root,
-        tool,
-        color: colors.draw,
-        onDone: commit,
-        onMessage: (text) => (dock.message(text), announce(text)),
-        onEdit: editMarks,
-        onSelect: markSelected,
-        onNext: drawNext,
-        reproject: () => (session ? marksOf(markedNotes()) : undefined),
-      });
+      openSession(tool);
       setState("drawing");
       if (tool === "select") loadMarks(adjusting ? [adjusting] : []);
     }
     dock.focusTool(tool);
   }
 
+  /** The canvas and the core, starting with this tool (a drawing tool, or Select). */
+  function openSession(start: DrawTool): void {
+    session = startDrawSession({
+      doc,
+      root,
+      tool: start,
+      color: colors.draw,
+      onDone: commit,
+      onMessage: (text) => (dock.message(text), announce(text)),
+      onEdit: editMarks,
+      onSelect: markSelected,
+      onNext: drawNext,
+      reproject() {
+        if (!session) return undefined;
+        const shapes = marksOf(markedNotes());
+        // The page scrolled or reflowed: the box of a note being written stays beside its mark.
+        const box = pending && state === "commenting" ? shapesBox(shapes) : undefined;
+        if (box) commentField?.follow(box);
+        return shapes;
+      },
+    });
+  }
+
+  /**
+   * A tool picked (the dock, or its key) while a note's box is open: the tool for the next mark changes, and the box stays
+   * open with the note unsaved (it is saved when the next mark starts, see `drawNext`). A drawing tool: a press off the
+   * mark starts the next mark; Select: it starts nothing; Highlight: the page has the presses, and the next selection of
+   * text is the next note. A note that is a highlight has no canvas, so the tool gets one (but Highlight needs none).
+   */
+  function pickWhileWriting(next: AddTool): void {
+    if (!pending || next === tool) return;
+    tool = next;
+    if (next !== "select") drawTool = next;
+    if (next === "highlight" && pending.kind === "highlight") closeSession();
+    else {
+      if (!session) openSession(next === "highlight" ? "select" : (next as DrawTool));
+      if (next !== "highlight" && next !== "select") {
+        session!.setTool(next as DrawTool);
+        session!.setColor(colors.draw);
+      }
+      session!.setOffMark(next === "highlight" ? "page" : next === "select" ? "none" : "next");
+    }
+    syncDock();
+    // A click on the dock took the focus from the field: the person goes on typing (a key does not: the next key is a tool's).
+    if (dock.bar.contains(root.activeElement)) commentField?.focus();
+  }
+
   function pickTool(next: AddTool): void {
-    if (!adding || state === "commenting") return;
+    if (!adding) return;
+    if (state === "commenting") return pickWhileWriting(next);
     const was = tool;
     if (next === was && next === "select") return dock.focusTool(next);
     tool = next;
@@ -1182,7 +1219,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
     if (!range || [doc.activeElement, deepActive(doc), range.startContainer, range.endContainer].some((target) => isEditable(doc, target, false))) return;
     // The selection the box in front of the person was made from (still there after a drag of the box, say): not a new one.
+    // (Not shown by a test: Chromium keeps no selection across a drag of the box, so the guard is read, not run. The ranges
+    // are compared by their ends, not with `compareBoundaryPoints`, which throws for ranges in different shadow roots.)
     if (state === "commenting" && pendingRange && sameRange(range, pendingRange)) return;
+    // (The range is live: the box takes the focus when it opens, and that may move it. This copy is what is kept.)
+    const kept = range.cloneRange();
     // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is made on.
     changePath(pagePath(win.location));
 
@@ -1197,17 +1238,21 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // note, and must not follow the link or run the page's handler.
       cancelNextClick();
       if (state === "commenting") {
-        addPending(commentField?.value() ?? "", () => setState("highlighting"));
+        addPending(commentField?.value() ?? "", () => {
+          // (A drawing's box left open by picking Highlight: its canvas goes with it.)
+          closeSession();
+          setState("highlighting");
+        });
         // (A path change that waited for the box may have ended the session with it: no next note then.)
         if ((state as OverlayState) !== "highlighting") return;
       }
       review(newNote(nearestElement(range), target, [], quote.exact, colors.highlight), rect);
-      pendingRange = range.cloneRange();
+      pendingRange = kept;
     }
   }
-  /** The same text selected: both ends are the same. */
+  /** The same text selected: both ends are the same node and offset (read directly: no `compareBoundaryPoints`, which throws across shadow roots). */
   const sameRange = (a: Range, b: Range): boolean =>
-    a.compareBoundaryPoints(a.START_TO_START, b) === 0 && a.compareBoundaryPoints(a.END_TO_END, b) === 0;
+    a.startContainer === b.startContainer && a.startOffset === b.startOffset && a.endContainer === b.endContainer && a.endOffset === b.endOffset;
 
   /** Takes the one click that follows a mouse-up that made a highlight (a capture listener on the window, only for a moment). */
   let dropClick: (() => void) | undefined;
@@ -1271,7 +1316,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       );
       // The next mark can start while the note is written: a press that is not on the mark or its handles saves this note
       // and draws the next one (see `drawNext`).
-      session.drawOn(true);
+      session.setOffMark("next");
     }
     commentField = openCommentField({
       doc,
@@ -1312,14 +1357,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * draws with that very press): the note is added as it is, with what is typed so far (an empty comment too, which every
    * view of the notes shows as "(no comment)"), and the session is back to drawing.
    */
-  function drawNext(): void {
-    if (unmounted || state !== "commenting" || !adding || !session) return;
+  function drawNext(): boolean {
+    if (unmounted || state !== "commenting" || !adding || !session || !pending) return false;
     addPending(commentField?.value() ?? "", () => {
       // The saved mark is the layer's again, and the canvas is the next mark's.
       shownIds = new Set();
       layer.hideMarks(shownIds);
       setState("drawing");
     });
+    return true;
   }
 
   /** Where marks (viewport px) belong on the page: their anchor element and target, the marks in anchor px, and the words under them. */
@@ -1616,15 +1662,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
       // overlay was mounted.
       if (fieldOpen || inList) event.stopImmediatePropagation();
-      if (ownKey(event, true) || historyKey(event, origin) || fieldOpen) return;
+      // (With a note's box open the tool keys are the exception: from the dock or the box's buttons, not from its field.)
+      const toolKeys = state === "commenting" && !inList && !isEditable(doc, origin);
+      if (ownKey(event, true) || historyKey(event, origin) || (fieldOpen && !toolKeys)) return;
     } else if (event.key === "Escape" && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
       if (ownKey(event, false)) return;
     }
     if (!inside && historyKey(event, origin)) return;
-    // While adding: P, O, B and H pick the tool, 1 to 6 the colour (bare keys, with the focus not in a field).
-    if (adding && (state === "drawing" || state === "highlighting") && isBareKey(event) && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
+    // While adding: V, H, B, O and P pick the tool, 1 to 6 the colour (bare keys, with the focus not in a field). With a
+    // note's box open only the tools (the colour of that note is its own), and never from the box's field: typing is text.
+    if (adding && (state === "drawing" || state === "highlighting" || state === "commenting") && isBareKey(event) && focusIsOurs(doc, host, root) && !isEditable(doc, origin)) {
       const found = ADD_TOOLS.find((entry) => entry.key === event.key.toLowerCase());
-      const at = found ? -1 : colorIndexOf(event);
+      const at = found || state === "commenting" ? -1 : colorIndexOf(event);
       if (found || at >= 0) {
         event.preventDefault();
         event.stopPropagation();
