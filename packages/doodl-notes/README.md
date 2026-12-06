@@ -212,13 +212,18 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   mark (to the right of it, or below it when the page has no room), in the look of doodl's Text tool: 16 px sans-serif,
   wrapped at 220 px. It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
   card. A note with no comment (or blanks only) shows none, and neither does the note whose comment box or card is open
-  (its comment is in the box). The text is above the page and the notes' marks, and below the pins. A **click** selects the
+  (its comment is in the box). The text is above the page and the notes' marks, and below the pins at rest and with
+  Select (with another tool adding, it is above the drawing layer, so a press on it is its own). A text below its mark
+  that would run past the end of the page, the window or its scroller is lined up with that edge. A **click** selects the
   text (dashed bounds and four square corner handles), and a press on it is its own: while notes are added it does not
   start the next mark, and nothing outside its box takes a press. **Drag** moves it within the same zone as the pin
   (the mark's box grown by 48 px, and on screen); **drag a corner handle** to scale the font (the opposite corner stays,
   from half size to 8 times). **Double click** (or Enter on the focused text) edits the comment in place: Esc drops
   the edit, a click away (any press outside the text) or Ctrl/⌘+Enter saves it, and keys typed there are text (no tool or
-  colour key acts, no key reaches the page); a route change of a single-page app saves it too. The focus goes back to
+  colour key acts, and, while doodl's shortcuts are on, no key reaches the page: with the person's shortcuts off the
+  page's capture listeners still see the keys, as with the comment box). A route change of a single-page app does not
+  end the edit: it stays open, and when it ends it is saved under the old path before the new path's notes are shown.
+  The focus goes back to
   the text when the edit ends with Esc or Ctrl/⌘+Enter. The focused text is named "Note N text: <comment>" and offers
   Enter (`aria-keyshortcuts`). A move, a resize and an edit are each one step of the history. The place and size are stored with
   the note as the optional `label: { dx, dy, scale }` (the offset from the default place in the units of the marks, and
