@@ -43,7 +43,8 @@ jobs:
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.58 cannot install
     # a browser on. Unpin once Playwright supports it.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Measured: develop takes 9m25s in all, the doodl-notes e2e step alone 8-9 min; 10 min cancelled a run.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
