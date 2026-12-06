@@ -325,6 +325,8 @@ export class Doodl {
     if (this._readOnly && this._tool !== "select") {
       this._tool = "select";
     }
+    // A tool chosen at creation gets its cursor too (a tool change sets it; Select is left to the host's own).
+    if (this._tool !== "select") this._updateCursor();
 
     // Create drawing controllers
     this._controllers = {
