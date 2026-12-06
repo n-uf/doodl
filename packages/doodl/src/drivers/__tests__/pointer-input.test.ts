@@ -48,6 +48,10 @@ function pointer(type: string, x: number, y: number, p: Ptr = {}): MouseEvent {
 const log: string[] = [];
 let driver: MouseDriver | undefined;
 
+/**
+ * `ownsTouch` turns touch and pen on (the default here, owning every touch);
+ * pass `{ ownsTouch: undefined }` for a driver that looks at no pointer event.
+ */
 function setup(options: MouseDriverOptions = {}): HTMLCanvasElement {
   const canvas = createCanvas();
   const at = (name: string) => (p?: Point) =>
@@ -62,7 +66,7 @@ function setup(options: MouseDriverOptions = {}): HTMLCanvasElement {
       onHover: at("hover"),
       onCancel: at("cancel"),
     },
-    options
+    { ownsTouch: () => true, ...options }
   );
   return canvas;
 }
@@ -265,5 +269,109 @@ describe("the mouse events a touch leaves behind", () => {
     window.dispatchEvent(pointer("pointerup", 10, 10, { type: "mouse" }));
     window.dispatchEvent(mouse("mouseup", 10, 10));
     expect(log).toEqual(["start 10,10", "end 10,10"]);
+  });
+});
+
+describe("without ownsTouch (the default): no touch or pen handling, as before", () => {
+  const mouse = (type: string, x: number, y: number) =>
+    new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+
+  test("pointer events of a finger reach no callback; its mouse events do", () => {
+    const canvas = setup({ ownsTouch: undefined });
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 30, 30));
+    window.dispatchEvent(pointer("pointerup", 30, 30));
+    expect(log).toEqual([]);
+    // what a browser sends after a tap: handled as the mouse always was
+    canvas.dispatchEvent(mouse("mousedown", 30, 30));
+    window.dispatchEvent(mouse("mouseup", 30, 30));
+    expect(log).toEqual(["start 30,30", "end 30,30"]);
+  });
+
+  test("a touch move is never stopped from scrolling", () => {
+    const canvas = setup({ ownsTouch: undefined });
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    canvas.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+  });
+});
+
+describe("a mouse and a finger at once (a touch laptop)", () => {
+  const mouse = (type: string, x: number, y: number) =>
+    new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+
+  test("a finger that lands during a mouse drag does not break it", () => {
+    const canvas = setup();
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10, { id: 1, type: "mouse" }));
+    canvas.dispatchEvent(mouse("mousedown", 10, 10));
+    canvas.dispatchEvent(pointer("pointerdown", 200, 200, { id: 5, type: "touch" }));
+    window.dispatchEvent(pointer("pointerup", 205, 205, { id: 5, type: "touch" }));
+    window.dispatchEvent(mouse("mousemove", 50, 50));
+    window.dispatchEvent(mouse("mouseup", 60, 60));
+    expect(log).toEqual(["start 10,10", "move 50,50", "end 60,60"]);
+    expect(driver!.isActive()).toBe(false);
+  });
+
+  test("a mouse press during a finger gesture does not break it", () => {
+    const canvas = setup();
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10, { id: 5, type: "touch" }));
+    canvas.dispatchEvent(pointer("pointerdown", 99, 99, { id: 1, type: "mouse" }));
+    canvas.dispatchEvent(mouse("mousedown", 99, 99));
+    window.dispatchEvent(mouse("mouseup", 99, 99));
+    expect(driver!.isActive()).toBe(true);
+    window.dispatchEvent(pointer("pointermove", 20, 20, { id: 5, type: "touch" }));
+    window.dispatchEvent(pointer("pointerup", 30, 30, { id: 5, type: "touch" }));
+    expect(log).toEqual(["start 10,10", "move 20,20", "end 30,30"]);
+  });
+
+  test("a finger's end does not end a mouse gesture that began after it", () => {
+    const canvas = setup({ ownsTouch: () => false });
+    // an unowned finger is only a tap candidate: it never made the driver active
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10, { id: 5, type: "touch" }));
+    canvas.dispatchEvent(pointer("pointerdown", 99, 99, { id: 1, type: "mouse" }));
+    canvas.dispatchEvent(mouse("mousedown", 99, 99)); // refused: a finger is down
+    window.dispatchEvent(pointer("pointerup", 300, 300, { id: 5, type: "touch" }));
+    expect(log).toEqual([]);
+    expect(driver!.isActive()).toBe(false);
+  });
+});
+
+describe("cancel() during a touch (Escape, a tool change)", () => {
+  const touchMove = () => new Event("touchmove", { bubbles: true, cancelable: true });
+
+  test("the rest of that finger's moves still do not scroll, until it lifts", () => {
+    const canvas = setup();
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    driver!.cancel();
+    // the gesture draws nothing more ...
+    window.dispatchEvent(pointer("pointermove", 20, 20));
+    expect(log).toEqual(["start 10,10"]);
+    // ... but its scroll stays blocked
+    const during = touchMove();
+    canvas.dispatchEvent(during);
+    expect(during.defaultPrevented).toBe(true);
+    // a second cancel() does not lift the block
+    driver!.cancel();
+    const again = touchMove();
+    canvas.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(true);
+
+    window.dispatchEvent(pointer("pointerup", 20, 20));
+    const after = touchMove();
+    canvas.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    expect(log).toEqual(["start 10,10"]); // no end, no cancel
+  });
+
+  test("a pointercancel after cancel() lifts the block too", () => {
+    const canvas = setup();
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    driver!.cancel();
+    window.dispatchEvent(pointer("pointercancel", 10, 10));
+    const move = touchMove();
+    canvas.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+    expect(log).toEqual(["start 10,10"]);
   });
 });
