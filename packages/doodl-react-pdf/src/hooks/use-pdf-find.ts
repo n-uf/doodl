@@ -27,6 +27,7 @@
 import {
   findTextInTextLayerDetailed,
   type DrawShape,
+  type FindTextAccept,
   type RectShape,
   type ShapeStyle,
 } from "@n-uf/doodl";
@@ -91,6 +92,15 @@ export interface UsePdfFindOptions {
    * (default: 50). Pages cut short are listed in `truncatedPages`.
    */
   maxMatchesPerPage?: number;
+  /**
+   * A host's test every candidate must pass, passed to each page's
+   * `findTextInTextLayerDetailed` as `accept` (default: none). Asked with the
+   * page's searched string and the candidate's UTF-16 offsets, before
+   * overlapping candidates merge and before any box is computed. Read when a
+   * search runs, like `getTextLayer`: a new function is used from the next
+   * search on and does not start one (call `refresh()` for that).
+   */
+  accept?: FindTextAccept;
   /** Style for non-active match highlights (default: amber fill, no stroke) */
   matchStyle?: ShapeStyle;
   /** Style for the active match highlight (default: stronger amber + stroke) */
@@ -341,6 +351,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     wholeWord: wholeWordProp,
     debounceMs = DEFAULT_DEBOUNCE_MS,
     maxMatchesPerPage = DEFAULT_MAX_MATCHES_PER_PAGE,
+    accept,
     matchStyle = DEFAULT_MATCH_STYLE,
     activeMatchStyle = DEFAULT_ACTIVE_MATCH_STYLE,
   } = options;
@@ -363,12 +374,14 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   const getScaleRef = useRef(getScale);
   const maxMatchesRef = useRef(maxMatchesPerPage);
   const debounceMsRef = useRef(debounceMs);
+  const acceptRef = useRef(accept);
   useLayoutEffect(() => {
     pagesRef.current = pages;
     getTextLayerRef.current = getTextLayer;
     getScaleRef.current = getScale;
     maxMatchesRef.current = maxMatchesPerPage;
     debounceMsRef.current = debounceMs;
+    acceptRef.current = accept;
   });
   const queryRef = useRef("");
   /** The user's place in the results (see resolveActive). */
@@ -521,6 +534,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
             ignoreCase: !caseSensitiveRef.current,
             maxMatches: maxMatchesRef.current,
             matchMode: wholeWordRef.current ? "word" : "substring",
+            accept: acceptRef.current,
           });
           if (found.truncated) truncatedPages.push(page);
           if (found.matches.length > 0) {
