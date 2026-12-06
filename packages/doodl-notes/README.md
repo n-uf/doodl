@@ -113,7 +113,9 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    mark's corner while Select is on, clear of the top-left handle); picking another mark, or Escape, closes it. The note
    is anchored where its mark is when you let go, so it is found there again, and a change survives a reload. Escape
    deselects (a second Escape ends the session). While nothing is being added the marks never take a click: the page
-   gets it.
+   gets it. While notes are being added (also with a comment box open) a press on the page is the overlay's: with a
+   drawing tool it draws (and adds the open note), with Select it does nothing; the page is usable between sessions.
+   With Highlight the page gets the presses, as text is selected on it.
    **The cursor** says what a press would do. With Select: the arrow over empty page (the canvas covers it), `move` over
    a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is
    moved (a resize keeps its handle's) and the pointer over a pin. Pen: a small ring (dark, with a white halo, its centre where the ink starts). Box and Oval: the crosshair. Highlight: the page's
