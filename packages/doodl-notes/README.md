@@ -95,7 +95,11 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    its handles, so it can be moved (drag it) or resized (drag a handle) before you add the note; the comment box follows
    it, and so does the pin. Keys typed right after the mouse-up go into the comment, with no tool switching. Type a comment and press "Add note" (the
    main button, on the right; or Ctrl/Cmd+Enter), and you are back to drawing the next one, with the same tool and
-   colour: no need to touch the dock between notes. "Discard" (on the left; or Escape) drops the mark. **Done**, the
+   colour: no need to touch the dock between notes. You can also go on without it: while a comment box is open, a press
+   on the page outside the mark and its handles starts the next mark at once (and, with Highlight, so does selecting
+   more text). That one gesture adds the note before it as it is, with what you typed so far (an empty comment too: it
+   shows as "(no comment)" in the list, the note's box and the agent brief), as one step of Undo, and draws the next
+   mark. Dragging the mark or its handles still moves or resizes it, and a click in the box edits. "Discard" (on the left; or Escape) drops the mark. **Done**, the
    toggle key, or Escape while no comment box is open, ends the session (Done and the toggle key keep a comment that was
    typed, and drop an empty one); Escape steps back one level at a time (the comment box, then the session). In
    Highlight, the mouse-up that makes a note also takes the click that follows it, so a link or a card under the
