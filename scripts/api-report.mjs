@@ -99,7 +99,8 @@ export const COLLISION_ALLOWLIST = [
  * Source: round-1 council design Q1c (render-only 11 kB, createDoodl set 30 kB).
  * The owner raised the createDoodl budget to 32 kB on 2026-12-04, for the erase
  * fix (a partly erased text highlight keeps whole words), the edit API and the
- * planned core stages.
+ * planned core stages. The owner raised it again, to 32.5 kB, for touch and pen
+ * input (2026-12-05).
  */
 const CORE_SIZE_BUDGETS = [
   {
@@ -110,7 +111,7 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createDoodl",
     names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 32_000,
+    maxGzipBytes: 32_500,
   },
 ];
 
