@@ -28,7 +28,8 @@ export const FREEHAND_MODULE: ShapeModule<FreehandShape> = {
       shape.points,
       shape.closed,
       shape.style.strokeWidth,
-      tolerance
+      tolerance,
+      shape.pathMode
     ),
   getBounds: getFreehandBounds,
   getPosition: getFreehandPosition,
