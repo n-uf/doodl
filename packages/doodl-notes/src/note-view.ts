@@ -188,8 +188,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   function show(): void {
     form?.destroy();
     form = undefined;
-    text.textContent = note.comment || "(no comment)";
-    text.classList.toggle("muted", !note.comment);
+    // (A comment of blanks only is none, as in the agent brief.)
+    const none = note.comment.trim() === "";
+    text.textContent = none ? "(no comment)" : note.comment;
+    text.classList.toggle("muted", none);
     layout(text);
   }
   function startEdit(): void {

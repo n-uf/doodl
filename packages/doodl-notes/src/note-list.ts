@@ -87,7 +87,7 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
         { type: "button", className: "quiet pick", onclick: () => onPick(note.id) },
         dot,
         el(doc, "b", { textContent: String(index + 1) }),
-        el(doc, "span", { className: "snip", textContent: note.comment || "(no comment)" }),
+        el(doc, "span", { className: "snip", textContent: note.comment.trim() === "" ? "(no comment)" : note.comment }),
         ...(state ? [el(doc, "span", { className: "muted", textContent: state })] : []),
       );
       const trash = deletable(note)
