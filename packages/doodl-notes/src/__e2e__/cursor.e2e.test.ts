@@ -4,7 +4,8 @@
  * an element that lets the pointer through is not on top):
  * - Select: the arrow over empty page, `move` over a mark, the resize cursor of each handle of the selected mark
  *   (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is moved (a resize keeps its handle's), the pointer over a pin;
- * - Pen, Box, Oval: the crosshair, over the page, a mark and a pin alike;
+ * - Pen: a small ring (an SVG cursor, the crosshair its fallback); Box, Oval: the crosshair; over the page, a mark and a
+ *   pin alike;
  * - Highlight: nothing of the overlay is under the pointer, so the page's own cursor (the text cursor over text);
  * - at rest: the page's own cursors; a pin is `grab` (the person's own, which is dragged) and the dock's grips too, the
  *   dock's buttons the pointer, and `grabbing` while a grip is dragged;
@@ -176,8 +177,12 @@ describe("the cursor of every tool and state", () => {
     expect(errors).toEqual([]);
   });
 
+  /** The Pen's ring: an SVG `url(...)` cursor with the crosshair as its fallback (and its hotspot at the centre, 8 8). */
+  const RING = /^url\("data:image\/svg\+xml,.*"\) 8 8, crosshair$/;
+
   for (const [tool, name] of [["freehand", "Pen"], ["rect", "Box"], ["ellipse", "Oval"]] as const) {
-    it(`${name}: the crosshair over the page, over a mark and over a pin`, async () => {
+    const ring = tool === "freehand";
+    it(`${name}: ${ring ? "the ring" : "the crosshair"} over the page, over a mark and over a pin`, async () => {
       const { page, errors } = await open();
       const corners = await oneNote(page);
       await startAdding(page);
@@ -190,10 +195,15 @@ describe("the cursor of every tool and state", () => {
         ["a pin", pin.x + pin.width / 2, pin.y + pin.height / 2],
         ["a link of the page", ...(await centreOf(cta(page)))],
       ] as const) {
-        expect(await at(page, x, y), what).toMatchObject({ cursor: "crosshair", overlay: true });
+        const seen = await at(page, x, y);
+        expect(seen.overlay, what).toBe(true);
+        if (ring) expect(seen.cursor, what).toMatch(RING);
+        else expect(seen.cursor, what).toBe("crosshair");
       }
-      // (The canvas's own style sheet gives it the crosshair; the core's tool changes only repeat it.)
-      expect(await page.locator(".draw").evaluate((canvas) => getComputedStyle(canvas).cursor)).toBe("crosshair");
+      // (The canvas's own style sheet gives it the crosshair; the core's tool change repeats it, or, for the Pen, sets the ring.)
+      const canvasCursor = await page.locator(".draw").evaluate((canvas) => getComputedStyle(canvas).cursor);
+      if (ring) expect(canvasCursor).toMatch(RING);
+      else expect(canvasCursor).toBe("crosshair");
       expect(errors).toEqual([]);
     });
   }
