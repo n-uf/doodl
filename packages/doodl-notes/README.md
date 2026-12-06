@@ -82,7 +82,7 @@ only, each one a square button with its name as its tooltip and its accessible n
 dots) that moves it; **+** (Add note, the one filled button; its tooltip names the key); **↶** and **↷** (Undo and Redo,
 see "Undo and redo"); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
-notes, **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) and
+notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) and
 **▾** for the rest (a "⋯" menu when there are none).
 
 1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
@@ -207,6 +207,21 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   as the optional `pin: { dx, dy }` (px from where the pin sits by default, the mark's top-left corner, in the same
   units as the marks, so it scales with them), and kept by export, import and share links. Files and links without it
   load as before, and a value that is not two sane numbers is dropped. In the shared read-only view pins do not move.
+- **A note's text on the page** (the dock's **Show note text** switch, off until you turn it on, remembered per site in
+  the overlay's settings, no key): each saved note's comment is shown as frameless text in the note's colour beside its
+  mark (to the right of it, or below it when the page has no room), in the look of doodl's Text tool: 16 px sans-serif,
+  wrapped at 220 px. It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
+  card. A note with no comment (or blanks only) and the note whose comment box is open show none. A **click** selects the
+  text (dashed bounds and four square corner handles), and a press on it is its own: while notes are added it does not
+  start the next mark, and nothing outside its box takes a press. **Drag** moves it within the same zone as the pin
+  (the mark's box grown by 48 px, and on screen); **drag a corner handle** to scale the font (the opposite corner stays,
+  from half size to 8 times). **Double click** (or Enter on the focused text) edits the comment in place: Esc drops
+  the edit, a click away or Ctrl/⌘+Enter saves it, and keys typed there are text (no tool or colour key acts, no key
+  reaches the page). A move, a resize and an edit are each one step of the history. The place and size are stored with
+  the note as the optional `label: { dx, dy, scale }` (the offset from the default place in the units of the marks, and
+  the size factor of the font), kept by export, import and share links; files and links without it load as before, and
+  a field that is not a sane number is dropped. In the shared read-only view the text is shown, and cannot be selected,
+  moved or edited.
 - **Keys:** with a grip focused (tab to it; `role="button"`, named "Move the notes bar" or "Move this box"), the arrow
   keys move its piece by 16 px, 64 with Shift; on the dock's grip Home and Enter put it back, and on the others Home,
   Enter and Space do nothing (and do not scroll the page). The keys, and Esc during a drag, are read only on the
