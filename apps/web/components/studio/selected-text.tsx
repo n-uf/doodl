@@ -33,7 +33,7 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
     if (lastKey.current !== docKey) {
       lastKey.current = docKey;
       seen.current = ids;
-      setRecent(null); // eslint-disable-line react-hooks/set-state-in-effect
+      setRecent(null);
       return;
     }
     const before = seen.current;
@@ -43,7 +43,7 @@ export function SelectedText({ api }: { api: StudioApi }): React.ReactElement | 
     // only while a drawing tool is active: marks that come back (an undone delete, a loaded file) or pieces the eraser
     // leaves are not "just drawn"
     const drawing = toolRef.current !== "select" && toolRef.current !== "text-unhighlight";
-    if (added && ids.size > before.size && drawing) setRecent(added); // eslint-disable-line react-hooks/set-state-in-effect
+    if (added && ids.size > before.size && drawing) setRecent(added);
     else setRecent((r) => (r && ids.has(r.shape.id) ? (entries.find((e) => e.shape.id === r.shape.id) ?? null) : null));
   }, [entries, docKey]);
   const selectedId = selected?.shape.id ?? null;
