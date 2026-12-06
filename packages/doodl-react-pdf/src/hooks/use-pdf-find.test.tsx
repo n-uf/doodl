@@ -457,6 +457,35 @@ describe("usePdfFind", () => {
     expect(word.hook.current.matches).toHaveLength(3);
   });
 
+  it("passes accept to each page's search, with the page's searched string and the candidate's offsets", async () => {
+    const layers: Layers = { 1: makeTextLayer("a a a"), 2: makeTextLayer("US$10") };
+    const calls: [string, number, number][] = [];
+    // A host's rule: drop a candidate that starts at 0
+    const accept = (text: string, start: number, end: number) => {
+      calls.push([text, start, end]);
+      return start !== 0;
+    };
+    const { hook } = setup(layers, { accept });
+    act(() => hook.current.setQuery("a a"));
+    await elapse(DEBOUNCE);
+    expect(calls).toEqual([
+      ["a a a", 0, 3],
+      ["a a a", 2, 5],
+    ]);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex, m.text])).toEqual([[1, 2, "a a"]]);
+
+    act(() => hook.current.setQuery("$10"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex, m.text])).toEqual([[2, 2, "$10"]]);
+  });
+
+  it("without accept, overlapping candidates still merge as before", async () => {
+    const { hook } = setup({ 1: makeTextLayer("a a a") });
+    act(() => hook.current.setQuery("a a"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => [m.startIndex, m.text])).toEqual([[0, "a a a"]]);
+  });
+
   it("clear() drops results and cancels a pending search", async () => {
     const layers: Layers = { 1: makeTextLayer("foo") };
     const { hook } = setup(layers);
