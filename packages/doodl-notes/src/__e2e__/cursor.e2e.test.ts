@@ -9,7 +9,8 @@
  * - Highlight: nothing of the overlay is under the pointer, so the page's own cursor (the text cursor over text);
  * - at rest: the page's own cursors; a pin is `grab` (the person's own, which is dragged) and the dock's grips too, the
  *   dock's buttons the pointer, and `grabbing` while a grip is dragged;
- * - a note being written: the page's own cursors, and `move` over the mark.
+ * - a note being written: the drawing tool's cursor over empty page (a press there starts the next mark), and `move` over
+ *   the mark.
  * See `vitest.e2e.config.ts` for how to run it.
  */
 import { chromium } from "playwright";
@@ -299,7 +300,7 @@ describe("the cursor of every tool and state", () => {
     expect(errors).toEqual([]);
   });
 
-  it("a note being written: the page's own cursors, and move over the mark", async () => {
+  it("a note being written (Box): the tool's crosshair over empty page, move over the mark", async () => {
     const { page, errors } = await open();
     await startAdding(page);
     await pick(page, "rect");
@@ -307,11 +308,25 @@ describe("the cursor of every tool and state", () => {
     await drawBox(page, corners);
     await waitState(page, "commenting");
     await frames(page);
-    // The page stays usable (the canvas lets presses through): its own cursor over empty page, move over the mark.
-    const free = await at(page, 700, 60);
-    expect(free.overlay).toBe(false);
+    // The canvas takes the presses of a note being written (a press off the mark starts the next mark): over empty page the
+    // cursor is the drawing tool's, move over the mark.
+    expect(await at(page, 700, 60)).toMatchObject({ overlay: true, cursor: "crosshair" });
     expect(await at(page, corners.x1, (corners.y1 + corners.y2) / 2)).toMatchObject({ cursor: expect.stringMatching(/^(move|ew-resize)$/), overlay: true });
     expect(await at(page, corners.x1 + 30, corners.y1)).toMatchObject({ cursor: "move", overlay: true });
+    expect(errors).toEqual([]);
+  });
+
+  it("a note being written (Pen): the ring over empty page, so the core's cursor reaches the page there", async () => {
+    const { page, errors } = await open();
+    await startAdding(page);
+    await pick(page, "freehand");
+    const corners = await around(cta(page), 12);
+    await drawBox(page, corners);
+    await waitState(page, "commenting");
+    await frames(page);
+    const free = await at(page, 700, 60);
+    expect(free.overlay).toBe(true);
+    expect(free.cursor).toMatch(RING);
     expect(errors).toEqual([]);
   });
 });
