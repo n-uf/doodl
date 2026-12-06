@@ -275,7 +275,8 @@ export class SelectionDriver {
 
   private _handleMouseDown(e: MouseEvent): void {
     // The copy of a touch or pen press: the pointer events made its selection
-    if (this._touched) return;
+    // (default prevented: a pen would otherwise start a native selection too)
+    if (this._touched) return e.preventDefault();
     this._begin(e);
   }
 
