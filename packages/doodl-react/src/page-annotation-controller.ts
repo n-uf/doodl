@@ -73,6 +73,7 @@ export class PageAnnotationController {
 
   // Options
   private _mergeHighlights: boolean;
+  private _selectionOptions: PageAnnotationControllerOptions["selectionOptions"];
   private _readOnly: boolean;
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
@@ -93,6 +94,7 @@ export class PageAnnotationController {
     this._tool = options.initialTool ?? "select";
     this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
     this._mergeHighlights = options.mergeHighlights ?? true;
+    this._selectionOptions = options.selectionOptions;
     this._readOnly = options.readOnly ?? false;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
@@ -144,6 +146,7 @@ export class PageAnnotationController {
         textLayer: this._textLayer,
         backgroundColor: "transparent",
         mergeHighlights: this._mergeHighlights,
+        selectionOptions: this._selectionOptions,
         enablePing: this._enablePing,
         defaultActivationAnimation: this._defaultActivationAnimation,
         syncPageSize: false,
@@ -156,6 +159,7 @@ export class PageAnnotationController {
         initialStyle: this._style,
         scale: this._scale, // CRITICAL: Pass scale for correct coordinate handling
         mergeHighlights: this._mergeHighlights,
+        selectionOptions: this._selectionOptions,
         readOnly: this._readOnly,
         enablePing: this._enablePing,
         defaultActivationAnimation: this._defaultActivationAnimation,
