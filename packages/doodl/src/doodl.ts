@@ -48,6 +48,7 @@ import {
   DEFAULT_TEXT_TOOL_STYLE,
   EllipseController,
   enforceShapeBounds,
+  SelectController,
   extractShapeText,
   filterPersistedShapes,
   filterSelectableShapes,
@@ -373,6 +374,8 @@ export class Doodl {
         onEnd: this._handleMouseEnd.bind(this),
         onDblClick: this._handleDblClick.bind(this),
         onHover: this._handleMouseHover.bind(this),
+        // The browser took a touch or pen gesture (or the system did)
+        onCancel: this._cancelCurrentOperation.bind(this),
       },
       {
         scale,
@@ -381,8 +384,10 @@ export class Doodl {
         // The size the render driver recorded, not canvas.width / dpr: the
         // buffer is Math.round(logical * dpr), inexact at fractional ratios.
         getLogicalSize: () => this._renderDriver.getDimensions(),
+        ownsTouch: this._ownsTouch.bind(this),
       }
     );
+    this._updateTouchAction();
 
     // Create keyboard driver (Escape still useful in readOnly; mutations gated)
     // (`keyboard: false` attaches nothing.) It acts only on keys aimed at the
@@ -592,6 +597,7 @@ export class Doodl {
    */
   destroy(): void {
     this._mouseDriver.destroy();
+    this._canvas.style.touchAction = "";
     this._keyboardDriver?.destroy();
     this._renderDriver.destroy();
     this._selectionDriver?.destroy();
@@ -1621,6 +1627,7 @@ export class Doodl {
     this._forceFullRedraw();
     this._emit("toolChange", nextTool);
     this._updateCursor();
+    this._updateTouchAction();
     this._updateSelectionDriver();
   }
 
@@ -1692,6 +1699,35 @@ export class Doodl {
   private _updateCursor(): void {
     const config = TOOL_CONFIGS[this._tool];
     this._canvas.style.cursor = config?.cursor ?? "default";
+  }
+
+  /**
+   * The canvas's `touch-action` (what the browser may do with a finger on it)
+   * by the tool. Drawing tools take every touch: `none`. With Select (and in
+   * readOnly) the page scrolls and zooms under a finger; a touch that lands
+   * on something to drag is claimed at the finger-down instead (`_ownsTouch`),
+   * as the browser reads `touch-action` before any script can change it.
+   */
+  private _updateTouchAction(): void {
+    this._canvas.style.touchAction =
+      this._readOnly || this._tool === "select"
+        ? "pan-x pan-y pinch-zoom"
+        : "none";
+  }
+
+  /**
+   * Whether a touch or pen press at `point` is ours (a draw, or a drag of
+   * what is selected) or the browser's (a scroll, a pinch): the driver asks
+   * at the finger-down.
+   */
+  private _ownsTouch(point: Point): boolean {
+    if (this._readOnly) return false; // nothing to drag: a tap still selects
+    if (this._tool !== "select") return true;
+    const select = this._controllers["select"];
+    return (
+      select instanceof SelectController &&
+      select.grabsPoint(point, this._getControllerContext())
+    );
   }
 
   // ===========================================================================
@@ -1842,6 +1878,7 @@ export class Doodl {
     if (readOnly && this._tool !== "select") {
       this.setTool("select");
     }
+    this._updateTouchAction();
     this._updateSelectionDriver();
     this._forceFullRedraw();
     this._requestRender();
