@@ -63,9 +63,9 @@ function getCachedPath(
     path = new Path2D();
     buildMarkerPath(path, x, y, width, height, seed, waveIntensity);
 
-    // LRU-style eviction if cache is full
+    // FIFO eviction if the cache is full (a hit does not refresh its key)
     if (pathCache.size >= MAX_PATH_CACHE_SIZE) {
-      // Remove oldest entry (first key)
+      // Remove the oldest inserted entry (first key)
       const firstKey = pathCache.keys().next().value;
       if (firstKey !== undefined) {
         pathCache.delete(firstKey);
@@ -154,10 +154,11 @@ export const DEFAULT_MARKER_SETTINGS: MarkerSettings = {
 export const markerSettings: MarkerSettings = { ...DEFAULT_MARKER_SETTINGS };
 
 /**
- * Update marker settings
+ * Update marker settings (cached paths were built from the old ones: dropped)
  */
 export function setMarkerSettings(settings: Partial<MarkerSettings>): void {
   Object.assign(markerSettings, settings);
+  clearPathCache();
 }
 
 /**
@@ -165,6 +166,7 @@ export function setMarkerSettings(settings: Partial<MarkerSettings>): void {
  */
 export function resetMarkerSettings(): void {
   Object.assign(markerSettings, DEFAULT_MARKER_SETTINGS);
+  clearPathCache();
 }
 
 // =============================================================================
