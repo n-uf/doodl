@@ -5,6 +5,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import globals from "globals";
+import reactHooks from "eslint-plugin-react-hooks";
 
 export default defineConfig([
   globalIgnores(["**/dist/**", "**/node_modules/**", "**/.next/**", "**/.turbo/**", "**/coverage/**", "**/next-env.d.ts"]),
@@ -17,20 +18,25 @@ export default defineConfig([
   { files: ["**/*.{ts,tsx,mts,cts}"], extends: [tseslint.configs.recommended] },
 
   { rules: { eqeqeq: ["error", "always", { null: "ignore" }] } },
+  // `const { a: _a, ...rest } = x` drops a key on purpose. Unused arguments stay flagged: the sources mark them
+  // with their own `eslint-disable` lines.
   {
     files: ["**/*.{ts,tsx,mts,cts}"],
-    rules: {
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-          caughtErrorsIgnorePattern: "^_",
-          destructuredArrayIgnorePattern: "^_",
-          ignoreRestSiblings: true,
-        },
-      ],
-    },
+    rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] },
+  },
+
+  // The hooks rules, with the React Compiler rules of eslint-plugin-react-hooks 7: the sources already carry
+  // `eslint-disable` lines for them (react-hooks/refs, set-state-in-effect, exhaustive-deps).
+  {
+    files: ["packages/{doodl-go,doodl-react,doodl-react-pdf}/**/*.{ts,tsx}", "apps/web/**/*.{ts,tsx}"],
+    extends: [reactHooks.configs.flat.recommended],
+  },
+  // Down to warnings: these React Compiler rules flag ref reads and writes in render, setState in an effect and a
+  // test probe's outer variable (about 30 places in the hooks and components); each fix changes behaviour, so
+  // they stay visible without failing the lint. `reportUnusedDisableDirectives` keeps the sources' own disables honest.
+  {
+    files: ["packages/{doodl-go,doodl-react,doodl-react-pdf}/**/*.{ts,tsx}", "apps/web/**/*.{ts,tsx}"],
+    rules: { "react-hooks/refs": "warn", "react-hooks/set-state-in-effect": "warn", "react-hooks/globals": "warn" },
   },
 
   // Browser code: the libraries, the app and the browser tests. Config files and scripts run in Node.
@@ -39,5 +45,7 @@ export default defineConfig([
     files: ["**/*.{mjs,cjs}", "**/scripts/**", "**/*.config.*", "**/test-setup.ts"],
     languageOptions: { globals: { ...globals.node } },
   },
+  // This script's page.evaluate callbacks run in the browser.
+  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs"], languageOptions: { globals: { ...globals.browser } } },
   { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs", globals: { ...globals.node } } },
 ]);
