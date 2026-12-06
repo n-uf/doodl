@@ -12,7 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test --filter=./packages/* --filter=doodl-web",
     "check": "turbo run typecheck test",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && eslint scripts eslint.config.mjs --max-warnings 0",
     "api:update": "node ./scripts/api-report.mjs --write --all",
     "release:next-version": "node ./scripts/calendar-version-bump.mjs --dry-run",
     "version:bump": "node ./scripts/calendar-version-bump.mjs --apply"
@@ -20,6 +20,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.14.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.14.0",
     "pako": "^3.0.3",
     "turbo": "^2.8.19",
