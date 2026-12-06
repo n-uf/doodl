@@ -253,8 +253,11 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (strokeActive || frame) return;
     frame = win.requestAnimationFrame(() => {
       frame = 0;
-      if (editing()) reproject();
-      else if (!strokeActive) syncToScroll();
+      if (editing()) {
+        reproject();
+        // (The marks moved under a pointer that did not: what the canvas takes is read again.)
+        route();
+      } else if (!strokeActive) syncToScroll();
     });
   };
   // Capturing: the scroll of an element does not bubble, but a capturing listener on the window sees it (and the
@@ -314,6 +317,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (!started || destroyed) return;
     if (shapesKey() !== started.key) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
     setCursor();
+    route();
   };
   function onMouseUp(): void {
     if (gesture) finishGesture();
@@ -394,18 +398,34 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   canvas.addEventListener("mousedown", onMouseDownLate);
 
+  /** A button is down (a press that began on the page, with `page`, is a text selection going on: what takes it is not changed until it ends). */
+  let down = false;
   /** With `page`: the canvas takes only the presses on the marks and their handles, and the rest go to the page. */
   const route = (): void => {
+    if (down) return;
     canvas.style.pointerEvents = offMark === "page" && editing() && !gesture && !onMark(last) ? "none" : "";
   };
   // The pointer, while the marks are shown for editing: the cursor of what it is over, and what the canvas takes.
   const onMove = (event: MouseEvent): void => {
     last = { x: event.clientX, y: event.clientY };
+    down = event.buttons !== 0;
     if (!editing() || gesture) return;
     route();
     setCursor();
   };
   win.addEventListener("mousemove", onMove, { capture: true, passive: true });
+  const onPress = (event: MouseEvent): void => {
+    down = event.buttons !== 0;
+  };
+  // The release: a selection that ended over a mark must not leave the canvas on it, and the mark under a pointer that stays is
+  // the canvas's again at once.
+  const onRelease = (event: MouseEvent): void => {
+    last = { x: event.clientX, y: event.clientY };
+    down = false;
+    if (editing()) route();
+  };
+  win.addEventListener("mousedown", onPress, { capture: true, passive: true });
+  win.addEventListener("mouseup", onRelease, { capture: true, passive: true });
 
   const onResize = (): void => {
     const next = viewportSize(doc);
@@ -490,6 +510,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("mousemove", onMove, true);
+      win.removeEventListener("mousedown", onPress, true);
+      win.removeEventListener("mouseup", onRelease, true);
       win.removeEventListener("resize", onResize);
       doodl.destroy();
       canvas.remove();
