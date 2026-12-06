@@ -63,6 +63,14 @@ describe("the cursor of each tool on <Doodl>", () => {
     expect(await cursorOf("select")).toBe("default");
   });
 
+  it("a tool chosen at creation (initialTool) has its cursor from the start", async () => {
+    root.unmount();
+    root = createRoot(host);
+    flushSync(() => root.render(<Doodl ref={doodlRef} width={400} height={300} initialTool="freehand" />));
+    await nextFrames();
+    expect(getComputedStyle(host.querySelector("canvas")!).cursor).toMatch(RING);
+  });
+
   it("going from another tool back to the Pen puts the ring back", async () => {
     await nextFrames();
     expect(await cursorOf("rect")).toBe("crosshair");
