@@ -131,6 +131,8 @@ export class SelectionDriver {
   /** The container's own `touch-action` and `-webkit-touch-callout`, put back on disable */
   private _touchAction = "";
   private _callout = "";
+  /** When the last press ended (event time), for a menu that follows the lift */
+  private _lifted = -Infinity;
 
   // State
   private _isEnabled = false;
@@ -267,15 +269,11 @@ export class SelectionDriver {
         document.removeEventListener(type, this._boundHandlePointer, true);
       }
       // A press under way (the tool changed) leaves no selection of ours
-      if (this._pointerId !== null) {
-        this._pointerId = null;
-        window.getSelection()?.removeAllRanges();
-        this._endSelection(true);
-      }
+      if (this._pointerId !== null) this._cancelPress();
     }
 
-    // Reset state
-    this._isSelecting = false;
+    // Reset state (and no highlight from a mouse-up a frame ago)
+    this._isSelecting = this._hasPendingFinalization = false;
     this._spanRectsCache.clear();
     this._dragTracker.reset();
   }
@@ -355,15 +353,22 @@ export class SelectionDriver {
 
   private _handlePointer(e: Event): void {
     const p = e as PointerEvent;
-    // A long press asks for a menu, and a callout: not while a finger drags
     if (e.type === "contextmenu") {
-      if (this._pointerId !== null) e.preventDefault();
+      // A long press asks for a menu, and a callout: not while a finger drags
+      // (Windows sends the menu after the lift: a moment after it, either)
+      if (this._pointerId !== null || e.timeStamp - this._lifted < 50) {
+        e.preventDefault();
+      }
     } else if (e.type === "pointerdown") {
       // (composedPath: a text layer in a shadow root hides its spans from `target`)
       if (!e.composedPath().includes(this._textContainer)) return;
-      // A finger during a finger gesture, or any press during one, changes
-      // nothing: the mouse events of the later press are left to the first
-      if (this._pointerId !== null) return;
+      if (this._pointerId !== null) {
+        // A second finger, or a mouse press, during a finger gesture changes
+        // nothing: the mouse events of the later press are left to the first.
+        // A new first finger means the old press ended without a lift (lost).
+        if (p.pointerType === "mouse" || !p.isPrimary) return;
+        this._cancelPress();
+      }
       this._touched = p.pointerType !== "mouse";
       // ...and a finger during a mouse drag does not start its own
       if (!this._touched || !p.isPrimary || p.button !== 0 || this._isSelecting) {
@@ -372,17 +377,23 @@ export class SelectionDriver {
       this._pointerId = p.pointerId;
       this._anchor = null;
       this._begin(p);
-    } else if (p.pointerId !== this._pointerId) {
-      return;
-    } else if (e.type !== "pointermove") {
+      this._select(p);
+    } else if (p.pointerId === this._pointerId) {
+      if (e.type === "pointermove" && p.buttons) return this._select(p);
+      // A lift, a cancel, or a move with nothing pressed (the lift was lost)
+      this._lifted = e.timeStamp;
+      if (e.type === "pointercancel") return this._cancelPress();
       this._pointerId = null;
-      if (e.type === "pointerup") return this._handleMouseUp(p);
-      // Cancelled: the half-made highlight is dropped
-      this._isSelecting = this._hasPendingFinalization = false;
-      window.getSelection()?.removeAllRanges();
-      return this._endSelection(true);
+      this._handleMouseUp(p);
     }
-    this._select(p);
+  }
+
+  /** Drop the press under way and its half-made highlight and selection */
+  private _cancelPress(): void {
+    this._pointerId = null;
+    this._isSelecting = this._hasPendingFinalization = false;
+    window.getSelection()?.removeAllRanges();
+    this._endSelection(true);
   }
 
   /** Select from where the press began to the text under the pointer */

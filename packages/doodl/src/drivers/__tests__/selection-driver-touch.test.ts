@@ -53,7 +53,11 @@ beforeEach(() => {
   };
 });
 
+/** Every driver a test made: its document listeners must not outlive the test */
+const drivers: SelectionDriver[] = [];
+
 afterEach(() => {
+  for (const driver of drivers.splice(0)) driver.destroy();
   Range.prototype.getClientRects = originalGetClientRects;
   delete (document as { caretPositionFromPoint?: unknown }).caretPositionFromPoint;
   vi.unstubAllGlobals();
@@ -83,6 +87,7 @@ function setup(options: SelectionDriverOptions = {}, enable = true) {
     { onSelectionStart, onSelectionEnd, onSelectionCancel },
     options,
   );
+  drivers.push(driver);
   if (enable) driver.enable();
   return { canvas, container, node, driver, onSelectionStart, onSelectionEnd, onSelectionCancel };
 }
@@ -90,7 +95,11 @@ function setup(options: SelectionDriverOptions = {}, enable = true) {
 /** The x that puts the caret at character `i` */
 const x = (i: number): number => LEFT + i * CHAR_W;
 
+/** The event time (ms) of the events the tests send; `clock += n` lets time pass */
+let clock = 1000;
+
 interface Ptr {
+  buttons?: number;
   pointerId?: number;
   pointerType?: "touch" | "pen" | "mouse";
   isPrimary?: boolean;
@@ -115,6 +124,9 @@ function pointer(
     pointerId: { value: init.pointerId ?? 1 },
     pointerType: { value: init.pointerType ?? "touch" },
     isPrimary: { value: init.isPrimary ?? true },
+    // a pointer is pressed (buttons 1) from its down to its up
+    buttons: { value: init.buttons ?? (type === "pointerdown" || type === "pointermove" ? 1 : 0) },
+    timeStamp: { value: clock },
   });
   target.dispatchEvent(event);
   return event;
@@ -439,6 +451,7 @@ describe("SelectionDriver: touch details", () => {
     const h = setup({ touch: true });
     const menu = () => {
       const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "timeStamp", { value: clock });
       h.container.dispatchEvent(e);
       return e.defaultPrevented;
     };
@@ -446,10 +459,111 @@ describe("SelectionDriver: touch details", () => {
     pointer("pointerdown", 6);
     expect(menu()).toBe(true);
     pointer("pointerup", 6);
+    clock += 200;
     expect(menu()).toBe(false);
     h.driver.disable();
     pointer("pointerdown", 6);
     expect(menu()).toBe(false);
+  });
+
+  test("a context menu that follows the lift by a moment (Windows) is prevented too", () => {
+    const h = setup({ touch: true });
+    const menu = () => {
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "timeStamp", { value: clock });
+      h.container.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    pointer("pointerdown", 6);
+    pointer("pointermove", 11);
+    pointer("pointerup", 11);
+    clock += 20;
+    expect(menu()).toBe(true);
+    clock += 100;
+    expect(menu()).toBe(false);
+    // a cancelled press is a lifted one
+    pointer("pointerdown", 6);
+    pointer("pointercancel", 6);
+    clock += 20;
+    expect(menu()).toBe(true);
+  });
+
+  test("a lost lift: a new finger ends the old press, starts its own, and the menu is free after it", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 6, { pointerId: 1 });
+    pointer("pointermove", 9, { pointerId: 1 });
+    // no pointerup for id 1: the next finger lands
+    pointer("pointerdown", 0, { pointerId: 2 });
+    expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(2);
+    // the old press is nothing now
+    pointer("pointermove", 15, { pointerId: 1 });
+    pointer("pointermove", 5, { pointerId: 2 });
+    pointer("pointerup", 5, { pointerId: 2 });
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("Hello");
+
+    clock += 200;
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "timeStamp", { value: clock });
+    h.container.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(h.driver.isSelecting()).toBe(false);
+  });
+
+  test("a mouse press or a second finger does not end a press (only a new first finger does)", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 6);
+    pointer("pointerdown", 0, { pointerId: 2, isPrimary: false });
+    pointer("pointerdown", 0, { pointerId: 3, pointerType: "mouse" });
+    expect(h.onSelectionCancel).not.toHaveBeenCalled();
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(1);
+    expect(h.driver.isSelecting()).toBe(true);
+  });
+
+  test("a move with nothing pressed ends the press (its lift was lost) and finalizes it", () => {
+    const h = setup({ touch: true });
+    pointer("pointerdown", 6);
+    pointer("pointermove", 11);
+    pointer("pointermove", 11, { buttons: 0 }); // a pen released outside the window, hovering back
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("plain");
+    expect(h.driver.isSelecting()).toBe(false);
+    // the next press is a fresh one
+    pointer("pointerdown", 0);
+    expect(h.onSelectionStart).toHaveBeenCalledTimes(2);
+    expect(h.driver.isSelecting()).toBe(true);
+  });
+
+  test("disabling between the lift and the next frame gives no highlight after it", () => {
+    const frames: FrameRequestCallback[] = [];
+    const h = setup({ touch: true });
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return 0;
+    });
+    pointer("pointerdown", 6);
+    pointer("pointermove", 11);
+    pointer("pointerup", 11);
+    expect(frames).toHaveLength(1);
+    h.driver.disable(); // the tool changed
+    for (const frame of frames) frame(0);
+    expect(h.onSelectionEnd).not.toHaveBeenCalled();
+  });
+
+  test("the same for a mouse drag", () => {
+    const frames: FrameRequestCallback[] = [];
+    const h = setup({});
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return 0;
+    });
+    mouseDown(h.container);
+    nativeSelect(h.node, 0, 5);
+    mouseUp();
+    h.driver.disable();
+    for (const frame of frames) frame(0);
+    expect(h.onSelectionEnd).not.toHaveBeenCalled();
   });
 
   test("touch off: a context menu is left alone", () => {
