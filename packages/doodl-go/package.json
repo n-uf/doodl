@@ -46,6 +46,7 @@
     "check": "pnpm typecheck",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
