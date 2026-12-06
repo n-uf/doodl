@@ -49,6 +49,14 @@ describe("parseNotes: round trip", () => {
     expect(JSON.parse(serializeNotes(doc))).toEqual(fixture());
   });
 
+  it("keeps a note's empty comment as an empty string (a note saved with nothing typed)", () => {
+    const doc = parseNotes(fixtureText);
+    (doc.notes[0] as Note).comment = "";
+    const again = parseNotes(serializeNotes(doc));
+    expect(again.notes[0]?.comment).toBe("");
+    expect(again).toEqual(doc);
+  });
+
   it("accepts an already parsed object", () => {
     expect(parseNotes(fixture()).notes).toHaveLength(3);
   });
