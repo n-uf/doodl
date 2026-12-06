@@ -69,6 +69,8 @@ export function compactForLink(doc: NotesDocument): NotesDocument {
         shapes: note.shapes.map(compactShape),
         // (The pin's offset is kept, in whole pixels.)
         ...(note.pin ? { pin: { dx: Math.round(note.pin.dx), dy: Math.round(note.pin.dy) } } : {}),
+        // (So is the text's: whole pixels, and its size to two decimals.)
+        ...(note.label ? { label: { dx: Math.round(note.label.dx), dy: Math.round(note.label.dy), scale: Math.round(note.label.scale * 100) / 100 } } : {}),
       };
     }),
   };

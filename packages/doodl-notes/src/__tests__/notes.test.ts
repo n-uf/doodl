@@ -292,6 +292,49 @@ describe("pin: an optional offset of the pin from its mark", () => {
   });
 });
 
+describe("label: an optional place and size of the note's text", () => {
+  it("is absent in a file without one (older files and links), and stays absent when written", () => {
+    const doc = parseNotes(fixtureText);
+    expect(doc.notes.every((note) => !("label" in note))).toBe(true);
+    expect(JSON.parse(serializeNotes(doc)).notes[0]).not.toHaveProperty("label");
+  });
+
+  it("is kept as three numbers and round-trips, in the file and through a second read", () => {
+    const raw = fixture();
+    raw.notes[1].label = { dx: 12.5, dy: -30, scale: 1.5 };
+    const doc = parseNotes(raw);
+    expect(doc.notes.map((note) => note.label)).toEqual([undefined, { dx: 12.5, dy: -30, scale: 1.5 }, undefined]);
+    expect(parseNotes(serializeNotes(doc)).notes[1]!.label).toEqual({ dx: 12.5, dy: -30, scale: 1.5 });
+  });
+
+  it("reads a field that is not a sane number as its default, and drops a value with none, without throwing or leaving an extra field", () => {
+    const readable: [unknown, unknown][] = [
+      [{ scale: 2 }, { dx: 0, dy: 0, scale: 2 }],
+      [{ dx: 4 }, { dx: 4, dy: 0, scale: 1 }],
+      [{ dx: "far", dy: 3, scale: 2 }, { dx: 0, dy: 3, scale: 2 }],
+      [{ dx: 1, dy: 2, scale: 0 }, { dx: 1, dy: 2, scale: 1 }],
+      [{ dx: 1, dy: 2, scale: 9 }, { dx: 1, dy: 2, scale: 1 }],
+      [{ dx: 1, dy: 2, scale: -3 }, { dx: 1, dy: 2, scale: 1 }],
+      [{ dx: 1e9, dy: 2, scale: NaN }, { dx: 0, dy: 2, scale: 1 }],
+      [{ dx: 1, dy: 2, scale: 2, spin: 90 }, { dx: 1, dy: 2, scale: 2 }],
+    ];
+    for (const [value, want] of readable) {
+      const raw = fixture();
+      raw.notes[0].label = value;
+      expect(parseNotes(JSON.stringify(raw)).notes[0]!.label, JSON.stringify(value)).toEqual(want);
+      expect(JSON.parse(serializeNotes(parseNotes(raw))).notes[0].label).toEqual(want);
+    }
+    const bad: unknown[] = ["left", 7, null, [], {}, { dx: "1", dy: null, scale: "2" }, { dx: NaN, dy: Infinity }, { scale: 100 }, true];
+    for (const value of bad) {
+      const raw = fixture();
+      raw.notes[0].label = value;
+      const note = parseNotes(JSON.stringify(raw)).notes[0]!;
+      expect("label" in note, JSON.stringify(value)).toBe(false);
+      expect(JSON.parse(serializeNotes(parseNotes(raw))).notes[0]).not.toHaveProperty("label");
+    }
+  });
+});
+
 describe("unknown fields", () => {
   /** A copy of the fixture with an unknown field at every level the reader builds. */
   function withExtras(): Record<string, any> {
@@ -407,6 +450,7 @@ describe("unknown fields", () => {
     const note: Required<Note> = {
       id: "a", kind: "drawing", comment: "", createdAt: "", viewport, mode: "document", target,
       shapes: [], words: "w", status: "exact", color: "#e5484d", pin: { dx: 1, dy: 2 },
+      label: { dx: 1, dy: 2, scale: 1 },
     };
     const page: Required<NotesPage> = { url: "u", title: "t", exportedAt: "e" };
     const doc: Required<NotesDocument> = {

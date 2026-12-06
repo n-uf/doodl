@@ -142,6 +142,15 @@ describe("a note's pin offset", () => {
   });
 });
 
+describe("a note's text place and size", () => {
+  it("goes through a link (offsets in whole pixels, the size to two decimals) and comes back; a note without one stays without", async () => {
+    const doc = pageWith(2);
+    doc.notes[0]!.label = { dx: 12.4, dy: -30.6, scale: 1.4567 };
+    const read = parseNotes(await decodeLink(await encodeLink(serializeNotes(compactForLink(doc), 0))));
+    expect(read.notes.map((note) => note.label)).toEqual([{ dx: 12, dy: -31, scale: 1.46 }, undefined]);
+  });
+});
+
 describe("a note's colour", () => {
   it("goes through a link and comes back; a note without one stays without", async () => {
     const doc = pageWith(2);
