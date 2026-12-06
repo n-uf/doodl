@@ -141,6 +141,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // The core reads no key: undo, redo and Esc are the overlay's (one Ctrl+Z, one meaning), and with the shortcuts off
     // nothing listens on the window.
     keyboard: false,
+    // Notes is mouse-only for now: its bookkeeping (a stroke becomes a note, an edit is recorded) hears only the mouse, so
+    // the core takes no finger or pen, and the page still scrolls under a finger while a note is being added.
+    touch: false,
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
