@@ -99,7 +99,9 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    on the page outside the mark and its handles starts the next mark at once (and, with Highlight, so does selecting
    more text). That one gesture adds the note before it as it is, with what you typed so far (an empty comment too: it
    shows as "(no comment)" in the list, the note's box and the agent brief), as one step of Undo, and draws the next
-   mark. Dragging the mark or its handles still moves or resizes it, and a click in the box edits. "Discard" (on the left; or Escape) drops the mark. **Done**, the
+   mark. A tool picked meanwhile (in the dock, or with V, H, B, O or P when the focus is not in the comment field) is the
+   tool of that next mark, and the box stays open: Select makes a press on empty page start nothing, and Highlight makes
+   the next selection of text the next note. Dragging the mark or its handles still moves or resizes it, and a click in the box edits. "Discard" (on the left; or Escape) drops the mark. **Done**, the
    toggle key, or Escape while no comment box is open, ends the session (Done and the toggle key keep a comment that was
    typed, and drop an empty one); Escape steps back one level at a time (the comment box, then the session). In
    Highlight, the mouse-up that makes a note also takes the click that follows it, so a link or a card under the
@@ -117,7 +119,7 @@ notes, **share** (the link icon, as on the menu item of the same name: Copy shar
    moved (a resize keeps its handle's) and the pointer over a pin. Pen: a small ring (dark, with a white halo, its centre where the ink starts). Box and Oval: the crosshair. Highlight: the page's
    own cursors (nothing of the overlay is over the page: the text cursor over text). At rest the page's own cursors are
    untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
-   the pointer. While a note is being written the page keeps its own cursors, and `move` is over the mark.
+   the pointer. While a note is being written the drawing tool's cursor is over empty page (a press there starts the next mark), `move` over the mark.
 3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
    the status line for a few seconds), **Adjust mark** and Done (Escape). Adjust mark closes the box and starts Select
    with that note's mark selected (its box opens from its pin, as with any selected mark); Done or Escape ends it. Moving or resizing the mark anchors the
