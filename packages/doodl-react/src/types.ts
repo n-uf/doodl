@@ -8,6 +8,7 @@ import type {
   DrawShape,
   DrawTool,
   PageIdInput,
+  SelectionDriverOptions,
   ShapesChangeMeta,
   ShapeStyle,
 } from "@n-uf/doodl";
@@ -74,8 +75,18 @@ export interface PageAnnotationControllerOptions {
   initialTool?: DrawTool;
   /** Initial style */
   initialStyle?: ShapeStyle;
-  /** Merge overlapping text highlight rects (default: true) */
+  /**
+   * Merge a new text highlight with the highlights it touches, and a selection's own rects (default: true). The
+   * selection's own rects follow `selectionOptions.mergeHighlights` where it is given.
+   */
   mergeHighlights?: boolean;
+  /**
+   * The text selection's options, as the engine takes them (`DoodlOptions.selectionOptions`). Its `mergeHighlights`
+   * joins only the rects of the selection being made (one per row), never a new highlight with existing ones: pass
+   * `mergeHighlights: false` with `selectionOptions: { mergeHighlights: true }` to keep marks apart and a fresh
+   * highlight one rect per line. Absent: the engine's defaults, as before.
+   */
+  selectionOptions?: Omit<SelectionDriverOptions, "scale">;
   /**
    * Selection-only mode (default: false).
    * Disables draw/edit/drag/resize; pointer selection still works.

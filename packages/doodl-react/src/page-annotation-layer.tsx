@@ -50,6 +50,7 @@ import {
   createPageAnnotationController,
   type PageAnnotationController,
 } from "./page-annotation-controller";
+import type { PageAnnotationControllerOptions } from "./types";
 
 export interface PageAnnotationLayerProps {
   /**
@@ -102,8 +103,18 @@ export interface PageAnnotationLayerProps {
    * Default `ping()` animation when `type` is omitted (default: `"ping"`).
    */
   defaultActivationAnimation?: ActivationAnimationType;
-  /** Merge overlapping text highlight rects (default: true) */
+  /**
+   * Merge a new text highlight with the highlights it touches, and a selection's own rects (default: true). Read when
+   * the engine is made.
+   */
   mergeHighlights?: boolean;
+  /**
+   * The text selection's options, as the engine takes them (`PageAnnotationControllerOptions.selectionOptions`). Its
+   * `mergeHighlights` joins only the selection's own rects: `mergeHighlights={false}` with
+   * `selectionOptions={{ mergeHighlights: true }}` keeps marks apart and a fresh highlight one rect per line. Read when
+   * the engine is made; absent, the engine's defaults.
+   */
+  selectionOptions?: PageAnnotationControllerOptions["selectionOptions"];
   /** Use canvas pool for reuse (default: true) */
   usePool?: boolean;
   /**
@@ -147,6 +158,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   enablePing = true,
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
+  selectionOptions,
   usePool = true,
   onShapesChange,
   onHistoryChange,
@@ -189,6 +201,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     enablePing,
     defaultActivationAnimation,
     mergeHighlights,
+    selectionOptions,
   });
   useEffect(() => {
     latest.current = {
@@ -203,6 +216,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       enablePing,
       defaultActivationAnimation,
       mergeHighlights,
+      selectionOptions,
     };
   });
 
@@ -323,6 +337,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       initialTool: p.tool ?? "select",
       initialStyle: p.style,
       mergeHighlights: p.mergeHighlights,
+      selectionOptions: p.selectionOptions,
       readOnly: p.readOnly ?? false,
       enablePing: p.enablePing,
       defaultActivationAnimation: p.defaultActivationAnimation,
