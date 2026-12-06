@@ -498,9 +498,10 @@ describe("the dock and the adding session", () => {
       await waitState(page, "commenting");
       if (text) await page.keyboard.type(text);
     };
-    // The toggle key is read with the focus on the page (not in the comment box): press the page first.
+    // The toggle key is read with the focus on the page (not in the comment box): take the focus off the box first. (Not
+    // with a press on the page: with a box open that adds the note and starts the next mark.)
     const toggleFromPage = async () => {
-      await page.mouse.click(300, 300);
+      await page.evaluate(() => (document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement | null)?.blur());
       await page.keyboard.press("Alt+Shift+D");
       await waitState(page, "idle");
     };
