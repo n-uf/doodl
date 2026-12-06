@@ -13,6 +13,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { click, drag, installCanvasStubs, key } from "../../__tests__/doodl-harness";
+import { KeyboardDriver, type KeyboardDriverOptions } from "../../drivers/keyboard-driver";
 import { createPageView, type PageView } from "../../page-view";
 import type { RectShape } from "../../shapes/rect/types";
 import { createAnnotationDocument, type AnnotationDocument } from "../annotation-document";
@@ -198,6 +199,48 @@ describe("without the option — the default keys", () => {
       expect(m.doc.getShape("x"), "default keys: Ctrl+Y redoes").toBeDefined();
     });
   }
+});
+
+describe("the key driver's history option (the part every path shares)", () => {
+  function heardBy(options: KeyboardDriverOptions): { commands: string[]; prevented: boolean[] } {
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const commands: string[] = [];
+    const driver = new KeyboardDriver({ onCommand: (c) => commands.push(c) }, { target, ...options });
+    const prevented = SPELLINGS.map((s) => key(target, s.key, s.init).defaultPrevented);
+    prevented.push(key(target, "Delete").defaultPrevented);
+    driver.destroy();
+    target.remove();
+    return { commands, prevented };
+  }
+
+  it("left out, the undo and redo keys are commands, as before", () => {
+    const { commands, prevented } = heardBy({});
+    expect(commands, "driver default: undo and redo keys are commands").toEqual([
+      "undo",
+      "undo",
+      "redo",
+      "redo",
+      "redo",
+      "redo",
+      "delete",
+    ]);
+    expect(prevented.every(Boolean), "driver default: undo and redo keys are prevented").toBe(true);
+  });
+
+  it("with history: false, no undo or redo command and nothing prevented; Delete stays a command", () => {
+    const { commands, prevented } = heardBy({ history: false });
+    expect(commands, "driver history: false: only Delete is a command").toEqual(["delete"]);
+    expect(prevented, "driver history: false: the undo and redo keys are not prevented").toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
 });
 
 describe("history: false — every other key and gesture does what it does with a history", () => {
