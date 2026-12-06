@@ -63,111 +63,85 @@ export function isValidRects(value: unknown): boolean {
   );
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** True when each listed field is either absent or of the given `typeof`. */
+function fieldsAre(
+  obj: Record<string, unknown>,
+  type: "number" | "string" | "boolean",
+  keys: readonly string[]
+): boolean {
+  return keys.every((key) => obj[key] === undefined || typeof obj[key] === type);
+}
+
 function isValidOutline(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const outline = value as {
-    stroke?: unknown;
-    strokeWidth?: unknown;
-    offset?: unknown;
-    strokeOpacity?: unknown;
-    strokeDash?: unknown;
-    glow?: unknown;
-    style?: unknown;
-    armLength?: unknown;
-  };
-  if (typeof outline.stroke !== "string") return false;
+  if (!isObject(value) || typeof value.stroke !== "string") return false;
   if (
-    outline.strokeWidth !== undefined &&
-    typeof outline.strokeWidth !== "number"
+    !fieldsAre(value, "number", [
+      "strokeWidth",
+      "offset",
+      "armLength",
+      "strokeOpacity",
+    ])
   ) {
     return false;
   }
-  if (outline.offset !== undefined && typeof outline.offset !== "number") {
-    return false;
-  }
   if (
-    outline.style !== undefined &&
-    outline.style !== "ring" &&
-    outline.style !== "corner-bracket"
+    value.style !== undefined &&
+    value.style !== "ring" &&
+    value.style !== "corner-bracket"
   ) {
     return false;
   }
-  if (outline.armLength !== undefined && typeof outline.armLength !== "number") {
+  if (value.strokeDash !== undefined && !Array.isArray(value.strokeDash)) {
     return false;
   }
-  if (
-    outline.strokeOpacity !== undefined &&
-    typeof outline.strokeOpacity !== "number"
-  ) {
-    return false;
-  }
-  if (outline.strokeDash !== undefined && !Array.isArray(outline.strokeDash)) {
-    return false;
-  }
-  if (outline.glow !== undefined) {
-    if (typeof outline.glow !== "object" || outline.glow === null) return false;
-    const glow = outline.glow as { color?: unknown; blur?: unknown };
-    if (typeof glow.color !== "string") return false;
-    if (glow.blur !== undefined && typeof glow.blur !== "number") return false;
-  }
-  return true;
+  const glow = value.glow;
+  if (glow === undefined) return true;
+  return (
+    isObject(glow) &&
+    typeof glow.color === "string" &&
+    fieldsAre(glow, "number", ["blur"])
+  );
 }
 
 function isValidShadow(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const shadow = value as {
-    color?: unknown;
-    blur?: unknown;
-    offsetX?: unknown;
-    offsetY?: unknown;
-  };
-  if (typeof shadow.color !== "string") return false;
-  if (shadow.blur !== undefined && typeof shadow.blur !== "number") return false;
-  if (shadow.offsetX !== undefined && typeof shadow.offsetX !== "number") {
-    return false;
-  }
-  if (shadow.offsetY !== undefined && typeof shadow.offsetY !== "number") {
-    return false;
-  }
-  return true;
+  return (
+    isObject(value) &&
+    typeof value.color === "string" &&
+    fieldsAre(value, "number", ["blur", "offsetX", "offsetY"])
+  );
 }
 
 /**
  * Validate a shape style object
  */
 export function isValidStyle(obj: unknown): obj is ShapeStyle {
-  if (typeof obj !== "object" || obj === null) return false;
-  const style = obj as ShapeStyle;
+  if (!isObject(obj)) return false;
+  const style = obj as Record<string, unknown> & ShapeStyle;
 
-  if (style.fill !== undefined && typeof style.fill !== "string") return false;
-  if (style.fillOpacity !== undefined && typeof style.fillOpacity !== "number")
-    return false;
-  if (style.stroke !== undefined && typeof style.stroke !== "string")
-    return false;
-  if (style.strokeWidth !== undefined && typeof style.strokeWidth !== "number")
-    return false;
+  if (!fieldsAre(style, "string", ["fill", "stroke", "blendMode"])) return false;
   if (
-    style.strokeOpacity !== undefined &&
-    typeof style.strokeOpacity !== "number"
-  )
-    return false;
-  if (style.strokeDash !== undefined && !Array.isArray(style.strokeDash))
-    return false;
-  if (
-    style.strokeDashOffset !== undefined &&
-    typeof style.strokeDashOffset !== "number"
+    !fieldsAre(style, "number", [
+      "fillOpacity",
+      "strokeWidth",
+      "strokeOpacity",
+      "strokeDashOffset",
+      "miterLimit",
+      "cornerRadius",
+    ])
   ) {
+    return false;
+  }
+  if (!fieldsAre(style, "boolean", ["screenSpaceStroke"])) return false;
+  if (style.strokeDash !== undefined && !Array.isArray(style.strokeDash)) {
     return false;
   }
   if (
     style.strokeAlign !== undefined &&
     !STROKE_ALIGNS.has(style.strokeAlign)
-  ) {
-    return false;
-  }
-  if (
-    style.screenSpaceStroke !== undefined &&
-    typeof style.screenSpaceStroke !== "boolean"
   ) {
     return false;
   }
@@ -183,23 +157,12 @@ export function isValidStyle(obj: unknown): obj is ShapeStyle {
   ) {
     return false;
   }
-  if (style.miterLimit !== undefined && typeof style.miterLimit !== "number") {
-    return false;
-  }
-  if (
-    style.cornerRadius !== undefined &&
-    typeof style.cornerRadius !== "number"
-  ) {
-    return false;
-  }
   if (style.outline !== undefined && !isValidOutline(style.outline)) {
     return false;
   }
   if (style.shadow !== undefined && !isValidShadow(style.shadow)) {
     return false;
   }
-  if (style.blendMode !== undefined && typeof style.blendMode !== "string")
-    return false;
 
   return true;
 }
