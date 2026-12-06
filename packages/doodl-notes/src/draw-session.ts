@@ -5,8 +5,8 @@
  *
  * One note is one mark: an oval, a box or a pen stroke. The stroke that ends is the mark: `onDone` is called at
  * once, and the comment box opens; the overlay then `show`s the mark selected, on the core's select tool, so it can be
- * moved and resized before the note is added (`onEdit` says how it changed, `drawOn` makes a press that is not on the
- * mark start the next one). The Select tool does the same for the marks of the notes already there. The tool
+ * moved and resized before the note is added (`onEdit` says how it changed, `setOffMark` says what a press that is not on
+ * the mark does: start the next one, go to the page, or nothing). The Select tool does the same for the marks of the notes already there. The tool
  * and the colour are the dock's: the overlay passes them in and changes them with `setTool` and `setColor`, and keeps
  * them for the next note.
  *
@@ -80,10 +80,11 @@ export interface DrawSessionOptions {
   /** The selection changed (the ids the marks were shown with). */
   onSelect?(ids: string[]): void;
   /**
-   * With `drawOn`: a press that is on none of the marks and none of their handles. The note being written is done with
-   * (the overlay saves it as it is), and the same press then draws the next mark with the tool the session had.
+   * With `setOffMark("next")`: a press that is on none of the marks and none of their handles. The note being written is
+   * done with (the overlay saves it as it is: true), and the same press then draws the next mark with the drawing tool of
+   * the session. False: nothing was saved, and the press is as it would be without this.
    */
-  onNext?(): void;
+  onNext?(): boolean;
   /**
    * The marks as they are on the page now, asked after the page scrolled or the window was resized, so the marks shown
    * for editing stay over their content. Undefined leaves them where they are.
@@ -100,8 +101,20 @@ export const CURSOR_EMPTY = "default";
 export const CURSOR_MARK = "move";
 export const CURSOR_MOVING = "grabbing";
 
+/**
+ * What a press that is on none of the shown marks and none of their handles does, while the marks are shown for editing:
+ * - `none` (the default): nothing; the canvas takes it (a click on empty page changes nothing);
+ * - `next` (a note being written, with a drawing tool): it starts the next mark, after `onNext`;
+ * - `page` (a note being written, with Highlight): the canvas lets it through to the page.
+ */
+export type OffMark = "none" | "next" | "page";
+
 export interface DrawSession {
   readonly canvas: HTMLCanvasElement;
+  /**
+   * The tool for the marks to come. With the marks shown for editing the core stays on Select, and the tool is the one
+   * `setOffMark("next")` goes back to.
+   */
   setTool(tool: DrawTool): void;
   /** The colour of the marks drawn from now on. */
   setColor(color: string): void;
@@ -112,12 +125,10 @@ export interface DrawSession {
    */
   show(shapes: DrawShape[], selected?: string[], notify?: boolean): void;
   /**
-   * With the marks shown for editing the canvas takes every press, and a click on empty page changes nothing. With
-   * `drawOn` (a note being written) a press that is not on a mark or a handle starts the next mark at once, with the
-   * drawing tool of the session (`onNext` first): moving and resizing the mark go on as they are. It is for one press:
-   * it is off again once that press has started the next mark.
+   * What a press off the marks does (see `OffMark`); moving and resizing the marks go on as they are. `next` is for one
+   * press: it is `none` again once that press has started the next mark.
    */
-  drawOn(on: boolean): void;
+  setOffMark(mode: OffMark): void;
   /**
    * Esc during a move or a resize: the marks go back to what they were when the press began, the selection is kept, and
    * the release that follows changes nothing. False when no press is under way.
@@ -163,11 +174,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
-  /** The last tool that draws (not Select), and the cursor the core gave the canvas for it: what `drawOn` goes back to. */
+  /** The last tool that draws (not Select), and the cursor the core gave the canvas for it: what `next` goes back to. */
   let drawTool: DrawTool = options.tool ?? "freehand";
   let drawCursor = canvas.style.cursor;
-  /** `drawOn` is on: a press off the marks starts the next one. */
-  let drawingOn = false;
+  /** What a press off the marks does, see `OffMark`. */
+  let offMark: OffMark = "none";
+  /** A press off the marks starts the next one. */
+  const drawingOn = (): boolean => offMark === "next" && drawTool !== "select";
   /** The select tool is on: the marks shown are edited, not drawn. */
   const editing = (): boolean => doodl.getTool() === "select";
   /** Marks are being loaded: the core's selection events that follow are not the person's. */
@@ -310,22 +323,22 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     else finishStroke();
   }
 
-  /** The handle of the selected mark at this point (a little generous, as the press is), if any. */
-  const handleAt = (at: { x: number; y: number }, tolerance = 4): ReturnType<typeof hitTestHandle> => {
+  /** The handle of the selected mark at this point (within the reach the core's select tool has), if any. */
+  const handleAt = (at: { x: number; y: number }, tolerance = HANDLE_HIT_TOLERANCE): ReturnType<typeof hitTestHandle> => {
     const picked = doodl.getSelectedIds();
     const chosen = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
     return chosen ? hitTestHandle(at, chosen, tolerance) : null;
   };
-  /** The cursor a press at `at` would have: see `CURSOR_*`; with `drawOn` the empty page has the drawing tool's. */
+  /** The cursor a press at `at` would have: see `CURSOR_*`; with `next` the empty page has the drawing tool's. */
   const cursorAt = (at: { x: number; y: number }): string => {
     const handle = handleAt(at);
     if (handle) return getHandleCursor(handle);
     if (doodl.getAllShapes().some((shape) => isPointInShape(at, shape))) return CURSOR_MARK;
-    return drawingOn ? drawCursor : CURSOR_EMPTY;
+    return drawingOn() ? drawCursor : CURSOR_EMPTY;
   };
   /** Is the press at `at` on the selected mark's handles or on a mark's stroke? Within the reach the core's select tool has. */
   const onMark = (at: { x: number; y: number }): boolean =>
-    handleAt(at, HANDLE_HIT_TOLERANCE) !== null || doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE));
+    handleAt(at) !== null || doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE));
   /** Where the pointer was last seen (for the cursor after a press ends). */
   let last = { x: -1, y: -1 };
   const setCursor = (): void => {
@@ -335,22 +348,24 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
 
   const onMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0 || strokeActive || gesture) return;
-    if (editing()) {
-      // (The marks are where the page has them now, even if the page scrolled this very frame.)
-      reproject();
-      last = { x: event.clientX, y: event.clientY };
-      if (drawingOn && !onMark(last)) {
-        // The next mark: this very press draws it. The note being written is saved (the overlay does it), the core goes
-        // back to the drawing tool before it reads the press (its own listener is after this one), and what follows is
-        // the start of any stroke.
-        drawingOn = false;
-        options.onNext?.();
-        if (destroyed) return;
-        held.clear();
-        loading = true;
-        doodl.setTool(drawTool);
-        doodl.setShapes([]);
-        loading = false;
+    // (The marks are where the page has them now, even if the page scrolled this very frame.)
+    if (editing()) reproject();
+    last = { x: event.clientX, y: event.clientY };
+    if (drawingOn() && (!editing() || !onMark(last))) {
+      // The next mark: this very press draws it. The note being written is saved (the overlay does it, or says it did
+      // not), the core goes back to the drawing tool before it reads the press (its own listener is after this one), and
+      // what follows is the start of any stroke. (A session with no marks shown has the drawing tool already.)
+      const saved = options.onNext?.() === true;
+      if (destroyed) return;
+      if (saved) {
+        offMark = "none";
+        if (editing()) {
+          held.clear();
+          loading = true;
+          doodl.setTool(drawTool);
+          doodl.setShapes([]);
+          loading = false;
+        }
       }
     }
     if (editing()) {
@@ -382,10 +397,15 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   canvas.addEventListener("mousedown", onMouseDownLate);
 
-  // The pointer, while the marks are shown for editing: the cursor of what it is over.
+  /** With `page`: the canvas takes only the presses on the marks and their handles, and the rest go to the page. */
+  const route = (): void => {
+    canvas.style.pointerEvents = offMark === "page" && editing() && !gesture && !onMark(last) ? "none" : "";
+  };
+  // The pointer, while the marks are shown for editing: the cursor of what it is over, and what the canvas takes.
   const onMove = (event: MouseEvent): void => {
     last = { x: event.clientX, y: event.clientY };
     if (!editing() || gesture) return;
+    route();
     setCursor();
   };
   win.addEventListener("mousemove", onMove, { capture: true, passive: true });
@@ -401,8 +421,26 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   return {
     canvas,
     setTool(tool) {
+      if (tool === "select") {
+        doodl.setTool("select");
+        setCursor();
+        return;
+      }
+      if (editing()) {
+        // The marks shown stay on Select: the core is given the tool for a moment, for the cursor it sets, and the
+        // selection is put back. The next mark is drawn with it (`next`).
+        const picked = doodl.getSelectedIds();
+        loading = true;
+        doodl.setTool(tool);
+        drawCursor = canvas.style.cursor;
+        doodl.setTool("select");
+        if (picked.length) doodl.select(picked);
+        loading = false;
+        drawTool = tool;
+        setCursor();
+        return;
+      }
       doodl.setTool(tool);
-      if (tool === "select") return;
       drawTool = tool;
       drawCursor = canvas.style.cursor;
     },
@@ -433,8 +471,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       setCursor();
       return true;
     },
-    drawOn(on) {
-      drawingOn = on && drawTool !== "select";
+    setOffMark(mode) {
+      offMark = mode;
+      route();
       setCursor();
     },
     selection: () => doodl.getSelectedIds(),

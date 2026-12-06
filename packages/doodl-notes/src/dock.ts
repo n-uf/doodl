@@ -357,8 +357,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       more.hidden = view.own > 0;
       for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
       for (const made of tools) {
+        // (Also while a note's box is open: the tool is the next mark's. The colours wait, the open note's is its own.)
         made.setAttribute("aria-pressed", String(made.dataset.tool === view.tool));
-        made.disabled = view.busy;
       }
       for (const made of dots) {
         made.setAttribute("aria-pressed", String(made.dataset.color === view.color));
