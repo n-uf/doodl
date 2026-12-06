@@ -165,7 +165,7 @@ adding bar (before Done). Each is greyed (`aria-disabled`) when there is nothing
 it acts on, as its tooltip and accessible name: "Undo: delete note 3", "Redo: add note 4". A screen reader is told what
 was done ("Undid: delete note 3", "Redid: add note 4"). One step each for: add a note, delete a note, delete all notes
 (the "Undo" in the message after a deletion is this same step), edit a comment, change a colour, move a pin, move or
-resize a mark, anchor a note again (Adjust mark on a note that was not found), and import notes. Each step updates what
+resize a mark, move text, resize text, anchor a note again (Adjust mark on a note that was not found), and import notes. Each step updates what
 is saved and what is open (the box, the list, the pins, the marks). The history is **per visit**: it is in memory, and
 starts empty on a reload and when a single-page app changes the path. Undo and redo work while the notes are at rest
 (not while a comment is being written or edited, or the import panel is open).
@@ -211,13 +211,16 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   the overlay's settings, no key): each saved note's comment is shown as frameless text in the note's colour beside its
   mark (to the right of it, or below it when the page has no room), in the look of doodl's Text tool: 16 px sans-serif,
   wrapped at 220 px. It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
-  card. A note with no comment (or blanks only) and the note whose comment box is open show none. A **click** selects the
+  card. A note with no comment (or blanks only) shows none, and neither does the note whose comment box or card is open
+  (its comment is in the box). The text is above the page and the notes' marks, and below the pins. A **click** selects the
   text (dashed bounds and four square corner handles), and a press on it is its own: while notes are added it does not
   start the next mark, and nothing outside its box takes a press. **Drag** moves it within the same zone as the pin
   (the mark's box grown by 48 px, and on screen); **drag a corner handle** to scale the font (the opposite corner stays,
   from half size to 8 times). **Double click** (or Enter on the focused text) edits the comment in place: Esc drops
-  the edit, a click away or Ctrl/⌘+Enter saves it, and keys typed there are text (no tool or colour key acts, no key
-  reaches the page). A move, a resize and an edit are each one step of the history. The place and size are stored with
+  the edit, a click away (any press outside the text) or Ctrl/⌘+Enter saves it, and keys typed there are text (no tool or
+  colour key acts, no key reaches the page); a route change of a single-page app saves it too. The focus goes back to
+  the text when the edit ends with Esc or Ctrl/⌘+Enter. The focused text is named "Note N text: <comment>" and offers
+  Enter (`aria-keyshortcuts`). A move, a resize and an edit are each one step of the history. The place and size are stored with
   the note as the optional `label: { dx, dy, scale }` (the offset from the default place in the units of the marks, and
   the size factor of the font), kept by export, import and share links; files and links without it load as before, and
   a field that is not a sane number is dropped. In the shared read-only view the text is shown, and cannot be selected,
