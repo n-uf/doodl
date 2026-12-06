@@ -110,6 +110,8 @@ interface Entry {
   pin?: Pin;
   /** What the note is on: its anchor element, or a highlight's range. Where it is now says where the note goes. */
   subject?: Element | Range;
+  /** The element the note is anchored to as of the last placement (a highlight's too), or none while it is lost: the text's halo is the background behind it. */
+  anchor?: Element;
   /** When the note was first shown (see the grace period); minus infinity once its anchor was found. */
   born: number;
   /** What the canvas was last drawn at, so it is redrawn only when this changes. */
@@ -582,6 +584,7 @@ export function createNotesLayer(
       // A drawing resolved by its text has a range too: only a highlight is drawn from one.
       const range = highlight && result && result.status !== "lost" ? result.range : undefined;
       entry.pin = undefined;
+      entry.anchor = result && result.status !== "lost" ? result.element : undefined;
       if (!result || result.status === "lost" || (highlight && !range)) {
         if (now - entry.born < GRACE_MS) {
           entry.element.hidden = true;
@@ -689,6 +692,7 @@ export function createNotesLayer(
               element,
               canvas,
               note: () => made.note,
+              anchor: () => made.anchor,
               mark: () => {
                 const scale = made.drawn?.scale ?? 1;
                 return { width: made.bounds.width * scale, height: made.bounds.height * scale, scale };
