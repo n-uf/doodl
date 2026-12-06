@@ -26,6 +26,7 @@
  */
 
 import type { AnnotationDocument } from "../document/annotation-document";
+import type { PageId, PendingTextSelection } from "../document/types";
 import { generateShapeGroupId } from "../shapes/text-highlight/factory";
 import type { Bounds } from "../types";
 import {
@@ -61,6 +62,8 @@ export interface TextSelectionSurfaceOptions {
 
 /** One page, as the document-wide driver sees it. Page views implement this. */
 export interface TextSelectionSurface {
+  /** The page it shows (a pending selection's part names it; a later view of the page takes the part). */
+  readonly pageId: PageId;
   readonly canvas: HTMLCanvasElement;
   /** The page's text layer, or null when it has none (it takes no part). */
   getTextLayer(): HTMLElement | null;
@@ -69,12 +72,15 @@ export interface TextSelectionSurface {
   getTextSelectionOptions(): TextSelectionSurfaceOptions;
   /** Show (or with null clear) the live preview of the selection on this page. */
   setTextSelectionPreview(rects: Bounds[] | null): void;
-  /** Apply this page's part of a finished selection with the document's tool. */
+  /**
+   * Apply this page's part of a finished selection with the document's tool
+   * (`erase`: the tool it was made with). Returns the ids of the marks it added or changed.
+   */
   applyTextSelection(
     rects: Bounds[],
     text: string,
-    info?: { textStale?: boolean; groupId?: string }
-  ): void;
+    info?: { textStale?: boolean; groupId?: string; erase?: boolean }
+  ): string[] | void;
 }
 
 /** One page's share of a selection. */
@@ -123,6 +129,60 @@ interface Gesture {
   /** Viewport shift of the start layer since the press (0 until the view scrolls). */
   shift(): number;
   surfaces: Map<TextSelectionSurface, SurfaceGesture>;
+  /** The number of the press that started it. */
+  seq: number;
+  /** The pending id this gesture continues (a third click, a Shift-press on it), else null. */
+  continues: string | null;
+}
+
+/**
+ * The pending selection (mode "host"): doodl's own record from the report until
+ * its id ends. A commit applies these parts, never the browser's selection.
+ */
+interface PendingRecord {
+  readonly id: string;
+  readonly replaces?: string;
+  readonly parts: readonly TextSelectionPart[];
+  readonly text: string;
+  /** The tool's action when it was made: a later tool change does not change it. */
+  readonly erase: boolean;
+  /** Clear the browser's selection when the id ends (the start page's `clearNativeSelection`). */
+  readonly clearNative: boolean;
+  /** The range it was made from (a copy): a Shift-press continues it while the browser's selection is still this. */
+  range: Range;
+  /** The press whose gesture made it (or reported it again): a multi-click's next press continues it. */
+  press: number;
+}
+
+let pendingSeq = 0;
+
+/** Whether the browser's selection is still exactly `range`. */
+function isSelectionRange(range: Range): boolean {
+  const selection = typeof window === "undefined" ? null : window.getSelection();
+  if (!selection || selection.rangeCount === 0) return false;
+  const current = selection.getRangeAt(0);
+  try {
+    return (
+      current.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+      current.compareBoundaryPoints(Range.END_TO_END, range) === 0
+    );
+  } catch {
+    return false; // another document or root
+  }
+}
+
+/** The same pages, rects and texts (a continuing gesture that changed nothing). */
+function sameParts(a: readonly TextSelectionPart[], b: readonly TextSelectionPart[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((pa, i) => {
+    const pb = b[i]!;
+    if (pa.surface.pageId !== pb.surface.pageId || pa.part.text !== pb.part.text) return false;
+    if (pa.part.rects.length !== pb.part.rects.length) return false;
+    return pa.part.rects.every((r, k) => {
+      const s = pb.part.rects[k]!;
+      return r.x === s.x && r.y === s.y && r.width === s.width && r.height === s.height;
+    });
+  });
 }
 
 // =============================================================================
@@ -231,6 +291,10 @@ export class DocumentTextSelection {
   private _isSelecting = false;
   private _hasPendingFinalization = false; // guard against double RAF finalization
   private _previewed = new Set<TextSelectionSurface>();
+  /** Mode "host": the one pending selection (null when none). */
+  private _pending: PendingRecord | null = null;
+  /** Presses on a page's text, counted (a multi-click continues the selection the previous press made). */
+  private _pressSeq = 0;
 
   private readonly _onMouseDown = (e: MouseEvent): void => this._handleMouseDown(e);
   private readonly _onMouseUp = (e: MouseEvent): void => this._handleMouseUp(e);
@@ -256,6 +320,9 @@ export class DocumentTextSelection {
       );
     }
     this.sync();
+    // a view of a page that holds a part of the pending selection draws it
+    const rects = this._pendingRectsOn(surface);
+    if (rects) surface.setTextSelectionPreview(rects);
   }
 
   /** Remove a page (it was destroyed, or lost its text layer). */
@@ -335,17 +402,27 @@ export class DocumentTextSelection {
     }
   }
 
-  /** Drop the gesture and every preview (no selection is applied). */
+  /**
+   * Drop the gesture and every preview (no selection is applied). A gesture
+   * that continued the pending selection ends with it reported again.
+   */
   private _abortGesture(): void {
+    const g = this._gesture;
     this._isSelecting = false;
     this._hasPendingFinalization = false;
     this._gesture = null;
     this._clearPreviews();
+    if (g) this._endContinuing(g);
   }
 
-  /** Stop listening and release every page. */
+  /**
+   * Stop listening and release every page. The pending selection goes with the
+   * driver (the document's end): it ends, makes nothing and reports nothing.
+   * Nothing else drops it while the document lives.
+   */
   destroy(): void {
     for (const surface of [...this._surfaces]) this.unregister(surface);
+    this._pending = null;
   }
 
   // ===========================================================================
@@ -363,6 +440,34 @@ export class DocumentTextSelection {
       }
     }
     if (!start) return;
+
+    // A gesture not finished yet (a fast multi-click's press before the last
+    // one's frame) is replaced by this one.
+    const prev = this._gesture;
+    const seq = ++this._pressSeq;
+
+    // A press on a page's text while a selection is pending is the host's to
+    // hear, once, here in the press's own dispatch, before this press makes
+    // anything (and before the browser acts on it, so a commit in the call
+    // that clears the browser's selection lets the press start a new one).
+    const pending = this._pending;
+    let reportError: { error: unknown } | null = null;
+    let continues = false;
+    if (pending) {
+      continues = this._continues(e, pending, prev, seq);
+      // a continuing gesture cut short by this press ends now, unless this press continues it
+      if (prev && !continues) this._endContinuing(prev);
+      try {
+        this._doc.reportTextSelection("textSelectionPress", { pending: pending.id, continues });
+      } catch (error) {
+        reportError = { error }; // the gesture still starts; the listener's error is rethrown below
+      }
+      // the host turned text selection off in the call (a tool change): no gesture
+      if (!this._enabled.has(start)) {
+        if (reportError) throw reportError.error;
+        return;
+      }
+    }
 
     this._isSelecting = true;
     // Cancel any pending finalization from the previous gesture: a
@@ -424,7 +529,38 @@ export class DocumentTextSelection {
       },
       shift,
       surfaces,
+      seq,
+      // the host may have ended the pending id in the call: then there is nothing to continue
+      continues: continues && pending && this._pending === pending ? pending.id : null,
     };
+    if (reportError) throw reportError.error;
+  }
+
+  /**
+   * Whether a press continues the pending selection: a click count above 1
+   * that follows the press that made it (or a continuing press of the same
+   * multi-click), or Shift held while the browser's selection is still it.
+   */
+  private _continues(e: MouseEvent, pending: PendingRecord, prev: Gesture | null, seq: number): boolean {
+    if (e.button !== 0) return false;
+    if (e.detail > 1) {
+      if (pending.press === seq - 1) return true;
+      if (prev && prev.seq === seq - 1 && prev.continues === pending.id) return true;
+    }
+    return e.shiftKey && isSelectionRange(pending.range);
+  }
+
+  /**
+   * A gesture that continued the pending selection ends: it always ends with
+   * one report, here the same id again (nothing came of it).
+   */
+  private _endContinuing(g: Gesture): void {
+    const pending = this._pending;
+    if (!pending || g.continues !== pending.id) return;
+    g.continues = null;
+    pending.press = g.seq;
+    this._redrawPending(pending);
+    this._doc.reportTextSelection("textSelectionEnd", this._publicOf(pending, false));
   }
 
   private _handleMouseMove(e: MouseEvent): void {
@@ -467,10 +603,10 @@ export class DocumentTextSelection {
       shown.add(surface);
       this._previewed.add(surface);
     }
-    // a page the selection no longer reaches shows no preview
+    // a page the selection no longer reaches shows no preview (or the pending selection's)
     for (const surface of [...this._previewed]) {
       if (!shown.has(surface)) {
-        surface.setTextSelectionPreview(null);
+        surface.setTextSelectionPreview(this._pendingRectsOn(surface));
         this._previewed.delete(surface);
       }
     }
@@ -478,7 +614,8 @@ export class DocumentTextSelection {
 
   /**
    * Finish the selection (after the RAF that lets double-click word
-   * selection complete): split it by page and commit.
+   * selection complete): split it by page and commit it, or in mode "host"
+   * hold it as the pending selection and hand it to the host.
    */
   private _finalize(): void {
     // Guard against double finalization (fast double-click, where both RAFs run
@@ -491,27 +628,35 @@ export class DocumentTextSelection {
     const selection = window.getSelection();
     const anchored = selection ? this._anchoredRange(selection, g, false) : null;
     if (!selection || !anchored) {
-      this._end();
+      this._end(g, true);
       return;
     }
 
     const resolved = this._resolveRanges(anchored, selection, g);
     if (resolved.length === 0) {
-      this._end();
+      this._end(g, true);
       return;
     }
 
     const startOptions = g.start.getTextSelectionOptions();
     const text = anchored.rebuilt ? anchored.range.toString() : selection.toString();
     if (text.length < (startOptions.minSelectionLength ?? 1)) {
-      this._end();
+      this._end(g, true);
       return;
     }
 
     const parts = this._captureParts(text, resolved, g);
-    this._end();
-    if (parts.length === 0) return;
+    if (parts.length === 0) {
+      this._end(g, true);
+      return;
+    }
+    this._end(g, false);
+    if (this._doc.textSelectionMode === "host") {
+      this._hold(parts, g, anchored.range, startOptions.clearNativeSelection ?? true);
+      return;
+    }
     this.commitParts(parts);
+    this._endContinuing(g);
 
     if (startOptions.clearNativeSelection ?? true) {
       requestAnimationFrame(() => {
@@ -520,15 +665,134 @@ export class DocumentTextSelection {
     }
   }
 
-  private _end(): void {
-    this._gesture?.dragTracker.reset();
-    this._gesture = null;
+  /** The gesture is over; `nothing`: it selected nothing (a continuing one reports the pending id again). */
+  private _end(g: Gesture, nothing: boolean): void {
+    g.dragTracker.reset();
+    if (this._gesture === g) this._gesture = null;
     this._clearPreviews();
+    if (nothing) this._endContinuing(g);
   }
 
   private _clearPreviews(): void {
-    for (const surface of this._previewed) surface.setTextSelectionPreview(null);
+    for (const surface of this._previewed) {
+      surface.setTextSelectionPreview(this._pendingRectsOn(surface));
+    }
     this._previewed.clear();
+  }
+
+  // ===========================================================================
+  // THE PENDING SELECTION (mode "host")
+  // ===========================================================================
+
+  /**
+   * Hold a finished selection as the pending one and hand it to the host. A
+   * gesture that continued the pending selection replaces it (`replaces`), or
+   * reports the same id again when it changed nothing; any other pending id
+   * the host left open ends here, making nothing.
+   */
+  private _hold(
+    parts: TextSelectionPart[],
+    g: Gesture,
+    range: Range,
+    clearNative: boolean
+  ): void {
+    const old = this._pending;
+    const erase = this._doc.tool === "text-unhighlight";
+    const continued = old !== null && g.continues === old.id;
+    if (continued && sameParts(old.parts, parts) && old.erase === erase) {
+      old.range = range.cloneRange();
+      this._endContinuing(g);
+      return;
+    }
+    const record: PendingRecord = {
+      id: `text-selection-${++pendingSeq}`,
+      ...(continued ? { replaces: old.id } : {}),
+      parts,
+      text: parts.map((p) => p.part.text).join("\n"),
+      erase,
+      clearNative,
+      range: range.cloneRange(),
+      press: g.seq,
+    };
+    this._pending = record;
+    if (old) this._redrawPending(old);
+    this._redrawPending(record);
+    this._doc.reportTextSelection("textSelectionEnd", this._publicOf(record, true));
+  }
+
+  /** The pending selection as the host sees it (a copy), or null. */
+  getPending(): PendingTextSelection | null {
+    return this._pending ? this._publicOf(this._pending, true) : null;
+  }
+
+  /**
+   * Apply the pending selection `id` from the record with commit mode's own
+   * function (`commitParts`), and end it. The ids of the marks made; empty when
+   * `id` is not pending.
+   */
+  commitPending(id: string): string[] {
+    const record = this._take(id);
+    if (!record) return [];
+    const parts = record.parts.map((p) => ({ surface: this._surfaceOf(p.surface), part: p.part }));
+    return this.commitParts(parts, { erase: record.erase });
+  }
+
+  /** End the pending selection `id`, making nothing. False when `id` is not pending. */
+  cancelPending(id: string): boolean {
+    return this._take(id) !== null;
+  }
+
+  /** End the pending id: its preview goes, and the browser's selection when it is still the record's. */
+  private _take(id: string): PendingRecord | null {
+    const record = this._pending;
+    if (!record || record.id !== id) return null;
+    this._pending = null;
+    this._redrawPending(record);
+    if (record.clearNative && isSelectionRange(record.range)) {
+      window.getSelection()?.removeAllRanges();
+    }
+    return record;
+  }
+
+  private _publicOf(record: PendingRecord, withReplaces: boolean): PendingTextSelection {
+    return {
+      id: record.id,
+      ...(withReplaces && record.replaces !== undefined ? { replaces: record.replaces } : {}),
+      parts: record.parts.map(({ surface, part }) => ({
+        pageId: surface.pageId,
+        rects: part.rects.map((r) => ({ ...r })),
+        text: part.text,
+      })),
+      text: record.text,
+    };
+  }
+
+  /** The page view that applies a part now: the one it was made on, else a later view of the same page. */
+  private _surfaceOf(surface: TextSelectionSurface): TextSelectionSurface {
+    if (this._surfaces.has(surface)) return surface;
+    for (const s of this._surfaces) if (s.pageId === surface.pageId) return s;
+    return surface;
+  }
+
+  /** The pending selection's rects on a page, or null. */
+  private _pendingRectsOn(surface: TextSelectionSurface): Bounds[] | null {
+    const record = this._pending;
+    if (!record) return null;
+    for (const { surface: s, part } of record.parts) {
+      if (s === surface || s.pageId === surface.pageId) return part.rects.map((r) => ({ ...r }));
+    }
+    return null;
+  }
+
+  /** Redraw the pages a record has parts on (the gesture's own preview wins while it runs). */
+  private _redrawPending(record: PendingRecord): void {
+    for (const surface of this._surfaces) {
+      if (this._previewed.has(surface)) continue;
+      const on = record.parts.some(
+        ({ surface: s }) => s === surface || s.pageId === surface.pageId
+      );
+      if (on) surface.setTextSelectionPreview(this._pendingRectsOn(surface));
+    }
   }
 
   // ===========================================================================
@@ -649,30 +913,36 @@ export class DocumentTextSelection {
   /**
    * Apply the parts of a finished selection with the document's tool. One part
    * is applied as it always was; several are one transaction (one undo and one
-   * redo), and highlights share a new `groupId`.
+   * redo), and highlights share a new `groupId`. Commit mode calls it when a
+   * selection finishes; mode "host" calls the same function later, from the
+   * pending record (`erase`: the tool's action when the selection was made).
+   * Returns the ids of the marks it added or changed.
    */
-  commitParts(parts: readonly TextSelectionPart[]): void {
+  commitParts(parts: readonly TextSelectionPart[], options: { erase?: boolean } = {}): string[] {
     const doc = this._doc;
-    if (doc.readOnly || parts.length === 0) return;
+    if (doc.readOnly || parts.length === 0) return [];
+    const erase = options.erase ?? doc.tool === "text-unhighlight";
     if (parts.length === 1) {
       const { surface, part } = parts[0]!;
-      surface.applyTextSelection(part.rects, part.text, { textStale: part.textStale });
-      return;
+      return surface.applyTextSelection(part.rects, part.text, { textStale: part.textStale, erase }) ?? [];
     }
-    const erase = doc.tool === "text-unhighlight";
     const groupId = erase ? undefined : generateShapeGroupId();
+    const made: string[] = [];
     doc.transact(
       erase ? "Erase" : "Highlight",
       () => {
         for (const { surface, part } of parts) {
-          surface.applyTextSelection(part.rects, part.text, {
+          const ids = surface.applyTextSelection(part.rects, part.text, {
             textStale: part.textStale,
             groupId,
+            erase,
           });
+          if (ids) made.push(...ids);
         }
       },
       { origin: "user" }
     );
+    return made;
   }
 }
 

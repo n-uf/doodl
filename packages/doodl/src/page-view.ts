@@ -460,38 +460,47 @@ export class PageView implements TextSelectionSurface {
    * transaction when a selection crosses pages, with a shared `groupId` for
    * highlights); hosts that own text selection may call it too. `rects` are in
    * page units. Inside a `doc.transact` the change joins that transaction.
+   * `erase` names the tool's action for a selection made earlier (default: the
+   * current tool is `"text-unhighlight"`). Returns the ids of the marks it added
+   * or changed (empty when it changed nothing).
    */
   applyTextSelection(
     rects: Bounds[],
     text: string,
-    info: { textStale?: boolean; groupId?: string } = {}
-  ): void {
-    if (rects.length > 0) {
-      this._commitTextSelection(rects, text, info.textStale === true, info.groupId);
-    }
+    info: { textStale?: boolean; groupId?: string; erase?: boolean } = {}
+  ): string[] {
+    if (rects.length === 0) return [];
+    return this._commitTextSelection(
+      rects,
+      text,
+      info.textStale === true,
+      info.groupId,
+      info.erase ?? this.document.tool === "text-unhighlight"
+    );
   }
 
   private _commitTextSelection(
     rects: Bounds[],
     text: string,
     textStale: boolean,
-    groupId?: string
-  ): void {
+    groupId: string | undefined,
+    erase: boolean
+  ): string[] {
     const doc = this.document;
-    if (doc.readOnly) return;
+    if (doc.readOnly) return [];
     const pid = this.pageId;
     const textContext = this._textContext();
 
-    if (doc.tool === "text-unhighlight") {
+    if (erase) {
       const existing = this._pageHighlights();
-      if (existing.length === 0) return;
+      if (existing.length === 0) return [];
       const result = subtractFromExistingHighlights(rects, existing, { textContext });
       if (
         result.removedIds.length === 0 &&
         result.modifiedShapes.length === 0 &&
         result.splitShapes.length === 0
       ) {
-        return;
+        return [];
       }
       doc.transact(
         "Erase",
@@ -502,7 +511,7 @@ export class PageView implements TextSelectionSurface {
         },
         { origin: "user" }
       );
-      return;
+      return [...result.modifiedShapes, ...result.splitShapes].map((s) => s.id);
     }
 
     let shape = createTextHighlightShape(
@@ -531,6 +540,7 @@ export class PageView implements TextSelectionSurface {
       },
       { origin: "user" }
     );
+    return [added.id];
   }
 
   /**

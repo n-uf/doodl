@@ -8,6 +8,7 @@
  * a page's marks, hit-test, and forward input here.
  */
 
+import { getDocumentTextSelection } from "../drivers/document-text-selection";
 import { getShapeBounds } from "../shapes/common/dispatch";
 import type { DrawShape } from "../shapes/common/types/shape";
 import { createPolygonShape } from "../shapes/polygon/types";
@@ -48,7 +49,9 @@ import {
   type PageIdInput,
   type PageInfo,
   type PageSize,
+  type PendingTextSelection,
   type SelectMode,
+  type TextSelectionMode,
   type SetPageShapesOptions,
   type ShapePatch,
   type ShapesChangeMeta,
@@ -416,6 +419,7 @@ export class AnnotationDocument {
   private _tool: DrawTool;
   private _style: ShapeStyle;
   private _readOnly: boolean;
+  private _textSelectionMode: TextSelectionMode;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
   /** id -> pages holding a mark with that id (and whether that mark is selectable); kept per changed page. */
@@ -431,6 +435,7 @@ export class AnnotationDocument {
     this._tool = options.tool ?? "select";
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._readOnly = options.readOnly ?? false;
+    this._textSelectionMode = options.textSelection ?? "commit";
     this.history = new DocumentHistory(options.history);
     this.now = options.now ?? Date.now;
     this.warnFn =
@@ -688,6 +693,53 @@ export class AnnotationDocument {
       if (readOnly) this.session?.cancel();
       this.emit("readOnlyChange", readOnly);
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Text selection handed to the host
+  // ---------------------------------------------------------------------------
+
+  /** What a finished text selection does: `"commit"` (default) or `"host"`. */
+  get textSelectionMode(): TextSelectionMode {
+    return this._textSelectionMode;
+  }
+
+  /**
+   * Set what a finished text selection does, for the whole document. A selection
+   * already pending stays pending until the host ends it.
+   */
+  setTextSelectionMode(mode: TextSelectionMode): void {
+    this._textSelectionMode = mode;
+  }
+
+  /** The pending text selection (mode `"host"`), or null. A copy: changing it changes nothing. */
+  get pendingTextSelection(): PendingTextSelection | null {
+    return getDocumentTextSelection(this).getPending();
+  }
+
+  /**
+   * Apply the pending text selection `id` from doodl's own record, exactly as
+   * mode `"commit"` applies a selection when it finishes (one transaction, one
+   * history entry, one `groupId` across pages), with the tool it was made with.
+   * Ends the id. Returns the ids of the marks it added or changed; an empty list
+   * when `id` is not pending (ended, replaced, never reported), and when the
+   * document is read-only (the id still ends).
+   */
+  commitTextSelection(id: string): string[] {
+    return getDocumentTextSelection(this).commitPending(id);
+  }
+
+  /** End the pending text selection `id` without making anything. False when `id` is not pending. */
+  cancelTextSelection(id: string): boolean {
+    return getDocumentTextSelection(this).cancelPending(id);
+  }
+
+  /** The text-selection driver reports to the host. @internal */
+  reportTextSelection<K extends "textSelectionEnd" | "textSelectionPress">(
+    event: K,
+    ...args: Parameters<DocumentEvents[K]>
+  ): void {
+    this.emit(event, ...args);
   }
 
   /**

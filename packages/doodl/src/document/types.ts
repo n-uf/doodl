@@ -260,6 +260,61 @@ export interface DocumentPingOptions {
   order?: PingOrder;
 }
 
+// =============================================================================
+// TEXT SELECTION HANDED TO THE HOST
+// =============================================================================
+
+/**
+ * What a finished text selection does, set once per document (the document has
+ * one text-selection driver, and a selection may cross pages):
+ * - `"commit"` (default): the selection is applied at once with the tool, as
+ *   it always was. No text-selection event fires.
+ * - `"host"`: the selection is held as a pending selection and handed to the
+ *   host (`textSelectionEnd`); a mark is made only by
+ *   `commitTextSelection(id)`. doodl never makes one by itself.
+ */
+export type TextSelectionMode = "commit" | "host";
+
+/** One page's share of a pending text selection. */
+export interface PendingTextSelectionPart {
+  pageId: PageId;
+  /** Page units at scale 1, origin the top-left of the page's text layer, one rect per row. */
+  rects: Bounds[];
+  /** Exactly the text the page's mark of this part would store. */
+  text: string;
+}
+
+/**
+ * A finished text selection doodl holds and has not applied. It is doodl's own
+ * record from the report until its id ends (committed, cancelled or replaced):
+ * a commit applies these parts and this text, whatever happened to the
+ * browser's selection since.
+ */
+export interface PendingTextSelection {
+  /** New per reported selection; the same id is reported again when a continuing gesture changed nothing. */
+  id: string;
+  /** The pending id this one took the place of (a continuing gesture that changed the selection). */
+  replaces?: string;
+  /** One entry per page, in document order. */
+  parts: PendingTextSelectionPart[];
+  /** One part: its text. Several: their texts in page order, joined by a line break. */
+  text: string;
+}
+
+/** A press on a page's text while a selection is pending. */
+export interface TextSelectionPress {
+  /** The pending id when the press came. */
+  pending: string;
+  /**
+   * True for a press the browser treats as changing the pending selection: a
+   * click count above 1 that follows the press that made it (a third click),
+   * or Shift held while the browser's selection is still the pending one.
+   * Such a gesture always ends with one `textSelectionEnd`: a new id with
+   * `replaces`, or the same id again when nothing came of it.
+   */
+  continues: boolean;
+}
+
 export interface DocumentEvents {
   /** Once per commit per page. Never during a gesture. */
   shapesChange: (
@@ -280,6 +335,17 @@ export interface DocumentEvents {
   /** Optional live working copy of a gesture, without history. */
   gesturePreview: (event: GesturePreviewEvent) => void;
   locate: (event: LocateEvent) => void;
+  /**
+   * Text selection mode `"host"`: a text selection finished and is now the
+   * pending one (any earlier pending id the host left open ended, making nothing).
+   */
+  textSelectionEnd: (selection: PendingTextSelection) => void;
+  /**
+   * A press on a page's text while a selection is pending, once per press,
+   * inside the press's own dispatch (mousedown, capture phase), before anything
+   * that press makes. Not continuing: end the pending id in this call.
+   */
+  textSelectionPress: (press: TextSelectionPress) => void;
 }
 
 export type DocumentEventName = keyof DocumentEvents;
@@ -395,4 +461,6 @@ export interface AnnotationDocumentOptions {
   warn?: (message: string) => void;
   /** Clock in milliseconds (default `Date.now`); tests inject one. */
   now?: () => number;
+  /** What a finished text selection does (default `"commit"`); see `TextSelectionMode`. */
+  textSelection?: TextSelectionMode;
 }
