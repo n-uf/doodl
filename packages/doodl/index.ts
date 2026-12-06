@@ -238,6 +238,7 @@ export {
 } from "./src/shapes";
 export type {
   ExtractTextOptions,
+  FindTextAccept,
   FindTextOptions,
   FindTextResult,
   TextMatch,
