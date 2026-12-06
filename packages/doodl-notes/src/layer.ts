@@ -71,6 +71,9 @@ const LOST_DASH = [8, 6];
 /** How long after a `style`-only mutation batch the anchors' positions are compared. */
 const SOFT_CHECK_MS = 250;
 
+/** How long after a change of the page's theme (an attribute of <html> or <body>, the system's dark mode) the texts' halos are read again. */
+const THEME_MS = 100;
+
 /** How long the pulse that says where a note is lasts; how long without a `scroll` event ends a scroll, and the longest a scroll is waited for. */
 const FLASH_MS = 400;
 const SCROLL_QUIET_MS = 150;
@@ -195,6 +198,10 @@ export function createNotesLayer(
   let destroyed = false;
   let resizeObserver: ResizeObserver | undefined;
   let mutationObserver: MutationObserver | undefined;
+  /** The attributes of <html> and <body>, and the system's dark mode: the page's theme (see `retheme`). */
+  let themeObserver: MutationObserver | undefined;
+  let themeQuery: MediaQueryList | undefined;
+  let themeTimer: number | undefined;
   let watching = false;
   const observed = new Set<Element>();
   /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
@@ -214,6 +221,15 @@ export function createNotesLayer(
       frame = 0;
       place();
     });
+  };
+
+  /** The page's theme may have changed: the texts' halos are read again, once, after the changes have stopped for a moment. */
+  const retheme = (): void => {
+    if (themeTimer !== undefined || destroyed) return;
+    themeTimer = win.setTimeout(() => {
+      themeTimer = undefined;
+      if (!destroyed) labels.halos(true);
+    }, THEME_MS);
   };
 
   const startWatching = (): void => {
@@ -237,6 +253,13 @@ export function createNotesLayer(
       attributes: true,
       attributeFilter: ["class", "style", "hidden", "open", "src"],
     });
+    // The page's theme: an attribute of <html> or <body> (`data-theme`, a `style` that sets the colours, a class) and the
+    // system's dark mode. The texts' halos are read again, once, a little after the last change (no subtree, so it
+    // costs nothing while the page works inside its body).
+    themeObserver = new win.MutationObserver(retheme);
+    for (const root of [doc.documentElement, doc.body]) if (root) themeObserver.observe(root, { attributes: true });
+    themeQuery = win.matchMedia?.("(prefers-color-scheme: dark)");
+    themeQuery?.addEventListener("change", retheme);
     // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
     resizeObserver.observe(doc.documentElement);
     win.addEventListener("resize", schedule, { passive: true });
@@ -268,6 +291,11 @@ export function createNotesLayer(
     watching = false;
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
+    themeObserver?.disconnect();
+    themeQuery?.removeEventListener("change", retheme);
+    themeQuery = undefined;
+    if (themeTimer !== undefined) win.clearTimeout(themeTimer);
+    themeTimer = undefined;
     if (softTimer !== undefined) win.clearTimeout(softTimer);
     softTimer = undefined;
     win.clearTimeout(retryTimer);
@@ -636,6 +664,8 @@ export function createNotesLayer(
       if (result.status === "moved") states.set(note.id, "moved");
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
+    // The texts' halos, read together now that every text is placed: one layout for all of them.
+    labels.halos();
     syncFollowed();
 
     onLost(states);

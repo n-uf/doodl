@@ -16,9 +16,11 @@
  *   overlay's key handling calls `cancel` and `commit`: it reads Esc first). Keys typed there are guarded like every
  *   field of the overlay (`guardKeys`), and the overlay counts it as a field (`LabelHooks.editing`).
  * - A shared (read-only) note's text is shown and takes no press.
- * - The text has a thin halo in the colour of the page behind the mark (`label-halo.ts`; `--halo` on the text, a
+ * - The text has a thin halo in the colour of the page behind it (`label-halo.ts`; `--halo` on the text, a
  *   `text-shadow` in `overlay-css.ts`), so it reads over the page's own text. It takes no room, and the edit field
- *   inherits it.
+ *   inherits it. A text is marked when it is placed or measured, and `halos` reads the page for all the marked ones
+ *   together (every read, then every write: one layout, not one per text); `halos(true)` does every text again (the
+ *   layer calls it when the page's theme changes).
  */
 
 import { guardKeys, MAX_COMMENT_CHARS } from "./comment";
@@ -64,8 +66,10 @@ export interface NoteLabels {
   want(on: boolean, skip: ReadonlySet<string>): void;
   /** Make, update or take off a note's text, after the note changed (`number` is its badge's). */
   sync(target: LabelTarget, number: number): void;
-  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window, or the scroller's visible box). */
+  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window, or the scroller's visible box). Its halo is marked to be read (`halos`). */
   place(id: string, room: number): void;
+  /** Read the page behind the texts that were marked (all of them with `all`) and set their halos: after a batch of placements, and when the page's theme changed. */
+  halos(all?: boolean): void;
   /** The note is gone: its text goes (an edit of it is dropped). */
   forget(id: string): void;
   /** Is a text being edited? */
@@ -120,6 +124,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   let selected: Label | undefined;
   let editing: { label: Label; area: HTMLTextAreaElement; closed: boolean } | undefined;
   let watcher: ResizeObserver | undefined;
+  /** The texts whose halo is to be read (see `halos`). */
+  const stale = new Set<Label>();
 
   const mine = (label: Label): boolean => hooks?.own(label.id) === true;
   /** May the person act on this text now (select, move, resize, edit)? */
@@ -132,9 +138,11 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       // (A text that is not shown has no size: the last one stays.)
       if (!label || (!width && !height) || (label.size.width === width && label.size.height === height)) continue;
       label.size = { width, height };
-      // The zone depends on the size: the text goes where it belongs now.
+      // The zone depends on the size: the text goes where it belongs now (and may be over other things).
       apply(label);
+      stale.add(label);
     }
+    halos();
   };
 
   /** The default place of the text, and the place it has with the person's offset, kept in the zone of the mark. */
@@ -156,11 +164,23 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     if (label.live) return;
     paint(label, spots(label).at);
   }
-  /** The halo's colour: the page's background behind the text, read when the text is placed (a text is placed as soon as it is made, and again at every layout of the notes), never per frame. */
-  function haloed(label: Label): void {
-    const r = label.box.getBoundingClientRect();
-    const color = haloFor(doc, label.target.anchor(), { x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    if (color !== label.halo) label.box.style.setProperty("--halo", (label.halo = color));
+  /** The halo colours of the marked texts (or of all): the page behind each one's middle. All the reads first, then all the writes; never per frame. */
+  function halos(all = false): void {
+    if (all) for (const label of labels.values()) stale.add(label);
+    if (stale.size === 0) return;
+    const todo = [...stale];
+    stale.clear();
+    const colors = todo.map((label) => {
+      const r = label.box.getBoundingClientRect();
+      // (A text that is not shown has no box: it keeps its halo until it is.)
+      if (!label.box.isConnected || (!r.width && !r.height)) return undefined;
+      const host = (label.box.getRootNode() as ShadowRoot).host;
+      return haloFor(doc, label.target.anchor(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }, host);
+    });
+    todo.forEach((label, i) => {
+      const color = colors[i];
+      if (color !== undefined && color !== label.halo) label.box.style.setProperty("--halo", (label.halo = color));
+    });
   }
   function setScale(label: Label, scale: number): void {
     label.scale = scale;
@@ -382,6 +402,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     watcher?.unobserve(label.box);
     label.box.remove();
     labels.delete(label.id);
+    stale.delete(label);
   }
 
   return {
@@ -422,9 +443,10 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       if (!label) return;
       label.room = room;
       apply(label);
-      // (The text is laid out again: the page behind it may have changed. It is placed first: the halo is the colour at its spot.)
-      haloed(label);
+      // (The text is laid out again: the page behind it may have changed. The layer reads it after the batch.)
+      stale.add(label);
     },
+    halos,
     forget(id) {
       const label = labels.get(id);
       if (label) remove(label);
