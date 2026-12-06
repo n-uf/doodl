@@ -66,10 +66,34 @@ export interface SelectionDriverOptions {
    *   ordinary HTML text
    */
   validateAgainstSpans?: boolean | "auto";
+  /**
+   * Touch and pen (default: false, the mouse only). A finger or a pen drags
+   * a selection across the text through pointer events (the primary pointer
+   * only), and the text container takes `touch-action: none` while enabled,
+   * so the drag does not scroll the page. The mouse events the browser sends
+   * after a touch or pen press are ignored. Off: no pointer listener and no
+   * `touch-action`. `createDoodl` sets it from its `touch` option.
+   */
+  touch?: boolean;
 }
 
 /** A rect in viewport (client) coordinates */
 type ViewportRect = Pick<DOMRect, "left" | "top" | "width" | "height">;
+
+const POINTER_EVENTS = [
+  "pointerdown",
+  "pointermove",
+  "pointerup",
+  "pointercancel",
+] as const;
+
+/** The text position under a point (client coordinates), where a caret would go */
+function caretAt(x: number, y: number): [Node, number] | undefined {
+  const pos = document.caretPositionFromPoint?.(x, y);
+  if (pos) return [pos.offsetNode, pos.offset];
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? [range.startContainer, range.startOffset] : undefined;
+}
 
 // =============================================================================
 // SELECTION DRIVER
@@ -86,6 +110,17 @@ export class SelectionDriver {
   private _clearNativeSelection: boolean;
   private _mergeHighlights: boolean;
   private _validateAgainstSpans: boolean | "auto";
+  private _touch: boolean;
+
+  // Touch and pen (pointer events)
+  /** The latest press came from a touch or a pen: its mouse events are copies */
+  private _touched = false;
+  /** The pointer that makes the selection (the primary one), or null */
+  private _pointerId: number | null = null;
+  /** Where the press began, in the text */
+  private _anchor: [Node, number] | null = null;
+  /** The container's own `touch-action`, put back on disable */
+  private _touchAction = "";
 
   // State
   private _isEnabled = false;
@@ -103,6 +138,7 @@ export class SelectionDriver {
   private _boundHandleMouseUp: (e: MouseEvent) => void;
   private _boundHandleMouseMove: (e: MouseEvent) => void;
   private _boundHandleSelectionChange: () => void;
+  private _boundHandlePointer: (e: PointerEvent) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -120,6 +156,7 @@ export class SelectionDriver {
     this._clearNativeSelection = options.clearNativeSelection ?? true;
     this._mergeHighlights = options.mergeHighlights ?? true;
     this._validateAgainstSpans = options.validateAgainstSpans ?? "auto";
+    this._touch = options.touch ?? false;
 
     // Initialize domain utilities
     this._dragTracker = createDragBoundsTracker();
@@ -130,6 +167,7 @@ export class SelectionDriver {
     this._boundHandleMouseUp = this._handleMouseUp.bind(this);
     this._boundHandleMouseMove = this._handleMouseMove.bind(this);
     this._boundHandleSelectionChange = this._handleSelectionChange.bind(this);
+    this._boundHandlePointer = this._handlePointer.bind(this);
   }
 
   // ===========================================================================
@@ -169,6 +207,18 @@ export class SelectionDriver {
       "selectionchange",
       this._boundHandleSelectionChange
     );
+
+    if (this._touch) {
+      // The browser takes a finger drag for a scroll unless told not to
+      this._touchAction = this._textContainer.style.touchAction;
+      this._textContainer.style.touchAction = "none";
+      for (const type of POINTER_EVENTS) {
+        document.addEventListener(type, this._boundHandlePointer, {
+          capture: true,
+          passive: true,
+        });
+      }
+    }
   }
 
   /** Disable selection tracking */
@@ -198,6 +248,16 @@ export class SelectionDriver {
       this._boundHandleSelectionChange
     );
 
+    if (this._touch) {
+      this._textContainer.style.touchAction = this._touchAction;
+      for (const type of POINTER_EVENTS) {
+        document.removeEventListener(type, this._boundHandlePointer, {
+          capture: true,
+        });
+      }
+      this._pointerId = null;
+    }
+
     // Reset state
     this._isSelecting = false;
     this._spanRectsCache.clear();
@@ -214,6 +274,12 @@ export class SelectionDriver {
   // ===========================================================================
 
   private _handleMouseDown(e: MouseEvent): void {
+    // The copy of a touch or pen press: the pointer events made its selection
+    if (this._touched) return;
+    this._begin(e);
+  }
+
+  private _begin(e: MouseEvent): void {
     this._isSelecting = true;
     this._updateModifiers(e);
 
@@ -260,6 +326,39 @@ export class SelectionDriver {
     requestAnimationFrame(() => {
       this._finalizeSelection();
     });
+  }
+
+  // A finger or a pen makes no native selection by dragging, so the selection
+  // is made here, from the text under the press to the text under the pointer;
+  // the rest (preview, finalizing) is the mouse's. (Pointer events precede the
+  // mouse events of the same press, so `_touched` says where those came from.)
+
+  private _handlePointer(e: PointerEvent): void {
+    if (e.type === "pointerdown") {
+      if (!this._textContainer.contains(e.target as Node)) return;
+      this._touched = e.pointerType !== "mouse";
+      if (!this._touched || !e.isPrimary || e.button !== 0) return;
+      this._pointerId = e.pointerId;
+      this._anchor = null;
+      this._begin(e);
+    } else if (e.pointerId !== this._pointerId) {
+      return;
+    } else if (e.type !== "pointermove") {
+      this._pointerId = null;
+      if (e.type === "pointerup") return this._handleMouseUp(e);
+      // Cancelled: the half-made highlight is dropped
+      this._isSelecting = this._hasPendingFinalization = false;
+      window.getSelection()?.removeAllRanges();
+      return this._endSelection(true);
+    }
+    this._select(e);
+  }
+
+  /** Select from where the press began to the text under the pointer */
+  private _select(e: PointerEvent): void {
+    this._dragTracker.update(e.clientY);
+    const at = caretAt(e.clientX, e.clientY);
+    if (at) window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
   }
 
   /**
