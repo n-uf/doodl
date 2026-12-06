@@ -80,6 +80,11 @@ Behaviour changes first.
   - A shape whose bounds the update changes is held to the canvas by the bounds policy (`"reject"` keeps it as it was); an update that only restyles leaves a shape past the edge where it is. The policy runs before the text a geometric shape covers is read, as when drawing.
   - Mid-drag, the drag so far settles as its own step first.
 - Optional canvas context for measuring text: `getShapeBounds`, `hitTestShape`, `isPointInShape`, `findShapesAtPoint`, `findTopmostShapeAtPoint`, `enforceShapeBounds`, `applyTransform`, `applyTransformToShapes`, `applyScale` and `getCombinedBounds` take an optional last `ctx` argument; `ShapeModule.getBounds`, `hitTestFill` and `hitTestStroke` receive it; `ControllerContext` has an optional `ctx`.
+- New `FindTextOptions.accept`, a host's test of each text-search candidate: `accept(text, start, end) => boolean` (new type `FindTextAccept`). `findTextInTextLayer` and `findTextInTextLayerDetailed` ask it once per candidate, after the match mode and before the candidate can join an overlapping match or have a box computed; false drops it. Without `accept` every result is as before, and an `accept` that always returns true changes nothing.
+  - `text` is the page's searched string, the one a match's `text`, `startIndex` and `endIndex` refer to; `start` and `end` are UTF-16 offsets into it, so `text.slice(start, end)` is the candidate.
+  - Accepted candidates that overlap still become one match covering them all. A rejected one no longer widens its neighbour: with a test that rejects "a a" at 0 in "a a a", the match is 2..5, not 0..5.
+  - A rejected candidate costs no geometry: no glyph is measured for it.
+  - `"word"` mode still runs first and is unchanged: a host with its own edge rule ("$10" in "US$10") asks for `"substring"` and decides in `accept`.
 
 ## 26.11.1 — 2026-11-13
 
