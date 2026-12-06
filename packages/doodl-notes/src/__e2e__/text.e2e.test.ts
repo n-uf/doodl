@@ -507,7 +507,7 @@ describe("the notes' text on the page", () => {
     expect(errors).toEqual([]);
   });
 
-  it("ends an edit started in a single-page app when the route changes: the text is saved under the old path", async () => {
+  it("keeps an edit open through a route change of a single-page app, and saves it under the old path when it ends", async () => {
     const { page, errors } = await open("spa/pricing");
     await addNote(page, page.locator('[data-testid="pricing-cta"]'), "Pricing words");
     await toggle(page).click();
@@ -666,6 +666,30 @@ describe("the notes' text on the page", () => {
     const t = await box(label(page));
     await drag(page, mid(t), mid(t, 400, 0));
     inside(await box(label(page)));
+    expect(errors).toEqual([]);
+  });
+
+  it("lines a long text below a mark at the scroller's right edge up with that edge, whole, and stores a move as the offset from the default place", async () => {
+    const { page, errors } = await open("panel.html");
+    await addNote(page, page.locator('[data-testid="rowbtn-2"]'), "This button label is unclear to readers", 6);
+    expect((await notes(page))[0]!.mode).toBe("scroller");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    const panel = await box(page.locator("#panel"));
+    const t = await box(label(page));
+    // The whole text (it wraps at 220 px) is in the panel, not cut off by its edge.
+    expect(t.x).toBeGreaterThanOrEqual(panel.x - 0.5);
+    expect(t.x + t.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+    // It is below the mark (there is no room beside it), and nothing was stored for placing it there.
+    const m = await box(mark(page));
+    expect(t.y).toBeGreaterThanOrEqual(m.y + m.height);
+    expect(await stored(page)).toBeUndefined();
+    // A move from there stores the offset from the default place (the text's left edge level with the mark's).
+    await drag(page, mid(t), mid(t, -20, 0));
+    const t1 = await box(label(page));
+    near(t1.x, t.x - 20, 1.5);
+    near((await stored(page))!.dx, t1.x - m.x, 1);
     expect(errors).toEqual([]);
   });
 

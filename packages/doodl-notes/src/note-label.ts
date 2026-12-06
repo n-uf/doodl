@@ -21,7 +21,7 @@
 import { guardKeys, MAX_COMMENT_CHARS } from "./comment";
 import { el } from "./dom";
 import { draggable } from "./drag";
-import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
+import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepRoom, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
 import type { Size, Spot } from "./label-geometry";
 import type { Note, NoteLabel } from "./notes";
 
@@ -135,7 +135,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     const home = defaultSpot(mark, scale, label.room);
     const stored = label.target.note().label;
     const off = { x: (stored?.dx ?? 0) * mark.scale, y: (stored?.dy ?? 0) * mark.scale };
-    return { home, at: keepIn({ x: home.x + off.x, y: home.y + off.y }, zone(mark, label.size)) };
+    // (Kept in the zone, and from running past the end of the room: a text below a mark at the edge is lined up with it.)
+    const inZone = keepIn({ x: home.x + off.x, y: home.y + off.y }, zone(mark, label.size));
+    return { home, at: keepRoom(inZone, mark, label.size, label.room) };
   }
   function paint(label: Label, at: Spot): void {
     label.at = at;
@@ -222,7 +224,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
         label.live = false;
         const mark = label.target.mark();
         // Kept in the zone at its new size.
-        const kept = keepIn(at, zone(mark, { width: label.box.offsetWidth, height: label.box.offsetHeight }));
+        const size = { width: label.box.offsetWidth, height: label.box.offsetHeight };
+        const kept = keepRoom(keepIn(at, zone(mark, size)), mark, size, label.room);
         paint(label, kept);
         hooks?.set(label.id, stored(label, kept, to), "resize");
       },
@@ -357,7 +360,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     if (editing?.label === label) {
       // The note is gone (or its text is not shown): the edit goes with it.
       endEdit();
-      hooks?.editing(false);
+      // (Told after the caller is done with its notes: the notice may carry out a route change that waited, which swaps them.)
+      queueMicrotask(() => hooks?.editing(false));
     }
     if (selected === label) deselect();
     for (const drag of label.drags.splice(0)) drag.destroy();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_ZONE, defaultSpot, factorFor, keepIn, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "../label-geometry";
+import { LABEL_ZONE, defaultSpot, factorFor, keepIn, keepRoom, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "../label-geometry";
 
 const mark = { width: 100, height: 60 };
 
@@ -11,6 +11,21 @@ describe("where a note's text goes", () => {
     // A bigger text needs more room: the widest line grows with the font.
     expect(defaultSpot(mark, 2, 100 + 8 + 440 - 1)).toEqual({ x: 0, y: 66 });
     expect(wrapWidth(0.5)).toBe(110);
+  });
+
+  it("is lined up with the end of the room when it goes below a mark near the edge, and never past the zone's left limit", () => {
+    const text = { width: 220, height: 20 };
+    // Below the mark (no room on the right), 100 px of room: the text (220 wide) would run 120 px past it.
+    const below = defaultSpot(mark, 1, 100);
+    expect(below).toEqual({ x: 0, y: 66 });
+    expect(keepRoom(below, mark, text, 100)).toEqual({ x: -120, y: 66 });
+    // Room enough for it: left as it was (the default place, or the person's own).
+    expect(keepRoom(below, mark, text, 220)).toEqual({ x: 0, y: 66 });
+    expect(keepRoom({ x: 30, y: 66 }, mark, text, 400)).toEqual({ x: 30, y: 66 });
+    // The person's offset is still from the default place: moved right of it, it is stopped at the end too.
+    expect(keepRoom({ x: 40, y: 66 }, mark, text, 100)).toEqual({ x: -120, y: 66 });
+    // Never further left than the zone allows (48 px past the mark's left edge, by the text's width).
+    expect(keepRoom({ x: 0, y: 66 }, mark, text, -500).x).toBe(-LABEL_ZONE - 220);
   });
 
   it("is kept within 48 px of the mark's box on every side, whatever its size", () => {
