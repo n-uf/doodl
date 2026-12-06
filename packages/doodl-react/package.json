@@ -57,6 +57,7 @@
     "check": "pnpm typecheck && pnpm test",
     "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
     "test": "node ../../scripts/api-report.mjs && vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
