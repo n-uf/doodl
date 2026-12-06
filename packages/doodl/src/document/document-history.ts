@@ -81,16 +81,24 @@ export class DocumentHistory {
   readonly mode: DocumentHistoryMode;
   readonly maxEntries: number;
   readonly coalesceMs: number;
+  /**
+   * False for `new DocumentHistory(false)`: a history that keeps nothing, for a host
+   * that keeps its own undo. Every entry offered is dropped, so it answers as an
+   * empty history does, always.
+   */
+  readonly keeps: boolean;
 
   private undoStack: DocumentTransaction[] = [];
   private redoStack: DocumentTransaction[] = [];
   /** Id of the entry recorded last, while nothing else touched the stacks. */
   private lastRecordedId: number | null = null;
 
-  constructor(options: DocumentHistoryOptions = {}) {
-    this.mode = options.mode ?? "document";
-    this.maxEntries = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES));
-    this.coalesceMs = options.coalesceMs ?? DEFAULT_COALESCE_MS;
+  constructor(options: DocumentHistoryOptions | false = {}) {
+    this.keeps = options !== false;
+    const o = options === false ? {} : options;
+    this.mode = o.mode ?? "document";
+    this.maxEntries = Math.max(1, Math.floor(o.maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES));
+    this.coalesceMs = o.coalesceMs ?? DEFAULT_COALESCE_MS;
   }
 
   get undoCount(): number {
@@ -104,9 +112,11 @@ export class DocumentHistory {
   /**
    * Record a new entry. Clears redo. An entry with the same `coalesceKey` as the
    * one just recorded, within the coalesce window, merges into it (the merged
-   * entry takes the newer id). Returns the stored entry.
+   * entry takes the newer id). Returns the stored entry; null when this history
+   * keeps nothing (`keeps` false), which then changes nothing.
    */
-  record(tx: DocumentTransaction): DocumentTransaction {
+  record(tx: DocumentTransaction): DocumentTransaction | null {
+    if (!this.keeps) return null;
     this.redoStack = [];
     const top = this.undoStack[this.undoStack.length - 1];
     if (
@@ -227,11 +237,13 @@ export class DocumentHistory {
 
   /** Put an undone entry on the redo stack. */
   pushRedo(tx: DocumentTransaction): void {
+    if (!this.keeps) return;
     this.redoStack.push(tx);
   }
 
   /** Put a redone entry back on the undo stack (does not clear redo). */
   pushUndo(tx: DocumentTransaction): void {
+    if (!this.keeps) return;
     this.undoStack.push(tx);
     if (this.undoStack.length > this.maxEntries) {
       this.undoStack.splice(0, this.undoStack.length - this.maxEntries);

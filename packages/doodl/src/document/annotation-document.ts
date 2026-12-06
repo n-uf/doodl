@@ -395,6 +395,18 @@ class GestureSession implements DocumentGesture {
 
 type Listener = (...args: never[]) => void;
 
+/** Documents made with `history: false` (read by the key binder; not part of the public API). */
+const HOST_OWNS_UNDO = new WeakSet<AnnotationDocument>();
+
+/**
+ * Whether the document keeps an undo history (false when it was made with
+ * `history: false`). The key binder reads it to leave the undo and redo keys to
+ * the host. Internal: not exported from the package.
+ */
+export function documentKeepsHistory(doc: AnnotationDocument): boolean {
+  return !HOST_OWNS_UNDO.has(doc);
+}
+
 export class AnnotationDocument {
   private readonly pages = new Map<PageId, PageInfo>();
   private readonly store = new Map<PageId, readonly DocShape[]>();
@@ -432,6 +444,7 @@ export class AnnotationDocument {
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
+    if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
     this.now = options.now ?? Date.now;
     this.warnFn =
       options.warn ??
@@ -940,7 +953,8 @@ export class AnnotationDocument {
    * highlights for a new mark), so one undo removes both and one redo restores both.
    * Refused (false) for any id that is not the latest entry, including one already
    * undone. Amended patches bypass the tracked-only filter. Emits one `shapesChange`
-   * per touched page carrying the same transaction id.
+   * per touched page carrying the same transaction id. A document made with
+   * `history: false` has no entry to amend: always false, nothing changes.
    */
   amendTransaction(
     transactionId: number,
@@ -1039,8 +1053,9 @@ export class AnnotationDocument {
       if (o.record) {
         const tracked = o.trackAll ? patches : patches.filter(isTrackedPatch);
         if (tracked.length > 0) {
-          this.history.record({ ...tx, patches: tracked, pageIds: patchPageIds(tracked) });
-          historyChanged = true;
+          historyChanged =
+            this.history.record({ ...tx, patches: tracked, pageIds: patchPageIds(tracked) }) !==
+            null;
         }
       }
     }
@@ -1135,7 +1150,8 @@ export class AnnotationDocument {
   /**
    * Revert the latest history entry (any page). In per-page mode, the latest entry
    * touching `pageId` (default: the active page); the whole entry is reverted.
-   * Refused while a gesture is running or in a read-only document.
+   * Refused while a gesture is running or in a read-only document. A document made
+   * with `history: false` has nothing to undo or redo: false, nothing changes.
    */
   undo(pageId?: PageIdInput): boolean {
     return this.applyHistory("undo", pageId);

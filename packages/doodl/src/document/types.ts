@@ -390,7 +390,30 @@ export interface AnnotationDocumentOptions {
   tool?: DrawTool;
   style?: ShapeStyle;
   readOnly?: boolean;
-  history?: DocumentHistoryOptions;
+  /**
+   * The undo history: its options, or `false` for a host that keeps its own undo.
+   * Read once, when the document is made; nothing changes it later.
+   *
+   * With `false` the document keeps no history at all, and nothing else changes
+   * (marks, selection, gestures, commands and their events behave as with one):
+   * - no gesture, commit, `transact`, `setPageShapes` (even with `history: true`)
+   *   or command records an entry;
+   * - the key binder (`bindDocumentInput`) leaves Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z
+   *   and Ctrl/Cmd+Y alone: not prevented, not stopped, nothing changed, so they
+   *   reach the host's own listeners;
+   * - every member that touches the history answers as an empty history does and
+   *   never throws: `undo()`, `redo()` and the `"undo"`/`"redo"`/`{ undo }`/
+   *   `{ redo }` commands return false; `canUndo()`/`canRedo()` false;
+   *   `undoCount`/`redoCount` 0; `historyState()` says nothing to undo or redo;
+   *   `clearHistory()` does nothing; `amendTransaction()` returns false and changes
+   *   nothing (with no entry to amend, write derived marks with `transact`);
+   *   `historyChange` and `historyApplied` never fire. A transaction still gets
+   *   its id on `shapesChange` and `change`.
+   *
+   * Not the same as `{ maxEntries: 0 }`: that keeps one entry (the minimum) and
+   * the keys.
+   */
+  history?: DocumentHistoryOptions | false;
   /** Development warnings (duplicate selectable ids, unknown selection ids). Default `console.warn`. */
   warn?: (message: string) => void;
   /** Clock in milliseconds (default `Date.now`); tests inject one. */

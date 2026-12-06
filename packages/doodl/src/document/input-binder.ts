@@ -26,7 +26,9 @@
  * one); Ctrl/Cmd+Z undo; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo; Escape cancels
  * the gesture, else clears the selection; with `extendedKeys`, Ctrl/Cmd+A
  * selects all marks of the active page and arrows nudge the selection (1 page
- * unit, 10 with Shift), both only when there is something to act on.
+ * unit, 10 with Shift), both only when there is something to act on. A document
+ * made with `history: false` keeps no undo: its undo and redo keys are left
+ * alone (not prevented, not stopped), so they reach the host.
  */
 
 import {
@@ -35,7 +37,7 @@ import {
   type KeyboardCommand,
 } from "../drivers/keyboard-driver";
 import { getPageViews } from "../page-view";
-import type { AnnotationDocument } from "./annotation-document";
+import { documentKeepsHistory, type AnnotationDocument } from "./annotation-document";
 
 export interface DocumentInputOptions {
   /** Where keys are heard: the root (default) or the whole window. */
@@ -169,14 +171,16 @@ export function bindDocumentInput(
     return lastPlace !== "outside" && inDocumentPart(event.target);
   };
 
+  // A document made with `history: false` leaves the undo and redo keys to the host.
+  const history = documentKeepsHistory(doc);
   const keyboard = new KeyboardDriver(
     {
       onCommand,
       onExtendedCommand: extendedKeys ? onExtendedCommand : undefined,
     },
     keyTarget === "window"
-      ? { target: window }
-      : { target: document, accept: acceptKey }
+      ? { target: window, history }
+      : { target: document, accept: acceptKey, history }
   );
 
   /** Tracks where the last press landed, whether or not it reached the root. */

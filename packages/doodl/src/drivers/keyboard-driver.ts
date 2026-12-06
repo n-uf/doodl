@@ -62,6 +62,12 @@ export interface KeyboardDriverOptions {
    * that belong to one element.
    */
   accept?: (event: KeyboardEvent) => boolean;
+  /**
+   * Whether the undo and redo keys are commands (default true). With `false`,
+   * for a host that keeps its own undo, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and
+   * Ctrl/Cmd+Y are left alone: no command, not prevented, not stopped.
+   */
+  history?: boolean;
 }
 
 /**
@@ -95,6 +101,7 @@ export class KeyboardDriver {
   private _callbacks: KeyboardDriverCallbacks;
   private _disabled: boolean;
   private _accept: ((event: KeyboardEvent) => boolean) | undefined;
+  private _history: boolean;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -109,6 +116,7 @@ export class KeyboardDriver {
     this._callbacks = callbacks;
     this._disabled = options.disabled ?? false;
     this._accept = options.accept;
+    this._history = options.history ?? true;
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -251,14 +259,16 @@ export class KeyboardDriver {
     // With Shift held most layouts report "Z", not "z".
     const letter = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
-    // Undo: Ctrl+Z (without Shift)
-    if (isCtrl && letter === "z" && !e.shiftKey) {
-      return "undo";
-    }
+    if (this._history) {
+      // Undo: Ctrl+Z (without Shift)
+      if (isCtrl && letter === "z" && !e.shiftKey) {
+        return "undo";
+      }
 
-    // Redo: Ctrl+Shift+Z or Ctrl+Y
-    if ((isCtrl && letter === "z" && e.shiftKey) || (isCtrl && letter === "y")) {
-      return "redo";
+      // Redo: Ctrl+Shift+Z or Ctrl+Y
+      if ((isCtrl && letter === "z" && e.shiftKey) || (isCtrl && letter === "y")) {
+        return "redo";
+      }
     }
 
     // Delete: Delete or Backspace
