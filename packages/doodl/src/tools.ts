@@ -29,6 +29,14 @@ export type DrawTool =
 // =============================================================================
 
 /**
+ * The Pen's pointer: a small neutral ring (dark, with a white halo so it shows on any ground), 16 px box, about 10 px
+ * across, hotspot at its centre (where the ink starts). A fixed size (it does not follow the stroke width). An SVG, so
+ * it stays crisp on a high-density screen; `crosshair` is the fallback.
+ */
+export const PEN_CURSOR =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='white' stroke-width='3'/%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='%23111' stroke-width='1.4'/%3E%3C/svg%3E\") 8 8, crosshair";
+
+/**
  * Tool configuration (UI + runtime)
  */
 export interface ToolConfig {
@@ -83,7 +91,7 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     name: "Freehand",
     shortcut: "F",
     icon: "pencil",
-    cursor: "crosshair",
+    cursor: PEN_CURSOR,
   },
   highlight: {
     id: "highlight",
