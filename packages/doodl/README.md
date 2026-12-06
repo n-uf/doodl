@@ -51,7 +51,12 @@ With Select the browser needs the answer before the drag starts, so the instance
 at the finger-down and only a touch that lands on something it can drag is taken from
 the browser. A tap still selects the shape under it. When the browser cancels a touch
 (`pointercancel`) the gesture is cancelled like Escape: no shape, no undo step, the
-selection is kept. The mouse is handled as before. `destroy()` clears the canvas's
-`touch-action`.
+selection is kept. While a polygon's vertices are being edited every touch is the
+drawing's, until a press off its vertices and edges ends the edit (that press does not
+scroll). The mouse is handled as before. `destroy()` clears the canvas's `touch-action`.
+
+`createDoodl(canvas, { touch: false })` turns touch and pen off, for a host with its
+own touch handling: the instance listens to no pointer or touch event and never sets
+`touch-action`, so the page scrolls under a finger.
 
 See the [repository README](../../README.md) for package graph and docs links.
