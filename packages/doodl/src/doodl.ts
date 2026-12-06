@@ -177,8 +177,8 @@ export interface DoodlOptions {
   defaultActivationAnimation?: ActivationAnimationType;
   /** Text layer element for text-highlight tool (optional) */
   textLayer?: HTMLElement;
-  /** Selection driver options */
-  selectionOptions?: Omit<SelectionDriverOptions, "scale">;
+  /** Selection driver options (touch and pen follow the `touch` option) */
+  selectionOptions?: Omit<SelectionDriverOptions, "scale" | "touch">;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
   /** Clamp mouse input to canvas bounds during drawing (default: true) */
@@ -283,7 +283,7 @@ export class Doodl {
   private _defaultActivationAnimation: ActivationAnimationType;
   private _scale: number;
   private _minStrokePx: number;
-  private _selectionOptions: Omit<SelectionDriverOptions, "scale">;
+  private _selectionOptions: Omit<SelectionDriverOptions, "scale" | "touch">;
   private _mergeHighlights: boolean;
   private _boundsPolicy: BoundsPolicy;
 
@@ -535,6 +535,7 @@ export class Doodl {
         scale: this._scale,
         mergeHighlights: this._mergeHighlights,
         ...this._selectionOptions,
+        touch: this._touch,
       }
     );
   }
