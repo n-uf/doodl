@@ -186,6 +186,15 @@ export interface Note {
    * within 48 px of the mark's box and on screen.
    */
   pin?: NotePin;
+  /**
+   * Where the note's comment is shown on the page, as text beside its mark (the dock's "Show note text"), and how big:
+   * an offset from where the text sits by default (right of the mark, or below it when there is no room), in anchor px
+   * like the marks, and a size factor for the 16 px font (1 is the default size). Optional and additive, read like
+   * `pin`: a note without one has its text at the default place and size, a field that is not a sane number is
+   * dropped on reading (a missing one reads as 0, 0 and 1), and an older file or link, or one edited by hand, still
+   * loads. The overlay keeps the text within 48 px of the mark's box and on screen.
+   */
+  label?: NoteLabel;
 }
 
 /** The offset of a note's pin from its default place, in anchor px. */
@@ -193,6 +202,17 @@ export interface NotePin {
   dx: number;
   dy: number;
 }
+
+/** Where a note's text is and how big: the offset from its default place (anchor px) and the size factor of its font. */
+export interface NoteLabel {
+  dx: number;
+  dy: number;
+  scale: number;
+}
+
+/** The smallest and the largest size factor of a note's text. */
+export const MIN_LABEL_SCALE = 0.5;
+export const MAX_LABEL_SCALE = 8;
 
 /** The largest offset read from a file: the overlay keeps a pin within 48 px of its mark, so anything far bigger is not from it. */
 const MAX_PIN_OFFSET = 10_000;
@@ -203,6 +223,20 @@ function readPin(value: unknown): NotePin | undefined {
   const { dx, dy } = value;
   const sane = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_PIN_OFFSET;
   return sane(dx) && sane(dy) ? { dx, dy } : undefined;
+}
+
+/**
+ * A note's text placement from a file: each of `dx`, `dy` and `scale` that is a finite number of sane size is kept
+ * (`scale` within `MIN_LABEL_SCALE` and `MAX_LABEL_SCALE`), the others read as 0, 0 and 1; a value with none of them
+ * is dropped (never an error). Only these three fields are kept.
+ */
+function readLabel(value: unknown): NoteLabel | undefined {
+  if (!isRecord(value)) return undefined;
+  const { dx, dy, scale } = value;
+  const offset = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= MAX_PIN_OFFSET;
+  const size = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= MIN_LABEL_SCALE && n <= MAX_LABEL_SCALE;
+  if (!offset(dx) && !offset(dy) && !size(scale)) return undefined;
+  return { dx: offset(dx) ? dx : 0, dy: offset(dy) ? dy : 0, scale: size(scale) ? scale : 1 };
 }
 
 export interface NotesPage {
@@ -475,7 +509,7 @@ function requireArray(value: unknown, path: string): unknown[] {
 export const FORMAT_KEYS = {
   document: ["format", "version", "shapeVersion", "page", "notes", "unsupported"],
   page: ["url", "title", "exportedAt"],
-  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color", "pin"],
+  note: ["id", "kind", "comment", "createdAt", "viewport", "mode", "target", "shapes", "words", "status", "color", "pin", "label"],
   viewport: ["width", "height", "dpr", "scrollY"],
   target: ["selectors", "fingerprint", "box", "element"],
   box: ["x", "y", "width", "height"],
@@ -612,6 +646,9 @@ function validateNote(value: unknown, path: string): Note {
   // The pin's offset is cosmetic: a value that is not two sane numbers is dropped, and the pin sits at its default place.
   const pin = readPin(raw.pin);
   if (pin) note.pin = pin;
+  // So is the text's: bad fields are dropped, and a note without a usable one has its text at the default place and size.
+  const label = readLabel(raw.label);
+  if (label) note.label = label;
   return { ...note, ...extras(raw, FORMAT_KEYS.note) };
 }
 

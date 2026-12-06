@@ -28,6 +28,7 @@ export type {
   NoteBox,
   NoteElementFacts,
   NoteKind,
+  NoteLabel,
   NotePin,
   NoteSelector,
   NoteStatus,
