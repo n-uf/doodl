@@ -179,9 +179,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, history[0].undo, history[0].redo, list, share, split, more);
 
   // ── Adding ──
+  /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
+  let writing = false;
   const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
     const made = button("tool", "", [icon(doc, name)], () => handlers.tool(tool));
     made.dataset.tool = tool;
+    // (Cancelling the press keeps the focus where it is in every browser: Safari and Firefox on macOS give a clicked button
+    // none at all, Chromium gives it, and either way the next letters typed must reach the field.)
+    made.addEventListener("mousedown", (event) => writing && event.preventDefault());
     return made;
   });
   const dots = COLORS.map(({ value }) => {
@@ -345,6 +350,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     more,
     update(view) {
       const before = bar.offsetWidth;
+      writing = view.busy;
       idle.hidden = view.adding;
       adding.hidden = !view.adding;
       bar.setAttribute("aria-label", view.adding ? "Add a note" : "Notes");
