@@ -1,5 +1,9 @@
 # @n-uf/doodl-react
 
+## Unreleased
+
+- `useAnnotationDocument` and `AnnotationDocumentProvider` take `history: false`, for a host that keeps its own undo (see `@n-uf/doodl`). Creation only, like the rest of `history`: a later value does nothing, and a document passed as `document` keeps the history it was made with. With `false`, `onHistoryChange` never fires, the undo and redo keys reach the host through `useAnnotationDocumentRoot`, and the `PageAnnotationController` facade's `undo()`, `redo()`, `canUndo()` and `canRedo()` return false and its `historyChange` never fires.
+
 ## 26.11.1 — 2026-11-13
 
 - No changes of its own; follows `@n-uf/doodl` 26.11.1 (whole-word text under marks, better text search).

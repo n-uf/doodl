@@ -74,4 +74,28 @@ by it: it never jumps when calls join, and clearing the pings or removing every 
 
 Ids that name no shape are skipped, and an id listed twice plays once. Pinging a shape again restarts its effect.
 
+## Undo kept by the host: `history: false`
+
+A page-aware document (`createAnnotationDocument`) keeps one undo history, and its key binder (`bindDocumentInput`)
+turns Ctrl/Cmd+Z into undo and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y into redo. A host that keeps its own undo passes
+`history: false`:
+
+```ts
+const doc = createAnnotationDocument({ pages, history: false });
+bindDocumentInput(doc, rootElement);
+// Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y now reach your own key listeners
+```
+
+- The document records no entry, for any gesture, commit, command or host sync.
+- The undo and redo keys are left alone wherever the binder listens: not prevented, not stopped, nothing changed.
+- `undo()`, `redo()`, the undo and redo commands, `canUndo()`, `canRedo()`, `undoCount`, `redoCount`,
+  `historyState()`, `clearHistory()` and `amendTransaction()` answer as an empty history and never throw;
+  `historyChange` and `historyApplied` never fire. Write derived marks with `transact` instead of `amendTransaction`.
+- Everything else (marks, selection, gestures, the other keys, their events) behaves as with a history.
+- The option is read once, when the document is made. Left out, or an options object (`mode`, `maxEntries`,
+  `coalesceMs`), the history is as before. `{ maxEntries: 0 }` is not the same: it keeps one entry and the keys.
+
+The key driver takes the same switch for code that uses it directly: `new KeyboardDriver(callbacks, { history: false })`.
+In React, pass `history: false` to `useAnnotationDocument` or `AnnotationDocumentProvider` (`@n-uf/doodl-react`).
+
 See the [repository README](../../README.md) for package graph and docs links.

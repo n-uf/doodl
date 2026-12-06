@@ -66,3 +66,21 @@ combos and input/textarea only).
 Shortcut keys follow `TOOL_CONFIGS` in `@n-uf/doodl`: V select, R rectangle,
 O ellipse, P polygon, F freehand, H highlight, T text, M text highlight,
 U text unhighlight.
+
+## Undo kept by the host
+
+The document from `useAnnotationDocument` keeps one undo history, and
+`useAnnotationDocumentRoot` binds Ctrl/Cmd+Z to undo and Ctrl/Cmd+Shift+Z or
+Ctrl/Cmd+Y to redo. A host that keeps its own undo passes `history: false`:
+
+```tsx
+const doc = useAnnotationDocument({ tool, shapes, onShapesChange, history: false });
+const rootRef = useAnnotationDocumentRoot(doc);
+```
+
+The document then keeps no history, `onHistoryChange` never fires, and the
+undo and redo keys reach the host's own listeners untouched. The controller
+facade's `undo()`, `redo()`, `canUndo()` and `canRedo()` return false. The
+option is read once, when the document is made (like `pages`); a document
+passed as `document` keeps the history it was made with. `AnnotationDocumentProvider`
+takes the same option. See the `@n-uf/doodl` README for the full list.
