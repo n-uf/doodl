@@ -742,7 +742,7 @@ describe("the dock and the adding session", () => {
       // Every control is a square of 32 to 36 px (the arrow of the split button is 32 by 36), and takes a visible focus ring.
       const sizes = await page.evaluate(() => {
         const root = document.querySelector("doodl-notes")!.shadowRoot!;
-        return [".launcher", ".notes-list", ".share", ".copy", ".handoff"].map((selector) => {
+        return [".launcher", ".notes-list", ".show-text", ".share", ".copy", ".handoff"].map((selector) => {
           const r = root.querySelector(`.dock ${selector}`)!.getBoundingClientRect();
           return [selector, r.width, r.height] as const;
         });
@@ -756,7 +756,7 @@ describe("the dock and the adding session", () => {
       }
       expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(34);
       await page.locator(".dock .grip").focus();
-      for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".share", ".copy", ".handoff"]) {
+      for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".show-text", ".share", ".copy", ".handoff"]) {
         const ring = await page.evaluate(() => {
           const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement;
           const style = getComputedStyle(active);
