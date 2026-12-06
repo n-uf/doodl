@@ -38,6 +38,13 @@ export default defineConfig([
     files: ["packages/{doodl-go,doodl-react,doodl-react-pdf}/**/*.{ts,tsx}", "apps/web/**/*.{ts,tsx}"],
     rules: { "react-hooks/refs": "warn", "react-hooks/set-state-in-effect": "warn", "react-hooks/globals": "warn" },
   },
+  // Also down to warnings, for the code develop gained after this config was written (text editor, touch, image
+  // annotation, studio): `immutability` flags a hook's own setters and test probes written after render, and
+  // `use-memo` a memo built from a named function (about 13 places). Same reason: each fix changes behaviour.
+  {
+    files: ["packages/{doodl-go,doodl-react,doodl-react-pdf}/**/*.{ts,tsx}", "apps/web/**/*.{ts,tsx}"],
+    rules: { "react-hooks/immutability": "warn", "react-hooks/use-memo": "warn" },
+  },
 
   // Browser code: the libraries, the app and the browser tests. Config files and scripts run in Node.
   { files: ["packages/*/src/**", "apps/web/**"], languageOptions: { globals: { ...globals.browser } } },
