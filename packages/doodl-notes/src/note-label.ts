@@ -20,7 +20,7 @@
 
 import { guardKeys, MAX_COMMENT_CHARS } from "./comment";
 import { el } from "./dom";
-import { draggable, viewportSize } from "./drag";
+import { draggable } from "./drag";
 import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
 import type { Size, Spot } from "./label-geometry";
 import type { Note, NoteLabel } from "./notes";
@@ -49,6 +49,8 @@ export interface LabelTarget {
   note(): Note;
   /** The mark's size as shown (px), and the factor from anchor px to the px shown. */
   mark(): { width: number; height: number; scale: number };
+  /** Where the text can be seen, in viewport px: the window, narrowed to the visible box of the scroller the note sits in. */
+  visible(): { left: number; top: number; right: number; bottom: number };
 }
 
 export interface NoteLabels {
@@ -56,7 +58,7 @@ export interface NoteLabels {
   want(on: boolean, skip: ReadonlySet<string>): void;
   /** Make, update or take off a note's text, after the note changed (`number` is its badge's). */
   sync(target: LabelTarget, number: number): void;
-  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window). */
+  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window, or the scroller's visible box). */
   place(id: string, room: number): void;
   /** The note is gone: its text goes (an edit of it is dropped). */
   forget(id: string): void;
@@ -155,10 +157,10 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   function limits(label: Label): { x: [number, number]; y: [number, number] } {
     const mark = label.target.mark();
     const rect = label.target.canvas.getBoundingClientRect();
-    const view = viewportSize(doc);
+    const view = label.target.visible();
     const size = { width: label.box.offsetWidth, height: label.box.offsetHeight };
     const z = zone(mark, size);
-    return { x: onScreen(z.x, rect.left, size.width, view.width), y: onScreen(z.y, rect.top, size.height, view.height) };
+    return { x: onScreen(z.x, rect.left, size.width, view.left, view.right), y: onScreen(z.y, rect.top, size.height, view.top, view.bottom) };
   }
 
   /** What to store for a text at `at` with the factor `scale`: the offset from the default place there, in anchor px. */
@@ -266,17 +268,32 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   }
 
   // ── The edit in place ──
+  /** A press outside the text being edited: the edit is saved (a press whose mousedown is cancelled, as a pin's or a mark's, takes no focus from the field, so the blur would not come). */
+  const pressAway = (event: Event): void => {
+    if (editing && !event.composedPath().includes(editing.label.box)) finish(true, false);
+  };
+  /** Close the field and say nothing yet: the caller saves what was typed first, and then tells the overlay (`hooks.editing(false)`), which may swap the notes of a route change that waited. */
   function endEdit(): { label: Label; area: HTMLTextAreaElement } | undefined {
     const open = editing;
     if (!open || open.closed) return undefined;
     open.closed = true;
     editing = undefined;
+    win.removeEventListener("pointerdown", pressAway, true);
     open.area.remove();
     open.label.text.hidden = false;
     open.label.box.classList.remove("editing");
-    // (The box is put back where the stored place says, at the size of the text again.)
-    hooks?.editing(false);
     return open;
+  }
+  /** End the edit: keep what was typed (`save`) or drop it, and give the focus back to the text (`refocus`: for a key, not for a press or a blur). */
+  function finish(save: boolean, refocus: boolean): void {
+    const open = endEdit();
+    if (!open) return;
+    if (save) {
+      const value = open.area.value.trim();
+      if (value !== open.label.target.note().comment.trim()) hooks?.edit(open.label.id, value);
+    }
+    hooks?.editing(false);
+    if (refocus && open.label.box.isConnected) open.label.box.focus({ preventScroll: true });
   }
   function startEdit(label: Label): void {
     if (editing || !can(label)) return;
@@ -292,8 +309,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     };
     area.addEventListener("input", grow);
     // A click away (or the focus going anywhere else) saves.
-    area.addEventListener("blur", () => commit());
+    area.addEventListener("blur", () => finish(true, false));
     editing = { label, area, closed: false };
+    win.addEventListener("pointerdown", pressAway, true);
     label.box.classList.add("editing");
     label.text.hidden = true;
     label.box.prepend(area);
@@ -302,15 +320,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     area.setSelectionRange(area.value.length, area.value.length);
     grow();
   }
-  function commit(): void {
-    const open = endEdit();
-    if (!open) return;
-    const value = open.area.value.trim();
-    if (value !== open.label.target.note().comment.trim()) hooks?.edit(open.label.id, value);
-  }
-  function cancel(): void {
-    endEdit();
-  }
+  // (The keys: the text takes the focus back, so the keyboard stays where it was.)
+  const commit = (): void => finish(true, true);
+  const cancel = (): void => finish(false, true);
 
   function make(target: LabelTarget): Label {
     const note = target.note();
@@ -342,7 +354,11 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   }
 
   function remove(label: Label): void {
-    if (editing?.label === label) endEdit();
+    if (editing?.label === label) {
+      // The note is gone (or its text is not shown): the edit goes with it.
+      endEdit();
+      hooks?.editing(false);
+    }
     if (selected === label) deselect();
     for (const drag of label.drags.splice(0)) drag.destroy();
     watcher?.unobserve(label.box);
@@ -371,11 +387,14 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       if (own) {
         label.box.tabIndex = 0;
         label.box.setAttribute("role", "button");
-        label.box.setAttribute("aria-label", `Text of note ${number}: edit with Enter`);
+        // The name has the comment (a name replaces the content for a screen reader); Enter edits it.
+        label.box.setAttribute("aria-label", `Note ${number} text: ${note.comment}`);
+        label.box.setAttribute("aria-keyshortcuts", "Enter");
       } else {
         label.box.removeAttribute("tabindex");
         label.box.removeAttribute("role");
         label.box.removeAttribute("aria-label");
+        label.box.removeAttribute("aria-keyshortcuts");
       }
       if (label.text.textContent !== note.comment) label.text.textContent = note.comment;
       if (!label.live) setScale(label, note.label?.scale ?? 1);
@@ -398,6 +417,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     deselect,
     element: (id) => labels.get(id)?.box,
     destroy() {
+      // (Nobody is told: the overlay is going.)
+      endEdit();
       for (const label of [...labels.values()]) remove(label);
       watcher?.disconnect();
       watcher = undefined;

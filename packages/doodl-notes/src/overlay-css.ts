@@ -130,10 +130,14 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
-.fix{position:fixed}
+.fix{position:fixed;z-index:1}
+.notes.adding .fix{z-index:2}
+.notes.adding:not(.select) .fix .badge{pointer-events:none}
 .note canvas{display:block}
 .note.bare canvas{visibility:hidden}
-.label{position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;touch-action:none;pointer-events:none}
+.label{position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;pointer-events:none}
+.notes:not(.adding) .label{z-index:0}
+.notes.select .label{z-index:1}
 .label[data-own]{pointer-events:auto;cursor:grab}
 .label[data-own]:focus-visible{outline:2px solid color-mix(in srgb,var(--c) 50%,var(--doodl-notes-fg));outline-offset:2px}
 .label .frame{position:absolute;inset:-1px;border:1px dashed #3b82f6;pointer-events:none}
@@ -145,11 +149,12 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .handle[data-corner="sw"]{left:0;top:100%;cursor:nesw-resize}
 .label.editing .handle{display:none}
 .label .label-edit{display:block;width:100%;height:auto;margin:0;padding:0;border:0;border-radius:0;outline:0;background:transparent;color:inherit;font:inherit;resize:none;overflow:hidden;user-select:text;cursor:text;pointer-events:auto}
-.badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
+.badge,.tag{position:absolute;z-index:1;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
 .notes.adding .badge{cursor:pointer}
 .notes.select{z-index:2}
+.notes.select .badge,.notes.select .tag{z-index:2}
 .notes.select .badge{margin:-12px 0 0 -12px}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
