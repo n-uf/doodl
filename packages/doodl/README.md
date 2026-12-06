@@ -59,4 +59,32 @@ scroll). The mouse is handled as before. `destroy()` clears the canvas's `touch-
 own touch handling: the instance listens to no pointer or touch event and never sets
 `touch-action`, so the page scrolls under a finger.
 
+## Text search with your own rule: `accept`
+
+`findTextInTextLayer` (and `findTextInTextLayerDetailed`, which also says whether `maxMatches` cut the list) finds a
+phrase in a text layer and returns each match with its text, offsets and boxes. Overlapping occurrences come back as
+one match covering them all. When what counts as a match is yours to decide (an edge rule, a token rule), pass
+`accept`:
+
+```ts
+import { findTextInTextLayer, type FindTextAccept } from "@n-uf/doodl";
+
+// Keep an amount glued to letters ("$10" in "US$10"), but not "$10" inside "$100"
+const amount: FindTextAccept = (text, start, end) =>
+  !/\d/.test(text[start - 1] ?? "") && !/[\p{L}\p{N}]/u.test(text[end] ?? "");
+
+const matches = findTextInTextLayer("$10", textLayer, { scale, accept: amount });
+```
+
+- `text` is the page's searched string, the one a match's `text`, `startIndex` and `endIndex` refer to. `start` and
+  `end` are UTF-16 offsets into it: `text.slice(start, end)` is the candidate.
+- It is asked once per candidate, after `matchMode` and before the candidate can join an overlapping match or have a
+  box computed. Return false to drop it; a dropped candidate costs no geometry and never widens a match.
+- Accepted candidates that overlap still merge into one match.
+- Keep it pure and synchronous. Without it, every result is as before.
+- `matchMode: "word"` runs first, so a candidate it drops is never offered. To decide edges yourself, search in
+  `"substring"` mode (the default) and put the whole rule in `accept`.
+
+`usePdfFind` (`@n-uf/doodl-react-pdf`) takes the same `accept` and passes it to every page's search.
+
 See the [repository README](../../README.md) for package graph and docs links.
