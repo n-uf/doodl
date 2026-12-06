@@ -1,5 +1,9 @@
 # @n-uf/doodl-react-pdf
 
+## Unreleased
+
+- New `UsePdfFindOptions.accept`: `usePdfFind` passes it to every page's `findTextInTextLayerDetailed` (see `@n-uf/doodl`'s `FindTextOptions.accept`). Read when a search runs, like `getTextLayer`: a new function is used from the next search on and does not start one (`refresh()` does). Left out, nothing changes.
+
 ## 26.11.1 — 2026-11-13
 
 - No changes of its own; follows `@n-uf/doodl` 26.11.1. `usePdfFind` gets the improved text search (normalisation, no duplicate overlapping matches).

@@ -4,6 +4,12 @@
 
 Behaviour changes first. The API changes are additive only.
 
+- New `FindTextOptions.accept`, a host's test of each text-search candidate: `accept(text, start, end) => boolean` (new type `FindTextAccept`). `findTextInTextLayer` and `findTextInTextLayerDetailed` ask it once per candidate, after the match mode and before the candidate can join an overlapping match or have a box computed; false drops it. Without `accept` every result is as before, and an `accept` that always returns true changes nothing.
+  - `text` is the page's searched string, the one a match's `text`, `startIndex` and `endIndex` refer to; `start` and `end` are UTF-16 offsets into it, so `text.slice(start, end)` is the candidate.
+  - Accepted candidates that overlap still become one match covering them all. A rejected one no longer widens its neighbour: with a test that rejects "a a" at 0 in "a a a", the match is 2..5, not 0..5.
+  - A rejected candidate costs no geometry: no glyph is measured for it.
+  - `"word"` mode still runs first and is unchanged: a host with its own edge rule ("$10" in "US$10") asks for `"substring"` and decides in `accept`.
+
 - **`ping()` honours `prefers-reduced-motion`.** With the media query on, every preset now holds a solid outline for its duration instead of moving (1200 ms when no `duration` is given). Pass `reducedMotion: false` to keep the motion, or `true` to force the outline. Without the query nothing changes: the existing presets (`"ping"`, `"locateFlash"`, `"pulse"`) draw exactly as before.
 - **A `ping()` duration of 0, a negative number or a non-finite value now falls back to the preset's default.** Before, `duration: 0` was taken as given. Any positive number of milliseconds is used as given.
 - New value `false` for `AnnotationDocumentOptions.history`, for a host that keeps its own undo. Read once, when the document is made. Left out, or an options object, nothing changes. With `false`:
