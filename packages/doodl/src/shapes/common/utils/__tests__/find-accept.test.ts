@@ -119,7 +119,7 @@ describe("find accept: properties over generated pages and phrases", () => {
       const query = normalizeQuery(c.query, c.ignoreCase);
       for (const { text, start, end } of calls) {
         expect(text, "accept gets the page's searched string").toBe(searched);
-        expect(0 <= start && start < end && end <= text.length, "offsets inside the string").toBe(true);
+        expect(0 <= start && start < end && end <= text.length, "slice is the candidate: offsets inside the string").toBe(true);
         expect(normalizeWithMap(text.slice(start, end), c.ignoreCase).text, `slice is the candidate: ${JSON.stringify(c.spans)} / ${c.query}`).toBe(
           query,
         );
