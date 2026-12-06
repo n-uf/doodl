@@ -20,8 +20,11 @@ import {
   type DrawTool,
   type PageId,
   type PageIdInput,
+  type PendingTextSelection,
   type ShapesChangeMeta,
   type ShapeStyle,
+  type TextSelectionMode,
+  type TextSelectionPress,
 } from "@n-uf/doodl";
 import { useEffect, useRef, useState } from "react";
 import { untagShapes } from "./shape-utils";
@@ -57,6 +60,21 @@ export interface UseAnnotationDocumentOptions {
   onSelectionChange?: (event: DocumentSelectionChangeEvent) => void;
   /** Undo/redo availability, labels and pages changed. */
   onHistoryChange?: (state: DocumentHistoryState) => void;
+  /**
+   * What a finished text selection does, for the whole document (default
+   * `"commit"`: applied at once). `"host"`: doodl holds it as the pending
+   * selection, reports it (`onTextSelectionEnd`) and makes the mark only when
+   * the host calls `document.commitTextSelection(id)` (or ends it with
+   * `cancelTextSelection(id)`). Set at creation and whenever it changes.
+   */
+  textSelection?: TextSelectionMode;
+  /** Mode `"host"`: a text selection finished and is now the pending one. */
+  onTextSelectionEnd?: (selection: PendingTextSelection) => void;
+  /**
+   * Mode `"host"`: a press on a page's text while a selection is pending, inside
+   * the press's own dispatch. Not continuing: end the pending id in this call.
+   */
+  onTextSelectionPress?: (press: TextSelectionPress) => void;
 }
 
 /**
@@ -75,6 +93,9 @@ export function useAnnotationDocument(
     onShapesChange,
     onSelectionChange,
     onHistoryChange,
+    textSelection,
+    onTextSelectionEnd,
+    onTextSelectionPress,
   } = options;
 
   // Created once; an adopted document wins. The unused one is a few Maps, no listeners.
@@ -85,14 +106,27 @@ export function useAnnotationDocument(
       tool: readOnly ? "select" : tool,
       style,
       readOnly,
+      textSelection,
     })
   );
   const doc = external ?? owned;
 
   // Latest callbacks, so listeners are bound once per document.
-  const callbacks = useRef({ onShapesChange, onSelectionChange, onHistoryChange });
+  const callbacks = useRef({
+    onShapesChange,
+    onSelectionChange,
+    onHistoryChange,
+    onTextSelectionEnd,
+    onTextSelectionPress,
+  });
   useEffect(() => {
-    callbacks.current = { onShapesChange, onSelectionChange, onHistoryChange };
+    callbacks.current = {
+      onShapesChange,
+      onSelectionChange,
+      onHistoryChange,
+      onTextSelectionEnd,
+      onTextSelectionPress,
+    };
   });
 
   /** Last array handed to `onShapesChange` per page (a host writing it back is a no-op). */
@@ -110,11 +144,18 @@ export function useAnnotationDocument(
       }),
       doc.on("selectionChange", (event) => callbacks.current.onSelectionChange?.(event)),
       doc.on("historyChange", (state) => callbacks.current.onHistoryChange?.(state)),
+      doc.on("textSelectionEnd", (s) => callbacks.current.onTextSelectionEnd?.(s)),
+      doc.on("textSelectionPress", (p) => callbacks.current.onTextSelectionPress?.(p)),
     ];
     return () => {
       for (const off of offs) off();
     };
   }, [doc]);
+
+  // The text selection mode follows the option (only when given).
+  useEffect(() => {
+    if (textSelection !== undefined) doc.setTextSelectionMode(textSelection);
+  }, [doc, textSelection]);
 
   // Tool, style and read-only follow the options (only when given).
   useEffect(() => {

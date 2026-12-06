@@ -95,7 +95,11 @@ export type {
   DocumentSelection,
   DocumentSelectionChangeEvent,
   PageId,
+  PendingTextSelection,
+  PendingTextSelectionPart,
   ShapesChangeMeta,
+  TextSelectionMode,
+  TextSelectionPress,
 } from "@n-uf/doodl";
 
 // =============================================================================
