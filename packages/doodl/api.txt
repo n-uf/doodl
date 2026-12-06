@@ -251,6 +251,7 @@ type DrawingState
 type EllipseShape
 type ExtractTextOptions
 type ExtractedText
+type FindTextAccept
 type FindTextOptions
 type FindTextResult
 type FreehandPathMode
