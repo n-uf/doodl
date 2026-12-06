@@ -16,11 +16,15 @@
  *   overlay's key handling calls `cancel` and `commit`: it reads Esc first). Keys typed there are guarded like every
  *   field of the overlay (`guardKeys`), and the overlay counts it as a field (`LabelHooks.editing`).
  * - A shared (read-only) note's text is shown and takes no press.
+ * - The text has a thin halo in the colour of the page behind the mark (`label-halo.ts`; `--halo` on the text, a
+ *   `text-shadow` in `overlay-css.ts`), so it reads over the page's own text. It takes no room, and the edit field
+ *   inherits it.
  */
 
 import { guardKeys, MAX_COMMENT_CHARS } from "./comment";
 import { el } from "./dom";
 import { draggable } from "./drag";
+import { haloFor } from "./label-halo";
 import { LABEL_FONT, defaultSpot, factorFor, keepIn, keepRoom, keepScale, onScreen, resizedFrom, wrapWidth, zone } from "./label-geometry";
 import type { Size, Spot } from "./label-geometry";
 import type { Note, NoteLabel } from "./notes";
@@ -47,6 +51,8 @@ export interface LabelTarget {
   canvas: HTMLElement;
   /** The note now. */
   note(): Note;
+  /** The element the mark is anchored to (none while it is lost): the text's halo is the background behind it. */
+  anchor(): Element | undefined;
   /** The mark's size as shown (px), and the factor from anchor px to the px shown. */
   mark(): { width: number; height: number; scale: number };
   /** Where the text can be seen, in viewport px: the window, narrowed to the visible box of the scroller the note sits in. */
@@ -89,6 +95,8 @@ interface Label {
   at: Spot;
   /** The size factor shown (the person's resize is shown at once, before it is stored). */
   scale: number;
+  /** The halo colour set on the box (`--halo`), or none yet. */
+  halo?: string;
   /** A move or a resize in progress: a placement leaves the box as the pointer has it. */
   live: boolean;
   /** Dashed bounds and the four handles, while selected. */
@@ -147,6 +155,12 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   function apply(label: Label): void {
     if (label.live) return;
     paint(label, spots(label).at);
+  }
+  /** The halo's colour: the page's background behind the text, read when the text is placed (a text is placed as soon as it is made, and again at every layout of the notes), never per frame. */
+  function haloed(label: Label): void {
+    const r = label.box.getBoundingClientRect();
+    const color = haloFor(doc, label.target.anchor(), { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    if (color !== label.halo) label.box.style.setProperty("--halo", (label.halo = color));
   }
   function setScale(label: Label, scale: number): void {
     label.scale = scale;
@@ -408,6 +422,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       if (!label) return;
       label.room = room;
       apply(label);
+      // (The text is laid out again: the page behind it may have changed. It is placed first: the halo is the colour at its spot.)
+      haloed(label);
     },
     forget(id) {
       const label = labels.get(id);
