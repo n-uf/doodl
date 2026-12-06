@@ -235,7 +235,8 @@ test("checkTarball reads a real tarball: contents and LICENSE against the root o
   const root = scratchRoot({});
   assert.deepEqual(checkTarball(makeTarball(GOOD_FILES), root), []);
   assert.deepEqual(checkTarball(makeTarball({ ...GOOD_FILES, LICENSE: "edited\n" }), root), ["LICENSE differs from the root LICENSE"]);
-  const { LICENSE: _license, ...withoutLicense } = GOOD_FILES;
+  const withoutLicense = { ...GOOD_FILES };
+  delete withoutLicense.LICENSE;
   assert.deepEqual(checkTarball(makeTarball({ ...withoutLicense, "src/a.ts": "x" }), root), [
     "missing LICENSE",
     "must not ship src/", // tar lists the directory entry too
