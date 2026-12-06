@@ -196,6 +196,27 @@ describe("agent brief: edge cases", () => {
     expect(brief).toContain("- Status: unchecked");
   });
 
+  // A note saved while its box was still empty (the next mark was started, or Add was pressed with nothing typed) is a
+  // note like any other: the brief says it has no comment, for a drawing and for a highlight, and keeps the others' text.
+  it("says (no comment) for every note saved empty, drawing or highlight, and keeps the comments of the others", () => {
+    const doc = base();
+    const [first, second, third] = doc.notes as [Note, Note, Note];
+    first.comment = "";
+    second.comment = "Keep this one";
+    third.comment = "";
+    const brief = buildAgentBrief(doc);
+    const sections = brief.split(/^## Note /m).slice(1);
+    expect(sections).toHaveLength(3);
+    expect(sections.map((section) => section.includes("> (no comment)"))).toEqual([true, false, true]);
+    expect(sections[1]).toContain("> Keep this one");
+    expect(new Set([first.kind, second.kind, third.kind]).size).toBeGreaterThan(1);
+    // Exactly the empty ones: the phrase appears once per such note, and never as a comment line of a note that has one.
+    expect(brief.match(/^> \(no comment\)$/gm)).toHaveLength(2);
+    // The notes file attached keeps the comments as they are: empty ones stay empty strings.
+    const attached = /```json\n([\s\S]*)\n```\n$/.exec(brief);
+    expect(parseNotes(attached?.[1]).notes.map((note) => note.comment)).toEqual(["", "Keep this one", ""]);
+  });
+
   it("leaves out lines it has no data for", () => {
     const brief = withNote((note) => {
       delete note.target.element;
