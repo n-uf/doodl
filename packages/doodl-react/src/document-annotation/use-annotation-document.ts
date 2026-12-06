@@ -31,8 +31,17 @@ export interface UseAnnotationDocumentOptions {
   document?: AnnotationDocument;
   /** Pages to define at creation: `{ id, width, height }` in page units (creation only). */
   pages?: readonly { id: PageIdInput; width: number; height: number }[];
-  /** History options at creation: `mode` and `maxEntries` (creation only). */
-  history?: DocumentHistoryOptions;
+  /**
+   * History at creation: its options (`mode`, `maxEntries`, `coalesceMs`), or
+   * `false` for a host that keeps its own undo. With `false` the document keeps no
+   * history, `onHistoryChange` never fires, and the undo and redo keys
+   * (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y) reach the host untouched; nothing
+   * else changes (see `AnnotationDocumentOptions.history`).
+   *
+   * Creation only: read when the document is made, a later value does nothing. A
+   * document passed as `document` keeps the history it was made with.
+   */
+  history?: DocumentHistoryOptions | false;
   /**
    * Controlled marks per page. Each page whose list changed is synced with
    * `setPageShapes`: no history, selection kept for marks that still exist. A page
