@@ -534,14 +534,16 @@ for (const dpr of [1, 2]) {
 
     it("keeps a comment being typed when the route changes: the note is saved under the path it was drawn on, and the swap follows", async () => {
       const { page, errors } = await open("spa/pricing");
-      const link = (name: string) => page.locator("a[data-link]", { hasText: name });
+      // The app's own navigation, as a script or a keyboard would trigger it: not a press on the page (while notes are added
+      // a press on the page is the overlay's, it adds the note and starts the next mark).
+      const goAbout = () => page.locator("a[data-link]", { hasText: "About" }).evaluate((anchor) => (anchor as HTMLElement).click());
       await testid(page, "pricing-cta").scrollIntoViewIfNeeded();
       await startDrawing(page);
       await circle(page, testid(page, "pricing-cta"));
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type("Typed while the route changes");
 
-      await link("About").click();
+      await goAbout();
       await page.waitForFunction(() => location.pathname === "/spa/about");
       await page.waitForTimeout(900);
       // The comment field is still open, with what was typed.
@@ -569,7 +571,7 @@ for (const dpr of [1, 2]) {
       await startDrawing(page);
       await circle(page, testid(page, "pricing-cta"));
       await page.waitForFunction(() => window.overlay?.state === "commenting");
-      await link("About").click();
+      await goAbout();
       await page.waitForTimeout(900);
       expect(await state(page)).toBe("commenting");
       await page.locator(".comment button", { hasText: "Discard" }).click();
