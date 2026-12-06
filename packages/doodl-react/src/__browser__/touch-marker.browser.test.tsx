@@ -1,0 +1,387 @@
+/**
+ * The text marker and the eraser by touch and pen on `<Doodl>` with a text
+ * layer (real Chromium, real touch input), inside a scrollable box like a page
+ * on a phone.
+ *
+ * A finger drag across words with the marker makes the highlight a mouse drag
+ * over the same words makes (same rects, same text). A touch the browser
+ * cancels makes none. The eraser by finger removes a highlight. With Select a
+ * finger drag over the text scrolls the box and makes nothing. The text layer
+ * takes `touch-action: none` only while a text tool is active, and gets its
+ * own value back afterwards; with `touch: false` nothing is set and nothing is
+ * listened to.
+ *
+ * The touches are CDP `Input.dispatchTouchEvent`s with touch emulation on (the
+ * pointer events are the browser's own, `pointerType` "touch"); the pen is
+ * `Input.dispatchMouseEvent` with `pointerType: "pen"`.
+ */
+
+/// <reference types="@vitest/browser/providers/playwright" />
+
+import { cdp } from "@vitest/browser/context";
+import { createDoodl, registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
+import { createRef } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Doodl, type DoodlRef } from "../doodl";
+
+registerBuiltinShapes();
+
+const W = 600;
+const H = 400;
+/** The visible height of the scrolling box: the content is taller */
+const BOX = 300;
+const TEXT = "alpha beta gamma delta";
+const CHAR = 16;
+
+const nextFrames = async (n = 3): Promise<void> => {
+  for (let i = 0; i < n; i++) {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 60));
+};
+
+let host: HTMLDivElement;
+let root: Root;
+let seen: DrawShape[] = [];
+const ref = createRef<DoodlRef>();
+
+beforeEach(() => {
+  seen = [];
+  host = document.createElement("div");
+  host.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${BOX}px;overflow:auto`;
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  root.unmount();
+  host.remove();
+});
+
+const canvas = (): HTMLCanvasElement => host.querySelector("canvas")!;
+const textLayer = (): HTMLElement => host.querySelector<HTMLElement>("[data-text]")!.parentElement!;
+const marks = (): DrawShape[] => seen.filter((s) => s.type === "text-highlight");
+const rectsOf = (s: DrawShape): { x: number; y: number; width: number; height: number }[] =>
+  (s as unknown as { rects: { x: number; y: number; width: number; height: number }[] }).rects;
+const textOf = (s: DrawShape): string => (s as unknown as { text: string }).text;
+
+async function mount(tool: string): Promise<void> {
+  flushSync(() =>
+    root.render(
+      <div style={{ height: H + 900, position: "relative", width: W }}>
+        <Doodl
+          ref={ref}
+          width={W}
+          height={H}
+          initialTool={tool as never}
+          withTextLayer
+          textLayerContent={
+            <p
+              data-text
+              style={{
+                position: "absolute",
+                left: 40,
+                top: 60,
+                margin: 0,
+                font: `${CHAR}px monospace`,
+                whiteSpace: "pre",
+              }}
+            >
+              {TEXT}
+            </p>
+          }
+          onShapesChange={(s) => (seen = s)}
+        />
+      </div>
+    )
+  );
+  await nextFrames(4);
+}
+
+/** The client point on the text line at character `i` (0 = the left edge of "alpha") */
+function pointAt(i: number): [number, number] {
+  const node = host.querySelector("[data-text]")!.firstChild!;
+  const range = document.createRange();
+  range.setStart(node, Math.min(i, TEXT.length - 1));
+  range.setEnd(node, Math.min(i, TEXT.length - 1) + 1);
+  const r = range.getBoundingClientRect();
+  const canvasRect = canvas().getBoundingClientRect();
+  return [r.left - canvasRect.left + (i >= TEXT.length ? r.width : 0) + 1, r.top - canvasRect.top + r.height / 2];
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+
+type Cdp = ReturnType<typeof cdp>;
+let session: Cdp;
+
+beforeAll(async () => {
+  session = cdp();
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+});
+afterAll(async () => {
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+});
+
+interface Pt {
+  x: number;
+  y: number;
+}
+
+/** Canvas-relative (x, y) to the main frame's viewport (the test runs in an iframe) */
+function toViewport(x: number, y: number): Pt {
+  const r = canvas().getBoundingClientRect();
+  const frame = window.frameElement?.getBoundingClientRect();
+  const k = frame ? frame.width / window.innerWidth : 1;
+  return { x: (frame?.left ?? 0) + (r.left + x) * k, y: (frame?.top ?? 0) + (r.top + y) * k };
+}
+
+type TouchType = "touchStart" | "touchMove" | "touchEnd" | "touchCancel";
+
+const touch = (type: TouchType, points: (Pt & { id: number })[]): Promise<unknown> =>
+  session.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : points,
+  });
+
+/** One finger from `a` to `b` (canvas coordinates at the time of the call), then lifted (or cancelled) */
+async function swipe(
+  a: [number, number],
+  b: [number, number],
+  { steps = 10, end = "touchEnd" as TouchType } = {}
+): Promise<void> {
+  const from = toViewport(...a);
+  const to = toViewport(...b);
+  await touch("touchStart", [{ ...from, id: 1 }]);
+  for (let i = 1; i <= steps; i++) {
+    await touch("touchMove", [
+      {
+        x: from.x + ((to.x - from.x) * i) / steps,
+        y: from.y + ((to.y - from.y) * i) / steps,
+        id: 1,
+      },
+    ]);
+    await new Promise((r) => setTimeout(r, 16));
+  }
+  await touch(end, []);
+  await nextFrames(4);
+}
+
+/** A mouse (or pen) drag from `a` to `b` */
+async function drag(
+  a: [number, number],
+  b: [number, number],
+  pointerType: "mouse" | "pen" = "mouse"
+): Promise<void> {
+  const send = (type: "mouseMoved" | "mousePressed" | "mouseReleased", p: Pt, buttons: number) =>
+    session.send("Input.dispatchMouseEvent", {
+      type,
+      x: p.x,
+      y: p.y,
+      pointerType,
+      // a move with a button down carries that button, or nothing is dragged
+      ...(type === "mouseMoved" && !buttons ? null : { button: "left", clickCount: type === "mouseMoved" ? 0 : 1 }),
+      buttons,
+    });
+  const from = toViewport(...a);
+  const to = toViewport(...b);
+  // A mouse is a mouse only with touch emulation off (a pen goes by its type)
+  const emulate = (enabled: boolean) =>
+    session.send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 2 });
+  if (pointerType === "mouse") await emulate(false);
+  await send("mouseMoved", from, 0);
+  await send("mousePressed", from, 1);
+  for (let i = 1; i <= 8; i++) {
+    await send(
+      "mouseMoved",
+      { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 },
+      1
+    );
+  }
+  await send("mouseReleased", to, 0);
+  if (pointerType === "mouse") await emulate(true);
+  await nextFrames(4);
+}
+
+/** Across "beta gamma" */
+const FROM = (): [number, number] => pointAt(6);
+const TO = (): [number, number] => pointAt(16);
+
+describe("the marker by touch on <Doodl>", () => {
+  it("a finger drag across words makes the highlight a mouse drag makes", async () => {
+    await mount("text-highlight");
+    await drag(FROM(), TO());
+    const byMouse = marks();
+    expect(byMouse).toHaveLength(1);
+    expect(textOf(byMouse[0]!)).toBe("beta gamma");
+
+    root.unmount();
+    root = createRoot(host);
+    seen = [];
+    await mount("text-highlight");
+    expect(marks()).toHaveLength(0);
+    await swipe(FROM(), TO());
+    const byTouch = marks();
+    expect(byTouch).toHaveLength(1);
+    expect(textOf(byTouch[0]!)).toBe("beta gamma");
+    expect(rectsOf(byTouch[0]!)).toStrictEqual(rectsOf(byMouse[0]!));
+    expect(host.scrollTop).toBe(0);
+    expect(ref.current!.doodl!.canUndo()).toBe(true);
+  });
+
+  it("a pen drag makes one highlight too (the mouse events after it add none)", async () => {
+    await mount("text-highlight");
+    await drag(FROM(), TO(), "pen");
+    expect(marks()).toHaveLength(1);
+    expect(textOf(marks()[0]!)).toBe("beta gamma");
+  });
+
+  it("a drag backwards (right to left) makes the same highlight", async () => {
+    await mount("text-highlight");
+    await swipe(TO(), FROM());
+    expect(marks()).toHaveLength(1);
+    expect(textOf(marks()[0]!)).toBe("beta gamma");
+  });
+
+  it("a touch the browser cancels mid-drag makes no highlight and leaves no selection", async () => {
+    await mount("text-highlight");
+    await swipe(FROM(), TO(), { steps: 5, end: "touchCancel" });
+    expect(marks()).toHaveLength(0);
+    expect(ref.current!.doodl!.canUndo()).toBe(false);
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    // and the next drag is a fresh one
+    await swipe(FROM(), TO());
+    expect(marks()).toHaveLength(1);
+  });
+
+  it("a tap makes no highlight", async () => {
+    await mount("text-highlight");
+    await swipe(FROM(), FROM(), { steps: 0 });
+    expect(marks()).toHaveLength(0);
+    expect(ref.current!.doodl!.canUndo()).toBe(false);
+  });
+
+  it("a second finger changes nothing: the first one's selection stands", async () => {
+    await mount("text-highlight");
+    const a = toViewport(...FROM());
+    const b = toViewport(...pointAt(0));
+    await touch("touchStart", [{ ...a, id: 1 }]);
+    await touch("touchStart", [{ ...a, id: 1 }, { ...b, id: 2 }]);
+    for (let i = 1; i <= 6; i++) {
+      const to = toViewport(...pointAt(6 + Math.round((i * 10) / 6)));
+      await touch("touchMove", [
+        { ...to, id: 1 },
+        { ...b, x: b.x + i * 3, id: 2 },
+      ]);
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    await touch("touchEnd", []);
+    await nextFrames(4);
+    expect(marks()).toHaveLength(1);
+    expect(textOf(marks()[0]!)).toBe("beta gamma");
+  });
+
+  it("the eraser by finger removes a highlight", async () => {
+    await mount("text-highlight");
+    await swipe(FROM(), TO());
+    expect(marks()).toHaveLength(1);
+    ref.current!.setTool("text-unhighlight");
+    await nextFrames(2);
+    expect(textLayer().style.touchAction).toBe("none");
+    await swipe(pointAt(5), pointAt(17));
+    expect(marks()).toHaveLength(0);
+  });
+
+  it("the eraser by finger takes part of a highlight and keeps the rest", async () => {
+    await mount("text-highlight");
+    await swipe(pointAt(0), pointAt(16));
+    expect(marks()).toHaveLength(1);
+    ref.current!.setTool("text-unhighlight");
+    await nextFrames(2);
+    await swipe(pointAt(6), pointAt(16));
+    const left = marks();
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.map(textOf).join(" ")).toContain("alpha");
+    expect(left.map(textOf).join(" ")).not.toContain("gamma");
+  });
+
+  it("with Select a finger drag over the text scrolls the box and makes nothing", async () => {
+    await mount("select");
+    expect(textLayer().style.touchAction).toBe("");
+    await swipe([FROM()[0], 200], [FROM()[0], 20]);
+    expect(host.scrollTop).toBeGreaterThan(40);
+    expect(seen).toHaveLength(0);
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+  });
+
+  it("the text layer takes touch-action none only while a text tool is active", async () => {
+    await mount("select");
+    textLayer().style.touchAction = "pan-y";
+    ref.current!.setTool("text-highlight");
+    await nextFrames(2);
+    expect(textLayer().style.touchAction).toBe("none");
+    ref.current!.setTool("text-unhighlight");
+    await nextFrames(2);
+    expect(textLayer().style.touchAction).toBe("none");
+    ref.current!.setTool("rect");
+    await nextFrames(2);
+    expect(textLayer().style.touchAction).toBe("pan-y");
+    ref.current!.setTool("text-highlight");
+    await nextFrames(2);
+    const layer = textLayer();
+    root.unmount();
+    expect(layer.style.touchAction).toBe("pan-y");
+    root = createRoot(host);
+  });
+
+  it("with touch off (createDoodl) the text layer keeps its own touch-action and a finger drag makes nothing", async () => {
+    const box = document.createElement("div");
+    box.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`;
+    const layer = document.createElement("div");
+    layer.style.cssText = "position:absolute;inset:0;touch-action:pan-y";
+    const text = document.createElement("p");
+    text.dataset.text = "";
+    text.textContent = TEXT;
+    text.style.cssText = `position:absolute;left:40px;top:60px;margin:0;font:${CHAR}px monospace;white-space:pre`;
+    layer.append(text);
+    const cv = document.createElement("canvas");
+    cv.style.cssText = "position:absolute;inset:0";
+    box.append(layer, cv);
+    host.append(box);
+    const added: Event[] = [];
+    const real = document.addEventListener.bind(document);
+    document.addEventListener = ((type: string, ...rest: unknown[]) => {
+      if (type.startsWith("pointer") || type.startsWith("touch")) added.push(new Event(type));
+      return (real as (...a: unknown[]) => void)(type, ...rest);
+    }) as typeof document.addEventListener;
+    const instance = createDoodl(cv, { initialTool: "text-highlight", textLayer: layer, touch: false });
+    document.addEventListener = real;
+    await nextFrames(2);
+    expect(layer.style.touchAction).toBe("pan-y");
+    expect(added).toHaveLength(0);
+    const r = text.getBoundingClientRect();
+    const frame = window.frameElement?.getBoundingClientRect();
+    const k = frame ? frame.width / window.innerWidth : 1;
+    const y = (frame?.top ?? 0) + (r.top + r.height / 2) * k;
+    const x0 = (frame?.left ?? 0) + (r.left + 4) * k;
+    await touch("touchStart", [{ x: x0, y, id: 1 }]);
+    for (let i = 1; i <= 6; i++) {
+      await touch("touchMove", [{ x: x0 + i * 20, y, id: 1 }]);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    await touch("touchEnd", []);
+    await nextFrames(4);
+    expect(instance.getShapes()).toHaveLength(0);
+    instance.destroy();
+    expect(layer.style.touchAction).toBe("pan-y");
+  });
+
+  it("the mouse path is unchanged: a mouse drag still highlights", async () => {
+    await mount("text-highlight");
+    await drag(FROM(), TO());
+    expect(marks()).toHaveLength(1);
+  });
+});
