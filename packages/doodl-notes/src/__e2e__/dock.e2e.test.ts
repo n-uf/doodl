@@ -458,10 +458,11 @@ describe("the dock and the adding session", () => {
     expect(await done.getAttribute("title")).toBe("Done (Esc)");
     // The hint above the bar says what to do.
     expect(await page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
-    // The tools wait while a comment is open.
+    // The colours wait while a comment is open; the tools do not (the tool is the next mark's).
     await loop(page, testid(page, "pricing-cta"));
     await waitState(page, "commenting");
-    expect(await page.locator('.dock [data-tool="rect"]').isDisabled()).toBe(true);
+    expect(await page.locator('.dock [data-tool="rect"]').isDisabled()).toBe(false);
+    expect(await page.locator('.dock .swatch[title^="Blue"]').isDisabled()).toBe(true);
     expect(await page.locator(".tip").isVisible()).toBe(false);
   });
 
