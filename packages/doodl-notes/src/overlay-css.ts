@@ -30,6 +30,11 @@
  *   (a pin shows the pointer: it is not dragged then), and `.notes.select` while Select is on: the layer is above the
  *   draw canvas, so a press on a pin is the pin's (it opens the note's box), and the pins sit a little way out from the
  *   mark's corner, clear of its top-left handle;
+ * - `.label` is a note's text (the dock's `.show-text` switch): frameless, in the note's colour, 16 px sans-serif like doodl's
+ *   text, wrapped at 220 px (the layer sets the font size and the width for the person's size). It sits above the
+ *   draw canvas and takes presses on its own box only (the person's own, `data-own`; a shared one takes none). `.selected`
+ *   adds `.frame` (dashed bounds) and four `.handle`s (9 px white squares with a blue border, at the corners), and
+ *   `.label-edit` is the borderless field of the edit in place;
  * - `.toast` is the status line: its text (`.msg`, the live region), a button when there is one (`.act`) and a small `.x`
  *   to close it; it slides in only when the person has not asked for reduced motion (see toast.ts for how long it stays);
  * - in the `.list`, a `.row` is the note's button (`.pick`) and its `.trash` button, which shows on hover and focus (always
@@ -93,7 +98,8 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .quiet{color:var(--doodl-notes-fg)}
 .split{display:flex}
 .split .copy{border-radius:8px 0 0 8px}
-.dock .launcher,.dock .notes-list,.dock .share,.dock .more{width:36px;padding:0}
+.dock .launcher,.dock .notes-list,.dock .show-text,.dock .share,.dock .more{width:36px;padding:0}
+.dock .show-text[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .split{align-items:center}
 .split .copy,.split .handoff{height:34px}
 .dock .copy{gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -127,6 +133,18 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .fix{position:fixed}
 .note canvas{display:block}
 .note.bare canvas{visibility:hidden}
+.label{position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;touch-action:none;pointer-events:none}
+.label[data-own]{pointer-events:auto;cursor:grab}
+.label[data-own]:focus-visible{outline:2px solid color-mix(in srgb,var(--c) 50%,var(--doodl-notes-fg));outline-offset:2px}
+.label .frame{position:absolute;inset:-1px;border:1px dashed #3b82f6;pointer-events:none}
+.label .handle{position:absolute;box-sizing:border-box;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background:#fff;border:1px solid #3b82f6}
+.label .handle::before{content:"";position:absolute;inset:-5px}
+.handle[data-corner="nw"]{left:0;top:0;cursor:nwse-resize}
+.handle[data-corner="ne"]{left:100%;top:0;cursor:nesw-resize}
+.handle[data-corner="se"]{left:100%;top:100%;cursor:nwse-resize}
+.handle[data-corner="sw"]{left:0;top:100%;cursor:nesw-resize}
+.label.editing .handle{display:none}
+.label .label-edit{display:block;width:100%;height:auto;margin:0;padding:0;border:0;border-radius:0;outline:0;background:transparent;color:inherit;font:inherit;resize:none;overflow:hidden;user-select:text;cursor:text;pointer-events:auto}
 .badge,.tag{position:absolute;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
