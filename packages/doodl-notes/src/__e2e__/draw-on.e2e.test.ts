@@ -610,4 +610,106 @@ describe("drawing the next mark while a comment box is open", () => {
     expect(await notes(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  /** A highlight of the "Pricing" heading, its box open (Highlight, by the mouse). */
+  async function highlightHeading(page: Page): Promise<Rect> {
+    await page.evaluate(() => (window as W).overlay!.startHighlighting());
+    await waitState(page, "highlighting");
+    const heading = await box(page.locator("#pricing"));
+    await page.mouse.move(heading.x + 2, heading.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(heading.x + 70, heading.y + 18, { steps: 6 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    return heading;
+  }
+
+  it("goes back to selecting when Select is picked after a drawing tool over a highlight's box: a press on the page draws nothing", async () => {
+    const { page, errors } = await open();
+    await highlightHeading(page);
+    await page.keyboard.type("the quote");
+    await page.locator('.dock [data-tool="rect"]').click();
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "crosshair", overlay: true });
+    await page.locator('.dock [data-tool="select"]').click();
+    expect(await pressed(page, "select")).toBe("true");
+    // The arrow over empty page, not the crosshair, and a drag there makes no mark and saves nothing.
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "default", overlay: true });
+    await drawMark(page, "rect", await around(team(page)));
+    await page.waitForTimeout(150);
+    expect(await cursorAt(page, 700, 60)).toEqual({ cursor: "default", overlay: true });
+    expect(await state(page)).toBe("commenting");
+    expect(await notes(page)).toEqual([]);
+    expect(await field(page).inputValue()).toBe("the quote");
+    // Add: the highlight is the only note, and the session goes on in Select.
+    await page.locator('.comment button[type="submit"]').click();
+    await waitState(page, "drawing");
+    expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([["highlight", "the quote"]]);
+    expect(await pressed(page, "select")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the focus in the box's field through a mouse press on a tool in the dock", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "rect");
+    await page.keyboard.type("ab");
+    const inField = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.localName);
+    expect(await inField()).toBe("textarea");
+    const oval = await box(page.locator('.dock [data-tool="ellipse"]'));
+    await page.mouse.move(oval.x + oval.width / 2, oval.y + oval.height / 2);
+    await page.mouse.down();
+    // At the press itself, not only after the click: no browser may give the button the focus.
+    expect(await inField()).toBe("textarea");
+    await page.mouse.up();
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(await inField()).toBe("textarea");
+    // The next letters are the comment's, whatever they are (space would scroll the page, "o" would pick a tool).
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await page.keyboard.type(" op v");
+    expect(await field(page).inputValue()).toBe("ab op v");
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+    expect(await pressed(page, "ellipse")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("with Highlight over a drawing's box, a text selection that ends over the mark still ends: the mouse-up reaches the page", async () => {
+    const { page, errors } = await open();
+    const corners = await firstMark(page, "rect");
+    await page.keyboard.type("the drawing");
+    await page.locator('.dock [data-tool="highlight"]').click();
+    const heading = await box(page.locator("#pricing"));
+    await page.mouse.move(heading.x + 2, heading.y + 18);
+    await page.mouse.down();
+    // Down to the mark's left edge and onto it, the button held all the way.
+    await page.mouse.move(corners.x1, (corners.y1 + corners.y2) / 2, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForFunction(() => (window as W).overlay!.getDocument().notes.length === 1);
+    await waitState(page, "commenting");
+    expect((await notes(page)).map((note) => [note.kind, note.comment])).toEqual([["drawing", "the drawing"]]);
+    expect((await page.locator(".comment .head").textContent())!.trim()).toBe("Note 2");
+    expect(errors).toEqual([]);
+  });
+
+  it("with Highlight over a drawing's box, the mark is the canvas's again when the page scrolls it under a pointer that did not move", async () => {
+    const { page, errors } = await open();
+    const corners = await firstMark(page, "rect");
+    await page.locator('.dock [data-tool="highlight"]').click();
+    // Over empty page above the mark, on the line its left edge will reach when the page scrolls 120 px.
+    const spot = { x: corners.x1, y: corners.y1 - 90 };
+    expect((await cursorAt(page, spot.x, spot.y)).overlay).toBe(false);
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, 120);
+    await page.waitForFunction((was) => window.scrollY > was + 100, scrollBefore);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await page.waitForTimeout(100);
+    // (The pointer is where it was: nothing moved it.)
+    const over = await page.evaluate(
+      ([x, y]) => {
+        const top = document.elementFromPoint(x!, y!);
+        return top?.localName === "doodl-notes" && top.shadowRoot!.elementFromPoint(x!, y!)?.localName === "canvas";
+      },
+      [spot.x, spot.y],
+    );
+    expect(over).toBe(true);
+    expect(errors).toEqual([]);
+  });
 });
