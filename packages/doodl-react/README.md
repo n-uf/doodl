@@ -31,6 +31,15 @@ The component positions everything with inline styles, so it needs no Tailwind
 and no stylesheet. `ref.current.doodl` is the live instance from the parent's
 first `useEffect` on.
 
+## Touch and pen
+
+`<Doodl>`, `PageAnnotationLayer` and `ImageAnnotation` draw with a finger or a pen as
+with the mouse. With a drawing tool the canvas takes the finger (`touch-action: none`),
+so the page does not scroll under a stroke. With Select, and in `readOnly`, the page
+scrolls and zooms under a finger (`pan-x pan-y pinch-zoom`); a drag that starts on a
+selected shape or a resize handle moves or resizes it instead. The Text tool opens its
+editor on a tap. See the `@n-uf/doodl` README for the full table.
+
 ## Annotate an image
 
 `<ImageAnnotation>` draws marks (rectangles, ellipses, freehand, text) over an `<img>`. Give it the image and keep the shapes in your state:
