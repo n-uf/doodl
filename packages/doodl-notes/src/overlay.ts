@@ -321,6 +321,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   openPath(path);
   let pending: Note | undefined;
+  /** The selection a highlight being written was made from: a mouse-up that leaves it as it is does not start the next one. */
+  let pendingRange: Range | undefined;
   let state: OverlayState = "idle";
   /** An adding session is on: the dock is the drawing bar, and each note leads on to the next. */
   let adding = false;
@@ -629,6 +631,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     commentField?.destroy();
     commentField = undefined;
     pending = undefined;
+    pendingRange = undefined;
   }
 
   // ── Import: a panel with a file picker and a field for pasted JSON ──
@@ -1022,6 +1025,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         onMessage: (text) => (dock.message(text), announce(text)),
         onEdit: editMarks,
         onSelect: markSelected,
+        onNext: drawNext,
         reproject: () => (session ? marksOf(markedNotes()) : undefined),
       });
       setState("drawing");
@@ -1167,7 +1171,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /**
    * Mouse released in highlight mode: if the page has a selection, it becomes a note. Nothing is read from a field or
    * an editable region (a selection that starts or ends in one, or is made while one has the focus), and a selection
-   * with too little text for a quote is not a note: the mode stays on.
+   * with too little text for a quote is not a note: the mode stays on. While a highlight is being written a new
+   * selection is the next one: the first is added as it is (see `addPending`), and the new one opens its own box.
    */
   function onSelect(event: MouseEvent): void {
     // The overlay's own buttons are not a selection (to the window, an event from the shadow root is the host's).
@@ -1175,7 +1180,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const selection = win.getSelection();
     // (A selection that is not collapsed has a range.)
     const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
-    if (!range || [doc.activeElement, range.startContainer, range.endContainer].some((target) => isEditable(doc, target, false))) return;
+    if (!range || [doc.activeElement, deepActive(doc), range.startContainer, range.endContainer].some((target) => isEditable(doc, target, false))) return;
+    // The selection the box in front of the person was made from (still there after a drag of the box, say): not a new one.
+    if (state === "commenting" && pendingRange && sameRange(range, pendingRange)) return;
     // A router may have changed the path less than 500 ms ago: a new note belongs to the path it is made on.
     changePath(pagePath(win.location));
 
@@ -1189,9 +1196,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // The click that follows this mouse-up (it ends a drag over a link or a card) is not the page's: it makes a
       // note, and must not follow the link or run the page's handler.
       cancelNextClick();
+      if (state === "commenting") {
+        addPending(commentField?.value() ?? "", () => setState("highlighting"));
+        // (A path change that waited for the box may have ended the session with it: no next note then.)
+        if ((state as OverlayState) !== "highlighting") return;
+      }
       review(newNote(nearestElement(range), target, [], quote.exact, colors.highlight), rect);
+      pendingRange = range.cloneRange();
     }
   }
+  /** The same text selected: both ends are the same. */
+  const sameRange = (a: Range, b: Range): boolean =>
+    a.compareBoundaryPoints(a.START_TO_START, b) === 0 && a.compareBoundaryPoints(a.END_TO_END, b) === 0;
 
   /** Takes the one click that follows a mouse-up that made a highlight (a capture listener on the window, only for a moment). */
   let dropClick: (() => void) | undefined;
@@ -1253,8 +1269,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         shapes,
         shapes.map((shape) => shape.id),
       );
-      // The page stays usable while the note is written: the canvas takes only the presses on the mark and its handles.
-      session.setThrough(true);
+      // The next mark can start while the note is written: a press that is not on the mark or its handles saves this note
+      // and draws the next one (see `drawNext`).
+      session.drawOn(true);
     }
     commentField = openCommentField({
       doc,
@@ -1263,24 +1280,45 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       color: colorOf(note),
       title: `Note ${notes.length + sharedNotes().length + 1}`,
       onSave(comment) {
-        // (The mark may have been moved or resized since: the note is the one pending now.)
-        const saved: Note = { ...(pending ?? note), comment };
-        const before = [...notes];
-        notes.push(saved);
-        record(`add note ${notes.length}`, before);
-        commentField?.destroy();
-        commentField = undefined;
-        pending = undefined;
-        showNotes();
         // The session goes on: the same tool and colour, ready for the next mark.
-        if (adding) enterTool();
-        else setState("idle");
-        scheduleSave();
-        options.onChange?.(overlay.getDocument());
-        announce(`Note ${notes.length} added`);
-        applyDeferredPath();
+        addPending(comment, () => (adding ? enterTool() : setState("idle")));
       },
       onCancel: discard,
+    });
+  }
+
+  /**
+   * Add: the note being written is kept with this comment (the mark may have been moved or resized since: it is the note
+   * pending now), as one step of the history. `then` says what the session does next, before the save and the news of it.
+   */
+  function addPending(comment: string, then: () => void): void {
+    const note = pending;
+    if (!note) return;
+    const saved: Note = { ...note, comment };
+    const before = [...notes];
+    notes.push(saved);
+    record(`add note ${notes.length}`, before);
+    closeComment();
+    showNotes();
+    then();
+    scheduleSave();
+    options.onChange?.(overlay.getDocument());
+    announce(`Note ${notes.length} added`);
+    applyDeferredPath();
+  }
+
+  /**
+   * A press on the page, off the mark of the note being written, starts the next mark (the draw session calls it, and
+   * draws with that very press): the note is added as it is, with what is typed so far (an empty comment too, which every
+   * view of the notes shows as "(no comment)"), and the session is back to drawing.
+   */
+  function drawNext(): void {
+    if (unmounted || state !== "commenting" || !adding || !session) return;
+    addPending(commentField?.value() ?? "", () => {
+      // The saved mark is the layer's again, and the canvas is the next mark's.
+      shownIds = new Set();
+      layer.hideMarks(shownIds);
+      setState("drawing");
     });
   }
 
@@ -1652,7 +1690,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const keys = !unmounted && keysOn;
     const wanted: [string, (event: never) => void, boolean][] = [
       ["keydown", onKey, keys && (combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
-      ["mouseup", onSelect, !unmounted && state === "highlighting"],
+      // (Also while a highlight's box is open: a new selection is the next highlight.)
+      ["mouseup", onSelect, !unmounted && (state === "highlighting" || (state === "commenting" && adding && tool === "highlight"))],
       ["mousedown", onOutside, !unmounted && (state === "viewing" || menu !== undefined)],
       ["keyup", onKeyOther, keys && field],
       ["keypress", onKeyOther, keys && field],
