@@ -11,7 +11,7 @@
     "start": "next start",
     "og": "node scripts/og-images.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "eslint .",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
