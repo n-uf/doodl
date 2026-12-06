@@ -156,6 +156,15 @@ export interface DoodlOptions {
    */
   keyboard?: boolean;
   /**
+   * Touch and pen input (default: true): a finger or a pen draws, selects and
+   * drags like the mouse, and the instance sets `touch-action` on the canvas
+   * by the tool. `false` leaves touch and pen alone: the instance listens to no
+   * pointer or touch event, never sets `touch-action` (the page scrolls under
+   * a finger), and a touch reaches it only as the mouse events the browser
+   * sends after a tap. For a host with its own touch handling.
+   */
+  touch?: boolean;
+  /**
    * Allow activation-frame `ping()` animation (default: true).
    * When false, `ping()` is a no-op (locate/select still work).
    */
@@ -268,6 +277,8 @@ export class Doodl {
 
   // Options
   private _readOnly: boolean;
+  /** Touch and pen input is on (the `touch` option) */
+  private _touch: boolean;
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
   private _scale: number;
@@ -306,6 +317,7 @@ export class Doodl {
       options.initialTextStyle
     );
     this._readOnly = options.readOnly ?? false;
+    this._touch = options.touch !== false;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation =
       options.defaultActivationAnimation ?? "ping";
@@ -384,7 +396,7 @@ export class Doodl {
         // The size the render driver recorded, not canvas.width / dpr: the
         // buffer is Math.round(logical * dpr), inexact at fractional ratios.
         getLogicalSize: () => this._renderDriver.getDimensions(),
-        ownsTouch: this._ownsTouch.bind(this),
+        ownsTouch: this._touch ? this._ownsTouch.bind(this) : undefined,
       }
     );
     this._updateTouchAction();
@@ -597,7 +609,7 @@ export class Doodl {
    */
   destroy(): void {
     this._mouseDriver.destroy();
-    this._canvas.style.touchAction = "";
+    if (this._touch) this._canvas.style.touchAction = "";
     this._keyboardDriver?.destroy();
     this._renderDriver.destroy();
     this._selectionDriver?.destroy();
@@ -1709,6 +1721,7 @@ export class Doodl {
    * as the browser reads `touch-action` before any script can change it.
    */
   private _updateTouchAction(): void {
+    if (!this._touch) return; // `touch: false`: the canvas's own value stays
     this._canvas.style.touchAction =
       this._readOnly || this._tool === "select"
         ? "pan-x pan-y pinch-zoom"

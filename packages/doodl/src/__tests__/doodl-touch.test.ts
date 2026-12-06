@@ -311,3 +311,44 @@ describe("touch-action", () => {
     expect(canvas.style.touchAction).toBe("");
   });
 });
+
+describe("touch: false (a host with its own touch handling)", () => {
+  test("the canvas's touch-action is never set, nor cleared on destroy", () => {
+    const canvas = createCanvas();
+    canvas.style.touchAction = "pan-y";
+    const doodl = new Doodl(canvas, { initialTool: "rect", touch: false });
+    expect(canvas.style.touchAction).toBe("pan-y");
+    doodl.setTool("select");
+    doodl.setReadOnly(true);
+    expect(canvas.style.touchAction).toBe("pan-y");
+    doodl.destroy();
+    expect(canvas.style.touchAction).toBe("pan-y");
+  });
+
+  test("a finger's pointer events draw nothing, and its touch moves still scroll", () => {
+    const { doodl, canvas } = setup({ initialTool: "rect", touch: false });
+    drag(canvas, [50, 50], [150, 120]);
+    expect(doodl.getShapes()).toHaveLength(0);
+    canvas.dispatchEvent(pointer("pointerdown", 50, 50));
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    canvas.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+  });
+
+  test("the mouse events a tap leaves behind work as they always did", () => {
+    const { doodl, canvas } = setup({ initialTool: "rect", touch: false });
+    canvas.dispatchEvent(pointer("pointerdown", 50, 50));
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 50, clientY: 50, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 150, clientY: 120 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 150, clientY: 120 }));
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+
+  test("the mouse draws as before", () => {
+    const { doodl, canvas } = setup({ initialTool: "rect", touch: false });
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 90, clientY: 60 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 90, clientY: 60 }));
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+});
