@@ -85,11 +85,20 @@ const POINTER_EVENTS = [
   "pointermove",
   "pointerup",
   "pointercancel",
+  "contextmenu",
 ] as const;
+const CALLOUT = "-webkit-touch-callout";
 
-/** The text position under a point (client coordinates), where a caret would go */
-function caretAt(x: number, y: number): [Node, number] | undefined {
-  const pos = document.caretPositionFromPoint?.(x, y);
+/**
+ * The text position under a point (client coordinates), where a caret would
+ * go; in a shadow root when `root` is one
+ */
+function caretAt(x: number, y: number, root: Node): [Node, number] | undefined {
+  const pos = document.caretPositionFromPoint?.(
+    x,
+    y,
+    root instanceof ShadowRoot ? { shadowRoots: [root] } : undefined
+  );
   if (pos) return [pos.offsetNode, pos.offset];
   const range = document.caretRangeFromPoint?.(x, y);
   return range ? [range.startContainer, range.startOffset] : undefined;
@@ -119,8 +128,9 @@ export class SelectionDriver {
   private _pointerId: number | null = null;
   /** Where the press began, in the text */
   private _anchor: [Node, number] | null = null;
-  /** The container's own `touch-action`, put back on disable */
+  /** The container's own `touch-action` and `-webkit-touch-callout`, put back on disable */
   private _touchAction = "";
+  private _callout = "";
 
   // State
   private _isEnabled = false;
@@ -210,13 +220,14 @@ export class SelectionDriver {
 
     if (this._touch) {
       // The browser takes a finger drag for a scroll unless told not to
-      this._touchAction = this._textContainer.style.touchAction;
-      this._textContainer.style.touchAction = "none";
+      const style = this._textContainer.style;
+      this._touchAction = style.touchAction;
+      this._callout = style.getPropertyValue(CALLOUT);
+      style.touchAction = "none";
+      // (iOS: a long press would open a callout and select a word)
+      style.setProperty(CALLOUT, "none");
       for (const type of POINTER_EVENTS) {
-        document.addEventListener(type, this._boundHandlePointer, {
-          capture: true,
-          passive: true,
-        });
+        document.addEventListener(type, this._boundHandlePointer, true);
       }
     }
   }
@@ -249,13 +260,18 @@ export class SelectionDriver {
     );
 
     if (this._touch) {
-      this._textContainer.style.touchAction = this._touchAction;
+      const style = this._textContainer.style;
+      style.touchAction = this._touchAction;
+      style.setProperty(CALLOUT, this._callout);
       for (const type of POINTER_EVENTS) {
-        document.removeEventListener(type, this._boundHandlePointer, {
-          capture: true,
-        });
+        document.removeEventListener(type, this._boundHandlePointer, true);
       }
-      this._pointerId = null;
+      // A press under way (the tool changed) leaves no selection of ours
+      if (this._pointerId !== null) {
+        this._pointerId = null;
+        window.getSelection()?.removeAllRanges();
+        this._endSelection(true);
+      }
     }
 
     // Reset state
@@ -304,14 +320,17 @@ export class SelectionDriver {
   }
 
   private _handleMouseMove(e: MouseEvent): void {
-    if (!this._isSelecting) return;
+    // (a mouse moving during a finger gesture is not the finger)
+    if (!this._isSelecting || this._pointerId !== null) return;
 
     // Update drag bounds tracking
     this._dragTracker.update(e.clientY);
   }
 
   private _handleMouseUp(e: MouseEvent): void {
-    if (!this._isSelecting) return;
+    // (a mouse button lifting during a finger gesture does not end it; the
+    // finger's own lift calls this with `_pointerId` already cleared)
+    if (!this._isSelecting || this._pointerId !== null) return;
     this._isSelecting = false;
     this._updateModifiers(e);
 
@@ -334,32 +353,46 @@ export class SelectionDriver {
   // the rest (preview, finalizing) is the mouse's. (Pointer events precede the
   // mouse events of the same press, so `_touched` says where those came from.)
 
-  private _handlePointer(e: PointerEvent): void {
-    if (e.type === "pointerdown") {
-      if (!this._textContainer.contains(e.target as Node)) return;
-      this._touched = e.pointerType !== "mouse";
-      if (!this._touched || !e.isPrimary || e.button !== 0) return;
-      this._pointerId = e.pointerId;
+  private _handlePointer(e: Event): void {
+    const p = e as PointerEvent;
+    // A long press asks for a menu, and a callout: not while a finger drags
+    if (e.type === "contextmenu") {
+      if (this._pointerId !== null) e.preventDefault();
+    } else if (e.type === "pointerdown") {
+      // (composedPath: a text layer in a shadow root hides its spans from `target`)
+      if (!e.composedPath().includes(this._textContainer)) return;
+      // A finger during a finger gesture, or any press during one, changes
+      // nothing: the mouse events of the later press are left to the first
+      if (this._pointerId !== null) return;
+      this._touched = p.pointerType !== "mouse";
+      // ...and a finger during a mouse drag does not start its own
+      if (!this._touched || !p.isPrimary || p.button !== 0 || this._isSelecting) {
+        return;
+      }
+      this._pointerId = p.pointerId;
       this._anchor = null;
-      this._begin(e);
-    } else if (e.pointerId !== this._pointerId) {
+      this._begin(p);
+    } else if (p.pointerId !== this._pointerId) {
       return;
     } else if (e.type !== "pointermove") {
       this._pointerId = null;
-      if (e.type === "pointerup") return this._handleMouseUp(e);
+      if (e.type === "pointerup") return this._handleMouseUp(p);
       // Cancelled: the half-made highlight is dropped
       this._isSelecting = this._hasPendingFinalization = false;
       window.getSelection()?.removeAllRanges();
       return this._endSelection(true);
     }
-    this._select(e);
+    this._select(p);
   }
 
   /** Select from where the press began to the text under the pointer */
   private _select(e: PointerEvent): void {
     this._dragTracker.update(e.clientY);
-    const at = caretAt(e.clientX, e.clientY);
-    if (at) window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
+    const at = caretAt(e.clientX, e.clientY, this._textContainer.getRootNode());
+    // (a point past the container, over another page's text, extends nothing)
+    if (at && this._textContainer.contains(at[0])) {
+      window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
+    }
   }
 
   /**
