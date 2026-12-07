@@ -134,17 +134,36 @@ describe("a move goes on after a host sync settles it", () => {
     expect(doc.undoCount).toBe(0); // no step for a mark that was about to be gone
   });
 
-  it("a mark that is gone while others of the selection stay: those go on", () => {
+  it("one of the dragged marks gone while others of the selection stay: the drag ends there (ruling 16 item 2)", () => {
     const { doc, canvas } = setup();
     doc.select(["a", "b"]);
     down(canvas, 30, 30);
     move(40, 30);
     doc.setPageShapes("p", marks(doc).filter((s) => s.id !== "b") as unknown as DrawShape[]);
+    expect(doc.gesture).toBeNull();
+    move(60, 30);
+    expect(doc.gesture).toBeNull();
+    up(60, 30);
+    // the host's list had a at x 10 (its sync wins); nothing followed the pointer
+    expect(marks(doc).map((s) => [s.id, s.x])).toEqual([["a", 10]]);
+    expect(doc.undoCount).toBe(1); // the settled step only
+  });
+
+  it("a dragged mark that is still there but no longer editable is skipped; the rest go on", () => {
+    const { doc, canvas } = setup();
+    doc.select(["a", "b"]);
+    down(canvas, 30, 30);
+    move(40, 30);
+    doc.setPageShapes("p", [
+      byId(doc, "a"),
+      { ...byId(doc, "b"), behavior: "staged" } as unknown as DrawShape,
+    ]);
+    expect(doc.gesture).toBeNull();
     move(60, 30);
     expect(doc.gesture?.shapes.map((s) => s.id)).toEqual(["a"]);
     up(60, 30);
-    // the host's list had a at x 10 (its sync wins), and the pointer moved 20 on from the settle
-    expect(marks(doc).map((s) => [s.id, s.x])).toEqual([["a", 30]]);
+    expect(byId(doc, "a")).toMatchObject({ x: 30 });
+    expect(byId(doc, "b")).toMatchObject({ x: 120 });
   });
 
   it("a sync of another page does not touch the drag", () => {
@@ -240,6 +259,25 @@ describe("a vertex drag goes on with the same vertex", () => {
     up(130, 95);
     expect(doc.gesture).toBeNull();
     expect(marks(doc).map((s) => s.id)).toEqual(["n"]);
+  });
+
+  it("the host removing the polygon mid-drag leaves no vertex editing behind (no dangling id)", () => {
+    const { doc, canvas, view } = mountView({ size: { width: 200, height: 120 } });
+    const mods = { shift: false, ctrl: false, alt: false };
+    doc.setPageShapes("p", [polygon()]);
+    doc.select(["poly"]);
+    canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+    down(canvas, 120, 90);
+    move(125, 95);
+    doc.setPageShapes("p", [rect("n", 1, 1, 5, 5)]);
+    move(130, 95);
+    up(130, 95);
+    // Escape has no vertex editing to leave: the view reports the key as not its own
+    expect(view.handleKey("Escape", mods)).toBe(false);
+    // a touch on the old vertex is the browser's (a scroll), not captured
+    canvas.dispatchEvent(pointerEvent("pointerdown", 120, 90));
+    expect(doc.gesture).toBeNull();
+    window.dispatchEvent(pointerEvent("pointerup", 120, 90));
   });
 });
 
