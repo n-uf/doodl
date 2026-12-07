@@ -305,7 +305,21 @@ export interface DocumentPingOptions {
  * `historyChange` (if the history changed), and for undo and redo `historyApplied`.
  * So inside any handler `getPageShapes()`, `getSelection()` and `canUndo()` already show
  * the new state, an undo included. Views are invalidated before the first of them.
- * Per-move `gesturePreview` events during a gesture see no change yet.
+ * Per-move `gesturePreview` events during a gesture see no change yet. What an event
+ * carries (the page's marks, the selection, the history state, the `stateChange`
+ * payload) is read when the change is made.
+ *
+ * **A change made inside a listener** (an undo from `historyChange`, an
+ * `amendTransaction` or a `select` from `shapesChange`) is applied at once, so the
+ * document is always consistent, but its events wait: they fire as their own set, in
+ * the order the changes were made, after the set that is running is done. A handler
+ * of the first change therefore never gets the second one's events in the middle of
+ * its own set. Events that are not part of a change (`toolChange`, `styleChange`,
+ * `gesturePreview`, ...) fire at once.
+ *
+ * **A gesture's end.** `gestureChange(null, reason)` fires after the gesture's commit
+ * is applied and its events (the commit's own set) have fired, so a handler of the end
+ * sees the committed marks. `doc.gesture` is already null in every handler of the commit.
  *
  * **When each fires.**
  * - `selectionChange` only when the ordered list of selected ids differs.
