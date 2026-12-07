@@ -559,7 +559,7 @@ export class AnnotationDocument {
    * by an earlier listener of the same event is not called, and one added during
    * the event waits for the next.
    */
-  private emit<K extends DocumentEventName>(
+  private fire<K extends DocumentEventName>(
     event: K,
     ...args: Parameters<DocumentEvents[K]>
   ): void {
@@ -573,6 +573,19 @@ export class AnnotationDocument {
         reportListenerError(error);
       }
     }
+  }
+
+  /**
+   * Tell listeners of one event, through the queue (see `notify`): at once when no
+   * set of events is running, else after it. The arguments are read now, at the
+   * change. No event reaches a listener except through here or `notify`, so none can
+   * arrive out of order or with a payload older than a change that came before it.
+   */
+  private emit<K extends DocumentEventName>(
+    event: K,
+    ...args: Parameters<DocumentEvents[K]>
+  ): void {
+    this.notify(() => this.fire(event, ...args));
   }
 
   private hasListeners(event: DocumentEventName): boolean {
@@ -1067,7 +1080,7 @@ export class AnnotationDocument {
   private emitSelection(before: string[], origin: string): void {
     const sel = this.getSelection();
     this.invalidate(this.pagesOfIdDiff(before, sel.ids));
-    this.notify(() => this.emit("selectionChange", { ...sel, origin }));
+    this.emit("selectionChange", { ...sel, origin });
   }
 
   private pagesOfIdDiff(a: readonly string[], b: readonly string[]): PageId[] {
@@ -1486,17 +1499,17 @@ export class AnnotationDocument {
     const sel = a.selectionBefore ? this.getSelection() : null;
     const history = a.historyChanged ? this.historyState() : null;
     this.notify(() => {
-      for (const [pid, list] of lists) this.emit("shapesChange", pid, list, meta);
+      for (const [pid, list] of lists) this.fire("shapesChange", pid, list, meta);
       if (a.pageIds.length > 0) {
-        this.emit("change", {
+        this.fire("change", {
           pageIds: a.pageIds,
           origin: a.origin,
           transactionId: a.transactionId,
         });
-        if (state) this.emit("stateChange", state);
+        if (state) this.fire("stateChange", state);
       }
-      if (sel) this.emit("selectionChange", { ...sel, origin: a.origin });
-      if (history) this.emit("historyChange", history);
+      if (sel) this.fire("selectionChange", { ...sel, origin: a.origin });
+      if (history) this.fire("historyChange", history);
       after?.();
     });
   }
@@ -1590,7 +1603,7 @@ export class AnnotationDocument {
         selectionBefore: selChanged ? selectionBefore : null,
         historyChanged: true,
       },
-      () => this.emit("historyApplied", { kind, label: tx.label, transactionId: tx.id, pageIds })
+      () => this.fire("historyApplied", { kind, label: tx.label, transactionId: tx.id, pageIds })
     );
     return true;
   }
@@ -1655,17 +1668,15 @@ export class AnnotationDocument {
   /** The preview is gone, the gesture has ended (and why); redraw its page. */
   private announceGestureEnd(g: GestureSession, reason: GestureEndReason): void {
     const hadPreview = g.shapes.length > 0;
-    this.notify(() => {
-      if (hadPreview) {
-        this.emit("gesturePreview", {
-          gestureId: g.id,
-          pageId: g.pageId,
-          kind: g.kind,
-          shapes: EMPTY_SHAPES,
-        });
-      }
-      this.emit("gestureChange", null, reason);
-    });
+    if (hadPreview) {
+      this.emit("gesturePreview", {
+        gestureId: g.id,
+        pageId: g.pageId,
+        kind: g.kind,
+        shapes: EMPTY_SHAPES,
+      });
+    }
+    this.emit("gestureChange", null, reason);
     this.invalidate([g.pageId]);
   }
 
