@@ -12,6 +12,9 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
 
+/** The most pixels one canvas gets on a touch screen (a phone's limit is about 16.7 million; the rest is margin). */
+const TOUCH_CANVAS_PIXELS = 14_000_000;
+
 /** The link, button or disclosure of the page's own text under a point (the canvas above it does not count). */
 function controlUnder(x: number, y: number): HTMLElement | null {
   for (const el of document.elementsFromPoint(x, y)) {
@@ -35,9 +38,10 @@ export function MemoDoc({
 }): React.ReactElement {
   const pageRef = useRef<HTMLElement | null>(null);
   // The site is a long document (5 000 to 9 000 px tall) under one canvas. A touch screen caps a canvas near 16.7
-  // million pixels (a phone at 3x needs about 29 million) and the canvas would also take every touch away from
-  // scrolling, so on a device whose main pointer is a finger the document is read-only: it is not covered by a canvas
-  // (CSS, data-readonly) and the canvas is left at its default size. Marking on a touch screen works in the PDF.
+  // million pixels (a phone at 3x would need about 29 million), so on a device whose main pointer is a finger the
+  // buffer's pixel ratio is capped so the whole canvas stays under TOUCH_CANVAS_PIXELS (a phone-wide page keeps 2x).
+  // The finger still scrolls the document: the core sets `touch-action` per tool (the Select tool on empty space pans
+  // and pinches, a drawing tool or a gesture on a mark takes the touch).
   const [touch, setTouch] = useState(false);
   useLayoutEffect(() => {
     const mq = window.matchMedia("(pointer: coarse)");
@@ -65,9 +69,9 @@ export function MemoDoc({
 
   const { w, h } = box;
 
-  // <Doodl width height> sizes the canvas buffer (bindings-sizing), so the page box measured above is passed down. A
-  // touch screen gets the default size: the document is read-only there and its canvas is not shown.
+  // <Doodl width height> sizes the canvas buffer (bindings-sizing), so the page box measured above is passed down.
   const doodlRef = internal.doodlRef;
+  const maxRatio = touch ? Math.min(2, Math.sqrt(TOUCH_CANVAS_PIXELS / (w * h))) : undefined;
 
   // A click goes through the canvas to a link or button of the page only when it was a plain click: the pointer
   // stayed put and the selection did not change (a drag that moves a shape, a marquee, or a click that selects a
@@ -81,7 +85,6 @@ export function MemoDoc({
       id="memo"
       ref={pageRef}
       hidden={api.doc !== "memo"}
-      data-readonly={touch ? "" : undefined}
       style={{ padding: 0 }}
       onPointerDownCapture={(e) => {
         press.current = { x: e.clientX, y: e.clientY, sel: selection() };
@@ -133,9 +136,9 @@ export function MemoDoc({
     >
       <Doodl
         ref={internal.doodlRef}
-        width={touch ? 300 : w}
-        height={touch ? 150 : h}
-        readOnly={touch}
+        width={w}
+        height={h}
+        performanceConfig={maxRatio === undefined ? undefined : { rendering: { maxDevicePixelRatio: maxRatio } }}
         initialTool="select"
         textStyle={{ fontFamily: api.textStyle.family, fontSize: api.textStyle.size }}
         initialStyle={api.style}
