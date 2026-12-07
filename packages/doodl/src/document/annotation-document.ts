@@ -80,7 +80,7 @@ function pingTarget(ids: string[]): string | string[] {
  * error handlers (`reportError` where there is one, else a microtask that throws),
  * and the document goes on with the other listeners and the later events.
  */
-function reportListenerError(error: unknown): void {
+export function reportListenerError(error: unknown): void {
   const report = (globalThis as { reportError?: (e: unknown) => void }).reportError;
   if (typeof report === "function") report.call(globalThis, error);
   else
@@ -1444,9 +1444,14 @@ export class AnnotationDocument {
     return !!base && !deepEqual(base, { ...base, ...u.updates, id: base.id, type: base.type, pageId: base.pageId });
   }
 
-  /** Remove the selected marks that may be deleted, across pages, as one transaction. */
+  /**
+   * Remove the selected marks that may be deleted, across pages, as one transaction.
+   * During a drag of those marks (a Delete with the pointer down) the drag so far is
+   * settled as its own step first (see `transact`), so the drag and the delete are two
+   * steps, in order, as with `createDoodl`; a gesture that touches none of them goes on.
+   */
   deleteSelected(): boolean {
-    if (this._readOnly || this.session) return false;
+    if (this._readOnly) return false;
     const ids = this.selection.ids();
     if (ids.length === 0) return false;
     const tx = this.transact(

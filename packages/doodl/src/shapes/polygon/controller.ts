@@ -25,9 +25,14 @@ import type { PolygonShape } from "./types";
  * Polygon controller
  */
 export class PolygonController implements MultiClickController<DrawShape> {
-  private _isDrawing: boolean = false;
-  private _points: Point[] = [];
-  private _currentPoint: Point | null = null;
+  // (protected, not private, for the page view's subclass that drops a cancelled
+  // touch's vertex: a visibility change costs no bytes in the `createDoodl` bundle)
+  /** @internal */
+  protected _isDrawing: boolean = false;
+  /** @internal */
+  protected _points: Point[] = [];
+  /** @internal */
+  protected _currentPoint: Point | null = null;
   private _style: ShapeStyle | null = null;
 
   /* eslint-disable @typescript-eslint/no-unused-vars */ // Parameters prefixed with _ are intentionally unused
