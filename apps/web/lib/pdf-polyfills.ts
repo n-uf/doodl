@@ -1,15 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- these patch built-ins the TypeScript lib does not know yet */
 /**
- * Polyfills for the newer built-ins pdf.js 5.7 calls without a guard, so a PDF opens on older Safari (iOS 17.5 has
- * none of them). Safari versions that first have each, from MDN's browser-compat-data: `Promise.withResolvers` 17.4,
- * `URL.parse` 18.0, `Blob` / `Response` `bytes` 18.0, `Promise.try` 18.2, `Uint8Array.fromBase64` / `toBase64` /
- * `toHex` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and `Math.sumPrecise` 26.2, and `ReadableStream`
- * `values` / async iterator 27 (pdf.js reads page text and inflated data with `for await`). So without these a PDF
- * needs about Safari 27, and the polyfills matter on every Safari 26 too; with them the floor is as low as it has been
+ * Polyfills for the newer built-ins pdf.js 5.7 calls without a guard, so a PDF opens on older Safari (iOS 17.5 lacks
+ * all but `Promise.withResolvers`). Safari versions that first have each, from MDN's browser-compat-data:
+ * `Promise.withResolvers` 17.4, `URL.parse` 18.0, `Blob` / `Response` `bytes` 18.0, `Promise.try` 18.2,
+ * `Uint8Array.fromBase64` / `toBase64` / `toHex` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and
+ * `Math.sumPrecise` 26.2, and `ReadableStream` `values` / async iterator 27 (pdf.js reads page text and inflated data
+ * with `for await`). So without these a PDF
+ * needs Safari 27, and the polyfills matter on every Safari 26 too; with them the floor is as low as it has been
  * tried (iOS 17.5; iOS 17.0-17.3 also lack `Promise.withResolvers`, which is covered, but they were not tried).
- * The ones pdf.js uses on the paths the studio takes, no more. (`Float16Array` is checked by pdf.js itself and falls
- * back to Float32Array. Not covered: the iterator helpers (`.values().some`, `.keys().find`, Safari 18.4), reached only
- * by form fields (`AnnotationStorage.remove`), which the studio does not use.)
+ * Only the ones pdf.js uses on the paths the studio takes are covered. (`Float16Array` is checked by pdf.js itself and
+ * falls back to Float32Array. Not covered: the iterator helpers (`.values().some`, `.keys().find`, Safari 18.4),
+ * reached only by form fields (`AnnotationStorage.remove`), which the studio does not use.)
  *
  * Each one is installed only where the browser has no function of that name, so a native implementation is never
  * replaced. `installPdfPolyfills` uses nothing outside its own body: the worker (a separate global) gets it as source
