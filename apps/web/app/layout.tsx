@@ -1,20 +1,9 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { preload } from "react-dom";
 import { StudioProvider } from "@/components/providers";
 import { WebAnalytics } from "@/components/web-analytics";
 import { OPEN_GRAPH, SHARE_IMAGE, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "./site";
 import "./globals.css";
-
-/**
- * Self-hosted by next/font (downloaded at build, served from this site): no render-blocking request to Google Fonts.
- * Its @font-face rules are named "JetBrains Mono", which globals.css uses by name (see the note there).
- */
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  display: "swap",
-  variable: "--font-jetbrains-mono",
-});
 
 // PDF.js styles
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -48,8 +37,10 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }): React.ReactElement {
+  // The latin face of JetBrains Mono (the @font-face rules are in globals.css; the file is committed in public/fonts)
+  preload("/fonts/jetbrains-mono-latin.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
-    <html lang="en" className={jetbrainsMono.variable} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <StudioProvider>{children}</StudioProvider>
         <WebAnalytics />
