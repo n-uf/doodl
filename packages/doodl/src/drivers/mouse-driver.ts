@@ -281,7 +281,11 @@ export class MouseDriver {
     return { ...this._modifiers };
   }
 
-  /** Set scale factor for coordinate conversion */
+  /**
+   * Set scale factor for coordinate conversion. With a shared `view` this
+   * changes the scale every reader of it sees, and redraws nothing: the owner
+   * of the view (the `Doodl`) sets the scale and redraws.
+   */
   setScale(scale: number): void {
     this._view.scale = scale;
   }

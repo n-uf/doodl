@@ -7,8 +7,17 @@
  * step. Now the instance makes one `View` and hands it to the drivers that read
  * it; a change is written once and every reader sees it.
  *
+ * One owner changes it: the `Doodl` today (the page view later), which also
+ * redraws and rebuilds what depends on it (the spatial index, the selection
+ * driver's own scale). A driver holding the view only reads it; the setters
+ * `RenderDriver.setScale` and `MouseDriver.setScale` write the shared object,
+ * and the second does not redraw, so only the owner should call them.
+ *
  * A `View` is a plain object, so it can be passed where a `HitTestView` (scale
- * and `minStrokePx`) is wanted. It is internal: not exported from the package.
+ * and `minStrokePx`) is wanted.
+ *
+ * @internal Not exported from the package. (It still appears in the `.d.ts`
+ * through the drivers' `view` option until the build strips internals.)
  */
 
 import { DEFAULT_HIT_TOLERANCE } from "./config";
@@ -19,8 +28,9 @@ export interface View {
   /** Render scale: CSS pixels per shape unit */
   scale: number;
   /**
-   * Logical (CSS pixel, unscaled) canvas size. NaN until a driver that sizes
-   * the canvas records it: readers fall back to the canvas's own size then.
+   * Logical (CSS pixel, unscaled) canvas size. NaN until the render driver,
+   * which sizes the canvas, records it (from the canvas's own size when it is
+   * made): readers fall back to the canvas's own size meanwhile.
    */
   width: number;
   height: number;
@@ -34,8 +44,6 @@ export interface View {
 
 export interface ViewInit {
   scale?: number;
-  width?: number;
-  height?: number;
   /** `undefined`, or a value that is not a positive finite number: no cap */
   maxDevicePixelRatio?: number;
   minStrokePx?: number;
@@ -56,8 +64,8 @@ export function toMinStrokePx(px: number | undefined): number {
 export function createView(init: ViewInit = {}): View {
   return {
     scale: init.scale ?? 1,
-    width: init.width ?? NaN,
-    height: init.height ?? NaN,
+    width: NaN,
+    height: NaN,
     maxDpr: toMaxDpr(init.maxDevicePixelRatio),
     minStrokePx: init.minStrokePx ?? 0,
     hitTolerancePx: DEFAULT_HIT_TOLERANCE,
