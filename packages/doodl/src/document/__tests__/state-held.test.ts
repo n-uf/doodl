@@ -45,26 +45,43 @@ describe("marks with no page to be on are held", () => {
     expect(doc.getPageShapes("7")).toEqual([]);
   });
 
-  it("a mark that names no page goes to the page of a document that becomes a one-page document", () => {
+  it("a mark that names no page is placed by a load alone: on the only page now, never by a later definePage", () => {
     const doc = createAnnotationDocument({ warn: () => {} });
     expect(doc.setState({ version: 1, shapes: [rect("loose")] }).unplaced).toBe(1);
-    doc.definePage("only", { width: 100, height: 100 });
-    expect(doc.pageOf("loose")).toBe("only");
+    doc.definePage("first", { width: 100, height: 100 });
+    // a lazy host's first page is not necessarily the one the mark belongs to: still held
+    expect(doc.getShape("loose")).toBeUndefined();
+    expect(saved(doc).map((s) => s.id)).toEqual(["loose"]);
+    // a load with exactly one page places it
+    expect(doc.setState({ version: 1, shapes: [rect("loose")] }).unplaced).toBe(0);
+    expect(doc.pageOf("loose")).toBe("first");
     expect(saved(doc)[0]).not.toHaveProperty("pageId");
   });
 
-  it("a one-page document puts every mark on its page, whatever pageId the file names", () => {
+  it("a mark that names a page that is not defined stays held, even in a one-page document: a lazy host loses nothing", () => {
     const first = makeDoc().doc;
     addMarks(first, [["1", rect("a")], ["2", rect("b", 40)], ["3", rect("c", 70)]]);
     const file = first.exportJSON();
-    expect(saved(first).map((s) => s.pageId)).toEqual(["1", "2", "3"]);
 
+    // a lazy host that has defined only page 1 loads the three-page file
+    const lazy = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    expect(lazy.importJSON(file)).toMatchObject({ unplaced: 2 });
+    expect(ids(lazy.getPageShapes("1"))).toEqual(["a"]);
+    // nothing was rewritten, and a save loses nothing
+    expect(lazy.getShape("b")).toBeUndefined();
+    expect(saved(lazy).map((s) => `${s.id}@${s.pageId}`)).toEqual(["a@1", "b@2", "c@3"]);
+    // the pages arrive later
+    lazy.definePage("2", { width: 100, height: 100 });
+    lazy.definePage("3", { width: 100, height: 100 });
+    expect(ids(lazy.getPageShapes("2"))).toEqual(["b"]);
+    expect(ids(lazy.getPageShapes("3"))).toEqual(["c"]);
+    expect(saved(lazy).map((s) => `${s.id}@${s.pageId}`)).toEqual(["a@1", "b@2", "c@3"]);
+  });
+
+  it("options.pageId places the marks that name no page, and only those", () => {
     const one = createAnnotationDocument({ pages: [{ id: "main", width: 100, height: 100 }], warn: () => {} });
-    expect(JSON.parse(JSON.stringify(one.importJSON(file)))).toEqual({ version: 1, dropped: 0, unplaced: 0 });
-    expect(ids(one.getPageShapes("main"))).toEqual(["a", "b", "c"]);
-    expect(one.getPageShapes("main").every((s) => s.pageId === "main")).toBe(true);
-    // and it saves as a one-page file
-    expect(saved(one).every((s) => !("pageId" in s))).toBe(true);
+    expect(one.setState({ version: 1, shapes: [rect("loose"), on("b", "2", 40)] }, { pageId: "main" })).toMatchObject({ unplaced: 1 });
+    expect(ids(one.getPageShapes("main"))).toEqual(["loose"]);
   });
 
   it("a document that reaches one page later through definePage places only the marks held for that page (a lazy host)", () => {
@@ -85,14 +102,15 @@ describe("marks with no page to be on are held", () => {
     expect(saved(doc).map((s) => `${s.id}@${s.pageId}`)).toEqual(["c@3", "c2@3", "a@1", "b@2"]);
   });
 
-  it("marks that name no page are placed once the document is a one-page document; the others stay held", () => {
+  it("definePage places only the marks held for that page; the others, those naming no page included, stay held in place", () => {
     const doc = createAnnotationDocument({ warn: () => {} });
     expect(doc.setState({ version: 1, shapes: [on("x", "p"), on("y", "q"), rect("z")] }).unplaced).toBe(3);
     doc.definePage("only", { width: 100, height: 100 });
-    expect(ids(doc.getPageShapes("only"))).toEqual(["z"]);
+    expect(doc.getPageShapes("only")).toEqual([]);
     expect(saved(doc).map((s) => s.id)).toEqual(["x", "y", "z"]);
     doc.definePage("p", { width: 100, height: 100 });
     expect(ids(doc.getPageShapes("p"))).toEqual(["x"]);
+    expect(saved(doc).map((s) => s.id).sort()).toEqual(["x", "y", "z"]);
   });
 
   it("a held mark is written back where it stood in the file", () => {
@@ -103,7 +121,7 @@ describe("marks with no page to be on are held", () => {
     const first = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }, { id: "2", width: 10, height: 10 }], warn: () => {} });
     first.setState({ version: 1, shapes: [on("lost", "7"), on("a", "1")] });
     expect(saved(first).map((s) => s.id)).toEqual(["lost", "a"]);
-    // and a one-page load: [a@1, lost@7, b@1] with page 1 only. Everything lands on page 1, nothing is held
+    // and a document with page 1 only: [a@1, lost@7, b@1] places a and b, holds lost, saves it in the middle
     const one = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }], warn: () => {} });
     one.setState({ version: 1, shapes: [on("a", "1"), on("lost", "7", 5), on("b", "1", 9)] });
     expect(saved(one).map((s) => s.id)).toEqual(["a", "lost", "b"]);
