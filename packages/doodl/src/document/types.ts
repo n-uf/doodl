@@ -321,8 +321,9 @@ export interface DocumentPingOptions {
  * document is always consistent, but its events wait: they fire as their own set, in
  * the order the changes were made, after the set that is running is done. A handler
  * of the first change therefore never gets the second one's events in the middle of
- * its own set. Events that are not part of a change (`toolChange`, `styleChange`,
- * `gesturePreview`, ...) fire at once.
+ * its own set. Every other event (`toolChange`, `styleChange`, `gesturePreview`,
+ * `activePageChange`, ...) goes through the same queue: it fires at once when no set is
+ * running, and waits for the running set when it is caused from a listener.
  *
  * **A gesture's end.** `gestureChange(null, reason)` fires after the gesture's commit
  * is applied and its events (the commit's own set) have fired, so a handler of the end
