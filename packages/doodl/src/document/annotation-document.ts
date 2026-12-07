@@ -106,19 +106,19 @@ const MARKER_KEYS = Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSetting
 /**
  * A document's own marker fields with an input applied: a finite number sets a field,
  * `null` clears it (it follows the default again), anything else is ignored. Gives
- * `undefined` when no own field is left.
+ * `null` when no own field is left.
  */
 function mergeOwnMarkerSettings(
-  base: OwnMarkerSettings | undefined,
+  base: OwnMarkerSettings | null,
   input: MarkerSettingsInput
-): OwnMarkerSettings | undefined {
+): OwnMarkerSettings | null {
   const next: Partial<MarkerSettings> = { ...base };
   for (const key of MARKER_KEYS) {
     const value = input[key];
     if (value === null) delete next[key];
     else if (typeof value === "number" && Number.isFinite(value)) next[key] = value;
   }
-  return Object.keys(next).length > 0 ? next : undefined;
+  return Object.keys(next).length > 0 ? next : null;
 }
 
 /**
@@ -507,7 +507,7 @@ export class AnnotationDocument {
   private _tool: DrawTool;
   private _style: ShapeStyle;
   private _textStyle: TextStyle;
-  private _markerSettings: OwnMarkerSettings | undefined;
+  private _markerSettings: OwnMarkerSettings | null;
   private _readOnly: boolean;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
@@ -526,8 +526,8 @@ export class AnnotationDocument {
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._textStyle = mergeTextStyle(DEFAULT_TEXT_TOOL_STYLE, options.textStyle);
     this._markerSettings = options.markerSettings
-      ? mergeOwnMarkerSettings(undefined, options.markerSettings)
-      : undefined;
+      ? mergeOwnMarkerSettings(null, options.markerSettings)
+      : null;
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
     if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
@@ -939,13 +939,14 @@ export class AnnotationDocument {
 
   /**
    * The marker fields (how text highlights look) this document sets itself, or
-   * `undefined` when it sets none. Only its own fields are stored: every other
+   * `null` when it sets none (`null` is the one value for "follow the default", here,
+   * in the setter and in the event). Only its own fields are stored: every other
    * field is the page-wide default (`setMarkerSettings` of the package) as it is
    * when drawing, so a later change of that default shows. The view puts these
    * fields in the render context for each render, and the painter resolves them over
    * the default. The same object is returned until they change.
    */
-  get markerSettings(): OwnMarkerSettings | undefined {
+  get markerSettings(): OwnMarkerSettings | null {
     return this._markerSettings;
   }
 
@@ -953,12 +954,12 @@ export class AnnotationDocument {
    * Set this document's own marker fields: a finite number sets a field, `null`
    * for a field makes it follow the default again, and `null` for all of it clears
    * every field (anything else is ignored). Redraws every view, then fires
-   * `markerSettingsChange` with the own fields (`undefined` when none are left),
+   * `markerSettingsChange` with the own fields (`null` when none are left),
    * when something changed. Other documents are not affected.
    */
   setMarkerSettings(settings: MarkerSettingsInput | null): void {
     const prev = this._markerSettings;
-    const next = settings == null ? undefined : mergeOwnMarkerSettings(prev, settings);
+    const next = settings === null ? null : mergeOwnMarkerSettings(prev, settings);
     if (MARKER_KEYS.every((k) => prev?.[k] === next?.[k])) return;
     this._markerSettings = next;
     this.invalidate([...this.views.keys()]);

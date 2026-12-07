@@ -358,10 +358,10 @@ export interface DocumentEvents {
   /** The text style for new text changed (`setTextStyle`). */
   textStyleChange: (style: Readonly<TextStyle>) => void;
   /**
-   * This document's own marker fields changed (`setMarkerSettings`); `undefined`
-   * when it has none left and follows the page-wide default for all of them.
+   * This document's own marker fields changed (`setMarkerSettings`); `null` when it
+   * has none left and follows the page-wide default for all of them.
    */
-  markerSettingsChange: (settings: OwnMarkerSettings | undefined) => void;
+  markerSettingsChange: (settings: OwnMarkerSettings | null) => void;
   readOnlyChange: (readOnly: boolean) => void;
   activePageChange: (pageId: PageId | null) => void;
   /**
