@@ -7,6 +7,7 @@
  */
 
 import type { DrawShape } from "../shapes/common/types/shape";
+import type { MarkerSettings } from "../shapes/text-highlight/render";
 import type { TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
 import type { Bounds, Point } from "../types/geometry";
@@ -285,7 +286,12 @@ export interface DocumentEvents {
   toolChange: (tool: DrawTool) => void;
   styleChange: (style: ShapeStyle) => void;
   /** The text style for new text changed (`setTextStyle`). */
-  textStyleChange: (style: Readonly<TextStyle>) => void;  readOnlyChange: (readOnly: boolean) => void;
+  textStyleChange: (style: Readonly<TextStyle>) => void;
+  /**
+   * This document's own marker settings changed (`setMarkerSettings`); `undefined`
+   * when it went back to the page-wide default.
+   */
+  markerSettingsChange: (settings: Readonly<MarkerSettings> | undefined) => void;  readOnlyChange: (readOnly: boolean) => void;
   activePageChange: (pageId: PageId | null) => void;
   gestureChange: (gesture: GestureInfo | null) => void;
   /** Optional live working copy of a gesture, without history. */
@@ -405,6 +411,13 @@ export interface AnnotationDocumentOptions {
    * over `DEFAULT_TEXT_TOOL_STYLE`; invalid values are ignored).
    */
   textStyle?: Partial<TextStyle>;
+  /**
+   * The marker look of this document's text highlights: a partial over
+   * `DEFAULT_MARKER_SETTINGS`. Without it the document draws with the page-wide
+   * default (`setMarkerSettings` of the package). See
+   * `AnnotationDocument.markerSettings`.
+   */
+  markerSettings?: Partial<MarkerSettings>;
   readOnly?: boolean;
   /**
    * The undo history: its options, or `false` for a host that keeps its own undo.
