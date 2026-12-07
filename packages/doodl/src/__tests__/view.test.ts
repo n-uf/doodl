@@ -37,15 +37,11 @@ describe("createView", () => {
   test("takes the given values", () => {
     const view = createView({
       scale: 2,
-      width: 300,
-      height: 200,
       maxDevicePixelRatio: 1.5,
       minStrokePx: 1,
     });
     expect(view).toMatchObject({
       scale: 2,
-      width: 300,
-      height: 200,
       maxDpr: 1.5,
       minStrokePx: 1,
     });
