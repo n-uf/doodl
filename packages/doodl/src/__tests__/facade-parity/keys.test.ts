@@ -296,21 +296,29 @@ describe("Escape", () => {
   });
 });
 
-describe("several instances on one page (today: every instance in scope acts)", () => {
-  // RULED (flips at stage 3, the key arbiter; section 3 "Several bindings on one page"): when a key is in the
+/** A press as a browser sends it: `pointerdown` first (what the key arbiter listens to), then the mouse events. */
+function pressOn(canvas: HTMLCanvasElement, x: number, y: number): void {
+  const down = new MouseEvent("pointerdown", { clientX: x, clientY: y, bubbles: true, cancelable: true });
+  Object.defineProperty(down, "pointerType", { value: "mouse" });
+  canvas.dispatchEvent(down);
+  tap(canvas, x, y);
+}
+
+describe("several instances on one page (with no press every instance in scope acts; after one, the last pressed)", () => {
+  // RULED (flipped at stage 3, the key arbiter; section 3 "Several bindings on one page"): when a key is in the
   // scope of more than one binding, only the one with the most recent press acts; with no press yet, every
-  // in-scope binding acts (the first test below, which stays). Fails today: both instances act.
-  test.fails("RULED (flips at stage 3): after a press on one instance's canvas, a key aimed at the page acts there alone", () => {
+  // in-scope binding acts (the first test below, which stays).
+  test("RULED (flipped at stage 3): after a press on one instance's canvas, a key aimed at the page acts there alone", () => {
     const a = make();
     const b = make();
     for (const { doodl } of [a, b]) addTwoRects(doodl);
-    tap(b.canvas, 380, 280); // a press on empty paper of b: b is the most recent
+    pressOn(b.canvas, 380, 280); // a press on empty paper of b: b is the most recent
     for (const { doodl } of [a, b]) doodl.select(["b"]);
     expect(press(document.body, "Delete")).toBe(true);
     expect(b.doodl.getShapes().map((s) => s.id)).toEqual(["a"]);
     expect(a.doodl.getShapes().map((s) => s.id)).toEqual(["a", "b"]);
     // and a press on a hands the keys over
-    tap(a.canvas, 380, 280);
+    pressOn(a.canvas, 380, 280);
     a.doodl.select(["a"]);
     b.doodl.select(["a"]);
     expect(press(document.body, "Delete")).toBe(true);

@@ -214,6 +214,11 @@ export function isKeyboardEventInScope(
   }
   // An element whose shadow root holds the canvas (a closed one, say): the key
   // is retargeted to that host, which is the drawing's own.
+  return hostsSurface(surface, target);
+}
+
+/** True when `target` is the host of a shadow root on the surface's chain. */
+function hostsSurface(surface: Element, target: unknown): boolean {
   for (let n: Node | null = surface; n; n = parentOrHost(n)) {
     if (n.nodeType === 11 && (n as ShadowRoot).host === target) return true;
   }
@@ -257,6 +262,65 @@ export function getKeyboardEventTarget(event: Event): EventTarget | null {
 }
 
 // =============================================================================
+// KEY ARBITER
+// =============================================================================
+
+/**
+ * Several drivers on one page (several `createDoodl` instances, or several
+ * pages of a document) all hear the same window keys. The arbiter settles who
+ * acts: when a key is in the scope of more than one driver, only the one with
+ * the most recent press acts. When none of them has been pressed, every
+ * in-scope driver acts. A page with one driver sees no difference.
+ *
+ * One arbiter per window, module-level by design. A driver with a `surface`
+ * joins it; a press (`pointerdown`, which mouse, touch and pen all send) on
+ * the surface marks the driver most recent. The window listener exists only
+ * while a driver is joined. A driver that leaves is forgotten.
+ */
+interface ArbiterMember {
+  surface: Element;
+  /** true when the key is in the driver's scope (and the driver is enabled) */
+  scoped: (event: KeyboardEvent) => boolean;
+  /** the number of the driver's latest press; 0 when never pressed */
+  press: number;
+}
+
+const arbiterMembers = /* @__PURE__ */ new Map<object, ArbiterMember>();
+let arbiterPresses = 0;
+
+function arbiterOnPress(event: Event): void {
+  const path = event.composedPath();
+  for (const member of arbiterMembers.values()) {
+    if (path.includes(member.surface) || hostsSurface(member.surface, path[0])) {
+      member.press = ++arbiterPresses;
+    }
+  }
+}
+
+function arbiterJoin(driver: object, member: ArbiterMember): void {
+  if (!arbiterMembers.size) {
+    window.addEventListener("pointerdown", arbiterOnPress, true);
+  }
+  arbiterMembers.set(driver, member);
+}
+
+function arbiterLeave(driver: object): void {
+  if (arbiterMembers.delete(driver) && !arbiterMembers.size) {
+    window.removeEventListener("pointerdown", arbiterOnPress, true);
+  }
+}
+
+/** False when another driver, in scope of this key, was pressed more recently. */
+function arbiterAllows(driver: object, event: KeyboardEvent): boolean {
+  const me = arbiterMembers.get(driver);
+  if (!me) return true;
+  for (const other of arbiterMembers.values()) {
+    if (other.press > me.press && other.scoped(event)) return false;
+  }
+  return true;
+}
+
+// =============================================================================
 // KEYBOARD DRIVER
 // =============================================================================
 
@@ -290,6 +354,13 @@ export class KeyboardDriver {
     const surface = options.surface;
     this._accept =
       options.accept ?? ((event) => isKeyboardEventInScope(event, surface));
+    if (surface) {
+      arbiterJoin(this, {
+        surface,
+        scoped: (event) => !this._disabled && this._accept(event),
+        press: 0,
+      });
+    }
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -308,6 +379,7 @@ export class KeyboardDriver {
    */
   destroy(): void {
     this._detach();
+    arbiterLeave(this);
   }
 
   private _attach(): void {
@@ -365,7 +437,12 @@ export class KeyboardDriver {
     // site dialog) are not ours: no command, no preventDefault.
     // The exception: Escape while a gesture is under way (editable targets
     // were returned above).
-    if (!this._scoped(event)) return;
+    // Escape under way beats the arbiter too: the gesture is this driver's.
+    if (!(event.key === "Escape" && this._isBusy?.() === true)) {
+      if (!this._accept(event)) return;
+      // With several drivers in scope, only the most recently pressed acts.
+      if (!arbiterAllows(this, event)) return;
+    }
 
     // Detect commands
     const command = this._detectCommand(event);
@@ -385,17 +462,6 @@ export class KeyboardDriver {
         event.preventDefault();
       }
     }
-  }
-
-  /**
-   * True when the key is in this driver's scope: the `accept` filter (default:
-   * the surface check) says so, or it is Escape while a gesture is under way.
-   */
-  private _scoped(event: KeyboardEvent): boolean {
-    return (
-      this._accept(event) ||
-      (event.key === "Escape" && this._isBusy?.() === true)
-    );
   }
 
   private _detectExtendedCommand(
