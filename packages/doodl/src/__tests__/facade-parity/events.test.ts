@@ -44,7 +44,9 @@ const rect = (id: string, x = 300): never => ({ id, type: "rect", x, y: 10, widt
 describe("the events of each operation, in order", () => {
   // TODAY. The rows whose order changes retire at stage 6 (historyChange first, selectionChange before
   // stateChange: addShape, removeShape, deleteSelected, clearAll, updateShapes, setShapes, setState,
-  // importJSON); the ruled rows are in event-order-ruled.test.ts. The other rows stay as they are.
+  // importJSON); the ruled rows are in event-order-ruled.test.ts. The other rows stay as they are, except the
+  // "deselectAll" row: with no selection it fires selectionChange today, and the ruled rule (16.1 item 7) fires
+  // nothing; its ruled twin is in select-move-resize-delete.test.ts, and the row retires at stage 6.
   const rows: Array<[string, (r: ReturnType<typeof make>) => void, string[]]> = [
     ["addShape", (r) => r.doodl.addShape(rect("c")), [HISTORY, SHAPES, STATE]],
     ["removeShape", (r) => r.doodl.removeShape("a"), [HISTORY, SHAPES, SELECTION, STATE]],
