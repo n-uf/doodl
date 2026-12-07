@@ -13,10 +13,10 @@ Rules of the suite:
 - Public API and real DOM events only. Nothing reaches into a private member of `Doodl`.
 - The engine is created in ONE place, `makeDoodl` in `harness.ts` (and `make`, which uses
   it). Running the suite against another facade (stage 6a) is a change of that one line.
-- A test that pins something odd says so in its title (`SURPRISE:`); a test that
-  encodes a rule the ruling changes says so (`RULING CHANGES (...)`). Those are
-  the ones stage 0b / stage 6 are expected to rewrite, on purpose; every other test
-  must stay green through the swap.
+- A test that pins something odd says so in its title (`SURPRISE:`). A test that
+  encodes a rule the ruling changes is titled `TODAY (retires at stage N)`, and the
+  ruled version sits next to it as a `RULED (flips at stage N)` `test.fails`. Stage 0b
+  wrote them; `RULED.md` lists each one. Every other test must stay green through the swap.
 
 ## Files
 
@@ -36,13 +36,10 @@ Rules of the suite:
 | `api-diff.ts`, `api-diff.test.ts` | 20 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member; a function the caller supplies (option callbacks, `DoodlEvents` handlers, `...Callback` types) is checked the other way round, so a widened payload is reported |
 | `golden-shapes.ts` | | the nine golden shapes and the frozen clock |
 
-### `RULING CHANGES` tests (for stage 0b and stage 6)
+### Tests that pin a rule the ruling changes
 
-- `undo-redo.test.ts`: undo and redo clear the selection; undo overwrites what a
-  host changed outside the history (`setShapes`, `importJSON`, an edit of a field);
-  redo brings it back.
-- `host-api.test.ts`: `setShapes` clears the selection even for shapes that
-  survive; a non-empty host text is replaced by the text layer's for a rect.
+See `RULED.md`: each test, old rule, ruled rule, ruling section and the stage that
+flips it. `event-order-ruled.test.ts` holds the ruled event tests.
 
 ### Surprises pinned as they are
 
