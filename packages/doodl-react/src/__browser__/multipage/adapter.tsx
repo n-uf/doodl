@@ -17,11 +17,13 @@
  *   stage 3  no adapter change. The key arbiter (one per window: the most recently pressed instance
  *            acts on a key, none pressed yet: every instance in scope acts) already works with one
  *            engine per page, so A2 (Delete) and A3 (one Ctrl+Z) flip here, on today's adapter;
- *   stage 4  views on one document: two core page views on one `AnnotationDocument` (shared
- *            selection, one gesture lock); no keys yet, so `selection()` and the lock tests flip.
- *            A2 and A3 are plain `it` from stage 3 on, so this adapter must still deliver Delete
- *            and Ctrl+Z to the document (bind stage 3's key driver to the root in the adapter, or
- *            keep key-driven harnesses on `mountPerPageEngines` until stage 5);
+ *   stage 4  DONE: `mountOnDocument`, two core page views on one `AnnotationDocument` (shared
+ *            selection, one gesture lock); `selection()` and the lock tests flipped. A2 (Delete)
+ *            stays plain `it`: stage 3's key driver is bound to the root (default scope, calls
+ *            `document.command`), nothing more. The harness of `undo-across-pages` (A3 and the
+ *            `it.fails` of stages 4 and 5) is kept on `mountPerPageEngines` through
+ *            `mountMultiPage(initial, { engine: "pages" })` until stage 5: on the document with
+ *            only a bare key driver those tests would flip without the stage 5 focus and scope rules;
  *   stage 5  the key binding: the document root takes the keys (root scope, focus, gap, outside)
  *            and reports `origin` on `HostEvent`; the cross-page undo order, Delete across pages,
  *            the gap click and the key-scope tests flip (with stage 4, whichever merges second);
@@ -37,11 +39,12 @@
  * Nothing in here changes `packages/*\/src` outside this test folder.
  */
 
-import type { DrawShape, DrawTool } from "@n-uf/doodl";
+import { createKeyboardDriver, type DrawShape, type DrawTool } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { PageAnnotationController } from "../../page-annotation-controller";
 import { PageAnnotationLayer } from "../../page-annotation-layer";
+import { createAnnotationDocument, createPageView, type PageView } from "./core-internal";
 
 export const PAGE_WIDTH = 300;
 export const PAGE_HEIGHT = 200;
@@ -214,10 +217,179 @@ async function until<T>(read: () => T | null | undefined | false): Promise<T> {
  * Mount two pages in `document.body` and wait until they are live. Today every harness is two
  * separate engines; see the header for which stage moves which harness onto the document.
  */
-export function mountMultiPage(initial: Partial<HarnessState> = {}): Promise<MultiPageHarness> {
-  // Stage 4: `if (!initial.text) return mountOnDocument(initial)` (two core views, one document).
-  // Stage 7: no condition; `text: true` moves over with the text driver.
+export function mountMultiPage(
+  initial: Partial<HarnessState> = {},
+  options: MountOptions = {},
+): Promise<MultiPageHarness> {
+  // Stage 4: two core views of one document, but only for the harnesses that are not text and
+  // not pinned to the per-page engines (see `MountOptions`).
+  // Stage 7: `text: true` moves over with the text driver; stage 5 drops the `engine` option.
+  if (!initial.text && options.engine !== "pages") return mountOnDocument(initial);
   return mountPerPageEngines(initial);
+}
+
+export interface MountOptions {
+  /**
+   * `"pages"` keeps the harness on today's one-engine-per-page layers. The key-driven history
+   * tests in `undo-across-pages` use it until stage 5: their `it.fails` flip at the later of stages
+   * 4 and 5, and stage 4's adapter binds only a bare key driver to the root (no focus rules, no
+   * scope rules, which are the stage 5 binder), so on the document they would pass for the wrong
+   * reason or fail for another one.
+   */
+  engine?: "document" | "pages";
+}
+
+/**
+ * Stage 4: two core page views of ONE `AnnotationDocument`, built by hand in the DOM (no React:
+ * stage 8 puts the provider there). The document is the host's store: `pageShapes` reads it, the
+ * log is its `shapesChange` events with the origin and the transaction.
+ *
+ * Keys: stage 3's driver bound to the root, in the default scope (the root, its container, the
+ * document), calling `document.command`. That keeps A2 (Delete) and A3 (Ctrl+Z) delivering to the
+ * document, nothing more: no focus handling and no gap click (the stage 5 binder).
+ */
+async function mountOnDocument(initial: Partial<HarnessState>): Promise<MultiPageHarness> {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+
+  const outsideInput = document.createElement("input");
+  outsideInput.setAttribute("data-testid", "outside-input");
+  const outsideArea = document.createElement("div");
+  outsideArea.setAttribute("data-testid", "outside-area");
+  outsideArea.style.height = "24px";
+  const root = document.createElement("div");
+  root.setAttribute("data-testid", "doc-root");
+  Object.assign(root.style, {
+    display: "flex",
+    flexDirection: "column",
+    gap: `${PAGE_GAP}px`,
+    padding: `${ROOT_PADDING}px`,
+    width: "fit-content",
+  });
+  host.append(outsideInput, outsideArea, root);
+
+  let state: HarnessState = {
+    scale: initial.scale ?? 1,
+    tool: initial.tool ?? "rect",
+    page1: initial.page1 ?? true,
+    text: false,
+  };
+
+  const doc = createAnnotationDocument({ tool: state.tool });
+  const log: HostEvent[] = [];
+  doc.on("shapesChange", (pageId, shapes, meta) => {
+    log.push({
+      page: Number(pageId) as PageNumber,
+      shapes: shapes as readonly DrawShape[],
+      origin: meta.origin,
+      ...(meta.transactionId !== null ? { transactionId: meta.transactionId } : {}),
+    });
+  });
+  for (const page of [1, 2] as const) {
+    doc.definePage(String(page), { width: PAGE_WIDTH, height: PAGE_HEIGHT });
+  }
+
+  const keys = createKeyboardDriver(
+    { onCommand: (command) => doc.command(command) },
+    { surface: root, pressTarget: root },
+  );
+
+  interface Mounted {
+    box: HTMLElement;
+    canvas: HTMLCanvasElement;
+    view: PageView;
+  }
+  const mounted = new Map<PageNumber, Mounted>();
+  const cssSize = (): { width: number; height: number } => ({
+    width: Math.round(PAGE_WIDTH * state.scale),
+    height: Math.round(PAGE_HEIGHT * state.scale),
+  });
+
+  const mountPage = (page: PageNumber): void => {
+    if (mounted.has(page)) return;
+    const { width, height } = cssSize();
+    const box = document.createElement("div");
+    box.setAttribute("data-testid", `page-${page}`);
+    Object.assign(box.style, {
+      position: "relative",
+      width: `${width}px`,
+      height: `${height}px`,
+      background: "#fff",
+      boxShadow: "0 0 0 1px #888",
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    Object.assign(canvas.style, { position: "absolute", left: "0", top: "0", display: "block" });
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    box.appendChild(canvas);
+    // page 1 goes before page 2, whenever it comes back
+    if (page === 1) root.insertBefore(box, root.firstChild);
+    else root.appendChild(box);
+    const view = createPageView(doc, String(page), canvas, {
+      scale: state.scale,
+      syncPageSize: false,
+    });
+    view.setDimensions(width, height);
+    mounted.set(page, { box, canvas, view });
+  };
+  const unmountPage = (page: PageNumber): void => {
+    const m = mounted.get(page);
+    if (!m) return;
+    m.view.destroy();
+    m.box.remove();
+    mounted.delete(page);
+  };
+
+  if (state.page1) mountPage(1);
+  mountPage(2);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  return {
+    log,
+    pageShapes: (page) => doc.getPageShapes(String(page)) as readonly DrawShape[],
+    selection: () => {
+      const sel = doc.getSelection();
+      const pages = [...sel.byPage.keys()].map((id) => Number(id) as PageNumber).sort();
+      return { ids: [...sel.ids], pages };
+    },
+    canUndo: () => doc.canUndo(),
+    canvas: (page) => {
+      const m = mounted.get(page);
+      if (!m) throw new Error(`no canvas for page ${page}`);
+      return m.canvas;
+    },
+    textLayer: () => {
+      throw new Error("the document harness has no text layers (text: true stays on per-page engines)");
+    },
+    root: () => root,
+    outsideInput: () => outsideInput,
+    outsideArea: () => outsideArea,
+    update: async (next) => {
+      const { scale, tool, page1 } = { ...state, ...next };
+      state = { ...state, scale, tool, page1 };
+      if (doc.tool !== tool) doc.setTool(tool);
+      const { width, height } = cssSize();
+      for (const [page, m] of mounted) {
+        m.box.style.width = `${width}px`;
+        m.box.style.height = `${height}px`;
+        m.canvas.style.width = `${width}px`;
+        m.canvas.style.height = `${height}px`;
+        m.view.setScale(scale);
+        m.view.setDimensions(width, height);
+        void page;
+      }
+      if (page1) mountPage(1);
+      else unmountPage(1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    },
+    unmount: () => {
+      keys.destroy();
+      for (const page of [...mounted.keys()]) unmountPage(page);
+      host.remove();
+    },
+  };
 }
 
 /** Today's implementation: one `PageAnnotationLayer` (one engine, history and keyboard) per page. */

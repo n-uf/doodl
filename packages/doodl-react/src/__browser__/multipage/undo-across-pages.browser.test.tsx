@@ -48,7 +48,8 @@ function hn(): MultiPageHarness {
 }
 
 beforeEach(async () => {
-  h = await mountMultiPage({ scale: 1, tool: "rect" });
+  // Stage 4: this file stays on the per-page engines until stage 5 (see `MountOptions` in the adapter).
+  h = await mountMultiPage({ scale: 1, tool: "rect" }, { engine: "pages" });
 });
 afterEach(() => {
   h?.unmount();
