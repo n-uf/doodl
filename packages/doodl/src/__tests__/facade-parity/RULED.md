@@ -137,6 +137,12 @@ Nothing open from stage 0b. Choices the stage 3 builder made where the spec left
    applied on key down only (the page-aware driver also applied it to key up; develop's modifier tracking is
    unscoped, and stays so).
 6. **The matcher's non-ASCII fallback is any Unicode letter (`\p{L}`)**, so Greek, Hebrew and CJK layouts fall back
-   to `event.code` too, not only Cyrillic.
+   to `event.code` too, not only Cyrillic. **It is skipped while Alt is held** (review fix; extends the table of
+   section 15 item 5): on Windows AltGr reports Ctrl and Alt together, and Polish AltGr+Z (key "ż", code KeyZ) and
+   AltGr+Shift+Z ("Ż") give no command and are not prevented, with and without `history: false`
+   (`key-matcher-ruled.test.ts`). The ASCII path ignores Alt, as before.
 7. **`two-page.browser.test.tsx`'s A2 and A3 are deleted, not unwrapped**: their plain twins in `multipage/` run
    the same steps. The brief's path `multipage/two-page.browser.test.tsx` is `__browser__/two-page.browser.test.tsx`.
+8. **One press gets one number** (review fix): drivers hit by the same press (two canvases in one closed shadow host,
+   where the press is retargeted to the host, or nested surfaces) tie, and all act, as on develop. Pinned in
+   `keyboard-driver-arbiter.test.ts`.
