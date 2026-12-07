@@ -121,6 +121,31 @@ describe("marks with no page to be on are held", () => {
     expect(saved(lazy).map((s) => `${s.id}@${s.pageId}`)).toEqual(["a@1", "b@2", "c@3"]);
   });
 
+  it("a save and a load count pages the same way: a removed page that keeps its marks makes the file name pages", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    doc.setPageShapes("1", [rect("a")]);
+    // exactly one registered page and nothing else holds marks: the bare file
+    expect(saved(doc)).toEqual([expect.not.objectContaining({ pageId: expect.anything() })]);
+    doc.removePage(1); // its marks stay
+    expect(doc.getPageIds()).toEqual([]);
+    const file = doc.exportJSON();
+    expect(saved(doc).map((s) => s.pageId)).toEqual(["1"]);
+    // the round trip into the same document: a goes back to page 1
+    expect(doc.importJSON(file)).toMatchObject({ unplaced: 0 });
+    expect(doc.pageOf("a")).toBe("1");
+    doc.definePage("1", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a"]);
+    // and into a fresh document that defines the page first
+    const fresh = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    expect(fresh.importJSON(file)).toMatchObject({ unplaced: 0 });
+    expect(ids(fresh.getPageShapes("1"))).toEqual(["a"]);
+    // a second page holding marks next to the one registered page also names pages
+    const two = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }, { id: "2", width: 10, height: 10 }], warn: () => {} });
+    two.setPageShapes("2", [rect("b")]);
+    two.removePage(2);
+    expect(saved(two).map((s) => s.pageId)).toEqual(["2"]);
+  });
+
   it("options.pageId places the marks that name no page, and only those", () => {
     const one = createAnnotationDocument({ pages: [{ id: "main", width: 100, height: 100 }], warn: () => {} });
     expect(one.setState({ version: 1, shapes: [rect("loose"), on("b", "2", 40)] }, { pageId: "main" })).toMatchObject({ unplaced: 1 });
@@ -226,11 +251,13 @@ describe("a save walks every page that holds marks", () => {
     expect(saved(doc).map((s) => s.id)).toEqual(["c", "a"]);
   });
 
-  it("the pageId is left out only when exactly one page holds marks or is defined", () => {
+  it("the pageId is left out only when exactly one page is registered and no other page holds marks", () => {
     const doc = createAnnotationDocument({ pages: [{ id: "p", width: 10, height: 10 }], warn: () => {} });
     doc.setPageShapes("p", [rect("a")]);
-    doc.removePage("p");
     expect(saved(doc)).toEqual([expect.not.objectContaining({ pageId: expect.anything() })]);
+    // no registered page left: a bare file could not be placed on load, so it names the page
+    doc.removePage("p");
+    expect(saved(doc).map((s) => s.pageId)).toEqual(["p"]);
     doc.definePage("q", { width: 10, height: 10 });
     expect(saved(doc).map((s) => s.pageId)).toEqual(["p"]);
   });
