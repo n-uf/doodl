@@ -244,26 +244,40 @@ describe("listeners are isolated from each other", () => {
   // RULED (section 15 item 6): where `reportError` is missing the error is re-thrown in a queueMicrotask. The test
   // collects the queued callbacks instead of letting them throw into the runner. Fails today (the call throws).
   test.fails("RULED (flips at stage 6): with no reportError each error is re-thrown in its own queueMicrotask", () => {
-    vi.stubGlobal("reportError", undefined);
+    // really missing (not set to undefined), so an `in` check and a `typeof` check both see it absent
+    const savedReportError = Object.getOwnPropertyDescriptor(globalThis, "reportError");
+    delete (globalThis as { reportError?: unknown }).reportError;
     const queued: Array<() => void> = [];
     vi.stubGlobal("queueMicrotask", (callback: () => void) => queued.push(callback));
-    const { doodl, log } = make();
-    const boom = new Error("boom");
-    const boom2 = new Error("boom 2");
-    doodl.on("shapesChange", () => {
-      throw boom;
-    });
-    doodl.on("stateChange", () => {
-      throw boom2;
-    });
-    const later: string[] = [];
-    doodl.on("shapesChange", () => later.push("later"));
+    try {
+      const { doodl, log } = make();
+      const boom = new Error("boom");
+      const boom2 = new Error("boom 2");
+      doodl.on("shapesChange", () => {
+        throw boom;
+      });
+      doodl.on("stateChange", () => {
+        throw boom2;
+      });
+      const later: string[] = [];
+      doodl.on("shapesChange", () => later.push("later"));
 
-    expect(() => doodl.addShape(rect("a"))).not.toThrow();
-    expect(later).toEqual(["later"]);
-    expect(log.names()).toEqual([SHAPES, STATE, HISTORY]);
-    expect(queued).toHaveLength(2);
-    expect(queued[0]).toThrow(boom);
-    expect(queued[1]).toThrow(boom2);
+      expect(() => doodl.addShape(rect("a"))).not.toThrow();
+      expect(later).toEqual(["later"]);
+      expect(log.names()).toEqual([SHAPES, STATE, HISTORY]);
+      // the engine may queue other work; only what throws is an error being re-thrown
+      const thrown = queued.flatMap((callback) => {
+        try {
+          callback();
+          return [];
+        } catch (error) {
+          return [error];
+        }
+      });
+      expect(thrown).toEqual([boom, boom2]);
+    } finally {
+      vi.unstubAllGlobals();
+      if (savedReportError) Object.defineProperty(globalThis, "reportError", savedReportError);
+    }
   });
 });
