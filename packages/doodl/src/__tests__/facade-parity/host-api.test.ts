@@ -323,4 +323,46 @@ describe("a host's pageId", () => {
     expect(doodl.getShapes()[0]?.pageId).toBe("p3");
     expect(doodl.getState().shapes[0]?.pageId).toBe("p3");
   });
+
+  test("an update of the pageId alone is a change of the shape: a step, shapesChange and stateChange; undo puts it back", () => {
+    const { doodl, log } = make();
+    doodl.setShapes([rect("a", 10, { pageId: "p1" })]);
+    log.clear();
+    doodl.updateShape("a", { pageId: "p2" } as never);
+    expect(log.count("shapesChange")).toBe(1);
+    expect(log.count("stateChange")).toBe(1);
+    expect(doodl.canUndo()).toBe(true);
+    doodl.undo();
+    expect(pageIdOf(doodl)).toBe("p1");
+    doodl.redo();
+    expect(pageIdOf(doodl)).toBe("p2");
+  });
+
+  test("an update to the same pageId changes nothing", () => {
+    const { doodl, log } = make();
+    doodl.setShapes([rect("a", 10, { pageId: "p1" })]);
+    log.clear();
+    doodl.updateShape("a", { pageId: "p1" } as never);
+    expect(log.events).toEqual([]);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("a removed shape takes its pageId with it: a shape added again with that id has none", () => {
+    const { doodl } = make();
+    doodl.setShapes([rect("a", 10, { pageId: "p1" })]);
+    doodl.removeShape("a");
+    doodl.addShape(rect("a"));
+    expect(pageIdOf(doodl)).toBeUndefined();
+  });
+});
+
+describe("what getAllShapes gives", () => {
+  test("while nothing changes, the same shape objects (as the old class gives its own)", () => {
+    const { doodl } = make();
+    addTwoRects(doodl);
+    const first = doodl.getAllShapes();
+    const second = doodl.getAllShapes();
+    expect(second).not.toBe(first);
+    second.forEach((s, i) => expect(s).toBe(first[i]));
+  });
 });
