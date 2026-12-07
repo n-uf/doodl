@@ -11,10 +11,8 @@
  * and editing).
  */
 
-import {
-  generateShapeId,
-  getShapeModuleByType,
-} from "../shapes/common/registry";
+import { isValidShape } from "../shapes/common/dispatch";
+import { generateShapeId } from "../shapes/common/registry";
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE } from "../shapes/text/types";
 import type { DrawShape } from "../shapes";
 import type { DrawingMetadata, DrawingState } from "../types/state";
@@ -168,17 +166,9 @@ export function validateShapes(shapes: unknown): {
   const valid: DrawShape[] = [];
   for (const entry of shapes as unknown[]) {
     const shape = fillV1Defaults(entry);
-    if (isKnownValidShape(shape)) valid.push(shape);
+    if (isValidShape(shape)) valid.push(shape);
   }
   return { shapes: valid, dropped: shapes.length - valid.length };
-}
-
-function isKnownValidShape(shape: unknown): shape is DrawShape {
-  if (typeof shape !== "object" || shape === null) return false;
-  const type = (shape as { type?: unknown }).type;
-  if (typeof type !== "string") return false;
-  const module = getShapeModuleByType(type);
-  return module !== undefined && module.isValid(shape);
 }
 
 /**
@@ -315,21 +305,13 @@ export function readState(
   const migrated = migrateShapes(rawShapes, shapeVersion);
   const { shapes, dropped } = validateShapes(migrated);
 
-  const state: DrawingState = {
-    ...raw,
-    format: DRAWING_STATE_FORMAT,
-    version: DRAWING_STATE_VERSION,
-    shapeVersion: SHAPE_VERSION,
-    shapes,
-  };
   // Metadata is optional; a malformed one is dropped, not an error.
-  if (raw.metadata !== undefined && !isValidMetadata(raw.metadata)) {
-    delete state.metadata;
-  } else if (raw.metadata !== undefined) {
-    state.metadata = raw.metadata as DrawingMetadata;
-  }
-
-  return { state: orderEnvelope(state), version, dropped };
+  const { format, version: v, shapeVersion: sv, shapes: s, metadata, ...rest } = raw;
+  return {
+    state: makeEnvelope(shapes, isValidMetadata(metadata) ? metadata : undefined, rest),
+    version,
+    dropped,
+  };
 }
 
 /**
@@ -345,6 +327,28 @@ export function readStateJSON(json: string): ReadStateResult {
     throw new StateError("Invalid JSON", error);
   }
   return readState(parsed);
+}
+
+/**
+ * Build a `doodl.state` envelope at the current format and shape versions: the
+ * one place that writes it (the reader, `serializeState`, `mergeStates` and the
+ * document's `getState` all come here). `rest` is the unknown top-level fields
+ * to keep; `format`, `version`, `shapeVersion`, `shapes` and `metadata` in it
+ * are ignored. The envelope comes first, then `metadata`, then `rest`.
+ */
+export function makeEnvelope(
+  shapes: DrawShape[],
+  metadata?: DrawingMetadata,
+  rest: Record<string, unknown> = {}
+): DrawingState {
+  return orderEnvelope({
+    ...rest,
+    format: DRAWING_STATE_FORMAT,
+    version: DRAWING_STATE_VERSION,
+    shapeVersion: SHAPE_VERSION,
+    shapes,
+    ...(metadata !== undefined ? { metadata } : {}),
+  });
 }
 
 /**
