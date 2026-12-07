@@ -324,6 +324,40 @@ describe("the snapshot rule", () => {
     expect(ids(doodl)).toEqual(["found"]);
     expect(doodl.canUndo()).toBe(false); // no empty step for "found"
     expect(steps).toBe(2);
+    // section 15 item 4: the untracked shape stays in place through undo and redo; a redone add goes back to the
+    // index its patch recorded (the first add: index 0). Which list "index" counts is not pinned for the later one.
+    expect(doodl.redo()).toBe(true);
+    expect(ids(doodl)).toEqual(["a", "found"]);
+    expect(doodl.redo()).toBe(true);
+    expect(ids(doodl)).toContain("found");
+    expect(ids(doodl).indexOf("a")).toBe(0);
+    expect(ids(doodl).indexOf("b")).toBeGreaterThan(0);
+    expect(doodl.redo()).toBe(false);
+  });
+
+  // RULED (flips at stage 6; section 15 item 4): for tracked marks a redone add and an undone removal go back to the
+  // index their patch recorded, clamped to the length of the list. Fails today (an undo restores the old snapshot and
+  // drops the host's shape).
+  test.fails("RULED (flips at stage 6): a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length", () => {
+    const { doodl } = make();
+    doodl.addShape(rect("a"));
+    doodl.addShape(rect("b", 100)); // recorded at index 1
+    doodl.setShapes([rect("a"), rect("b", 100), rect("host", 300)]); // a host edit, no step
+    doodl.undo(); // the add of "b" is reverted
+    expect(ids(doodl)).toEqual(["a", "host"]);
+    doodl.redo();
+    expect(ids(doodl)).toEqual(["a", "b", "host"]); // back at index 1, not at the end
+
+    doodl.removeShape("a"); // recorded at index 0
+    doodl.setShapes([rect("b", 100), rect("host", 300), rect("late", 200)]);
+    doodl.undo(); // "a" is put back at index 0
+    expect(ids(doodl)).toEqual(["a", "b", "host", "late"]);
+
+    // clamped: the recorded index is past the end of what is left
+    doodl.removeShape("late"); // recorded at index 3
+    doodl.setShapes([rect("a"), rect("b", 100)]);
+    doodl.undo(); // "late" goes to min(3, 2)
+    expect(ids(doodl)).toEqual(["a", "b", "late"]);
   });
 
   // TODAY. Retires at stage 6.

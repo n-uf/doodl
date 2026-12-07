@@ -26,7 +26,8 @@ const ids = (doodl: ReturnType<typeof make>["doodl"]): string[] => doodl.getAllS
 
 describe("setShapes", () => {
   // RULED (flips at stage 6; section 8.1 "setShapes and the selection", 8.2 item 2): the selection of marks that
-  // still exist is kept, and selectionChange fires only if the selection changed. Fails today on the selection.
+  // still exist is kept, and selectionChange fires only if the ordered list of selected ids differs. A sync that is
+  // structurally equal to what is there fires nothing (section 15 item 2). Fails today on the selection.
   test.fails("RULED (flips at stage 6): setShapes keeps the selection of marks that survive, and drops the rest", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
@@ -34,7 +35,7 @@ describe("setShapes", () => {
     log.clear();
     doodl.setShapes(doodl.getAllShapes());
     expect(doodl.getSelectedIds()).toEqual(["a"]);
-    expect(log.names()).toEqual(["shapesChange", "stateChange"]); // the selection did not change
+    expect(log.events).toEqual([]); // the same shapes: nothing changed, nothing fires
     log.clear();
     doodl.setShapes([rect("a"), rect("c", 100)]);
     expect(doodl.getSelectedIds()).toEqual(["a"]);

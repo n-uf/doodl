@@ -7,7 +7,11 @@
  *
  *   - ONE written event order (items 2 and 3): for every committed change (draw, edit, delete, undo, redo, host
  *     transaction) the change is applied and recorded first, then `shapesChange`, `stateChange`,
- *     `selectionChange` (only if the selection changed), `historyChange` (only if the history state changed).
+ *     `selectionChange` (only if the ordered list of selected ids differs), `historyChange` (whenever the history
+ *     itself changed: an entry recorded, undone, redone, coalesced, cleared or dropped at the limit, so a second
+ *     draw in a row fires it again; section 15 item 1). The order also covers `setShapes`, `setState`,
+ *     `importJSON` and `initialState`; host syncs and loads record no history and fire no `historyChange`, and a
+ *     sync or load that is structurally equal to the current shapes fires nothing (section 15 item 2).
  *     Inside any handler `getShapes()`, the selection and `canUndo()` already show the new state. A per-move
  *     `shapesChange` of a drag still sees `canUndo()` false (undo is refused while the pointer is down).
  *   - `stateChange` fires once per committed change, so once when a move or a resize ends, and not on each
@@ -53,7 +57,7 @@ describe("the ruled event order of each operation", () => {
     ["setShapes that drops the selected shape", (r) => r.doodl.setShapes([rect("x")]), [SHAPES, STATE, SELECTION]],
     ["setState that drops the selected shape", (r) => r.doodl.setState({ version: 1, shapes: [rect("x")] }), [SHAPES, STATE, SELECTION]],
     ["importJSON that drops the selected shape", (r) => r.doodl.importJSON(JSON.stringify({ shapes: [rect("x")] })), [SHAPES, STATE, SELECTION]],
-    ["setShapes with the same shapes (nothing selected changes)", (r) => r.doodl.setShapes(r.doodl.getAllShapes()), [SHAPES, STATE]],
+    ["setShapes that adds a shape and keeps the selection", (r) => r.doodl.setShapes([...r.doodl.getAllShapes(), rect("x")]), [SHAPES, STATE]],
   ];
 
   for (const [name, run, expected] of rows) {
@@ -64,7 +68,34 @@ describe("the ruled event order of each operation", () => {
     });
   }
 
-  test.fails("RULED (flips at stage 6): undo and redo: shapesChange, stateChange, historyChange; selectionChange only when it changed", () => {
+  // RULED (section 15 item 2): a sync or a load that is structurally equal to what is there changes nothing and fires
+  // nothing, so a controlled host that re-syncs on every change does not loop. Fails today (three events each).
+  test.fails("RULED (flips at stage 6): an equal setShapes, setState or importJSON fires nothing", () => {
+    const rig = ready();
+    rig.doodl.setShapes(rig.doodl.getAllShapes());
+    expect(rig.log.events).toEqual([]);
+    rig.doodl.setState(rig.doodl.getState());
+    expect(rig.log.events).toEqual([]);
+    rig.doodl.importJSON(rig.doodl.exportJSON());
+    expect(rig.log.events).toEqual([]);
+    expect(rig.doodl.getSelectedIds()).toEqual(["a"]);
+  });
+
+  // RULED (section 15 item 1): historyChange fires whenever the history changed, not only when canUndo/canRedo
+  // flip: a second addShape in a row (canUndo is true before and after) fires it again.
+  test.fails("RULED (flips at stage 6): a second addShape in a row fires historyChange again, after shapesChange and stateChange", () => {
+    const rig = ready();
+    rig.doodl.addShape(rect("c"));
+    rig.log.clear();
+    rig.doodl.addShape(rect("d", 340));
+    expect(rig.log.names()).toEqual([SHAPES, STATE, HISTORY]);
+    rig.log.clear();
+    rig.doodl.undo(); // canUndo stays true
+    expect(rig.doodl.canUndo()).toBe(true);
+    expect(rig.log.names()).toEqual([SHAPES, STATE, HISTORY]);
+  });
+
+  test.fails("RULED (flips at stage 6): undo and redo: shapesChange, stateChange, historyChange; selectionChange only when the selected ids changed", () => {
     const rig = ready();
     rig.doodl.addShape(rect("c"));
     rig.log.clear();
@@ -194,6 +225,10 @@ describe("listeners are isolated from each other", () => {
     doodl.on("shapesChange", () => {
       throw boom;
     });
+    const boom2 = new Error("boom 2");
+    doodl.on("stateChange", () => {
+      throw boom2;
+    });
     const later: string[] = [];
     doodl.on("shapesChange", () => later.push("later"));
 
@@ -203,6 +238,32 @@ describe("listeners are isolated from each other", () => {
     expect(log.names()).toEqual([SHAPES, STATE, HISTORY]); // stateChange and historyChange still fire
 
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(reported).toEqual([boom]);
+    expect(reported).toEqual([boom, boom2]); // every error is reported, not only the first
+  });
+
+  // RULED (section 15 item 6): where `reportError` is missing the error is re-thrown in a queueMicrotask. The test
+  // collects the queued callbacks instead of letting them throw into the runner. Fails today (the call throws).
+  test.fails("RULED (flips at stage 6): with no reportError each error is re-thrown in its own queueMicrotask", () => {
+    vi.stubGlobal("reportError", undefined);
+    const queued: Array<() => void> = [];
+    vi.stubGlobal("queueMicrotask", (callback: () => void) => queued.push(callback));
+    const { doodl, log } = make();
+    const boom = new Error("boom");
+    const boom2 = new Error("boom 2");
+    doodl.on("shapesChange", () => {
+      throw boom;
+    });
+    doodl.on("stateChange", () => {
+      throw boom2;
+    });
+    const later: string[] = [];
+    doodl.on("shapesChange", () => later.push("later"));
+
+    expect(() => doodl.addShape(rect("a"))).not.toThrow();
+    expect(later).toEqual(["later"]);
+    expect(log.names()).toEqual([SHAPES, STATE, HISTORY]);
+    expect(queued).toHaveLength(2);
+    expect(queued[0]).toThrow(boom);
+    expect(queued[1]).toThrow(boom2);
   });
 });
