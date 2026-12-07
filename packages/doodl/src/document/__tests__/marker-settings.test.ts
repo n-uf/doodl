@@ -45,6 +45,17 @@ describe("marker settings per document: only its own fields are stored", () => {
     expect(a.markerSettings?.glowExpand).toBe(3);
   });
 
+  it("undefined from plain JS is ignored: no throw, nothing changes, no event", () => {
+    const { doc } = makeDoc({ markerSettings: { glowExpand: 2 } });
+    const events = record(doc, ["markerSettingsChange"]);
+    expect(() => doc.setMarkerSettings(undefined as never)).not.toThrow();
+    expect(doc.markerSettings).toEqual({ glowExpand: 2 });
+    expect(events.count("markerSettingsChange")).toBe(0);
+    const empty = makeDoc().doc;
+    expect(() => empty.setMarkerSettings(undefined as never)).not.toThrow();
+    expect(empty.markerSettings).toBeNull();
+  });
+
   it("a value that is not a finite number is ignored", () => {
     const { doc } = makeDoc();
     doc.setMarkerSettings({ waveAmplitude: Number.NaN, endTaper: "x" as never, glowExpand: 2 });
