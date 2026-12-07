@@ -127,6 +127,25 @@ describe("updateShapes: several marks as one transaction", () => {
     expect(events.count("shapesChange")).toBe(1);
   });
 
+  it("an update is a step when the mark before or after it is tracked, as in Doodl: un-tracking a mark is undoable", () => {
+    const { doc, entries } = setup();
+    // tracked -> untracked: a step
+    doc.updateShapes([{ id: "a", updates: { behavior: "transient" } as never }]);
+    expect(doc.undoCount).toBe(entries + 1);
+    expect((doc.getShape("a") as { behavior?: string }).behavior).toBe("transient");
+    // untracked -> untracked: none
+    doc.updateShapes([{ id: "a", updates: { x: 33 } }]);
+    expect(doc.undoCount).toBe(entries + 1);
+    // undo brings the tracked mark back (the entry holds the mark as it was)
+    expect(doc.undo()).toBe(true);
+    expect((doc.getShape("a") as { behavior?: string }).behavior).not.toBe("transient");
+    // untracked -> tracked: a step too
+    doc.setPageShapes("1", [...doc.getPageShapes("1"), rect("t", 5, 5, 10, 10, { behavior: "transient" })]);
+    const before = doc.undoCount;
+    doc.updateShapes([{ id: "t", updates: { behavior: "normal" } as never }]);
+    expect(doc.undoCount).toBe(before + 1);
+  });
+
   it("is refused in a read-only document, and takes origin and label", () => {
     const { doc } = setup();
     doc.setReadOnly(true);
@@ -137,6 +156,54 @@ describe("updateShapes: several marks as one transaction", () => {
     const tx = doc.updateShapes([{ id: "a", updates: { x: 2 } }], { label: "Restyle", origin: "host" });
     expect(tx?.label).toBe("Restyle");
     expect((events.log[0]?.[3] as { origin: string }).origin).toBe("host");
+  });
+
+  it("an update that throws half-way changes nothing: no mark, no entry, no event", () => {
+    const { doc, entries } = setup();
+    const events = record(doc, ["shapesChange", "change", "historyChange", "stateChange"]);
+    const bad = {
+      id: "b",
+      get updates(): Record<string, unknown> {
+        throw new Error("getter");
+      },
+    };
+    expect(() => doc.updateShapes([{ id: "a", updates: { x: 99 } }, bad as never])).toThrow("getter");
+    expect(x(doc, "a")).toBe(10);
+    expect(x(doc, "b")).toBe(40);
+    expect(doc.undoCount).toBe(entries);
+    expect(events.log).toEqual([]);
+    // and the document still works
+    expect(doc.updateShapes([{ id: "a", updates: { x: 12 } }])).not.toBeNull();
+    expect(x(doc, "a")).toBe(12);
+  });
+
+  it("inside a transaction, a throwing update takes the whole transaction with it", () => {
+    const { doc, entries } = setup();
+    const bad = {
+      id: "b",
+      get updates(): Record<string, unknown> {
+        throw new Error("getter");
+      },
+    };
+    expect(() =>
+      doc.transact("Both", (tx) => {
+        tx.update({ ...(doc.getShape("a") as RectShape), x: 77 } as RectShape);
+        doc.updateShapes([bad as never]);
+      })
+    ).toThrow("getter");
+    expect(x(doc, "a")).toBe(10);
+    expect(doc.undoCount).toBe(entries);
+  });
+
+  it("an id that is on two pages updates the first match (the page pageOf names)", () => {
+    const doc = makeDoc().doc as LooseDoc;
+    doc.setPageShapes("1", [rect("d", 5, 5, 10, 10, { behavior: "backdrop" })]);
+    doc.setPageShapes("2", [rect("d", 5, 5, 10, 10, { behavior: "backdrop" })]);
+    const first = doc.pageOf("d")!;
+    doc.updateShapes([{ id: "d", updates: { x: 44 } }]);
+    const other = first === "1" ? "2" : "1";
+    expect((doc.getPageShapes(first)[0] as RectShape).x).toBe(44);
+    expect((doc.getPageShapes(other)[0] as RectShape).x).toBe(5);
   });
 
   it("inside a transaction it joins that transaction", () => {
