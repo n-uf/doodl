@@ -14,10 +14,17 @@
  * page can undo". A later stage swaps THIS FILE'S implementation and the tests, whose `it.fails` it
  * turns green, are flipped to `it` in that same stage. What each stage adds to the adapter:
  *
+ *   stage 3  no adapter change. The key arbiter (one per window: the most recently pressed instance
+ *            acts on a key, none pressed yet: every instance in scope acts) already works with one
+ *            engine per page, so A2 (Delete) and A3 (one Ctrl+Z) flip here, on today's adapter;
  *   stage 4  views on one document: two core page views on one `AnnotationDocument` (shared
- *            selection, one gesture lock); no keys yet, so `selection()` and the lock tests flip;
+ *            selection, one gesture lock); no keys yet, so `selection()` and the lock tests flip.
+ *            A2 and A3 are plain `it` from stage 3 on, so this adapter must still deliver Delete
+ *            and Ctrl+Z to the document (bind stage 3's key driver to the root in the adapter, or
+ *            keep key-driven harnesses on `mountPerPageEngines` until stage 5);
  *   stage 5  the key binding: the document root takes the keys (root scope, focus, gap, outside)
- *            and reports `origin` on `HostEvent`; undo, redo, Delete and the key-scope tests flip;
+ *            and reports `origin` on `HostEvent`; the cross-page undo order, Delete across pages,
+ *            the gap click and the key-scope tests flip (with stage 4, whichever merges second);
  *   stage 7  the text driver: the document's text-selection driver over the pages' text layers;
  *   stage 8  React: the layers inside `AnnotationDocumentProvider` replace the core views.
  *
