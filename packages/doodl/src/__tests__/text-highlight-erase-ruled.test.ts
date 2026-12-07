@@ -15,8 +15,9 @@
  * The tests marked `test.fails` fail today on an assertion about the text of a piece: stage 7 (package B, on the
  * shared text map) turns each into a plain `test` in the same change, and the TODAY tests in
  * `text-highlight-erase.test.ts` that disagree retire there. The tests that already pass say where today's whole-word
- * result and the ruled char-level one coincide. Whitespace at the edge of a piece is not pinned (the ruling does not
- * say whether a piece's text is trimmed), so texts are compared trimmed. See RULED.md.
+ * result and the ruled char-level one coincide. A piece's text is trimmed at both ends and keeps its inner whitespace
+ * (section 15 item 3), so texts are compared as they are. Only a mark whose rects changed is re-read; an untouched
+ * highlight keeps its stored text, a host's included. See RULED.md.
  *
  * jsdom has no layout, so the text layer is monospace (CHAR_W px a character, LINE_H px a line) through a stubbed
  * Range.getBoundingClientRect, as in the old file.
@@ -148,10 +149,22 @@ function pieces(): TextHighlightShape[] {
   return doodl.getShapes().filter((s): s is TextHighlightShape => s.type === "text-highlight");
 }
 
-/** The texts of the pieces, trimmed (edge whitespace is not pinned) and sorted */
+/** The texts of the pieces as they are (the ruling trims a piece's text at both ends), sorted */
 function texts(): string[] {
-  return pieces().map((p) => p.text.trim()).sort();
+  return pieces().map((p) => p.text).sort();
 }
+
+// This file drives the erase through the old `Doodl` class and its private `_applyTextUnhighlight`, as
+// `text-highlight-erase.test.ts` does. Stage 6b deletes that class: the stage 6 change ports `erase()` and `setup()`
+// to the public API (RULED.md). This guard keeps a crash from counting as the ruled failure of a `test.fails`: when
+// the helper is gone it goes red by itself, and the port has to be done.
+describe("the erase helper these tests use exists", () => {
+  beforeEach(() => setup(true));
+
+  test("Doodl has _applyTextUnhighlight (stage 6 ports it to the public API, then removes this guard)", () => {
+    expect(typeof (doodl as unknown as { _applyTextUnhighlight?: unknown })._applyTextUnhighlight).toBe("function");
+  });
+});
 
 describe("with a text layer: the text of a piece is the chars under its rects", () => {
   beforeEach(() => setup(true));
@@ -233,7 +246,7 @@ describe("with a text layer: the text of a piece is the chars under its rects", 
     erase([over("mostly a")]);
     const found = pieces();
     expect(found).toHaveLength(2);
-    expect(found[0]!.text.trim()).toBe("is");
+    expect(found[0]!.text).toBe("is");
     expect(found[0]!.id).toBe("h1");
     expect(found[1]!.id).not.toBe("h1");
     expect(found[1]!.id).toMatch(/^shape-\d+-[a-z0-9]{6}$/);
@@ -260,6 +273,13 @@ describe("with a text layer: the text of a piece is the chars under its rects", 
     highlight([over("is mostly a matter")]);
     erase([over("is mostly ")]);
     expect(texts()).toEqual(["a matter"]);
+  });
+
+  test("an untouched highlight is never re-read: it keeps its stored text, a host's included", () => {
+    highlight([over("is mostly")], "host's own text");
+    erase([over("finding")]);
+    expect(texts()).toEqual(["host's own text"]);
+    expect((pieces()[0] as unknown as { textStale?: boolean }).textStale).toBeUndefined();
   });
 
   test("a stale text is not made when the layer can be read: no textStale on a re-read piece", () => {
