@@ -55,7 +55,7 @@ describe("today's entry against @n-uf/doodl 26.11.1", () => {
     // a new export without a row fails here: say who builds it (in), who gives it (out), or both
     expect(compared.unclassified, "add a row to TYPE_FLOW in api-diff.ts for each of these").toEqual([]);
     expect(compared.stale, "rows of TYPE_FLOW that name no export: remove them").toEqual([]);
-    // (26.11.1 plus what develop added: 89 types)
+    // (26.11.1 plus what develop added: 91 types)
     const { in: into, out, both } = compared.classified;
     expect(into + out + both).toBeGreaterThan(80);
     expect(into).toBeGreaterThan(0);
