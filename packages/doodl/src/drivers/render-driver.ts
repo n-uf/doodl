@@ -223,22 +223,32 @@ export class RenderDriver {
   }
 
   private _startLoop(): void {
-    const loop = (): void => {
-      if (this._needsRender) {
-        // Reset BEFORE render so _render() can re-set it for continuous animation
-        this._needsRender = false;
-        this._render();
-      }
-      this._rafId = requestAnimationFrame(loop);
-    };
-    this._rafId = requestAnimationFrame(loop);
+    this._want();
+  }
+
+  /**
+   * Something changed: draw at the next frame. Frames come on demand: one is
+   * asked for when there is something to draw, never while none is needed, and
+   * none after `destroy`.
+   */
+  private _want(): void {
+    this._needsRender = true;
+    if (this._rafId === null) {
+      this._rafId = requestAnimationFrame(() => {
+        this._rafId = null;
+        if (this._needsRender) {
+          // Reset BEFORE render so _render() can ask for an animation's next frame
+          this._needsRender = false;
+          this._render();
+        }
+      });
+    }
   }
 
   private _stopLoop(): void {
-    if (this._rafId !== null) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
-    }
+    if (this._rafId !== null) cancelAnimationFrame(this._rafId);
+    // destroyed: no frame is asked for again
+    this._rafId = -1;
   }
 
   // ===========================================================================
@@ -249,7 +259,7 @@ export class RenderDriver {
    * Request a render on next frame
    */
   requestRender(): void {
-    this._needsRender = true;
+    this._want();
   }
 
   /**
@@ -362,7 +372,7 @@ export class RenderDriver {
    */
   markShapeDirty(shape: DrawShape): void {
     if (!this._useDirtyRects) {
-      this._needsRender = true;
+      this._want();
       return;
     }
 
@@ -375,7 +385,7 @@ export class RenderDriver {
       (HANDLE_SIZE / 2 + 2) / (scale > 0 ? scale : 1)
     );
     this._dirtyRectManager.markDirty(bounds, padding);
-    this._needsRender = true;
+    this._want();
   }
 
   /**
@@ -383,12 +393,12 @@ export class RenderDriver {
    */
   markBoundsDirty(bounds: Bounds, padding?: number): void {
     if (!this._useDirtyRects) {
-      this._needsRender = true;
+      this._want();
       return;
     }
 
     this._dirtyRectManager.markDirty(bounds, padding);
-    this._needsRender = true;
+    this._want();
   }
 
   /**
@@ -397,7 +407,7 @@ export class RenderDriver {
    */
   forceFullRedraw(): void {
     this._dirtyRectManager.forceFullRedraw();
-    this._needsRender = true;
+    this._want();
   }
 
   /**
@@ -575,7 +585,7 @@ export class RenderDriver {
 
         // Render ephemeral ping effects (post-pass, on top of everything)
         if (this._renderPingEffects(ctx, shapes)) {
-          this._needsRender = true;
+          this._want();
         }
       }
     );
