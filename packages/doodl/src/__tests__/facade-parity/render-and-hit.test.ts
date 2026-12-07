@@ -106,6 +106,38 @@ function rig(options: Parameters<typeof make>[0] = {}): ReturnType<typeof make> 
 const W = 400;
 const H = 300;
 
+describe("frames on demand (stage 6, point 6)", () => {
+  /** runs the frames asked for so far; returns how many there were */
+  const flush = (): number => {
+    const pending = frames;
+    frames = [];
+    pending.forEach((run) => run());
+    return pending.length;
+  };
+
+  test("an idle canvas asks for no frame; a change asks for one, and changes before it share it", () => {
+    const { doodl } = rig();
+    flush();
+    expect(flush()).toBe(0);
+    doodl.addShape({ id: "a", type: "rect", x: 10, y: 10, width: 50, height: 40, style: {} } as never);
+    doodl.select(["a"]);
+    doodl.render();
+    expect(flush()).toBe(1);
+    expect(flush()).toBe(0);
+  });
+
+  test("after destroy no frame is asked for", () => {
+    const { doodl } = rig();
+    flush();
+    doodl.destroy();
+    // (a frame asked for during destroy is cancelled by it; this file's cancel stub keeps it in the queue)
+    const atDestroy = frames.length;
+    doodl.render();
+    doodl.setScale(2);
+    expect(frames).toHaveLength(atDestroy);
+  });
+});
+
 describe("the device pixel ratio cap (performanceConfig.rendering.maxDevicePixelRatio)", () => {
   const capped = (max: number | undefined, scale = 1): ReturnType<typeof rig> =>
     rig({ scale, performanceConfig: max === undefined ? undefined : { rendering: { maxDevicePixelRatio: max } } });
