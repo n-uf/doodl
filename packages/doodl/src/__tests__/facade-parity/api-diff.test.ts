@@ -51,6 +51,18 @@ describe("today's entry against @n-uf/doodl 26.11.1", () => {
     expect(compared.members).toBeGreaterThan(400);
   });
 
+  test("every exported interface and type alias, of 26.11.1 and of today's entry, has a direction in TYPE_FLOW", () => {
+    // a new export without a row fails here: say who builds it (in), who gives it (out), or both
+    expect(compared.unclassified, "add a row to TYPE_FLOW in api-diff.ts for each of these").toEqual([]);
+    expect(compared.stale, "rows of TYPE_FLOW that name no export: remove them").toEqual([]);
+    // (26.11.1 plus what develop added: 89 types)
+    const { in: into, out, both } = compared.classified;
+    expect(into + out + both).toBeGreaterThan(80);
+    expect(into).toBeGreaterThan(0);
+    expect(out).toBeGreaterThan(0);
+    expect(both).toBeGreaterThan(0);
+  });
+
   test("every ACCEPTED entry still matches a difference", () => {
     const stale = ACCEPTED.filter((a) => !problems.some((p) => key(p) === a.at));
     expect(stale.map((a) => a.at)).toEqual([]);
@@ -86,7 +98,7 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
   const lines = (p: ApiProblem[]): string[] => p.map((x) => `${x.kind}: ${x.at}`);
 
   const OLD_API = `
-    export type Tool = "a" | "b";
+    export type BoundsPolicy = "a" | "b"; // a name with a row in TYPE_FLOW ("in"): a self-test names its types as the real ones
     export interface Options { scale?: number; mode: "x" | "y"; onDone?: (n: number) => void }
     export interface Shape { id: string; label: string | null; size: number }
     export declare class Thing {
@@ -105,7 +117,7 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
 
   test("additions are fine: a name, an optional option, a member, an optional parameter, a value where nothing was returned, a new constant value", () => {
     const next = `
-      export type Tool = "a" | "b" | "c";
+      export type BoundsPolicy = "a" | "b" | "c";
       export interface Options { scale?: number; mode: "x" | "y" | "z"; extra?: boolean; onDone?: (n: number) => void }
       export interface Shape { id: string; label: string | null; size: number; tag?: string }
       export declare class Thing {
@@ -130,8 +142,8 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
   test("a name that stopped being a value or a type", () => {
     const next = OLD_API.replace("export declare class Thing", "export interface Thing").replace(/constructor\(options\?: Options\);/, "");
     expect(lines(run(OLD_API, next))).toContain("lost name: Thing");
-    const typeOnly = OLD_API.replace('export type Tool = "a" | "b";', 'export declare const Tool: "a";');
-    expect(lines(run(OLD_API, typeOnly))).toContain("lost name: Tool");
+    const typeOnly = OLD_API.replace('export type BoundsPolicy = "a" | "b";', 'export declare const BoundsPolicy: "a";');
+    expect(lines(run(OLD_API, typeOnly))).toContain("lost name: BoundsPolicy");
   });
 
   test("a lost member: of an interface, of a class, a static", () => {
@@ -172,8 +184,8 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
   });
 
   test("a union alias that lost a member", () => {
-    const next = OLD_API.replace('export type Tool = "a" | "b";', 'export type Tool = "a";');
-    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: Tool"]);
+    const next = OLD_API.replace('export type BoundsPolicy = "a" | "b";', 'export type BoundsPolicy = "a";');
+    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: BoundsPolicy"]);
   });
 
   test("a constant that changed its type (its literal value is not API)", () => {
@@ -303,5 +315,87 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
     expect(lines(run(MODULE_API, extractorExpectsLess))).toEqual([]);
     const renderer = MODULE_API.replace("(ctx: Ctx, frame: number) => void;", "(ctx: Ctx, frame: number | string) => void;");
     expect(lines(run(MODULE_API, renderer))).toEqual(["narrowed member: ActivationAnimationRenderer"]);
+  });
+
+  // The direction of every type is a row of TYPE_FLOW (api-diff.ts); the names below are real rows.
+  const FLOW_API = `
+    export interface DrawShape { id: string; type: string }
+    export interface ExtractedText { text: string }
+    export interface Point { x: number; y: number }
+    export interface HistoryState { canUndo: boolean; canRedo?: boolean }
+    export interface FindTextOptions { exact?: boolean; mode: "a" | "b" }
+    export declare function addShape(shape: DrawShape): void;
+    export declare function extract(): ExtractedText;
+  `;
+
+  test("a shape a caller builds (DrawShape, both) that gains a required member is reported; an optional one is not", () => {
+    const required = FLOW_API.replace("export interface DrawShape { id: string;", "export interface DrawShape { pageId: number; id: string;");
+    expect(lines(run(FLOW_API, required))).toEqual(["narrowed member: DrawShape.pageId"]);
+    const optional = FLOW_API.replace("export interface DrawShape { id: string;", "export interface DrawShape { pageId?: number; id: string;");
+    expect(lines(run(FLOW_API, optional))).toEqual([]);
+  });
+
+  test("what a caller's function returns (ExtractedText, both) that gains a required member is reported; an optional one is not", () => {
+    const required = FLOW_API.replace("{ text: string }", "{ text: string; rects: number[] }");
+    expect(lines(run(FLOW_API, required))).toEqual(["narrowed member: ExtractedText.rects"]);
+    const optional = FLOW_API.replace("{ text: string }", "{ text: string; rects?: number[] }");
+    expect(lines(run(FLOW_API, optional))).toEqual([]);
+  });
+
+  test("a `both` type (Point) breaks in each direction: a member widened is read wrongly, narrowed is built wrongly, and its `?` may not change", () => {
+    const wider = FLOW_API.replace("{ x: number; y: number }", "{ x: number | string; y: number }");
+    expect(lines(run(FLOW_API, wider))).toEqual(["narrowed member: Point.x"]); // a reader of x gets a string now
+    const narrower = FLOW_API.replace("{ x: number; y: number }", "{ x: 1; y: number }");
+    expect(lines(run(FLOW_API, narrower))).toEqual(["narrowed member: Point.x"]); // a caller's x: number is refused now
+    const optional = FLOW_API.replace("{ x: number; y: number }", "{ x?: number; y: number }");
+    expect(lines(run(FLOW_API, optional))).toEqual(["narrowed member: Point.x"]); // a reader may find it missing
+    const same = FLOW_API.replace("{ x: number; y: number }", "{ x: number; y: number; z?: number }");
+    expect(lines(run(FLOW_API, same))).toEqual([]);
+  });
+
+  test("an `in` type (FindTextOptions): a new required member and a narrower member break, a wider one does not", () => {
+    const required = FLOW_API.replace("{ exact?: boolean;", "{ must: boolean; exact?: boolean;");
+    expect(lines(run(FLOW_API, required))).toEqual(["narrowed member: FindTextOptions.must"]);
+    const narrower = FLOW_API.replace('mode: "a" | "b"', 'mode: "a"');
+    expect(lines(run(FLOW_API, narrower))).toEqual(["narrowed member: FindTextOptions.mode"]);
+    const wider = FLOW_API.replace('mode: "a" | "b"', 'mode: "a" | "b" | "c"');
+    expect(lines(run(FLOW_API, wider))).toEqual([]);
+    const becameRequired = FLOW_API.replace("exact?: boolean", "exact: boolean");
+    expect(lines(run(FLOW_API, becameRequired))).toEqual(["narrowed member: FindTextOptions.exact"]);
+  });
+
+  test("an `out` type (HistoryState): a lost member, an optional one and a wider one break; a new required member and a narrower one do not", () => {
+    const lost = FLOW_API.replace("canUndo: boolean; ", "");
+    expect(lines(run(FLOW_API, lost))).toEqual(["lost member: HistoryState.canUndo"]);
+    const optional = FLOW_API.replace("canUndo: boolean;", "canUndo?: boolean;");
+    expect(lines(run(FLOW_API, optional))).toEqual(["narrowed member: HistoryState.canUndo"]);
+    const wider = FLOW_API.replace("canUndo: boolean;", "canUndo: boolean | null;");
+    expect(lines(run(FLOW_API, wider))).toEqual(["narrowed member: HistoryState.canUndo"]);
+    const required = FLOW_API.replace("canRedo?: boolean", "canRedo?: boolean; size: number");
+    expect(lines(run(FLOW_API, required))).toEqual([]); // a caller never builds it
+    const narrower = FLOW_API.replace("canUndo: boolean;", "canUndo: true;");
+    expect(lines(run(FLOW_API, narrower))).toEqual([]);
+  });
+
+  test("a union that is `both` may neither gain nor lose a member; `in` may gain; `out` may lose", () => {
+    const API = `
+      export type BlendMode = "a" | "b";
+      export type BoundsPolicy = "a" | "b";
+      export type KeyboardCommand = "a" | "b";
+    `;
+    const gains = API.replace(/"a" \| "b"/g, '"a" | "b" | "c"');
+    expect(lines(run(API, gains))).toEqual(["narrowed member: BlendMode", "narrowed member: KeyboardCommand"]);
+    const loses = API.replace(/"a" \| "b"/g, '"a"');
+    expect(lines(run(API, loses))).toEqual(["narrowed member: BlendMode", "narrowed member: BoundsPolicy"]);
+  });
+
+  test("an export with no row fails the floor check: it is named in lastRun.unclassified", () => {
+    const fresh = `${FLOW_API}\n export interface Fresh { a: number }\n export type FreshTool = "a" | "b";`;
+    run(FLOW_API, fresh);
+    expect(lastRun.unclassified).toEqual(["Fresh", "FreshTool"]);
+    // and the classified ones are not named
+    run(FLOW_API, FLOW_API);
+    expect(lastRun.unclassified).toEqual([]);
+    expect(lastRun.classified).toEqual({ in: 1, out: 1, both: 3 });
   });
 });
