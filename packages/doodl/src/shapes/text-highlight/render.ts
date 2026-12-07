@@ -31,9 +31,9 @@ const MAX_PATH_CACHE_SIZE = 500;
  * Uses rounded values for stability across frames. The settings that shape a
  * path are part of the key, so a change of those settings never reads an old
  * path. The layer rect is rounded to 0.5 px in the key while the path is built
- * from the exact rect, so two looks (glowExpand or centerInset closer than
- * about 0.5 px) can share a glow or center path within that rounding, off by
- * at most 0.25 px.
+ * from the exact rect, so two looks can share a glow or center path within
+ * that rounding: glowExpand, or the inset from centerInset (a fraction of the
+ * height), less than 0.25 px apart; each edge is off by under 0.25 px.
  */
 function getPathCacheKey(
   s: MarkerSettings,
