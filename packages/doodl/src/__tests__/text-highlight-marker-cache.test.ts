@@ -1,7 +1,9 @@
 /**
- * The text-highlight marker painter caches Path2D objects, and the cache key
- * leaves out the global marker settings. A settings change therefore has to
- * drop the cache: the same highlight must be drawn with the new look.
+ * The text-highlight marker painter caches Path2D objects. The cache key carries the
+ * settings that shape a path, as resolved for the draw: the page-wide default as it is
+ * now, with the fields a document sets itself (the render context) over it. A change of
+ * the page-wide settings also drops the cache, and the same highlight is drawn with the
+ * new look; two looks never share a path.
  *
  * Node has no Path2D, so a recording stand-in logs every path call, and a
  * recording context logs each fill with the ops of the path it filled.
@@ -141,7 +143,7 @@ describe("marker path cache and marker settings", () => {
 describe("the cache key carries the marker settings in effect", () => {
   const other = { ...DEFAULT_MARKER_SETTINGS, waveAmplitude: 4.5, endTaper: 0.6 };
 
-  function draw(shape: TextHighlightShape, settings?: typeof other): string[] {
+  function draw(shape: TextHighlightShape, settings?: Partial<typeof other>): string[] {
     const { ctx, fills } = recordingContext();
     if (settings) {
       runWithShapeRenderContext(
@@ -186,6 +188,36 @@ describe("the cache key carries the marker settings in effect", () => {
     expect(a1).not.toEqual(b1);
     expect(draw(shape, wavy)).toEqual(a1);
     expect(draw(shape, flat)).toEqual(b1);
+  });
+
+  test("only the fields a document sets are its own: the others follow the page-wide default as it is when drawing", () => {
+    const shape = highlight(40);
+    const own = { waveAmplitude: 4.5 };
+    const withDefault = draw(shape, own);
+    // the default moves: a document that does not set endTaper draws with the new one
+    markerSettings.endTaper = 0.6;
+    const moved = draw(shape, own);
+    expect(moved).not.toEqual(withDefault);
+    // and the same as one that sets both
+    expect(moved).toEqual(draw(shape, { waveAmplitude: 4.5, endTaper: 0.6 }));
+    // a field the document sets wins over the default
+    markerSettings.waveAmplitude = 0;
+    expect(draw(shape, own)).toEqual(moved);
+  });
+
+  test("an empty set of own fields draws the page-wide default", () => {
+    const shape = highlight(40);
+    expect(draw(shape, {})).toEqual(draw(shape));
+  });
+
+  test("glowExpand and centerInset are part of the key", () => {
+    const shape = highlight(40);
+    draw(shape);
+    expect(getPathCacheSize()).toBe(3);
+    draw(shape, { glowExpand: 4 });
+    expect(getPathCacheSize()).toBe(6);
+    draw(shape, { centerInset: 0.4 });
+    expect(getPathCacheSize()).toBe(9);
   });
 
   test("settings that do not shape a path (opacities, glow) share the cached paths", () => {
