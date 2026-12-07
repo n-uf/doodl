@@ -6,10 +6,14 @@
  * The table pins today's event sequence of every operation. The ruling
  * (n-uf/doodl#95, section 8.1) keeps `shapesChange` firing on every drag move
  * in the facade ("the facade keeps today's behaviour"), so the drag rows must
- * stay as they are through the swap. Two rows are surprising and pinned as
- * they are: `stateChange` never fires for a move or a resize (a host that
- * saves on `stateChange` misses them), and `historyChange` fires BEFORE the
- * shapes of an undo are restored.
+ * stay as they are through the swap. The council's section 14 settled the
+ * surprises stage 0 found: the event ORDER of a change (applied and recorded
+ * first, then shapesChange, stateChange, selectionChange if it changed,
+ * historyChange if it changed), `stateChange` once at the end of a move or a
+ * resize, listeners isolated from each other. The ruled versions are in
+ * `event-order-ruled.test.ts` (`test.fails` until stage 2/6 flips them); the
+ * tests here that pin the old order or behaviour are marked `TODAY (retires at
+ * stage 6)`. See RULED.md.
  *
  * Reused (see README.md): `doodl-transform-undo.test.ts` counts `shapesChange`
  * per move for a drag; `doodl-update-shapes.test.ts` pins `updateShapes`'s
@@ -38,6 +42,9 @@ function ready(options = {}): ReturnType<typeof make> {
 const rect = (id: string, x = 300): never => ({ id, type: "rect", x, y: 10, width: 20, height: 20, style: {} }) as never;
 
 describe("the events of each operation, in order", () => {
+  // TODAY. The rows whose order changes retire at stage 6 (historyChange first, selectionChange before
+  // stateChange: addShape, removeShape, deleteSelected, clearAll, updateShapes, setShapes, setState,
+  // importJSON); the ruled rows are in event-order-ruled.test.ts. The other rows stay as they are.
   const rows: Array<[string, (r: ReturnType<typeof make>) => void, string[]]> = [
     ["addShape", (r) => r.doodl.addShape(rect("c")), [HISTORY, SHAPES, STATE]],
     ["removeShape", (r) => r.doodl.removeShape("a"), [HISTORY, SHAPES, SELECTION, STATE]],
@@ -78,7 +85,10 @@ describe("the events of each operation, in order", () => {
     });
   }
 
-  test("undo and redo: historyChange, shapesChange, selectionChange, stateChange", () => {
+  // TODAY. Retires at stage 6: an undo or a redo fires selectionChange on every call, and historyChange first.
+  // Ruled (section 8.1 "Undo restores the selection from before", section 14 order): shapesChange, stateChange,
+  // then selectionChange only if the selection changed, then historyChange; see event-order-ruled.test.ts.
+  test("TODAY (retires at stage 6): undo and redo: historyChange, shapesChange, selectionChange, stateChange", () => {
     const rig = ready();
     rig.doodl.addShape(rect("c"));
     rig.log.clear();
@@ -113,7 +123,8 @@ describe("a drag with Select", () => {
     expect(log.events.at(-1)).toEqual({ name: HISTORY, canUndo: true, canRedo: false });
   });
 
-  test("SURPRISE: stateChange never fires for a move or a resize: a host that saves on stateChange does not see them", () => {
+  // TODAY. Retires at stage 6 (section 14 item 1: stateChange fires once, at the end of a move or a resize).
+  test("TODAY (retires at stage 6): stateChange never fires for a move or a resize: a host that saves on stateChange does not see them", () => {
     const { doodl, canvas, log } = ready();
     drag(canvas, [100, 90], [130, 120]); // move
     drag(canvas, [180, 160], [200, 180]); // resize (the selection's bottom-right handle moved with the shape)
@@ -154,7 +165,9 @@ describe("when an event fires, and what the instance already says", () => {
     expect(log.count(SHAPES)).toBe(2);
   });
 
-  test("in shapesChange, selectionChange and stateChange the instance already holds the new state", () => {
+  // TODAY. Retires at stage 6 (section 14 items 2 and 3): canUndo() is false inside shapesChange of a finished
+  // drawing, and the order is shapes, state, selection with historyChange before them all.
+  test("TODAY (retires at stage 6): in shapesChange, selectionChange and stateChange the instance already holds the new state (canUndo() not yet)", () => {
     const { doodl, canvas } = make({ initialTool: "rect" });
     const seen: string[] = [];
     doodl.on("shapesChange", () => seen.push(`shapes:${doodl.getShapes().length}:undo=${doodl.canUndo()}`));
@@ -167,7 +180,8 @@ describe("when an event fires, and what the instance already says", () => {
     expect(doodl.canUndo()).toBe(true);
   });
 
-  test("SURPRISE: historyChange of an undo fires before the shapes are put back: a handler reading getShapes sees the shapes as they were", () => {
+  // TODAY. Retires at stage 6 (section 14 item 2).
+  test("TODAY (retires at stage 6): historyChange of an undo fires before the shapes are put back: a handler reading getShapes sees the shapes as they were", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
     let seenInHistoryChange: string[] = [];
@@ -194,7 +208,8 @@ describe("when an event fires, and what the instance already says", () => {
     expect(order).toEqual([1, 2, 3]);
   });
 
-  test("a listener that throws stops the call: the error reaches the caller, later listeners and later events of the call do not run, the change is already made", () => {
+  // TODAY. Retires at stage 6 (section 14 item 9: each listener on its own, the error re-thrown asynchronously).
+  test("TODAY (retires at stage 6): a listener that throws stops the call: the error reaches the caller, later listeners and later events of the call do not run, the change is already made", () => {
     const { doodl, log } = make();
     doodl.on("shapesChange", () => {
       throw new Error("boom");
