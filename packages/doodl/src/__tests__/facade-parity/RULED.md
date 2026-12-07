@@ -178,8 +178,10 @@ Not ported (the stage that owns them):
 - The ping port (timing, stagger, order, reduced motion): stage 9. The view has the three built-in presets.
 - Mouse through `pointerdown` ("for every pointer type"): not ported, ruling 13.2. `doodl-page-view.test.ts` cases
   built on the page-aware harness's `pointer()` use mouse events, or pointer events with `pointerType` touch or pen.
-- `pointerId` is no longer passed to `beginGesture` (develop's input has no pointer capture to hand over).
-- A touch the browser cancels during an open polygon drops the polygon, as develop does (the page-aware view kept it).
+- `pointerId` is no longer passed to `beginGesture` (develop's input has no pointer capture to hand over); the field
+  itself is dropped at stage 5 (choice 15 there).
+- A touch the browser cancels during an open polygon dropped the polygon at stage 4, as develop does (the page-aware
+  view kept it); stage 5 keeps it (choice 14 there).
 - Develop's "a press selects, the next press drags" replaces the page-aware "a press on a mark moves it", for parity
   with `createDoodl`. Page-aware cases that pinned the old rule are rewritten, not ported as they were.
 - The page-aware cases that test the document's own rules are not ported, since stage 2 covers them
@@ -235,8 +237,11 @@ another page's gesture is under way, a Select press here starts nothing and leav
 `src/document/input-binder.ts` (`bindDocumentInput(doc, root, options)`) is the page-aware binder's behaviour on
 develop's stage 3 key driver, with its tests (`document/__tests__/input-binder.test.ts`: the page-aware file's cases
 ported, plus one test per Escape level, scopes, the press target, `escapeClearsSelection`). It is internal (not on
-the entry, `api.txt` unchanged, not in the createDoodl bundle: 33,354 B, as before). The one change outside it is
-`PageView.isBusy()` (`@internal`), which says whether the view has a press, a gesture, a preview or a drag running.
+the entry, `api.txt` unchanged, not in the createDoodl bundle: 33,354 B, as before). The changes outside it are in the
+view: `PageView.isBusy()` (`@internal`: a press, a gesture, a preview or a drag running), vertex editing that ends with
+its polygon's selection (choice 13), and a cancelled touch that keeps an open polygon (choice 14); and `pointerId` is
+gone from the gesture types (choice 15). The view's key contract has its own unit tests
+(`__tests__/page-view-keys.test.ts`).
 
 Flipped to plain `it` at stage 5 (all in `doodl-react/src/__browser__/multipage/`; the adapter now binds the root with
 `bindDocumentInput` and its `engine` option is gone):
@@ -268,18 +273,24 @@ Choices made where the spec was open (the hub may overrule any):
    Undo and redo: `doc.command`. Escape: the table below. Extended keys: `doc.command("selectAll")` and
    `{ nudge }`, on for the root scope, off for the surface scope.
 2. **`scope` with no root.** `scope: "root"` is the default when a root is given, `"surface"` when it is not (and
-   `"root"` with no root throws). The surface scope is develop's rule applied to the canvases of the document's views,
-   asked at key time (so views that come and go are followed): a key aimed at a canvas, its container, the page itself
-   (window, document, body, html) or a shadow host that holds one. With no view only the page itself counts. A root
-   given with `scope: "surface"` counts too (keys aimed inside it, outside any `outside` part) but takes no focus and
-   gets no `tabindex`; gap clicks still work there.
-3. **The arbiter.** The binding passes `pressTarget` = the root, so a press anywhere on the root marks it most recent.
-   A binding with no root has no press target and takes no part in the arbiter (it hears every key in its scope).
-   Stage 6, which binds a one-page document with no root, has to decide whether it wants an option for that (a
-   `surface` or `pressTarget` option on the binder); none is added here.
+   `"root"` with no root throws). The surface scope is develop's rule: with the `surface` option (3), for that
+   canvas; without it, applied to the canvases of the document's views, asked at key time (so views that come and
+   go are followed): a key aimed at a canvas, its container, the page itself (window, document, body, html) or a
+   shadow host that holds one. With neither a surface nor a view only the page itself counts. A root given with
+   `scope: "surface"` counts too (keys aimed inside it, outside any `outside` part) but takes no focus and gets no
+   `tabindex`; gap clicks still work there.
+3. **The arbiter and the `surface` option.** With a root the binding passes `pressTarget` = the root (and `surface` =
+   the root, for the editable-field rule), so a press anywhere on the root marks it most recent. With no root, the
+   internal option `surface?: Element` (the facade's canvas) is both the driver's `surface` and `pressTarget`, and
+   the scope check is `isKeyboardEventInScope(event, surface)`: develop's canvas rule unchanged. So a press on the
+   surface (not its container; section 19) marks the binding, only the most recently pressed of several in scope
+   acts, and a canvas inside a closed shadow host gets keys aimed at the host (a closed host that holds the surface
+   is not a hidden field). A no-root binding with no `surface` option is not in the arbiter and hears every key in
+   its scope; stage 6 passes the canvas.
 4. **Level 4 needs the key's target.** The driver's `onCommand` carries no event. The binder reads the target in its
    `accept` hook (the driver calls it first on every key down, then `onCommand`), so the driver is unchanged and the
-   createDoodl bundle with it. Under a root scope a clear needs the target inside the root's document part (not an
+   createDoodl bundle with it. It is the retargeted `event.target`, the one the scope check and `inDocumentPart` use
+   (`composedPath()[0]` is not inside the root for a key from an open shadow root within it). Under a root scope a clear needs the target inside the root's document part (not an
    `outside` part, not BODY or the window): after a press inside, with focus nowhere, Escape on BODY clears nothing and
    is not prevented.
 5. **`escapeClearsSelection`** replaces the scope's default of levels 4 and 5: `true` with the surface scope clears the
@@ -303,6 +314,22 @@ Choices made where the spec was open (the hub may overrule any):
 11. **`undo-across-pages` "undo order" test:** it first clicks the page 1 mark to select it, then drags it. Develop's
     rule, kept by stage 4, is that a press on a mark selects it and the next press drags; the page-aware S0 test drags at
     once. The assertions are unchanged.
-12. **Browser tests on this machine.** The workspace wants Playwright's Chromium build 1208 and only 1255 is cached. I ran
-    the browser suite through an untracked local config that points `launch.executablePath` at the cached build
-    (not committed; 443 tests pass, 27 files).
+12. **Keys go to the views of the active page only** (`doc.activePageId`: the page of the last press, or of a
+    programmatic selection). View-local work (a vertex delete, leaving vertex editing) is on that page. Escape's
+    level 2 is not filtered: any busy view is cancelled.
+13. **A view's vertex editing ends with its polygon** (the page-aware review of stage 4, item A).
+    The view listens to `selectionChange` and `shapesChange` and leaves vertex editing when the edited polygon is
+    no longer selected or no longer on its page (a press on a mark of another page, a host select, an undo, a host
+    sync), and invalidates. A Shift-selection that keeps the polygon selected keeps the mode.
+14. **A touch the browser cancels during an open polygon** (`pointercancel`) no longer drops the polygon: the view
+    only ends the press (`_endPress`), so the clicks so far stay and the next tap goes on. Any other cancelled press is
+    dropped as before. This reverses the stage 4 "Not ported" line about the page-aware view; develop's `createDoodl`
+    still drops the polygon, which stage 6 has to decide (the facade runs on the view then).
+15. **`GestureInfo.pointerId` is dropped** (from `GestureOptions`, `GestureInfo`, the gesture lock and
+    `DocumentGesture`'s session). Nothing ever passed it: develop's input has no pointer capture to hand over and the
+    binder never reads it. Passing the press's id through would have meant plumbing it from the touch input and the
+    mouse driver into the view's callbacks.
+16. **Each view runs its own render loop until stage 6.** The view uses `RenderDriver`'s frame loop, which polls its
+    render flag every animation frame whether or not anything changed (RULED stage 4, choice 10: frames on demand come
+    with the facade swap). A host should therefore mount only the pages that are visible, and destroy a view when its
+    page scrolls away (the document keeps the marks and the history).
