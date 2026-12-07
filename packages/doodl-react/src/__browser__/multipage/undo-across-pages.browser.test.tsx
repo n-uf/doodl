@@ -105,8 +105,8 @@ describe("one history across two pages", () => {
     } as PositionedClick);
     await userEvent.keyboard("{/Shift}");
     await settle();
-    expect(hn().selection().ids).toHaveLength(2);
 
+    // (that the Shift-pick makes a two-page selection is `cross-page-selection`'s test)
     await pressDelete();
     expect(hn().pageShapes(1)).toHaveLength(0);
     expect(hn().pageShapes(2)).toHaveLength(0);
