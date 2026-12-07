@@ -46,8 +46,8 @@ function getPathCacheKey(
   const ry = Math.round(y * 2) / 2;
   const rw = Math.round(width * 2) / 2;
   const rh = Math.round(height * 2) / 2;
-  // The four settings buildMarkerPath reads (the opacities and the glow do not shape a path)
-  const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio}`;
+  // The settings that shape a path (the opacities do not)
+  const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio},${s.glowExpand},${s.centerInset}`;
   return `${look};${rx},${ry},${rw},${rh},${seed},${waveIntensity.toFixed(1)}`;
 }
 
@@ -200,9 +200,10 @@ export function renderTextHighlight(
   }
 
   const baseOpacity = shape.style.fillOpacity ?? 0.4;
-  // The settings of the document being drawn (set by its view for each render),
-  // else the page-wide default
-  const settings = getShapeRenderContext().markerSettings ?? markerSettings;
+  // The page-wide default as it is now, with the document's own fields (set by its
+  // view for each render) over it
+  const own = getShapeRenderContext().markerSettings;
+  const settings = own ? { ...markerSettings, ...own } : markerSettings;
 
   // Draw each highlight rect with marker effect
   for (let i = 0; i < shape.rects.length; i++) {
