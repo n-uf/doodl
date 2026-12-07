@@ -300,7 +300,7 @@ describe("the notes' text on the page", () => {
     expect(errors).toEqual([]);
   });
 
-  it("follows a change of the page's theme at once: data-theme on <html>, a style on the body, the system's dark mode, and the meta tag", async () => {
+  it("follows a change of the page's theme at once: data-theme on <html>, a style on the body and the system's dark mode", async () => {
     const opened = await open();
     const { page, errors } = opened;
     await page.evaluate(() => {
@@ -396,6 +396,54 @@ describe("the notes' text on the page", () => {
       new MutationObserver(() => w.__seen.push(text.style.getPropertyValue("--halo"))).observe(text, { attributes: true, attributeFilter: ["style"] });
       document.documentElement.setAttribute("data-theme", "dark");
     });
+    await waitHalo(page, "rgb(34, 34, 34)");
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual(["rgb(34, 34, 34)"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("follows a theme switched by a data attribute on <html> that recolours only an app wrapper, under a transparent root and body", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => {
+      const sheet = document.createElement("style");
+      sheet.textContent = '.plan,.grid,html,body{background:transparent!important}main{background:transparent}[data-theme="dark"] main{background:rgb(34, 34, 34)}';
+      document.head.append(sheet);
+    });
+    await addNote(page, cta(page), "Make this clearer");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    await waitHalo(page, "#fff");
+    // (Nothing of the root or the body changes, and the attribute is none of those the layout watches.)
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await waitHalo(page, "rgb(34, 34, 34)");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+    await waitHalo(page, "#fff");
+    expect(errors).toEqual([]);
+  });
+
+  it("never takes a colour on the way of a theme switched by a class with a fade, however the notes are placed meanwhile", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => {
+      const sheet = document.createElement("style");
+      sheet.textContent = ".plan,.grid,main{background:transparent!important}body{background:#fff;transition:background-color 600ms linear}body.dark{background:rgb(34, 34, 34)}";
+      document.head.append(sheet);
+    });
+    await addNote(page, cta(page), "Make this clearer");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    await page.evaluate(() => {
+      const w = window as unknown as { __seen: string[] };
+      w.__seen = [];
+      const text = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!;
+      new MutationObserver(() => w.__seen.push(text.style.getPropertyValue("--halo"))).observe(text, { attributes: true, attributeFilter: ["style"] });
+      document.body.classList.add("dark");
+    });
+    // A layout of the notes in the middle of the fade (a class change already placed them at its start).
+    await page.waitForTimeout(200);
+    await page.setViewportSize({ width: 1400, height: 900 });
     await waitHalo(page, "rgb(34, 34, 34)");
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual(["rgb(34, 34, 34)"]);
