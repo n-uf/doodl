@@ -1,6 +1,6 @@
 # Card: find takes a host test, `accept` (i1323)
 
-Asked for by a host's council ruling (a redaction host's 13.10): the host decides which candidates count, doodl keeps
+Asked for by a host app: the host decides which candidates count, doodl keeps
 finding, merging and measuring them. Generic: any host with its own edge or token rule uses it the same way.
 
 ## Public shape
