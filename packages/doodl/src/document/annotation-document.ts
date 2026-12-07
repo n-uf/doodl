@@ -784,11 +784,15 @@ export class AnnotationDocument {
     let all = shapes;
     if (this.held.length > 0) {
       // a mark held through `options.pageId` names its page when the file names pages (a
-      // mark that named its own page is written byte for byte)
-      const out = (m: HeldMark): DrawShape =>
-        withPageId && m.page !== null && (m.shape as { pageId?: unknown }).pageId === undefined
+      // mark that named its own page is written byte for byte). "Names no page" is the
+      // load's test: anything but a string or a number (`null` included) counts as none.
+      const out = (m: HeldMark): DrawShape => {
+        const named = (m.shape as { pageId?: unknown }).pageId;
+        const namesPage = typeof named === "string" || typeof named === "number";
+        return withPageId && m.page !== null && !namesPage
           ? ({ ...m.shape, pageId: m.page } as DrawShape)
           : m.shape;
+      };
       all = [];
       let h = 0;
       for (let i = 0; i <= shapes.length; i++) {
