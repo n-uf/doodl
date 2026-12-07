@@ -161,6 +161,25 @@ describe("the key arbiter", () => {
     expect(a.commands).toEqual([]);
   });
 
+  test("two surfaces in one closed shadow root: a press on page 1's canvas is a press on the host, so both tie and both act", () => {
+    const other = instance();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "closed" });
+    const first = document.createElement("canvas");
+    const second = document.createElement("canvas");
+    root.append(first, second);
+    const commands: KeyboardCommand[][] = [[], []];
+    [first, second].forEach((surface, i) => {
+      drivers.push(new KeyboardDriver({ onCommand: (c) => (commands[i]?.push(c), true) }, { surface }));
+    });
+    // outside the root the press is retargeted to the host: it cannot tell the two canvases apart
+    pressOn(first);
+    key(document.body, "Delete");
+    expect(commands).toEqual([["delete"], ["delete"]]);
+    expect(other.commands).toEqual([]);
+  });
+
   test("a press on a closed shadow host that holds the surface marks that driver (the press is retargeted to the host)", () => {
     const a = instance();
     const host = document.createElement("div");
