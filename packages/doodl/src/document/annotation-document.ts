@@ -743,10 +743,11 @@ export class AnnotationDocument {
    * marks only (temporary ones, such as search highlights, are not part of a saved
    * drawing), in page order, in the same envelope `Doodl.getState` writes.
    *
-   * `pageId` is optional on a saved mark. A document of exactly one page (the one a
-   * `Doodl` facade runs on) writes its marks without it, so its file is the file
-   * `Doodl` writes today (unless it still holds a mark that has no page, which makes
-   * it a several-page file); any other document writes each mark's `pageId`. Pass
+   * `pageId` is optional on a saved mark. A document of exactly one registered page, and
+   * no removed page that holds marks (the one a `Doodl` facade runs on), writes its
+   * marks without it, so its file is the file `Doodl` writes today (unless it still
+   * holds a mark that has no page, which makes it a several-page file); any other
+   * document writes each mark's `pageId`, so a removed page's marks go back to it. Pass
    * `pageIds` to choose. Page sizes are not saved: a host defines its pages itself.
    * `createdAt` and `modifiedAt` are both the time of the call.
    *
@@ -758,9 +759,12 @@ export class AnnotationDocument {
   getState(options: { pageIds?: boolean } = {}): DrawingState {
     const known = this.knownPageIds();
     // while any mark is held the file is not a one-page file: the marks placed keep their
-    // pageId, or a later load could not tell their pages. With nothing held, a document
-    // of one page still writes the bare file.
-    const withPageId = options.pageIds ?? (known.length !== 1 || this.held.length > 0);
+    // pageId, or a later load could not tell their pages. The file is bare only when
+    // exactly one page is registered, no other page holds marks (`known` also counts a
+    // removed page that does; the load rule counts registered pages) and nothing is held.
+    const withPageId =
+      options.pageIds ??
+      !(this.pages.size === 1 && known.length === 1 && this.held.length === 0);
     const shapes: DrawShape[] = [];
     for (const pid of known) {
       for (const shape of this.getPageShapes(pid)) {
