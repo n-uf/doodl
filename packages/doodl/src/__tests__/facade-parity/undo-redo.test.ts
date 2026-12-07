@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, make, press, shape, useRig } from "./harness";
+import { addTwoRects, byEngine, flipsAt6, legacyOnly, make, press, shape, useRig } from "./harness";
 
 useRig();
 
@@ -135,7 +135,7 @@ describe("undo and redo", () => {
   // TODAY. Retires at stage 6 (the facade swap): the ruled event order is applied-and-recorded first, then
   // shapesChange, stateChange, selectionChange (only if it changed), historyChange (only if it changed); see
   // `event-order-ruled.test.ts` and RULED.md.
-  test("TODAY (retires at stage 6): each undo fires historyChange first, then shapesChange, selectionChange and stateChange", () => {
+  legacyOnly("TODAY (retires at stage 6): each undo fires historyChange first, then shapesChange, selectionChange and stateChange", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
     log.clear();
@@ -159,7 +159,8 @@ describe("undo and redo", () => {
   test("a step fires historyChange; clearHistory fires it with both false", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
-    expect(log.events[0]).toEqual({ name: "historyChange", canUndo: true, canRedo: false });
+    // (ruled order: historyChange comes after shapesChange and stateChange)
+    expect(log.events[byEngine(0, 2)]).toEqual({ name: "historyChange", canUndo: true, canRedo: false });
     log.clear();
     doodl.clearHistory();
     expect(log.events).toEqual([{ name: "historyChange", canUndo: false, canRedo: false }]);
@@ -182,7 +183,7 @@ describe("undo and redo", () => {
 describe("the snapshot rule", () => {
   // TODAY. Retires at stage 6 (the swap puts patches under the facade; the document already does this, see
   // `document/__tests__/history.test.ts`). Ruled: the test after it.
-  test("TODAY (retires at stage 6): undo and redo clear the selection", () => {
+  legacyOnly("TODAY (retires at stage 6): undo and redo clear the selection", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]);
@@ -198,7 +199,7 @@ describe("the snapshot rule", () => {
 
   // RULED (flips at stage 6, section 8.1 "Undo", 13.1 Q6): undo restores the selection from before the step, redo
   // the selection after it. Fails today on the first selection assertion (an undo clears it).
-  test.fails("RULED (flips at stage 6): undo restores the selection from before the step, redo the one after it; selectionChange only when it changed", () => {
+  flipsAt6("RULED (flips at stage 6): undo restores the selection from before the step, redo the one after it; selectionChange only when it changed", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -220,7 +221,7 @@ describe("the snapshot rule", () => {
   });
 
   // TODAY. Retires at stage 6: the next four tests encode the snapshot rule.
-  test("TODAY (retires at stage 6): undo puts the snapshot back and overwrites a host's setShapes; redo brings the host's shapes back", () => {
+  legacyOnly("TODAY (retires at stage 6): undo puts the snapshot back and overwrites a host's setShapes; redo brings the host's shapes back", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]); // step
@@ -240,7 +241,7 @@ describe("the snapshot rule", () => {
     expect(shape(doodl, "a").x).toBe(60);
   });
 
-  test("TODAY (retires at stage 6): an importJSON after a step is lost by the undo of that step", () => {
+  legacyOnly("TODAY (retires at stage 6): an importJSON after a step is lost by the undo of that step", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.importJSON(JSON.stringify({ shapes: [rect("loaded", 200)] }));
@@ -251,7 +252,7 @@ describe("the snapshot rule", () => {
     expect(ids(doodl)).toEqual(["loaded"]);
   });
 
-  test("TODAY (retires at stage 6): a host edit of a shape's fields made after a step is reverted by an undo of the step", () => {
+  legacyOnly("TODAY (retires at stage 6): a host edit of a shape's fields made after a step is reverted by an undo of the step", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "b", updates: { x: 120 } as never }]); // step
@@ -264,7 +265,7 @@ describe("the snapshot rule", () => {
 
   // RULED (flips at stage 6; section 8.1 "Undo: host edits made outside history stay", 13.1 Q6): undo reverts
   // only the patches of its own step. These three fail today on the first id/x assertion after the undo.
-  test.fails("RULED (flips at stage 6): undo reverts only its own step: a host's setShapes made since stays; redo puts the step back and keeps it", () => {
+  flipsAt6("RULED (flips at stage 6): undo reverts only its own step: a host's setShapes made since stays; redo puts the step back and keeps it", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]); // step
@@ -277,7 +278,7 @@ describe("the snapshot rule", () => {
     expect(shape(doodl, "a").x).toBe(60);
   });
 
-  test.fails("RULED (flips at stage 6): an importJSON after a step stays when that step is undone", () => {
+  flipsAt6("RULED (flips at stage 6): an importJSON after a step stays when that step is undone", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.importJSON(JSON.stringify({ shapes: [rect("loaded", 200)] }));
@@ -286,7 +287,7 @@ describe("the snapshot rule", () => {
     expect(ids(doodl)).toEqual(["loaded"]);
   });
 
-  test.fails("RULED (flips at stage 6): a host edit of another shape's fields after a step survives the undo of the step", () => {
+  flipsAt6("RULED (flips at stage 6): a host edit of another shape's fields after a step survives the undo of the step", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "b", updates: { x: 120 } as never }]); // step
@@ -309,7 +310,7 @@ describe("the snapshot rule", () => {
 
   // RULED (flips at stage 6; section 14 item 6): an untracked add records no step, and undo never rebuilds the
   // list, so the z-order is kept. Fails today: the add of the backdrop shape is a step of its own.
-  test.fails("RULED (flips at stage 6): adding an untracked shape makes no step, and undo keeps the order of the shapes", () => {
+  flipsAt6("RULED (flips at stage 6): adding an untracked shape makes no step, and undo keeps the order of the shapes", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape({ id: "found", type: "rect", x: 200, y: 200, width: 10, height: 10, style: {}, behavior: "backdrop" } as never);
@@ -338,7 +339,7 @@ describe("the snapshot rule", () => {
   // RULED (flips at stage 6; section 15 item 4): for tracked marks a redone add and an undone removal go back to the
   // index their patch recorded, clamped to the length of the list. Fails today (an undo restores the old snapshot and
   // drops the host's shape).
-  test.fails("RULED (flips at stage 6): a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length", () => {
+  flipsAt6("RULED (flips at stage 6): a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape(rect("b", 100)); // recorded at index 1
@@ -361,7 +362,7 @@ describe("the snapshot rule", () => {
   });
 
   // TODAY. Retires at stage 6.
-  test("TODAY (retires at stage 6): shapes that are not tracked (backdrop) are kept through undo and redo, with an empty step and a changed order", () => {
+  legacyOnly("TODAY (retires at stage 6): shapes that are not tracked (backdrop) are kept through undo and redo, with an empty step and a changed order", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape({ id: "found", type: "rect", x: 200, y: 200, width: 10, height: 10, style: {}, behavior: "backdrop" } as never);
