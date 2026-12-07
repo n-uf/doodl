@@ -35,6 +35,7 @@ two tests contradict each other.
 | 15 | `keys.test.ts`: RULED "after a press on one instance's canvas, a key aimed at the page acts there alone" (the two existing no-press tests stay: with no press every instance in scope acts). Also in `doodl-react/src/__browser__/two-page.browser.test.tsx`: A2 (`:235`) and A3 (`:253`) wrap "only page 2 acts" in `expect(...).toThrow`; both go red at stage 3 and are rewritten then. Not edited here (stage 0a's branch `fl/engine-s0a-multipage` owns that file and is fixing its labels) | Every instance in scope acts on a key aimed at the page | The binding with the most recent press acts; with no press yet, every in-scope binding acts | 3 "Several bindings on one page" | arbiter at 3; flips 3 |
 | 16 | `draw-shapes.test.ts`: RULED "a merged highlight's text is in reading order; with no text layer it is joined that way and marked textStale", and "with a text layer a merged highlight re-reads its text from the merged rects" (old: "overlapping text highlights merge ... [TODAY: retires at stage 7]") | The merged text puts the new highlight's text first ("second first"); no `textStale` | Reading order; with a layer re-read from the merged rects; without one joined in rect order with `textStale: true` if the rects overlapped. The RULED tests also check the merged id, the joined rects and one undo step per `addShape`; the TODAY test is rewritten at stage 7 (not deleted) because it alone checks "apart they stay two" | 14 item 7, 4 | flips 7 |
 | 17 | `text-highlight-erase-ruled.test.ts`: 9 `test.fails` (mid-line erase, a cut word, an erase into the first word twice, one char left, an erase inside a word, a word split over two spans, punctuation next to an erased word (8 cases), the last chars of a CJK sentence, no text layer -> `textStale`). Old: 8 tests and the `test.each` table in `text-highlight-erase.test.ts` marked `[TODAY: retires at stage 7]` | A piece keeps whole words (half-inside test, word snap); a piece with no whole word is removed; punctuation next to an erase is dropped | Char-level: each piece re-reads its text from its own rects in reading order, trimmed at both ends with inner whitespace kept (15 item 3); empty or whitespace-only piece removed; first piece keeps the id, others new ids; no layer: old text and `textStale: true`; only marks whose rects changed are re-read (an untouched highlight, a host's text included, is never re-read: plain test). Whole words stay for area marks. NOTE: this file drives the erase through the old `Doodl` class and its private `_applyTextUnhighlight`, as `text-highlight-erase.test.ts` does; stage 6b deletes that class, so the stage 6 change ports `setup()` and `erase()` in both files to the public API. A plain guard test ("Doodl has _applyTextUnhighlight") goes red when the helper is gone, so a crash cannot count as the ruled failure of a `test.fails` | 4, 15 item 3 | flips 7 |
+| 18 | `select-move-resize-delete.test.ts`: RULED "select, selectAll and deselectAll fire selectionChange only when the ordered id list changes" (old: "TODAY: each fires selectionChange with the ids, every time"). The `events.test.ts` rows "select", "selectAll" and "deselectAll" run on a drawing with no selection, so only "deselectAll" (an empty list to an empty list) pins the old rule there and goes with the flip | The facade's `select()`, `selectAll()` and `deselectAll()` fire `selectionChange` on every call, even for the same ids | Only when the ordered id list changes (the same ids in another order is a change); same rule as every other change (15 item 1, 16.1 item 7) | 15 item 1, 16.1 item 7 | flips 6 |
 
 Tests in the same files that agree with both rules stay as they are and run green: erasing a whole word in the
 middle, at the start or at the end, across a line break, all of the mark, one undo step, an untouched highlight
@@ -76,7 +77,7 @@ Not ported. Whoever ports them adjusts them (`git show origin/ref/page-aware:<pa
 | `packages/doodl/src/document/__tests__/listener-errors.test.ts` (3 tests) | The first listener error is rethrown to the caller | Errors re-thrown asynchronously, nothing thrown (14 item 9); same as develop's file, same edit |
 | `packages/doodl/src/__tests__/doodl-harness.ts` `pointer()` (pointer event, then the compatibility mouse event) and the tests that rely on a pointer listener for the mouse | Mouse input through `pointerdown` | Mouse through mouse events, touch and pen through pointer events only when `touch` is on; `touch: false` attaches no pointer listener (13.2). Check `document/__tests__/input-binder.test.ts` "a press on an element nested in the root focuses the root, even when the page stops it" (a `pointerdown` stop) against the binder's press event |
 | `packages/doodl/src/shapes/text-highlight/__tests__/highlight-text.test.ts` "subtract re-derives the text ..." and "stale flag" | Re-derive after an erase; stale without a layer | Agree with section 4. To check at the port: guard 1 (an empty or whitespace-only re-read piece is removed, not kept for its width) and the id rule (the first piece keeps the id, the others get new ids from the same generator) |
-| `packages/doodl/src/drivers/__tests__/keyboard-driver.test.ts` and `document/__tests__/input-binder.test.ts` key tests | `onCommand` with no return means "always taken"; `keyTarget: "window"` (`host-owns-undo-keys.test.ts` "outside the root, with keyTarget window") | Boolean `onCommand` return, a key is prevented only if its command acted; no window-wide mode (3 rule 2, 3 scopes) |
+| `packages/doodl/src/drivers/__tests__/keyboard-driver.test.ts` and `document/__tests__/input-binder.test.ts` key tests | `onCommand` with no return means "always taken"; `keyTarget: "window"` (`host-owns-undo-keys.test.ts` "outside the root, with keyTarget window") | `onCommand` returns `true` or nothing (`undefined`): the key's default is prevented; `false`: it is left to the page (16.1 item 9: develop's "a void handler still prevents" test stays, and `key-matcher-ruled.test.ts` has the three cases as plain tests); no window-wide mode (3 scopes) |
 | `document/__tests__/host-owns-undo-keys.test.ts` | `history: false` leaves undo keys alone, "every spelling" | Agrees with rule 4; add the Shift+Z and caps-lock spellings of the 1.7 key list |
 
 ## Readings confirmed by section 15
@@ -100,14 +101,19 @@ The seven readings I flagged in the first round, as section 15 answered them. Th
    are tested (`event-order-ruled.test.ts`, `ruled-events.test.ts`).
 8. **Escape scope lives in the binder;** the document's `command("escape")` stays unscoped (no document test change).
 
+## Readings confirmed by section 16.1
+
+The four points that were still open after section 15:
+
+7. **`select()`, `selectAll()` and `deselectAll()` fire `selectionChange` only when the ordered id list changes.**
+   Row 18: a TODAY/RULED pair in `select-move-resize-delete.test.ts`, flips at stage 6.
+8. **The driver option is `history?: boolean`, default `true`.** `key-matcher-ruled.test.ts` is right as written.
+9. **A void `onCommand` return still prevents the default.** `true` and `undefined` prevent; `false` leaves the key to
+   the page. Develop's driver test stays; the conflict flag is removed and `key-matcher-ruled.test.ts` has the three
+   cases (plain tests, they pass today).
+10. **The index a redo or an undone removal uses is the index in the full page list, clamped.** The tests already
+    assume this (`undo-redo.test.ts`, `ruled-events.test.ts`).
+
 ## Where the ruling is still unclear to the test writer
 
-1. **`select()` still fires `selectionChange` every time.** Section 15 item 1 covers the document's committed changes
-   and host syncs; the facade's `select()` is pinned as it is ("no check that anything changed"). If the ruling
-   means `select()` too, those tests need a ruled twin.
-2. **The driver's `history` option name.** `key-matcher-ruled.test.ts` uses the page-aware driver's `history?: boolean`
-   (the facade's `history?: false` reaches the driver at stage 6). If the stage 3 builder renames it, the file follows.
-3. **A handler that returns nothing.** Develop's driver test "a handler that returns nothing (void) still prevents"
-   disagrees with section 3 rule 2 (a key is prevented only when the command was handled). Not touched here; flagged.
-4. **The index a later redo uses.** Section 15 item 5 pins the first add and the clamp. For a redone add after
-   further host edits the tests assume the recorded index in the full page list, not the list of tracked marks.
+Nothing open.
