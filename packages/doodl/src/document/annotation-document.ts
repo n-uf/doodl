@@ -121,8 +121,13 @@ function mergeOwnMarkerSettings(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/**
+ * A change is a step when the mark before it or the mark after it is tracked (as in
+ * `Doodl`), so making a tracked mark untracked, or the other way, is undoable.
+ */
 const isTrackedPatch = (p: ShapePatch): boolean =>
-  isTracked((p.after ?? p.before)?.behavior);
+  (p.before !== null && isTracked(p.before.behavior)) ||
+  (p.after !== null && isTracked(p.after.behavior));
 
 // =============================================================================
 // STAGING (copy-on-write edits, turned into patches)
