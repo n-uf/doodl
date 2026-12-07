@@ -5,10 +5,10 @@
  * mark on page 1, a click in the gap outside every page clears it, and Delete removes only what is
  * selected. Today each page has its own engine and its own selection, so a page keeps a stale one.
  * (A1 and A2 are the page-aware line's S0 tests of the same names; `two-page.browser.test.tsx` holds
- * their wrapped form. A1 flips at stage 4 and A2 at stage 3; the stage that flips one removes the
- * wrapper of the same name there, in the same change.)
+ * A1's wrapped form. A1 flips at stage 4, and the stage that flips it removes the wrapper there, in
+ * the same change. A2 flipped at stage 3, which also removed its wrapped form there.)
  *
- * A2 flips at stage 3, not later: the key arbiter (one per window, the most recently pressed
+ * A2 flipped at stage 3, not later: the key arbiter (one per window, the most recently pressed
  * instance acts on a key) already limits Delete to page 2's engine, with one engine per page and no
  * document. The gap click is the only test here that flips at "the later of stages 4 and 5": it
  * needs the document's selection (stage 4) and the binder's gap press (stage 5), so whichever of
@@ -118,13 +118,11 @@ describe("one selection across two pages", () => {
     expect(hn().selection().ids).toEqual([]);
   });
 
-  // Flips at stage 3, the key arbiter, before any document exists (ruling section 3, RULED.md row
-  // 15). Reasoned, it cannot run before stage 3: the last press is the click on page 2's mark, so the
-  // arbiter lets only page 2's engine act on the Delete, it removes its selected mark, and page 1's
-  // stale selection is never acted on. Today every engine acts on Delete from window and page 1
-  // deletes its stale selection too. The precondition names page 2's own pick (true today and
-  // after), not "one mark selected": that is A1, stage 4, and would hold this test back to stage 4.
-  it.fails("A2: Delete with the page 2 mark selected removes only that mark", async () => {
+  // Flipped at stage 3, the key arbiter, before any document exists (ruling section 3, RULED.md row
+  // 15): the last press is the click on page 2's mark, so the arbiter lets only page 2's engine act
+  // on the Delete, it removes its selected mark, and page 1's stale selection is never acted on.
+  // The precondition names page 2's own pick, not "one mark selected": that is A1, stage 4.
+  it("A2: Delete with the page 2 mark selected removes only that mark", async () => {
     await drawBothAndSelectTool();
     const [id2] = hn().pageShapes(2).map((s) => s.id);
     await click(hn(), 2, inside(RECT_2));
