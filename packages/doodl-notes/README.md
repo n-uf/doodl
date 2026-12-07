@@ -443,6 +443,12 @@ the overlay: the share-link limit). The React fixture apps (Vite and Next, under
 `node scripts/react-apps.mjs vite` and `node scripts/react-apps.mjs next` (ports 5340 and 5341). The checks that drive them with real mouse, wheel and keyboard input run with
 `pnpm --filter @n-uf/doodl-notes test:e2e` (they use Playwright's own Chromium; set `DOODL_CHROMIUM` to use another).
 
+The **perf tests** (e2e tests titled `perf: ...`: the idle cost of the animated page at DPR 1 and 2) time a page that
+repaints by itself, so they are skipped by `test:e2e` and do not gate pull requests. A scheduled GitHub workflow
+(`.github/workflows/perf.yml`, daily and on demand) runs them. Run them locally with
+`pnpm --filter @n-uf/doodl-notes test:perf` (the same setup as `test:e2e`), or run them with the rest of the e2e
+tests by setting `DOODL_PERF=1` for `test:e2e`.
+
 ## Anchoring
 
 - `createTarget` ties a note to the smallest element that holds 80 % of its box, with a CSS selector, a text quote,
