@@ -40,10 +40,11 @@ export const KEYBOARD_NUDGE_STEP_SHIFT = 10;
  */
 export interface KeyboardDriverCallbacks {
   /**
-   * Called when a command is detected. The driver calls preventDefault unless
-   * the handler returns exactly `false`: return false to leave the key to the
-   * page (e.g. a read-only instance or nothing to undo). A handler that
-   * returns nothing (void) keeps the earlier behaviour and prevents.
+   * Called when a command is detected. Return a boolean: `true` when the
+   * command acted, `false` to leave the key to the page (e.g. a read-only
+   * instance or nothing to undo). The driver calls preventDefault unless the
+   * handler returns exactly `false`, so a handler that returns nothing (void)
+   * keeps the earlier behaviour and prevents. It never calls stopPropagation.
    */
   onCommand?: (command: KeyboardCommand) => boolean | void;
   /**
@@ -80,6 +81,20 @@ export interface KeyboardDriverOptions {
    * may still sit on the toolbar button they clicked. Only used with `surface`.
    */
   isBusy?: () => boolean;
+  /**
+   * Decides per key event whether it is in this driver's scope. The default is
+   * the `surface` check described above (everything is in scope with no
+   * surface); a function given here replaces it. A host or binder that has its
+   * own idea of "where this driver hears keys" supplies it, e.g. a root.
+   */
+  accept?: (event: KeyboardEvent) => boolean;
+  /**
+   * Whether the undo and redo keys are commands (default `true`). With `false`,
+   * for a host that keeps its own undo, every key the matcher calls undo or
+   * redo (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y in any spelling) is left
+   * alone: no command, and the default is not prevented.
+   */
+  history?: boolean;
 }
 
 /** Roles whose elements take typed text, so keys stay with them. */
@@ -205,6 +220,22 @@ export function isKeyboardEventInScope(
   return false;
 }
 
+/**
+ * The letter an undo or redo key stands for: "z" or "y" when `e` is one of
+ * those keys, else something else. One matcher serves both the commands and
+ * what `history: false` lets through.
+ *
+ * An ASCII-letter `event.key` is matched case-insensitively (Shift+Z reports
+ * "Z", and so does Z with Caps Lock). Only a letter outside ASCII ("я" on a
+ * Russian layout) falls back to `event.code` ("KeyZ"). A non-letter never
+ * falls back: on Dvorak the physical KeyZ gives ";", and Ctrl+; is not undo.
+ */
+function historyKeyLetter(e: KeyboardEvent): string {
+  const key = e.key;
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+  return /^\p{L}$/u.test(key) ? (e.code ?? "").slice(3).toLowerCase() : "";
+}
+
 /** The parent node, or the host when the node is a shadow root. */
 function parentOrHost(node: Node): Node | null {
   if (node.parentNode) return node.parentNode;
@@ -238,6 +269,7 @@ export class KeyboardDriver {
   private _disabled: boolean;
   private _surface: Element | undefined;
   private _isBusy: (() => boolean) | undefined;
+  private _history: boolean;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -253,6 +285,7 @@ export class KeyboardDriver {
     this._disabled = options.disabled ?? false;
     this._surface = options.surface;
     this._isBusy = options.isBusy;
+    this._history = options.history ?? true;
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -406,14 +439,12 @@ export class KeyboardDriver {
   private _detectCommand(e: KeyboardEvent): KeyboardCommand | null {
     const isCtrl = e.ctrlKey || e.metaKey;
 
-    // Undo: Ctrl+Z (without Shift)
-    if (isCtrl && e.key === "z" && !e.shiftKey) {
-      return "undo";
-    }
-
-    // Redo: Ctrl+Shift+Z or Ctrl+Y
-    if ((isCtrl && e.key === "z" && e.shiftKey) || (isCtrl && e.key === "y")) {
-      return "redo";
+    // Undo: Ctrl/Cmd+Z (without Shift). Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y.
+    // With `history: false` these keys are the host's: no command.
+    const letter = isCtrl ? historyKeyLetter(e) : "";
+    if (letter === "z" || letter === "y") {
+      if (!this._history) return null;
+      return letter === "z" && !e.shiftKey ? "undo" : "redo";
     }
 
     // Delete: Delete or Backspace
