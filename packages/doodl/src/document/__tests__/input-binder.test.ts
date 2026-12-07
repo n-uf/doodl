@@ -185,6 +185,44 @@ describe("bindDocumentInput", () => {
     expect(doc.getSelection().ids).toEqual(["a"]);
   });
 
+  it("unbind removes every document and window listener the binding added, and the binding leaves the arbiter", () => {
+    installCanvasStubs();
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const kinds = new Set(["pointerdown", "pointerup", "pointercancel", "focusin", "keydown", "keyup"]);
+    const spies = [document, window].flatMap((target) => [
+      { target, add: vi.spyOn(target, "addEventListener"), remove: vi.spyOn(target, "removeEventListener") },
+    ]);
+    const unbind = bindDocumentInput(createAnnotationDocument(), root);
+    unbind();
+    for (const { add, remove } of spies) {
+      const added = add.mock.calls.filter(([type]) => kinds.has(type));
+      expect(added.length).toBeGreaterThan(0);
+      for (const [type, fn, options] of added) {
+        // the same function, type and capture flag was removed
+        const gone = remove.mock.calls.some(
+          ([t2, f2, o2]) => t2 === type && f2 === fn && JSON.stringify(o2) === JSON.stringify(options)
+        );
+        expect(gone, `${String(type)} listener removed`).toBe(true);
+      }
+    }
+    vi.restoreAllMocks();
+    root.remove();
+  });
+
+  it("a binding that has been unbound no longer silences the others: it left the arbiter", () => {
+    const s = mountSurface();
+    s.doc.setPageShapes(1, [rect("s", 10, 10)]);
+    s.doc.select(["s"]);
+    const a = mountTwo();
+    a.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(a.c1, 20, 20); // A is the most recent press: S (in scope of a key on BODY) would be silenced
+    a.unbind();
+    t!.unbind = () => undefined;
+    key(document.body, "Delete");
+    expect(s.doc.getAllShapes()).toHaveLength(0);
+  });
+
   describe("keys after a press outside, with the root still focused", () => {
     const OUTSIDE = '[data-part="drawer"]';
 
@@ -484,7 +522,8 @@ describe("bindDocumentInput", () => {
     const command = doc.command.bind(doc);
     vi.spyOn(doc, "command").mockImplementation((c) => (order.push(`doc ${String(c)}`), command(c)));
     key(root, "Delete");
-    expect(order).toEqual(["view 1", "view 2", "doc delete"]);
+    // only the views of the active page (page 1, where the press was) are asked
+    expect(order).toEqual(["view 1", "doc delete"]);
   });
 
   it("a view that uses Delete (a polygon vertex) keeps the document command from running", () => {
@@ -581,8 +620,24 @@ describe("extended keys", () => {
   });
 });
 
-/** A document with two views, bound with no root (the surface scope). */
-function mountSurface(options: DocumentInputOptions = {}): {
+const closedRoots = new WeakMap<Element, ShadowRoot>();
+class ClosedBoard extends HTMLElement {
+  constructor() {
+    super();
+    closedRoots.set(this, this.attachShadow({ mode: "closed" }));
+  }
+}
+customElements.define("closed-board-s5", ClosedBoard);
+
+/**
+ * A one-page document bound with no root (the surface scope), the way the facade binds it:
+ * `surface` is its canvas, which sits in `container` (a `div`, or a closed shadow host).
+ * `withSurface: false` leaves the option out (the scope is then each view's canvas).
+ */
+function mountSurface(
+  options: DocumentInputOptions = {},
+  { withSurface = true, closedHost = false } = {}
+): {
   doc: AnnotationDocument;
   container: HTMLElement;
   canvas: HTMLCanvasElement;
@@ -590,16 +645,21 @@ function mountSurface(options: DocumentInputOptions = {}): {
   view: PageView;
 } {
   installCanvasStubs();
-  const container = document.createElement("div");
+  const container = document.createElement(closedHost ? "closed-board-s5" : "div");
   const canvas = document.createElement("canvas");
   canvas.width = 200;
   canvas.height = 100;
-  container.appendChild(canvas);
+  if (closedHost) {
+    container.tabIndex = 0;
+    closedRoots.get(container)!.appendChild(canvas);
+  } else {
+    container.appendChild(canvas);
+  }
   const other = document.createElement("button");
   document.body.append(container, other);
   const doc = createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] });
   const view = createPageView(doc, 1, canvas);
-  const unbind = bindDocumentInput(doc, null, options);
+  const unbind = bindDocumentInput(doc, null, withSurface ? { surface: canvas, ...options } : options);
   extra.push(() => {
     unbind();
     view.destroy();
@@ -652,6 +712,52 @@ describe("scope", () => {
     on.doc.setPageShapes(1, [rect("a", 10, 10)]);
     expect(key(on.canvas, "a", { ctrl: true }).defaultPrevented).toBe(true);
     expect(on.doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("without the surface option the scope is each view's canvas (develop's rule)", () => {
+    const { doc, canvas, other } = mountSurface({}, { withSurface: false });
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.select(["a"]);
+    expect(key(other, "Delete").defaultPrevented).toBe(false);
+    expect(key(canvas, "Delete").defaultPrevented).toBe(true);
+    expect(doc.getAllShapes()).toHaveLength(0);
+  });
+
+  it("a no-root binding on a canvas in a closed shadow host acts on keys aimed at the host (develop's rule)", () => {
+    const { doc, container, other } = mountSurface({}, { closedHost: true });
+    doc.setPageShapes(1, [rect("a", 10, 10), rect("b", 100, 10)]);
+    doc.select(["a"]);
+    // the key reaches the window retargeted to the host: it is the drawing's own, not a hidden field
+    expect(key(container, "Delete").defaultPrevented).toBe(true);
+    expect(doc.getAllShapes()).toHaveLength(1);
+    // another closed host, not holding the canvas, is still a hidden field
+    const stranger = document.createElement("closed-board-s5");
+    document.body.appendChild(stranger);
+    doc.select(["b"]);
+    expect(key(stranger, "Delete").defaultPrevented).toBe(false);
+    stranger.remove();
+    expect(key(other, "Delete").defaultPrevented).toBe(false);
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("two no-root bindings: after a press on A's canvas only A acts on a key aimed at the page", () => {
+    const a = mountSurface();
+    const b = mountSurface();
+    a.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    b.doc.setPageShapes(1, [rect("b", 10, 10)]);
+    b.doc.select(["b"]);
+    click(a.canvas, 20, 20); // selects "a" on A, and is the most recent press
+    expect(a.doc.getSelection().ids).toEqual(["a"]);
+    key(document.body, "Delete");
+    expect(a.doc.getAllShapes()).toHaveLength(0);
+    expect(b.doc.getAllShapes()).toHaveLength(1);
+    // a press on B's canvas makes B the most recent: now B acts alone
+    click(b.canvas, 20, 20);
+    a.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    a.doc.select(["a"]);
+    key(document.body, "Delete");
+    expect(b.doc.getAllShapes()).toHaveLength(0);
+    expect(a.doc.getAllShapes()).toHaveLength(1);
   });
 
   it("the binding passes the root as its press target: after a press, the pressed binding alone acts on a key in both scopes", () => {
@@ -801,6 +907,66 @@ describe("Escape", () => {
     expect(m.doc.getSelection().ids).toEqual([]);
   });
 
+  it("level 2 cancels only the busy views: another page's vertex editing stays", () => {
+    const m = mountTwo();
+    m.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    m.doc.setPageShapes(2, [polygon()]);
+    // page 2 is in vertex editing
+    m.doc.select(["poly"]);
+    m.c2.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+    // page 1: a Shift-press adds the mark to the selection (the polygon stays selected, so page 2
+    // keeps its vertex editing), the next press drags it
+    click(m.c1, 20, 20, { shift: true });
+    expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
+    pointer(m.c1, "down", 20, 20);
+    pointer(m.c1, "move", 40, 20);
+    expect(m.doc.gesture?.kind).toBe("move");
+    const cancel2 = vi.spyOn(m.v2, "cancel");
+    const cancel1 = vi.spyOn(m.v1, "cancel");
+    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(cancel1).toHaveBeenCalled();
+    expect(cancel2).not.toHaveBeenCalled();
+    expect(m.doc.gesture).toBeNull();
+    pointer(m.c1, "up", 40, 20);
+    // nothing runs now. Keys are offered to the views of the active page only: with page 1
+    // active, Escape finds no mode to leave and clears the selection (level 4) ...
+    expect(m.doc.activePageId).toBe("1");
+    expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
+    m.doc.setActivePage(2);
+    // ... and with page 2 active, Escape leaves page 2's vertex editing (level 3) and keeps it
+    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(cancel2).not.toHaveBeenCalled();
+    expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
+    // the mode is over: the next Escape clears the selection (level 4)
+    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(m.doc.getSelection().ids).toEqual([]);
+  });
+
+  it("keys are offered only to the views of the active page: a view of another page keeps its vertex editing", () => {
+    // (no clearing on Escape here, or the first key would clear the selection and end the mode)
+    const m = mountTwo({ escapeClearsSelection: false });
+    m.doc.setPageShapes(1, [polygon()]);
+    m.doc.select(["poly"]);
+    m.c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+    m.root.focus();
+    const view1 = vi.spyOn(m.v1, "handleKey");
+    m.doc.setActivePage(2);
+    key(m.root, "Escape");
+    expect(view1).not.toHaveBeenCalled();
+    m.doc.setActivePage(1);
+    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(view1).toHaveBeenCalledWith("Escape", expect.anything());
+    expect(m.doc.getSelection().ids).toEqual(["poly"]);
+  });
+
+  it("Delete in vertex editing with no hovered vertex falls back to deleting the selection", () => {
+    const m = mountTwo();
+    enterVertexEditing(m);
+    expect(m.v1.handleKey("Delete", { shift: false, ctrl: false, alt: false })).toBe(false);
+    expect(key(m.root, "Delete").defaultPrevented).toBe(true);
+    expect(m.doc.getAllShapes()).toHaveLength(0);
+  });
+
   // Level 4: nothing runs; selection not empty; root scope, key aimed inside the root. Cleared; prevented.
   it("level 4: with nothing running, a root scope clears the selection and prevents the default", () => {
     const { doc, root, c1 } = mountTwo();
@@ -809,6 +975,30 @@ describe("Escape", () => {
     expect(doc.getSelection().ids).toEqual(["a"]);
     expect(key(root, "Escape").defaultPrevented).toBe(true);
     expect(doc.getSelection().ids).toEqual([]);
+  });
+
+  it("level 4: with focus inside an open shadow root within the root, the key's target is the host the root contains", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const host = document.createElement("div");
+    const inner = document.createElement("span");
+    inner.tabIndex = 0;
+    host.attachShadow({ mode: "open" }).appendChild(inner);
+    root.appendChild(host);
+    inner.focus();
+    const send = (name: string): KeyboardEvent => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, composed: true, cancelable: true });
+      inner.dispatchEvent(event);
+      return event;
+    };
+    // Delete and Escape agree on where the key is aimed
+    expect(send("Escape").defaultPrevented).toBe(true);
+    expect(doc.getSelection().ids).toEqual([]);
+    click(c1, 20, 20);
+    inner.focus();
+    expect(send("Delete").defaultPrevented).toBe(true);
+    expect(doc.getAllShapes()).toHaveLength(0);
   });
 
   it("level 4: not when the key is the body fallback (focus nowhere, the last press was inside the root)", () => {
