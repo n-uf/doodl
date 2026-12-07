@@ -14,9 +14,10 @@ import { createPolygonShape } from "../shapes/polygon/types";
 import { DEFAULT_MARKER_SETTINGS, type MarkerSettings } from "../shapes/text-highlight/render";
 import { DEFAULT_TEXT_TOOL_STYLE, mergeTextStyle, type TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
-import { isDeletable, isSelectable, isTracked } from "../types/behavior";
+import { makeEnvelope, readState, readStateJSON } from "../drivers/state-format";
+import { isDeletable, isPersisted, isSelectable, isTracked } from "../types/behavior";
 import type { Bounds, Point } from "../types/geometry";
-import type { ShapeUpdate } from "../types/state";
+import type { DrawingState, ShapeUpdate } from "../types/state";
 import { DEFAULT_SHAPE_STYLE, type ShapeStyle } from "../types/style";
 import { runDocumentCommand } from "./document-commands";
 import {
@@ -604,6 +605,104 @@ export class AnnotationDocument {
     const all: DocShape[] = [];
     for (const list of this.store.values()) all.push(...list);
     return all;
+  }
+
+  /**
+   * The document as a `doodl.state` (the file format of `exportJSON`): the persisted
+   * marks only (temporary ones, such as search highlights, are not part of a saved
+   * drawing), in page order, in the same envelope `Doodl.getState` writes.
+   *
+   * `pageId` is optional on a saved mark. A document of exactly one page (the one a
+   * `Doodl` facade runs on) writes its marks without it, so its file is the file
+   * `Doodl` writes today; any other document writes each mark's `pageId`. Pass
+   * `pageIds` to choose. Page sizes are not saved: a host defines its pages itself.
+   * `createdAt` and `modifiedAt` are both the time of the call.
+   */
+  getState(options: { pageIds?: boolean } = {}): DrawingState {
+    const withPageId = options.pageIds ?? this.pages.size !== 1;
+    const shapes: DrawShape[] = [];
+    for (const pid of this.pages.keys()) {
+      for (const shape of this.getPageShapes(pid)) {
+        if (!isPersisted(shape.behavior)) continue;
+        if (withPageId) shapes.push(shape);
+        else {
+          const { pageId: _page, ...bare } = shape;
+          shapes.push(bare as DrawShape);
+        }
+      }
+    }
+    const now = new Date(this.now()).toISOString();
+    return makeEnvelope(shapes, { createdAt: now, modifiedAt: now });
+  }
+
+  /** `getState()` as JSON text (what `Doodl.exportJSON` writes for one page). */
+  exportJSON(options: { pageIds?: boolean } = {}): string {
+    return JSON.stringify(this.getState(options), null, 2);
+  }
+
+  /**
+   * Load a saved `doodl.state`, read like `Doodl.setState`: an earlier file is converted,
+   * invalid marks are dropped (and warned about), a file from a newer doodl throws a
+   * `StateError`, and the bounds policy is not applied.
+   *
+   * Each mark goes to the page its `pageId` names; a mark without one goes to
+   * `options.pageId`, else to the only page of a one-page document. A mark whose page is
+   * not defined here, or that has no page to go to, is not loaded (`unplaced`).
+   * On every page the persisted marks are replaced by the loaded ones and the temporary
+   * ones stay (a loaded mark wins over a temporary one with its id). Each page is a host
+   * sync (`origin: "host"`, no history, the selection of surviving marks kept, nothing
+   * fired for a page that does not change), so a gesture on a page is committed first
+   * (see `setPageShapes`).
+   */
+  setState(
+    state: unknown,
+    options: { pageId?: PageIdInput } = {}
+  ): { version: number; dropped: number; unplaced: number } {
+    const read = readState(state);
+    return this.loadState(read.state, read.version, read.dropped, options);
+  }
+
+  /** `setState` of a JSON text (as `Doodl.importJSON`); `StateError` for text that is not JSON. */
+  importJSON(
+    json: string,
+    options: { pageId?: PageIdInput } = {}
+  ): { version: number; dropped: number; unplaced: number } {
+    const read = readStateJSON(json);
+    return this.loadState(read.state, read.version, read.dropped, options);
+  }
+
+  private loadState(
+    state: DrawingState,
+    version: number,
+    dropped: number,
+    options: { pageId?: PageIdInput }
+  ): { version: number; dropped: number; unplaced: number } {
+    if (dropped > 0) {
+      this.warnFn(`state: ${dropped} invalid shape${dropped === 1 ? "" : "s"} left out`);
+    }
+    const only = this.pages.size === 1 ? this.pages.keys().next().value : undefined;
+    const fallback = options.pageId !== undefined ? toPageId(options.pageId) : only;
+    const loaded = new Map<PageId, DrawShape[]>();
+    let unplaced = 0;
+    for (const shape of state.shapes) {
+      const named = (shape as { pageId?: unknown }).pageId;
+      const pid =
+        typeof named === "string" || typeof named === "number" ? toPageId(named) : fallback;
+      if (pid === undefined || !this.pages.has(pid)) {
+        unplaced++;
+        continue;
+      }
+      const list = loaded.get(pid);
+      if (list) list.push(shape);
+      else loaded.set(pid, [shape]);
+    }
+    for (const pid of [...this.pages.keys()]) {
+      const mine = loaded.get(pid) ?? [];
+      const ids = new Set(mine.map((s) => s.id));
+      const kept = this.getPageShapes(pid).filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
+      this.setPageShapes(pid, [...mine, ...kept], { origin: "host" });
+    }
+    return { version, dropped, unplaced };
   }
 
   getShape(id: string): DocShape | undefined {
@@ -1208,6 +1307,8 @@ export class AnnotationDocument {
         origin: a.origin,
         transactionId: a.transactionId,
       });
+      // the payload is built only when someone listens
+      if (this.hasListeners("stateChange")) this.emit("stateChange", this.getState());
     }
     if (a.selectionBefore) {
       const sel = this.getSelection();
