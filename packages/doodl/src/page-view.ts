@@ -149,6 +149,19 @@ export interface PageViewOptions {
    * the host defined it (the host's page size wins).
    */
   syncPageSize?: boolean;
+  /**
+   * Called at every primary press on the canvas, before the view reads it (see
+   * `DoodlOptions.onBeforePress`): what it changes is what the press sees.
+   */
+  onBeforePress?: (event: MouseEvent, point: Point) => void;
+  /**
+   * Called on each pointer move of a Select drag (a move, a resize, a vertex
+   * drag) once the gesture's working copies show the move. The `Doodl` facade
+   * fires `shapesChange` from it, as `createDoodl` always has.
+   *
+   * @internal
+   */
+  onDragPreview?: () => void;
 }
 
 // =============================================================================
@@ -268,6 +281,29 @@ class ResumableSelectController extends SelectController {
   }
 }
 
+/**
+ * The polygon controller that can go back to an earlier click (a touch the
+ * browser cancels during an open polygon drops only its own vertex). Kept here,
+ * like `ResumableSelectController`, so the `createDoodl` bundle does not carry it.
+ */
+class PagePolygonController extends PolygonController {
+  /** The clicks it holds (0 when no polygon is under way). */
+  get clicks(): number {
+    return this._isDrawing ? this._points.length : 0;
+  }
+
+  /**
+   * Keep only the first `count` clicks (at least one) and return the preview of
+   * what is left. The cursor stays where it was: a press moves it only through
+   * the pointer's moves, and closing near the first vertex reads it.
+   */
+  keepClicks(count: number): ControllerAction<DrawShape> {
+    this._points.length = Math.min(Math.max(count, 1), this._points.length);
+    const cursor = this._currentPoint ?? this._points[this._points.length - 1]!;
+    return this.onMove(cursor, { shift: false, ctrl: false, alt: false });
+  }
+}
+
 // =============================================================================
 // PAGE VIEW
 // =============================================================================
@@ -306,6 +342,9 @@ export class PageView {
   /** A pointer press of ours is under way, and the tool it pressed with. */
   private _pressed = false;
   private _pressTool: DrawTool | null = null;
+  /** The polygon's clicks before the press under way (a cancelled touch goes back to them). */
+  private _clicksBefore = 0;
+  private _onDragPreview: (() => void) | undefined;
   /** Where the pointer was at the latest press or move (page units). */
   private _lastPoint: Point = { x: 0, y: 0 };
   /**
@@ -343,13 +382,14 @@ export class PageView {
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation = options.defaultActivationAnimation ?? "ping";
     this._syncPageSize = options.syncPageSize ?? !doc.getPageInfo(this.pageId);
+    this._onDragPreview = options.onDragPreview;
 
     const getText = options.getText;
     this._controllers = {
       select: new ResumableSelectController(),
       rect: new RectController(),
       ellipse: new EllipseController(),
-      polygon: new PolygonController(),
+      polygon: new PagePolygonController(),
       freehand: new FreehandController(),
       highlight: createHighlightController(),
       text: createTextController({
@@ -389,15 +429,14 @@ export class PageView {
     this._mouse = new MouseDriver(
       canvas,
       {
+        onPress: options.onBeforePress,
         onStart: (point, mods) => this._onStart(point, mods),
         onMove: (point, mods) => this._onMove(point, mods),
         onEnd: () => this._onEnd(),
         onDblClick: (point, mods) => this._onDblClick(point, mods),
         onHover: (point, mods) => this._onHover(point, mods),
         // The browser took a touch or pen gesture (or the system did)
-        // A polygon's open clicks survive a cancelled touch (a scroll the browser took mid-polygon);
-        // anything else is dropped
-        onCancel: () => (this._gesture?.multiClick ? this._endPress() : this.cancel()),
+        onCancel: () => this._cancelPress(),
       },
       {
         view: this._view,
@@ -1012,6 +1051,53 @@ export class PageView {
   }
 
   /**
+   * The browser took the touch or pen press under way (a scroll, a zoom) or the
+   * system interrupted it. During an open polygon only that press's own vertex
+   * is dropped and the clicks before it stay, so the next tap goes on (with
+   * nothing left, the polygon is dropped). Anything else is dropped as a whole.
+   */
+  private _cancelPress(): void {
+    if (!this._gesture?.multiClick || this._clicksBefore < 1) {
+      this.cancel();
+      return;
+    }
+    this._endPress();
+    const polygon = this._controllers.polygon as PagePolygonController;
+    this._applyDraw(polygon.keepClicks(this._clicksBefore), true);
+  }
+
+  /**
+   * The canvas's measuring context (text extents), for a host that applies the
+   * bounds policy itself (the `Doodl` facade).
+   *
+   * @internal
+   */
+  getMeasureContext(): CanvasRenderingContext2D {
+    return this._render.getMeasureContext();
+  }
+
+  /**
+   * Forget every measured text width and rebuild the hit-test index (a web font
+   * that placed text uses has loaded, or the host replaced its marks).
+   *
+   * @internal
+   */
+  remeasureText(): void {
+    this._render.clearMeasureCache();
+    this._indexKey = null;
+    this._invalidate();
+  }
+
+  /**
+   * A pointer press of this view is under way (the button or finger is down).
+   *
+   * @internal
+   */
+  isPressed(): boolean {
+    return this._pressed || this._mouse.isActive();
+  }
+
+  /**
    * Whether this view has work under way that Escape cancels (level 2 of the
    * binder's Escape table): a press, a drag of marks or of a vertex, a polygon
    * under way, a text-selection drag (its preview). Develop's
@@ -1129,6 +1215,7 @@ export class PageView {
       this._drawStyle = style;
       this._polygonId = tool === "polygon" ? generateShapeId() : null;
     }
+    this._clicksBefore = controller instanceof PagePolygonController ? controller.clicks : 0;
     this._applyDraw(controller.onStart(point, style, mods, this._context()), true);
     if (this._gesture) this._beginPress(tool);
   }
@@ -1146,7 +1233,7 @@ export class PageView {
       : vertex && vertex.draggingVertexIndex !== null
         ? "vertex"
         : null;
-    this._applySelection(action, point, mods, kind !== null || select.isVertexEditing());
+    this._applySelection(action, mods, kind !== null || select.isVertexEditing());
     if (doc.readOnly || !kind) return;
     const g = doc.beginGesture(this.pageId, { kind });
     if (!g) {
@@ -1162,23 +1249,23 @@ export class PageView {
    * only this page's marks, so its answer is turned into the document's rules
    * (one selection across pages): Shift toggles the mark under the pointer in the
    * whole selection, a press on a mark replaces it, a press on bare paper clears
-   * it, wherever the selected marks are.
+   * it, wherever the selected marks are. What the press landed on is the
+   * controller's own hit test (`selectionClick`): no second one here.
    */
   private _applySelection(
     action: ControllerAction<DrawShape>,
-    point: Point,
     mods: DrawModifiers,
     engaged: boolean
   ): void {
     const doc = this.document;
     const pageId = this.pageId;
     const next = action.setSelection;
-    const hit = next || !engaged ? this.hitTest(point) : null;
+    const hit = action.selectionClick?.id ?? null;
     if (mods.shift) {
-      if (next && hit) doc.click({ kind: "shape", id: hit.id }, { shift: true });
+      if (next && hit) doc.click({ kind: "shape", id: hit }, { shift: true });
       else doc.setActivePage(pageId);
     } else if (next && next.length > 0) {
-      if (hit && next.length === 1 && next[0] === hit.id) doc.click({ kind: "shape", id: hit.id });
+      if (hit && next.length === 1 && next[0] === hit) doc.click({ kind: "shape", id: hit });
       else doc.select(next, { origin: "user" });
     } else if (next || (!engaged && !hit)) {
       doc.click({ kind: "paper", pageId });
@@ -1187,11 +1274,12 @@ export class PageView {
     }
   }
 
-  /** Clamp working copies to the page and show them (no history, no shapesChange). */
-  private _previewUpdates(updates: DrawShape[]): void {
+  /** Clamp working copies to the page and show them (no history, no shapesChange); false with no gesture to show them on. */
+  private _previewUpdates(updates: DrawShape[]): boolean {
     const g = this._gesture;
-    if (!g?.active) return;
+    if (!g?.active) return false;
     g.setPreview(this._constrain(updates));
+    return true;
   }
 
   private _constrain(shapes: DrawShape[]): DrawShape[] {
@@ -1314,7 +1402,7 @@ export class PageView {
     this._lastPoint = point;
     const action = controller.onMove(point, mods);
     if (tool === "select") {
-      if (action.updateShapes) this._previewUpdates(action.updateShapes);
+      if (action.updateShapes && this._previewUpdates(action.updateShapes)) this._onDragPreview?.();
       this._invalidate();
     } else {
       this._applyDraw(action);
