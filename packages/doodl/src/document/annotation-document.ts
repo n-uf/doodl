@@ -948,6 +948,16 @@ export class AnnotationDocument {
    * selection for ids that still exist, and does nothing (no event) when the list
    * is structurally the same. Marks keep their identity when unchanged.
    * Allowed in read-only documents.
+   *
+   * A sync during a gesture (develop's rule 6): when it would change the page of a
+   * gesture that is changing marks of that page (a move, a resize, a vertex edit: its
+   * preview holds marks the page already has), the gesture so far is committed first,
+   * as its own transaction and history entry (events and all), and then the sync is
+   * applied. The gesture is over after that: the lock is free and `gestureChange`
+   * has fired with `null`, so the view starts another if the pointer is still down.
+   * Nothing else disturbs a gesture: a sync that changes nothing, a sync of another
+   * page, and a gesture that only adds a mark (a draw, a polygon under way, a text
+   * selection drag), which has no change to the page yet.
    */
   setPageShapes(
     id: PageIdInput,
@@ -955,6 +965,32 @@ export class AnnotationDocument {
     options: SetPageShapesOptions = {}
   ): boolean {
     const pid = toPageId(id);
+    let staging = this.stageSync(pid, shapes);
+    const g = this.session;
+    if (
+      g &&
+      g.pageId === pid &&
+      g.shapes.some((s) => this.getShape(s.id)?.pageId === pid) &&
+      staging.finish().pages.has(pid)
+    ) {
+      g.commit();
+      staging = this.stageSync(pid, shapes);
+    }
+    const record = options.history === true;
+    // a host change in between ends a nudge burst: the next nudge is its own entry.
+    // Done before the commit so a throwing listener cannot skip it; `finish()` only
+    // reads, and a sync changes shapes exactly when a page list changes.
+    if (staging.finish().pages.size > 0) this.history.breakCoalescing();
+    return this.runStaged(staging, {
+      label: "Sync",
+      origin: options.origin ?? "host",
+      record,
+      assignId: record,
+    }).changed;
+  }
+
+  /** The edits that make a page hold `shapes`, in their order, as a staging. */
+  private stageSync(pid: PageId, shapes: readonly DrawShape[]): Staging {
     const staging = this.newStaging();
     const order: string[] = [];
     const seen = new Set<string>();
@@ -972,17 +1008,7 @@ export class AnnotationDocument {
       if (!seen.has(existing.id)) staging.remove(existing.id, pid);
     }
     staging.setOrder(pid, order);
-    const record = options.history === true;
-    // a host change in between ends a nudge burst: the next nudge is its own entry.
-    // Done before the commit so a throwing listener cannot skip it; `finish()` only
-    // reads, and a sync changes shapes exactly when a page list changes.
-    if (staging.finish().pages.size > 0) this.history.breakCoalescing();
-    return this.runStaged(staging, {
-      label: "Sync",
-      origin: options.origin ?? "host",
-      record,
-      assignId: record,
-    }).changed;
+    return staging;
   }
 
   /**
