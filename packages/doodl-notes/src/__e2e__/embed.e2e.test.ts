@@ -57,6 +57,12 @@ const COUNT_RAF = () => {
 };
 
 /** Counts the window's live key listeners (keydown, keyup, keypress) by type. */
+/**
+ * The perf tests (titles start with "perf: ") measure time on a page that repaints by itself, and their limits do not hold
+ * on a shared CI runner: they run only with `DOODL_PERF=1`, in the scheduled perf job (`.github/workflows/perf.yml`) or
+ * locally with `pnpm --filter @n-uf/doodl-notes test:perf`. Without it they are skipped.
+ */
+const PERF = process.env.DOODL_PERF === "1";
 const COUNT_KEY_LISTENERS = () => {
   const live = new Set<string>();
   const ids = new WeakMap<object, number>();
@@ -634,10 +640,12 @@ for (const dpr of [1, 2]) {
 
       for (const fixture of ["", "animated.html"]) {
         const animated = fixture !== "";
+        // The animated page's pair (DPR 1 and 2) is a perf test: skipped unless DOODL_PERF=1 (see PERF above).
+        const run = animated && !PERF ? it.skip : it;
         const title = animated
-          ? "costs a page that animates an inline style no frames while idle, one key listener, script time within max(+5 ms, 2x) and task time within 5x of the page without the script; no frames after a draw session"
+          ? "perf: costs a page that animates an inline style no frames while idle, one key listener, script time within max(+5 ms, 2x) and task time within 5x of the page without the script; no frames after a draw session"
           : "costs the normal page nothing while idle: no frames, task time within 5 ms of the page without the script, one key listener; no frames after a draw session";
-        it(title, async () => {
+        run(title, async () => {
           // Three 3 s windows on each page; the figures compared are the smallest of the three, so one busy moment
           // on the machine (the runner, another process) does not decide the check.
           const WINDOWS = 3;
