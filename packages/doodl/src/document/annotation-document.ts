@@ -361,6 +361,14 @@ class TxBuilder implements TransactionBuilder {
 // GESTURE SESSION
 // =============================================================================
 
+/** A loaded mark with no page to be on yet, and where it stood in the file (`at` marks in). */
+interface HeldMark {
+  shape: DrawShape;
+  /** The page it names, or "" when it names none. */
+  page: PageId;
+  at: number;
+}
+
 interface GestureHooks {
   preview(g: GestureSession): void;
   cancel(g: GestureSession): void;
@@ -507,7 +515,7 @@ export class AnnotationDocument {
    * (`""` for a mark that names none). Not drawn, not selectable, not in the history; they
    * are placed when `definePage` defines their page and written back unchanged by `getState`.
    */
-  private held = new Map<PageId, DrawShape[]>();
+  private held: HeldMark[] = [];
   private readonly selection = new SelectionModel();
   private readonly lock = new GestureLock();
   private readonly listeners = new Map<DocumentEventName, Set<Listener>>();
@@ -648,15 +656,15 @@ export class AnnotationDocument {
   }
 
   private placeHeld(pageId: PageId): void {
-    if (this.held.size === 0) return;
-    // a one-page document takes every held mark, whatever page it named
-    const place: DrawShape[] =
-      this.knownPageIds().length === 1
-        ? [...this.held.values()].flat()
-        : [...(this.held.get(pageId) ?? [])];
-    if (this.knownPageIds().length === 1) this.held.clear();
-    else this.held.delete(pageId);
+    if (this.held.length === 0) return;
+    // the marks held for this page; and the ones that named no page, once this makes the
+    // document a one-page document. A document that reaches one page later does not take
+    // the marks that name other pages (a lazy host defines its pages one at a time).
+    const onePage = this.knownPageIds().length === 1;
+    const takes = (h: HeldMark): boolean => h.page === pageId || (onePage && h.page === "");
+    const place = this.held.filter(takes).map((h) => h.shape);
     if (place.length === 0) return;
+    this.held = this.held.filter((h) => !takes(h));
     const have = new Set(this.getPageShapes(pageId).map((s) => s.id));
     const fresh = place.filter((s) => !have.has(s.id));
     this.setPageShapes(pageId, [...this.getPageShapes(pageId), ...fresh], { origin: "host" });
@@ -739,7 +747,8 @@ export class AnnotationDocument {
    *
    * Every page that holds marks is written, registered or not (a removed page keeps its
    * marks), registered pages first. Marks that were loaded with no page to be on (held, see
-   * `setState`) are written last, exactly as they were loaded.
+   * `setState`) are written back exactly as they were loaded, each where it stood in the
+   * file (after as many marks as preceded it there, as far as the document still has them).
    */
   getState(options: { pageIds?: boolean } = {}): DrawingState {
     const known = this.knownPageIds();
@@ -755,9 +764,18 @@ export class AnnotationDocument {
         }
       }
     }
-    for (const list of this.held.values()) shapes.push(...list);
+    // held marks go back where they stood in the file: after as many marks as preceded them
+    let all = shapes;
+    if (this.held.length > 0) {
+      all = [];
+      let h = 0;
+      for (let i = 0; i <= shapes.length; i++) {
+        while (h < this.held.length && this.held[h]!.at <= i) all.push(this.held[h++]!.shape);
+        if (i < shapes.length) all.push(shapes[i]!);
+      }
+    }
     const now = new Date(this.now()).toISOString();
-    return makeEnvelope(shapes, { createdAt: now, modifiedAt: now });
+    return makeEnvelope(all, { createdAt: now, modifiedAt: now });
   }
 
   /** `getState()` as JSON text (what `Doodl.exportJSON` writes for one page). */
@@ -770,10 +788,12 @@ export class AnnotationDocument {
    * invalid marks are dropped (and warned about), a file from a newer doodl throws a
    * `StateError`, and the bounds policy is not applied.
    *
-   * A document with exactly one page puts every mark on it, whatever `pageId` the file
-   * names (a file saved from several pages shows all its marks on the one page).
-   * Otherwise each mark goes to the page its `pageId` names; a mark without one goes to
-   * `options.pageId`. A mark whose page is
+   * A document that has exactly one page when it loads puts every mark on it, whatever
+   * `pageId` the file names (a file saved from several pages shows all its marks on the
+   * one page). A document that reaches one page later, through `definePage`, does not:
+   * a lazy host defines its pages one at a time, so each page takes only the marks held
+   * for it. Otherwise each mark goes to the page its `pageId` names; a mark without one
+   * goes to `options.pageId`. A mark whose page is
    * not defined here, or that has no page to go to, is held (counted in `unplaced`): it
    * is not drawn, not selectable and not in the history, `definePage` places it when its
    * page is defined, and `getState` writes it back as it was loaded. A load replaces the
@@ -814,26 +834,29 @@ export class AnnotationDocument {
     const only = known.length === 1 ? known[0] : undefined;
     const fallback = options.pageId !== undefined ? toPageId(options.pageId) : only;
     const loaded = new Map<PageId, DrawShape[]>();
-    const held = new Map<PageId, DrawShape[]>();
-    let unplaced = 0;
-    const into = (map: Map<PageId, DrawShape[]>, pid: PageId, shape: DrawShape): void => {
-      const list = map.get(pid);
+    const held: HeldMark[] = [];
+    let placed = 0;
+    const into = (pid: PageId, shape: DrawShape): void => {
+      const list = loaded.get(pid);
       if (list) list.push(shape);
-      else map.set(pid, [shape]);
+      else loaded.set(pid, [shape]);
+      placed++;
     };
     for (const shape of state.shapes) {
       const named = (shape as { pageId?: unknown }).pageId;
       const pid =
         typeof named === "string" || typeof named === "number" ? toPageId(named) : fallback;
-      // a one-page document puts every mark on its page, whatever page the file names
-      if (only !== undefined) into(loaded, only, shape);
-      else if (pid !== undefined && known.includes(pid)) into(loaded, pid, shape);
+      // a document that has exactly one page at load time puts every mark on it,
+      // whatever page the file names
+      if (only !== undefined) into(only, shape);
+      else if (pid !== undefined && known.includes(pid)) into(pid, shape);
       else {
-        // no page to be on yet: kept, placed when `definePage` defines it, written back as it is
-        into(held, pid ?? "", shape);
-        unplaced++;
+        // no page to be on yet: kept where it stands in the file (after `placed` marks),
+        // placed when `definePage` defines its page, written back as it is
+        held.push({ shape, page: pid ?? "", at: placed });
       }
     }
+    const unplaced = held.length;
     // a load replaces the held marks wholesale, and every page that holds marks
     const entries: [PageId, DrawShape[]][] = [];
     for (const pid of known) {
