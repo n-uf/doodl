@@ -73,6 +73,7 @@ jobs:
         run: pnpm --filter @n-uf/doodl-notes test:browser
 
       # Drives the overlay with real mouse and keyboard input on the fixture pages. It builds the fixture bundles and
-      # serves them itself; with DOODL_CHROMIUM unset it uses the headless shell installed above.
+      # serves them itself; with DOODL_CHROMIUM unset it uses the headless shell installed above. The timing ("perf: ")
+      # tests are skipped here (DOODL_PERF unset); the scheduled perf.yml runs them.
       - name: End-to-end tests (doodl-notes)
         run: pnpm --filter @n-uf/doodl-notes test:e2e
