@@ -204,6 +204,33 @@ describe("\"settled\" is announced after the host change it gave way to", () => 
     }
   });
 
+  it("only the settled gesture's end is held back: another gesture a listener of the settled step starts and ends is announced in its own order", () => {
+    const t = startMove();
+    const log: string[] = [];
+    t.doc.on("shapesChange", (_p, _l, meta) => log.push(`shapesChange:${meta.origin}`));
+    t.doc.on("gestureChange", (info, reason) => {
+      if (info === null) log.push(`end:${reason}`);
+    });
+    let ran = false;
+    t.doc.on("shapesChange", (_p, _l, meta) => {
+      if (meta.origin !== "settle" || ran) return;
+      ran = true;
+      const second = t.doc.beginGesture("2", { kind: "draw" })!;
+      second.setPreview([rect("fresh", 5, 5, 8, 8)]);
+      second.commit();
+    });
+    t.doc.setPageShapes("1", [rect("a", 10), rect("other", 61)]);
+    // the second gesture ends before the host change's events; the settled one's end is last
+    expect(log).toEqual([
+      "shapesChange:settle",
+      "shapesChange:user", // the second gesture's commit
+      "end:commit",
+      "shapesChange:host",
+      "end:settled",
+    ]);
+    expect(t.doc.getShape("fresh")).toBeDefined();
+  });
+
   it("the end is announced even when a listener of the host change throws", () => {
     const t = startMove();
     t.doc.on("shapesChange", (_p, _l, meta) => {
