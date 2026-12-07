@@ -294,9 +294,12 @@ let arbiterPresses = 0;
 
 function arbiterOnPress(event: Event): void {
   const path = event.composedPath();
+  // One number per press: drivers hit by the same press (two canvases in one
+  // closed shadow host, nested surfaces) tie, and all act, as before.
+  const press = ++arbiterPresses;
   for (const member of arbiterMembers.values()) {
     if (path.includes(member.surface) || hostsSurface(member.surface, path[0])) {
-      member.press = ++arbiterPresses;
+      member.press = press;
     }
   }
 }
