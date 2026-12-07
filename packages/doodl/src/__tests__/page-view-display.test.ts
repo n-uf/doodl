@@ -198,6 +198,30 @@ describe("two views of one document", () => {
     expect(doc.gesture).toBeNull();
   });
 
+  it("one gesture lock: a Select press on page 2 while a move runs on page 1 changes no selection", () => {
+    const doc = createAnnotationDocument();
+    const one = addView(doc, "1");
+    const two = addView(doc, "2");
+    doc.setPageShapes("1", [rect("a", 10, 10, 40, 40)]);
+    doc.setPageShapes("2", [rect("b", 10, 10, 40, 40)]);
+    doc.select(["a"]);
+    one.canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 20, clientY: 20, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 40, clientY: 20 }));
+    expect(doc.gesture?.kind).toBe("move");
+    // a press on page 2's mark, and on its bare paper: neither touches the selection
+    two.canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 20, clientY: 20, bubbles: true }));
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    two.canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 150, clientY: 80, bubbles: true }));
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    expect(doc.gesture?.kind).toBe("move");
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 60, clientY: 20 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 60, clientY: 20 }));
+    expect(doc.getPageShapes("1")[0]).toMatchObject({ x: 50 });
+    expect(doc.getPageShapes("2")[0]).toMatchObject({ x: 10 });
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    expect(doc.gesture).toBeNull();
+  });
+
   it("a draw dragged out of its page stays clamped to it", () => {
     const doc = createAnnotationDocument({ tool: "rect" });
     const one = addView(doc, "1");
