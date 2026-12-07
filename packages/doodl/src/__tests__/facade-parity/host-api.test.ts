@@ -1,0 +1,265 @@
+// @vitest-environment jsdom
+/**
+ * Facade parity, part 5: what a host does through the API: `setShapes`,
+ * `updateShapes`, `addShape`, `getShapes` and `getAllShapes`, the behaviour
+ * presets, the text a shape captures from a text layer, and readOnly.
+ *
+ * `updateShapes` as ONE undo step, with the selection kept, no
+ * `selectionChange`, one `shapesChange`, the bounds policy, and mid-drag
+ * settling are pinned in full by `doodl-update-shapes.test.ts`; this file adds
+ * only how it reads host text. `setShapes` and the bounds policy are in
+ * `doodl-bounds.test.ts`.
+ *
+ * Tests marked `RULING CHANGES` encode a rule that the ruling
+ * (n-uf/doodl#95, section 8.1) replaces; stage 0b rewrites them.
+ */
+
+import { describe, expect, test, vi } from "vitest";
+import { addTwoRects, lastShape, make, mountTextLayer, shape, useRig } from "./harness";
+
+useRig();
+
+const rect = (id: string, x = 10, extra: Record<string, unknown> = {}): never =>
+  ({ id, type: "rect", x, y: 10, width: 20, height: 20, style: {}, ...extra }) as never;
+const ids = (doodl: ReturnType<typeof make>["doodl"]): string[] => doodl.getAllShapes().map((s) => s.id);
+
+describe("setShapes", () => {
+  test("RULING CHANGES (setShapes keeps the selection of marks that survive): it replaces everything and clears the selection, even with the same shapes", () => {
+    const { doodl, log } = make();
+    addTwoRects(doodl);
+    doodl.select(["a"]);
+    log.clear();
+    doodl.setShapes(doodl.getAllShapes());
+    expect(doodl.getSelectedIds()).toEqual([]);
+    expect(log.events).toEqual([
+      { name: "shapesChange", ids: ["a", "b"] },
+      { name: "selectionChange", ids: [] },
+      { name: "stateChange", ids: ["a", "b"] },
+    ]);
+  });
+
+  test("it makes no undo step and leaves the history as it was", () => {
+    const { doodl } = make();
+    addTwoRects(doodl);
+    doodl.setShapes([rect("x")]);
+    expect(doodl.canUndo()).toBe(false);
+    expect(ids(doodl)).toEqual(["x"]);
+  });
+
+  test("it replaces the shapes that are not persisted as well; setState and importJSON keep them", () => {
+    const { doodl } = make();
+    doodl.addShape(rect("bd", 10, { behavior: "backdrop" }));
+    doodl.addShape(rect("a"));
+    doodl.setShapes([rect("x")]);
+    expect(ids(doodl)).toEqual(["x"]);
+
+    doodl.addShape(rect("bd", 10, { behavior: "backdrop" }));
+    doodl.setState({ version: 1, shapes: [rect("y")] });
+    expect(ids(doodl)).toEqual(["y", "bd"]);
+  });
+
+  test("it applies the bounds policy, a shape at a time (constrain moves it, reject drops it with a warning)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const constrain = make({ boundsPolicy: "constrain" });
+    constrain.doodl.setShapes([rect("out", 390)]);
+    expect(shape(constrain.doodl, "out").x).toBe(380);
+
+    const reject = make({ boundsPolicy: "reject" });
+    reject.doodl.setShapes([rect("in", 10), rect("out", 390)]);
+    expect(ids(reject.doodl)).toEqual(["in"]);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("it works on a read-only instance (readOnly gates the person, not the host)", () => {
+    const { doodl } = make({ readOnly: true });
+    doodl.setShapes([rect("a")]);
+    doodl.addShape(rect("b", 100));
+    doodl.updateShape("a", { x: 50 } as never);
+    expect(ids(doodl)).toEqual(["a", "b"]);
+    expect(shape(doodl, "a").x).toBe(50);
+  });
+});
+
+describe("addShape", () => {
+  test("it adds one shape, as one step, without selecting it", () => {
+    const { doodl, log } = make();
+    doodl.addShape(rect("a"));
+    expect(ids(doodl)).toEqual(["a"]);
+    expect(doodl.getSelectedIds()).toEqual([]);
+    expect(log.names()).toEqual(["historyChange", "shapesChange", "stateChange"]);
+    expect(doodl.undo()).toBe(true);
+    expect(ids(doodl)).toEqual([]);
+  });
+
+  test("a shape with no id, or an empty one, gets a generated id; the caller's object is not changed", () => {
+    const { doodl } = make();
+    const noId = { type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} };
+    doodl.addShape(noId as never);
+    doodl.addShape({ ...noId, id: "" } as never);
+    const [first, second] = ids(doodl);
+    expect(first).toMatch(/^shape-\d+-[a-z0-9]{6}$/);
+    expect(second).toMatch(/^shape-\d+-[a-z0-9]{6}$/);
+    expect(first).not.toBe(second);
+    expect("id" in noId).toBe(false);
+  });
+
+  test("it applies the bounds policy (constrain moves it back, reject refuses it with a warning)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const constrain = make();
+    constrain.doodl.addShape(rect("out", 390));
+    expect(shape(constrain.doodl, "out").x).toBe(380);
+    const reject = make({ boundsPolicy: "reject" });
+    reject.doodl.addShape(rect("out", 390));
+    expect(ids(reject.doodl)).toEqual([]);
+    expect(reject.doodl.canUndo()).toBe(false);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("the same id twice adds two shapes with that id: there is no uniqueness check", () => {
+    const { doodl } = make();
+    doodl.addShape(rect("a"));
+    doodl.addShape(rect("a", 100));
+    expect(ids(doodl)).toEqual(["a", "a"]);
+  });
+});
+
+describe("text a host gives, and text a layer gives", () => {
+  const LAYER_TEXT = "hello brave new world";
+  const wide = (id: string, extra: Record<string, unknown> = {}): never =>
+    ({ id, type: "rect", x: 0, y: 0, width: 400, height: 20, style: {}, ...extra }) as never;
+
+  test("no text layer: a host's text on a shape is kept, by addShape, setShapes and updateShapes", () => {
+    const { doodl } = make();
+    doodl.addShape(wide("a", { text: "mine" }));
+    expect(shape(doodl, "a").text).toBe("mine");
+    doodl.setShapes([wide("b", { text: "mine too" })]);
+    expect(shape(doodl, "b").text).toBe("mine too");
+    doodl.updateShape("b", { width: 100 } as never);
+    expect(shape(doodl, "b").text).toBe("mine too");
+  });
+
+  test("RULING CHANGES (a non-empty host text is kept): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
+    const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
+    doodl.addShape(wide("a", { text: "mine" }));
+    expect(shape(doodl, "a").text).toBe(LAYER_TEXT);
+    // a blank zone reads as "": the host's text is lost, not kept
+    doodl.addShape({ id: "blank", type: "rect", x: 0, y: 100, width: 100, height: 20, text: "mine", style: {} } as never);
+    expect(shape(doodl, "blank").text).toBe("");
+  });
+
+  test("with a text layer, setShapes keeps a host's text as it is (it reads nothing); updateShapes reads it again", () => {
+    const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
+    doodl.setShapes([wide("a", { text: "mine" })]);
+    expect(shape(doodl, "a").text).toBe("mine");
+    doodl.updateShapes([{ id: "a", updates: { width: 60 } as never }]);
+    expect(shape(doodl, "a").text).toBe("hello");
+  });
+
+  test("a text highlight keeps its text, with or without a text layer: the layer is not read for it on addShape", () => {
+    for (const textLayer of [undefined, mountTextLayer(LAYER_TEXT)]) {
+      const { doodl } = make(textLayer ? { textLayer } : {});
+      doodl.addShape({
+        id: "h",
+        type: "text-highlight",
+        rects: [{ x: 0, y: 0, width: 50, height: 20 }],
+        text: "host text",
+        style: {},
+      } as never);
+      expect(shape(doodl, "h").text).toBe("host text");
+    }
+  });
+
+  test("a region is never read from the layer: its text stays what the host set", () => {
+    const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
+    doodl.addShape({ id: "g", type: "region", rects: [{ x: 0, y: 0, width: 50, height: 20 }], text: "host", style: {} } as never);
+    expect(shape(doodl, "g").text).toBe("host");
+  });
+
+  test("hasTextLayer, getTextLayer, setTextLayer and clearTextLayer follow the layer", () => {
+    const layer = mountTextLayer(LAYER_TEXT);
+    const { doodl } = make();
+    expect(doodl.hasTextLayer()).toBe(false);
+    doodl.setTextLayer(layer);
+    expect(doodl.hasTextLayer()).toBe(true);
+    expect(doodl.getTextLayer()).toBe(layer);
+    doodl.addShape(wide("a"));
+    expect(shape(doodl, "a").text).toBe(LAYER_TEXT);
+    doodl.clearTextLayer();
+    expect(doodl.hasTextLayer()).toBe(false);
+    doodl.addShape(wide("b", { text: "mine" }));
+    expect(shape(doodl, "b").text).toBe("mine");
+  });
+
+  test("a rect drawn with the mouse over a text layer gets the words under it (area marks keep whole words)", () => {
+    const { doodl, canvas } = make({ initialTool: "rect", textLayer: mountTextLayer(LAYER_TEXT) });
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 0, clientY: 2, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 100, clientY: 18 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 100, clientY: 18 }));
+    expect(lastShape(doodl).text).toBe("hello brave");
+  });
+});
+
+describe("what a host reads back", () => {
+  test("getShapes is the persisted shapes, getAllShapes everything; both are copies of the list", () => {
+    const { doodl } = make();
+    doodl.addShape(rect("a"));
+    doodl.addShape(rect("bd", 100, { behavior: "backdrop" }));
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["a"]);
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "bd"]);
+    doodl.getAllShapes().pop();
+    doodl.getShapes().pop();
+    expect(ids(doodl)).toEqual(["a", "bd"]);
+  });
+
+  test("shapesChange carries every shape; stateChange carries the persisted ones as a doodl.state", () => {
+    const { doodl, log } = make();
+    doodl.addShape(rect("bd", 100, { behavior: "backdrop" }));
+    doodl.addShape(rect("a"));
+    const states: unknown[] = [];
+    doodl.on("stateChange", (s) => states.push(s));
+    doodl.addShape(rect("b", 200));
+    expect(log.events.filter((e) => e.name === "shapesChange").at(-1)).toEqual({ name: "shapesChange", ids: ["bd", "a", "b"] });
+    expect(log.events.filter((e) => e.name === "stateChange").at(-1)).toEqual({ name: "stateChange", ids: ["a", "b"] });
+    expect(states[0]).toMatchObject({ format: "doodl.state", version: 1, shapeVersion: 1 });
+  });
+
+  test("off stops a listener; on is a set, so the same function twice is one listener", () => {
+    const { doodl } = make();
+    const seen: string[] = [];
+    const listener = (): void => {
+      seen.push("x");
+    };
+    doodl.on("shapesChange", listener);
+    doodl.on("shapesChange", listener);
+    doodl.addShape(rect("a"));
+    expect(seen).toEqual(["x"]);
+    doodl.off("shapesChange", listener);
+    doodl.addShape(rect("b", 100));
+    expect(seen).toEqual(["x"]);
+  });
+});
+
+describe("behaviour presets", () => {
+  test("setShapesByBehavior replaces only the shapes of that preset and stamps it; it is no step and fires shapesChange and stateChange", () => {
+    const { doodl, log } = make();
+    doodl.addShape(rect("a"));
+    doodl.addShape(rect("old", 100, { behavior: "backdrop" }));
+    doodl.select(["a"]);
+    doodl.clearHistory();
+    log.clear();
+    doodl.setShapesByBehavior("backdrop", [rect("new", 200)]);
+    expect(ids(doodl)).toEqual(["a", "new"]);
+    expect(shape(doodl, "new").behavior).toBe("backdrop");
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
+    expect(log.names()).toEqual(["shapesChange", "stateChange"]);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("clearShapesByBehavior is setShapesByBehavior with none", () => {
+    const { doodl } = make();
+    doodl.addShape(rect("a"));
+    doodl.setShapesByBehavior("backdrop", [rect("new", 200)]);
+    doodl.clearShapesByBehavior("backdrop");
+    expect(ids(doodl)).toEqual(["a"]);
+  });
+});
