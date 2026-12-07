@@ -30,7 +30,7 @@ two tests contradict each other.
 | 10 | `event-order-ruled.test.ts`: RULED "after a drawing, an undo and a redo every handler sees the final state", "historyChange of an undo fires after the shapes are put back", "canUndo() is true inside shapesChange of a finished drawing" (old: `events.test.ts` "in shapesChange, selectionChange and stateChange the instance already holds the new state (canUndo() not yet)", "historyChange of an undo fires before the shapes are put back") | A handler of `historyChange` sees the old shapes; `canUndo()` is false inside `shapesChange` of a finished drawing | Inside any handler the instance already shows the new state. A per-move `shapesChange` of a drag still sees `canUndo()` false (plain test, passes now) | 14 items 2 and 3 | flips 6 |
 | 11 | `event-order-ruled.test.ts`: RULED "a move: no stateChange on a drag move, one at the end", "a resize from a handle: one stateChange" (old: `events.test.ts` "stateChange never fires for a move or a resize") | `stateChange` never fires for a move or a resize | `stateChange` fires once per committed change: once at the release, never per drag move (`shapesChange` stays per move) | 14 item 1, 13.1 Q2 | R2's lazy payload at 2; flips 6 |
 | 12 | `event-order-ruled.test.ts`: RULED "a listener that throws does not stop the others ...". `document/__tests__/ruled-events.test.ts`: 2 `it.fails` (old: `events.test.ts` "a listener that throws stops the call ...", `document/__tests__/listener-errors.test.ts` 3 tests, all marked TODAY) | A throwing listener stops later listeners and events (facade) / its error is rethrown to the caller after all events (document) | Each listener on its own; the error is re-thrown asynchronously (`reportError(e)` where it exists, else `queueMicrotask(() => { throw e; })`, each tested); nothing is thrown to the caller, nothing is skipped, every error is reported (not only the first) | 14 item 9, 15 item 6 | document at 2, flips 2 (document) and 6 (facade) |
-| 13 | `keys.test.ts`: RULED "Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection" (old: "Escape leaves vertex editing ... still reports false") | The mode is left but the facade reports "not ours" (not prevented) | Level 3 of the Escape table: leaving a view-local mode is an action; the default is prevented; selection kept | 3 Escape level 3, 14 item 5 | binder at 5; flips 6 |
+| 13 | `keys.test.ts`: RULED "Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection" (old: "Escape leaves vertex editing ... still reports false") | The mode is left but the facade reports "not ours" (not prevented) | Level 3 of the Escape table: leaving a view-local mode is an action; the default is prevented; selection kept | 3 Escape level 3, 14 item 5 | binder built at 5 and pinned there (`document/__tests__/input-binder.test.ts`, "level 3": plain test, passes); the facade test flips 6 |
 | 14 | `keys.test.ts`: RULED "a real Ctrl+Shift+Z (key "Z") and Cmd+Shift+Z redo; Ctrl+Y with caps lock ("Y") redoes too" (also Ctrl+Z with caps lock). New `drivers/__tests__/key-matcher-ruled.test.ts`: the council's table at the driver, 12 cases (the table's 7 plus 5 extras) x Ctrl and Cmd, with and without `history: false` (old: "the key is matched as the lower-case letter ...", deleted; `keyboard-driver-extended.test.ts` "Ctrl+Shift+Z ('Z') and Caps Lock Ctrl+Z ('Z') do nothing, as on develop" turned into the ruled behaviour). **Flipped at stage 3: plain tests.** | Key matched as the lower-case letter: "Z"/"Y" match nothing, a non-ASCII letter is never matched; `history: false` does not exist yet | One matcher for the keys and for what `history: false` lets pass: an ASCII-letter `event.key` matches case-insensitively; a non-ASCII letter ("я", "н") falls back to `event.code`; a non-letter (Dvorak ";") never falls back; with `history: false` every case is untouched (not prevented, no command) | 3 rule 4 as replaced by 15 item 5 | built and flipped at 3 (the driver, with `history?: boolean` and the `accept` filter; the facade's `history?: false` option arrives at 6a) |
 | 15 | `keys.test.ts`: RULED "after a press on one instance's canvas, a key aimed at the page acts there alone" (the two existing no-press tests stay: with no press every instance in scope acts). Also `doodl-react/src/__browser__/multipage/`: `cross-page-selection` A2 and `undo-across-pages` A3 (`it.fails` until stage 3). The wrapped A2 and A3 in `doodl-react/src/__browser__/two-page.browser.test.tsx` (they wrapped "only page 2 acts" in `expect(...).toThrow`) were removed at stage 3, since the plain tests above say the same. **Flipped at stage 3: the facade test, A2 and A3 are plain tests** (the facade test dispatches a `pointerdown` before the mouse press, as a browser does) | Every instance in scope acts on a key aimed at the page | The binding with the most recent press acts; with no press yet, every in-scope binding acts | 3 "Several bindings on one page" | built and flipped at 3 (`drivers/__tests__/keyboard-driver-arbiter.test.ts` pins the rest) |
 | 16 | `draw-shapes.test.ts`: RULED "a merged highlight's text is in reading order; with no text layer it is joined that way and marked textStale", and "with a text layer a merged highlight re-reads its text from the merged rects" (old: "overlapping text highlights merge ... [TODAY: retires at stage 7]") | The merged text puts the new highlight's text first ("second first"); no `textStale` | Reading order; with a layer re-read from the merged rects; without one joined in rect order with `textStale: true` if the rects overlapped. The RULED tests also check the merged id, the joined rects and one undo step per `addShape`; the TODAY test is rewritten at stage 7 (not deleted) because it alone checks "apart they stay two" | 14 item 7, 4 | flips 7 |
@@ -56,7 +56,8 @@ notifies like setShapes": ruled twin added), `undo-redo.test.ts` ("each undo fir
 
 - Escape under the surface scope never clears the selection (`doodl-key-guard.test.ts`, `keys.test.ts`): today's
   rule is the ruled one. The root-scope Escape levels (clear the selection inside a root) have no facade test;
-  stage 5 writes them with the binder. `document/__tests__/selection.test.ts` and `commands.test.ts` test the
+  stage 5 wrote them with the binder (`document/__tests__/input-binder.test.ts`, one test per level).
+  `document/__tests__/selection.test.ts` and `commands.test.ts` test the
   document's `escape` command (clears the selection after a gesture), which the binder only calls where the
   table allows it; no conflict.
 - Hit tolerance in CSS px, host sync during a gesture as its own step (`doodl-update-shapes`,
@@ -163,7 +164,7 @@ marked for stage 4; the ones that are (the multi-page browser tests) were flippe
 | `multipage/gesture-lock`: "a press on page 2 while a draw is under way on page 1 starts nothing" | yes: the document's lock |
 | `doodl-react/src/__browser__/two-page.browser.test.tsx`: wrapped "A1" | removed (its fixture is one engine per page, which stays the bug it repro'd); the plain A1 above says the same |
 
-Still `it.fails`, on purpose: the gap click ("a click in the gap outside every page clears the selection"), and in
+Still `it.fails` at stage 4, on purpose (all flipped at stage 5, see the stage 5 section below): the gap click ("a click in the gap outside every page clears the selection"), and in
 `undo-across-pages` the cross-page undo order, Shift-select then Delete, unmount page 1 then Ctrl+Z, "a press on a
 page moves focus into the document root" and "keys do not reach the document after a press outside the root". They
 flip at the later of stage 4 and 5 (the binder), and the adapter keeps `undo-across-pages` on the per-page engines
@@ -228,3 +229,80 @@ Choices made where the spec was open (the hub may overrule any):
 
 (Eleven choices in all. After review the view also takes one document-wide gesture lock into a Select press: while
 another page's gesture is under way, a Select press here starts nothing and leaves the selection alone.)
+
+## Stage 5: one binding per document (engine stage 5)
+
+`src/document/input-binder.ts` (`bindDocumentInput(doc, root, options)`) is the page-aware binder's behaviour on
+develop's stage 3 key driver, with its tests (`document/__tests__/input-binder.test.ts`: the page-aware file's cases
+ported, plus one test per Escape level, scopes, the press target, `escapeClearsSelection`). It is internal (not on
+the entry, `api.txt` unchanged, not in the createDoodl bundle: 33,354 B, as before). The one change outside it is
+`PageView.isBusy()` (`@internal`), which says whether the view has a press, a gesture, a preview or a drag running.
+
+Flipped to plain `it` at stage 5 (all in `doodl-react/src/__browser__/multipage/`; the adapter now binds the root with
+`bindDocumentInput` and its `engine` option is gone):
+
+| Test | Why it flips here |
+|---|---|
+| `cross-page-selection`: "a click in the gap outside every page clears the selection" | the binder's gap click (the selection it clears is the document's, stage 4) |
+| `undo-across-pages`: "undo order across pages: the move, then the page 2 rect, then the page 1 rect, one step per key; redo walks back" | the root's keys reach the one document |
+| `undo-across-pages`: "Shift-select a mark on each page, Delete removes both, one Ctrl+Z restores both" | same |
+| `undo-across-pages`: "unmount page 1, Ctrl+Z: the document undoes the page 1 rect, the host hears page 1, remounted it shows the result" | the document outlives the view; the root takes the key |
+| `undo-across-pages`: "a press on a page moves focus into the document root" | the binder focuses the root on a press |
+| `undo-across-pages`: "keys do not reach the document after a press outside the root with nothing focused" | the binder's last-press rule |
+
+`text-cross-page` stays on the per-page layers until 7 (its `it.fails` are stage 7's).
+
+Changelog (for stage 10's "behaviour changes first"):
+
+- **Escape that leaves polygon vertex editing now prevents the key's default** (section 14.2 item 5, section 3 level 3).
+  Visible at stage 6 (the facade runs on the binder); the facade test of row 13 flips there.
+- **Escape during a vertex drag now cancels the drag** (the view's `cancel()`: the polygon goes back, no step, vertex
+  editing is over); before, the view left vertex editing and the drag went on until the pointer lifted. Section 3
+  level 2 comes before level 3. Visible at stage 6 as well, where the facade's own Escape in a vertex drag changes
+  with it (stage 6 to check what `createDoodl` does there today).
+
+Choices made where the spec was open (the hub may overrule any):
+
+1. **Key routing.** `onCommand` returns a boolean, so the default is prevented only when the command acted
+   (rule 2). Delete: read-only gives `false`; each view's `handleKey("Delete")` first; then `doc.command("delete")`.
+   Undo and redo: `doc.command`. Escape: the table below. Extended keys: `doc.command("selectAll")` and
+   `{ nudge }`, on for the root scope, off for the surface scope.
+2. **`scope` with no root.** `scope: "root"` is the default when a root is given, `"surface"` when it is not (and
+   `"root"` with no root throws). The surface scope is develop's rule applied to the canvases of the document's views,
+   asked at key time (so views that come and go are followed): a key aimed at a canvas, its container, the page itself
+   (window, document, body, html) or a shadow host that holds one. With no view only the page itself counts. A root
+   given with `scope: "surface"` counts too (keys aimed inside it, outside any `outside` part) but takes no focus and
+   gets no `tabindex`; gap clicks still work there.
+3. **The arbiter.** The binding passes `pressTarget` = the root, so a press anywhere on the root marks it most recent.
+   A binding with no root has no press target and takes no part in the arbiter (it hears every key in its scope).
+   Stage 6, which binds a one-page document with no root, has to decide whether it wants an option for that (a
+   `surface` or `pressTarget` option on the binder); none is added here.
+4. **Level 4 needs the key's target.** The driver's `onCommand` carries no event. The binder reads the target in its
+   `accept` hook (the driver calls it first on every key down, then `onCommand`), so the driver is unchanged and the
+   createDoodl bundle with it. Under a root scope a clear needs the target inside the root's document part (not an
+   `outside` part, not BODY or the window): after a press inside, with focus nowhere, Escape on BODY clears nothing and
+   is not prevented.
+5. **`escapeClearsSelection`** replaces the scope's default of levels 4 and 5: `true` with the surface scope clears the
+   selection on any in-scope Escape that nothing else used; `false` with the root scope never clears. With `true` in a
+   root scope the target rule above still holds.
+6. **What "busy" is (level 2).** The document has a gesture (a press-drag of marks or of a vertex, a draw, a polygon
+   under way) or a view says `isBusy()` (also a text-selection drag, through its preview: develop's
+   `_gestureInProgress`). Escape then skips the scope check and the arbiter, as the driver does for `isBusy`, cancels
+   every busy view (`view.cancel()`: the press, the controllers, the preview, its gesture) and, if the document still
+   holds a gesture, `doc.command("escape")`. The key is prevented. Only busy views are cancelled, so another view's
+   vertex editing stays.
+7. **Level 3 is vertex editing only.** The ruling lists the inline text editor as view-local too, but the text tool's
+   input is the host's `getText` hook or `window.prompt` (an editable field: level 1), so the view has no mode of its
+   own to close.
+8. **A text-selection drag** loses its preview on Escape (as on develop), but the page's own `SelectionDriver` is not
+   cancelled and still ends at the pointer-up, as on develop. The document-wide text driver is stage 7's.
+9. **Read-only.** Escape cancels what runs and clears the selection (clearing is not an edit); Delete is left to the page.
+10. **Gap click and focus use `pointerdown`** (capture, on the root), which the binder owns whatever the views listen to:
+    mouse, touch and pen all send it, and it is also what the arbiter hears. `touch: false` still means the views attach
+    no pointer listener; the binder's is not a view's.
+11. **`undo-across-pages` "undo order" test:** it first clicks the page 1 mark to select it, then drags it. Develop's
+    rule, kept by stage 4, is that a press on a mark selects it and the next press drags; the page-aware S0 test drags at
+    once. The assertions are unchanged.
+12. **Browser tests on this machine.** The workspace wants Playwright's Chromium build 1208 and only 1255 is cached. I ran
+    the browser suite through an untracked local config that points `launch.executablePath` at the cached build
+    (not committed; 443 tests pass, 27 files).
