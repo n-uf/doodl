@@ -569,7 +569,7 @@
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
 /* the page's text is selectable and its links work wherever no mark lies (the canvas passes the pointer through there) */
-.dl #memo[data-tool=select] .memo-in,.dl #memo[data-readonly] .memo-in{user-select:text!important;-webkit-user-select:text!important}
+.dl #memo[data-tool=select] .memo-in{user-select:text!important;-webkit-user-select:text!important}
 .dl #memo[data-pass] canvas{pointer-events:none!important}
 /* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
 .dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:color-mix(in srgb,var(--card) 96%,transparent);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
@@ -646,12 +646,6 @@
 .dl #memo[data-over-link] canvas{cursor:pointer!important}
 /* before the studio has hydrated the canvas must not cover the links of the server-rendered page */
 .dl:not([data-floats-ready]) #memo canvas{pointer-events:none!important}
-/* a touch screen reads the document (no canvas over it: scrolling and links work); marking is for the PDF there */
-.dl #memo[data-readonly] canvas{display:none!important}
-/* backstop: nothing the library mounts over the document (the text tool's layer) may catch a finger */
-.dl #memo[data-readonly]>div:first-child>:not(:first-child){display:none!important}
-/* touch-capable devices whose main pointer is a mouse (2-in-1s): a finger scrolls the document instead of drawing */
-@media (any-pointer:coarse){.dl #memo canvas{touch-action:pan-x pan-y pinch-zoom!important}}
 /* anchors from the contents row land below the floating pills */
 .dl .sdoc :is(h2,h3){scroll-margin-top:64px}
 /* the hairlines of the page follow the theme (the memo's own light --line would reach the site content) */
