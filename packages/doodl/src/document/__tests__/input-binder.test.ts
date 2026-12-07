@@ -1,0 +1,898 @@
+// @vitest-environment jsdom
+/**
+ * bindDocumentInput (engine stage 5): one binding per document, with two page
+ * views in one root. Root focus and gap clicks, `outside` and `gapArea`, the keys
+ * (views first, then the document command), the scopes, the arbiter's press
+ * target, and the Escape table of the ruling (section 3), one test per level.
+ * Ported from the page-aware line's `input-binder.test.ts` (9b2a578) on
+ * develop's key driver: `scope` for `keyTarget`, no window-wide mode, and a key's
+ * default is prevented only when its command acted.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { click, drag, installCanvasStubs, key, pointer } from "../../__tests__/doodl-harness";
+import { createPageView, getPageViews, type PageView } from "../../page-view";
+import type { DrawShape } from "../../types";
+import type { RectShape } from "../../shapes/rect/types";
+import { createAnnotationDocument, type AnnotationDocument } from "../annotation-document";
+import { bindDocumentInput, type DocumentInputOptions } from "../input-binder";
+
+const STYLE = { stroke: "#000", strokeWidth: 1, fill: "#ff0", fillOpacity: 0.3 };
+
+function rect(id: string, x: number, y: number, w = 30, h = 30): RectShape {
+  return { id, type: "rect", x, y, width: w, height: h, style: STYLE };
+}
+
+function polygon(): DrawShape {
+  return {
+    id: "poly",
+    type: "polygon",
+    points: [
+      { x: 20, y: 20 },
+      { x: 120, y: 20 },
+      { x: 120, y: 90 },
+    ],
+    style: { stroke: "#000", strokeWidth: 1, fill: "#0f0", fillOpacity: 0.3 },
+  } as unknown as DrawShape;
+}
+
+interface Two {
+  doc: AnnotationDocument;
+  root: HTMLDivElement;
+  gap: HTMLDivElement;
+  c1: HTMLCanvasElement;
+  c2: HTMLCanvasElement;
+  v1: PageView;
+  v2: PageView;
+  unbind: () => void;
+}
+
+let t: Two | null = null;
+const extra: (() => void)[] = [];
+
+function mountTwo(
+  options: DocumentInputOptions = {},
+  docOptions: Parameters<typeof createAnnotationDocument>[0] = {}
+): Two {
+  installCanvasStubs();
+  const root = document.createElement("div");
+  const gap = document.createElement("div");
+  const c1 = document.createElement("canvas");
+  const c2 = document.createElement("canvas");
+  for (const c of [c1, c2]) {
+    c.width = 200;
+    c.height = 100;
+  }
+  root.append(c1, gap, c2);
+  document.body.appendChild(root);
+  const doc = createAnnotationDocument({
+    pages: [
+      { id: 1, width: 200, height: 100 },
+      { id: 2, width: 200, height: 100 },
+    ],
+    ...docOptions,
+  });
+  const v1 = createPageView(doc, 1, c1);
+  const v2 = createPageView(doc, 2, c2);
+  const unbind = bindDocumentInput(doc, root, options);
+  t = { doc, root, gap, c1, c2, v1, v2, unbind };
+  return t;
+}
+
+afterEach(() => {
+  for (const fn of extra.splice(0)) fn();
+  if (!t) return;
+  t.unbind();
+  t.v1.destroy();
+  t.v2.destroy();
+  t.root.remove();
+  t = null;
+});
+
+/** Vertex editing of the polygon "poly" on page 1 (select it, double-click it), root focused. */
+function enterVertexEditing(m: Two): void {
+  m.doc.setPageShapes(1, [polygon()]);
+  m.doc.select(["poly"]);
+  m.c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+  m.root.focus();
+}
+
+describe("bindDocumentInput", () => {
+  it("makes the root focusable and focuses it on a press on a page", () => {
+    const { root, c1, unbind } = mountTwo();
+    expect(root.getAttribute("tabindex")).toBe("0");
+    click(c1, 150, 80);
+    expect(document.activeElement).toBe(root);
+    unbind();
+    expect(root.hasAttribute("tabindex")).toBe(false);
+    t!.unbind = () => undefined;
+  });
+
+  it("keeps a tabindex the host gave the root", () => {
+    installCanvasStubs();
+    const root = document.createElement("div");
+    root.setAttribute("tabindex", "-1");
+    document.body.appendChild(root);
+    const unbind = bindDocumentInput(createAnnotationDocument(), root);
+    unbind();
+    expect(root.getAttribute("tabindex")).toBe("-1");
+    root.remove();
+  });
+
+  it("a press on an element nested in the root focuses the root, even when the page stops it", () => {
+    const { root, gap } = mountTwo();
+    const inner = document.createElement("span");
+    gap.appendChild(inner);
+    inner.addEventListener("pointerdown", (e) => e.stopPropagation());
+    expect(document.activeElement).toBe(document.body);
+    click(inner, 1, 1);
+    expect(document.activeElement).toBe(root);
+  });
+
+  it("a root scope needs a root", () => {
+    expect(() => bindDocumentInput(createAnnotationDocument(), null, { scope: "root" })).toThrow(/root/);
+  });
+
+  it("keys with BODY focused reach the document after a press inside the root", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    root.blur();
+    expect(document.activeElement).toBe(document.body);
+    key(document.body, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(0);
+    key(document.body, "z", { ctrl: true });
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("keys with BODY focused do not reach the document after a press outside the root", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
+    click(outside, 1, 1);
+    root.blur();
+    expect(document.activeElement).toBe(document.body);
+    key(document.body, "Delete");
+    outside.remove();
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("keys do not reach the document while an input outside the root has focus", () => {
+    const { doc, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    click(input, 1, 1);
+    input.focus();
+    key(input, "Delete");
+    key(document.body, "Delete");
+    input.remove();
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("after unbind no key and no press reaches the document", () => {
+    const { doc, root, c1, gap, unbind } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    unbind();
+    t!.unbind = () => undefined;
+    key(root, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(1);
+    click(gap, 1, 1);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  describe("keys after a press outside, with the root still focused", () => {
+    const OUTSIDE = '[data-part="drawer"]';
+
+    /** Selects "a" (the press focuses the root), then presses a part that cannot take focus. */
+    function pressOutside(kind: "part" | "page"): Two {
+      const m = mountTwo({ outside: OUTSIDE });
+      const target = document.createElement(kind === "part" ? "aside" : "div");
+      if (kind === "part") {
+        target.setAttribute("data-part", "drawer");
+        m.root.appendChild(target);
+      } else {
+        document.body.appendChild(target);
+      }
+      m.doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(m.c1, 20, 20);
+      expect(document.activeElement).toBe(m.root);
+      click(target, 1, 1);
+      // a non-focusable target leaves focus where it was
+      expect(document.activeElement).toBe(m.root);
+      expect(m.doc.getSelection().ids).toEqual(["a"]);
+      if (kind === "page") target.remove();
+      return m;
+    }
+
+    for (const kind of ["part", "page"] as const) {
+      const where = kind === "part" ? "in an outside part" : "outside the root";
+
+      it(`Delete does nothing after a press ${where}`, () => {
+        const { doc, root } = pressOutside(kind);
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(1);
+      });
+
+      it(`a press inside the root re-enables keys after one ${where}`, () => {
+        const { doc, root, c1 } = pressOutside(kind);
+        click(c1, 20, 20);
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(0);
+      });
+
+      it(`keyboard focus entering the root re-enables keys after a press ${where}`, () => {
+        const { doc, root } = pressOutside(kind);
+        root.blur();
+        root.focus();
+        key(root, "Delete");
+        expect(doc.getAllShapes()).toHaveLength(0);
+      });
+    }
+
+    it("focus moving into a control outside, without a press, keeps keys away after it returns to BODY", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
+      input.blur();
+      expect(document.activeElement).toBe(document.body);
+      key(document.body, "Delete");
+      input.remove();
+      expect(doc.getAllShapes()).toHaveLength(1);
+      expect(root.isConnected).toBe(true);
+    });
+  });
+
+  describe("gapArea", () => {
+    const AREA = '[data-part="pages"]';
+
+    function setup(options: DocumentInputOptions): Two & { toolbar: HTMLElement } {
+      const m = mountTwo(options);
+      m.gap.setAttribute("data-part", "pages");
+      const toolbar = document.createElement("div");
+      m.root.prepend(toolbar);
+      m.doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(m.c1, 20, 20);
+      expect(m.doc.getSelection().ids).toEqual(["a"]);
+      return { ...m, toolbar };
+    }
+
+    it("a press on the toolbar keeps the selection and still focuses the root", () => {
+      const { doc, root, toolbar } = setup({ gapArea: AREA });
+      (document.activeElement as HTMLElement).blur();
+      click(toolbar, 1, 1);
+      expect(doc.getSelection().ids).toEqual(["a"]);
+      expect(document.activeElement).toBe(root);
+    });
+
+    it("a gap press inside the gap area clears the selection", () => {
+      const { doc, gap } = setup({ gapArea: AREA });
+      click(gap, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+    });
+
+    it("without gapArea the whole root counts (a toolbar press clears)", () => {
+      const { doc, toolbar } = setup({});
+      click(toolbar, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+    });
+
+    it("Shift keeps the selection on a gap press", () => {
+      const { doc, gap } = setup({});
+      click(gap, 1, 1, { shift: true });
+      expect(doc.getSelection().ids).toEqual(["a"]);
+    });
+  });
+
+  describe("outside", () => {
+    const OUTSIDE = '[data-part="drawer"], [data-part="thumbs"]';
+
+    function addPanel(root: HTMLElement): {
+      panel: HTMLElement;
+      input: HTMLInputElement;
+      button: HTMLButtonElement;
+      text: HTMLElement;
+    } {
+      const panel = document.createElement("aside");
+      panel.setAttribute("data-part", "drawer");
+      const input = document.createElement("input");
+      const button = document.createElement("button");
+      const text = document.createElement("p");
+      panel.append(input, button, text);
+      root.appendChild(panel);
+      return { panel, input, button, text };
+    }
+
+    it("a press in an outside element keeps the selection and does not focus the root", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      const { text } = addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      (document.activeElement as HTMLElement).blur();
+      click(text, 1, 1);
+      expect(doc.getSelection().ids).toEqual(["a"]);
+      expect(document.activeElement).not.toBe(root);
+    });
+
+    it("keys with focus in an outside element are ignored, also with BODY focused after a press there", () => {
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      const { input, button, text } = addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      key(input, "Delete");
+      key(button, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(1);
+      click(text, 1, 1);
+      root.blur();
+      key(document.body, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(1);
+    });
+
+    it("a press in the root but not in an outside element behaves as before", () => {
+      const { doc, root, c1, gap } = mountTwo({ outside: OUTSIDE });
+      addPanel(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      expect(document.activeElement).toBe(root);
+      click(gap, 1, 1);
+      expect(doc.getSelection().ids).toEqual([]);
+      expect(document.activeElement).toBe(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      key(root, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(0);
+    });
+
+    it("a match that contains the root does not make the root outside", () => {
+      const wrap = document.createElement("div");
+      wrap.setAttribute("data-part", "drawer");
+      document.body.appendChild(wrap);
+      const { doc, root, c1 } = mountTwo({ outside: OUTSIDE });
+      wrap.appendChild(root);
+      doc.setPageShapes(1, [rect("a", 10, 10)]);
+      click(c1, 20, 20);
+      expect(document.activeElement).toBe(root);
+      key(root, "Delete");
+      expect(doc.getAllShapes()).toHaveLength(0);
+      wrap.remove();
+    });
+  });
+
+  it("one selection: a mark on page 2 replaces the one on page 1", () => {
+    const { doc, c1, c2 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.setPageShapes(2, [rect("b", 10, 10)]);
+    click(c1, 20, 20);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    click(c2, 20, 20);
+    expect(doc.getSelection().ids).toEqual(["b"]);
+    expect(doc.activePageId).toBe("2");
+  });
+
+  it("empty paper on another page and the gap clear; Shift-click builds across pages", () => {
+    const { doc, c1, c2, gap } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.setPageShapes(2, [rect("b", 10, 10)]);
+    click(c1, 20, 20);
+    click(c2, 150, 80);
+    expect(doc.getSelection().ids).toEqual([]);
+
+    click(c1, 20, 20);
+    click(c2, 20, 20, { shift: true });
+    expect([...doc.getSelection().ids].sort()).toEqual(["a", "b"]);
+
+    click(gap, 1, 1);
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+
+  it("a press outside the root keeps the selection", () => {
+    const { doc, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    click(outside, 1, 1);
+    outside.remove();
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("Delete acts only while focus is in the root, and removes across pages in one step", () => {
+    const { doc, root, c1, c2 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.setPageShapes(2, [rect("b", 10, 10)]);
+    click(c1, 20, 20);
+    click(c2, 20, 20, { shift: true });
+
+    key(window, "Delete");
+    key(document.body, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(2);
+
+    key(root, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(0);
+    key(root, "z", { ctrl: true });
+    expect(doc.getAllShapes()).toHaveLength(2);
+    expect([...doc.getSelection().ids].sort()).toEqual(["a", "b"]);
+  });
+
+  it("keys in an input inside the root are left alone", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const input = document.createElement("input");
+    root.appendChild(input);
+    const event = key(input, "Backspace");
+    expect(event.defaultPrevented).toBe(false);
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("one Ctrl+Z undoes one step, in reverse order across pages", () => {
+    const { doc, root, c1, c2 } = mountTwo();
+    doc.setTool("rect");
+    drag(c1, [10, 10], [40, 40]);
+    drag(c2, [10, 10], [40, 40]);
+    doc.setTool("select");
+    const [p1] = doc.getPageShapes(1);
+    click(c1, 20, 20);
+    drag(c1, [20, 20], [60, 20]);
+    expect(doc.getPageShapes(1)[0]).toMatchObject({ x: 50 });
+
+    key(root, "z", { ctrl: true });
+    expect(doc.getPageShapes(1)[0]).toMatchObject({ id: p1!.id, x: 10 });
+    expect(doc.getPageShapes(2)).toHaveLength(1);
+    key(root, "z", { ctrl: true });
+    expect(doc.getPageShapes(2)).toHaveLength(0);
+    expect(doc.getPageShapes(1)).toHaveLength(1);
+    key(root, "z", { ctrl: true });
+    expect(doc.getPageShapes(1)).toHaveLength(0);
+  });
+
+  it("a key's default is prevented only when its command acted", () => {
+    const { doc, root, c1 } = mountTwo();
+    // nothing to undo, nothing selected to delete
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(false);
+    expect(key(root, "Delete").defaultPrevented).toBe(false);
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const del = key(root, "Delete");
+    expect(del.defaultPrevented).toBe(true);
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(true);
+  });
+
+  it("a read-only document leaves Delete to the page", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    doc.setReadOnly(true);
+    expect(key(root, "Delete").defaultPrevented).toBe(false);
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("Delete is offered to the views first, then runs the document command", () => {
+    const { doc, root, c1, v1, v2 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const order: string[] = [];
+    vi.spyOn(v1, "handleKey").mockImplementation(() => (order.push("view 1"), false));
+    vi.spyOn(v2, "handleKey").mockImplementation(() => (order.push("view 2"), false));
+    const command = doc.command.bind(doc);
+    vi.spyOn(doc, "command").mockImplementation((c) => (order.push(`doc ${String(c)}`), command(c)));
+    key(root, "Delete");
+    expect(order).toEqual(["view 1", "view 2", "doc delete"]);
+  });
+
+  it("a view that uses Delete (a polygon vertex) keeps the document command from running", () => {
+    const { doc, root, v1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.select(["a"]);
+    root.focus();
+    vi.spyOn(v1, "handleKey").mockReturnValue(true);
+    const event = key(root, "Delete");
+    expect(event.defaultPrevented).toBe(true);
+    expect(doc.getAllShapes()).toHaveLength(1);
+  });
+
+  it("history: false leaves the undo and redo keys to the host (no command, not prevented)", () => {
+    const { doc, root, c1 } = mountTwo({}, { history: false });
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    key(root, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(0);
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(false);
+    expect(key(root, "y", { ctrl: true }).defaultPrevented).toBe(false);
+    expect(key(root, "Z", { ctrl: true, shift: true }).defaultPrevented).toBe(false);
+    expect(doc.getAllShapes()).toHaveLength(0);
+  });
+
+  it("never stops a key's propagation", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const heard = vi.fn();
+    document.addEventListener("keydown", heard);
+    key(root, "Delete");
+    document.removeEventListener("keydown", heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it("views register with the document and leave on destroy", () => {
+    const { doc, v1 } = mountTwo();
+    expect(getPageViews(doc)).toHaveLength(2);
+    v1.destroy();
+    expect(getPageViews(doc)).toHaveLength(1);
+    expect(doc.viewCount(1)).toBe(0);
+  });
+
+  it("a draw that runs onto page 2 is clamped to page 1", () => {
+    const { doc, c1 } = mountTwo();
+    doc.setTool("rect");
+    // page 2 sits below page 1; the pointer leaves page 1 at its bottom edge
+    drag(c1, [10, 50], [60, 260]);
+    expect(doc.getPageShapes(1)[0]).toMatchObject({ y: 50, height: 50 });
+    expect(doc.getPageShapes(2)).toHaveLength(0);
+  });
+
+  it("a press on page 2 finishes an open polygon on page 1 (3+ points)", () => {
+    const { doc, c1, c2 } = mountTwo();
+    doc.setTool("polygon");
+    click(c1, 10, 10);
+    pointer(c1, "move", 80, 10);
+    click(c1, 80, 10);
+    pointer(c1, "move", 80, 80);
+    click(c1, 80, 80);
+    pointer(c2, "down", 20, 20);
+    expect(doc.getPageShapes(1)).toHaveLength(1);
+    expect(doc.gesture?.pageId).toBe("2");
+    pointer(c2, "up", 20, 20);
+  });
+});
+
+describe("extended keys", () => {
+  it("are on in the root scope: Ctrl+A selects the active page's marks; arrows nudge only with a selection", () => {
+    const { doc, root, c2 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.setPageShapes(2, [rect("b", 10, 10), rect("c", 100, 10)]);
+    click(c2, 150, 80);
+    const arrowIdle = key(root, "ArrowDown");
+    expect(arrowIdle.defaultPrevented).toBe(false);
+
+    const all = key(root, "a", { ctrl: true });
+    expect(all.defaultPrevented).toBe(true);
+    expect([...doc.getSelection().ids].sort()).toEqual(["b", "c"]);
+
+    const arrow = key(root, "ArrowRight", { shift: true });
+    expect(arrow.defaultPrevented).toBe(true);
+    expect(doc.getShape("b")).toMatchObject({ x: 20 });
+    expect(doc.getShape("a")).toMatchObject({ x: 10 });
+  });
+
+  it("extendedKeys: false turns them off in the root scope", () => {
+    const { doc, root, c2 } = mountTwo({ extendedKeys: false });
+    doc.setPageShapes(2, [rect("b", 10, 10)]);
+    click(c2, 150, 80);
+    expect(key(root, "a", { ctrl: true }).defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+});
+
+/** A document with two views, bound with no root (the surface scope). */
+function mountSurface(options: DocumentInputOptions = {}): {
+  doc: AnnotationDocument;
+  container: HTMLElement;
+  canvas: HTMLCanvasElement;
+  other: HTMLButtonElement;
+  view: PageView;
+} {
+  installCanvasStubs();
+  const container = document.createElement("div");
+  const canvas = document.createElement("canvas");
+  canvas.width = 200;
+  canvas.height = 100;
+  container.appendChild(canvas);
+  const other = document.createElement("button");
+  document.body.append(container, other);
+  const doc = createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] });
+  const view = createPageView(doc, 1, canvas);
+  const unbind = bindDocumentInput(doc, null, options);
+  extra.push(() => {
+    unbind();
+    view.destroy();
+    container.remove();
+    other.remove();
+  });
+  return { doc, container, canvas, other, view };
+}
+
+describe("scope", () => {
+  it("with no root the scope is the surface: develop's rule on the canvases of the document", () => {
+    const { doc, container, canvas, other } = mountSurface();
+    doc.setPageShapes(1, [rect("a", 10, 10), rect("b", 100, 10)]);
+    doc.select(["a"]);
+    // a key aimed at a site's own button is not ours
+    expect(key(other, "Delete").defaultPrevented).toBe(false);
+    expect(doc.getAllShapes()).toHaveLength(2);
+    // the canvas, its container and the page itself are
+    expect(key(canvas, "Delete").defaultPrevented).toBe(true);
+    expect(doc.getAllShapes()).toHaveLength(1);
+    doc.select(["b"]);
+    key(container, "Delete");
+    expect(doc.getAllShapes()).toHaveLength(0);
+    key(document.body, "z", { ctrl: true });
+    expect(doc.getAllShapes()).toHaveLength(1);
+    // the window is the page itself too: the second undo
+    key(window, "z", { ctrl: true });
+    expect(doc.getAllShapes()).toHaveLength(2);
+  });
+
+  it("a surface binding sets no tabindex and takes no focus on a press", () => {
+    installCanvasStubs();
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const doc = createAnnotationDocument();
+    const unbind = bindDocumentInput(doc, root, { scope: "surface" });
+    click(root, 1, 1);
+    expect(root.hasAttribute("tabindex")).toBe(false);
+    expect(document.activeElement).not.toBe(root);
+    unbind();
+    root.remove();
+  });
+
+  it("extended keys are off in the surface scope, on when asked", () => {
+    const off = mountSurface();
+    off.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    expect(key(off.canvas, "a", { ctrl: true }).defaultPrevented).toBe(false);
+    expect(off.doc.getSelection().ids).toEqual([]);
+    const on = mountSurface({ extendedKeys: true });
+    on.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    expect(key(on.canvas, "a", { ctrl: true }).defaultPrevented).toBe(true);
+    expect(on.doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("the binding passes the root as its press target: after a press, the pressed binding alone acts on a key in both scopes", () => {
+    // A (root scope) and S (surface scope, with its root): a key aimed at BODY is in scope of both.
+    const a = mountTwo();
+    a.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    const sRoot = document.createElement("div");
+    const sCanvas = document.createElement("canvas");
+    sCanvas.width = 200;
+    sCanvas.height = 100;
+    sRoot.appendChild(sCanvas);
+    document.body.appendChild(sRoot);
+    const sDoc = createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] });
+    const sView = createPageView(sDoc, 1, sCanvas);
+    sDoc.setPageShapes(1, [rect("s", 10, 10)]);
+    const sUnbind = bindDocumentInput(sDoc, sRoot, { scope: "surface" });
+    extra.push(() => {
+      sUnbind();
+      sView.destroy();
+      sRoot.remove();
+    });
+
+    // press on A's page: A is the most recent press
+    click(a.c1, 20, 20);
+    a.root.blur();
+    sDoc.select(["s"]);
+    key(document.body, "Delete");
+    expect(a.doc.getAllShapes()).toHaveLength(0);
+    expect(sDoc.getAllShapes()).toHaveLength(1);
+
+    // press on S's page: S is now the most recent (A's keys are away after a press outside its root anyway)
+    a.doc.setPageShapes(1, [rect("a", 10, 10)]);
+    a.doc.select(["a"]);
+    click(sCanvas, 20, 20);
+    key(document.body, "Delete");
+    expect(sDoc.getAllShapes()).toHaveLength(0);
+    expect(a.doc.getAllShapes()).toHaveLength(1);
+  });
+});
+
+describe("Escape", () => {
+  // Level 1: focus in an editable field. Nothing; the key belongs to the field.
+  it("level 1: in an editable field Escape does nothing, even with a gesture running or a selection", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    const input = document.createElement("input");
+    root.appendChild(input);
+    expect(key(input, "Escape").defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+
+    // a drag of the mark is running: the field still owns the key
+    pointer(c1, "down", 20, 20);
+    pointer(c1, "move", 40, 20);
+    expect(doc.gesture?.kind).toBe("move");
+    expect(key(input, "Escape").defaultPrevented).toBe(false);
+    expect(doc.gesture?.kind).toBe("move");
+    pointer(c1, "up", 40, 20);
+  });
+
+  // Level 2: a gesture or preview runs. Cancelled wherever focus is; shapes go back, no step; prevented.
+  it("level 2: Escape cancels a drag wherever focus is, puts the shapes back and makes no step", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    pointer(c1, "down", 20, 20);
+    pointer(c1, "move", 40, 20);
+    expect(doc.gesture?.kind).toBe("move");
+    // focus is on a control outside the root (a toolbar button the user just used)
+    const outsideButton = document.createElement("button");
+    document.body.appendChild(outsideButton);
+    outsideButton.focus();
+    const event = key(outsideButton, "Escape");
+    outsideButton.remove();
+    expect(event.defaultPrevented).toBe(true);
+    expect(doc.gesture).toBeNull();
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    pointer(c1, "up", 40, 20);
+    expect(doc.getShape("a")).toMatchObject({ x: 10 });
+    expect(doc.canUndo()).toBe(false);
+    // nothing runs now: the next Escape is level 4 (the selection of a root scope)
+    expect(root.isConnected).toBe(true);
+  });
+
+  it("level 2: Escape cancels a draw under way and a polygon under way, and prevents the default", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setTool("rect");
+    pointer(c1, "down", 10, 10);
+    pointer(c1, "move", 60, 60);
+    expect(doc.gesture?.kind).toBe("draw");
+    expect(key(root, "Escape").defaultPrevented).toBe(true);
+    expect(doc.gesture).toBeNull();
+    pointer(c1, "up", 60, 60);
+    expect(doc.getAllShapes()).toHaveLength(0);
+
+    doc.setTool("polygon");
+    click(c1, 10, 10);
+    pointer(c1, "move", 80, 10);
+    click(c1, 80, 10);
+    expect(doc.gesture?.multiClick).toBe(true);
+    expect(key(root, "Escape").defaultPrevented).toBe(true);
+    expect(doc.gesture).toBeNull();
+    expect(doc.getAllShapes()).toHaveLength(0);
+  });
+
+  it("level 2: Escape cancels a text-selection drag (its preview) and prevents the default", () => {
+    const { doc, root, c1, v1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    v1.setTextSelectionPreview([{ x: 0, y: 0, width: 50, height: 10 }]);
+    expect(v1.isBusy()).toBe(true);
+    expect(key(root, "Escape").defaultPrevented).toBe(true);
+    expect(v1.isBusy()).toBe(false);
+    // the selection is kept: the key was spent on the preview
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("level 2 comes before level 3: Escape in a vertex drag cancels the drag (the view's cancel()), the polygon goes back", () => {
+    const m = mountTwo();
+    enterVertexEditing(m);
+    const cancel = vi.spyOn(m.v1, "cancel");
+    pointer(m.c1, "down", 120, 20); // on the second vertex
+    pointer(m.c1, "move", 130, 25);
+    expect(m.doc.gesture?.kind).toBe("vertex");
+    const event = key(m.root, "Escape");
+    expect(event.defaultPrevented).toBe(true);
+    expect(cancel).toHaveBeenCalled();
+    expect(m.doc.gesture).toBeNull();
+    // the pointer lifting later changes nothing: the drag is over, not "until mouseup"
+    pointer(m.c1, "move", 150, 40);
+    pointer(m.c1, "up", 150, 40);
+    const poly = m.doc.getPageShapes(1)[0] as unknown as { points: { x: number; y: number }[] };
+    expect(poly.points[1]).toEqual({ x: 120, y: 20 });
+    expect(m.doc.canUndo()).toBe(false);
+    expect(m.doc.getSelection().ids).toEqual(["poly"]);
+  });
+
+  // Level 3: a view-local mode is open. It is left; prevented; the selection is kept.
+  it("level 3: Escape leaves vertex editing, prevents the default and keeps the selection", () => {
+    const m = mountTwo();
+    enterVertexEditing(m);
+    const event = key(m.root, "Escape");
+    expect(event.defaultPrevented).toBe(true);
+    expect(m.doc.getSelection().ids).toEqual(["poly"]);
+    // the mode is over: the next Escape is level 4 and clears the selection
+    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(m.doc.getSelection().ids).toEqual([]);
+  });
+
+  // Level 4: nothing runs; selection not empty; root scope, key aimed inside the root. Cleared; prevented.
+  it("level 4: with nothing running, a root scope clears the selection and prevents the default", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    expect(key(root, "Escape").defaultPrevented).toBe(true);
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+
+  it("level 4: not when the key is the body fallback (focus nowhere, the last press was inside the root)", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    root.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(key(document.body, "Escape").defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("level 4: not after a press outside the root, nor aimed at an outside part", () => {
+    const { doc, root, c1 } = mountTwo({ outside: '[data-part="drawer"]' });
+    const panel = document.createElement("aside");
+    panel.setAttribute("data-part", "drawer");
+    const button = document.createElement("button");
+    panel.appendChild(button);
+    root.appendChild(panel);
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    button.focus();
+    expect(key(button, "Escape").defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("level 4: escapeClearsSelection: false keeps the selection in a root scope", () => {
+    const { doc, root, c1 } = mountTwo({ escapeClearsSelection: false });
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    expect(key(root, "Escape").defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  // Level 5: the surface scope. Nothing: Escape never clears the selection; untouched.
+  it("level 5: in the surface scope Escape never clears the selection and is left to the page", () => {
+    const { doc, canvas, container } = mountSurface();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.select(["a"]);
+    expect(key(canvas, "Escape").defaultPrevented).toBe(false);
+    expect(key(container, "Escape").defaultPrevented).toBe(false);
+    expect(key(document.body, "Escape").defaultPrevented).toBe(false);
+    expect(doc.getSelection().ids).toEqual(["a"]);
+  });
+
+  it("level 5: escapeClearsSelection: true makes the surface scope clear it", () => {
+    const { doc, canvas } = mountSurface({ escapeClearsSelection: true });
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    doc.select(["a"]);
+    expect(key(canvas, "Escape").defaultPrevented).toBe(true);
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+
+  // Level 6: otherwise nothing; untouched.
+  it("level 6: with nothing running and nothing selected Escape does nothing and is left to the page", () => {
+    const { doc, root } = mountTwo();
+    expect(doc.getSelection().ids).toEqual([]);
+    expect(key(root, "Escape").defaultPrevented).toBe(false);
+    const surface = mountSurface();
+    expect(key(surface.canvas, "Escape").defaultPrevented).toBe(false);
+  });
+
+  it("Escape cancels a gesture first, then clears the selection (two keys)", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    pointer(c1, "down", 20, 20);
+    pointer(c1, "move", 40, 20);
+    expect(doc.gesture?.kind).toBe("move");
+    key(root, "Escape");
+    expect(doc.gesture).toBeNull();
+    expect(doc.getSelection().ids).toEqual(["a"]);
+    pointer(c1, "up", 40, 20);
+    expect(doc.getShape("a")).toMatchObject({ x: 10 });
+    key(root, "Escape");
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+
+  it("Escape works in a read-only document: it cancels what runs and clears the selection", () => {
+    const { doc, root, c1 } = mountTwo();
+    doc.setPageShapes(1, [rect("a", 10, 10)]);
+    click(c1, 20, 20);
+    doc.setReadOnly(true);
+    expect(key(root, "Escape").defaultPrevented).toBe(true);
+    expect(doc.getSelection().ids).toEqual([]);
+  });
+});
