@@ -1,0 +1,187 @@
+/**
+ * API diff against the published release 26.11.1.
+ *
+ * Rule of the engine ruling (n-uf/doodl#95, section 8.2, "none of these removes
+ * a name"): nothing a 26.11.1 consumer can name or call may disappear or
+ * narrow. `__fixtures__/api/doodl-26.11.1.d.ts` is `dist/index.d.ts` of the
+ * published tarball (`npm pack @n-uf/doodl@26.11.1`, unchanged). `diffApi`
+ * (api-diff.ts) reads it and today's `index.ts` in one TypeScript program and
+ * reports every lost name, lost member and narrowed member.
+ *
+ * A difference a human has judged and accepts goes in `ACCEPTED` below, with the
+ * reason; an entry that no longer matches anything fails the test (remove it).
+ * Additions are not differences.
+ *
+ * Later stages run this unchanged: stage 6 (the engine swap) and stage 10 (the
+ * public API) must keep it green. The 0b rewrite does not touch it.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { type ApiProblem, diffApi, lastRun, PACKAGE_ROOT } from "./api-diff";
+
+const OLD = path.join(PACKAGE_ROOT, "__fixtures__/api/doodl-26.11.1.d.ts");
+const NEW = path.join(PACKAGE_ROOT, "index.ts");
+
+/**
+ * Judged differences: `at` is the problem's `Name` or `Name.member`. Empty today.
+ * Format: `{ at: "Name.member", reason: "why this is accepted, with the decision" }`.
+ */
+const ACCEPTED: Array<{ at: string; reason: string }> = [];
+
+const key = (p: ApiProblem): string => p.at;
+
+describe("today's entry against @n-uf/doodl 26.11.1", () => {
+  const problems = diffApi(OLD, NEW);
+  const compared = { ...lastRun };
+  const open = problems.filter((p) => !ACCEPTED.some((a) => a.at === key(p)));
+
+  test("no name of 26.11.1 is lost, and no member is lost or narrowed", () => {
+    expect(
+      open.map((p) => `${p.kind}: ${p.at}: ${p.detail}`),
+      "a name or member a 26.11.1 consumer used is gone or narrower; restore it, or add it to ACCEPTED with the decision that allows it"
+    ).toEqual([]);
+  });
+
+  test("it compared the whole entry: every name of the old file and the members of its classes and interfaces", () => {
+    // not a pin of the number: a floor, so an empty comparison cannot pass (26.11.1: 298 names, 448 members compared)
+    expect(compared.names).toBeGreaterThan(280);
+    expect(compared.members).toBeGreaterThan(400);
+  });
+
+  test("every ACCEPTED entry still matches a difference", () => {
+    const stale = ACCEPTED.filter((a) => !problems.some((p) => key(p) === a.at));
+    expect(stale.map((a) => a.at)).toEqual([]);
+  });
+
+  test("the fixture is the 26.11.1 entry: createDoodl, Doodl and the state functions are in it", () => {
+    const text = fs.readFileSync(OLD, "utf8");
+    expect(text.includes("declare function createDoodl(")).toBe(true);
+    expect(text.includes("declare class Doodl")).toBe(true);
+    expect(/\bserializeState\b/.test(text)).toBe(true);
+    // 26.11.1 had none of what the unreleased work added
+    expect(text.includes("minStrokePx")).toBe(false);
+    expect(text.includes("keyboard?:")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The diff itself: it must see what it is for, and let additions through.
+
+describe("diffApi sees a loss and lets an addition pass", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "doodl-api-diff-"));
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  function run(before: string, after: string): ApiProblem[] {
+    const id = Math.random().toString(36).slice(2);
+    const oldFile = path.join(dir, `old-${id}.d.ts`);
+    const newFile = path.join(dir, `new-${id}.ts`);
+    fs.writeFileSync(oldFile, before);
+    fs.writeFileSync(newFile, after);
+    return diffApi(oldFile, newFile);
+  }
+  const lines = (p: ApiProblem[]): string[] => p.map((x) => `${x.kind}: ${x.at}`);
+
+  const OLD_API = `
+    export type Tool = "a" | "b";
+    export interface Options { scale?: number; mode: "x" | "y"; onDone?: (n: number) => void }
+    export interface Shape { id: string; label: string | null; size: number }
+    export declare class Thing {
+      constructor(options?: Options);
+      go(n: number, m?: number): boolean;
+      read(): string;
+      static make(): Thing;
+    }
+    export declare function run(a: string, b?: number): void;
+    export declare const LIMIT: 5;
+  `;
+
+  test("identical API: nothing", () => {
+    expect(run(OLD_API, OLD_API)).toEqual([]);
+  });
+
+  test("additions are fine: a name, an optional option, a member, an optional parameter, a value where nothing was returned, a new constant value", () => {
+    const next = `
+      export type Tool = "a" | "b" | "c";
+      export interface Options { scale?: number; mode: "x" | "y" | "z"; extra?: boolean; onDone?: (n: number) => void }
+      export interface Shape { id: string; label: string | null; size: number; tag?: string }
+      export declare class Thing {
+        constructor(options?: Options, more?: boolean);
+        go(n: number, m?: number, k?: string): boolean;
+        read(): string;
+        also(): void;
+        static make(): Thing;
+      }
+      export declare function run(a: string, b?: number, c?: boolean): number;
+      export declare const LIMIT: 6;
+      export declare const NEW_ONE: number;
+    `;
+    expect(lines(run(OLD_API, next))).toEqual([]);
+  });
+
+  test("a lost name", () => {
+    const next = OLD_API.replace("export declare function run(a: string, b?: number): void;", "");
+    expect(lines(run(OLD_API, next))).toEqual(["lost name: run"]);
+  });
+
+  test("a name that stopped being a value or a type", () => {
+    const next = OLD_API.replace("export declare class Thing", "export interface Thing").replace(/constructor\(options\?: Options\);/, "");
+    expect(lines(run(OLD_API, next))).toContain("lost name: Thing");
+    const typeOnly = OLD_API.replace('export type Tool = "a" | "b";', 'export declare const Tool: "a";');
+    expect(lines(run(OLD_API, typeOnly))).toContain("lost name: Tool");
+  });
+
+  test("a lost member: of an interface, of a class, a static", () => {
+    const next = OLD_API.replace("size: number }", "}")
+      .replace("read(): string;", "")
+      .replace("static make(): Thing;", "");
+    expect(lines(run(OLD_API, next))).toEqual(["lost member: Shape.size", "lost member: Thing.read", "lost member: Thing.make"]);
+  });
+
+  test("an option that became required, or takes less", () => {
+    const required = OLD_API.replace("scale?: number;", "scale: number;");
+    expect(lines(run(OLD_API, required))).toEqual(["narrowed member: Options.scale"]);
+    const narrower = OLD_API.replace('mode: "x" | "y"', 'mode: "x"');
+    expect(lines(run(OLD_API, narrower))).toEqual(["narrowed member: Options.mode"]);
+  });
+
+  test("a member a reader relied on became optional, or gives something else", () => {
+    const optional = OLD_API.replace("size: number }", "size?: number }");
+    expect(lines(run(OLD_API, optional))).toEqual(["narrowed member: Shape.size"]);
+    const wider = OLD_API.replace("size: number }", "size: number | string }");
+    expect(lines(run(OLD_API, wider))).toEqual(["narrowed member: Shape.size"]);
+  });
+
+  test("a method or function that needs more, takes narrower, or returns something else", () => {
+    const more = OLD_API.replace("go(n: number, m?: number): boolean;", "go(n: number, m: number): boolean;");
+    expect(lines(run(OLD_API, more))).toEqual(["narrowed member: Thing.go"]);
+    const narrower = OLD_API.replace("go(n: number, m?: number): boolean;", "go(n: 1, m?: number): boolean;");
+    expect(lines(run(OLD_API, narrower))).toEqual(["narrowed member: Thing.go"]);
+    const returns = OLD_API.replace("go(n: number, m?: number): boolean;", "go(n: number, m?: number): string;");
+    expect(lines(run(OLD_API, returns))).toEqual(["narrowed member: Thing.go"]);
+    const fewer = OLD_API.replace("export declare function run(a: string, b?: number): void;", "export declare function run(a: string): void;");
+    expect(lines(run(OLD_API, fewer))).toEqual(["narrowed member: run"]);
+  });
+
+  test("a constructor that needs more", () => {
+    const next = OLD_API.replace("constructor(options?: Options);", "constructor(options: Options);");
+    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: Thing"]);
+  });
+
+  test("a union alias that lost a member", () => {
+    const next = OLD_API.replace('export type Tool = "a" | "b";', 'export type Tool = "a";');
+    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: Tool"]);
+  });
+
+  test("a constant that changed its type (its literal value is not API)", () => {
+    const next = OLD_API.replace("export declare const LIMIT: 5;", "export declare const LIMIT: string;");
+    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: LIMIT"]);
+  });
+
+  test("a callback an option holds that takes less now", () => {
+    const next = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: 1) => void");
+    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: Options.onDone"]);
+  });
+});
