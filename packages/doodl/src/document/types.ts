@@ -278,22 +278,27 @@ type DocumentPingTiming = "together" | "sequence" | "lead";
 /** The order several marks play in (see `DocumentPingTiming` for why it is local). */
 type DocumentPingOrder = "reading" | "given";
 
+/**
+ * Develop's `PingOptions` has `type`, `duration` and `color`. The other fields (`fill`,
+ * `reducedMotion`, `timing`, `stagger`, `order`) are from the ping port (the page-aware
+ * line's `PingOptions`, which joins develop at stage 9).
+ */
 export interface DocumentPingOptions {
   type?: string;
   duration?: number;
   color?: [number, number, number];
-  /** Second colour for tints and glows (see `PingOptions.fill`). */
+  /** From the ping port: second colour for tints and glows (`PingOptions.fill`). */
   fill?: [number, number, number];
-  /** Hold an outline instead of motion (see `PingOptions.reducedMotion`). */
+  /** From the ping port: hold an outline instead of motion (`PingOptions.reducedMotion`). */
   reducedMotion?: boolean;
   /**
-   * How several marks play (see `PingOptions.timing`). Applies within each
-   * page: a view plays the marks of its own page.
+   * From the ping port: how several marks play (`PingOptions.timing`). Applies within
+   * each page: a view plays the marks of its own page.
    */
   timing?: DocumentPingTiming;
-  /** Gap in ms for `timing: "sequence"` (see `PingOptions.stagger`). */
+  /** From the ping port: gap in ms for `timing: "sequence"` (`PingOptions.stagger`). */
   stagger?: number;
-  /** Order of several marks on a page (see `PingOptions.order`). */
+  /** From the ping port: order of several marks on a page (`PingOptions.order`). */
   order?: DocumentPingOrder;
 }
 
@@ -333,7 +338,9 @@ export interface DocumentPingOptions {
  *
  * **Listeners.** Each is called on its own. One that throws stops no other listener and
  * no later event, and the call that caused the change returns normally; the error is
- * reported with `reportError` (a throwing microtask where there is none). As in the
+ * reported with `reportError` (a throwing microtask where there is none: in Node a
+ * throwing listener therefore becomes an uncaught exception, as an error thrown in a
+ * DOM listener would reach `window.onerror`). As in the
  * DOM, a listener removed by an earlier listener of the same event is not called in
  * it, and a listener added during an event is not called for that event.
  */
