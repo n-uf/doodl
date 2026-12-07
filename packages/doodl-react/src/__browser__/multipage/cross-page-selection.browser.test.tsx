@@ -5,7 +5,12 @@
  * mark on page 1, a click in the gap outside every page clears it, and Delete removes only what is
  * selected. Today each page has its own engine and its own selection, so a page keeps a stale one.
  * (A1 and A2 are the page-aware line's S0 tests of the same names; `two-page.browser.test.tsx` holds
- * their wrapped form, which the flipping stage retires with these.)
+ * their wrapped form. A1 flips at stage 4 and A2 at the later of stages 4 and 5; the stage that
+ * flips one removes the wrapper of the same name there, in the same change.)
+ *
+ * "Flips at the later of stages 4 and 5": the test needs the document's selection (stage 4) and its
+ * keys or gap binding (stage 5); it turns green when both exist, so whichever of the two stages
+ * merges second flips it (stage 5 can run beside stage 4).
  *
  * The tests talk to `MultiPageHarness` (see `adapter.tsx`), not to an API that does not exist yet.
  */
@@ -46,6 +51,21 @@ async function drawBothAndSelectTool(): Promise<void> {
 }
 
 describe("one selection across two pages", () => {
+  // Holds today and after: a plain `it`, so a broken mount or a broken pick cannot hide behind the
+  // `it.fails` below (they pass on any thrown error). The mark of page 2 can be picked.
+  it("a rect on each page, and the one on page 2 can be picked", async () => {
+    await drawBothAndSelectTool();
+    const [id1] = hn().pageShapes(1).map((s) => s.id);
+    const [id2] = hn().pageShapes(2).map((s) => s.id);
+    expect(id1).toBeTruthy();
+    expect(id2).toBeTruthy();
+
+    await click(hn(), 2, inside(RECT_2));
+
+    expect(hn().selection().ids).toContain(id2);
+    expect(hn().selection().pages).toContain(2);
+  });
+
   // Stage 4 flips it (two page views of one document share its selection; no keys needed).
   it.fails("A1: drawing a rect on each page leaves exactly one mark selected, the last one", async () => {
     await drawRect(hn(), 1, RECT_1.from, RECT_1.to);
@@ -80,7 +100,8 @@ describe("one selection across two pages", () => {
     expect(hn().selection().pages).toEqual([2]);
   });
 
-  // Stage 5 flips it (the gap click belongs to the document's input binder: `outside`, `gapArea`).
+  // Flips at the later of stages 4 and 5 (the gap click belongs to the document's input binder:
+  // `outside`, `gapArea`, stage 5; the selection it clears is the document's, stage 4).
   it.fails("a click in the gap outside every page clears the selection", async () => {
     await drawBothAndSelectTool();
     await click(hn(), 1, inside(RECT_1));
@@ -95,7 +116,8 @@ describe("one selection across two pages", () => {
     expect(hn().selection().ids).toEqual([]);
   });
 
-  // Stage 5 flips it (Delete is the document's key; today every engine acts on it from window).
+  // Flips at the later of stages 4 and 5 (Delete is the document's key, stage 5, and acts on the
+  // document's one selection, stage 4; today every engine acts on it from window).
   it.fails("A2: Delete with the page 2 mark selected removes only that mark", async () => {
     await drawBothAndSelectTool();
     await click(hn(), 2, inside(RECT_2));
