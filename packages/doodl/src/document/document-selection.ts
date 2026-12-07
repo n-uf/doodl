@@ -35,10 +35,13 @@ export class SelectionModel {
     return new SelectionModel(this.set);
   }
 
-  /** Make the selection exactly `ids`. */
+  /**
+   * Make the selection exactly `ids`. The order is part of the selection (the last id
+   * names the active page), so the same ids in another order are a change.
+   */
   replace(ids: Iterable<string>): boolean {
     const next = new Set(ids);
-    if (sameSet(this.set, next)) return false;
+    if (sameOrder(this.set, next)) return false;
     this.set = next;
     return true;
   }
@@ -86,9 +89,10 @@ export class SelectionModel {
   }
 }
 
-function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function sameOrder(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
-  for (const id of a) if (!b.has(id)) return false;
+  const bi = b.values();
+  for (const id of a) if (id !== bi.next().value) return false;
   return true;
 }
 
