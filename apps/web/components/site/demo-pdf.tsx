@@ -9,16 +9,14 @@
 import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
 import type { PageAnnotationController } from "@n-uf/doodl-react";
 import { usePdfAnnotations } from "@n-uf/doodl-react-pdf";
-import "@/lib/pdf-polyfills-install"; // first: the built-ins older Safari lacks, before pdf.js loads
-import * as pdfComponents from "@n-uf/doodl-react-pdf/components";
+import "@/lib/pdf-polyfills-install"; // the built-ins older Safari lacks, installed before pdf.js is first used
+import { configureDefaultPdfWorker, PdfAnnotationPage, PdfDocument, pdfjs, pdfWorkerCdnUrl } from "@n-uf/doodl-react-pdf/components";
 import { configurePdfWorker } from "@/lib/pdf-runtime";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { JsonView, persistedOnly, styleForTool, TOOLS, Toolbar, useBox } from "./demo-parts";
 
-const { PdfAnnotationPage, PdfDocument } = pdfComponents;
-
 // the pdf.js worker from the version-pinned CDN (with the built-ins where the browser lacks them), set once (as in the studio)
-if (typeof window !== "undefined") configurePdfWorker(pdfComponents);
+if (typeof window !== "undefined") configurePdfWorker({ configureDefaultPdfWorker, pdfWorkerCdnUrl, pdfjs });
 
 const FILE = "/try-doodl-guide.pdf";
 const PAD = 10;

@@ -5,7 +5,7 @@
  * page; scroll view lists every page but only mounts the ones near the viewport (a 122-page file stays light).
  */
 
-import "@/lib/pdf-polyfills-install"; // first: the built-ins older Safari lacks, before pdf.js loads
+import "@/lib/pdf-polyfills-install"; // the built-ins older Safari lacks, installed before pdf.js is first used
 import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
 import { configurePdfWorker } from "@/lib/pdf-runtime";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
