@@ -83,6 +83,25 @@ const touch = (
   });
 
 describe("one gesture lock across two pages", () => {
+  // Holds today and after: a plain `it`. A touch alone draws on page 2, so in the test below the
+  // touch is a working pointer and page 2 stays empty only because of the lock, not because the
+  // touch helper or the page 2 mount is broken (an `it.fails` passes on any thrown error).
+  it("a touch alone draws a rect on page 2", async () => {
+    h = await mountMultiPage({ scale: 1, tool: "rect" });
+
+    await touch("touchStart", 2, { x: 60, y: 60 });
+    await touch("touchMove", 2, { x: 90, y: 90 });
+    await touch("touchMove", 2, { x: 120, y: 110 });
+    await touch("touchEnd", 2, { x: 120, y: 110 });
+    await settle(80);
+
+    expect(hn().pageShapes(1)).toHaveLength(0);
+    expect(hn().pageShapes(2)).toHaveLength(1);
+    const rect = rectsOf(hn(), 2)[0]!;
+    expect(rect.x).toBeCloseTo(60, 0);
+    expect(rect.width).toBeCloseTo(60, 0);
+  });
+
   // Stage 4 flips it (a page view takes the document's lock before it starts a gesture).
   it.fails("a press on page 2 while a draw is under way on page 1 starts nothing", async () => {
     h = await mountMultiPage({ scale: 1, tool: "rect" });
@@ -102,7 +121,7 @@ describe("one gesture lock across two pages", () => {
     const rect = rectsOf(hn(), 1)[0]!;
     expect(rect.x).toBeCloseTo(40, 0);
     expect(rect.width).toBeCloseTo(90, 0);
-    // and the whole thing is one history step
+    // and the selection is the page 1 rect alone
     expect(hn().selection().pages).toEqual([1]);
   });
 

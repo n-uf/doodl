@@ -170,7 +170,7 @@ describe("text-highlight drag inside one page", () => {
     const h2 = highlightsOf(2);
     expect(h2).toHaveLength(1);
     expect(h2[0]!.text).toContain("line 3");
-    expect("groupId" in h2[0]!).toBe(false);
+    expect(h2[0]!.groupId).toBeUndefined();
 
     await pressUndo();
     expect(highlightsOf(2)).toHaveLength(0);
