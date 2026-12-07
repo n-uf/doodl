@@ -18,6 +18,15 @@ export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
+/**
+ * FAQ text for JSON-LD with `<` and `>` written as entities. Google reads an Answer's text as HTML, so a component name
+ * such as `<Doodl />` left raw would be taken for a tag and dropped ("mount , and call exportJSON()"); escaped, it
+ * stays the words the page shows.
+ */
+export function faqText(text: string): string {
+  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function faqJsonLd(page: PageContent) {
   if (page.faq.length === 0) return null;
   return {
@@ -25,8 +34,8 @@ export function faqJsonLd(page: PageContent) {
     "@type": "FAQPage",
     mainEntity: page.faq.map((f) => ({
       "@type": "Question",
-      name: f.question,
-      acceptedAnswer: { "@type": "Answer", text: f.answerText },
+      name: faqText(f.question),
+      acceptedAnswer: { "@type": "Answer", text: faqText(f.answerText) },
     })),
   };
 }
