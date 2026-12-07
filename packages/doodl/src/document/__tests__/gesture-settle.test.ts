@@ -157,3 +157,59 @@ describe("a host transaction that touches the dragged marks settles it as its ow
     expect(t.g.endReason).toBe("cancel");
   });
 });
+
+describe("the settled step has its own origin, so a host that owns undo can tell it apart", () => {
+  const originsOf = (log: unknown[][]) =>
+    log.filter((e) => e[0] === "shapesChange").map((e) => (e[3] as { origin: string }).origin);
+
+  it("\"settle\" on the events and the transaction, whatever settled it; a person's commit stays \"user\"", () => {
+    for (const act of [
+      (t: ReturnType<typeof startMove>) => t.doc.setPageShapes("1", [rect("a", 10), rect("other", 61)]),
+      (t: ReturnType<typeof startMove>) => t.doc.updateShapes([{ id: "a", updates: { width: 33 } as never }]),
+      (t: ReturnType<typeof startMove>) => t.doc.transact("Host", (b) => b.remove("a"), { origin: "host" }),
+    ]) {
+      const t = startMove();
+      const events = record(t.doc, ["shapesChange", "historyChange"]);
+      const origins: string[] = [];
+      t.doc.on("change", (e) => origins.push(e.origin));
+      act(t);
+      expect(originsOf(events.log)[0]).toBe("settle");
+      expect(origins[0]).toBe("settle");
+    }
+    const t = startMove();
+    const events = record(t.doc, ["shapesChange"]);
+    t.g.commit();
+    expect(originsOf(events.log)).toEqual(["user"]);
+  });
+});
+
+describe("removePage with discardShapes cancels a gesture on that page", () => {
+  it("the gesture ends with \"cancel\" and leaves no entry, not a pair", () => {
+    const t = startMove();
+    t.doc.removePage(1, { discardShapes: true });
+    expect(t.g.endReason).toBe("cancel");
+    expect(t.reasons).toEqual(["cancel"]);
+    expect(t.doc.undoCount).toBeLessThanOrEqual(t.entries);
+    expect(t.doc.getPageShapes("1")).toEqual([]);
+  });
+
+  it("a gesture on another page goes on; removePage without discardShapes touches no gesture", () => {
+    const t = startMove();
+    t.doc.removePage(2, { discardShapes: true });
+    expect(t.g.active).toBe(true);
+    t.doc.removePage(3);
+    expect(t.g.active).toBe(true);
+  });
+});
+
+describe("setShapesByPage does not empty the pages it does not list unless asked", () => {
+  it("replaceUnlisted defaults to false: pages load as they arrive", () => {
+    const t = startMove();
+    t.doc.setShapesByPage([["3", [rect("z")]]]);
+    expect(ids(t.doc.getPageShapes("1"))).toEqual(["a", "other"]);
+    expect(ids(t.doc.getPageShapes("2"))).toEqual(["p2"]);
+    expect(t.g.active).toBe(true);
+    t.doc.setShapesByPage([["3", [rect("z")]]], { replaceUnlisted: false });
+    expect(ids(t.doc.getPageShapes("1"))).toEqual(["a", "other"]);
+  });
+});
