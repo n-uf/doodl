@@ -20,6 +20,7 @@
  * Internal: not exported from the package.
  */
 
+import { callHostHook } from "../report-error";
 import type { DrawModifiers, Point } from "../types";
 
 /** A touch or pen press that moves farther than this (CSS px) is not a tap */
@@ -121,7 +122,8 @@ export function createTouchInput(
     cancelPointer();
 
     const point = read(e);
-    callbacks.onPress?.(e, point);
+    // a throw in the host's hook is reported; the press goes on
+    callHostHook(callbacks.onPress, e, point);
     if (isDisabled()) return;
     pointerId = e.pointerId;
     attachWindowEvents();
