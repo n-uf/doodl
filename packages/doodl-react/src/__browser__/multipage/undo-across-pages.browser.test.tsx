@@ -6,14 +6,22 @@
  * that is not mounted still takes part, and keys count only while focus is in the document (or
  * nowhere). Today every page has its own history and listens to the keys on window, so one key
  * press undoes one step per page. (A3 is the page-aware line's S0 test of that name;
- * `two-page.browser.test.tsx` holds its wrapped form. A3 flips at the later of stages 4 and 5, and
- * the stage that flips it removes that wrapper in the same change.)
+ * `two-page.browser.test.tsx` holds its wrapped form. A3 flips at stage 3, and that stage removes
+ * the wrapper in the same change.)
  *
- * Every `it.fails` here flips at the later of stages 4 and 5: the keys are the document's input
- * binder (stage 5), and the history they act on is the document's, which the pages reach through
- * stage 4's views. Stage 4's two-views adapter alone, without keys, cannot flip any of them; stage
- * 5 alone, without the views, cannot either. Whichever of the two merges second flips them (stage 5
- * can run beside stage 4).
+ * A3 flips at stage 3, the key arbiter (one per window, the most recently pressed instance acts on
+ * a key; ruling section 3, RULED.md row 15), before any document exists. Reasoned, it cannot run
+ * before then: the last press is the draw on page 2, so one Ctrl+Z reaches page 2's engine alone
+ * and undoes the page 2 rect, and page 1's rect stays. Today every engine undoes its own step.
+ *
+ * Every other `it.fails` here flips at the later of stages 4 and 5: the keys are the document's
+ * input binder (stage 5), and the history they act on is the document's, which the pages reach
+ * through stage 4's views. Stage 4's two-views adapter alone, without keys, cannot flip any of
+ * them; stage 5 alone, without the views, cannot either. Whichever of the two merges second flips
+ * them (stage 5 can run beside stage 4). The arbiter alone does not flip them: in the undo-order
+ * test the last press stays on page 1, so the second Ctrl+Z goes to page 1's own history and
+ * removes its rect, not page 2's; the Shift-select test needs a two-page selection (stage 4); the
+ * unmounted page's engine is gone, so no key can reach its history.
  */
 
 import { userEvent } from "@vitest/browser/context";
@@ -49,7 +57,7 @@ afterEach(() => {
 });
 
 describe("one history across two pages", () => {
-  // Flips at the later of stages 4 and 5.
+  // Flips at stage 3 (the key arbiter; see the header).
   it.fails("A3: one Ctrl+Z undoes one step, not one per page", async () => {
     await drawRect(hn(), 1, RECT_1.from, RECT_1.to);
     await drawRect(hn(), 2, RECT_2.from, RECT_2.to);
@@ -63,7 +71,8 @@ describe("one history across two pages", () => {
     expect(hn().pageShapes(1)).toHaveLength(1);
   });
 
-  // Flips at the later of stages 4 and 5.
+  // Flips at the later of stages 4 and 5. Not at stage 3: the drag on page 1 is the last press, so
+  // the arbiter sends both undos to page 1 (the second removes page 1's rect, not page 2's).
   it.fails("undo order across pages: the move, then the page 2 rect, then the page 1 rect, one step per key; redo walks back", async () => {
     await drawRect(hn(), 1, RECT_1.from, RECT_1.to);
     await drawRect(hn(), 2, RECT_2.from, RECT_2.to);
