@@ -77,6 +77,21 @@ describe("marks with no page to be on are held", () => {
     expect(doc.pageOf("a")).toBe("9");
   });
 
+  it("a mark with pageId null (or any non-page value) held through options.pageId is saved with that page", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    const nulled = { ...rect("a"), pageId: null } as unknown as DrawShape;
+    expect(doc.setState({ version: 1, shapes: [on("b", "1", 40), nulled] }, { pageId: "9" })).toMatchObject({ unplaced: 1 });
+    const file = doc.exportJSON();
+    expect(saved(doc).map((s) => [s.id, s.pageId])).toEqual([["b", "1"], ["a", "9"]]);
+    const both = createAnnotationDocument({
+      pages: [{ id: "1", width: 100, height: 100 }, { id: "9", width: 100, height: 100 }],
+      warn: () => {},
+    });
+    expect(both.importJSON(file)).toMatchObject({ unplaced: 0 });
+    expect(ids(both.getPageShapes("1"))).toEqual(["b"]);
+    expect(ids(both.getPageShapes("9"))).toEqual(["a"]);
+  });
+
   it("a mark held through options.pageId is saved with that page, and one that named its own page is saved as loaded", () => {
     const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
     expect(doc.setState({ version: 1, shapes: [on("b", "1", 40), rect("a"), on("lost", "7", 5)] }, { pageId: "9" })).toMatchObject({ unplaced: 2 });
