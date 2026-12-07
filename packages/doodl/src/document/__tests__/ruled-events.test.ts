@@ -80,6 +80,43 @@ describe("the event order of a committed change", () => {
   });
 });
 
+describe("historyChange fires whenever the history changed; host syncs fire nothing when equal (section 15 items 1 and 2)", () => {
+  it("a second transaction in a row fires historyChange again, although canUndo does not flip", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")]]);
+    const events = record(doc, ["shapesChange", "change", "selectionChange", "historyChange"]);
+    doc.transact("Add", (b) => b.add("1", rect("b", 40)));
+    expect(events.log.map((e) => e[0])).toEqual(["shapesChange", "change", "historyChange"]);
+  });
+
+  it("an entry dropped at the size limit and a coalesced entry fire it too", () => {
+    const { doc } = makeDoc({ history: { maxEntries: 2 } });
+    addMarks(doc, [["1", rect("a")], ["1", rect("b", 40)]]);
+    const events = record(doc, ["historyChange"]);
+    doc.transact("Add", (b) => b.add("1", rect("c", 70))); // the oldest entry is dropped: still 2 entries
+    expect(events.count("historyChange")).toBe(1);
+
+    const other = makeDoc();
+    addMarks(other.doc, [["1", rect("n", 10)]]);
+    other.doc.select(["n"]);
+    other.doc.command({ nudge: [1, 0] });
+    const nudges = record(other.doc, ["historyChange"]);
+    other.clock.t += 50;
+    other.doc.command({ nudge: [1, 0] }); // merged into the previous entry
+    expect(nudges.count("historyChange")).toBe(1);
+  });
+
+  it("a structurally equal host sync fires nothing, and a host sync records no history", () => {
+    const { doc } = makeDoc();
+    doc.setPageShapes("1", [rect("a"), rect("b")]);
+    const events = record(doc, ["shapesChange", "change", "selectionChange", "historyChange"]);
+    expect(doc.setPageShapes("1", [rect("a"), rect("b")])).toBe(false);
+    expect(events.log).toEqual([]);
+    doc.setPageShapes("1", [rect("a")]);
+    expect(events.log.map((e) => e[0])).toEqual(["shapesChange", "change"]);
+  });
+});
+
 describe("inside any handler the document already shows the new state", () => {
   it("after a transaction, an undo and a redo, every handler sees the final shapes, selection and canUndo()", () => {
     const { doc } = makeDoc();
@@ -92,6 +129,30 @@ describe("inside any handler the document already shows the new state", () => {
       expect(seen.length, label).toBeGreaterThan(0);
       for (const [name, state] of seen) expect(state, `${label}: ${name}`).toEqual(final);
     }
+  });
+});
+
+describe("undo and redo put a mark back at the index its patch recorded, clamped to the list (section 15 item 4)", () => {
+  it("a redone add and an undone removal; an untracked mark stays where it is", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")], ["1", rect("b", 40)]]); // "b" recorded at index 1
+    doc.setPageShapes("1", [...doc.getPageShapes("1"), rect("host", 70)]); // a host edit, no step
+    doc.undo(); // the add of "b"
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a", "host"]);
+    doc.redo();
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a", "b", "host"]);
+
+    doc.setPageShapes("1", [...doc.getPageShapes("1"), rect("bd", 90, 10, 5, 5, { behavior: "backdrop" })]);
+    doc.undo();
+    doc.redo();
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a", "b", "host", "bd"]);
+
+    // clamped: the recorded index is past the end of what is left
+    doc.select(["host"]);
+    doc.deleteSelected(); // "host" recorded at index 2
+    doc.setPageShapes("1", [rect("a")]);
+    doc.undo();
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a", "host"]);
   });
 });
 
@@ -133,6 +194,32 @@ describe("listeners are isolated", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       // each error once (the first listener threw on each of the two pages)
       expect(reported).toEqual([first, first, second]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Section 15 item 6: where `reportError` is missing, each error is re-thrown in its own queueMicrotask. The
+  // callbacks are collected so they do not throw into the runner.
+  it.fails("with no reportError, every error is re-thrown in its own queueMicrotask (flips at stage 2)", () => {
+    vi.stubGlobal("reportError", undefined);
+    const queued: Array<() => void> = [];
+    vi.stubGlobal("queueMicrotask", (callback: () => void) => queued.push(callback));
+    try {
+      const { doc } = makeDoc();
+      const first = new Error("first");
+      const second = new Error("second");
+      doc.on("shapesChange", () => {
+        throw first;
+      });
+      doc.on("change", () => {
+        throw second;
+      });
+      expect(() => doc.transact("Add", (b) => b.add("1", rect("a")))).not.toThrow();
+      expect(doc.getAllShapes()).toHaveLength(1);
+      expect(queued).toHaveLength(2);
+      expect(queued[0]).toThrow(first);
+      expect(queued[1]).toThrow(second);
     } finally {
       vi.unstubAllGlobals();
     }
