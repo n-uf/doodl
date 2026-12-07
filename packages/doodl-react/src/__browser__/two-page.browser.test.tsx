@@ -3,13 +3,12 @@
  *
  * Every PDF page builds its own complete drawing engine, so with two pages
  * mounted selection, history and the keyboard are per page, not per document.
- * A1-A5 state what a document-level engine must do. A1 fails today, so it
- * wraps only its target assertions in `expect(() => { ... }).toThrow(/expected/)`
+ * A1-A5 state what a document-level engine must do. A1 failed here, so it
+ * wrapped only its target assertions in `expect(() => { ... }).toThrow(/expected/)`
  * (only an assertion failure counts, and only assertions the named bug breaks
- * sit inside): setup and preconditions run normally, and a harness error
- * (missing canvas, timeout, a precondition that does not hold) turns the test
- * red instead of passing as an expected failure. When the rework lands, the
- * wrapper comes off and the assertions stand alone: A1 at engine stage 4.
+ * sit inside) until engine stage 4: this fixture stays one engine per page, so
+ * stage 4 moved A1 out, as a plain test on two page views of one document, to
+ * `multipage/cross-page-selection`.
  * A2 and A3 were wrapped the same way until engine stage 3, the key arbiter
  * (the most recently pressed instance acts on a key: the last press is on
  * page 2 in both, so only page 2's engine acts); stage 3 moved them out, as
@@ -22,8 +21,7 @@
  * controller getters and the layers' `onShapesChange` notifications.
  *
  * See also `multipage/` (engine stage 0a): the same A1-A3, and the rest of the
- * multi-page target, as `it.fails` against a test adapter. The stage that
- * flips A1 (stage 4) there removes its wrapper here, in the same change.
+ * multi-page target, against a test adapter (`it.fails` until their stage).
  */
 
 import { userEvent } from "@vitest/browser/context";
@@ -223,21 +221,10 @@ describe("harness sanity (must pass today)", () => {
 });
 
 describe("two pages mounted: today's per-page-engine bugs", () => {
-  // A1: selection is per page engine, so both marks stay selected.
-  it("A1: drawing a rect on each page leaves exactly one mark selected", async () => {
-    await drawRect(1, RECT_1.from, RECT_1.to);
-    await drawRect(2, RECT_2.from, RECT_2.to);
-
-    expect(shapesOf(1)).toHaveLength(1);
-    expect(shapesOf(2)).toHaveLength(1);
-    expect(selectedOf(2)).toHaveLength(1);
-    // Engine stage 4: remove the wrapper; the assertions stay.
-    expect(() => {
-      expect(selectedOf(1)).toEqual([]);
-      expect(selectedOf(1).length + selectedOf(2).length).toBe(1);
-    }).toThrow(/expected/);
-  });
-
+  // A1 (a rect drawn on each page leaves exactly one mark selected) was here as a wrapped test until
+  // engine stage 4: this fixture is one engine per page, which stays the bug it repro'd. It is a plain
+  // test on two page views of one document in `multipage/`: `cross-page-selection` A1.
+  //
   // A2 and A3 (Delete and Ctrl+Z reach the page that was pressed last, not every page) were here as wrapped
   // tests until engine stage 3, the key arbiter. They are plain tests in `multipage/` now:
   // `cross-page-selection` A2 and `undo-across-pages` A3.

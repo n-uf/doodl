@@ -102,8 +102,8 @@ describe("one gesture lock across two pages", () => {
     expect(rect.width).toBeCloseTo(60, 0);
   });
 
-  // Stage 4 flips it (a page view takes the document's lock before it starts a gesture).
-  it.fails("a press on page 2 while a draw is under way on page 1 starts nothing", async () => {
+  // Flipped at stage 4 (a page view takes the document's lock before it starts a gesture).
+  it("a press on page 2 while a draw is under way on page 1 starts nothing", async () => {
     h = await mountMultiPage({ scale: 1, tool: "rect" });
 
     await mouse("mousePressed", 1, { x: 40, y: 40 });

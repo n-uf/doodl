@@ -68,8 +68,8 @@ describe("one selection across two pages", () => {
     expect(hn().selection().pages).toContain(2);
   });
 
-  // Stage 4 flips it (two page views of one document share its selection; no keys needed).
-  it.fails("A1: drawing a rect on each page leaves exactly one mark selected, the last one", async () => {
+  // Flipped at stage 4 (two page views of one document share its selection; no keys needed).
+  it("A1: drawing a rect on each page leaves exactly one mark selected, the last one", async () => {
     await drawRect(hn(), 1, RECT_1.from, RECT_1.to);
     await drawRect(hn(), 2, RECT_2.from, RECT_2.to);
 
@@ -79,8 +79,8 @@ describe("one selection across two pages", () => {
     expect(hn().selection().pages).toEqual([2]);
   });
 
-  // Stage 4 flips it.
-  it.fails("clicking a mark on page 1 selects only it, the mark of page 2 is deselected", async () => {
+  // Flipped at stage 4.
+  it("clicking a mark on page 1 selects only it, the mark of page 2 is deselected", async () => {
     await drawBothAndSelectTool();
     const [id1] = hn().pageShapes(1).map((s) => s.id);
 
@@ -90,8 +90,8 @@ describe("one selection across two pages", () => {
     expect(hn().selection().pages).toEqual([1]);
   });
 
-  // Stage 4 flips it.
-  it.fails("select on page 1, then on page 2: one mark is selected, the second pick", async () => {
+  // Flipped at stage 4.
+  it("select on page 1, then on page 2: one mark is selected, the second pick", async () => {
     await drawBothAndSelectTool();
     const [id2] = hn().pageShapes(2).map((s) => s.id);
 
@@ -134,8 +134,8 @@ describe("one selection across two pages", () => {
     expect(hn().pageShapes(1)).toHaveLength(1);
   });
 
-  // Stage 4 flips it.
-  it.fails("a Shift-pick on the other page adds to the selection: one mark on each page", async () => {
+  // Flipped at stage 4.
+  it("a Shift-pick on the other page adds to the selection: one mark on each page", async () => {
     await drawBothAndSelectTool();
     await click(hn(), 1, inside(RECT_1));
     await userEvent.keyboard("{Shift>}");
