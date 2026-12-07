@@ -170,6 +170,18 @@ export interface DoodlOptions {
    */
   touch?: boolean;
   /**
+   * Called at every primary press on the canvas (the mouse's left button, and
+   * a finger or pen with `touch` on), before the instance reads the press.
+   * What the hook changes (`setTool`, `select`, `setShapes`) is what this very
+   * press sees: a host can switch to a drawing tool so the press draws, or
+   * select the mark under the pointer so the press drags it. `point` is in
+   * shape coordinates, as the press is read. `event.preventDefault()` keeps
+   * the focus where it is and does not stop the press; destroying the instance
+   * in the hook ends it. With this hook a host never depends on the order of
+   * its own listeners and the instance's.
+   */
+  onBeforePress?: (event: MouseEvent, point: Point) => void;
+  /**
    * Allow activation-frame `ping()` animation (default: true).
    * When false, `ping()` is a no-op (locate/select still work).
    */
@@ -384,6 +396,7 @@ export class Doodl {
     this._mouseDriver = new MouseDriver(
       canvas,
       {
+        onPress: options.onBeforePress,
         onStart: this._handleMouseStart.bind(this),
         onMove: this._handleMouseMove.bind(this),
         onEnd: this._handleMouseEnd.bind(this),
