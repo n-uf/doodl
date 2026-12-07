@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { addMarks, fakeView, makeDoc, record, rect } from "./helpers";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addMarks, collectReportedErrors, fakeView, makeDoc, record, rect } from "./helpers";
 
-// TODAY'S RULE: the first listener error is rethrown to the caller after every event was delivered. The ruling
-// (n-uf/doodl#95, section 14 item 9) changes it: nothing is thrown to the caller, each error is re-thrown
-// asynchronously. The three tests below that expect a synchronous throw retire at stage 2, which flips the ruled
-// `it.fails` in ruled-events.test.ts. That every event is delivered and the state kept stays true.
-describe("a throwing listener never drops the rest of a commit's events", () => {
-  it("TODAY (retires at stage 2): delivers every event, rethrows the first error once, keeps the state", () => {
+let reported: ReturnType<typeof collectReportedErrors>;
+beforeEach(() => {
+  reported = collectReportedErrors();
+});
+afterEach(() => {
+  reported.restore();
+});
+
+describe("listener isolation: each listener is called on its own", () => {
+  it("a throwing listener stops no other listener and no later event, and its error is reported", () => {
     const { doc } = makeDoc();
     const events = record(doc, ["shapesChange", "change", "selectionChange", "historyChange"]);
     let secondShapesListenerRan = 0;
@@ -20,50 +24,113 @@ describe("a throwing listener never drops the rest of a commit's events", () => 
       throw new Error("second");
     });
 
-    let thrown: unknown;
-    try {
+    // the call itself does not throw
+    expect(() =>
       doc.transact("Add", (b) => {
         b.add("1", rect("a"));
         b.add("2", rect("b"));
         b.select(["a"]);
-      });
-    } catch (e) {
-      thrown = e;
-    }
-    expect((thrown as Error).message).toBe("first");
+      })
+    ).not.toThrow();
+
     // both pages' shapesChange reached the second listener, and the later events fired
     expect(secondShapesListenerRan).toBe(2);
     expect(events.count("shapesChange")).toBe(2);
     expect(events.count("change")).toBe(1);
     expect(events.count("selectionChange")).toBe(1);
     expect(events.count("historyChange")).toBe(1);
-    // the commit is applied and the next one starts clean (no stale errors)
+    // every error is reported, in the order the listeners threw: two for the two
+    // pages' shapesChange, one for change
+    expect(reported.errors.map((e) => (e as Error).message)).toEqual(["first", "first", "second"]);
+    // the commit is applied and the next one starts clean
     expect(doc.getAllShapes()).toHaveLength(2);
     expect(doc.canUndo()).toBe(true);
+    reported.errors.length = 0;
+    doc.undo();
+    expect(reported.errors.map((e) => (e as Error).message)).toEqual(["first", "first", "second"]);
   });
 
-  it("TODAY (retires at stage 2): a throwing selectionChange listener does not skip the activePageChange", () => {
+  it("reports through a microtask that throws when there is no reportError", async () => {
+    reported.restore();
+    const g = globalThis as { reportError?: unknown };
+    const saved = g.reportError;
+    delete g.reportError;
+    const microtasks: (() => void)[] = [];
+    const originalQueue = globalThis.queueMicrotask;
+    globalThis.queueMicrotask = (fn) => {
+      microtasks.push(fn);
+    };
+    try {
+      const { doc } = makeDoc();
+      doc.on("toolChange", () => {
+        throw new Error("late");
+      });
+      expect(() => doc.setTool("rect")).not.toThrow();
+      // not yet thrown: it is queued for after the call
+      expect(microtasks).toHaveLength(1);
+      expect(() => microtasks[0]?.()).toThrow("late");
+    } finally {
+      globalThis.queueMicrotask = originalQueue;
+      if (saved !== undefined) g.reportError = saved;
+      reported = collectReportedErrors();
+    }
+  });
+
+  it("a throwing selectionChange listener does not skip the activePageChange", () => {
     const { doc } = makeDoc();
     addMarks(doc, [["2", rect("a2")]]);
     const events = record(doc, ["activePageChange"]);
     doc.on("selectionChange", () => {
       throw new Error("sel");
     });
-    expect(() => doc.click({ kind: "shape", id: "a2" })).toThrow("sel");
+    expect(doc.click({ kind: "shape", id: "a2" })).toBe(true);
     expect(events.count("activePageChange")).toBe(1);
     expect(doc.getSelection().ids).toEqual(["a2"]);
+    expect((reported.errors[0] as Error).message).toBe("sel");
   });
 
-  it("TODAY (retires at stage 2): a throwing undo listener still emits historyChange and historyApplied", () => {
+  it("a throwing undo listener still emits historyChange and historyApplied", () => {
     const { doc } = makeDoc();
     addMarks(doc, [["1", rect("a")]]);
     const events = record(doc, ["historyChange", "historyApplied"]);
     doc.on("shapesChange", () => {
       throw new Error("boom");
     });
-    expect(() => doc.undo()).toThrow("boom");
+    expect(doc.undo()).toBe(true);
     expect(events.count("historyChange")).toBe(1);
     expect(events.count("historyApplied")).toBe(1);
+    expect((reported.errors[0] as Error).message).toBe("boom");
+  });
+
+  it("a view whose invalidate throws does not stop the other views or the events", () => {
+    const { doc } = makeDoc();
+    const bad = fakeView();
+    const good = fakeView();
+    doc.attachView("1", bad);
+    doc.attachView("1", good);
+    bad.invalidate = () => {
+      throw new Error("view");
+    };
+    // attaching invalidated once already: count from here
+    good.invalidations = 0;
+    const events = record(doc, ["shapesChange"]);
+    doc.transact("Add", (b) => b.add("1", rect("a")));
+    expect(good.invalidations).toBe(1);
+    expect(events.count("shapesChange")).toBe(1);
+    expect((reported.errors[0] as Error).message).toBe("view");
+  });
+
+  it("a listener may remove itself or another while the event runs", () => {
+    const { doc } = makeDoc();
+    const seen: string[] = [];
+    const off = doc.on("toolChange", () => {
+      seen.push("a");
+      off();
+    });
+    doc.on("toolChange", () => seen.push("b"));
+    doc.setTool("rect");
+    doc.setTool("select");
+    expect(seen).toEqual(["a", "b", "b"]);
   });
 });
 

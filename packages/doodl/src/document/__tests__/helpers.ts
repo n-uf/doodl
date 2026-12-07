@@ -92,3 +92,24 @@ export function addMarks(
     doc.transact("Add", (tx) => tx.add(pageId, shape));
   }
 }
+
+/**
+ * Collect the errors the document reports for a throwing listener (it throws them
+ * again outside the call: `reportError`, or a microtask). Call `restore()` after.
+ */
+export function collectReportedErrors() {
+  const g = globalThis as { reportError?: (e: unknown) => void };
+  const had = Object.prototype.hasOwnProperty.call(g, "reportError");
+  const original = g.reportError;
+  const errors: unknown[] = [];
+  g.reportError = (e) => {
+    errors.push(e);
+  };
+  return {
+    errors,
+    restore() {
+      if (had) g.reportError = original;
+      else delete g.reportError;
+    },
+  };
+}
