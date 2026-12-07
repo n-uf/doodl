@@ -5,11 +5,10 @@
  * latest step wherever it was made, steps undo in the order they were made across pages, a page
  * that is not mounted still takes part, and keys count only while focus is in the document (or
  * nowhere). Today every page has its own history and listens to the keys on window, so one key
- * press undoes one step per page. (A3 is the page-aware line's S0 test of that name;
- * `two-page.browser.test.tsx` holds its wrapped form. A3 flips at stage 3, and that stage removes
- * the wrapper in the same change.)
+ * press undoes one step per page. (A3 is the page-aware line's S0 test of that name. It flipped at
+ * stage 3, which also removed its wrapped form from `two-page.browser.test.tsx`.)
  *
- * A3 flips at stage 3, the key arbiter (one per window, the most recently pressed instance acts on
+ * A3 flipped at stage 3, the key arbiter (one per window, the most recently pressed instance acts on
  * a key; ruling section 3, RULED.md row 15), before any document exists. Reasoned, it cannot run
  * before then: the last press is the draw on page 2, so one Ctrl+Z reaches page 2's engine alone
  * and undoes the page 2 rect, and page 1's rect stays. Today every engine undoes its own step.
@@ -57,8 +56,8 @@ afterEach(() => {
 });
 
 describe("one history across two pages", () => {
-  // Flips at stage 3 (the key arbiter; see the header).
-  it.fails("A3: one Ctrl+Z undoes one step, not one per page", async () => {
+  // Flipped at stage 3 (the key arbiter; see the header).
+  it("A3: one Ctrl+Z undoes one step, not one per page", async () => {
     await drawRect(hn(), 1, RECT_1.from, RECT_1.to);
     await drawRect(hn(), 2, RECT_2.from, RECT_2.to);
     expect(hn().pageShapes(1)).toHaveLength(1);
