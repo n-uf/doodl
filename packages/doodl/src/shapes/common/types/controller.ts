@@ -57,6 +57,13 @@ export interface ControllerAction<TShape = { id: string }> {
   preview?: TShape | null;
   /** Clear preview */
   clearPreview?: boolean;
+  /**
+   * What a Select press landed on, as a selection click: the topmost selectable
+   * shape under it, or `null` for bare paper. Set only when the press engaged
+   * no handle and no vertex, so a host that applies selections by its own rules
+   * (one selection across pages) reads it instead of hit-testing again.
+   */
+  selectionClick?: { id: string | null };
 }
 
 // =============================================================================
