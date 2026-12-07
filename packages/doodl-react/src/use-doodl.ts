@@ -71,6 +71,36 @@ export interface UseDoodlOptions
    * synced afterwards.
    */
   keyboard?: boolean;
+  /**
+   * Touch and pen input (default: true), the core's `touch` option: `false`
+   * leaves touch and pen alone (no pointer or touch listener, no `touch-action`
+   * on the canvas), for a host with its own touch handling. It is read when the
+   * instance is created (at mount), not synced afterwards: the core has no
+   * setter, so a later change does nothing.
+   */
+  touch?: boolean;
+  /**
+   * Merge overlapping text highlight rects (default: true), the core's
+   * `mergeHighlights` option. It is read when the instance is created (at
+   * mount), not synced afterwards: the core has no setter, so a later change
+   * does nothing.
+   */
+  mergeHighlights?: boolean;
+  /**
+   * The thinnest a stroke is drawn, in CSS pixels on screen (default 0: no
+   * floor), the core's `minStrokePx` option. It is display only: stored stroke
+   * widths and the saved state are untouched. It is applied at mount and a
+   * later change is applied to the live instance (`setMinStrokePx`), so the
+   * marks are redrawn at once; `undefined` or 0 removes the floor.
+   */
+  minStrokePx?: number;
+  /**
+   * Rendering and performance configuration, the core's `performanceConfig`
+   * option (pixel ratio cap, image smoothing, dirty rects, spatial index, and
+   * so on). It is read when the instance is created (at mount), not synced
+   * afterwards, so an inline object literal does no harm.
+   */
+  performanceConfig?: DoodlOptions["performanceConfig"];
   /** Initial shapes */
   initialShapes?: DrawShape[];
   /**
@@ -165,6 +195,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     scale,
     readOnly,
     keyboard,
+    touch,
+    mergeHighlights,
+    minStrokePx,
+    performanceConfig,
     enablePing,
     defaultActivationAnimation,
     selectionOptions,
@@ -197,6 +231,8 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onStyleChangeRef = useRef(onStyleChange);
   const onTextStyleChangeRef = useRef(onTextStyleChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  // The `minStrokePx` the instance has (set at creation and on each sync)
+  const appliedMinStrokePxRef = useRef(minStrokePx);
   // The text style the instance starts with (the prop at mount)
   const initialTextStyleRef = useRef(textStyleProp);
 
@@ -268,6 +304,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       scale,
       readOnly,
       keyboard,
+      touch,
+      mergeHighlights,
+      minStrokePx,
+      performanceConfig,
       enablePing,
       defaultActivationAnimation,
       textLayer: textLayerRef.current ?? undefined,
@@ -275,6 +315,9 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       clampInput,
       boundsPolicy,
     });
+    // What `minStrokePx` the instance was created with (the sync effect below
+    // sends only a change)
+    appliedMinStrokePxRef.current = minStrokePx;
 
     // Sizing. The buffer is sized before any shape is set: the bounds policy
     // enforces shapes against the canvas size, so loading them into the default
@@ -470,6 +513,15 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       doodlRef.current?.setReadOnly(readOnly);
     }
   }, [readOnly]);
+
+  // Sync minStrokePx. The core takes `undefined` as "no floor", so going back to
+  // undefined clears it. Only a change is sent (the instance already has the
+  // value it was created with, and the setter re-indexes every shape).
+  useEffect(() => {
+    if (appliedMinStrokePxRef.current === minStrokePx) return;
+    appliedMinStrokePxRef.current = minStrokePx;
+    doodlRef.current?.setMinStrokePx(minStrokePx);
+  }, [minStrokePx]);
 
   // Sync enablePing
   useEffect(() => {
