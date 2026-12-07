@@ -361,7 +361,7 @@ a plain test pins an event list or an index that the ruled order changes, `byEng
 
 The createDoodl bundle (the old class) grows from 33,354 B (stage 5) to 33,432 B (budget 33,500 B): the press hook,
 `selectionClick` and frames on demand. Measured as if flipped (createDoodl on the facade, as `api-report.mjs`
-measures it) it is 46,489 B with no trace of the old class; doodl-notes' embed.js is 82,257 B today and 94,881 B
+measures it) it is 46,611 B with no trace of the old class; doodl-notes' embed.js is 82,261 B today and 95,001 B
 flipped (budget 100,000 B). 6b has to settle the createDoodl budget for the flipped size.
 
 New options (only `onBeforePress` is on the public `DoodlOptions` type):
