@@ -36,7 +36,7 @@ describe("what makes an undo step", () => {
     const { doodl } = make();
     const steps = (): number => {
       let n = 0;
-      let snapshot = doodl.getAllShapes();
+      const snapshot = doodl.getAllShapes();
       while (doodl.undo()) n++;
       // put it all back for the next count
       while (doodl.redo());
