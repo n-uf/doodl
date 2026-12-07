@@ -77,6 +77,38 @@ describe("marks with no page to be on are held", () => {
     expect(doc.pageOf("a")).toBe("9");
   });
 
+  it("a mark held through options.pageId is saved with that page, and one that named its own page is saved as loaded", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    expect(doc.setState({ version: 1, shapes: [on("b", "1", 40), rect("a"), on("lost", "7", 5)] }, { pageId: "9" })).toMatchObject({ unplaced: 2 });
+    const file = doc.exportJSON();
+    const out = saved(doc);
+    expect(out.map((s) => [s.id, s.pageId])).toEqual([["b", "1"], ["a", "9"], ["lost", "7"]]);
+    // a reload into pages 1 and 9, with no option, puts a on page 9
+    const both = createAnnotationDocument({
+      pages: [{ id: "1", width: 100, height: 100 }, { id: "9", width: 100, height: 100 }],
+      warn: () => {},
+    });
+    expect(both.importJSON(file)).toMatchObject({ unplaced: 1 });
+    expect(ids(both.getPageShapes("1"))).toEqual(["b"]);
+    expect(ids(both.getPageShapes("9"))).toEqual(["a"]);
+    // a save of a document that has drawn on page 1 since: the held marks stay where they stood
+    doc.setPageShapes("1", [...doc.getPageShapes("1"), rect("c", 80)]);
+    expect(saved(doc).map((s) => [s.id, s.pageId])).toEqual([["b", "1"], ["a", "9"], ["lost", "7"], ["c", "1"]]);
+    // a mark held with no page at all stays without one
+    const none = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }, { id: "2", width: 100, height: 100 }], warn: () => {} });
+    none.setState({ version: 1, shapes: [rect("loose"), on("b", "1")] });
+    expect(saved(none).find((s) => s.id === "loose")).not.toHaveProperty("pageId");
+  });
+
+  it("a page whose id is the empty string does not take the marks that have no page", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }, { id: "2", width: 100, height: 100 }], warn: () => {} });
+    expect(doc.setState({ version: 1, shapes: [rect("loose"), on("b", "1")] }).unplaced).toBe(1);
+    doc.definePage("", { width: 100, height: 100 });
+    expect(doc.getShape("loose")).toBeUndefined();
+    expect(doc.getPageShapes("")).toEqual([]);
+    expect(saved(doc).find((s) => s.id === "loose")).not.toHaveProperty("pageId");
+  });
+
   it("the only page counts registered pages: a removed page that still holds marks does not", () => {
     const { doc } = makeDoc();
     addMarks(doc, [["2", rect("keep")]]);
