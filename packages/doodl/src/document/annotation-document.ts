@@ -11,6 +11,7 @@
 import { getShapeBounds } from "../shapes/common/dispatch";
 import type { DrawShape } from "../shapes/common/types/shape";
 import { createPolygonShape } from "../shapes/polygon/types";
+import { DEFAULT_TEXT_TOOL_STYLE, mergeTextStyle, type TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
 import { isDeletable, isSelectable, isTracked } from "../types/behavior";
 import type { Bounds, Point } from "../types/geometry";
@@ -443,6 +444,7 @@ export class AnnotationDocument {
 
   private _tool: DrawTool;
   private _style: ShapeStyle;
+  private _textStyle: TextStyle;
   private _readOnly: boolean;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
@@ -456,6 +458,7 @@ export class AnnotationDocument {
   constructor(options: AnnotationDocumentOptions = {}) {
     this._tool = options.tool ?? "select";
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
+    this._textStyle = mergeTextStyle(DEFAULT_TEXT_TOOL_STYLE, options.textStyle);
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
     if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
@@ -673,6 +676,27 @@ export class AnnotationDocument {
     if (style === this._style) return;
     this._style = style;
     this.emit("styleChange", style);
+  }
+
+  /** The text style for new text. The same object is returned until it changes. */
+  get textStyle(): Readonly<TextStyle> {
+    return this._textStyle;
+  }
+
+  /**
+   * Change the text style for new text (font family, size, weight, style, alignment,
+   * colour, opacity), as `Doodl.setTextStyle` does: a partial merged into the current
+   * style, invalid values ignored, `color: undefined` making new text follow the fill
+   * again. It never touches marks already placed (change those with `updateShapes`).
+   * Fires `textStyleChange` only when something changed.
+   */
+  setTextStyle(style: Partial<TextStyle>): void {
+    const prev = this._textStyle;
+    const next = mergeTextStyle(prev, style);
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+    if (![...keys].some((k) => prev[k as keyof TextStyle] !== next[k as keyof TextStyle])) return;
+    this._textStyle = next;
+    this.emit("textStyleChange", next);
   }
 
   get readOnly(): boolean {

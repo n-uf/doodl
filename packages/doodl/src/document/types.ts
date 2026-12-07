@@ -7,6 +7,7 @@
  */
 
 import type { DrawShape } from "../shapes/common/types/shape";
+import type { TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
 import type { Bounds, Point } from "../types/geometry";
 import type { ShapeStyle } from "../types/style";
@@ -283,7 +284,8 @@ export interface DocumentEvents {
   historyApplied: (event: HistoryAppliedEvent) => void;
   toolChange: (tool: DrawTool) => void;
   styleChange: (style: ShapeStyle) => void;
-  readOnlyChange: (readOnly: boolean) => void;
+  /** The text style for new text changed (`setTextStyle`). */
+  textStyleChange: (style: Readonly<TextStyle>) => void;  readOnlyChange: (readOnly: boolean) => void;
   activePageChange: (pageId: PageId | null) => void;
   gestureChange: (gesture: GestureInfo | null) => void;
   /** Optional live working copy of a gesture, without history. */
@@ -398,6 +400,11 @@ export interface AnnotationDocumentOptions {
   initialShapes?: Iterable<readonly [PageIdInput, readonly DrawShape[]]>;
   tool?: DrawTool;
   style?: ShapeStyle;
+  /**
+   * The text style for new text, read like `Doodl`'s `initialTextStyle` (a partial
+   * over `DEFAULT_TEXT_TOOL_STYLE`; invalid values are ignored).
+   */
+  textStyle?: Partial<TextStyle>;
   readOnly?: boolean;
   /**
    * The undo history: its options, or `false` for a host that keeps its own undo.
