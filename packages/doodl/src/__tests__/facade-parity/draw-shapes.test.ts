@@ -293,6 +293,9 @@ describe("shapes with no drawing tool come in through the API", () => {
     doodl.addShape(hl("h2", 40, "second")); // overlaps h1, and lies to its right
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["h2"]);
     expect(lastShape(doodl)).toMatchObject({ text: "first second", textStale: true, rects: [{ x: 10, y: 10, width: 80, height: 12 }] });
+    // the merge itself stays: the new highlight's id, one undo step per addShape
+    expect(doodl.undo()).toBe(true);
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["h1"]);
   });
 
   // RULED (flips at stage 7; section 14 item 7, section 4 rule 1): with a text layer the merged mark re-reads its
@@ -301,15 +304,20 @@ describe("shapes with no drawing tool come in through the API", () => {
     const { doodl } = make({ textLayer: mountTextLayer("hello brave new world") });
     const hl = (id: string, x: number, width: number, text: string): never =>
       ({ id, type: "text-highlight", rects: [{ x, y: 0, width, height: 20 }], text, style: {} }) as never;
-    doodl.addShape(hl("h1", 0, 50, "hello")); // chars 0..5
-    doodl.addShape(hl("h2", 40, 60, "second")); // chars 4..10: overlaps h1
+    doodl.addShape(hl("h1", 0, 50, "hello")); // x 0..50: chars 0..4 ("hello")
+    doodl.addShape(hl("h2", 40, 70, "second")); // x 40..110: chars 4..10 ("o brave"), overlaps h1
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["h2"]);
-    expect(lastShape(doodl)).toMatchObject({ text: "hello brave" });
+    // merged x 0..110 = chars 0..10, read char by char: "hello brave"
+    expect(lastShape(doodl)).toMatchObject({ text: "hello brave", rects: [{ x: 0, y: 0, width: 110, height: 20 }] });
     expect(lastShape(doodl).textStale).toBeUndefined();
+    // one undo step per addShape, merged or not (as the TODAY test below)
+    expect(doodl.undo()).toBe(true);
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["h1"]);
   });
 
-  // TODAY. Retires at stage 7 (the text order of a merge, section 14 item 7): the id, the joined rects and the one
-  // undo step per addShape stay.
+  // TODAY. Retires at stage 7 (the text order of a merge, section 14 item 7). What does not change with it, the
+  // merged id, the joined rects and one undo step per addShape, is also checked by the two RULED tests above. "Apart
+  // they stay two" is only here, so the stage 7 change keeps that part of this test (rewritten, not deleted).
   test("TODAY (retires at stage 7): overlapping text highlights merge into the new one (its id, its text, the joined rects); apart they stay two", () => {
     const { doodl } = make();
     const hl = (id: string, x: number, text: string): never =>
