@@ -99,11 +99,14 @@ export class DoodlNext implements DoodlApi {
    * `pageId`), so what goes out is what came in.
    */
   private _hostPageIds = new Map<string, unknown>();
+  /** Bumped at every change of `_hostPageIds`: part of `getAllShapes`' cache key. */
+  private _pageIdsVersion = 0;
   /** A Select drag showed its working copies (`shapesChange` per move): a cancel puts them back. */
   private _dragShown = false;
   private _out: {
     base: readonly DocShape[];
     working: readonly DocShape[] | null;
+    pageIds: number;
     list: DrawShape[];
   } | null = null;
 
@@ -138,7 +141,7 @@ export class DoodlNext implements DoodlApi {
       onBeforePress: options.onBeforePress,
       onDragPreview: () => {
         this._dragShown = true;
-        this._emit("shapesChange", this.getAllShapes());
+        this._emitShapes();
       },
     });
 
@@ -152,7 +155,7 @@ export class DoodlNext implements DoodlApi {
     }
 
     this._off.push(
-      doc.on("shapesChange", () => this._emit("shapesChange", this.getAllShapes())),
+      doc.on("shapesChange", () => this._emitShapes()),
       doc.on("change", () => this._emitStateChange()),
       doc.on("selectionChange", (e) => this._emit("selectionChange", [...e.ids])),
       doc.on("historyChange", (h) =>
@@ -178,7 +181,7 @@ export class DoodlNext implements DoodlApi {
     const shown = this._dragShown;
     this._dragShown = false;
     if (shown && reason === "cancel") {
-      this._emit("shapesChange", this.getAllShapes());
+      this._emitShapes();
       this._emitStateChange();
     }
   }
@@ -204,12 +207,24 @@ export class DoodlNext implements DoodlApi {
   /** A host shape as the document stores it: its `pageId` noted and left out. */
   private _in(shape: DrawShape): DrawShape {
     if (!hasOwnPageId(shape)) {
-      this._hostPageIds.delete(shape.id);
+      this._notePageId(shape.id, false);
       return shape;
     }
     const { pageId, ...bare } = shape;
-    this._hostPageIds.set(shape.id, pageId);
+    this._notePageId(shape.id, true, pageId);
     return bare as DrawShape;
+  }
+
+  /** Note (or forget) the host's `pageId` of a shape. */
+  private _notePageId(id: string, has: boolean, pageId?: unknown): void {
+    const ids = this._hostPageIds;
+    if (has) {
+      if (ids.has(id) && Object.is(ids.get(id), pageId)) return;
+      ids.set(id, pageId);
+    } else if (!ids.delete(id)) {
+      return;
+    }
+    this._pageIdsVersion += 1;
   }
 
   /** A document mark as the host sees it: the document's page tag out, the host's back. */
@@ -274,8 +289,11 @@ export class DoodlNext implements DoodlApi {
     const base = this._page();
     const g = this._doc.gesture;
     const working = g && g.pageId === MAIN && g.shapes.length > 0 ? g.shapes : null;
+    const pageIds = this._pageIdsVersion;
     const cache = this._out;
-    if (cache && cache.base === base && cache.working === working) return [...cache.list];
+    if (cache && cache.base === base && cache.working === working && cache.pageIds === pageIds) {
+      return [...cache.list];
+    }
     let marks: readonly DocShape[] = base;
     if (working) {
       // a draw's new marks are a preview; only the marks it changes show
@@ -283,7 +301,7 @@ export class DoodlNext implements DoodlApi {
       marks = base.map((s) => byId.get(s.id) ?? s);
     }
     const list = marks.map((s) => this._toHost(s));
-    this._out = { base, working, list };
+    this._out = { base, working, pageIds, list };
     return [...list];
   }
 
@@ -297,7 +315,10 @@ export class DoodlNext implements DoodlApi {
     const held = shapes
       .map((shape) => this._enforce(shape, "setShapes - shape rejected:"))
       .filter((s): s is DrawShape => s !== null);
-    this._hostPageIds.clear();
+    if (this._hostPageIds.size > 0) {
+      this._hostPageIds.clear();
+      this._pageIdsVersion += 1;
+    }
     this._doc.setPageShapes(MAIN, held.map((s) => this._in(s)));
   }
 
@@ -387,13 +408,19 @@ export class DoodlNext implements DoodlApi {
       })
     );
     const next = new Map<string, DrawShape>();
+    // a `pageId` in an update is the host's own field: noted, as on the way in, once
+    // the update is held (a rejected one notes nothing)
+    const pageIds = new Map<string, unknown>();
     const ctx = this._view.getMeasureContext();
     for (const { id, updates: patch } of updates) {
       const base = next.get(id) ?? original.get(id);
       if (!base) continue;
-      // a `pageId` in the update is the host's own field: noted, as on the way in
       let shape = { ...base, ...patch, id, type: base.type } as DrawShape;
-      if (hasOwnPageId(patch)) shape = this._in(shape);
+      const notes = hasOwnPageId(patch);
+      if (notes) {
+        const { pageId: _p, ...bare } = shape;
+        shape = bare as DrawShape;
+      }
       if (
         JSON.stringify(getShapeBounds(shape, ctx)) !== JSON.stringify(getShapeBounds(base, ctx))
       ) {
@@ -404,7 +431,9 @@ export class DoodlNext implements DoodlApi {
       // Last, as drawing does: the text a geometric shape covers follows where it ended up
       shape = this._view.readShapeText(shape, base);
       next.set(id, shape);
+      if (notes) pageIds.set(id, (patch as { pageId?: unknown }).pageId);
     }
+    for (const [id, pageId] of pageIds) this._notePageId(id, true, pageId);
     const changed = [...next.values()].filter(
       (s) => JSON.stringify(s) !== JSON.stringify(original.get(s.id))
     );
@@ -448,25 +477,33 @@ export class DoodlNext implements DoodlApi {
   // UNDO / REDO
   // ===========================================================================
 
-  /** Check if undo is available (never while the pointer is down) */
-  canUndo(): boolean {
-    return !this._view.isPressed() && this._doc.canUndo();
+  /**
+   * A press or a gesture runs (a drag, a draw, a polygon open between clicks): the
+   * document refuses undo and redo then, so `canUndo`/`canRedo` say so too.
+   */
+  private _busy(): boolean {
+    return this._view.isPressed() || this._doc.gesture !== null;
   }
 
-  /** Check if redo is available (never while the pointer is down) */
+  /** Check if undo is available (never while a press or a gesture runs) */
+  canUndo(): boolean {
+    return !this._busy() && this._doc.canUndo();
+  }
+
+  /** Check if redo is available (never while a press or a gesture runs) */
   canRedo(): boolean {
-    return !this._view.isPressed() && this._doc.canRedo();
+    return !this._busy() && this._doc.canRedo();
   }
 
   /** Undo last action */
   undo(): boolean {
-    if (this._view.isPressed()) return false;
+    if (this._busy()) return false;
     return this._doc.undo();
   }
 
   /** Redo last undone action */
   redo(): boolean {
-    if (this._view.isPressed()) return false;
+    if (this._busy()) return false;
     return this._doc.redo();
   }
 
@@ -763,6 +800,11 @@ export class DoodlNext implements DoodlApi {
 
   private _emitStateChange(): void {
     if (this._listeners.get("stateChange")?.size) this._emit("stateChange", this.getState());
+  }
+
+  /** `shapesChange`, with the list built only when someone listens (it fires on every drag move). */
+  private _emitShapes(): void {
+    if (this._listeners.get("shapesChange")?.size) this._emit("shapesChange", this.getAllShapes());
   }
 }
 
