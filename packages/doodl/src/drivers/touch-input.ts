@@ -37,6 +37,8 @@ export function touchActionFor(pageScrolls: boolean): string {
 }
 
 export interface TouchInputCallbacks {
+  /** A primary touch or pen press is about to be read (before `ownsTouch` is asked); see `MouseDriverCallbacks.onPress` */
+  onPress?: (event: MouseEvent, point: Point) => void;
   onStart: (point: Point, modifiers: DrawModifiers) => void;
   onMove: (point: Point, modifiers: DrawModifiers) => void;
   onEnd: (point: Point, modifiers: DrawModifiers) => void;
@@ -119,6 +121,8 @@ export function createTouchInput(
     cancelPointer();
 
     const point = read(e);
+    callbacks.onPress?.(e, point);
+    if (isDisabled()) return;
     pointerId = e.pointerId;
     attachWindowEvents();
 
