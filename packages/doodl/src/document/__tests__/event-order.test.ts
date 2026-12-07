@@ -165,7 +165,7 @@ describe("the order of the events of one change", () => {
     }
   });
 
-  it("a load follows the order, once per page that changed, and fires no historyChange", () => {
+  it("a load is one change: shapesChange per page that changed, then change and stateChange once, and no historyChange", () => {
     const { doc } = makeDoc();
     const o = observe(doc);
     const json = JSON.stringify({
@@ -175,8 +175,6 @@ describe("the order of the events of one change", () => {
     doc.importJSON(json);
     expect(o.order()).toEqual([
       "shapesChange",
-      "change",
-      "stateChange",
       "shapesChange",
       "change",
       "stateChange",
