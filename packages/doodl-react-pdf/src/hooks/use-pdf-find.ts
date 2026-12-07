@@ -98,7 +98,10 @@ export interface UsePdfFindOptions {
    * page's searched string and the candidate's UTF-16 offsets, before
    * overlapping candidates merge and before any box is computed. Read when a
    * search runs, like `getTextLayer`: a new function is used from the next
-   * search on and does not start one (call `refresh()` for that).
+   * search on and does not start one (call `refresh()` for that). A changed
+   * function drops every page's cached result, so the next search never mixes
+   * pages searched under the old and the new one; pass a stable function (one
+   * `useCallback`), as a new one on every render makes each search a full one.
    */
   accept?: FindTextAccept;
   /** Style for non-active match highlights (default: amber fill, no stroke) */
@@ -273,11 +276,12 @@ function anchorOf(match: FindMatchRef): Anchor {
 }
 
 /**
- * Nearest match after the anchor, in the order of the searched pages (the last
- * match when none follows). An anchor on a page that is not in the list is
- * placed by page number.
+ * Where the anchor would sit in the match list: the index of the first match
+ * after it, in the order of the searched pages (`matches.length` when none
+ * follows). An anchor on a page that is not in the list is placed by page
+ * number.
  */
-function nearestAfter(
+function insertionPoint(
   matches: FindMatchRef[],
   anchor: Anchor,
   pages: number[]
@@ -293,7 +297,16 @@ function nearestAfter(
       pos > anchorPos || (pos === anchorPos && m.startIndex > anchor.startIndex)
     );
   });
-  return after >= 0 ? after : matches.length - 1;
+  return after >= 0 ? after : matches.length;
+}
+
+/** Nearest match after the anchor (the last match when none follows). */
+function nearestAfter(
+  matches: FindMatchRef[],
+  anchor: Anchor,
+  pages: number[]
+): number {
+  return Math.min(insertionPoint(matches, anchor, pages), matches.length - 1);
 }
 
 interface ResolvedActive {
@@ -375,12 +388,15 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   const maxMatchesRef = useRef(maxMatchesPerPage);
   const debounceMsRef = useRef(debounceMs);
   const acceptRef = useRef(accept);
+  /** Bumped when `accept` changes; part of the cache key, so no page searched under the old one is reused. */
+  const acceptGenerationRef = useRef(0);
   useLayoutEffect(() => {
     pagesRef.current = pages;
     getTextLayerRef.current = getTextLayer;
     getScaleRef.current = getScale;
     maxMatchesRef.current = maxMatchesPerPage;
     debounceMsRef.current = debounceMs;
+    if (acceptRef.current !== accept) acceptGenerationRef.current += 1;
     acceptRef.current = accept;
   });
   const queryRef = useRef("");
@@ -500,6 +516,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
           searchQuery,
           caseSensitiveRef.current,
           wholeWordRef.current,
+          acceptGenerationRef.current,
         ]);
         const previous = stateRef.current;
         const reuse = previous.key === key;
@@ -682,14 +699,27 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
       const current = stateRef.current;
       const count = current.matches.length;
       if (count === 0) return;
-      const index =
-        direction === 1
-          ? current.activeIndex < 0
-            ? 0
-            : (current.activeIndex + 1) % count
-          : current.activeIndex <= 0
-            ? count - 1
-            : current.activeIndex - 1;
+      // The anchor's match may be gone (its page unmounted): the active index
+      // then only points at the nearest match after it, so step from where the
+      // anchor would sit: next lands on that match, prev on the one before.
+      const anchor = anchorRef.current;
+      const activeNow = current.matches[current.activeIndex];
+      const anchorGone =
+        anchor !== null &&
+        !(
+          activeNow !== undefined &&
+          activeNow.page === anchor.page &&
+          activeNow.startIndex === anchor.startIndex
+        );
+      let index: number;
+      if (anchor !== null && anchorGone) {
+        const at = insertionPoint(current.matches, anchor, pagesRef.current);
+        index = direction === 1 ? at % count : (at - 1 + count) % count;
+      } else if (direction === 1) {
+        index = current.activeIndex < 0 ? 0 : (current.activeIndex + 1) % count;
+      } else {
+        index = current.activeIndex <= 0 ? count - 1 : current.activeIndex - 1;
+      }
       anchorRef.current = anchorOf(current.matches[index]!);
       commitState({ ...current, activeIndex: index });
       setLocateToken((t) => t + 1);

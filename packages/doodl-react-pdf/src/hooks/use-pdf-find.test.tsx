@@ -132,6 +132,58 @@ describe("usePdfFind", () => {
     expect(hook.current.locateToken).toBe(token);
   });
 
+  describe("stepping from an anchor whose page unmounted", () => {
+    // Match on page 2 active; scrolled to page 9 (two matches), page 2 unmounts.
+    async function scrolledAway() {
+      const layers: Layers = {
+        1: makeTextLayer("foo"),
+        2: makeTextLayer("foo"),
+        9: makeTextLayer("foo foo"),
+      };
+      const { hook, options } = setup(layers);
+      hook.rerender(options([1, 2]));
+      act(() => hook.current.setQuery("foo"));
+      await elapse(DEBOUNCE);
+      act(() => hook.current.next()); // page 2
+      expect(hook.current.activeMatch?.page).toBe(2);
+      hook.rerender(options([1, 9]));
+      // Silent move to the nearest later match: page 9's first.
+      expect(hook.current.activeMatch).toMatchObject({ page: 9, matchIndexOnPage: 0 });
+      return hook;
+    }
+
+    it("next() goes to the first match after the anchor, not the one after that", async () => {
+      const hook = await scrolledAway();
+      act(() => hook.current.next());
+      expect(hook.current.activeMatch).toMatchObject({ page: 9, matchIndexOnPage: 0 });
+      // From there it steps on normally.
+      act(() => hook.current.next());
+      expect(hook.current.activeMatch).toMatchObject({ page: 9, matchIndexOnPage: 1 });
+    });
+
+    it("prev() goes to the match before the anchor", async () => {
+      const hook = await scrolledAway();
+      act(() => hook.current.prev());
+      expect(hook.current.activeMatch).toMatchObject({ page: 1, matchIndexOnPage: 0 });
+    });
+
+    it("next() wraps to the first match when the anchor is past every match", async () => {
+      const layers: Layers = {
+        1: makeTextLayer("foo"),
+        8: makeTextLayer("foo"),
+        9: makeTextLayer("foo"),
+      };
+      const { hook, options } = setup(layers);
+      hook.rerender(options([8, 9]));
+      act(() => hook.current.setQuery("foo"));
+      await elapse(DEBOUNCE);
+      act(() => hook.current.next()); // page 9
+      hook.rerender(options([1, 8])); // page 9 unmounts; nothing follows it
+      act(() => hook.current.next());
+      expect(hook.current.activeMatch?.page).toBe(1);
+    });
+  });
+
   it("moves to the nearest match after the active one, and bumps, when its match is gone from a searched page", async () => {
     const layers: Layers = {
       1: makeTextLayer("foo"),
@@ -477,6 +529,60 @@ describe("usePdfFind", () => {
     act(() => hook.current.setQuery("$10"));
     await elapse(DEBOUNCE);
     expect(hook.current.matches.map((m) => [m.page, m.startIndex, m.text])).toEqual([[2, 2, "$10"]]);
+  });
+
+  it("a changed accept drops the cached pages, so a later one-page re-search never mixes the two", async () => {
+    const layers: Layers = { 1: makeTextLayer("a a a"), 2: makeTextLayer("a a a") };
+    // First rule drops the candidate at 0; the second accepts everything.
+    const dropFirst = (_text: string, start: number) => start !== 0;
+    const acceptAll = () => true;
+    const { hook, options } = setup(layers, { accept: dropFirst });
+    act(() => hook.current.setQuery("a a"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex])).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+
+    // A new accept: no search starts by itself, nothing changes yet.
+    hook.rerender({ ...options([1, 2]), accept: acceptAll });
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex])).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+
+    // Only page 2's layer changes; page 1 must be searched again as well.
+    await act(async () => {
+      layers[2]!.replaceChildren();
+      addSpan(layers[2]!, "a a a");
+      await Promise.resolve();
+    });
+    await elapse(150);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex])).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
+  });
+
+  it("an accept that stays the same keeps a one-page re-search to that page", async () => {
+    const layers: Layers = { 1: makeTextLayer("a a a"), 2: makeTextLayer("a a a") };
+    const calls: number[] = [];
+    const accept = (_text: string, start: number) => {
+      calls.push(start);
+      return true;
+    };
+    const { hook } = setup(layers, { accept });
+    act(() => hook.current.setQuery("a a"));
+    await elapse(DEBOUNCE);
+    calls.length = 0;
+    await act(async () => {
+      layers[2]!.replaceChildren();
+      addSpan(layers[2]!, "a a a");
+      await Promise.resolve();
+    });
+    await elapse(150);
+    // Page 2 only: "a a a" has two candidates, 0 and 2.
+    expect(calls).toEqual([0, 2]);
   });
 
   it("without accept, overlapping candidates still merge as before", async () => {
