@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { RectShape } from "../../shapes/rect/types";
 import type { GestureEndReason } from "../types";
-import { addMarks, ids, makeDoc, rect, record } from "./helpers";
+import { addMarks, collectReportedErrors, ids, makeDoc, rect, record } from "./helpers";
 
 const xOf = (doc: ReturnType<typeof makeDoc>["doc"], id: string): number =>
   (doc.getShape(id) as RectShape).x;
@@ -88,13 +88,33 @@ describe("a host transaction that touches the dragged marks settles it as its ow
     expect(t.doc.undoCount).toBe(t.entries + 1);
   });
 
-  it("transact: an update of a dragged mark", () => {
+  it("transact: an update of a dragged mark lays only its changed fields over the move, as updateShapes does", () => {
     const t = startMove();
     t.doc.transact("Host edit", (b) => b.update({ ...(b.get("a") as RectShape), width: 33 } as RectShape), { origin: "host" });
     expectSettled(t);
     expect(t.doc.undoCount).toBe(t.entries + 2);
-    expect(xOf(t.doc, "a")).toBe(10 /* the edit was made on the mark as the host saw it */);
+    expect(xOf(t.doc, "a")).toBe(40); // the move survives
     expect((t.doc.getShape("a") as RectShape).width).toBe(33);
+    // two entries, each undoing its own part
+    t.doc.undo();
+    expect(xOf(t.doc, "a")).toBe(40);
+    expect((t.doc.getShape("a") as RectShape).width).not.toBe(33);
+    t.doc.undo();
+    expect(xOf(t.doc, "a")).toBe(10);
+  });
+
+  it("transact that changes the dragged field itself: the transaction's value wins for that field", () => {
+    const t = startMove();
+    t.doc.transact("Host edit", (b) => b.update({ ...(b.get("a") as RectShape), x: 5 } as RectShape), { origin: "host" });
+    expect(xOf(t.doc, "a")).toBe(5);
+  });
+
+  it("updateShapes and transact compose the same way: the same change gives the same mark", () => {
+    const viaUpdate = startMove();
+    viaUpdate.doc.updateShapes([{ id: "a", updates: { width: 33 } as never }]);
+    const viaTransact = startMove();
+    viaTransact.doc.transact("T", (b) => b.update({ ...(b.get("a") as RectShape), width: 33 } as RectShape), { origin: "host" });
+    expect(viaTransact.doc.getShape("a")).toEqual(viaUpdate.doc.getShape("a"));
   });
 
   it("transact: a removal of a dragged mark; the move is its own entry first", () => {
@@ -155,6 +175,47 @@ describe("a host transaction that touches the dragged marks settles it as its ow
     const t = startMove();
     t.doc.setReadOnly(true); // cancels the gesture
     expect(t.g.endReason).toBe("cancel");
+  });
+});
+
+describe("\"settled\" is announced after the host change it gave way to", () => {
+  it("a handler of the end sees the synced marks and can start a new gesture at once", () => {
+    for (const act of [
+      (t: ReturnType<typeof startMove>) => t.doc.setPageShapes("1", [rect("a", 10), rect("other", 61)]),
+      (t: ReturnType<typeof startMove>) => t.doc.updateShapes([{ id: "a", updates: { width: 33 } as never }, { id: "other", updates: { x: 61 } as never }]),
+      (t: ReturnType<typeof startMove>) =>
+        t.doc.transact("Host", (b) => {
+          b.update({ ...(b.get("a") as RectShape), width: 33 } as RectShape);
+          b.update({ ...(b.get("other") as RectShape), x: 61 } as RectShape);
+        }, { origin: "host" }),
+    ]) {
+      const t = startMove();
+      let seenOther = -1;
+      let restarted: unknown = null;
+      t.doc.on("gestureChange", (info, reason) => {
+        if (info !== null || reason !== "settled") return;
+        seenOther = xOf(t.doc, "other");
+        restarted = t.doc.beginGesture("1", { kind: "move" });
+      });
+      act(t);
+      expect(seenOther).toBe(61);
+      expect(restarted).not.toBeNull();
+      expect(t.doc.gesture).toBe(restarted);
+    }
+  });
+
+  it("the end is announced even when a listener of the host change throws", () => {
+    const t = startMove();
+    t.doc.on("shapesChange", (_p, _l, meta) => {
+      if (meta.origin === "host") throw new Error("x");
+    });
+    const reported = collectReportedErrors();
+    try {
+      t.doc.setPageShapes("1", [rect("a", 10), rect("other", 61)]);
+    } finally {
+      reported.restore();
+    }
+    expect(t.reasons).toEqual(["settled"]);
   });
 });
 
