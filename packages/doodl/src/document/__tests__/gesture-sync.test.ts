@@ -47,10 +47,10 @@ describe("a host sync during a gesture commits the gesture first, as its own ste
     expect(doc.gesture).toBeNull();
     expect(doc.undoCount).toBe(entries + 1);
     expect(doc.historyState().undoLabel).toBe("Move");
-    // in this order: its commit (user), the gesture's end announced (it sees the committed
-    // marks), then the sync (host, no transaction)
+    // in this order: its commit (its own origin "settle", not the person's "user"), the
+    // gesture's end announced (it sees the committed marks), then the sync (host, no transaction)
     expect(events.log.map((e) => [e[0], (e[3] as { origin?: string } | undefined)?.origin ?? null])).toEqual([
-      ["shapesChange", "user"],
+      ["shapesChange", "settle"],
       ["gestureChange", null],
       ["shapesChange", "host"],
     ]);
@@ -81,22 +81,42 @@ describe("a host sync during a gesture commits the gesture first, as its own ste
     expect(xOf(doc, "other")).toBe(61);
   });
 
-  it("a sync that removes the marks the gesture was moving still gets the move as an entry first", () => {
+  it("a sync that removes the marks the gesture was moving leaves no entry for them: it ends settled, nothing to undo", () => {
     const { doc, g } = startMove();
     const entries = doc.undoCount;
+    const events = record(doc, ["shapesChange"]);
     doc.setPageShapes("1", []);
     expect(g.active).toBe(false);
-    expect(doc.undoCount).toBe(entries + 1);
+    expect(g.endReason).toBe("settled");
+    expect(doc.undoCount).toBe(entries); // no empty step, no step for a mark that is gone
     expect(ids(doc.getPageShapes("1"))).toEqual([]);
+    expect(events.log.map((e) => (e[3] as { origin: string }).origin)).toEqual(["host"]);
   });
 
-  it("an error from a listener of the committed step does not stop the sync", () => {
+  it("a sync that removes some of the gesture's marks commits the move of the others", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a", 10)], ["1", rect("b", 60)]]);
+    const g = doc.beginGesture("1", { kind: "move" })!;
+    g.setPreview([
+      { ...(doc.getShape("a") as RectShape), x: 40 } as RectShape,
+      { ...(doc.getShape("b") as RectShape), x: 90 } as RectShape,
+    ]);
+    const entries = doc.undoCount;
+    doc.setPageShapes("1", [{ ...(doc.getShape("b") as RectShape), x: 90 } as RectShape]);
+    expect(doc.undoCount).toBe(entries + 1);
+    expect(ids(doc.getPageShapes("1"))).toEqual(["b"]);
+    expect(xOf(doc, "b")).toBe(90);
+    doc.undo();
+    expect(xOf(doc, "b")).toBe(60);
+  });
+
+  it("an error from a listener of the settled step does not stop the sync", () => {
     const { doc } = startMove();
     doc.on("shapesChange", (_p, _s, meta) => {
-      if (meta.origin === "user") throw new Error("boom");
+      if (meta.origin === "settle") throw new Error("boom");
     });
-    doc.setPageShapes("1", []);
-    expect(ids(doc.getPageShapes("1"))).toEqual([]);
+    doc.setPageShapes("1", hostList(doc));
+    expect(xOf(doc, "other")).toBe(61);
     expect((reported.errors[0] as Error).message).toBe("boom");
   });
 
