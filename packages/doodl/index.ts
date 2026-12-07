@@ -387,9 +387,12 @@ export type {
 export {
   createKeyboardDriver,
   isEditableKeyboardTarget,
+  KEYBOARD_NUDGE_STEP,
+  KEYBOARD_NUDGE_STEP_SHIFT,
   KeyboardDriver,
 } from "./src/drivers";
 export type {
+  ExtendedKeyboardCommand,
   KeyboardCommand,
   KeyboardDriverCallbacks,
   KeyboardDriverOptions,
