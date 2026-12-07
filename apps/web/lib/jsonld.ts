@@ -19,12 +19,12 @@ export function serializeJsonLd(data: unknown): string {
 }
 
 /**
- * FAQ text for JSON-LD with `<` and `>` written as entities. Google reads an Answer's text as HTML, so a component name
+ * FAQ text for JSON-LD with `&`, `<` and `>` written as entities. Google reads an Answer's text as HTML, so a component name
  * such as `<Doodl />` left raw would be taken for a tag and dropped ("mount , and call exportJSON()"); escaped, it
  * stays the words the page shows.
  */
 export function faqText(text: string): string {
-  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function faqJsonLd(page: PageContent) {
