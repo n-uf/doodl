@@ -163,6 +163,41 @@ describe("views, locate and ping", () => {
   it("ping for an unknown id returns false", () => {
     const { doc } = makeDoc();
     expect(doc.ping("nope")).toBe(false);
+    expect(doc.ping(["nope", "nada"])).toBe(false);
+  });
+
+  it("an array of ids plays as one call per page, with the options passed through", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")], ["1", rect("b")], ["2", rect("c")]]);
+    const v1 = fakeView();
+    const v2 = fakeView();
+    doc.attachView("1", v1);
+    doc.attachView("2", v2);
+    const options = { type: "ring", timing: "sequence", stagger: 90, order: "given" } as const;
+
+    expect(doc.ping(["b", "a", "c", "ghost", "a"], options)).toBe(true);
+    expect(v1.pingCalls).toEqual([{ target: ["b", "a"], options }]);
+    // one mark on a page goes as a plain string, as before
+    expect(v2.pingCalls).toEqual([{ target: "c", options }]);
+  });
+
+  it("queued array pings are delivered whole on attach, dropping marks that are gone", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["3", rect("p")], ["3", rect("q")], ["3", rect("r")]]);
+    doc.ping(["p", "q", "r"], { timing: "lead" });
+    expect(doc.pendingPingIds("3")).toEqual(["p", "q", "r"]);
+    // a later ping of q takes it out of the earlier batch
+    doc.ping("q");
+    expect(doc.pendingPingIds("3")).toEqual(["p", "r", "q"]);
+    doc.setPageShapes("3", [doc.getShape("p")!, doc.getShape("q")!]);
+
+    const view = fakeView();
+    doc.attachView("3", view);
+    expect(view.pingCalls).toEqual([
+      { target: "p", options: { timing: "lead" } },
+      { target: "q", options: undefined },
+    ]);
+    expect(doc.pendingPingIds("3")).toEqual([]);
   });
 
   it("locate emits page id and bounds, selects and pings on request", () => {

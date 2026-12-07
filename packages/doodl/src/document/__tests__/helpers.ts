@@ -60,14 +60,22 @@ export function record(doc: AnnotationDocument, names: DocumentEventName[]) {
 
 /** A fake page view that counts what the document does to it. */
 export function fakeView() {
-  const view: DocumentPageView & { invalidations: number; pings: string[] } = {
+  const view: DocumentPageView & {
+    invalidations: number;
+    /** Every pinged id, flattened. */
+    pings: string[];
+    /** Each ping call as the view got it. */
+    pingCalls: { target: string | readonly string[]; options?: unknown }[];
+  } = {
     invalidations: 0,
     pings: [],
+    pingCalls: [],
     invalidate() {
       view.invalidations++;
     },
-    ping(id) {
-      view.pings.push(id);
+    ping(target, options) {
+      view.pingCalls.push({ target, options });
+      view.pings.push(...(typeof target === "string" ? [target] : target));
     },
   };
   return view;
