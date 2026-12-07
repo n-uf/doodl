@@ -5,24 +5,26 @@
  *
  * Pins what `createDoodl` does on develop today, through the public API only
  * (n-uf/doodl#95, stage 0). Stage 6 runs this file against the new facade.
- * Touch and `touch-action`, `keyboard: false`, `boundsPolicy`, the DPR cap,
- * `minStrokePx` and the hit tolerance are pinned by existing files: see
- * README.md in this directory.
+ * Touch and `touch-action`, `keyboard: false` and `boundsPolicy` are pinned by
+ * existing files; the DPR cap, `minStrokePx` and the hit tolerance by
+ * `render-and-hit.test.ts`: see README.md in this directory.
  */
 
 import { describe, expect, test, vi } from "vitest";
-import { createDoodl, Doodl } from "../../doodl";
 import { DEFAULT_TEXT_TOOL_STYLE } from "../../shapes/text/types";
 import { TOOL_CONFIGS, type DrawTool } from "../../tools";
 import { DEFAULT_SHAPE_STYLE, HIGHLIGHT_STYLE } from "../../types/style";
-import { createCanvas, dblclick, down, drag, hover, make, move, tap, up, useRig, lastShape } from "./harness";
+import { createCanvas, dblclick, down, drag, hover, make, makeDoodl, move, tap, up, useRig, lastShape } from "./harness";
 
 useRig();
 
 describe("createDoodl", () => {
-  test("returns a Doodl on the canvas, with nothing on it and nothing fired", () => {
+  test("returns an instance with the whole public surface on the canvas, with nothing on it and nothing fired", () => {
     const { doodl, log } = make();
-    expect(doodl).toBeInstanceOf(Doodl);
+    // (what a caller can rely on: the methods, not the class it came from)
+    for (const method of ["on", "off", "destroy", "setTool", "setShapes", "addShape", "undo", "redo", "exportJSON", "importJSON", "render"] as const) {
+      expect(typeof doodl[method], method).toBe("function");
+    }
     expect(doodl.getShapes()).toEqual([]);
     expect(doodl.getAllShapes()).toEqual([]);
     expect(doodl.getSelectedIds()).toEqual([]);
@@ -96,12 +98,10 @@ describe("createDoodl", () => {
     expect(b.doodl.getShapes()).toHaveLength(0);
   });
 
-  test("createDoodl is the constructor: same class, same options", () => {
+  test("the factory takes a canvas and the options", () => {
     const canvas = createCanvas();
-    const doodl = createDoodl(canvas, { initialTool: "ellipse" });
-    expect(doodl).toBeInstanceOf(Doodl);
+    const doodl = makeDoodl(canvas, { initialTool: "ellipse" });
     expect(doodl.getTool()).toBe("ellipse");
-    doodl.destroy();
   });
 });
 

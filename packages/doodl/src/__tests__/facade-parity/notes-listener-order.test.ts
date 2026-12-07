@@ -81,14 +81,18 @@ describe("a capture-phase mousedown on the canvas runs before the core's press",
     expect(doodl.getAllShapes()).toHaveLength(1);
   });
 
-  test("the order on one press: the capture listener, then the core (its effect is seen by a later bubble listener)", () => {
-    const { doodl, canvas } = notes({ initialTool: "rect" });
+  test("the order on one press: the capture listener, then the core's own handler, then a late bubble listener", () => {
+    const { doodl, canvas } = notes();
+    addTwoRects(doodl);
     const order: string[] = [];
-    canvas.addEventListener("mousedown", () => order.push(`capture:tool=${doodl.getTool()}`), true);
-    canvas.addEventListener("mousedown", () => order.push("late-bubble"));
-    down(canvas, 50, 50);
-    expect(order).toEqual(["capture:tool=rect", "late-bubble"]);
-    up(50, 50);
+    // the core's handler is seen through its effect: a press on a shape selects it, and `selectionChange` fires
+    // inside the core's `mousedown` handler
+    doodl.on("selectionChange", (ids) => order.push(`core:selects=${ids.join(",")}`));
+    canvas.addEventListener("mousedown", () => order.push(`capture:selected=${doodl.getSelectedIds().length}`), true);
+    canvas.addEventListener("mousedown", () => order.push(`late-bubble:selected=${doodl.getSelectedIds().join(",")}`));
+    down(canvas, 100, 90);
+    expect(order).toEqual(["capture:selected=0", "core:selects=a", "late-bubble:selected=a"]);
+    up(100, 90);
   });
 });
 
