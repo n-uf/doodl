@@ -205,7 +205,7 @@ export class SelectionDriver {
     // (read before anything is set: Chrome's prefixed name is the same property as the unprefixed one)
     this._webkitUserSelect = this._textContainer.style.getPropertyValue("-webkit-user-select");
     this._textContainer.style.userSelect = "text";
-    // (Safari before 18.4 reads only the prefixed property: a page that sets it to `none` would keep the text unselectable)
+    // (Safari that reads only the prefixed property (before 27.3): a page that sets it to `none` would keep the text unselectable)
     this._textContainer.style.setProperty("-webkit-user-select", "text");
     this._textContainer.style.cursor = "text";
 
