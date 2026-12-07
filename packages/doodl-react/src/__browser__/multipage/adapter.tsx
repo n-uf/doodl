@@ -371,14 +371,13 @@ async function mountOnDocument(initial: Partial<HarnessState>): Promise<MultiPag
       state = { ...state, scale, tool, page1 };
       if (doc.tool !== tool) doc.setTool(tool);
       const { width, height } = cssSize();
-      for (const [page, m] of mounted) {
+      for (const m of mounted.values()) {
         m.box.style.width = `${width}px`;
         m.box.style.height = `${height}px`;
         m.canvas.style.width = `${width}px`;
         m.canvas.style.height = `${height}px`;
         m.view.setScale(scale);
         m.view.setDimensions(width, height);
-        void page;
       }
       if (page1) mountPage(1);
       else unmountPage(1);
