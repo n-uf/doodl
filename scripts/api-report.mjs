@@ -100,8 +100,10 @@ export const COLLISION_ALLOWLIST = [
  * The owner raised the createDoodl budget to 32 kB on 2026-12-04, for the erase
  * fix (a partly erased text highlight keeps whole words), the edit API and the
  * planned core stages. The owner raised it again, to 32.5 kB, for touch and pen
- * input (2026-12-05), and again, to 33 kB, for touch on the text marker and
- * eraser (2026-12-06).
+ * input (2026-12-05), again, to 33 kB, for touch on the text marker and
+ * eraser (2026-12-06), and again, to 33.5 kB, for the engine port's stage 3
+ * key driver: one undo/redo matcher, the key arbiter, history: false
+ * (2026-12-07). The next raise is set before the engine swap (stage 6b) merges.
  */
 const CORE_SIZE_BUDGETS = [
   {
@@ -112,7 +114,7 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createDoodl",
     names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 33_000,
+    maxGzipBytes: 33_500,
   },
 ];
 
