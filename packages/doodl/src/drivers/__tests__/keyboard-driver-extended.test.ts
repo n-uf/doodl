@@ -199,12 +199,14 @@ describe("onExtendedCommand: targets", () => {
   });
 });
 
-describe("undo and redo keys are unchanged", () => {
-  test("Ctrl+Shift+Z ('Z') and Caps Lock Ctrl+Z ('Z') do nothing, as on develop", () => {
+describe("undo and redo keys", () => {
+  // Stage 3 (section 15 item 5): the matcher is case-insensitive for an ASCII letter, so a real Ctrl+Shift+Z
+  // (key "Z") is a redo and Ctrl+Z with Caps Lock (key "Z", no Shift) is an undo. Develop matched "z" only.
+  test("Ctrl+Shift+Z ('Z') redoes and Caps Lock Ctrl+Z ('Z') undoes", () => {
     const { surface, onCommand, driver } = setup();
-    expect(press(surface, "Z", { ctrlKey: true, shiftKey: true }).prevented).toBe(false);
-    expect(press(surface, "Z", { ctrlKey: true }).prevented).toBe(false);
-    expect(onCommand).not.toHaveBeenCalled();
+    expect(press(surface, "Z", { ctrlKey: true, shiftKey: true }).prevented).toBe(true);
+    expect(press(surface, "Z", { ctrlKey: true }).prevented).toBe(true);
+    expect(onCommand.mock.calls.map(([c]) => c)).toEqual(["redo", "undo"]);
     driver.destroy();
   });
 
