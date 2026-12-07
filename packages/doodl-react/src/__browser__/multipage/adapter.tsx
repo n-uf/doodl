@@ -21,30 +21,39 @@
  *            selection, one gesture lock); `selection()` and the lock tests flipped. A2 (Delete)
  *            stays plain `it`: stage 3's key driver is bound to the root (default scope, calls
  *            `document.command`), nothing more. The harness of `undo-across-pages` (A3 and the
- *            `it.fails` of stages 4 and 5) is kept on `mountPerPageEngines` through
+ *            `it.fails` of stages 4 and 5) was kept on `mountPerPageEngines` through
  *            `mountMultiPage(initial, { engine: "pages" })` until stage 5: on the document with
  *            only a bare key driver those tests would flip without the stage 5 focus and scope rules;
- *   stage 5  the key binding: the document root takes the keys (root scope, focus, gap, outside)
- *            and reports `origin` on `HostEvent`; the cross-page undo order, Delete across pages,
- *            the gap click and the key-scope tests flip (with stage 4, whichever merges second);
+ *   stage 5  DONE: the key binding. `mountOnDocument` binds the root with `bindDocumentInput` (root
+ *            scope, focus, gap click, `outside` and `gapArea` available, Escape table) instead of the
+ *            bare key driver, the `engine` option is gone, and `undo-across-pages` runs on the
+ *            document. The cross-page undo order, Delete across pages, the unmounted page's undo, the
+ *            gap click, "a press moves focus into the root" and "keys do not reach the document
+ *            after a press outside the root" flipped to plain `it`. (`origin` on `HostEvent` is the
+ *            document's own `shapesChange` meta: reported since stage 4);
  *   stage 7  the text driver: the document's text-selection driver over the pages' text layers;
  *   stage 8  React: the layers inside `AnnotationDocumentProvider` replace the core views.
  *
  * `mountMultiPage` is the one dispatch point. A harness with `text: true` stays on today's
  * per-page layers (`mountPerPageEngines`) until stage 7, because the text guards in
- * `text-cross-page` need Ctrl+Z (stage 5) and the text driver (stage 7): a stage 4 or 5 swap
- * that moved them onto the document would turn those plain `it` guards red. Stage 7 moves
- * `text: true` over, in the same change that flips the text `it.fails`.
+ * `text-cross-page` need the text driver (stage 7): a swap that moved them onto the document
+ * would turn those plain `it` guards red. Stage 7 moves `text: true` over, in the same change
+ * that flips the text `it.fails`.
  *
  * Nothing in here changes `packages/*\/src` outside this test folder.
  */
 
-import { createKeyboardDriver, type DrawShape, type DrawTool } from "@n-uf/doodl";
+import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { PageAnnotationController } from "../../page-annotation-controller";
 import { PageAnnotationLayer } from "../../page-annotation-layer";
-import { createAnnotationDocument, createPageView, type PageView } from "./core-internal";
+import {
+  bindDocumentInput,
+  createAnnotationDocument,
+  createPageView,
+  type PageView,
+} from "./core-internal";
 
 export const PAGE_WIDTH = 300;
 export const PAGE_HEIGHT = 200;
@@ -219,24 +228,11 @@ async function until<T>(read: () => T | null | undefined | false): Promise<T> {
  */
 export function mountMultiPage(
   initial: Partial<HarnessState> = {},
-  options: MountOptions = {},
 ): Promise<MultiPageHarness> {
-  // Stage 4: two core views of one document, but only for the harnesses that are not text and
-  // not pinned to the per-page engines (see `MountOptions`).
-  // Stage 7: `text: true` moves over with the text driver; stage 5 drops the `engine` option.
-  if (!initial.text && options.engine !== "pages") return mountOnDocument(initial);
+  // Stage 4: two core views of one document, for every harness that is not text.
+  // Stage 7: `text: true` moves over with the text driver.
+  if (!initial.text) return mountOnDocument(initial);
   return mountPerPageEngines(initial);
-}
-
-export interface MountOptions {
-  /**
-   * `"pages"` keeps the harness on today's one-engine-per-page layers. The key-driven history
-   * tests in `undo-across-pages` use it until stage 5: their `it.fails` flip at the later of stages
-   * 4 and 5, and stage 4's adapter binds only a bare key driver to the root (no focus rules, no
-   * scope rules, which are the stage 5 binder), so on the document they would pass for the wrong
-   * reason or fail for another one.
-   */
-  engine?: "document" | "pages";
 }
 
 /**
@@ -244,9 +240,9 @@ export interface MountOptions {
  * stage 8 puts the provider there). The document is the host's store: `pageShapes` reads it, the
  * log is its `shapesChange` events with the origin and the transaction.
  *
- * Keys: stage 3's driver bound to the root, in the default scope (the root, its container, the
- * document), calling `document.command`. That keeps A2 (Delete) and A3 (Ctrl+Z) delivering to the
- * document, nothing more: no focus handling and no gap click (the stage 5 binder).
+ * Keys, focus and the gap click (stage 5): the document's one input binding on the root
+ * (`bindDocumentInput`, root scope): keys act while focus is in the root, a press on a page or in
+ * the gap focuses it, a press outside keeps keys away, a gap press clears the selection.
  */
 async function mountOnDocument(initial: Partial<HarnessState>): Promise<MultiPageHarness> {
   const host = document.createElement("div");
@@ -289,10 +285,7 @@ async function mountOnDocument(initial: Partial<HarnessState>): Promise<MultiPag
     doc.definePage(String(page), { width: PAGE_WIDTH, height: PAGE_HEIGHT });
   }
 
-  const keys = createKeyboardDriver(
-    { onCommand: (command) => doc.command(command) },
-    { surface: root, pressTarget: root },
-  );
+  const unbind = bindDocumentInput(doc, root);
 
   interface Mounted {
     box: HTMLElement;
@@ -384,7 +377,7 @@ async function mountOnDocument(initial: Partial<HarnessState>): Promise<MultiPag
       await new Promise((resolve) => setTimeout(resolve, 50));
     },
     unmount: () => {
-      keys.destroy();
+      unbind();
       for (const page of [...mounted.keys()]) unmountPage(page);
       host.remove();
     },
