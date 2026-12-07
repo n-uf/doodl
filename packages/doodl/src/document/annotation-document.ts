@@ -513,10 +513,11 @@ export class AnnotationDocument {
   private readonly store = new Map<PageId, readonly DocShape[]>();
   private readonly versions = new Map<PageId, number>();
   /**
-   * Marks of a loaded `doodl.state` that have no page to be on, with the page they name
-   * (`""` for a mark that names none). Not drawn, not selectable, not in the history; they
-   * are placed when `definePage` defines the page they name (the ones that name none stay
-   * until the next load) and written back unchanged, in place, by `getState`.
+   * Marks of a loaded `doodl.state` that have no page to be on, with the page they are
+   * held for: the page they name, or `options.pageId` of the load for a mark that names
+   * none (`""` when it has neither: those stay until the next load). Not drawn, not
+   * selectable, not in the history; they are placed when `definePage` defines their
+   * page and written back unchanged, in place, by `getState`.
    */
   private held: HeldMark[] = [];
   private readonly selection = new SelectionModel();
@@ -660,9 +661,10 @@ export class AnnotationDocument {
 
   private placeHeld(pageId: PageId): void {
     if (this.held.length === 0) return;
-    // only the marks held for this page. Marks that name no page are placed by a load
-    // alone (on the only page, or `options.pageId`); a lazy host defines its pages one at
-    // a time, so a page defined later takes nothing it was not named for.
+    // only the marks held for this page: the ones that name it, and the ones a load held
+    // for it through `options.pageId`. Marks that name no page and were loaded with no
+    // page to go to stay held (a lazy host defines its pages one at a time, so a page
+    // defined later takes nothing it was not named for).
     const takes = (h: HeldMark): boolean => h.page === pageId;
     const place = this.held.filter(takes).map((h) => h.shape);
     if (place.length === 0) return;
@@ -743,7 +745,7 @@ export class AnnotationDocument {
    *
    * `pageId` is optional on a saved mark. A document of exactly one page (the one a
    * `Doodl` facade runs on) writes its marks without it, so its file is the file
-   * `Doodl` writes today (unless it still holds a mark that names a page, which makes
+   * `Doodl` writes today (unless it still holds a mark that has no page, which makes
    * it a several-page file); any other document writes each mark's `pageId`. Pass
    * `pageIds` to choose. Page sizes are not saved: a host defines its pages itself.
    * `createdAt` and `modifiedAt` are both the time of the call.
@@ -755,10 +757,10 @@ export class AnnotationDocument {
    */
   getState(options: { pageIds?: boolean } = {}): DrawingState {
     const known = this.knownPageIds();
-    // a held mark that names a page makes the file a several-page file: the marks placed
-    // keep their pageId too, or a later load could not tell their pages
-    const withPageId =
-      options.pageIds ?? (known.length !== 1 || this.held.some((h) => h.page !== ""));
+    // while any mark is held the file is not a one-page file: the marks placed keep their
+    // pageId, or a later load could not tell their pages. With nothing held, a document
+    // of one page still writes the bare file.
+    const withPageId = options.pageIds ?? (known.length !== 1 || this.held.length > 0);
     const shapes: DrawShape[] = [];
     for (const pid of known) {
       for (const shape of this.getPageShapes(pid)) {
@@ -795,13 +797,16 @@ export class AnnotationDocument {
    * `StateError`, and the bounds policy is not applied.
    *
    * Each mark goes to the page its `pageId` names. A mark that names none goes to
-   * `options.pageId`, else to the only page of a document that has exactly one page now.
-   * A mark that names a page that is not defined here, or that has no page to go to, is
-   * held (counted in `unplaced`): it is not drawn, not selectable and not in the history,
-   * and `getState` writes it back as it was loaded, in its place. `definePage` places the
-   * marks held for the page it defines, and only those: a host that defines its pages one
-   * at a time never gets another page's marks (its file loses nothing), and marks that
-   * named no page are placed by a load alone. A load replaces the held marks wholesale.
+   * `options.pageId`, else to the only page of a document that has exactly one
+   * registered page now. A mark that names a page that is not defined here, or that has
+   * no page to go to, is held (counted in `unplaced`): it is not drawn, not selectable
+   * and not in the history, and `getState` writes it back as it was loaded, in its place.
+   * `definePage` places the marks held for the page it defines, and only those: a host
+   * that defines its pages one at a time never gets another page's marks (its file loses
+   * nothing). A mark that names no page is held for `options.pageId` when that page is
+   * not defined yet, and placed when it is; with neither an option nor one page it stays
+   * held until the next load. To have such marks drawn, define the page before loading,
+   * or load with `{ pageId }`. A load replaces the held marks wholesale.
    * On every page that holds marks the persisted marks are replaced by the loaded ones
    * and the temporary ones stay (a loaded mark wins over a temporary one with its id).
    * The whole load is one host sync (`setShapesByPage`: `origin: "host"`, no history, the
@@ -835,7 +840,8 @@ export class AnnotationDocument {
       this.warnFn(`state: ${dropped} invalid shape${dropped === 1 ? "" : "s"} left out`);
     }
     const known = this.knownPageIds();
-    const only = known.length === 1 ? known[0] : undefined;
+    // "the only page" counts registered pages: a removed page that still holds marks does not
+    const only = this.pages.size === 1 ? this.pages.keys().next().value : undefined;
     const fallback = options.pageId !== undefined ? toPageId(options.pageId) : only;
     const loaded = new Map<PageId, DrawShape[]>();
     const held: HeldMark[] = [];
@@ -851,13 +857,14 @@ export class AnnotationDocument {
       const pid =
         typeof named === "string" || typeof named === "number" ? toPageId(named) : fallback;
       // A mark that names a page goes to that page, if it is defined here; a mark that
-      // names none goes to `options.pageId`, else to the only page of a one-page document.
-      // A mark that names a page that is not defined stays held: a host that defines its
-      // pages one at a time must not get another page's marks.
+      // names none goes to `options.pageId`, else to the only registered page. A mark whose
+      // page is not defined stays held: a host that defines its pages one at a time must
+      // not get another page's marks.
       if (pid !== undefined && known.includes(pid)) into(pid, shape);
       else {
         // no page to be on: kept where it stands in the file (after `placed` marks),
-        // placed when `definePage` defines the page it names, written back as it is
+        // placed when `definePage` defines the page it is held for (the page it names, or
+        // `options.pageId`), written back as it is
         held.push({ shape, page: pid ?? "", at: placed });
       }
     }
