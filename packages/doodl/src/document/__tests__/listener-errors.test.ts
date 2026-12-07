@@ -132,6 +132,42 @@ describe("listener isolation: each listener is called on its own", () => {
     doc.setTool("select");
     expect(seen).toEqual(["a", "b", "b"]);
   });
+
+  it("a listener that removes another does not stop it in the running event; it is gone from the next", () => {
+    const { doc } = makeDoc();
+    const seen: string[] = [];
+    let offB = (): void => {};
+    doc.on("toolChange", () => offB());
+    offB = doc.on("toolChange", () => seen.push("b"));
+    doc.on("toolChange", () => seen.push("c"));
+    // the event in progress goes on over the listeners it began with
+    doc.setTool("rect");
+    doc.setTool("select");
+    expect(seen).toEqual(["b", "c", "c"]);
+  });
+
+  it("a view whose invalidate or ping throws does not break attach, the other views or later pings", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")]]);
+    doc.ping("a"); // no view yet: queued
+    const bad = fakeView();
+    bad.invalidate = () => {
+      throw new Error("invalidate");
+    };
+    bad.ping = () => {
+      throw new Error("ping");
+    };
+    const good = fakeView();
+    expect(() => doc.attachView("1", bad)).not.toThrow();
+    expect(() => doc.attachView("1", good)).not.toThrow();
+    expect(doc.viewCount("1")).toBe(2);
+    expect(reported.errors.map((e) => (e as Error).message)).toEqual(["ping", "invalidate"]);
+    // a ping played to both now: the bad view throws, the good one still gets it
+    reported.errors.length = 0;
+    expect(doc.ping("a")).toBe(true);
+    expect(good.pings).toEqual(["a"]);
+    expect(reported.errors.map((e) => (e as Error).message)).toEqual(["ping"]);
+  });
 });
 
 describe("selection events see views and the active page already updated", () => {
