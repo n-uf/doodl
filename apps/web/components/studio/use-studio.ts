@@ -840,21 +840,25 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     doodlRef.current?.doodl?.render();
     pageRefs.current.forEach((r) => r.current?.render());
   }, []);
+  // The latest settings, read outside React's state updater: an updater runs later, during the render, so a draw
+  // called right after setFxState would still use the previous values (the canvas ran one change behind the sliders).
+  const fxRef = useRef(fx);
   const setFx = useCallback(
     (key: keyof MarkerSettings, value: number) => {
-      setFxState((prev) => {
-        const next = { ...prev, [key]: value };
-        setMarkerSettings(next);
-        return next;
-      });
+      const next = { ...fxRef.current, [key]: value };
+      fxRef.current = next;
+      setMarkerSettings(next);
       rerender();
+      setFxState(next);
     },
     [rerender],
   );
   const resetFx = useCallback(() => {
-    setFxState({ ...DEFAULT_MARKER_SETTINGS });
-    setMarkerSettings(DEFAULT_MARKER_SETTINGS);
+    const next = { ...DEFAULT_MARKER_SETTINGS };
+    fxRef.current = next;
+    setMarkerSettings(next);
     rerender();
+    setFxState(next);
   }, [rerender]);
 
   // ── data / export / save ────────────────────────────────────────────────
