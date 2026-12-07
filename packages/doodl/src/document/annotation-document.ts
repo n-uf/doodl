@@ -544,7 +544,7 @@ export class AnnotationDocument {
   private selectionSnapshot: DocumentSelection | null = null;
   private historySnapshot: DocumentHistoryState | null = null;
   /** While a gesture is being settled, its end is held in `settledEnds`; see `settleGesture`. */
-  private settling = false;
+  private settling: GestureSession | null = null;
   private settledEnds: Array<() => void> = [];
   /** True while the events of a change are being fired; see `notify`. */
   private notifying = false;
@@ -1797,7 +1797,9 @@ export class AnnotationDocument {
     };
     // a settled gesture gives way to a host change: its end is announced after that
     // change's own events (see `settleGesture`)
-    if (this.settling) this.settledEnds.push(announce);
+    // (only the end of the gesture being settled: another gesture that a listener of the
+    // settled step starts and ends is announced in its own order)
+    if (this.settling === g) this.settledEnds.push(announce);
     else announce();
   }
 
@@ -1809,11 +1811,12 @@ export class AnnotationDocument {
    * free at once. `drop` are marks the host change removes (no step for them).
    */
   private settleGesture(g: GestureSession, drop?: ReadonlySet<string>): void {
-    this.settling = true;
+    const outer = this.settling;
+    this.settling = g;
     try {
       g._settle(drop);
     } finally {
-      this.settling = false;
+      this.settling = outer;
     }
   }
 
