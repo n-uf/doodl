@@ -91,7 +91,7 @@ describe("selecting with the mouse", () => {
 });
 
 describe("select, selectAll, deselectAll", () => {
-  test("each fires selectionChange with the ids, every time (no check that anything changed)", () => {
+  test("TODAY (retires at stage 6): each fires selectionChange with the ids, every time (no check that anything changed)", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     log.clear();
@@ -105,6 +105,33 @@ describe("select, selectAll, deselectAll", () => {
       { name: "selectionChange", ids: ["a", "b"] },
       { name: "selectionChange", ids: [] },
     ]);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  // Section 16.1 item 7 (council, n-uf/doodl#95), covered by section 15's changelog line: select(), selectAll() and
+  // deselectAll() fire selectionChange only when the ordered id list changes, like every other change.
+  test.fails("RULED (flips at stage 6): select, selectAll and deselectAll fire selectionChange only when the ordered id list changes", () => {
+    const { doodl, log } = make();
+    addTwoRects(doodl);
+    log.clear();
+    doodl.deselectAll(); // [] -> []
+    doodl.select([]); // [] -> []
+    expect(log.events).toEqual([]);
+    doodl.select(["a"]);
+    doodl.select(["a"]); // same list
+    expect(log.events).toEqual([{ name: "selectionChange", ids: ["a"] }]);
+    log.clear();
+    doodl.select(["b", "a"]); // same ids, other order: a change
+    expect(log.events).toEqual([{ name: "selectionChange", ids: ["b", "a"] }]);
+    log.clear();
+    doodl.selectAll(); // ["b","a"] -> ["a","b"]: ordered list differs
+    expect(log.events).toEqual([{ name: "selectionChange", ids: ["a", "b"] }]);
+    log.clear();
+    doodl.selectAll(); // already all, same order
+    expect(log.events).toEqual([]);
+    doodl.deselectAll();
+    doodl.deselectAll(); // already empty
+    expect(log.events).toEqual([{ name: "selectionChange", ids: [] }]);
     expect(doodl.canUndo()).toBe(false);
   });
 
