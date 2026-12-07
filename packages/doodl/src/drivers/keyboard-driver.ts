@@ -270,6 +270,7 @@ export class KeyboardDriver {
   private _surface: Element | undefined;
   private _isBusy: (() => boolean) | undefined;
   private _history: boolean;
+  private _accept: (event: KeyboardEvent) => boolean;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
 
   // Bound handlers for cleanup
@@ -286,6 +287,9 @@ export class KeyboardDriver {
     this._surface = options.surface;
     this._isBusy = options.isBusy;
     this._history = options.history ?? true;
+    const surface = options.surface;
+    this._accept =
+      options.accept ?? ((event) => isKeyboardEventInScope(event, surface));
 
     // Bind handlers
     this._boundKeyDown = this._handleKeyDown.bind(this);
@@ -361,12 +365,7 @@ export class KeyboardDriver {
     // site dialog) are not ours: no command, no preventDefault.
     // The exception: Escape while a gesture is under way (editable targets
     // were returned above).
-    if (
-      !isKeyboardEventInScope(event, this._surface) &&
-      !(event.key === "Escape" && this._isBusy?.() === true)
-    ) {
-      return;
-    }
+    if (!this._scoped(event)) return;
 
     // Detect commands
     const command = this._detectCommand(event);
@@ -386,6 +385,17 @@ export class KeyboardDriver {
         event.preventDefault();
       }
     }
+  }
+
+  /**
+   * True when the key is in this driver's scope: the `accept` filter (default:
+   * the surface check) says so, or it is Escape while a gesture is under way.
+   */
+  private _scoped(event: KeyboardEvent): boolean {
+    return (
+      this._accept(event) ||
+      (event.key === "Escape" && this._isBusy?.() === true)
+    );
   }
 
   private _detectExtendedCommand(
