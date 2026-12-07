@@ -66,8 +66,9 @@ describe("a gesture commit never re-adds a mark the host removed meanwhile", () 
     const moved = (id: string): RectShape => ({ ...(doc.getShape(id) as RectShape), x: 70 });
     g.setPreview([moved("m"), moved("keep"), rect("fresh", 5, 5, 4, 4)]);
 
-    // the host drops "m" during the drag
-    doc.setPageShapes("1", doc.getPageShapes("1").filter((s) => s.id !== "m"));
+    // the host drops "m" during the drag (a transaction: a host sync of the page would
+    // commit the gesture first, see gesture-sync.test.ts)
+    doc.transact("Remove", (b) => b.remove("m"), { origin: "host" });
     expect(doc.getShape("m")).toBeUndefined();
 
     g.commit({ select: "keep" });
@@ -82,7 +83,7 @@ describe("a gesture commit never re-adds a mark the host removed meanwhile", () 
     const g = doc.beginGesture("1", { kind: "move" })!;
     const moved: RectShape = { ...(doc.getShape("m") as RectShape), x: 70 };
     g.setPreview([moved]);
-    doc.setPageShapes("1", []);
+    doc.transact("Remove", (b) => b.remove("m"), { origin: "host" });
     const entries = doc.undoCount;
     expect(g.commit()).toBeNull();
     expect(doc.getAllShapes()).toHaveLength(0);
