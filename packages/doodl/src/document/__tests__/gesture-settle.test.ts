@@ -1,0 +1,159 @@
+/**
+ * A change that does not come from the person settles a running gesture first when it
+ * touches the marks the gesture is editing: a host sync of its page and a host
+ * transaction (`updateShapes`, `transact` with an update, a removal or an add).
+ */
+
+import { describe, expect, it } from "vitest";
+import type { RectShape } from "../../shapes/rect/types";
+import type { GestureEndReason } from "../types";
+import { addMarks, ids, makeDoc, rect, record } from "./helpers";
+
+const xOf = (doc: ReturnType<typeof makeDoc>["doc"], id: string): number =>
+  (doc.getShape(id) as RectShape).x;
+
+function startMove() {
+  const made = makeDoc();
+  const { doc } = made;
+  addMarks(doc, [["1", rect("a", 10)], ["1", rect("other", 60)], ["2", rect("p2", 30)]]);
+  doc.select(["a"]);
+  const g = doc.beginGesture("1", { kind: "move" })!;
+  g.setPreview([{ ...(doc.getShape("a") as RectShape), x: 40 } as RectShape]);
+  const reasons: (GestureEndReason | undefined)[] = [];
+  doc.on("gestureChange", (info, reason) => {
+    if (info === null) reasons.push(reason);
+  });
+  return { ...made, g, reasons, entries: doc.undoCount };
+}
+
+function expectSettled(t: ReturnType<typeof startMove>) {
+  expect(t.g.active).toBe(false);
+  expect(t.g.endReason).toBe("settled");
+  expect(t.reasons).toEqual(["settled"]);
+  expect(t.doc.gesture).toBeNull();
+}
+
+describe("a host sync settles the gesture, with the reason \"settled\"", () => {
+  it("setPageShapes of the gesture's page", () => {
+    const t = startMove();
+    t.doc.setPageShapes("1", t.doc.getPageShapes("1").map((s) => (s.id === "other" ? ({ ...s, x: 61 } as RectShape) : s)));
+    expectSettled(t);
+    expect(t.doc.undoCount).toBe(t.entries + 1);
+  });
+
+  it("setShapesByPage that lists the gesture's page", () => {
+    const t = startMove();
+    t.doc.setShapesByPage([["1", [rect("a", 10)]], ["2", []]]);
+    expectSettled(t);
+    expect(t.doc.undoCount).toBe(t.entries + 1);
+  });
+
+  it("setShapesByPage that does not change the page, or lists other pages only, leaves it running", () => {
+    const t = startMove();
+    t.doc.setShapesByPage([["1", t.doc.getPageShapes("1")], ["2", [rect("p2", 31)]]]);
+    expect(t.g.active).toBe(true);
+    t.doc.setShapesByPage([["3", [rect("z")]]]);
+    expect(t.g.active).toBe(true);
+  });
+
+  it("a replaceUnlisted sync that empties the gesture's page settles it", () => {
+    const t = startMove();
+    t.doc.setShapesByPage([["2", [rect("p2")]]], { replaceUnlisted: true });
+    expectSettled(t);
+    expect(t.doc.getPageShapes("1")).toEqual([]);
+  });
+});
+
+describe("a host transaction that touches the dragged marks settles it as its own step first", () => {
+  it("updateShapes of a dragged mark: the update lands on the mark as the drag left it", () => {
+    const t = startMove();
+    t.doc.updateShapes([{ id: "a", updates: { style: { ...(t.doc.getShape("a") as RectShape).style, fill: "#123456" } } }]);
+    expectSettled(t);
+    // the drag so far is one entry and the update another
+    expect(t.doc.undoCount).toBe(t.entries + 2);
+    expect(xOf(t.doc, "a")).toBe(40);
+    expect((t.doc.getShape("a") as RectShape).style.fill).toBe("#123456");
+    t.doc.undo();
+    expect(xOf(t.doc, "a")).toBe(40);
+    t.doc.undo();
+    expect(xOf(t.doc, "a")).toBe(10);
+  });
+
+  it("updateShapes of other marks, or one that changes nothing, leaves it running", () => {
+    const t = startMove();
+    t.doc.updateShapes([{ id: "other", updates: { x: 62 } as never }]);
+    t.doc.updateShapes([{ id: "a", updates: { x: 10 } as never }]); // "a" is at 10 in the document
+    t.doc.updateShapes([{ id: "nope", updates: {} }]);
+    expect(t.g.active).toBe(true);
+    expect(t.doc.undoCount).toBe(t.entries + 1);
+  });
+
+  it("transact: an update of a dragged mark", () => {
+    const t = startMove();
+    t.doc.transact("Host edit", (b) => b.update({ ...(b.get("a") as RectShape), width: 33 } as RectShape), { origin: "host" });
+    expectSettled(t);
+    expect(t.doc.undoCount).toBe(t.entries + 2);
+    expect(xOf(t.doc, "a")).toBe(10 /* the edit was made on the mark as the host saw it */);
+    expect((t.doc.getShape("a") as RectShape).width).toBe(33);
+  });
+
+  it("transact: a removal of a dragged mark; the move is its own entry first", () => {
+    const t = startMove();
+    t.doc.transact("Host removes", (b) => b.remove("a"), { origin: "host" });
+    expectSettled(t);
+    expect(t.doc.undoCount).toBe(t.entries + 2);
+    expect(ids(t.doc.getPageShapes("1"))).toEqual(["other"]);
+  });
+
+  it("transact that also touches other marks applies all of its edits", () => {
+    const t = startMove();
+    t.doc.transact("Host", (b) => {
+      b.update({ ...(b.get("other") as RectShape), x: 70 } as RectShape);
+      b.update({ ...(b.get("a") as RectShape), width: 33 } as RectShape);
+      b.add("2", rect("fresh"));
+    }, { origin: "host" });
+    expectSettled(t);
+    expect(xOf(t.doc, "other")).toBe(70);
+    expect((t.doc.getShape("a") as RectShape).width).toBe(33);
+    expect(ids(t.doc.getPageShapes("2"))).toEqual(["p2", "fresh"]);
+  });
+
+  it("transact that touches none of the dragged marks (an add, another mark, another page) leaves it running", () => {
+    const t = startMove();
+    t.doc.transact("Add", (b) => b.add("1", rect("new")), { origin: "host" });
+    t.doc.transact("Other", (b) => b.update({ ...(b.get("other") as RectShape), x: 65 } as RectShape), { origin: "host" });
+    t.doc.transact("Page 2", (b) => b.remove("p2"), { origin: "host" });
+    expect(t.g.active).toBe(true);
+    expect(t.reasons).toEqual([]);
+    expect(t.doc.undoCount).toBe(t.entries + 3);
+    // and the drag still commits on top
+    t.g.commit();
+    expect(xOf(t.doc, "a")).toBe(40);
+  });
+
+  it("a draw gesture is never settled by a transaction: it edits no existing mark", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")]]);
+    const g = doc.beginGesture("1", { kind: "draw" })!;
+    g.setPreview([rect("fresh", 5, 5, 8, 8)]);
+    doc.updateShapes([{ id: "a", updates: { x: 30 } as never }]);
+    doc.transact("Remove", (b) => b.remove("a"), { origin: "host" });
+    expect(g.active).toBe(true);
+  });
+
+  it("the settled step and the host's change fire their own event sets, in order", () => {
+    const t = startMove();
+    const events = record(t.doc, ["shapesChange", "change", "stateChange", "historyChange"]);
+    t.doc.transact("Host", (b) => b.remove("a"), { origin: "host" });
+    expect(events.log.map((e) => e[0])).toEqual([
+      "shapesChange", "change", "stateChange", "historyChange", // the move
+      "shapesChange", "change", "stateChange", "historyChange", // the removal
+    ]);
+  });
+
+  it("a read-only document does not settle on a refused update", () => {
+    const t = startMove();
+    t.doc.setReadOnly(true); // cancels the gesture
+    expect(t.g.endReason).toBe("cancel");
+  });
+});
