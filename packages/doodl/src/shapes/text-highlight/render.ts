@@ -161,7 +161,9 @@ export const DEFAULT_MARKER_SETTINGS: MarkerSettings = {
 export const markerSettings: MarkerSettings = { ...DEFAULT_MARKER_SETTINGS };
 
 /**
- * Update marker settings (cached paths were built from the old ones: dropped)
+ * Update the page-wide marker settings. The path cache key carries the settings that
+ * shape a path, so no cached path can be read stale; the clear only frees the memory of
+ * paths the old look drew.
  */
 export function setMarkerSettings(settings: Partial<MarkerSettings>): void {
   Object.assign(markerSettings, settings);
@@ -203,7 +205,14 @@ export function renderTextHighlight(
   // The page-wide default as it is now, with the document's own fields (set by its
   // view for each render) over it
   const own = getShapeRenderContext().markerSettings;
-  const settings = own ? { ...markerSettings, ...own } : markerSettings;
+  let settings = markerSettings;
+  if (own) {
+    // a field that is present but undefined is not set: it must not become NaN
+    settings = { ...markerSettings };
+    for (const k of Object.keys(own) as (keyof MarkerSettings)[]) {
+      if (own[k] !== undefined) settings[k] = own[k]!;
+    }
+  }
 
   // Draw each highlight rect with marker effect
   for (let i = 0; i < shape.rects.length; i++) {
