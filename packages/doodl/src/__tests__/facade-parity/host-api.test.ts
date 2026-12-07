@@ -10,8 +10,9 @@
  * only how it reads host text. `setShapes` and the bounds policy are in
  * `doodl-bounds.test.ts`.
  *
- * Tests marked `RULING CHANGES` encode a rule that the ruling
- * (n-uf/doodl#95, section 8.1) replaces; stage 0b rewrites them.
+ * Tests marked `TODAY` encode a rule that the ruling (n-uf/doodl#95, section
+ * 8.1) replaces; stage 0b wrote the ruled version next to each (`RULED`, a
+ * `test.fails` until stage 6) and the TODAY one retires at stage 6. See RULED.md.
  */
 
 import { describe, expect, test, vi } from "vitest";
@@ -24,7 +25,26 @@ const rect = (id: string, x = 10, extra: Record<string, unknown> = {}): never =>
 const ids = (doodl: ReturnType<typeof make>["doodl"]): string[] => doodl.getAllShapes().map((s) => s.id);
 
 describe("setShapes", () => {
-  test("RULING CHANGES (setShapes keeps the selection of marks that survive): it replaces everything and clears the selection, even with the same shapes", () => {
+  // RULED (flips at stage 6; section 8.1 "setShapes and the selection", 8.2 item 2): the selection of marks that
+  // still exist is kept, and selectionChange fires only if the selection changed. Fails today on the selection.
+  test.fails("RULED (flips at stage 6): setShapes keeps the selection of marks that survive, and drops the rest", () => {
+    const { doodl, log } = make();
+    addTwoRects(doodl);
+    doodl.select(["a"]);
+    log.clear();
+    doodl.setShapes(doodl.getAllShapes());
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
+    expect(log.names()).toEqual(["shapesChange", "stateChange"]); // the selection did not change
+    log.clear();
+    doodl.setShapes([rect("a"), rect("c", 100)]);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
+    doodl.setShapes([rect("c", 100)]);
+    expect(doodl.getSelectedIds()).toEqual([]);
+    expect(log.events.filter((e) => e.name === "selectionChange")).toEqual([{ name: "selectionChange", ids: [] }]);
+  });
+
+  // TODAY. Retires at stage 6.
+  test("TODAY (retires at stage 6): setShapes replaces everything and clears the selection, even with the same shapes", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -86,6 +106,7 @@ describe("addShape", () => {
     doodl.addShape(rect("a"));
     expect(ids(doodl)).toEqual(["a"]);
     expect(doodl.getSelectedIds()).toEqual([]);
+    // TODAY order, retires at stage 6 (ruled: shapesChange, stateChange, historyChange; event-order-ruled.test.ts)
     expect(log.names()).toEqual(["historyChange", "shapesChange", "stateChange"]);
     expect(doodl.undo()).toBe(true);
     expect(ids(doodl)).toEqual([]);
@@ -138,7 +159,24 @@ describe("text a host gives, and text a layer gives", () => {
     expect(shape(doodl, "b").text).toBe("mine too");
   });
 
-  test("RULING CHANGES (a non-empty host text is kept): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
+  // RULED (flips at stage 6; the page view reads text with the union rule from stage 4; section 8.1 "Host text on
+  // addShape", 8.2 item 4): a non-empty text from the host is kept; an empty or missing one is read from the layer.
+  test.fails("RULED (flips at stage 6): with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one", () => {
+    const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
+    doodl.addShape(wide("a", { text: "mine" }));
+    expect(shape(doodl, "a").text).toBe("mine");
+    // a blank zone: the host's text is still kept
+    doodl.addShape({ id: "blank", type: "rect", x: 0, y: 100, width: 100, height: 20, text: "mine", style: {} } as never);
+    expect(shape(doodl, "blank").text).toBe("mine");
+    // empty or missing: read from the layer
+    doodl.addShape(wide("empty", { text: "" }));
+    expect(shape(doodl, "empty").text).toBe(LAYER_TEXT);
+    doodl.addShape(wide("none"));
+    expect(shape(doodl, "none").text).toBe(LAYER_TEXT);
+  });
+
+  // TODAY. Retires at stage 6.
+  test("TODAY (retires at stage 6): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
     const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
     doodl.addShape(wide("a", { text: "mine" }));
     expect(shape(doodl, "a").text).toBe(LAYER_TEXT);
