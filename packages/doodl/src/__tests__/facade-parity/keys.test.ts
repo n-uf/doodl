@@ -14,8 +14,7 @@
  *
  * Reused, not repeated (see README.md): the editable-target and shadow-DOM
  * cases, Escape by situation and the key-less `keyboard: false` listener check
- * are `doodl-key-guard.test.ts`; readOnly keys are `doodl-input.test.ts`;
- * the driver itself is `src/drivers/__tests__/keyboard-driver*.test.ts`.
+ * are `doodl-key-guard.test.ts`; the driver itself is `src/drivers/__tests__/keyboard-driver*.test.ts`.
  */
 
 import { describe, expect, test } from "vitest";
@@ -302,6 +301,31 @@ describe("several instances on one page (today: every instance in scope acts)", 
     press(document.body, "Delete");
     expect(a.doodl.getShapes()).toHaveLength(2);
     expect(b.doodl.getShapes()).toHaveLength(1);
+  });
+});
+
+describe("a readOnly instance", () => {
+  test("leaves Backspace, Delete, Ctrl+Z, Ctrl+Y and Escape to the page, and keeps its selection and its shapes", () => {
+    const { doodl } = make({ readOnly: true });
+    doodl.setShapes([{ id: "a", type: "rect", x: 10, y: 10, width: 50, height: 50, style: doodl.getStyle() } as never]);
+    doodl.select(["a"]);
+    expect(press(document.body, "Backspace")).toBe(false);
+    expect(press(document.body, "Delete")).toBe(false);
+    expect(press(document.body, "z", { ctrlKey: true })).toBe(false);
+    expect(press(document.body, "y", { ctrlKey: true })).toBe(false);
+    expect(press(document.body, "Escape")).toBe(false);
+    expect(doodl.getSelectedIds()).toEqual(["a"]);
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a"]);
+  });
+
+  test("hears keys again once it is writable", () => {
+    const { doodl } = make({ readOnly: true });
+    doodl.setShapes([{ id: "a", type: "rect", x: 10, y: 10, width: 50, height: 50, style: doodl.getStyle() } as never]);
+    doodl.select(["a"]);
+    expect(press(document.body, "Delete")).toBe(false);
+    doodl.setReadOnly(false);
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(doodl.getAllShapes()).toEqual([]);
   });
 });
 
