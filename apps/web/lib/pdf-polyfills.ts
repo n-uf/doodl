@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- these patch built-ins the TypeScript lib does not know yet */
 /**
  * Polyfills for the newer built-ins pdf.js 5.7 calls without a guard, so a PDF opens on older Safari (iOS 17.5 has
- * none of them; Promise.try needs Safari 18.2, the Map methods and Math.sumPrecise are newer still). Exactly the ones
- * pdf.js uses, no more: `Promise.try`, `URL.parse`, `Map` and `WeakMap` `getOrInsert` / `getOrInsertComputed`,
+ * none of them; Promise.try needs Safari 18.2, the Map methods and Math.sumPrecise are newer still). The ones pdf.js
+ * uses on the paths the studio takes, no more: `Promise.try`, `Promise.withResolvers` (Safari 17.4, so the floor is
+ * iOS 17.0), `URL.parse`, `Blob` / `Response` `bytes`, `Map` and `WeakMap` `getOrInsert` / `getOrInsertComputed`,
  * `Math.sumPrecise`, `Uint8Array.fromBase64`, `Uint8Array.prototype.toBase64` and `.toHex`, and `ReadableStream`'s
  * `values` / async iterator (pdf.js reads page text and inflated data with `for await`; Safari 18.4). (`Float16Array`
- * is checked by pdf.js itself and falls back to Float32Array.)
+ * is checked by pdf.js itself and falls back to Float32Array. Not covered: the iterator helpers (`.values().some`,
+ * `.keys().find`, Safari 18.4), reached only by form fields (`AnnotationStorage.remove`), which the studio does not use.)
  *
  * Each one is installed only where the browser has no function of that name, so a native implementation is never
  * replaced. `installPdfPolyfills` uses nothing outside its own body: the worker (a separate global) gets it as source
@@ -17,6 +19,9 @@ export function pdfPolyfillsNeeded(): boolean {
   const g = globalThis as unknown as Record<string, any>;
   return (
     typeof g.Promise?.try !== "function" ||
+    typeof g.Promise?.withResolvers !== "function" ||
+    (typeof g.Blob === "function" && typeof g.Blob.prototype.bytes !== "function") ||
+    (typeof g.Response === "function" && typeof g.Response.prototype.bytes !== "function") ||
     typeof g.URL?.parse !== "function" ||
     typeof g.Map?.prototype?.getOrInsertComputed !== "function" ||
     typeof g.WeakMap?.prototype?.getOrInsertComputed !== "function" ||
@@ -54,6 +59,31 @@ export function installPdfPolyfills(): void {
     },
   }.try);
 
+  // ---- Promise.withResolvers (Safari 17.4; pdf.js uses it in class fields throughout) -------------------------------
+  define(g.Promise, "withResolvers", {
+    withResolvers(this: any) {
+      if ((typeof this !== "object" && typeof this !== "function") || this === null) {
+        throw new TypeError("Promise.withResolvers called on a non-object");
+      }
+      const out: { promise?: unknown; resolve?: unknown; reject?: unknown } = {};
+      out.promise = new this((resolve: unknown, reject: unknown) => {
+        out.resolve = resolve;
+        out.reject = reject;
+      });
+      return out;
+    },
+  }.withResolvers);
+
+  // ---- Blob / Response bytes() (Safari 18: the worker reads fetched data with it) --------------------------------------
+  for (const Ctor of [g.Blob, g.Response]) {
+    if (typeof Ctor !== "function") continue;
+    define(Ctor.prototype, "bytes", {
+      bytes(this: any) {
+        return this.arrayBuffer().then((buffer: ArrayBuffer) => new g.Uint8Array(buffer));
+      },
+    }.bytes);
+  }
+
   // ---- URL.parse (a URL, or null where `new URL` would throw) ------------------------------------------------------
   define(g.URL, "parse", {
     parse(url: unknown, ...rest: unknown[]) {
@@ -68,12 +98,14 @@ export function installPdfPolyfills(): void {
 
   // ---- Map / WeakMap getOrInsert, getOrInsertComputed -----------------------------------------------------------------
   for (const Ctor of [g.Map, g.WeakMap]) {
+    const weak = Ctor === g.WeakMap;
     const proto = Ctor.prototype;
     const has = proto.has;
     const get = proto.get;
     const set = proto.set;
     define(proto, "getOrInsert", {
       getOrInsert(this: any, key: unknown, value: unknown) {
+        if (key === 0) key = 0; // (-0 is stored as +0)
         if (has.call(this, key)) return get.call(this, key);
         set.call(this, key, value);
         return value;
@@ -82,6 +114,11 @@ export function installPdfPolyfills(): void {
     define(proto, "getOrInsertComputed", {
       getOrInsertComputed(this: any, key: unknown, callback: (key: unknown) => unknown) {
         if (typeof callback !== "function") throw new TypeError("callback is not a function");
+        // (a WeakMap key must be an object or a symbol: refused before the callback runs, as the spec does)
+        if (weak && !((typeof key === "object" && key !== null) || typeof key === "function" || typeof key === "symbol")) {
+          throw new TypeError("Invalid value used as weak map key");
+        }
+        if (key === 0) key = 0; // (-0 is stored as +0, and the callback gets +0)
         if (has.call(this, key)) return get.call(this, key);
         const value = callback(key);
         set.call(this, key, value); // set again: the callback may have added the key itself
