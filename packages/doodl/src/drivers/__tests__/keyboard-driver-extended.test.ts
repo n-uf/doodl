@@ -11,6 +11,7 @@ import {
   KEYBOARD_NUDGE_STEP_SHIFT,
   KeyboardDriver,
   type ExtendedKeyboardCommand,
+  type KeyboardCommand,
 } from "../keyboard-driver";
 import * as root from "../../../index";
 
@@ -43,7 +44,7 @@ function setup(used: boolean | (() => boolean) = true) {
   const onExtendedCommand = vi.fn<(c: ExtendedKeyboardCommand) => boolean>(() =>
     typeof used === "function" ? used() : used
   );
-  const onCommand = vi.fn(() => true);
+  const onCommand = vi.fn<(c: KeyboardCommand) => boolean>(() => true);
   const driver = new KeyboardDriver(
     { onCommand, onExtendedCommand },
     { target: window, surface }
