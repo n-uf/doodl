@@ -11,6 +11,7 @@
 import { getShapeBounds } from "../shapes/common/dispatch";
 import type { DrawShape } from "../shapes/common/types/shape";
 import { createPolygonShape } from "../shapes/polygon/types";
+import { DEFAULT_MARKER_SETTINGS, type MarkerSettings } from "../shapes/text-highlight/render";
 import { DEFAULT_TEXT_TOOL_STYLE, mergeTextStyle, type TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
 import { isDeletable, isSelectable, isTracked } from "../types/behavior";
@@ -94,6 +95,19 @@ const DEFAULT_GESTURE_LABELS: Record<string, string> = {
 
 function tag(shape: DrawShape, pageId: PageId): DocShape {
   return shape.pageId === pageId ? (shape as DocShape) : { ...shape, pageId };
+}
+
+/** A partial over a complete set of marker settings; a value that is not a finite number is ignored. */
+function mergeMarkerSettings(
+  base: Readonly<MarkerSettings>,
+  partial: Partial<MarkerSettings>
+): Readonly<MarkerSettings> {
+  const next = { ...base };
+  for (const key of Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[]) {
+    const value = partial[key];
+    if (typeof value === "number" && Number.isFinite(value)) next[key] = value;
+  }
+  return next;
 }
 
 const isTrackedPatch = (p: ShapePatch): boolean =>
@@ -445,6 +459,7 @@ export class AnnotationDocument {
   private _tool: DrawTool;
   private _style: ShapeStyle;
   private _textStyle: TextStyle;
+  private _markerSettings: Readonly<MarkerSettings> | undefined;
   private _readOnly: boolean;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
@@ -459,6 +474,9 @@ export class AnnotationDocument {
     this._tool = options.tool ?? "select";
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._textStyle = mergeTextStyle(DEFAULT_TEXT_TOOL_STYLE, options.textStyle);
+    this._markerSettings = options.markerSettings
+      ? mergeMarkerSettings(DEFAULT_MARKER_SETTINGS, options.markerSettings)
+      : undefined;
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
     if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
@@ -697,6 +715,46 @@ export class AnnotationDocument {
     if (![...keys].some((k) => prev[k as keyof TextStyle] !== next[k as keyof TextStyle])) return;
     this._textStyle = next;
     this.emit("textStyleChange", next);
+  }
+
+  /**
+   * This document's own marker settings (how its text highlights look), or
+   * `undefined` when it has none and draws with the page-wide default
+   * (`setMarkerSettings` of the package). Every view of the document draws with
+   * them: the view puts them in the render context for each render. The same
+   * object is returned until they change.
+   */
+  get markerSettings(): Readonly<MarkerSettings> | undefined {
+    return this._markerSettings;
+  }
+
+  /**
+   * Set this document's marker settings: a partial merged over its current
+   * settings (over `DEFAULT_MARKER_SETTINGS` when it has none yet; a value that
+   * is not a finite number is ignored), or `undefined` to go back to the
+   * page-wide default. Redraws every view, then fires `markerSettingsChange`
+   * when something changed. Other documents are not affected, and the package's
+   * `setMarkerSettings` stays the default for documents without their own.
+   */
+  setMarkerSettings(settings: Partial<MarkerSettings> | undefined): void {
+    const prev = this._markerSettings;
+    const next =
+      settings === undefined
+        ? undefined
+        : mergeMarkerSettings(prev ?? DEFAULT_MARKER_SETTINGS, settings);
+    if (prev === next) return;
+    if (
+      prev &&
+      next &&
+      (Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[]).every(
+        (k) => prev[k] === next[k]
+      )
+    ) {
+      return;
+    }
+    this._markerSettings = next;
+    this.invalidate([...this.views.keys()]);
+    this.emit("markerSettingsChange", next);
   }
 
   get readOnly(): boolean {
