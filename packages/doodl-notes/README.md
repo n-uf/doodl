@@ -216,10 +216,10 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   `color-scheme` or `<meta name="color-scheme">` and the system's dark mode; open shadow roots are looked into. Limits:
   a background image or gradient is not read as a colour (the next solid colour beneath counts), and an element with
   `pointer-events: none` is not seen by the hit test, so its background does not count. The colour is read again when
-  the notes are laid out, and, at most every 100 ms, when `<html>` or `<body>` change an attribute or the system's
-  dark mode flips, if the root's or the body's background, the colour scheme, the meta tag or the preference changed
-  (a theme that only recolours inner sections shows at the next layout); a background in a transition is waited for.
-  It takes no room, and the edit has it too). It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
+  the notes are laid out, and, at most every 100 ms, when `<html>` or `<body>` change an attribute (a `data-theme`, a
+  class) or the system's dark mode flips; a change of `style` alone counts only if the root's or the body's
+  background, the colour scheme, the meta tag or the preference changed (so a CSS variable written every frame costs
+  nothing). A background in a transition is waited for, so the colour is the one it ends on. It takes no room, and the edit has it too). It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
   card. A note with no comment (or blanks only) shows none, and neither does the note whose comment box or card is open
   (its comment is in the box). The text is above the page and the notes' marks, and below the pins at rest and with
   Select (with another tool adding, it is above the drawing layer, so a press on it is its own). A text below its mark
