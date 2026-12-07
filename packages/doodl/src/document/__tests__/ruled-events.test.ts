@@ -202,7 +202,9 @@ describe("listeners are isolated", () => {
   // Section 15 item 6: where `reportError` is missing, each error is re-thrown in its own queueMicrotask. The
   // callbacks are collected so they do not throw into the runner.
   it.fails("with no reportError, every error is re-thrown in its own queueMicrotask (flips at stage 2)", () => {
-    vi.stubGlobal("reportError", undefined);
+    // really missing (not set to undefined), so an `in` check and a `typeof` check both see it absent
+    const savedReportError = Object.getOwnPropertyDescriptor(globalThis, "reportError");
+    delete (globalThis as { reportError?: unknown }).reportError;
     const queued: Array<() => void> = [];
     vi.stubGlobal("queueMicrotask", (callback: () => void) => queued.push(callback));
     try {
@@ -217,11 +219,19 @@ describe("listeners are isolated", () => {
       });
       expect(() => doc.transact("Add", (b) => b.add("1", rect("a")))).not.toThrow();
       expect(doc.getAllShapes()).toHaveLength(1);
-      expect(queued).toHaveLength(2);
-      expect(queued[0]).toThrow(first);
-      expect(queued[1]).toThrow(second);
+      // the engine may queue other work; only what throws is an error being re-thrown
+      const thrown = queued.flatMap((callback) => {
+        try {
+          callback();
+          return [];
+        } catch (error) {
+          return [error];
+        }
+      });
+      expect(thrown).toEqual([first, second]);
     } finally {
       vi.unstubAllGlobals();
+      if (savedReportError) Object.defineProperty(globalThis, "reportError", savedReportError);
     }
   });
 
