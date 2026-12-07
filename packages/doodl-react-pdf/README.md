@@ -50,6 +50,98 @@ like `pdf.worker.mjs` (pass `{ force: true }` to override a real URL, or
 `{ version }` to pin a specific build). `pdfWorkerCdnUrl(version?)` returns the
 URL without mutating global state.
 
+## Browser support
+
+The latest Chrome, Edge, Firefox and Safari, as for `react-pdf` and pdf.js.
+
+Without polyfills the floor is Safari and iOS 27. The pdf.js 5.7 build that
+`react-pdf` 10.4 loads calls newer JavaScript built-ins without checking that
+they exist. On an older browser a PDF then fails to open, or its text layer
+stays empty. The first Safari version with each built-in (from MDN's
+compatibility data, checked 2026-12-07; iOS has the same version numbers):
+
+| Built-in                                                                | First Safari |
+| ----------------------------------------------------------------------- | ------------ |
+| `Promise.withResolvers`                                                 | 17.4         |
+| `URL.parse`                                                             | 18.0         |
+| `Blob.prototype.bytes`, `Response.prototype.bytes`                      | 18.0         |
+| `Promise.try`                                                           | 18.2         |
+| `Uint8Array.fromBase64`, `toBase64`, `toHex`                            | 18.2         |
+| `Map` and `WeakMap` `getOrInsert`, `getOrInsertComputed`; `Math.sumPrecise` | 26.2     |
+| `ReadableStream` async iteration (`values()`, `Symbol.asyncIterator`)   | 27           |
+
+pdf.js also uses built-ins that it checks for itself (`Float16Array`,
+`ImageDecoder`) or reaches only for form fields (iterator helpers). They are
+not in the table.
+
+An app that must run on an older Safari needs two things:
+
+1. Polyfill these built-ins on the page, each only where it is missing, before
+   pdf.js loads. Never replace a native one.
+2. Do the same in the pdf.js worker. A worker is a separate global, so the
+   page's polyfills do not reach it. Point `GlobalWorkerOptions.workerSrc` at a
+   small blob module that installs the polyfills and then imports the real
+   worker. In the sketch below one self-contained function serves both: it runs
+   on the page and is sent to the worker as source text.
+
+```ts
+import { pdfjs, pdfWorkerCdnUrl } from "@n-uf/doodl-react-pdf/components";
+
+// Yours: installs each missing built-in on `globalThis`, using nothing outside
+// its own body (it is sent to the worker as text).
+function installPolyfills(): void {
+  /* ... */
+}
+
+installPolyfills(); // the page: run before pdf.js is first used
+
+const source =
+  `(${installPolyfills.toString()})();\n` +
+  // pdf.js's main-thread fallback imports `workerSrc` and reads this export
+  `export const { WorkerMessageHandler } = await import(${JSON.stringify(pdfWorkerCdnUrl())});`;
+
+pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(
+  new Blob([source], { type: "text/javascript" }),
+);
+```
+
+`configureDefaultPdfWorker()` leaves a `blob:` `workerSrc` as it is, so call it
+before or after, or not at all. If your site sets a Content Security Policy, it
+must allow `worker-src blob:`. To keep current browsers on the plain CDN worker,
+build the blob only when a built-in is missing (`typeof Promise.try !==
+"function"` and so on).
+
+The doodl studio runs this setup on iOS 17.5 Safari. Older versions have not
+been checked.
+
+### The legacy build
+
+`pdfjs-dist` 5.7 also ships a `legacy` build (`pdfjs-dist/legacy/build/pdf.mjs`
+and `pdf.worker.mjs`) that carries its own copies of most of these built-ins:
+`Promise.withResolvers`, `Promise.try`, `URL.parse`, the `Uint8Array` base64 and
+hex methods, the `Map` and `WeakMap` methods and `Math.sumPrecise`. It does not
+cover two, so you still polyfill them on the page and in the worker: `Blob` and
+`Response` `bytes`, and `ReadableStream` async iteration (the page reads text
+with `for await`, so without it the text layer stays empty). pdf.js names Safari
+18 and newer as the legacy build's Safari target, so on its own it does not
+reach older versions.
+
+`react-pdf` 10.4 has no option for it: it imports the bare `pdfjs-dist`. To use
+the legacy build, alias `pdfjs-dist` to `pdfjs-dist/legacy/build/pdf.mjs` in
+your bundler, and set `GlobalWorkerOptions.workerSrc` yourself to the matching
+legacy worker. `@n-uf/doodl-react-pdf` takes `pdfjs` from `react-pdf`, so it
+uses the aliased build. `pdfWorkerCdnUrl()` and `configureDefaultPdfWorker()`
+build the URL of the standard worker (`build/pdf.worker.min.mjs`), so they do
+not give you the legacy one. We have not tried this setup.
+
+### Safari text selection
+
+Safari reads only `-webkit-user-select` until it supports unprefixed
+`user-select` (27.3 per MDN, checked 2026-12-07). In the next release the text
+marker sets `-webkit-user-select: text` on its container while it is enabled,
+and puts back the value the container had before when it is disabled. A host
+needs to do nothing.
+
 ## Tailwind v4: `@source` class tokens
 
 Exported chrome tokens (`PDF_ZOOM_PERCENT_BUTTON_CLASS`, `PDF_ZOOM_STEP_BUTTON_CLASS`,
