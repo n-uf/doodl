@@ -24,7 +24,7 @@ two tests contradict each other.
 | 4 | `undo-redo.test.ts`: RULED "a host edit of another shape's fields after a step survives the undo" (old: "a host edit of a shape's fields ... is reverted") | The host's field edit is reverted | It survives; the step is reverted | 8.1 Undo | flips 6 |
 | 5 | `doodl-transform-undo.test.ts`: RULED "undo of a drag restores the selection from before it, redo brings it back". Old test at `:411` ("canUndo and canRedo are false while the pointer is down") stays; its comment "an undo clears the selection" is now marked TODAY | An undo clears the selection; the test re-selects `a` | Undo restores the selection (the re-select becomes a no-op) | 13.1 Q6, 8.1 Undo | flips 6 |
 | 6 | `host-api.test.ts`: RULED "setShapes keeps the selection of marks that survive, and drops the rest" (old: "setShapes replaces everything and clears the selection") | `setShapes` clears the selection even for shapes that survive; always fires `selectionChange` | Keeps the selection of surviving marks; `selectionChange` only if the selected ids changed; a `setShapes` structurally equal to what is there fires nothing (15 item 2); loading a new file keeps nothing (ids differ) | 8.1 setShapes, 8.2 item 2 | doc has it; flips 6 |
-| 7 | `host-api.test.ts`: RULED "with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one" (old: "addShape replaces a rect's text with what the layer reads") | The layer's text replaces a host's non-empty text; a blank zone makes it "" | Union rule: a non-empty host text is kept; empty or missing is read from the layer | 8.1 Host text on addShape, 8.2 item 4 | page view reads at commit with the union rule at 4; flips 6 |
+| 7 | `host-api.test.ts`: RULED "with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one" (old: "addShape replaces a rect's text with what the layer reads") | The layer's text replaces a host's non-empty text; a blank zone makes it "" | Union rule: a non-empty host text is kept; empty or missing is read from the layer | 8.1 Host text on addShape, 8.2 item 4 | page view reads at commit with the union rule: built at 4 (`readShapeText`, `page-view-text.test.ts`); flips 6 |
 | 8 | `undo-redo.test.ts`: RULED "adding an untracked shape makes no step, and undo keeps the order of the shapes" (old: "shapes that are not tracked (backdrop) are kept through undo and redo, with an empty step and a changed order") | `addShape` of a backdrop shape pushes an empty step; its undo rebuilds the list untracked-first (z-order changes) | An untracked add records no transaction; undo never rebuilds the list; the untracked shape stays in place through undo and redo; for tracked marks a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length (second RULED test in `undo-redo.test.ts`; `ruled-events.test.ts` pins it in the document, passing now) | 14 item 6, 15 item 4 | flips 6 |
 | 9 | `event-order-ruled.test.ts`: RULED rows "addShape", "removeShape", "deleteSelected", "clearAll", "updateShapes", "setShapes", "setState", "importJSON", "undo and redo", "a drawing with the mouse" (old: the `events.test.ts` table rows, "undo and redo: historyChange, ...", `undo-redo.test.ts` "each undo fires historyChange first ...") | `historyChange` first, then `shapesChange`, `selectionChange`, `stateChange`; `selectionChange` on every undo, redo, load and setShapes | One order: change applied and recorded first, then `shapesChange`, `stateChange`, `selectionChange` (only if the ordered list of selected ids differs), `historyChange` (whenever the history itself changed: recorded, undone, redone, coalesced, cleared, dropped at the limit; so a second draw in a row fires it). Also covers `setShapes`, `setState`, `importJSON`, `initialState`, `setPageShapes`; host syncs and loads fire no `historyChange` unless they clear it, and a structurally equal sync or load fires nothing (test "an equal setShapes, setState or importJSON fires nothing"; changelog: "`setShapes` with unchanged shapes no longer fires change events", "`selectionChange` no longer fires when the selection did not change") | 14 items 2 and 3, 8.1, 15 items 1 and 2 | doc already emits it (pinned by `document/__tests__/ruled-events.test.ts`, passing now); flips 6 |
 | 10 | `event-order-ruled.test.ts`: RULED "after a drawing, an undo and a redo every handler sees the final state", "historyChange of an undo fires after the shapes are put back", "canUndo() is true inside shapesChange of a finished drawing" (old: `events.test.ts` "in shapesChange, selectionChange and stateChange the instance already holds the new state (canUndo() not yet)", "historyChange of an undo fires before the shapes are put back") | A handler of `historyChange` sees the old shapes; `canUndo()` is false inside `shapesChange` of a finished drawing | Inside any handler the instance already shows the new state. A per-move `shapesChange` of a drag still sees `canUndo()` false (plain test, passes now) | 14 items 2 and 3 | flips 6 |
@@ -148,3 +148,70 @@ Nothing open from stage 0b. Choices the stage 3 builder made where the spec left
 8. **One press gets one number** (review fix): drivers hit by the same press (two canvases in one closed shadow host,
    where the press is retargeted to the host, or nested surfaces) tie, and all act, as on develop. Pinned in
    `keyboard-driver-arbiter.test.ts`.
+
+## Stage 4: the page view (engine stage 4)
+
+`src/page-view.ts` is `page-view.ts` of `origin/ref/page-aware` put on develop's input and display, with its tests
+(`page-view.test.ts` is the port of the page-aware `doodl-page-view.test.ts`; the rest is new:
+`page-view-display.test.ts`, `-input.test.ts`, `-settle.test.ts`, `-text.test.ts`, `-internal.test.ts`). It is
+internal (not on the entry, `api.txt` unchanged, not in the createDoodl bundle). No `it.fails` of the unit suites is
+marked for stage 4; the ones that are (the multi-page browser tests) were flipped:
+
+| Test | Flipped to plain `it` at stage 4 |
+|---|---|
+| `doodl-react/src/__browser__/multipage/cross-page-selection`: "A1: drawing a rect on each page leaves exactly one mark selected, the last one", "clicking a mark on page 1 selects only it ...", "select on page 1, then on page 2 ...", "a Shift-pick on the other page ..." | yes: two page views of one document |
+| `multipage/gesture-lock`: "a press on page 2 while a draw is under way on page 1 starts nothing" | yes: the document's lock |
+| `doodl-react/src/__browser__/two-page.browser.test.tsx`: wrapped "A1" | removed (its fixture is one engine per page, which stays the bug it repro'd); the plain A1 above says the same |
+
+Still `it.fails`, on purpose: the gap click ("a click in the gap outside every page clears the selection"), and in
+`undo-across-pages` the cross-page undo order, Shift-select then Delete, unmount page 1 then Ctrl+Z, "a press on a
+page moves focus into the document root" and "keys do not reach the document after a press outside the root". They
+flip at the later of stage 4 and 5 (the binder), and the adapter keeps `undo-across-pages` on the per-page engines
+(`mountMultiPage(initial, { engine: "pages" })`) until stage 5: with stage 3's bare key driver on the root they would
+flip without the focus and scope rules the binder adds. The `multipage/text-cross-page` harness stays per page until 7.
+
+Not ported (the stage that owns them):
+
+- The page-aware package B cases (erased text re-read char by char, `textStale`): stage 7. The view applies develop's
+  text rules for a highlight merge and an erase (`mergeWithExistingHighlights`, `subtractFromExistingHighlights`).
+- The ping port (timing, stagger, order, reduced motion): stage 9. The view has the three built-in presets.
+- Mouse through `pointerdown` ("for every pointer type"): not ported, ruling 13.2. `doodl-page-view.test.ts` cases
+  built on the page-aware harness's `pointer()` use mouse events, or pointer events with `pointerType` touch or pen.
+
+Choices made where the spec was open (the hub may overrule any):
+
+1. **Select presses become document-wide selection rules in the view.** Develop's `SelectController` answers with
+   `setSelection` for its page only (the page-aware `selectionClick` action does not exist on develop). The view turns it
+   into the document's rules: Shift toggles the mark under the pointer in the whole selection, a press on a mark
+   replaces the selection, a press on bare paper clears it, wherever the selected marks are. A press that engages a
+   handle, a drag or vertex editing leaves the selection alone and only makes this page the active one.
+2. **The seamless drag is a `SelectController` subclass in the view, `ResumableSelectController.resumeDrag`.** The
+   controller's state (`_state`, `_context`, `_resetTransform`, and the `ActiveTransform` and `SelectState` types) is
+   `protected`/exported, no new method on it, so the createDoodl bundle is unchanged (33,296 B). On a settle with the
+   pointer down it rebuilds a move or resize from the marks as the host left them (editable ones only), with the
+   start point at the pointer's last position (what the document saw at the settle), so nothing jumps; a vertex drag
+   refreshes its vertex, original points and working shapes. Nothing left to drag: the drag ends, no step, no brought-back
+   mark.
+3. **Only a Select drag resumes.** A draw under way is not settled by a host sync (the document keeps it), so there is
+   nothing to resume; a settle during a polygon, a freehand stroke or a text-highlight drag is not a case. Escape, a
+   tool change and another page's press still end the view's gesture and drop its work.
+4. **Listener ownership at touch.** `ownsTouch` (develop's `MouseDriver` option) is given only when `touch` is on; with
+   Select it asks the select controller whether the touch lands on a handle, a selected mark or the vertices being
+   edited (`grabsPoint`), so a finger on bare paper or an unselected mark scrolls the page.
+5. **Page size.** A view syncs its page size from the canvas (`size / scale`) into the document only when the
+   document does not know the page yet; `syncPageSize` forces either way. The pointer is clamped to the page the
+   document holds, which may be larger or smaller than the canvas.
+6. **Hit tests and the spatial index.** The index is keyed on the page's version, the scale and `minStrokePx` (the
+   stroke padding depends on both) and rebuilt when any changes; hit areas are `DEFAULT_HIT_TOLERANCE` CSS pixels.
+7. **Text read at commit.** For a draw, a move and a resize, with a layer, never on a pointer move. A move or a
+   resize re-reads only when the geometry changed. `readShapeText(shape, before?)` is public on the view for the
+   facade's `addShape` at the swap.
+8. **Text tool.** `getText` (optional hook) gives the text at the press; with none, `window.prompt`. A null or empty
+   answer places nothing and records nothing. The style is the document's text style, read at the press.
+9. **Keys.** Views listen to no key. `handleKey("Escape")` is for the binder: it leaves vertex editing and says
+   whether it did (RULED row 13). For key-driven browser harnesses, `mountOnDocument` binds stage 3's driver to the
+   root, default scope, `document.command`; the undo history file stays on the per-page engines, see above.
+10. **Frames on demand (develop's P) is not done.** The view uses `RenderDriver`'s frame loop as it is (it polls the
+    render flag each animation frame); making it on demand touches the driver's loop and its callers, which is not
+    small. Left for the facade swap.
+11. **Changelog.** None: stage 4 changes no public behaviour (the view is internal).
