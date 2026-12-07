@@ -62,6 +62,17 @@ afterEach(() => {
   host.remove();
 });
 
+/** How many times each `set*` method of a stand-in instance was called so far */
+function setterCounts(
+  instance: Record<string, ReturnType<typeof vi.fn>>,
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(instance)
+      .filter(([name]) => name.startsWith("set"))
+      .map(([name, spy]) => [name, spy.mock.calls.length]),
+  );
+}
+
 /** The options of the one `createDoodl` call */
 function creationOptions(): DoodlOptions {
   expect(created.calls).toHaveLength(1);
@@ -126,8 +137,8 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
           enablePing: false,
           clampInput: false,
           boundsPolicy: "allow",
-          selectionOptions: { hitTolerance: 9 },
-        } as UseDoodlOptions),
+          selectionOptions: { minSelectionLength: 4 },
+        }),
       ),
     );
     expect(creationOptions()).toMatchObject({
@@ -137,6 +148,7 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
       enablePing: false,
       clampInput: false,
       boundsPolicy: "allow",
+      selectionOptions: { minSelectionLength: 4 },
     });
   });
 
@@ -180,7 +192,7 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
     expect(doodl.setMinStrokePx).toHaveBeenLastCalledWith(3);
   });
 
-  test("touch, mergeHighlights and performanceConfig are creation-only: a change does not re-create the instance or call a setter", () => {
+  test("touch, mergeHighlights and the rest of performanceConfig are creation-only: a change does not re-create the instance or call a setter", () => {
     act(() =>
       root.render(
         render({
@@ -192,6 +204,9 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
         }),
       ),
     );
+    const doodl = created.instances[0]!;
+    // Setters the binding itself calls at mount (the size) are not the point
+    const before = setterCounts(doodl);
     act(() =>
       root.render(
         render({
@@ -209,5 +224,68 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
       mergeHighlights: true,
       performanceConfig: { useDirtyRects: true },
     });
+    // No `set*` method was called by the change
+    expect(setterCounts(doodl)).toEqual(before);
+  });
+
+  test("a later change of performanceConfig.rendering.maxDevicePixelRatio is applied with setMaxDevicePixelRatio, and only a change", () => {
+    const withCap = (cap?: number): UseDoodlOptions => ({
+      width: 200,
+      height: 100,
+      // A new object on every render, as an inline literal is
+      performanceConfig:
+        cap === undefined ? {} : { rendering: { maxDevicePixelRatio: cap } },
+    });
+    act(() => root.render(render(withCap(2))));
+    const doodl = created.instances[0]!;
+    expect(doodl.setMaxDevicePixelRatio).not.toHaveBeenCalled();
+
+    // A new config object with the same cap: nothing
+    act(() => root.render(render(withCap(2))));
+    expect(doodl.setMaxDevicePixelRatio).not.toHaveBeenCalled();
+
+    act(() => root.render(render(withCap(1))));
+    expect(doodl.setMaxDevicePixelRatio).toHaveBeenCalledTimes(1);
+    expect(doodl.setMaxDevicePixelRatio).toHaveBeenLastCalledWith(1);
+
+    // Dropping the cap removes it (the core reads undefined as none)
+    act(() => root.render(render(withCap())));
+    expect(doodl.setMaxDevicePixelRatio).toHaveBeenCalledTimes(2);
+    expect(doodl.setMaxDevicePixelRatio).toHaveBeenLastCalledWith(undefined);
+    expect(created.calls).toHaveLength(1);
+  });
+
+  test("a NaN minStrokePx is not sent on mount or on a re-render", () => {
+    act(() =>
+      root.render(render({ width: 200, height: 100, minStrokePx: NaN })),
+    );
+    act(() =>
+      root.render(render({ width: 200, height: 100, minStrokePx: NaN })),
+    );
+    expect(created.instances[0]!.setMinStrokePx).not.toHaveBeenCalled();
+  });
+
+  test("under StrictMode (mount, clean-up, mount) the options are not sent as changes", () => {
+    act(() =>
+      root.render(
+        <React.StrictMode>
+          {render({
+            width: 200,
+            height: 100,
+            minStrokePx: 1,
+            performanceConfig: { rendering: { maxDevicePixelRatio: 2 } },
+          })}
+        </React.StrictMode>,
+      ),
+    );
+    expect(created.instances.length).toBeGreaterThan(0);
+    for (const instance of created.instances) {
+      expect(instance.setMinStrokePx).not.toHaveBeenCalled();
+      expect(instance.setMaxDevicePixelRatio).not.toHaveBeenCalled();
+    }
+    // Every instance the double mount made got the options at creation
+    for (const call of created.calls) {
+      expect((call[1] as DoodlOptions).minStrokePx).toBe(1);
+    }
   });
 });
