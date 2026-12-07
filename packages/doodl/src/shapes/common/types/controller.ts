@@ -51,14 +51,6 @@ export interface ControllerAction<TShape = { id: string }> {
   addShape?: TShape;
   /** New selection (replaces current) */
   setSelection?: string[];
-  /**
-   * The press that produced `setSelection`, for hosts whose selection spans more
-   * than this controller sees (a multi-page document applies it with
-   * `doc.click`): `id` is the mark under the pointer, or null for empty paper.
-   * Set together with `setSelection` (or alone, when the controller's own view
-   * had nothing to change but the document might).
-   */
-  selectionClick?: { id: string | null; shift: boolean };
   /** Updated shapes (for move operations) */
   updateShapes?: TShape[];
   /** Preview shape to render */
