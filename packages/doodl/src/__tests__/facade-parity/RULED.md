@@ -409,8 +409,14 @@ Unruled behaviour changes the facade brings (on the document's rules; the hub to
   `clearShapesByBehavior` that matches nothing fire nothing and record no step.
 - `deleteSelected()` during a drag first settles the drag as its own step, then deletes: two steps, as `createDoodl`
   makes them (the document refused a delete while a gesture ran; now only read-only refuses).
-- `setTool` during an open polygon drops it, as before; `canUndo()`/`canRedo()` are false and `undo()`/`redo()`
-  refused while a press runs.
+- `setTool` during an open polygon drops it, as before.
+- Undo and redo are refused while a press or a gesture runs, a polygon open between clicks included (the document
+  refuses `applyHistory` then): `canUndo()`/`canRedo()` say false, `undo()`/`redo()` return false and Ctrl+Z is
+  left to the page. The old class undid the last step there and kept the polygon. (`historyChange` does not fire
+  when a gesture starts or ends, so a toolbar that only listens to it keeps its undo button enabled while a polygon
+  is open.) Pinned in `undo-redo.test.ts`.
+- An `updateShape` that changes only the host's `pageId` changes what `getShapes` gives back but fires nothing and
+  makes no step (the document's mark does not change); the old class fired `shapesChange` and made a step.
 
 Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
 
