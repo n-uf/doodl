@@ -45,6 +45,7 @@ import {
   type DocumentPingOptions,
   type DocumentSelection,
   type GestureCommitOptions,
+  type GestureEndReason,
   type GestureInfo,
   type GestureOptions,
   type DocumentHistoryState,
@@ -334,7 +335,8 @@ interface GestureHooks {
   commit(
     g: GestureSession,
     shapes: readonly DocShape[],
-    options: GestureCommitOptions
+    options: GestureCommitOptions,
+    reason: GestureEndReason
   ): DocumentTransaction | null;
   style(): ShapeStyle;
 }
@@ -346,6 +348,7 @@ class GestureSession implements DocumentGesture {
   readonly kind: string;
   readonly multiClick: boolean;
   private _active = true;
+  private _endReason: GestureEndReason | null = null;
   private _points: Point[] = [];
   private _shapes: DocShape[] = [];
 
@@ -386,6 +389,18 @@ class GestureSession implements DocumentGesture {
   }
 
   commit(options: GestureCommitOptions = {}): DocumentTransaction | null {
+    return this.finish(options, "commit");
+  }
+
+  /** @internal commit what the gesture holds so far because a host change touched its marks. */
+  _settle(): DocumentTransaction | null {
+    return this.finish({ select: "keep" }, "settled");
+  }
+
+  private finish(
+    options: GestureCommitOptions,
+    reason: GestureEndReason
+  ): DocumentTransaction | null {
     if (!this._active) return null;
     let shapes: readonly DocShape[] = this._shapes;
     if (this.kind === "polygon") {
@@ -406,7 +421,7 @@ class GestureSession implements DocumentGesture {
       shapes = [tag(built, this.pageId)];
     }
     this._active = false;
-    return this.hooks.commit(this, shapes, options);
+    return this.hooks.commit(this, shapes, options, reason);
   }
 
   cancel(): void {
@@ -415,9 +430,14 @@ class GestureSession implements DocumentGesture {
     this.hooks.cancel(this);
   }
 
+  get endReason(): GestureEndReason | null {
+    return this._endReason;
+  }
+
   /** @internal marks the session over (document side already released the lock). */
-  _deactivate(): void {
+  _deactivate(reason: GestureEndReason): void {
     this._active = false;
+    this._endReason = reason;
   }
 }
 
@@ -1431,8 +1451,8 @@ export class AnnotationDocument {
     if (!info) return null;
     const session = new GestureSession(info, {
       preview: (g) => this.emitPreview(g),
-      cancel: (g) => this.endGesture(g),
-      commit: (g, shapes, o) => this.commitGesture(g, shapes, o),
+      cancel: (g) => this.endGesture(g, "cancel"),
+      commit: (g, shapes, o, reason) => this.commitGesture(g, shapes, o, reason),
       style: () => this._style,
     }, new Set(this.getPageShapes(pid).map((s) => s.id)));
     this.session = session;
@@ -1453,10 +1473,10 @@ export class AnnotationDocument {
     this.invalidate([g.pageId]);
   }
 
-  private endGesture(g: GestureSession): void {
+  private endGesture(g: GestureSession, reason: GestureEndReason): void {
     if (this.session !== g) return;
     const hadPreview = g.shapes.length > 0;
-    g._deactivate();
+    g._deactivate(reason);
     this.lock.release(g.id);
     this.session = null;
     if (hadPreview) {
@@ -1467,16 +1487,17 @@ export class AnnotationDocument {
         shapes: EMPTY_SHAPES,
       });
     }
-    this.emit("gestureChange", null);
+    this.emit("gestureChange", null, reason);
     this.invalidate([g.pageId]);
   }
 
   private commitGesture(
     g: GestureSession,
     shapes: readonly DocShape[],
-    options: GestureCommitOptions
+    options: GestureCommitOptions,
+    reason: GestureEndReason
   ): DocumentTransaction | null {
-    this.endGesture(g);
+    this.endGesture(g, reason);
     if (this._readOnly || shapes.length === 0) return null;
     const label = options.label ?? DEFAULT_GESTURE_LABELS[g.kind] ?? capitalise(g.kind);
     return this.transact(
