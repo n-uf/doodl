@@ -7,16 +7,20 @@ import { installPdfPolyfills, pdfPolyfillsNeeded } from "./pdf-polyfills";
 function realm(strip: boolean): any {
   class TestURL extends URL {}
   class TestStream extends (ReadableStream as unknown as new (...args: unknown[]) => object) {}
-  const ctx: any = createContext({ URL: TestURL, ReadableStream: TestStream });
+  class TestBlob extends Blob {}
+  class TestResponse extends Response {}
+  const ctx: any = createContext({ URL: TestURL, ReadableStream: TestStream, Blob: TestBlob, Response: TestResponse });
   if (strip) {
     runInContext(
-      `delete Promise.try; delete Math.sumPrecise; delete Uint8Array.fromBase64;
+      `delete Promise.try; delete Promise.withResolvers; delete Math.sumPrecise; delete Uint8Array.fromBase64;
        delete Uint8Array.prototype.toBase64; delete Uint8Array.prototype.toHex;
        delete Map.prototype.getOrInsert; delete Map.prototype.getOrInsertComputed;
        delete WeakMap.prototype.getOrInsert; delete WeakMap.prototype.getOrInsertComputed;`,
       ctx,
     );
     Object.defineProperty(TestURL, "parse", { value: undefined, configurable: true });
+    Object.defineProperty(TestBlob.prototype, "bytes", { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(TestResponse.prototype, "bytes", { value: undefined, configurable: true, writable: true });
     // (the subclass's prototype shadows the native iteration methods, so the polyfill sees them missing)
     Object.defineProperty(TestStream.prototype, "values", { value: undefined, configurable: true, writable: true });
     Object.defineProperty(TestStream.prototype, Symbol.asyncIterator, { value: undefined, configurable: true, writable: true });
@@ -47,6 +51,9 @@ describe("installPdfPolyfills (a realm without the built-ins)", () => {
   test("each is a non-enumerable function with the native name", () => {
     for (const [target, name, length] of [
       ["Promise", "try", 1],
+      ["Promise", "withResolvers", 0],
+      ["Blob.prototype", "bytes", 0],
+      ["Response.prototype", "bytes", 0],
       ["URL", "parse", 1],
       ["Map.prototype", "getOrInsert", 2],
       ["Map.prototype", "getOrInsertComputed", 2],
@@ -81,6 +88,17 @@ describe("installPdfPolyfills (a realm without the built-ins)", () => {
     expect(ev(`URL.parse("/x")`)).toBeNull();
   });
 
+  test("Promise.withResolvers hands out a promise with its resolve and reject", async () => {
+    expect(await ev(`const r = Promise.withResolvers(); r.resolve(4); r.promise`)).toBe(4);
+    await expect(ev(`const r = Promise.withResolvers(); r.reject(new Error("no")); r.promise`)).rejects.toThrow("no");
+    expect(thrown(() => ev(`Promise.withResolvers.call(1)`))).toBe("TypeError");
+  });
+
+  test("Blob and Response bytes() read into a Uint8Array", async () => {
+    expect(Array.from(await ev(`new Blob(["ab"]).bytes()`))).toEqual([97, 98]);
+    expect(Array.from(await ev(`new Response("cd").bytes()`))).toEqual([99, 100]);
+  });
+
   test("Map and WeakMap getOrInsert and getOrInsertComputed", () => {
     expect(
       ev(`const m = new Map(); const a = m.getOrInsert("k", 1); const b = m.getOrInsert("k", 2); [a, b, m.size]`),
@@ -92,7 +110,10 @@ describe("installPdfPolyfills (a realm without the built-ins)", () => {
     expect(ev(`const m = new Map(); m.getOrInsertComputed(-0, () => 1); Object.is([...m.keys()][0], 0)`)).toBe(true);
     // the callback may add the key itself: the computed value wins, as in the proposal
     expect(ev(`const m = new Map(); m.getOrInsertComputed("k", () => { m.set("k", 1); return 2; }); m.get("k")`)).toBe(2);
+    expect(ev(`let seen; new Map().getOrInsertComputed(-0, (k) => { seen = Object.is(k, 0); return 1; }); seen`)).toBe(true);
     expect(thrown(() => ev(`new Map().getOrInsertComputed("k", 1)`))).toBe("TypeError");
+    // a WeakMap key that cannot be held is refused before the callback runs
+    expect(ev(`let ran = false; try { new WeakMap().getOrInsertComputed(1, () => { ran = true; }); } catch {} ran`)).toBe(false);
     expect(ev(`const o = {}; const w = new WeakMap(); [w.getOrInsert(o, 1), w.getOrInsertComputed(o, () => 2)]`)).toEqual([1, 1]);
     expect(thrown(() => ev(`new WeakMap().getOrInsert(1, 1)`))).toBe("TypeError");
     expect(thrown(() => ev(`Map.prototype.getOrInsert.call({}, 1, 1)`))).toBe("TypeError");
@@ -242,6 +263,7 @@ describe("a browser that has them", () => {
     const ctx = realm(false);
     const names = [
       "Promise.try",
+      "Promise.withResolvers",
       "Math.sumPrecise",
       "Uint8Array.fromBase64",
       "Uint8Array.prototype.toBase64",
