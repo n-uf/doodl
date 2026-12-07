@@ -201,10 +201,21 @@ describe("loading a state", () => {
     const g = doc.beginGesture("1", { kind: "move" })!;
     g.setPreview([{ ...(doc.getShape("a") as RectShape), x: 40 } as RectShape]);
     const entries = doc.undoCount;
-    doc.setState({ version: 1, shapes: [] });
+    // the file keeps "a" and adds "n": the move is committed first, then the load
+    doc.setState({ version: 1, shapes: [{ ...rect("a", 10), pageId: "1" }, { ...rect("n", 70), pageId: "1" }] });
     expect(g.active).toBe(false);
     expect(doc.undoCount).toBe(entries + 1);
-    expect(doc.getAllShapes()).toEqual([]);
+    expect(ids(doc.getAllShapes())).toEqual(["a", "n"]);
+    // a load that removes the moved mark leaves no step for it
+    const again = makeDoc().doc;
+    addMarks(again, [["1", rect("a", 10)]]);
+    const g2 = again.beginGesture("1", { kind: "move" })!;
+    g2.setPreview([{ ...(again.getShape("a") as RectShape), x: 40 } as RectShape]);
+    const before = again.undoCount;
+    again.setState({ version: 1, shapes: [] });
+    expect(g2.endReason).toBe("settled");
+    expect(again.undoCount).toBe(before);
+    expect(again.getAllShapes()).toEqual([]);
   });
 
   it("exportJSON then importJSON into a fresh document changes nothing on the canvas", () => {

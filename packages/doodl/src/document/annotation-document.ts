@@ -401,17 +401,24 @@ class GestureSession implements DocumentGesture {
     return this.finish(options, "commit");
   }
 
-  /** @internal commit what the gesture holds so far because a host change touched its marks. */
-  _settle(): DocumentTransaction | null {
-    return this.finish({ select: "keep" }, "settled");
+  /**
+   * @internal commit what the gesture holds so far because a host change touched its
+   * marks. The marks in `drop` (the host removes them) are left out of the commit, so
+   * there is no step for a mark that is about to be gone.
+   */
+  _settle(drop?: ReadonlySet<string>): DocumentTransaction | null {
+    return this.finish({ select: "keep" }, "settled", drop);
   }
 
   private finish(
     options: GestureCommitOptions,
-    reason: GestureEndReason
+    reason: GestureEndReason,
+    drop?: ReadonlySet<string>
   ): DocumentTransaction | null {
     if (!this._active) return null;
-    let shapes: readonly DocShape[] = this._shapes;
+    let shapes: readonly DocShape[] = drop
+      ? this._shapes.filter((s) => !drop.has(s.id))
+      : this._shapes;
     if (this.kind === "polygon") {
       // A polygon is always decided from the clicks, never from the preview: the
       // preview may carry a rubber-band cursor vertex. Fewer than 3 clicks drop it;
@@ -647,6 +654,9 @@ export class AnnotationDocument {
     const pageId = toPageId(id);
     this.pages.delete(pageId);
     if (options.discardShapes) {
+      // the page is going for good: a gesture on it is cancelled, not settled (no entry
+      // for marks that are about to be forgotten)
+      if (this.session?.pageId === pageId) this.session.cancel();
       this.setPageShapes(pageId, [], { origin: "host" });
       // the page's marks are gone for good: its patches leave the history too
       if (this.history.dropPage(pageId)) this.emit("historyChange", this.historyState());
@@ -1110,8 +1120,13 @@ export class AnnotationDocument {
    * During a gesture that edits existing marks (a move, a resize, a vertex edit), a
    * transaction that touches one of those marks settles the gesture first: the gesture
    * so far is committed as its own step (end reason `"settled"`, the lock is free), and
-   * the transaction is applied after it, its marks as it left them. A transaction that
-   * touches none of them leaves the gesture running.
+   * the transaction is applied after it. The settled step has its own origin,
+   * `"settle"`, on its events and transaction. A transaction gives whole marks, so on
+   * the marks it touches the host's marks win over the move (as a sync's list does):
+   * the move is its own entry, and the transaction's marks replace what it moved. For
+   * a change that keeps the move, use `updateShapes`, which patches fields. A
+   * transaction that touches none of the gesture's marks leaves it running.
+   * Called inside another transaction's function it joins that transaction's fate.
    */
   transact(
     label: string,
@@ -1132,32 +1147,35 @@ export class AnnotationDocument {
       this.builder = null;
     }
     let staging = builder.staging;
+    let finished = staging.finish();
     // A transaction that touches a mark a running gesture is editing settles the gesture
     // first, as its own step. The edits were staged against the marks as they were, so
     // they are applied again, as the marks they ended as, over the settled ones.
     const g = this.session;
     const edited = g && this.editedIds(g);
-    if (g && edited) {
-      const { patches } = staging.finish();
-      if (patches.some((p) => p.pageId === g.pageId && edited.has(p.id))) {
-        g._settle();
-        staging = this.newStaging();
-        for (const p of patches) {
-          if (p.after === null) staging.remove(p.id, p.pageId);
-          else if (staging.find(p.id, p.pageId)) staging.update(p.after, p.pageId);
-          else staging.add(p.pageId, p.after);
-        }
+    if (g && edited && finished.patches.some((p) => p.pageId === g.pageId && edited.has(p.id))) {
+      g._settle();
+      staging = this.newStaging();
+      for (const p of finished.patches) {
+        if (p.after === null) staging.remove(p.id, p.pageId);
+        else if (staging.find(p.id, p.pageId)) staging.update(p.after, p.pageId);
+        else staging.add(p.pageId, p.after);
       }
+      finished = staging.finish();
     }
-    return this.runStaged(staging, {
-      label,
-      origin,
-      record: options.history !== false,
-      assignId: true,
-      coalesceKey: options.coalesceKey,
-      trackAll: options.trackAll,
-      selection: builder.selection?.ids(),
-    }).tx;
+    return this.runStaged(
+      staging,
+      {
+        label,
+        origin,
+        record: options.history !== false,
+        assignId: true,
+        coalesceKey: options.coalesceKey,
+        trackAll: options.trackAll,
+        selection: builder.selection?.ids(),
+      },
+      finished
+    ).tx;
   }
 
   /**
@@ -1169,9 +1187,11 @@ export class AnnotationDocument {
    * A sync during a gesture (develop's rule 6): when it would change the page of a
    * gesture that is changing marks of that page (a move, a resize, a vertex edit: its
    * preview holds marks the page already has), the gesture so far is committed first,
-   * as its own transaction and history entry (events and all), and then the sync is
-   * applied. The gesture ends with the reason `"settled"` and the lock is free, so
-   * the view can start another from the current pointer if it is still down.
+   * as its own transaction and history entry (events and all, origin `"settle"`), and
+   * then the sync is applied. A mark the sync removes is left out of that commit: no
+   * step for a mark that is about to be gone (and none at all when every mark of the
+   * gesture goes). The gesture ends with the reason `"settled"` and the lock is free,
+   * so the view can start another from the current pointer if it is still down.
    * Nothing else disturbs a gesture: a sync that changes nothing, a sync of another
    * page, and a gesture that only adds a mark (a draw, a polygon under way, a text
    * selection drag), which has no change to the page yet.
@@ -1214,22 +1234,27 @@ export class AnnotationDocument {
       return staging;
     };
     let staging = build();
+    let finished = staging.finish();
     const g = this.session;
-    if (g && this.editedIds(g) && staging.finish().pages.has(g.pageId)) {
-      g._settle();
+    if (g && this.editedIds(g) && finished.pages.has(g.pageId)) {
+      // the marks this sync removes are not committed: no step for a mark about to be gone
+      const gone = new Set(
+        finished.patches.filter((p) => p.after === null && p.pageId === g.pageId).map((p) => p.id)
+      );
+      g._settle(gone);
       staging = build();
+      finished = staging.finish();
     }
     const record = options.history === true;
     // a host change in between ends a nudge burst: the next nudge is its own entry.
     // Done before the commit so a throwing listener cannot skip it; `finish()` only
     // reads, and a sync changes shapes exactly when a page list changes.
-    if (staging.finish().pages.size > 0) this.history.breakCoalescing();
-    return this.runStaged(staging, {
-      label: "Sync",
-      origin: options.origin ?? "host",
-      record,
-      assignId: record,
-    }).changed;
+    if (finished.pages.size > 0) this.history.breakCoalescing();
+    return this.runStaged(
+      staging,
+      { label: "Sync", origin: options.origin ?? "host", record, assignId: record },
+      finished
+    ).changed;
   }
 
   /**
@@ -1272,6 +1297,16 @@ export class AnnotationDocument {
    * entry and fires nothing (the result is null, as it is for a read-only document).
    * Only tracked marks make an entry. The document does no bounds policy and reads no
    * text layer: a caller that needs either passes the finished mark as the update.
+   *
+   * An id that is on two pages (backdrops may repeat an id) updates the first match,
+   * the page `pageOf` gives. If an update throws (a getter on the patch), the call
+   * changes nothing, makes no entry and fires nothing; inside `transact` it joins that
+   * transaction's fate (the outer function's throw discards it too).
+   *
+   * During a gesture that moves or edits a mark an update changes, the gesture is
+   * settled first (see `transact`), and then the update is merged into the mark as
+   * the gesture left it, so a restyle of a mark being moved keeps the move. That
+   * differs from `transact`, which gives whole marks and so wins over the move.
    */
   updateShapes(
     updates: readonly ShapeUpdate[],
@@ -1397,9 +1432,10 @@ export class AnnotationDocument {
       coalesceKey?: string;
       trackAll?: boolean;
       selection?: string[];
-    }
+    },
+    finished: ReturnType<Staging["finish"]> = staging.finish()
   ): { tx: DocumentTransaction | null; changed: boolean } {
-    const { patches, pages } = staging.finish();
+    const { patches, pages } = finished;
     const selectionBefore = this.selection.ids();
     if (pages.size === 0 && o.selection === undefined) return { tx: null, changed: false };
     this.applyPages(pages);
@@ -1690,7 +1726,7 @@ export class AnnotationDocument {
     // commit is applied; then the gesture's end is announced, so its listeners see
     // the committed marks.
     if (!this.endGestureState(g, reason)) return null;
-    const tx = this.commitGestureShapes(g, shapes, options);
+    const tx = this.commitGestureShapes(g, shapes, options, reason);
     this.announceGestureEnd(g, reason);
     return tx;
   }
@@ -1698,7 +1734,8 @@ export class AnnotationDocument {
   private commitGestureShapes(
     g: GestureSession,
     shapes: readonly DocShape[],
-    options: GestureCommitOptions
+    options: GestureCommitOptions,
+    reason: GestureEndReason
   ): DocumentTransaction | null {
     if (this._readOnly || shapes.length === 0) return null;
     const label = options.label ?? DEFAULT_GESTURE_LABELS[g.kind] ?? capitalise(g.kind);
@@ -1724,7 +1761,8 @@ export class AnnotationDocument {
           tx.select(select, "replace");
         }
       },
-      { origin: "user" }
+      // a settled gesture is not the person's commit: a host that owns undo can tell it apart
+      { origin: reason === "settled" ? "settle" : "user" }
     );
   }
 
