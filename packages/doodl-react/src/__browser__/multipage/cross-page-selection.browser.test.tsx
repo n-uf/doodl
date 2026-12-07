@@ -10,9 +10,9 @@
  *
  * A2 flipped at stage 3, not later: the key arbiter (one per window, the most recently pressed
  * instance acts on a key) already limits Delete to page 2's engine, with one engine per page and no
- * document. The gap click is the only test here that flips at "the later of stages 4 and 5": it
- * needs the document's selection (stage 4) and the binder's gap press (stage 5), so whichever of
- * the two merges second flips it (stage 5 can run beside stage 4).
+ * document. The gap click was the only test here that waited for "the later of stages 4 and 5": it
+ * needs the document's selection (stage 4) and the binder's gap press (stage 5). It flipped at
+ * stage 5, so the file has no `it.fails` left.
  *
  * The tests talk to `MultiPageHarness` (see `adapter.tsx`), not to an API that does not exist yet.
  */
@@ -102,9 +102,9 @@ describe("one selection across two pages", () => {
     expect(hn().selection().pages).toEqual([2]);
   });
 
-  // Flips at the later of stages 4 and 5 (the gap click belongs to the document's input binder:
-  // `outside`, `gapArea`, stage 5; the selection it clears is the document's, stage 4).
-  it.fails("a click in the gap outside every page clears the selection", async () => {
+  // Flipped at stage 5 (the gap click belongs to the document's input binder:
+  // `outside`, `gapArea`; the selection it clears is the document's, stage 4).
+  it("a click in the gap outside every page clears the selection", async () => {
     await drawBothAndSelectTool();
     await click(hn(), 1, inside(RECT_1));
     expect(hn().selection().ids).toHaveLength(1);
