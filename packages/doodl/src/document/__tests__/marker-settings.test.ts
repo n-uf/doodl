@@ -1,35 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MARKER_SETTINGS } from "../../shapes/text-highlight/render";
 import { fakeView, makeDoc, record } from "./helpers";
 
-describe("marker settings per document", () => {
-  it("a document has none of its own unless it is given some: it uses the page-wide default", () => {
+describe("marker settings per document: only its own fields are stored", () => {
+  it("a document has none of its own unless it is given some", () => {
     expect(makeDoc().doc.markerSettings).toBeUndefined();
   });
 
-  it("the markerSettings option is a partial over the defaults", () => {
+  it("the markerSettings option stores the fields it gives, and no others", () => {
     const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4, edgeSegments: 12 } });
-    expect(doc.markerSettings).toEqual({
-      ...DEFAULT_MARKER_SETTINGS,
-      waveAmplitude: 4,
-      edgeSegments: 12,
-    });
+    expect(doc.markerSettings).toEqual({ waveAmplitude: 4, edgeSegments: 12 });
   });
 
-  it("setMarkerSettings merges a partial over the document's own settings", () => {
+  it("setMarkerSettings adds to the document's own fields", () => {
     const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4 } });
     doc.setMarkerSettings({ endTaper: 0.6 });
-    expect(doc.markerSettings).toEqual({
-      ...DEFAULT_MARKER_SETTINGS,
-      waveAmplitude: 4,
-      endTaper: 0.6,
-    });
+    expect(doc.markerSettings).toEqual({ waveAmplitude: 4, endTaper: 0.6 });
   });
 
-  it("the first setMarkerSettings merges over the defaults, not over the page-wide default", () => {
-    const { doc } = makeDoc();
-    doc.setMarkerSettings({ endTaper: 0.6 });
-    expect(doc.markerSettings).toEqual({ ...DEFAULT_MARKER_SETTINGS, endTaper: 0.6 });
+  it("a field set to null follows the default again; the others stay", () => {
+    const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4, endTaper: 0.6 } });
+    doc.setMarkerSettings({ waveAmplitude: null });
+    expect(doc.markerSettings).toEqual({ endTaper: 0.6 });
+    doc.setMarkerSettings({ endTaper: null });
+    expect(doc.markerSettings).toBeUndefined();
+  });
+
+  it("null for all of it follows the page-wide default for every field", () => {
+    const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4 } });
+    const events = record(doc, ["markerSettingsChange"]);
+    doc.setMarkerSettings(null);
+    expect(doc.markerSettings).toBeUndefined();
+    expect(events.log).toEqual([["markerSettingsChange", undefined]]);
+    doc.setMarkerSettings(null);
+    expect(events.count("markerSettingsChange")).toBe(1);
   });
 
   it("two documents keep their own settings", () => {
@@ -42,23 +45,15 @@ describe("marker settings per document", () => {
     expect(a.markerSettings?.glowExpand).toBe(3);
   });
 
-  it("undefined goes back to the page-wide default", () => {
-    const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4 } });
-    const events = record(doc, ["markerSettingsChange"]);
-    doc.setMarkerSettings(undefined);
-    expect(doc.markerSettings).toBeUndefined();
-    expect(events.log).toEqual([["markerSettingsChange", undefined]]);
-    doc.setMarkerSettings(undefined);
-    expect(events.count("markerSettingsChange")).toBe(1);
-  });
-
   it("a value that is not a finite number is ignored", () => {
     const { doc } = makeDoc();
     doc.setMarkerSettings({ waveAmplitude: Number.NaN, endTaper: "x" as never, glowExpand: 2 });
-    expect(doc.markerSettings).toEqual({ ...DEFAULT_MARKER_SETTINGS, glowExpand: 2 });
+    expect(doc.markerSettings).toEqual({ glowExpand: 2 });
+    doc.setMarkerSettings({ glowExpand: Number.POSITIVE_INFINITY });
+    expect(doc.markerSettings).toEqual({ glowExpand: 2 });
   });
 
-  it("fires markerSettingsChange with the new settings, only when something changed", () => {
+  it("fires markerSettingsChange with the own fields, only when something changed", () => {
     const { doc } = makeDoc();
     const events = record(doc, ["markerSettingsChange"]);
     doc.setMarkerSettings({ glowExpand: 2 });
@@ -66,6 +61,7 @@ describe("marker settings per document", () => {
     expect(events.log[0]?.[1]).toBe(doc.markerSettings);
     doc.setMarkerSettings({ glowExpand: 2 });
     doc.setMarkerSettings({});
+    doc.setMarkerSettings({ endTaper: null }); // not set: nothing to clear
     expect(events.count("markerSettingsChange")).toBe(1);
   });
 
