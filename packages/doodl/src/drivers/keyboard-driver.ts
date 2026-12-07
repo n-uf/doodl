@@ -234,11 +234,15 @@ function hostsSurface(surface: Element, target: unknown): boolean {
  * "Z", and so does Z with Caps Lock). Only a letter outside ASCII ("я" on a
  * Russian layout) falls back to `event.code` ("KeyZ"). A non-letter never
  * falls back: on Dvorak the physical KeyZ gives ";", and Ctrl+; is not undo.
+ * Nor does it fall back with Alt held: on Windows AltGr reports Ctrl and Alt
+ * together, and AltGr+Z on a Polish layout types "ż", which is not undo.
  */
 function historyKeyLetter(e: KeyboardEvent): string {
   const key = e.key;
   if (/^[a-z]$/i.test(key)) return key.toLowerCase();
-  return /^\p{L}$/u.test(key) ? (e.code ?? "").slice(3).toLowerCase() : "";
+  return !e.altKey && /^\p{L}$/u.test(key)
+    ? (e.code ?? "").slice(3).toLowerCase()
+    : "";
 }
 
 /** The parent node, or the host when the node is a shadow root. */

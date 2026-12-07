@@ -24,6 +24,8 @@ interface Layout {
   key: string;
   code: string;
   shift?: boolean;
+  /** Alt held too (AltGr on Windows reports Ctrl and Alt together) */
+  alt?: boolean;
   /** what the matcher must make of it */
   command: KeyboardCommand | null;
 }
@@ -42,6 +44,10 @@ const CASES: Layout[] = [
   { name: "Greek Ctrl+Z (key 'ζ')", key: "ζ", code: "KeyZ", command: "undo" },
   { name: "a non-letter on the Y position never falls back (key '1', code KeyY)", key: "1", code: "KeyY", command: null },
   { name: "a named key on the Z position never falls back (key 'Dead', code KeyZ)", key: "Dead", code: "KeyZ", command: null },
+  // extends the table of section 15 item 5: the fallback is for a layout's letter, never for an AltGr character
+  { name: "Ctrl+Alt+Z (key 'z', Alt held): the ASCII path ignores Alt, as before", key: "z", code: "KeyZ", alt: true, command: "undo" },
+  { name: "Polish AltGr+Z (key 'ż', code KeyZ, Ctrl and Alt): no fallback", key: "ż", code: "KeyZ", alt: true, command: null },
+  { name: "Polish AltGr+Shift+Z (key 'Ż', code KeyZ, Ctrl and Alt): no fallback", key: "Ż", code: "KeyZ", shift: true, alt: true, command: null },
 ];
 
 function run(layout: Layout, modifier: "ctrlKey" | "metaKey", history: boolean): { commands: KeyboardCommand[]; prevented: boolean } {
@@ -60,6 +66,7 @@ function run(layout: Layout, modifier: "ctrlKey" | "metaKey", history: boolean):
     key: layout.key,
     code: layout.code,
     shiftKey: layout.shift ?? false,
+    altKey: layout.alt ?? false,
     [modifier]: true,
     bubbles: true,
     cancelable: true,
