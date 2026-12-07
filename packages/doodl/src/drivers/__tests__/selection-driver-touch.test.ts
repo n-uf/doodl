@@ -447,7 +447,7 @@ describe("SelectionDriver: touch details", () => {
     expect(callout.calls.filter(([p]) => p === "-webkit-touch-callout")).toEqual([]);
   });
 
-  test("the container takes -webkit-user-select text while enabled (Safari before 18.4 reads only that) and drops it on disable", () => {
+  test("the container takes -webkit-user-select text while enabled (Safari that reads only the prefixed property, before 27.3) and drops it on disable", () => {
     const h = setup({}, false);
     const set = vi.spyOn(h.container.style, "setProperty");
     const remove = vi.spyOn(h.container.style, "removeProperty");
