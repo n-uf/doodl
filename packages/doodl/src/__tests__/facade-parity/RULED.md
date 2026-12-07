@@ -177,6 +177,13 @@ Not ported (the stage that owns them):
 - The ping port (timing, stagger, order, reduced motion): stage 9. The view has the three built-in presets.
 - Mouse through `pointerdown` ("for every pointer type"): not ported, ruling 13.2. `doodl-page-view.test.ts` cases
   built on the page-aware harness's `pointer()` use mouse events, or pointer events with `pointerType` touch or pen.
+- `pointerId` is no longer passed to `beginGesture` (develop's input has no pointer capture to hand over).
+- A touch the browser cancels during an open polygon drops the polygon, as develop does (the page-aware view kept it).
+- Develop's "a press selects, the next press drags" replaces the page-aware "a press on a mark moves it", for parity
+  with `createDoodl`. Page-aware cases that pinned the old rule are rewritten, not ported as they were.
+- The page-aware cases that test the document's own rules are not ported, since stage 2 covers them
+  (`document/__tests__`): Escape clears the selection, undo restores the selection, undo reverts only its own
+  action, no internal page tag on output shapes, selection events on a host sync.
 
 Choices made where the spec was open (the hub may overrule any):
 
@@ -188,10 +195,13 @@ Choices made where the spec was open (the hub may overrule any):
 2. **The seamless drag is a `SelectController` subclass in the view, `ResumableSelectController.resumeDrag`.** The
    controller's state (`_state`, `_context`, `_resetTransform`, and the `ActiveTransform` and `SelectState` types) is
    `protected`/exported, no new method on it, so the createDoodl bundle is unchanged (33,296 B). On a settle with the
-   pointer down it rebuilds a move or resize from the marks as the host left them (editable ones only), with the
-   start point at the pointer's last position (what the document saw at the settle), so nothing jumps; a vertex drag
-   refreshes its vertex, original points and working shapes. Nothing left to drag: the drag ends, no step, no brought-back
-   mark.
+   pointer down it rebuilds a move or resize from the marks as the host left them, with the start point at the
+   pointer's last position (what the document saw at the settle), so nothing jumps; a vertex drag refreshes its
+   vertex, original points and working shapes. Per ruling 16 item 2, if any dragged mark is gone after the sync
+   (or the polygon, or its vertex), the drag ends there: no step, nothing brought back, and a removed polygon also
+   leaves vertex editing (no dangling id). A mark that is still there but no longer editable is skipped and the
+   rest go on. (First built as "the marks that remain go on"; changed after review.) The members are tagged
+   `@internal` on `SelectController`.
 3. **Only a Select drag resumes.** A draw under way is not settled by a host sync (the document keeps it), so there is
    nothing to resume; a settle during a polygon, a freehand stroke or a text-highlight drag is not a case. Escape, a
    tool change and another page's press still end the view's gesture and drop its work.
@@ -215,3 +225,6 @@ Choices made where the spec was open (the hub may overrule any):
     render flag each animation frame); making it on demand touches the driver's loop and its callers, which is not
     small. Left for the facade swap.
 11. **Changelog.** None: stage 4 changes no public behaviour (the view is internal).
+
+(Eleven choices in all. After review the view also takes one document-wide gesture lock into a Select press: while
+another page's gesture is under way, a Select press here starts nothing and leaves the selection alone.)
