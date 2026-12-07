@@ -191,8 +191,8 @@ function sameGeometry(a: DrawShape, b: DrawShape): boolean {
 class ResumableSelectController extends SelectController {
   /**
    * Begin a new drag of the same kind from `point`, on the marks as `context`
-   * holds them now. A move or a resize goes on with the dragged marks that still
-   * exist and can be edited (same handle); a vertex drag goes on with the same
+   * holds them now. A move or a resize goes on with the same dragged marks (same
+   * handle), all of which must still exist; a vertex drag goes on with the same
    * vertex. The new drag starts at `point`, so nothing jumps: the marks stay
    * where the sync left them until the pointer moves on. A drag ends (false, and
    * the controller is idle again) when any of its marks is gone (ruling 16 item
@@ -1323,8 +1323,20 @@ export class PageView {
     const controller = this._controllers[tool];
     this._pressed = false;
     this._pressTool = null;
+    const settledKind = this._resume;
     this._resume = null;
     if (!controller) return;
+    if (tool === "select" && settledKind === "vertex") {
+      // A host sync settled a vertex drag and the pointer lifts with no move after it: if the
+      // host removed the polygon, vertex editing has nothing to edit (no dangling id).
+      const select = this._select();
+      const editing = select.getVertexEditState();
+      if (editing && !this.document.getPageShapes(this.pageId).some((s) => s.id === editing.shapeId)) {
+        select.reset();
+        this._invalidate();
+        return;
+      }
+    }
     const action = controller.onEnd();
 
     if (tool === "select") {
