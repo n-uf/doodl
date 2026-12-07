@@ -133,17 +133,24 @@ describe("listener isolation: each listener is called on its own", () => {
     expect(seen).toEqual(["a", "b", "b"]);
   });
 
-  it("a listener that removes another does not stop it in the running event; it is gone from the next", () => {
+  it("DOM semantics: a listener removed by an earlier one is not called in that event; one added during it waits for the next", () => {
     const { doc } = makeDoc();
     const seen: string[] = [];
     let offB = (): void => {};
-    doc.on("toolChange", () => offB());
+    let added = false;
+    doc.on("toolChange", () => {
+      offB();
+      if (!added) {
+        added = true;
+        doc.on("toolChange", () => seen.push("late"));
+      }
+    });
     offB = doc.on("toolChange", () => seen.push("b"));
     doc.on("toolChange", () => seen.push("c"));
-    // the event in progress goes on over the listeners it began with
     doc.setTool("rect");
+    expect(seen).toEqual(["c"]);
     doc.setTool("select");
-    expect(seen).toEqual(["b", "c", "c"]);
+    expect(seen).toEqual(["c", "c", "late"]);
   });
 
   it("a view whose invalidate or ping throws does not break attach, the other views or later pings", () => {
