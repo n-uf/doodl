@@ -218,7 +218,7 @@ describe("touch and pen come through pointer events, when touch is on", () => {
     expect(doc.canUndo()).toBe(false);
   });
 
-  it("a touch the browser cancels during an open polygon keeps the polygon: the next tap goes on and closes it", () => {
+  it("a touch the browser cancels during an open polygon keeps the polygon without that touch's vertex: the next taps go on and close it", () => {
     const { doc, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
     const tap = (x: number, y: number): void => {
       canvas.dispatchEvent(pointerEvent("pointerdown", x, y));
@@ -226,18 +226,31 @@ describe("touch and pen come through pointer events, when touch is on", () => {
     };
     tap(20, 20);
     tap(120, 20);
-    // the third touch begins, then the browser takes it
-    canvas.dispatchEvent(pointerEvent("pointerdown", 120, 90));
-    window.dispatchEvent(pointerEvent("pointercancel", 120, 90));
+    // the third touch begins, then the browser takes it (a scroll): its vertex goes, the two before stay
+    canvas.dispatchEvent(pointerEvent("pointerdown", 160, 100));
+    window.dispatchEvent(pointerEvent("pointercancel", 160, 100));
     expect(doc.gesture?.multiClick).toBe(true);
     expect(doc.getPageShapes("p")).toHaveLength(0);
-    // the fourth tap, on the first vertex, closes it
-    tap(20, 20);
+    // the next tap adds the third vertex and closes it: with no hover a touch never moves the cursor off the
+    // first click, so develop's polygon closes on its third tap
+    tap(120, 90);
     expect(doc.gesture).toBeNull();
     const shapes = doc.getPageShapes("p");
     expect(shapes).toHaveLength(1);
-    expect(shapes[0]).toMatchObject({ type: "polygon" });
-    expect((shapes[0] as unknown as { points: unknown[] }).points.length).toBeGreaterThanOrEqual(3);
+    expect((shapes[0] as unknown as { points: unknown[] }).points).toEqual([
+      { x: 20, y: 20 },
+      { x: 120, y: 20 },
+      { x: 120, y: 90 },
+    ]);
+  });
+
+  it("a touch the browser cancels on the first click of a polygon drops it: nothing is under way", () => {
+    const { doc, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
+    canvas.dispatchEvent(pointerEvent("pointerdown", 20, 20));
+    window.dispatchEvent(pointerEvent("pointercancel", 20, 20));
+    expect(doc.gesture).toBeNull();
+    expect(doc.getPageShapes("p")).toHaveLength(0);
+    expect(doc.canUndo()).toBe(false);
   });
 });
 
