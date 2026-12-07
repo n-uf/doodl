@@ -6,6 +6,7 @@ import { faqJsonLd, faqText, serializeJsonLd } from "./jsonld";
 describe("FAQ JSON-LD keeps component names as text", () => {
   it("escapes angle brackets", () => {
     expect(faqText("mount <Doodl />, and call exportJSON()")).toBe("mount &lt;Doodl /&gt;, and call exportJSON()");
+    expect(faqText("read & write the literal &lt;")).toBe("read &amp; write the literal &amp;lt;");
   });
 
   it("the docs hub's answer names <Doodl /> as escaped text", () => {
