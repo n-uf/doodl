@@ -569,7 +569,8 @@
    the panel (the script then only confirms it); the panel is 108 px high, 16 px from the bottom, plus the margin */
 .dl .card{container-type:inline-size;container-name:dlcard}
 /* the page's text is selectable and its links work wherever no mark lies (the canvas passes the pointer through there) */
-.dl #memo[data-tool=select] .memo-in{user-select:text!important;-webkit-user-select:text!important}
+/* Select, Marker and Eraser select the page's words (Safari reads only the prefixed property, the library sets the plain one) */
+.dl #memo:is([data-tool=select],[data-tool=text-highlight],[data-tool=text-unhighlight]) .memo-in{user-select:text!important;-webkit-user-select:text!important}
 .dl #memo[data-pass] canvas{pointer-events:none!important}
 /* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
 .dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:color-mix(in srgb,var(--card) 96%,transparent);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
