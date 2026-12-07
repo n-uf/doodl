@@ -22,8 +22,11 @@
  * - `scope: "surface"` (the default with no root): develop's rule, applied to
  *   the canvases of the document's views: a key aimed at a canvas, its
  *   container, the page itself (window, document, body, html) or a shadow host
- *   that holds a canvas. A root, when given, counts too (its own content).
- *   The root takes no focus and gets no `tabindex`.
+ *   that holds a canvas. With the `surface` option (the facade's canvas) the
+ *   rule is develop's, for that one element: it is the driver's `surface` and
+ *   `pressTarget` (a press on the surface, not its container, marks the binding;
+ *   a closed shadow host that holds it is not a hidden field). A root, when given,
+ *   counts too (its own content). The root takes no focus and gets no `tabindex`.
  * - `outside` (a selector) marks parts of the root that are not the document's,
  *   such as a side panel in a root that wraps the whole viewer: presses and keys
  *   there are treated as outside the root.
@@ -64,13 +67,12 @@
  */
 
 import {
-  getKeyboardEventTarget,
   isKeyboardEventInScope,
   KeyboardDriver,
   type ExtendedKeyboardCommand,
   type KeyboardCommand,
 } from "../drivers/keyboard-driver";
-import { getPageViews } from "../page-view";
+import { getPageViews, type PageView } from "../page-view";
 import { documentKeepsHistory, type AnnotationDocument } from "./annotation-document";
 
 export interface DocumentInputOptions {
@@ -80,6 +82,16 @@ export interface DocumentInputOptions {
    * rule, on the canvases of the document's views (see the file header).
    */
   scope?: "root" | "surface";
+  /**
+   * The drawing surface (a canvas) of a binding with no root: develop's key rule
+   * for that element, and the element whose press marks the binding for the key
+   * arbiter. Without it (and without a root) a binding is not in the arbiter and
+   * its editable-field rule has no surface to exempt. With a root, the root is the
+   * driver's surface and press target, and this only adds its own scope.
+   *
+   * @internal
+   */
+  surface?: Element;
   /**
    * Ctrl/Cmd+A select-all and arrow nudge. Default: on with `scope: "root"`, off
    * with `"surface"` (a page-wide listener would take these keys from the page).
@@ -189,9 +201,13 @@ export function bindDocumentInput(
     return lastPlace !== "outside" && inDocumentPart(event.target);
   };
 
-  /** `scope: "surface"`: develop's rule, for each canvas of the document, and the root's own content. */
+  /**
+   * `scope: "surface"`: develop's rule for the `surface` option when given, else for each
+   * canvas of the document; and the root's own content.
+   */
   const acceptOnSurface = (event: KeyboardEvent): boolean => {
     if (inDocumentPart(event.target)) return true;
+    if (options.surface) return isKeyboardEventInScope(event, options.surface);
     const views = getPageViews(doc);
     // with no view yet only the page itself counts
     if (views.length === 0) return isKeyboardEventInScope(event, document.body);
@@ -202,15 +218,22 @@ export function bindDocumentInput(
   // key down, and calls `onCommand` (which carries no event) right after, so this
   // is the target of the key a command answers. Only level 4 of the Escape table
   // reads it, and Escape under way (level 2) skips `accept` and does not need it.
+  // It is the retargeted `event.target`, the one `acceptInRoot` and `inDocumentPart`
+  // use: with focus inside an open shadow root within the root it is that host,
+  // which the root contains (`composedPath()[0]` is not, `contains` stops at a shadow tree).
   let keyTarget: EventTarget | null = null;
   const accept = (event: KeyboardEvent): boolean => {
-    keyTarget = getKeyboardEventTarget(event);
+    keyTarget = event.target;
     return rootScope ? acceptInRoot(event) : acceptOnSurface(event);
   };
 
   /** True while a view or the document has a gesture or preview running (Escape level 2). */
   const isBusy = (): boolean =>
     doc.gesture !== null || getPageViews(doc).some((view) => view.isBusy());
+
+  /** The views a key is offered to: those of the active page (view-local work is on that page). */
+  const keyViews = (): PageView[] =>
+    getPageViews(doc).filter((view) => view.pageId === doc.activePageId);
 
   const escape = (): boolean => {
     const views = getPageViews(doc);
@@ -222,7 +245,7 @@ export function bindDocumentInput(
     }
     // Level 3: a view-local mode is open (vertex editing): leave it.
     const modifiers = keyboard.getModifiers();
-    for (const view of views) if (view.handleKey("Escape", modifiers)) return true;
+    for (const view of keyViews()) if (view.handleKey("Escape", modifiers)) return true;
     // Levels 4 and 5: the selection. Under a root scope the key must aim at the
     // root, not at the body fallback.
     if (!escapeClears) return false;
@@ -239,7 +262,7 @@ export function bindDocumentInput(
       case "delete": {
         if (doc.readOnly) return false;
         const modifiers = keyboard.getModifiers();
-        for (const view of getPageViews(doc)) {
+        for (const view of keyViews()) {
           if (view.handleKey("Delete", modifiers)) return true;
         }
         return doc.command("delete");
@@ -257,10 +280,11 @@ export function bindDocumentInput(
   const keyboard = new KeyboardDriver(
     { onCommand, onExtendedCommand: extendedKeys ? onExtendedCommand : undefined },
     {
-      // the root is the surface for the editable-field rule (a focusable custom
-      // element that holds it is not a hidden field), and the press target
-      surface: root ?? undefined,
-      pressTarget: root ?? undefined,
+      // the root (else the `surface` option) is the surface for the editable-field
+      // rule (a focusable custom element that holds it is not a hidden field), and
+      // the press target for the arbiter
+      surface: root ?? options.surface,
+      pressTarget: root ?? options.surface,
       accept,
       isBusy,
       // a document made with `history: false` leaves the undo and redo keys to the host
