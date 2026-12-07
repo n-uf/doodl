@@ -213,9 +213,13 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   wrapped at 220 px, with a thin (2 px) outline in the colour of the page behind it so it reads over the page's own
   text (the background colour under the text's middle: the elements there, top first, each see-through colour blended
   over the first solid one, then the body's and the root's, then the page's own canvas, white or near-black by its
-  `color-scheme` or `<meta name="color-scheme">` and the system's dark mode; a background image is not read as a
-  colour. It is read again when the notes are laid out and when `<html>` or `<body>` change an attribute or the
-  system's dark mode flips; it takes no room, and the edit has it too). It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
+  `color-scheme` or `<meta name="color-scheme">` and the system's dark mode; open shadow roots are looked into. Limits:
+  a background image or gradient is not read as a colour (the next solid colour beneath counts), and an element with
+  `pointer-events: none` is not seen by the hit test, so its background does not count. The colour is read again when
+  the notes are laid out, and, at most every 100 ms, when `<html>` or `<body>` change an attribute or the system's
+  dark mode flips, if the root's or the body's background, the colour scheme, the meta tag or the preference changed
+  (a theme that only recolours inner sections shows at the next layout); a background in a transition is waited for.
+  It takes no room, and the edit has it too). It is page text of the overlay, not a shape of the core. The numbered pin stays and still opens the
   card. A note with no comment (or blanks only) shows none, and neither does the note whose comment box or card is open
   (its comment is in the box). The text is above the page and the notes' marks, and below the pins at rest and with
   Select (with another tool adding, it is above the drawing layer, so a press on it is its own). A text below its mark
