@@ -123,10 +123,12 @@ Nothing open from stage 0b. Choices the stage 3 builder made where the spec left
    `pointerdown`, so touch needs no separate rule. A press inside the surface's container but not on the surface
    (a toolbar button) does not count. Tests that press with bare `mousedown` events (the facade harness's `down`)
    do not mark anything; `keys.test.ts` dispatches a `pointerdown` first, as a browser does.
-2. **Only a driver with a `surface` joins the arbiter.** A driver with none (the driver on its own, or one with only
-   an `accept`) has no surface a press could mark, so it neither competes nor is silenced; it hears every key in
-   its `accept` scope, as before. Stage 5's binder, whose scope is a root, needs a way to mark a press for its driver
-   (a `pressTarget`-style option, or the binder passing the root as the `surface`); not built here.
+2. **Only a driver with a press target joins the arbiter:** `pressTarget ?? surface` (the page-aware side's
+   request, built after the first review; `pressTarget` is for the stage 5 binder's root, and unlike `surface` it
+   changes neither the scope nor the editable rule). A driver with neither (the driver on its own, or one with only
+   an `accept`) has no element a press could mark, so it neither competes nor is silenced; it hears every key in
+   its `accept` scope, as before. Pinned: a press on the surface's container, off the canvas, marks nothing; a driver
+   created after a press starts unpressed (0), not at the current count.
 3. **"In scope of more than one driver" is each driver's own scope** (its `accept`, default the surface check, and
    not disabled). A driver acts unless another driver in scope of this very key was pressed more recently than it.
    So a key aimed at one canvas stays that instance's alone, whoever was pressed last elsewhere.
