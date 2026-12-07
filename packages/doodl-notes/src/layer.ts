@@ -205,6 +205,8 @@ export function createNotesLayer(
   let themeTimer: number | undefined;
   /** `pageThemeKey` as of the last time the halos were read (a placement, or a look at the theme). */
   let themeKey = "";
+  /** An attribute other than `style` of <html> or <body> changed (or a transition got in the way): the next look reads the halos whatever the key says. */
+  let themeForce = false;
   let watching = false;
   const observed = new Set<Element>();
   /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
@@ -229,17 +231,20 @@ export function createNotesLayer(
   /**
    * The page's theme may have changed (an attribute of <html> or <body>, the system's dark mode). A change starts one
    * timer (a throttle: more changes while it runs start none, so a page that writes the root's `style` every frame
-   * costs one look per `THEME_MS`), and the look is cheap: `rethemed`.
+   * costs one look per `THEME_MS`), and the look is cheap: `rethemed`. A change of any attribute but `style` (a
+   * `data-theme`, a `class`) sets `themeForce`: it may recolour what the key does not see (an app wrapper under a
+   * transparent root and body), so the halos are read again whatever the key says.
    */
   const retheme = (): void => {
     if (themeTimer !== undefined || destroyed || !watching) return;
     themeTimer = win.setTimeout(rethemed, THEME_MS);
   };
   /**
-   * The look at the page's theme: the halos are read again only if what they depend on at the top of the page changed
-   * (`pageThemeKey`: the root's and the body's background and colour scheme, the meta tag, the system's preference) since
-   * the last time they were read. A background that is in a transition shows a colour on the way: the look waits for it
-   * to end, and takes it again.
+   * The look at the page's theme: the halos are read again if an attribute other than `style` changed (`themeForce`),
+   * else only if what they depend on at the top of the page changed (`pageThemeKey`: the root's and the body's
+   * background and colour scheme, the meta tag, the system's preference) since the last time they were read: a batch
+   * of nothing but `style` writes (a CSS variable every frame) costs the key and no more. A background that is in a
+   * transition shows a colour on the way: the look waits for it to end, and takes it again.
    */
   function rethemed(): void {
     themeTimer = undefined;
@@ -250,7 +255,8 @@ export function createNotesLayer(
       return;
     }
     const key = pageThemeKey(doc);
-    if (key === themeKey) return;
+    if (!themeForce && key === themeKey) return;
+    themeForce = false;
     themeKey = key;
     labels.halos(true);
   }
@@ -279,7 +285,10 @@ export function createNotesLayer(
     // The page's theme: an attribute of <html> or <body> (`data-theme`, a `style` that sets the colours, a class) and the
     // system's dark mode. The texts' halos are read again, once, a little after the last change (no subtree, so it
     // costs nothing while the page works inside its body).
-    themeObserver = new win.MutationObserver(retheme);
+    themeObserver = new win.MutationObserver((records) => {
+      if (records.some((record) => record.attributeName !== "style")) themeForce = true;
+      retheme();
+    });
     for (const root of [doc.documentElement, doc.body]) if (root) themeObserver.observe(root, { attributes: true });
     themeQuery = win.matchMedia?.("(prefers-color-scheme: dark)");
     themeQuery?.addEventListener("change", retheme);
@@ -687,9 +696,16 @@ export function createNotesLayer(
       if (result.status === "moved") states.set(note.id, "moved");
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
-    // The texts' halos, read together now that every text is placed: one layout for all of them.
-    labels.halos();
-    themeKey = pageThemeKey(doc);
+    // The texts' halos, read together now that every text is placed: one layout for all of them. Not while the root or
+    // the body fades between two backgrounds: the colour read would be one on the way. The look at the theme, which is
+    // already waiting for the end of the transition (or is asked to now), reads them then.
+    if (themeTransitions(doc).length > 0) {
+      themeForce = true;
+      retheme();
+    } else {
+      labels.halos();
+      themeKey = pageThemeKey(doc);
+    }
     syncFollowed();
 
     onLost(states);
