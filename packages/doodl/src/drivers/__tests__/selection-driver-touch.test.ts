@@ -444,7 +444,17 @@ describe("SelectionDriver: touch details", () => {
     const callout = trackCallout(h.container);
     h.driver.enable();
     h.driver.disable();
-    expect(callout.calls).toEqual([]);
+    expect(callout.calls.filter(([p]) => p === "-webkit-touch-callout")).toEqual([]);
+  });
+
+  test("the container takes -webkit-user-select text while enabled (Safari before 18.4 reads only that) and drops it on disable", () => {
+    const h = setup({}, false);
+    const set = vi.spyOn(h.container.style, "setProperty");
+    const remove = vi.spyOn(h.container.style, "removeProperty");
+    h.driver.enable();
+    expect(set).toHaveBeenCalledWith("-webkit-user-select", "text");
+    h.driver.disable();
+    expect(remove).toHaveBeenCalledWith("-webkit-user-select");
   });
 
   test("a context menu (long press) is prevented only while a finger is down", () => {
