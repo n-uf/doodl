@@ -19,6 +19,7 @@
  */
 
 import type { DrawModifiers, Point } from "../types";
+import { createView, type View } from "../view";
 
 /** A touch or pen press that moves farther than this (CSS px) is not a tap */
 const TAP_SLOP = 10;
@@ -68,6 +69,14 @@ export interface MouseDriverOptions {
    * reaches the callbacks only as the mouse events the browser sends after it.
    */
   ownsTouch?: (point: Point) => boolean;
+  /**
+   * The view that holds the scale and the logical size (shared with the
+   * render driver, which records the size). Given: `scale` is not read, and
+   * the size is the view's unless `getLogicalSize` is given. Not given: the
+   * driver makes its own from `scale`.
+   * @internal
+   */
+  view?: View;
 }
 
 // =============================================================================
@@ -80,7 +89,7 @@ export class MouseDriver {
 
   // State
   private _isActive = false;
-  private _scale = 1;
+  private _view: View;
   private _disabled = false;
   private _clamp = true;
   private _logicalSizeProvider:
@@ -120,7 +129,7 @@ export class MouseDriver {
   ) {
     this._canvas = canvas;
     this._callbacks = callbacks;
-    this._scale = options.scale ?? 1;
+    this._view = options.view ?? createView({ scale: options.scale });
     this._disabled = options.disabled ?? false;
     this._clamp = options.clamp ?? true;
     this._logicalSizeProvider = options.getLogicalSize;
@@ -220,14 +229,15 @@ export class MouseDriver {
 
   private _getCanvasPoint(clientX: number, clientY: number): Point {
     const rect = this._canvas.getBoundingClientRect();
-    let x = (clientX - rect.left) / this._scale;
-    let y = (clientY - rect.top) / this._scale;
+    const { scale } = this._view;
+    let x = (clientX - rect.left) / scale;
+    let y = (clientY - rect.top) / scale;
 
     if (this._clamp) {
       // Clamp to LOGICAL bounds (logical size / scale)
       const size = this._getLogicalSize();
-      const logicalWidth = size.width / this._scale;
-      const logicalHeight = size.height / this._scale;
+      const logicalWidth = size.width / scale;
+      const logicalHeight = size.height / scale;
       x = Math.max(0, Math.min(logicalWidth, x));
       y = Math.max(0, Math.min(logicalHeight, y));
     }
@@ -236,7 +246,7 @@ export class MouseDriver {
   }
 
   private _getLogicalSize(): { width: number; height: number } {
-    const size = this._logicalSizeProvider?.();
+    const size = this._logicalSizeProvider?.() ?? this._view;
     if (
       size &&
       Number.isFinite(size.width) &&
@@ -444,7 +454,7 @@ export class MouseDriver {
 
   /** Set scale factor for coordinate conversion */
   setScale(scale: number): void {
-    this._scale = scale;
+    this._view.scale = scale;
   }
 
   /** Enable/disable mouse interactions */
