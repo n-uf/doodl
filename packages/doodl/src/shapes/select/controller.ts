@@ -55,7 +55,7 @@ type SelectMode = "idle" | "transforming" | "vertex-editing";
 /**
  * Active transform state
  */
-interface ActiveTransform {
+export interface ActiveTransform {
   type: TransformType;
   startPoint: Point;
   handle: HandlePosition | null;
@@ -70,7 +70,7 @@ interface ActiveTransform {
 /**
  * Controller state
  */
-interface SelectState {
+export interface SelectState {
   mode: SelectMode;
   transform: ActiveTransform | null;
   /** Current working copies of shapes during transform */
@@ -92,14 +92,16 @@ const NO_ACTION: ControllerAction<DrawShape> = {};
  * Select controller with integrated transform support
  */
 export class SelectController implements DrawingController<DrawShape> {
-  private _state: SelectState = {
+  // (protected, not private, for the page view's resumable subclass: a visibility
+  // change costs no bytes in the `createDoodl` bundle, a new method would)
+  protected _state: SelectState = {
     mode: "idle",
     transform: null,
     workingShapes: new Map(),
     vertexEdit: null,
   };
 
-  private _context: ControllerContext<DrawShape> | null = null;
+  protected _context: ControllerContext<DrawShape> | null = null;
 
   // ===========================================================================
   // CONTROLLER INTERFACE
@@ -378,7 +380,7 @@ export class SelectController implements DrawingController<DrawShape> {
     this._context = null;
   }
 
-  private _resetTransform(): void {
+  protected _resetTransform(): void {
     this._state.mode = "idle";
     this._state.transform = null;
     this._state.workingShapes.clear();
