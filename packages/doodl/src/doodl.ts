@@ -39,7 +39,6 @@ export {
   getActivationAnimationRenderer,
   registerActivationAnimation,
 } from "./effects/activation-animation";
-import { DEFAULT_HIT_TOLERANCE } from "./config";
 import {
   createHighlightController,
   createSelectController,
@@ -68,8 +67,7 @@ import type {
   ControllerContext,
   DrawingController,
 } from "./shapes/common/controllers";
-import { drawnStrokeWidth, type HitTestView } from "./shapes/common/dispatch";
-import { pxToUnits } from "./shapes/common/utils/scale";
+import { drawnStrokeWidth } from "./shapes/common/dispatch";
 import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
 import type { TextHighlightShape } from "./shapes/text-highlight";
 import {
@@ -100,6 +98,12 @@ import {
 } from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { isPersisted, isTracked } from "./types/behavior";
+import {
+  createView,
+  hitToleranceUnits,
+  toMinStrokePx,
+  type View,
+} from "./view";
 
 /** Say so when loading a saved state left shapes out (`importJSON` reports it instead). */
 function warnDroppedShapes(dropped: number): void {
@@ -281,8 +285,8 @@ export class Doodl {
   private _touch: boolean;
   private _enablePing: boolean;
   private _defaultActivationAnimation: ActivationAnimationType;
-  private _scale: number;
-  private _minStrokePx: number;
+  /** Scale, size, DPR cap, `minStrokePx` and hit tolerance (shared with the drivers) */
+  private _view: View;
   private _selectionOptions: Omit<SelectionDriverOptions, "scale" | "touch">;
   private _mergeHighlights: boolean;
   private _boundsPolicy: BoundsPolicy;
@@ -325,15 +329,6 @@ export class Doodl {
     this._mergeHighlights = options.mergeHighlights ?? true;
     this._boundsPolicy = options.boundsPolicy ?? "constrain";
 
-    const scale = options.scale ?? 1;
-    this._scale = scale;
-    this._minStrokePx =
-      options.minStrokePx !== undefined &&
-      Number.isFinite(options.minStrokePx) &&
-      options.minStrokePx > 0
-        ? options.minStrokePx
-        : 0;
-
     // readOnly is selection-only — keep pointer/keyboard attached for select.
     if (this._readOnly && this._tool !== "select") {
       this._tool = "select";
@@ -357,6 +352,14 @@ export class Doodl {
     // Resolve performance config with defaults
     const perfConfig = createPerformanceConfig(options.performanceConfig);
 
+    // The one view the render and mouse drivers read; the render driver
+    // records the logical size in it
+    this._view = createView({
+      scale: options.scale,
+      minStrokePx: toMinStrokePx(options.minStrokePx),
+      maxDevicePixelRatio: perfConfig.rendering.maxDevicePixelRatio,
+    });
+
     // Create render driver with rendering quality config
     this._renderDriver = new RenderDriver(
       canvas,
@@ -370,8 +373,7 @@ export class Doodl {
       },
       {
         backgroundColor: options.backgroundColor ?? "transparent",
-        scale,
-        minStrokePx: this._minStrokePx,
+        view: this._view,
         useDirtyRects: perfConfig.useDirtyRects,
         rendering: perfConfig.rendering,
       }
@@ -390,12 +392,12 @@ export class Doodl {
         onCancel: this._cancelCurrentOperation.bind(this),
       },
       {
-        scale,
+        // The size the render driver recorded in the view, not canvas.width /
+        // dpr: the buffer is Math.round(logical * dpr), inexact at fractional
+        // ratios.
+        view: this._view,
         disabled: false,
         clamp: options.clampInput ?? true,
-        // The size the render driver recorded, not canvas.width / dpr: the
-        // buffer is Math.round(logical * dpr), inexact at fractional ratios.
-        getLogicalSize: () => this._renderDriver.getDimensions(),
         ownsTouch: this._touch ? this._ownsTouch.bind(this) : undefined,
       }
     );
@@ -446,7 +448,7 @@ export class Doodl {
         const stroked =
           shape.style.stroke !== undefined && shape.style.stroke !== "none";
         if (!stroked) return bounds;
-        const half = drawnStrokeWidth(shape, this._hitView()) / 2;
+        const half = drawnStrokeWidth(shape, this._view) / 2;
         if (!(half > 0)) return bounds;
         return {
           x: bounds.x - half,
@@ -532,7 +534,7 @@ export class Doodl {
         },
       },
       {
-        scale: this._scale,
+        scale: this._view.scale,
         mergeHighlights: this._mergeHighlights,
         ...this._selectionOptions,
         touch: this._touch,
@@ -560,7 +562,13 @@ export class Doodl {
       {
         textOf: layer
           ? (rects) =>
-              extractWordsFromBounds(layer, rects, this._scale, undefined, true)
+              extractWordsFromBounds(
+                layer,
+                rects,
+                this._view.scale,
+                undefined,
+                true
+              )
           : undefined,
       }
     );
@@ -678,23 +686,9 @@ export class Doodl {
       // Read live: a controller keeps its context between pointer events, and
       // the scale can change in between
       get scale() {
-        return doodl._scale;
+        return doodl._view.scale;
       },
     };
-  }
-
-  /**
-   * How shapes are hit-tested at the current scale: the stroke tolerance is
-   * `DEFAULT_HIT_TOLERANCE` CSS pixels, so that many divided by the scale in
-   * shape units, and the view carries what a hit test needs to measure a
-   * stroke as it is drawn.
-   */
-  private _hitTolerance(): number {
-    return pxToUnits(DEFAULT_HIT_TOLERANCE, this._scale);
-  }
-
-  private _hitView(): HitTestView {
-    return { scale: this._scale, minStrokePx: this._minStrokePx };
   }
 
   /**
@@ -709,9 +703,9 @@ export class Doodl {
       return findTopmostShapeAtPoint(
         point,
         selectableShapes,
-        this._hitTolerance(),
+        hitToleranceUnits(this._view),
         this._renderDriver.getMeasureContext(),
-        this._hitView()
+        this._view
       );
     }
 
@@ -720,7 +714,7 @@ export class Doodl {
     // query reaches that far.
     const candidates = this._spatialIndex.queryPoint(
       point,
-      this._hitTolerance()
+      hitToleranceUnits(this._view)
     );
     if (candidates.length === 0) {
       return null;
@@ -750,9 +744,9 @@ export class Doodl {
         isPointInShape(
           point,
           shape,
-          this._hitTolerance(),
+          hitToleranceUnits(this._view),
           this._renderDriver.getMeasureContext(),
-          this._hitView()
+          this._view
         )
       ) {
         return shape;
@@ -793,11 +787,8 @@ export class Doodl {
    * large, and at a fractional ratio dividing it back gives 400.8 for 401.
    */
   private _getLogicalBounds(): { width: number; height: number } {
-    const size = this._renderDriver.getDimensions();
-    return {
-      width: size.width / this._scale,
-      height: size.height / this._scale,
-    };
+    const { width, height, scale } = this._view;
+    return { width: width / scale, height: height / scale };
   }
 
   /**
@@ -971,9 +962,9 @@ export class Doodl {
       const hoveredShape = findTopmostShapeAtPoint(
         point,
         selectableShapes,
-        this._hitTolerance(),
+        hitToleranceUnits(this._view),
         this._renderDriver.getMeasureContext(),
-        this._hitView()
+        this._view
       );
 
       // Mark old and new hover shapes as dirty
@@ -1195,7 +1186,7 @@ export class Doodl {
 
     const extracted = extractShapeText(shape, {
       textLayer: this._textLayer,
-      scale: this._scale,
+      scale: this._view.scale,
     });
 
     // Always update text when extraction was attempted via DOM
@@ -1809,11 +1800,9 @@ export class Doodl {
 
   /** Set scale factor */
   setScale(scale: number): void {
-    this._scale = scale;
-    this._renderDriver.setScale(scale); // This also forces full redraw
+    this._renderDriver.setScale(scale); // Sets the shared view; also forces full redraw
     // Drawn stroke widths (screen-space, floored) changed: so did the indexed bounds
     this._spatialIndex.rebuild(this._shapes);
-    this._mouseDriver.setScale(scale);
     this._selectionDriver?.setScale(scale);
   }
 
@@ -1835,9 +1824,7 @@ export class Doodl {
    * and hit tests use the new width.
    */
   setMinStrokePx(px: number | undefined): void {
-    this._minStrokePx =
-      px !== undefined && Number.isFinite(px) && px > 0 ? px : 0;
-    this._renderDriver.setMinStrokePx(this._minStrokePx);
+    this._renderDriver.setMinStrokePx(toMinStrokePx(px)); // Sets the shared view
     // Drawn stroke widths changed: so did the indexed bounds (as in `setScale`)
     this._spatialIndex.rebuild(this._shapes);
     this._requestRender();

@@ -20,7 +20,6 @@ import {
   clearCanvas,
   configureSharpRendering,
   createTextMeasureContext,
-  getDevicePixelRatio,
   getOptimizedContext,
   getShapeBounds,
   GPU_OPTIMIZED_CONTEXT_OPTIONS,
@@ -32,6 +31,7 @@ import {
   type TextMeasureContext,
 } from "../shapes";
 import { HANDLE_SIZE } from "../config";
+import { createView, effectiveDpr, toMaxDpr, type View } from "../view";
 import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import { styleRenderPadding } from "../shapes/common/utils/stroke";
 import type { Bounds, DrawShape } from "../types";
@@ -94,6 +94,14 @@ export interface RenderDriverOptions {
   useDirtyRects?: boolean;
   /** Rendering quality configuration */
   rendering?: RenderingQualityConfig;
+  /**
+   * The view the driver reads and writes (scale, size, DPR cap, `minStrokePx`).
+   * Given: the `scale`, `minStrokePx` and `rendering.maxDevicePixelRatio`
+   * options are not read, the view's values stand. Not given: the driver makes
+   * its own from them.
+   * @internal
+   */
+  view?: View;
 }
 
 // =============================================================================
@@ -112,8 +120,8 @@ export class RenderDriver {
 
   // Options
   private _backgroundColor: string;
-  private _scale: number;
-  private _minStrokePx: number;
+  /** Scale, logical size (CSS pixels), DPR cap and stroke floor */
+  private _view: View;
   private _useDirtyRects: boolean;
 
   // Rendering quality
@@ -121,11 +129,6 @@ export class RenderDriver {
   private _imageSmoothingMode: ImageSmoothingMode;
   private _enablePixelSnapping: boolean;
   private _dpr: number;
-  private _maxDpr: number;
-
-  // Logical dimensions (CSS pixels)
-  private _logicalWidth: number;
-  private _logicalHeight: number;
 
   // RAF state
   private _rafId: number | null = null;
@@ -144,27 +147,26 @@ export class RenderDriver {
 
     // Apply options
     this._backgroundColor = options.backgroundColor ?? "transparent";
-    this._scale = options.scale ?? 1;
-    this._minStrokePx = options.minStrokePx ?? 0;
-    this._useDirtyRects = options.useDirtyRects ?? true;
-
     // Rendering quality options
     const rendering = options.rendering ?? {};
+    this._view =
+      options.view ??
+      createView({
+        scale: options.scale,
+        minStrokePx: options.minStrokePx,
+        maxDevicePixelRatio: rendering.maxDevicePixelRatio,
+      });
+    this._useDirtyRects = options.useDirtyRects ?? true;
     this._enableHighDPI = rendering.enableHighDPI ?? true;
     this._imageSmoothingMode = rendering.imageSmoothingMode ?? "disabled";
     this._enablePixelSnapping = rendering.enablePixelSnapping ?? true;
 
     // Calculate DPR
-    const maxDpr = rendering.maxDevicePixelRatio;
-    this._maxDpr =
-      maxDpr !== undefined && Number.isFinite(maxDpr) && maxDpr > 0
-        ? maxDpr
-        : Number.POSITIVE_INFINITY;
-    this._dpr = this._enableHighDPI ? this._effectiveDpr() : 1;
+    this._dpr = this._enableHighDPI ? effectiveDpr(this._view) : 1;
 
     // Store logical dimensions from current canvas size
-    this._logicalWidth = canvas.width;
-    this._logicalHeight = canvas.height;
+    this._view.width = canvas.width;
+    this._view.height = canvas.height;
 
     // Get context with GPU-optimized options
     const useGPUOptimized = rendering.useGPUOptimizedContext ?? true;
@@ -194,27 +196,19 @@ export class RenderDriver {
   }
 
   /**
-   * The device pixel ratio the canvas is sized and scaled by: the display's,
-   * capped by `rendering.maxDevicePixelRatio`. Only the buffer is affected;
-   * CSS size, pointer maths and hit tests stay in CSS pixels.
-   */
-  private _effectiveDpr(): number {
-    return Math.min(getDevicePixelRatio(), this._maxDpr);
-  }
-
-  /**
    * Configure canvas for high-DPI rendering
    */
   private _configureHighDPI(): void {
-    this._dpr = this._effectiveDpr();
+    const { width, height } = this._view;
+    this._dpr = effectiveDpr(this._view);
 
     // Set physical pixel dimensions
-    this._canvas.width = Math.round(this._logicalWidth * this._dpr);
-    this._canvas.height = Math.round(this._logicalHeight * this._dpr);
+    this._canvas.width = Math.round(width * this._dpr);
+    this._canvas.height = Math.round(height * this._dpr);
 
     // Set CSS display dimensions
-    this._canvas.style.width = `${this._logicalWidth}px`;
-    this._canvas.style.height = `${this._logicalHeight}px`;
+    this._canvas.style.width = `${width}px`;
+    this._canvas.style.height = `${height}px`;
   }
 
   // ===========================================================================
@@ -270,7 +264,7 @@ export class RenderDriver {
    * Set scale factor
    */
   setScale(scale: number): void {
-    this._scale = scale;
+    this._view.scale = scale;
     this.forceFullRedraw();
   }
 
@@ -278,7 +272,7 @@ export class RenderDriver {
    * Get current scale
    */
   getScale(): number {
-    return this._scale;
+    return this._view.scale;
   }
 
   /**
@@ -296,8 +290,8 @@ export class RenderDriver {
    * when high-DPI mode is enabled.
    */
   setDimensions(width: number, height: number): void {
-    this._logicalWidth = width;
-    this._logicalHeight = height;
+    this._view.width = width;
+    this._view.height = height;
 
     if (this._enableHighDPI) {
       this._configureHighDPI();
@@ -317,11 +311,8 @@ export class RenderDriver {
    * ratio at once and everything is redrawn; the CSS size does not change.
    */
   setMaxDevicePixelRatio(ratio: number | undefined): void {
-    this._maxDpr =
-      ratio !== undefined && Number.isFinite(ratio) && ratio > 0
-        ? ratio
-        : Number.POSITIVE_INFINITY;
-    if (!this._enableHighDPI || this._effectiveDpr() === this._dpr) return;
+    this._view.maxDpr = toMaxDpr(ratio);
+    if (!this._enableHighDPI || effectiveDpr(this._view) === this._dpr) return;
     this._configureHighDPI();
     // The buffer was resized: its context is reset
     configureSharpRendering(this._ctx, this._imageSmoothingMode);
@@ -330,7 +321,7 @@ export class RenderDriver {
 
   /** Change the thinnest stroke drawn, in CSS pixels (0: no floor) and redraw */
   setMinStrokePx(px: number): void {
-    this._minStrokePx = px;
+    this._view.minStrokePx = px;
     this.forceFullRedraw();
   }
 
@@ -338,10 +329,7 @@ export class RenderDriver {
    * Get logical dimensions (CSS pixels)
    */
   getDimensions(): { width: number; height: number } {
-    return {
-      width: this._logicalWidth,
-      height: this._logicalHeight,
-    };
+    return { width: this._view.width, height: this._view.height };
   }
 
   /**
@@ -381,9 +369,10 @@ export class RenderDriver {
     const bounds = getShapeBounds(shape, this._measure.ctx);
     // Room for the selection handles too: they are a constant size on
     // screen, so a larger share of the shape at a small scale
+    const { scale, minStrokePx } = this._view;
     const padding = Math.max(
-      styleRenderPadding(shape.style, this._scale, this._minStrokePx),
-      (HANDLE_SIZE / 2 + 2) / (this._scale > 0 ? this._scale : 1)
+      styleRenderPadding(shape.style, scale, minStrokePx),
+      (HANDLE_SIZE / 2 + 2) / (scale > 0 ? scale : 1)
     );
     this._dirtyRectManager.markDirty(bounds, padding);
     this._needsRender = true;
@@ -472,7 +461,7 @@ export class RenderDriver {
     const ctx = this._ctx;
 
     // Combined scale factor: DPR * user scale
-    const combinedScale = this._dpr * this._scale;
+    const combinedScale = this._dpr * this._view.scale;
 
     // Get dirty regions BEFORE clearing
     const dirtyRegions = this._useDirtyRects
@@ -542,8 +531,8 @@ export class RenderDriver {
     runWithShapeRenderContext(
       {
         enablePixelSnapping: this._enablePixelSnapping,
-        scale: this._scale,
-        minStrokePx: this._minStrokePx,
+        scale: this._view.scale,
+        minStrokePx: this._view.minStrokePx,
       },
       () => {
         // Render shapes with behavior-aware sorting and styling
@@ -606,7 +595,7 @@ export class RenderDriver {
     if (!effects || effects.length === 0) return false;
 
     const now = performance.now();
-    const sc = this._scale;
+    const sc = this._view.scale;
     let hasActive = false;
 
     for (const effect of effects) {
