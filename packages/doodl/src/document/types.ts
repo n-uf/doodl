@@ -10,6 +10,7 @@ import type { DrawShape } from "../shapes/common/types/shape";
 import type { MarkerSettings } from "../shapes/text-highlight/render";
 import type { TextStyle } from "../shapes/text/types";
 import type { DrawTool } from "../tools";
+import type { DrawingState } from "../types/state";
 import type { Bounds, Point } from "../types/geometry";
 import type { ShapeStyle } from "../types/style";
 
@@ -271,6 +272,30 @@ export interface DocumentPingOptions {
   order?: DocumentPingOrder;
 }
 
+/**
+ * The document's events.
+ *
+ * **Order.** For every change to the marks (a gesture, a transaction, a command, undo,
+ * redo, an amend, a host sync or a load) the change is applied and recorded first, and
+ * only then are the events fired, in this order: `shapesChange` (once per touched
+ * page), `change`, `stateChange`, `selectionChange` (if the selection changed),
+ * `historyChange` (if the history changed), and for undo and redo `historyApplied`.
+ * So inside any handler `getPageShapes()`, `getSelection()` and `canUndo()` already show
+ * the new state, an undo included. Views are invalidated before the first of them.
+ * Per-move `gesturePreview` events during a gesture see no change yet.
+ *
+ * **When each fires.**
+ * - `selectionChange` only when the ordered list of selected ids differs.
+ * - `historyChange` whenever the history changed: an entry recorded (also one
+ *   coalesced into the last), undone, redone, amended, cleared or dropped at the size
+ *   limit; not only when `canUndo` or `canRedo` flips. A host sync or a load records
+ *   nothing, so it fires none.
+ * - A sync or load that leaves every mark structurally as it was fires nothing.
+ *
+ * **Listeners.** Each is called on its own. One that throws stops no other listener and
+ * no later event, and the call that caused the change returns normally; the error is
+ * reported with `reportError` (a throwing microtask where there is none).
+ */
 export interface DocumentEvents {
   /** Once per commit per page. Never during a gesture. */
   shapesChange: (
@@ -280,6 +305,12 @@ export interface DocumentEvents {
   ) => void;
   /** Once per transaction, after the per-page `shapesChange` events. */
   change: (event: DocumentChangeEvent) => void;
+  /**
+   * Once per change to the marks, right after `change`, with the document as a
+   * `doodl.state` (see `AnnotationDocument.getState`). The payload is built only
+   * when someone listens, once per event whatever the number of listeners.
+   */
+  stateChange: (state: DrawingState) => void;
   selectionChange: (event: DocumentSelectionChangeEvent) => void;
   historyChange: (state: DocumentHistoryState) => void;
   historyApplied: (event: HistoryAppliedEvent) => void;
