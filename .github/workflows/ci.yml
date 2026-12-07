@@ -24,6 +24,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The packages and the root scripts; apps/web is left out until its own lint is clean. No build needed first.
+      - name: Lint (packages + scripts)
+        run: |
+          pnpm --filter './packages/*' lint
+          pnpm exec eslint scripts eslint.config.mjs --max-warnings 0
+
       # turbo caches task outputs locally (.turbo); remote cache optional later
       - name: Build packages
         run: pnpm build:packages
