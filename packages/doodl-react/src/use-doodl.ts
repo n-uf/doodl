@@ -502,6 +502,18 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Sync performanceConfig.rendering.maxDevicePixelRatio, the one part of the
+  // config the core can change (`setMaxDevicePixelRatio`). Keyed by the number,
+  // so a new config object with the same cap does nothing. A layout effect placed
+  // before the size sync below: a resize that comes with a new cap is applied at
+  // the new cap (a canvas buffer over a device's limit is refused, and blank).
+  const maxDevicePixelRatio = performanceConfig?.rendering?.maxDevicePixelRatio;
+  useLayoutEffect(() => {
+    if (Object.is(appliedMaxDprRef.current, maxDevicePixelRatio)) return;
+    appliedMaxDprRef.current = maxDevicePixelRatio;
+    doodlRef.current?.setMaxDevicePixelRatio(maxDevicePixelRatio);
+  }, [maxDevicePixelRatio]);
+
   // Keep the sizing inputs current and re-size when the explicit size changes
   useLayoutEffect(() => {
     sizeInputRef.current = { width, height, sizeRef };
@@ -531,16 +543,6 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     appliedMinStrokePxRef.current = minStrokePx;
     doodlRef.current?.setMinStrokePx(minStrokePx);
   }, [minStrokePx]);
-
-  // Sync performanceConfig.rendering.maxDevicePixelRatio, the one part of the
-  // config the core can change (`setMaxDevicePixelRatio`). Keyed by the number,
-  // so a new config object with the same cap does nothing.
-  const maxDevicePixelRatio = performanceConfig?.rendering?.maxDevicePixelRatio;
-  useEffect(() => {
-    if (Object.is(appliedMaxDprRef.current, maxDevicePixelRatio)) return;
-    appliedMaxDprRef.current = maxDevicePixelRatio;
-    doodlRef.current?.setMaxDevicePixelRatio(maxDevicePixelRatio);
-  }, [maxDevicePixelRatio]);
 
   // Sync enablePing
   useEffect(() => {
