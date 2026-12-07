@@ -24,7 +24,6 @@ export class GestureLock {
     this._current = {
       id: ++this.counter,
       pageId,
-      pointerId: options.pointerId ?? null,
       kind,
       multiClick: options.multiClick ?? kind === "polygon",
     };
