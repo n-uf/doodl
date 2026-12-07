@@ -366,8 +366,8 @@ class TxBuilder implements TransactionBuilder {
 /** A loaded mark with no page to be on yet, and where it stood in the file (`at` marks in). */
 interface HeldMark {
   shape: DrawShape;
-  /** The page it names, or "" when it names none. */
-  page: PageId;
+  /** The page it is held for (the page it names, or `options.pageId` of the load), or null when it has none. */
+  page: PageId | null;
   at: number;
 }
 
@@ -515,9 +515,11 @@ export class AnnotationDocument {
   /**
    * Marks of a loaded `doodl.state` that have no page to be on, with the page they are
    * held for: the page they name, or `options.pageId` of the load for a mark that names
-   * none (`""` when it has neither: those stay until the next load). Not drawn, not
+   * none (`null` when it has neither: those stay until the next load). Not drawn, not
    * selectable, not in the history; they are placed when `definePage` defines their
-   * page and written back unchanged, in place, by `getState`.
+   * page and written back as loaded, in place, by `getState`. The one exception: when
+   * the file is written with page ids, a mark that was held through `options.pageId`
+   * (it named no page itself) is written with that page, so a later load puts it back there.
    */
   private held: HeldMark[] = [];
   private readonly selection = new SelectionModel();
@@ -753,8 +755,10 @@ export class AnnotationDocument {
    *
    * Every page that holds marks is written, registered or not (a removed page keeps its
    * marks), registered pages first. Marks that were loaded with no page to be on (held, see
-   * `setState`) are written back exactly as they were loaded, each where it stood in the
-   * file (after as many marks as preceded it there, as far as the document still has them).
+   * `setState`) are written back as they were loaded, each where it stood in the file (after
+   * as many marks as preceded it there, as far as the document still has them). One
+   * exception: a mark held for `options.pageId` of the load (it named no page) is written
+   * with that page when the file names pages, so a later load puts it back there.
    */
   getState(options: { pageIds?: boolean } = {}): DrawingState {
     const known = this.knownPageIds();
@@ -779,10 +783,16 @@ export class AnnotationDocument {
     // held marks go back where they stood in the file: after as many marks as preceded them
     let all = shapes;
     if (this.held.length > 0) {
+      // a mark held through `options.pageId` names its page when the file names pages (a
+      // mark that named its own page is written byte for byte)
+      const out = (m: HeldMark): DrawShape =>
+        withPageId && m.page !== null && (m.shape as { pageId?: unknown }).pageId === undefined
+          ? ({ ...m.shape, pageId: m.page } as DrawShape)
+          : m.shape;
       all = [];
       let h = 0;
       for (let i = 0; i <= shapes.length; i++) {
-        while (h < this.held.length && this.held[h]!.at <= i) all.push(this.held[h++]!.shape);
+        while (h < this.held.length && this.held[h]!.at <= i) all.push(out(this.held[h++]!));
         if (i < shapes.length) all.push(shapes[i]!);
       }
     }
@@ -869,7 +879,7 @@ export class AnnotationDocument {
         // no page to be on: kept where it stands in the file (after `placed` marks),
         // placed when `definePage` defines the page it is held for (the page it names, or
         // `options.pageId`), written back as it is
-        held.push({ shape, page: pid ?? "", at: placed });
+        held.push({ shape, page: pid ?? null, at: placed });
       }
     }
     const unplaced = held.length;
