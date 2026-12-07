@@ -9,7 +9,8 @@ import { defineConfig } from "vitest/config";
  * bundles and serves them itself (`scripts/try.mjs`). `DOODL_CHROMIUM` is
  * optional: unset, Playwright launches its own Chromium (in CI, the headless
  * shell the browser job installs); set it to an executable to use another one.
- * Not part of `test` (Node only); it is a step of the CI browser job.
+ * Not part of `test` (Node only); it is a step of the CI browser job. The tests titled "perf: " are skipped here
+ * unless `DOODL_PERF=1`; they run in the scheduled perf job (`test:perf`, see `vitest.perf.config.ts`).
  *
  * The core is read from its source (the `@n-uf/source` condition), like the bundles the try script builds: the CI
  * step runs with no built core, so a test file that imports a module of this package that imports the core (the
