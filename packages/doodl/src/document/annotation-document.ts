@@ -463,6 +463,12 @@ export class AnnotationDocument {
   private readonly pages = new Map<PageId, PageInfo>();
   private readonly store = new Map<PageId, readonly DocShape[]>();
   private readonly versions = new Map<PageId, number>();
+  /**
+   * Marks of a loaded `doodl.state` that have no page to be on yet, by the page they name
+   * (`""` for a mark that names none). Not drawn, not selectable, not in the history; they
+   * are placed when `definePage` defines their page and written back unchanged by `getState`.
+   */
+  private held = new Map<PageId, DrawShape[]>();
   private readonly selection = new SelectionModel();
   private readonly lock = new GestureLock();
   private readonly listeners = new Map<DocumentEventName, Set<Listener>>();
@@ -568,11 +574,40 @@ export class AnnotationDocument {
   // Pages
   // ---------------------------------------------------------------------------
 
-  /** Register a page (or update its size). The first page becomes the active page. */
+  /**
+   * Register a page (or update its size). The first page becomes the active page. Marks of
+   * a loaded state that were held for this page are placed on it now (a host sync: no
+   * history); so are the ones that named no page, when this makes a one-page document.
+   */
   definePage(id: PageIdInput, size: PageSize): void {
     const pageId = toPageId(id);
     this.pages.set(pageId, { id: pageId, width: size.width, height: size.height });
     if (this._active === null) this.setActivePage(pageId);
+    this.placeHeld(pageId);
+  }
+
+  private placeHeld(pageId: PageId): void {
+    if (this.held.size === 0) return;
+    const place: DrawShape[] = [...(this.held.get(pageId) ?? [])];
+    this.held.delete(pageId);
+    const pageless = this.held.get("");
+    if (pageless && this.knownPageIds().length === 1) {
+      place.push(...pageless);
+      this.held.delete("");
+    }
+    if (place.length === 0) return;
+    const have = new Set(this.getPageShapes(pageId).map((s) => s.id));
+    const fresh = place.filter((s) => !have.has(s.id));
+    this.setPageShapes(pageId, [...this.getPageShapes(pageId), ...fresh], { origin: "host" });
+  }
+
+  /** The registered pages, then the pages that only hold marks (a removed page keeps its marks). */
+  private knownPageIds(): PageId[] {
+    const all = [...this.pages.keys()];
+    for (const [pid, list] of this.store) {
+      if (!this.pages.has(pid) && list.length > 0) all.push(pid);
+    }
+    return all;
   }
 
   /**
@@ -637,11 +672,16 @@ export class AnnotationDocument {
    * `Doodl` writes today; any other document writes each mark's `pageId`. Pass
    * `pageIds` to choose. Page sizes are not saved: a host defines its pages itself.
    * `createdAt` and `modifiedAt` are both the time of the call.
+   *
+   * Every page that holds marks is written, registered or not (a removed page keeps its
+   * marks), registered pages first. Marks that were loaded with no page to be on (held, see
+   * `setState`) are written last, exactly as they were loaded.
    */
   getState(options: { pageIds?: boolean } = {}): DrawingState {
-    const withPageId = options.pageIds ?? this.pages.size !== 1;
+    const known = this.knownPageIds();
+    const withPageId = options.pageIds ?? known.length !== 1;
     const shapes: DrawShape[] = [];
-    for (const pid of this.pages.keys()) {
+    for (const pid of known) {
       for (const shape of this.getPageShapes(pid)) {
         if (!isPersisted(shape.behavior)) continue;
         if (withPageId) shapes.push(shape);
@@ -651,6 +691,7 @@ export class AnnotationDocument {
         }
       }
     }
+    for (const list of this.held.values()) shapes.push(...list);
     const now = new Date(this.now()).toISOString();
     return makeEnvelope(shapes, { createdAt: now, modifiedAt: now });
   }
@@ -667,12 +708,15 @@ export class AnnotationDocument {
    *
    * Each mark goes to the page its `pageId` names; a mark without one goes to
    * `options.pageId`, else to the only page of a one-page document. A mark whose page is
-   * not defined here, or that has no page to go to, is not loaded (`unplaced`).
-   * On every page the persisted marks are replaced by the loaded ones and the temporary
-   * ones stay (a loaded mark wins over a temporary one with its id). Each page is a host
-   * sync (`origin: "host"`, no history, the selection of surviving marks kept, nothing
-   * fired for a page that does not change), so a gesture on a page is committed first
-   * (see `setPageShapes`).
+   * not defined here, or that has no page to go to, is held (counted in `unplaced`): it
+   * is not drawn, not selectable and not in the history, `definePage` places it when its
+   * page is defined, and `getState` writes it back as it was loaded. A load replaces the
+   * held marks wholesale.
+   * On every page that holds marks the persisted marks are replaced by the loaded ones
+   * and the temporary ones stay (a loaded mark wins over a temporary one with its id).
+   * The whole load is one host sync (`setShapesByPage`: `origin: "host"`, no history, the
+   * selection of surviving marks kept, one event set, nothing fired when nothing
+   * changes), so a gesture on a page is committed first.
    */
   setState(
     state: unknown,
@@ -700,28 +744,38 @@ export class AnnotationDocument {
     if (dropped > 0) {
       this.warnFn(`state: ${dropped} invalid shape${dropped === 1 ? "" : "s"} left out`);
     }
-    const only = this.pages.size === 1 ? this.pages.keys().next().value : undefined;
+    const known = this.knownPageIds();
+    const only = known.length === 1 ? known[0] : undefined;
     const fallback = options.pageId !== undefined ? toPageId(options.pageId) : only;
     const loaded = new Map<PageId, DrawShape[]>();
+    const held = new Map<PageId, DrawShape[]>();
     let unplaced = 0;
+    const into = (map: Map<PageId, DrawShape[]>, pid: PageId, shape: DrawShape): void => {
+      const list = map.get(pid);
+      if (list) list.push(shape);
+      else map.set(pid, [shape]);
+    };
     for (const shape of state.shapes) {
       const named = (shape as { pageId?: unknown }).pageId;
       const pid =
         typeof named === "string" || typeof named === "number" ? toPageId(named) : fallback;
-      if (pid === undefined || !this.pages.has(pid)) {
+      if (pid !== undefined && known.includes(pid)) into(loaded, pid, shape);
+      else {
+        // no page to be on yet: kept, placed when `definePage` defines it, written back as it is
+        into(held, pid ?? "", shape);
         unplaced++;
-        continue;
       }
-      const list = loaded.get(pid);
-      if (list) list.push(shape);
-      else loaded.set(pid, [shape]);
     }
-    for (const pid of [...this.pages.keys()]) {
+    // a load replaces the held marks wholesale, and every page that holds marks
+    const entries: [PageId, DrawShape[]][] = [];
+    for (const pid of known) {
       const mine = loaded.get(pid) ?? [];
       const ids = new Set(mine.map((s) => s.id));
       const kept = this.getPageShapes(pid).filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
-      this.setPageShapes(pid, [...mine, ...kept], { origin: "host" });
+      entries.push([pid, [...mine, ...kept]]);
     }
+    this.held = held;
+    this.setShapesByPage(entries, { origin: "host" });
     return { version, dropped, unplaced };
   }
 
