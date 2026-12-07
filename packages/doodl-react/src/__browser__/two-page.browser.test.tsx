@@ -8,14 +8,20 @@
  * (only an assertion failure counts, and only assertions the named bug breaks
  * sit inside): setup and preconditions run normally, and a harness error
  * (missing canvas, timeout, a precondition that does not hold) turns the test
- * red instead of passing as an expected failure. When the rework lands (S3/S4)
- * each wrapper comes off and the assertions stand alone. A4 and A5 pass: a zoom
+ * red instead of passing as an expected failure. When the rework lands, each
+ * wrapper comes off and the assertions stand alone: A1 at engine stage 4, A2
+ * and A3 at the later of engine stages 4 and 5 (the ruling's stage table, not
+ * the page-aware line's S3/S4). A4 and A5 pass: a zoom
  * keeps the engine (A4), and the core made a drag one undo step (A5), so their
  * assertions stand alone.
  *
  * Input is real pointer and keyboard input through Vitest browser's
  * `userEvent` (Playwright). Assertions go through the public API: the
  * controller getters and the layers' `onShapesChange` notifications.
+ *
+ * See also `multipage/` (engine stage 0a): the same A1-A3, and the rest of the
+ * multi-page target, as `it.fails` against a test adapter. The stage that
+ * flips A1, A2 or A3 there removes its wrapper here, in the same change.
  */
 
 import { userEvent } from "@vitest/browser/context";
@@ -223,7 +229,7 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     expect(shapesOf(1)).toHaveLength(1);
     expect(shapesOf(2)).toHaveLength(1);
     expect(selectedOf(2)).toHaveLength(1);
-    // S3/S4: remove the wrapper; the assertions stay.
+    // Engine stage 4: remove the wrapper; the assertions stay.
     expect(() => {
       expect(selectedOf(1)).toEqual([]);
       expect(selectedOf(1).length + selectedOf(2).length).toBe(1);
@@ -243,7 +249,7 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
 
     // Delete took effect on the selected page 2 mark (true today and after).
     expect(shapesOf(2)).toHaveLength(0);
-    // S3/S4: remove the wrapper; the assertion stays.
+    // The later of engine stages 4 and 5: remove the wrapper; the assertion stays.
     expect(() => {
       expect(shapesOf(1)).toHaveLength(1);
     }).toThrow(/expected/);
@@ -261,7 +267,7 @@ describe("two pages mounted: today's per-page-engine bugs", () => {
     // The latest step (the page 2 rect) is undone (true today and after).
     expect(shapesOf(2)).toHaveLength(0);
     // The page 1 rect stays.
-    // S3/S4: remove the wrapper; the assertion stays.
+    // The later of engine stages 4 and 5: remove the wrapper; the assertion stays.
     expect(() => {
       expect(shapesOf(1)).toHaveLength(1);
     }).toThrow(/expected/);
