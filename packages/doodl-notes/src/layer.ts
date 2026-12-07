@@ -48,6 +48,7 @@ import type { DrawShape } from "@n-uf/doodl";
 import { resolveTargets } from "./anchor";
 import { el } from "./dom";
 import { clampTo, draggable, viewportSize } from "./drag";
+import { pageThemeKey, themeTransitions } from "./label-halo";
 import { createNoteLabels } from "./note-label";
 import type { LabelHooks, LabelTarget, NoteLabels } from "./note-label";
 import type { Note, NotePin } from "./notes";
@@ -202,6 +203,8 @@ export function createNotesLayer(
   let themeObserver: MutationObserver | undefined;
   let themeQuery: MediaQueryList | undefined;
   let themeTimer: number | undefined;
+  /** `pageThemeKey` as of the last time the halos were read (a placement, or a look at the theme). */
+  let themeKey = "";
   let watching = false;
   const observed = new Set<Element>();
   /** Each anchor's box in the document, as of the last placement (see `softCheck`). */
@@ -223,14 +226,34 @@ export function createNotesLayer(
     });
   };
 
-  /** The page's theme may have changed: the texts' halos are read again, once, after the changes have stopped for a moment. */
+  /**
+   * The page's theme may have changed (an attribute of <html> or <body>, the system's dark mode). A change starts one
+   * timer (a throttle: more changes while it runs start none, so a page that writes the root's `style` every frame
+   * costs one look per `THEME_MS`), and the look is cheap: `rethemed`.
+   */
   const retheme = (): void => {
-    if (themeTimer !== undefined || destroyed) return;
-    themeTimer = win.setTimeout(() => {
-      themeTimer = undefined;
-      if (!destroyed) labels.halos(true);
-    }, THEME_MS);
+    if (themeTimer !== undefined || destroyed || !watching) return;
+    themeTimer = win.setTimeout(rethemed, THEME_MS);
   };
+  /**
+   * The look at the page's theme: the halos are read again only if what they depend on at the top of the page changed
+   * (`pageThemeKey`: the root's and the body's background and colour scheme, the meta tag, the system's preference) since
+   * the last time they were read. A background that is in a transition shows a colour on the way: the look waits for it
+   * to end, and takes it again.
+   */
+  function rethemed(): void {
+    themeTimer = undefined;
+    if (destroyed || !watching) return;
+    const running = themeTransitions(doc);
+    if (running.length > 0) {
+      void Promise.allSettled(running.map((animation) => animation.finished)).then(retheme);
+      return;
+    }
+    const key = pageThemeKey(doc);
+    if (key === themeKey) return;
+    themeKey = key;
+    labels.halos(true);
+  }
 
   const startWatching = (): void => {
     if (watching) return;
@@ -666,6 +689,7 @@ export function createNotesLayer(
     });
     // The texts' halos, read together now that every text is placed: one layout for all of them.
     labels.halos();
+    themeKey = pageThemeKey(doc);
     syncFollowed();
 
     onLost(states);
