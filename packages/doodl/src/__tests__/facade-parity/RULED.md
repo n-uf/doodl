@@ -183,7 +183,9 @@ Not ported (the stage that owns them):
 - A touch the browser cancels during an open polygon dropped the polygon at stage 4, as develop does (the page-aware
   view kept it); stage 5 keeps it (choice 14 there).
 - Develop's "a press selects, the next press drags" replaces the page-aware "a press on a mark moves it", for parity
-  with `createDoodl`. Page-aware cases that pinned the old rule are rewritten, not ported as they were.
+  with `createDoodl`. Page-aware cases that pinned the old rule are rewritten, not ported as they were. The owner
+  ruled on it after the page-aware review of stage 4 asked (2026-12-07, "Keep two presses"): it holds for the view and
+  for the facade at stage 6, for mouse, pen and touch alike.
 - The page-aware cases that test the document's own rules are not ported, since stage 2 covers them
   (`document/__tests__`): Escape clears the selection, undo restores the selection, undo reverts only its own
   action, no internal page tag on output shapes, selection events on a host sync.
