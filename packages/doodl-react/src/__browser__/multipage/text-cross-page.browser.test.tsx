@@ -179,14 +179,15 @@ describe("text-highlight drag inside one page", () => {
 
 describe("text-unhighlight across a page break", () => {
   it.fails("erases the highlight on each page in one transaction", async () => {
-    // highlight the whole of line 9 of page 1 and line 1 of page 2 with one drag each
+    // highlight the whole of line 9 of page 1 and line 1 of page 2 with one drag each (the text is
+    // about 150 units wide; the drag ends a little past it, inside the line)
     await dragText(
       { page: 1, at: { x: 12, y: lineY(TEXT_LINES) } },
-      { page: 1, at: { x: PAGE_WIDTH - 20, y: lineY(TEXT_LINES) } },
+      { page: 1, at: { x: 170, y: lineY(TEXT_LINES) } },
     );
     await dragText(
       { page: 2, at: { x: 12, y: lineY(1) } },
-      { page: 2, at: { x: PAGE_WIDTH - 20, y: lineY(1) } },
+      { page: 2, at: { x: 170, y: lineY(1) } },
     );
     expect(highlightsOf(1)).toHaveLength(1);
     expect(highlightsOf(2)).toHaveLength(1);
