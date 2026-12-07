@@ -1032,6 +1032,12 @@ export class AnnotationDocument {
    * and one `change` event, even across pages. Returns the transaction, or null
    * when nothing changed or the document is read-only (unless `bypassReadOnly`).
    * Throwing inside `fn` discards the edits.
+   *
+   * During a gesture that edits existing marks (a move, a resize, a vertex edit), a
+   * transaction that touches one of those marks settles the gesture first: the gesture
+   * so far is committed as its own step (end reason `"settled"`, the lock is free), and
+   * the transaction is applied after it, its marks as it left them. A transaction that
+   * touches none of them leaves the gesture running.
    */
   transact(
     label: string,
@@ -1051,7 +1057,25 @@ export class AnnotationDocument {
     } finally {
       this.builder = null;
     }
-    return this.runStaged(builder.staging, {
+    let staging = builder.staging;
+    // A transaction that touches a mark a running gesture is editing settles the gesture
+    // first, as its own step. The edits were staged against the marks as they were, so
+    // they are applied again, as the marks they ended as, over the settled ones.
+    const g = this.session;
+    const edited = g && this.editedIds(g);
+    if (g && edited) {
+      const { patches } = staging.finish();
+      if (patches.some((p) => p.pageId === g.pageId && edited.has(p.id))) {
+        g._settle();
+        staging = this.newStaging();
+        for (const p of patches) {
+          if (p.after === null) staging.remove(p.id, p.pageId);
+          else if (staging.find(p.id, p.pageId)) staging.update(p.after, p.pageId);
+          else staging.add(p.pageId, p.after);
+        }
+      }
+    }
+    return this.runStaged(staging, {
       label,
       origin,
       record: options.history !== false,
@@ -1072,28 +1096,54 @@ export class AnnotationDocument {
    * gesture that is changing marks of that page (a move, a resize, a vertex edit: its
    * preview holds marks the page already has), the gesture so far is committed first,
    * as its own transaction and history entry (events and all), and then the sync is
-   * applied. The gesture is over after that: the lock is free and `gestureChange`
-   * has fired with `null`, so the view starts another if the pointer is still down.
+   * applied. The gesture ends with the reason `"settled"` and the lock is free, so
+   * the view can start another from the current pointer if it is still down.
    * Nothing else disturbs a gesture: a sync that changes nothing, a sync of another
    * page, and a gesture that only adds a mark (a draw, a polygon under way, a text
    * selection drag), which has no change to the page yet.
+   *
+   * It is `setShapesByPage` of one page.
    */
   setPageShapes(
     id: PageIdInput,
     shapes: readonly DrawShape[],
     options: SetPageShapesOptions = {}
   ): boolean {
-    const pid = toPageId(id);
-    let staging = this.stageSync(pid, shapes);
+    return this.setShapesByPage([[id, shapes]], options);
+  }
+
+  /**
+   * Host sync of several pages' marks as ONE change: each listed page's marks are
+   * replaced as `setPageShapes` does (no history unless `history: true`, the selection
+   * of surviving marks kept, nothing for a page that is structurally the same), and the
+   * events are those of one change: `shapesChange` for each page that changed, then one
+   * `change`, one `stateChange`, `selectionChange` if the selection changed. So a host
+   * that saves on `stateChange` never sees a half-loaded document. With
+   * `replaceUnlisted`, a page the entries do not list is emptied. A running gesture is
+   * settled first when the sync would change its page (see `setPageShapes`).
+   */
+  setShapesByPage(
+    entries: Iterable<readonly [PageIdInput, readonly DrawShape[]]>,
+    options: SetPageShapesOptions & { replaceUnlisted?: boolean } = {}
+  ): boolean {
+    const list = [...entries].map(([id, shapes]) => [toPageId(id), shapes] as const);
+    const build = (): Staging => {
+      const staging = this.newStaging();
+      const listed = new Set<PageId>();
+      for (const [pid, shapes] of list) {
+        listed.add(pid);
+        this.stageSync(staging, pid, shapes);
+      }
+      if (options.replaceUnlisted) {
+        for (const pid of this.store.keys()) if (!listed.has(pid)) this.stageSync(staging, pid, []);
+      }
+      return staging;
+    };
+    let staging = build();
     const g = this.session;
-    if (
-      g &&
-      g.pageId === pid &&
-      g.shapes.some((s) => this.getShape(s.id)?.pageId === pid) &&
-      staging.finish().pages.has(pid)
-    ) {
-      g.commit();
-      staging = this.stageSync(pid, shapes);
+    if (g && this.editedIds(g) && staging.finish().pages.has(g.pageId)) {
+      g._settle();
+      staging = build();
     }
     const record = options.history === true;
     // a host change in between ends a nudge burst: the next nudge is its own entry.
@@ -1108,9 +1158,19 @@ export class AnnotationDocument {
     }).changed;
   }
 
-  /** The edits that make a page hold `shapes`, in their order, as a staging. */
-  private stageSync(pid: PageId, shapes: readonly DrawShape[]): Staging {
-    const staging = this.newStaging();
+  /**
+   * The ids of the existing marks a running gesture is editing (its preview holds
+   * them and its page has them), or null when it edits none: a draw, a polygon under
+   * way, a text selection drag only add.
+   */
+  private editedIds(g: GestureSession): Set<string> | null {
+    const onPage = new Set(this.getPageShapes(g.pageId).map((s) => s.id));
+    const edited = new Set(g.shapes.filter((s) => onPage.has(s.id)).map((s) => s.id));
+    return edited.size > 0 ? edited : null;
+  }
+
+  /** The edits that make a page hold `shapes`, in their order, added to a staging. */
+  private stageSync(staging: Staging, pid: PageId, shapes: readonly DrawShape[]): void {
     const order: string[] = [];
     const seen = new Set<string>();
     for (const s of shapes) {
@@ -1127,7 +1187,6 @@ export class AnnotationDocument {
       if (!seen.has(existing.id)) staging.remove(existing.id, pid);
     }
     staging.setOrder(pid, order);
-    return staging;
   }
 
   /**
@@ -1144,6 +1203,12 @@ export class AnnotationDocument {
     updates: readonly ShapeUpdate[],
     options: TransactOptions & { label?: string } = {}
   ): DocumentTransaction | null {
+    // The marks are settled first, so an update lands on the marks as the gesture left
+    // them (a restyle of a mark that is being moved keeps the move). Only an update that
+    // changes a mark settles.
+    const g = this.session;
+    const edited = g && !this.builder && !this._readOnly ? this.editedIds(g) : null;
+    if (g && edited && updates.some((u) => this.updateChangesEdited(u, edited))) g._settle();
     return this.transact(
       options.label ?? "Update",
       (tx) => {
@@ -1155,6 +1220,11 @@ export class AnnotationDocument {
       },
       options
     );
+  }
+
+  private updateChangesEdited(u: ShapeUpdate, edited: ReadonlySet<string>): boolean {
+    const base = edited.has(u.id) ? this.getShape(u.id) : undefined;
+    return !!base && !deepEqual(base, { ...base, ...u.updates, id: base.id, type: base.type, pageId: base.pageId });
   }
 
   /** Remove the selected marks that may be deleted, across pages, as one transaction. */
