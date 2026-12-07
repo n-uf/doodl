@@ -7,7 +7,8 @@
  * One commit per gesture, bounds in page units on high-DPI screens, stored text
  * never wiped by an unrendered text layer, polygons finishing on a tool change,
  * and the Select tool's press rules. A rule the page-aware line pinned and the
- * ruling changed is not ported as it was (RULED.md, the table at its end).
+ * ruling changed is not ported as it was (facade-parity/RULED.md: the "Stage 4"
+ * section, its "Not ported" list, and the table of page-aware tests before it).
  */
 
 import { describe, expect, it } from "vitest";
