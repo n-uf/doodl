@@ -98,6 +98,7 @@ import {
 } from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { isPersisted, isTracked } from "./types/behavior";
+import { touchActionFor } from "./drivers/touch-input";
 import {
   createView,
   hitToleranceUnits,
@@ -1696,18 +1697,16 @@ export class Doodl {
   }
 
   /**
-   * The canvas's `touch-action` (what the browser may do with a finger on it)
-   * by the tool. Drawing tools take every touch: `none`. With Select (and in
-   * readOnly) the page scrolls and zooms under a finger; a touch that lands
-   * on something to drag is claimed at the finger-down instead (`_ownsTouch`),
-   * as the browser reads `touch-action` before any script can change it.
+   * The canvas's `touch-action` by the tool (see `touchActionFor`): the page
+   * scrolls and zooms under a finger with Select and in readOnly; a touch that
+   * lands on something to drag is claimed at the finger-down instead
+   * (`_ownsTouch`).
    */
   private _updateTouchAction(): void {
     if (!this._touch) return; // `touch: false`: the canvas's own value stays
-    this._canvas.style.touchAction =
+    this._canvas.style.touchAction = touchActionFor(
       this._readOnly || this._tool === "select"
-        ? "pan-x pan-y pinch-zoom"
-        : "none";
+    );
   }
 
   /**
