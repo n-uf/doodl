@@ -131,6 +131,8 @@ export class SelectionDriver {
   /** The container's own `touch-action` and `-webkit-touch-callout`, put back on disable */
   private _touchAction = "";
   private _callout = "";
+  /** The container's own inline `-webkit-user-select`, put back on disable */
+  private _webkitUserSelect = "";
   /** When the last press ended (event time), for a menu that follows the lift */
   private _lifted = -Infinity;
 
@@ -200,6 +202,8 @@ export class SelectionDriver {
     // - Browser ignores user-select during drag extension
     // - No CSS/JS workaround exists for containing selection
     // - The real fix is post-processing filters (drag bounds, container-size, span validation)
+    // (read before anything is set: Chrome's prefixed name is the same property as the unprefixed one)
+    this._webkitUserSelect = this._textContainer.style.getPropertyValue("-webkit-user-select");
     this._textContainer.style.userSelect = "text";
     // (Safari before 18.4 reads only the prefixed property: a page that sets it to `none` would keep the text unselectable)
     this._textContainer.style.setProperty("-webkit-user-select", "text");
@@ -246,7 +250,8 @@ export class SelectionDriver {
 
     // Restore text layer styles
     this._textContainer.style.userSelect = "";
-    this._textContainer.style.removeProperty("-webkit-user-select");
+    if (this._webkitUserSelect) this._textContainer.style.setProperty("-webkit-user-select", this._webkitUserSelect);
+    else this._textContainer.style.removeProperty("-webkit-user-select");
     this._textContainer.style.cursor = "default";
 
     // Detach listeners
