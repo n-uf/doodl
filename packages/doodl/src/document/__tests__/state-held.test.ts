@@ -45,6 +45,49 @@ describe("marks with no page to be on are held", () => {
     expect(doc.getPageShapes("7")).toEqual([]);
   });
 
+  it("while any mark is held the placed marks keep their pageId, so a later load can tell their pages", () => {
+    const doc = createAnnotationDocument({ warn: () => {} });
+    // no pages yet: z names none, x names p
+    expect(doc.setState({ version: 1, shapes: [rect("z"), on("x", "p")] }).unplaced).toBe(2);
+    doc.definePage("p", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("p"))).toEqual(["x"]);
+    // z is still held, so the file is not a one-page file
+    const out = saved(doc);
+    expect(out.map((s) => `${s.id}@${s.pageId}`)).toEqual(["z@undefined", "x@p"]);
+    // a later load into pages p and q places x on p; z stays held again
+    const later = createAnnotationDocument({
+      pages: [{ id: "p", width: 100, height: 100 }, { id: "q", width: 100, height: 100 }],
+      warn: () => {},
+    });
+    expect(later.importJSON(doc.exportJSON())).toMatchObject({ unplaced: 1 });
+    expect(ids(later.getPageShapes("p"))).toEqual(["x"]);
+    // with nothing held, a one-page document still writes the bare file
+    const bare = createAnnotationDocument({ pages: [{ id: "p", width: 100, height: 100 }], warn: () => {} });
+    bare.setState({ version: 1, shapes: [rect("k")] });
+    expect(saved(bare).every((s) => !("pageId" in s))).toBe(true);
+  });
+
+  it("options.pageId naming a page that is not defined holds the marks that name none for it; definePage places them", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 100, height: 100 }], warn: () => {} });
+    expect(doc.setState({ version: 1, shapes: [rect("a"), on("b", "1", 40)] }, { pageId: "9" })).toMatchObject({ unplaced: 1 });
+    expect(ids(doc.getPageShapes("1"))).toEqual(["b"]);
+    expect(doc.getShape("a")).toBeUndefined();
+    doc.definePage("9", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("9"))).toEqual(["a"]);
+    expect(doc.pageOf("a")).toBe("9");
+  });
+
+  it("the only page counts registered pages: a removed page that still holds marks does not", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["2", rect("keep")]]);
+    doc.removePage(3);
+    doc.removePage(2); // its marks stay
+    expect(doc.getPageIds()).toEqual(["1"]);
+    expect(doc.setState({ version: 1, shapes: [rect("n"), on("b", "2", 40)] }).unplaced).toBe(0);
+    expect(doc.pageOf("n")).toBe("1");
+    expect(doc.pageOf("b")).toBe("2");
+  });
+
   it("a mark that names no page is placed by a load alone: on the only page now, never by a later definePage", () => {
     const doc = createAnnotationDocument({ warn: () => {} });
     expect(doc.setState({ version: 1, shapes: [rect("loose")] }).unplaced).toBe(1);
