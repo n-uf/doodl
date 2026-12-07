@@ -23,7 +23,7 @@ const ID = /^shape-\d+-[a-z0-9]{6}$/;
  * TODAY: the order retires at stage 6; ruled (section 14): shapes, state, selection, history
  * (`event-order-ruled.test.ts`, RULED.md). Every use of DRAWN and the two `historyChange` first lists below retire with it.
  */
-const DRAWN =["historyChange", "shapesChange", "stateChange", "selectionChange"];
+const DRAWN = ["historyChange", "shapesChange", "stateChange", "selectionChange"];
 
 describe("each tool makes its shape", () => {
   test("rect: from the press to the release, with the drawing style", () => {
