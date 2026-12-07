@@ -48,6 +48,8 @@ import {
   type GestureEndReason,
   type GestureInfo,
   type GestureOptions,
+  type MarkerSettingsInput,
+  type OwnMarkerSettings,
   type DocumentHistoryState,
   type PageId,
   type PageIdInput,
@@ -99,17 +101,24 @@ function tag(shape: DrawShape, pageId: PageId): DocShape {
   return shape.pageId === pageId ? (shape as DocShape) : { ...shape, pageId };
 }
 
-/** A partial over a complete set of marker settings; a value that is not a finite number is ignored. */
-function mergeMarkerSettings(
-  base: Readonly<MarkerSettings>,
-  partial: Partial<MarkerSettings>
-): Readonly<MarkerSettings> {
-  const next = { ...base };
-  for (const key of Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[]) {
-    const value = partial[key];
-    if (typeof value === "number" && Number.isFinite(value)) next[key] = value;
+const MARKER_KEYS = Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
+
+/**
+ * A document's own marker fields with an input applied: a finite number sets a field,
+ * `null` clears it (it follows the default again), anything else is ignored. Gives
+ * `undefined` when no own field is left.
+ */
+function mergeOwnMarkerSettings(
+  base: OwnMarkerSettings | undefined,
+  input: MarkerSettingsInput
+): OwnMarkerSettings | undefined {
+  const next: Partial<MarkerSettings> = { ...base };
+  for (const key of MARKER_KEYS) {
+    const value = input[key];
+    if (value === null) delete next[key];
+    else if (typeof value === "number" && Number.isFinite(value)) next[key] = value;
   }
-  return next;
+  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 const isTrackedPatch = (p: ShapePatch): boolean =>
@@ -486,7 +495,7 @@ export class AnnotationDocument {
   private _tool: DrawTool;
   private _style: ShapeStyle;
   private _textStyle: TextStyle;
-  private _markerSettings: Readonly<MarkerSettings> | undefined;
+  private _markerSettings: OwnMarkerSettings | undefined;
   private _readOnly: boolean;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
@@ -502,7 +511,7 @@ export class AnnotationDocument {
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._textStyle = mergeTextStyle(DEFAULT_TEXT_TOOL_STYLE, options.textStyle);
     this._markerSettings = options.markerSettings
-      ? mergeMarkerSettings(DEFAULT_MARKER_SETTINGS, options.markerSettings)
+      ? mergeOwnMarkerSettings(undefined, options.markerSettings)
       : undefined;
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
@@ -891,40 +900,28 @@ export class AnnotationDocument {
   }
 
   /**
-   * This document's own marker settings (how its text highlights look), or
-   * `undefined` when it has none and draws with the page-wide default
-   * (`setMarkerSettings` of the package). Every view of the document draws with
-   * them: the view puts them in the render context for each render. The same
-   * object is returned until they change.
+   * The marker fields (how text highlights look) this document sets itself, or
+   * `undefined` when it sets none. Only its own fields are stored: every other
+   * field is the page-wide default (`setMarkerSettings` of the package) as it is
+   * when drawing, so a later change of that default shows. The view puts these
+   * fields in the render context for each render, and the painter resolves them over
+   * the default. The same object is returned until they change.
    */
-  get markerSettings(): Readonly<MarkerSettings> | undefined {
+  get markerSettings(): OwnMarkerSettings | undefined {
     return this._markerSettings;
   }
 
   /**
-   * Set this document's marker settings: a partial merged over its current
-   * settings (over `DEFAULT_MARKER_SETTINGS` when it has none yet; a value that
-   * is not a finite number is ignored), or `undefined` to go back to the
-   * page-wide default. Redraws every view, then fires `markerSettingsChange`
-   * when something changed. Other documents are not affected, and the package's
-   * `setMarkerSettings` stays the default for documents without their own.
+   * Set this document's own marker fields: a finite number sets a field, `null`
+   * for a field makes it follow the default again, and `null` for all of it clears
+   * every field (anything else is ignored). Redraws every view, then fires
+   * `markerSettingsChange` with the own fields (`undefined` when none are left),
+   * when something changed. Other documents are not affected.
    */
-  setMarkerSettings(settings: Partial<MarkerSettings> | undefined): void {
+  setMarkerSettings(settings: MarkerSettingsInput | null): void {
     const prev = this._markerSettings;
-    const next =
-      settings === undefined
-        ? undefined
-        : mergeMarkerSettings(prev ?? DEFAULT_MARKER_SETTINGS, settings);
-    if (prev === next) return;
-    if (
-      prev &&
-      next &&
-      (Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[]).every(
-        (k) => prev[k] === next[k]
-      )
-    ) {
-      return;
-    }
+    const next = settings == null ? undefined : mergeOwnMarkerSettings(prev, settings);
+    if (MARKER_KEYS.every((k) => prev?.[k] === next?.[k])) return;
     this._markerSettings = next;
     this.invalidate([...this.views.keys()]);
     this.emit("markerSettingsChange", next);
