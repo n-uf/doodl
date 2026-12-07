@@ -5,6 +5,15 @@
  * marks), pieces and their texts do not overlap, and a piece with no whole word
  * is removed.
  *
+ * TODAY'S RULE. The council's ruling (n-uf/doodl#95, section 4, "package B")
+ * replaces it for text highlights: the text follows the rects, char by char,
+ * with no rounding to whole words (`text-highlight-erase-ruled.test.ts`; the
+ * list is RULED.md). The tests below whose title ends in `[TODAY: retires at
+ * stage 7]` disagree with the ruling and are removed, with the ruled
+ * `test.fails` flipped to `test`, in the stage 7 change. The others agree with
+ * both rules (the erase leaves whole words on each side, or removes all of the
+ * mark) and stay. Whole words remain the rule for area marks.
+ *
  * jsdom has no layout, so the text layer is two monospace lines
  * (CHAR_W px per character, LINE_H px per line) through a stubbed
  * Range.getBoundingClientRect.
@@ -162,7 +171,7 @@ describe("a partly erased text highlight keeps whole words", () => {
     expectNoOverlap();
   });
 
-  test("a mid-line erase keeps whole words on each side (was cut mid-word and overlapping)", () => {
+  test("a mid-line erase keeps whole words on each side (was cut mid-word and overlapping) [TODAY: retires at stage 7]", () => {
     highlight([over("Reading is mostly a matter of finding the three or four")]);
     erase([over("a matter of finding the thr")]);
 
@@ -179,7 +188,7 @@ describe("a partly erased text highlight keeps whole words", () => {
     expectNoOverlap();
   });
 
-  test("a word cut by the erase is kept when half of it or more is left, else dropped", () => {
+  test("a word cut by the erase is kept when half of it or more is left, else dropped [TODAY: retires at stage 7]", () => {
     highlight([over("is mostly a matter of")]);
     // erases "stly a ma": "mostly" keeps "mo" (2 of 6) and "matter" keeps "tter" (4 of 6)
     erase([chars(LINE_1.indexOf("mostly") + 2, LINE_1.indexOf("matter") + 2)]);
@@ -203,7 +212,7 @@ describe("a partly erased text highlight keeps whole words", () => {
     expect(texts()).toEqual(["is mostly a"]);
   });
 
-  test("an erase that cuts into the first word drops it when under half is left", () => {
+  test("an erase that cuts into the first word drops it when under half is left [TODAY: retires at stage 7]", () => {
     const m = LINE_1.indexOf("mostly");
     highlight([over("mostly a")]);
     erase([chars(m, m + 3)]);
@@ -216,14 +225,14 @@ describe("a partly erased text highlight keeps whole words", () => {
     expect(texts()).toEqual(["a"]);
   });
 
-  test("a piece that no longer covers any whole word is removed", () => {
+  test("a piece that no longer covers any whole word is removed [TODAY: retires at stage 7]", () => {
     highlight([over("mostly")]);
     erase([chars(LINE_1.indexOf("mostly"), LINE_1.indexOf("mostly") + 5)]);
 
     expect(pieces()).toEqual([]);
   });
 
-  test("a split where neither side holds a whole word leaves nothing", () => {
+  test("a split where neither side holds a whole word leaves nothing [TODAY: retires at stage 7]", () => {
     highlight([over("mostly")]);
     erase([chars(LINE_1.indexOf("mostly") + 2, LINE_1.indexOf("mostly") + 4)]);
 
@@ -272,7 +281,7 @@ describe("a partly erased text highlight keeps whole words", () => {
     expect(texts()).toEqual(["Reading is abcdef ghij"]);
   });
 
-  test("a word split over two spans counts its letters in both rects", () => {
+  test("a word split over two spans counts its letters in both rects [TODAY: retires at stage 7]", () => {
     mount("Reading is abc", "def ghij klm");
     highlight([chars(0, 14), chars(14, 26)]);
     // 3 letters of "abcdef" are in the first rect, 1 in the second: 4 of 6 is enough.
@@ -296,7 +305,7 @@ describe("a partly erased highlight on text without spaces (CJK)", () => {
     expectNoOverlap();
   });
 
-  test("erasing the last three characters trims the text", () => {
+  test("erasing the last three characters trims the text [TODAY: retires at stage 7]", () => {
     highlight([chars(0, SENTENCE.length)]);
     erase([chars(SENTENCE.length - 3, SENTENCE.length)]);
 
@@ -316,6 +325,8 @@ describe("a partly erased highlight on text without spaces (CJK)", () => {
   });
 
   // A word after punctuation is a word of its own, not a part of the one before.
+  // TODAY: retires at stage 7 (the ruled rule keeps the punctuation with its piece). One case agrees with both
+  // rules, "他说「你好」然后走了"; the stage 7 change keeps it when it removes this table.
   test.each([
     ["你好，世界。再见！朋友", "再见", ["你好，世界", "朋友"]],
     ["東京は、日本の首都です。", "日本", ["東京は", "の首都です"]],
