@@ -12,7 +12,11 @@ Rules of the suite:
   2D context is a no-op proxy and `requestAnimationFrame` is stubbed (`harness.ts`).
 - Public API and real DOM events only. Nothing reaches into a private member of `Doodl`.
 - The engine is created in ONE place, `makeDoodl` in `harness.ts` (and `make`, which uses
-  it). Running the suite against another facade (stage 6a) is a change of that one line.
+  it). Since stage 6a the suite runs twice: vitest's `doodl` project on `createDoodl` (the old
+  class) and its `doodl-next` project on `createDoodlNext` (the facade on the document,
+  `DOODL_FACADE=next`). `flipsAt6` is a `test.fails` on the old class and a plain test on the
+  facade; `legacyOnly` (the `TODAY (retires at stage 6)` tests) is skipped on the facade;
+  `byEngine(today, ruled)` picks an expected value per engine. `RULED.md`, stage 6, lists them.
 - A test that pins something odd says so in its title (`SURPRISE:`). A test that
   encodes a rule the ruling changes is titled `TODAY (retires at stage N)`, and the
   ruled version sits next to it as a `RULED (flips at stage N)` `test.fails`. Stage 0b
@@ -22,7 +26,9 @@ Rules of the suite:
 
 | File | Tests | Pins |
 | --- | --- | --- |
-| `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer |
+| `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer; the engine switch `NEXT`, `flipsAt6`, `legacyOnly`, `byEngine` |
+| `press-hook-and-options.test.ts` | 12 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
+| `notes-core-entry.ts` | | the core's entry with `createDoodl` on the facade, which doodl-notes' `scripts/try.mjs` bundles under `DOODL_FACADE=next` so its e2e suite runs on the facade; goes with 6b |
 | `create-and-tools.test.ts` | 22 | defaults, options, tool switching, cursor and `touch-action` per tool, a tool change cancelling a press or a polygon, readOnly, style, destroy |
 | `draw-shapes.test.ts` | 27 | what each tool makes (rect, ellipse, polygon, freehand, text, text-highlight, region), modifiers, event order of a finished drawing, merge of text highlights, shapes that only come in through the API |
 | `select-move-resize-delete.test.ts` | 28 | click and shift-click select, `select`/`selectAll`/`deselectAll`, moving each kind (geometry moves, not a transform), resize from a handle, every delete path |
@@ -31,7 +37,7 @@ Rules of the suite:
 | `events.test.ts` | 40 | the events of each operation in order, a select drag (`shapesChange` on every move), when an event fires and what the instance already says |
 | `keys.test.ts` | 22 | which command a key is, the surface-scope matrix, `keyboard: false`, Escape, readOnly, several instances on one page |
 | `notes-listener-order.test.ts` | 12 | the order of the core's pointer listeners against a host's, as `doodl-notes` relies on it (`draw-session.ts` ~306-312, 359-361, 396-402) |
-| `render-and-hit.test.ts` | 31 | the DPR cap (buffer, CSS size, render transform, runtime change), `minStrokePx` (drawn floor, display only, hit tests), and hit tolerance, handle size and vertex grab in CSS px at scales 0.25, 1 and 4, all through `render()` and a recording context |
+| `render-and-hit.test.ts` | 33 | frames on demand (none while idle, one per change, none after `destroy`), the DPR cap (buffer, CSS size, render transform, runtime change), `minStrokePx` (drawn floor, display only, hit tests), and hit tolerance, handle size and vertex grab in CSS px at scales 0.25, 1 and 4, all through `render()` and a recording context |
 | `golden-state.test.ts` | 21 | `exportJSON` writes the golden files byte for byte; they load and round-trip; the 26.11.1 file loads |
 | `api-diff.ts`, `api-diff.test.ts` | 34 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member. Every exported interface and type alias has a direction in `TYPE_FLOW` (`in`: the caller builds or implements it, `out`: the library gives it, `both`); the test fails on an export without a row, so a new export forces the decision. `in`: no new required member, nothing narrower, a caller's function must still fit; `out`: nothing optional or wider; `both`: either. 91 types today: 35 in, 16 out, 40 both |
 | `golden-shapes.ts` | | the nine golden shapes and the frozen clock |

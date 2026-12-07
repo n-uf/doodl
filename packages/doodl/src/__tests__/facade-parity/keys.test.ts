@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, createCanvas, down, make, move, press, shape, tap, up, useRig } from "./harness";
+import { addTwoRects, byEngine, createCanvas, down, flipsAt6, legacyOnly, make, move, press, shape, tap, up, useRig } from "./harness";
 
 useRig();
 
@@ -211,7 +211,8 @@ describe("Escape", () => {
     expect(press(document.body, "Escape")).toBe(true);
     up(80, 80);
     expect(doodl.getAllShapes()).toEqual([]);
-    expect(doodl.getSelectedIds()).toEqual(["nope"]);
+    // (facade: the document drops an id that is not on the canvas from a selection; select-move-resize-delete)
+    expect(doodl.getSelectedIds()).toEqual(byEngine(["nope"], []));
     expect(log.events).toEqual([]);
   });
 
@@ -226,7 +227,7 @@ describe("Escape", () => {
   // RULED (flips at stage 6; the binder's Escape table, stage 5; section 3 level 3, section 14 item 5): leaving a
   // view-local mode is an action, so the key's default is prevented. The selection is kept. Fails today on the
   // `true` assertion (the facade reports "not ours").
-  test.fails("RULED (flips at stage 6): Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection", () => {
+  flipsAt6("RULED (flips at stage 6): Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection", () => {
     const { doodl, canvas } = make();
     doodl.addShape({
       id: "p",
@@ -249,7 +250,7 @@ describe("Escape", () => {
   });
 
   // TODAY. Retires at stage 6.
-  test("TODAY (retires at stage 6): Escape leaves vertex editing of a polygon, keeps the selection, and still reports false (the key is left to the page)", () => {
+  legacyOnly("TODAY (retires at stage 6): Escape leaves vertex editing of a polygon, keeps the selection, and still reports false (the key is left to the page)", () => {
     const { doodl, canvas } = make();
     doodl.addShape({
       id: "p",
