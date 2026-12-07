@@ -58,11 +58,11 @@ describe("which command a key is", () => {
     expect(count()).toBe(2);
   });
 
-  // RULED (flips at stage 3, the key driver; section 3 rule 4, the key list of decision 1.7: Ctrl and Cmd; Z,
+  // RULED (flipped at stage 3, the key driver; section 3 rule 4, the key list of decision 1.7: Ctrl and Cmd; Z,
   // Shift+Z and Y; section 15 item 5 sets the matcher): a real Ctrl+Shift+Z reports "Z" and is a redo, and so is
-  // Ctrl+Y with caps lock ("Y"). The full 8-case table (AZERTY, Dvorak, Russian, `history: false`) is at the driver:
-  // `drivers/__tests__/key-matcher-ruled.test.ts`. Fails today on the first `true`.
-  test.fails("RULED (flips at stage 3): a real Ctrl+Shift+Z (key \"Z\") and Cmd+Shift+Z redo; Ctrl+Y with caps lock (\"Y\") redoes too", () => {
+  // Ctrl+Y with caps lock ("Y"). The full table (AZERTY, Dvorak, Russian, `history: false`) is at the driver:
+  // `drivers/__tests__/key-matcher-ruled.test.ts`.
+  test("RULED (flipped at stage 3): a real Ctrl+Shift+Z (key \"Z\") and Cmd+Shift+Z redo; Ctrl+Y with caps lock (\"Y\") redoes too", () => {
     const { doodl } = make();
     doodl.addShape({ id: "a", type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} } as never);
     doodl.undo();
@@ -77,21 +77,6 @@ describe("which command a key is", () => {
     // Ctrl+Z with Caps Lock reports "Z" with no Shift: an undo
     expect(press(document.body, "Z", { ctrlKey: true })).toBe(true);
     expect(doodl.getAllShapes()).toHaveLength(0);
-  });
-
-  // TODAY. Retires at stage 3.
-  test("TODAY (retires at stage 3): the key is matched as the lower-case letter. A real Ctrl+Shift+Z reports \"Z\", and is not a redo; nor is Ctrl+Y with caps lock", () => {
-    const { doodl } = make();
-    doodl.addShape({ id: "a", type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} } as never);
-    doodl.undo();
-    expect(doodl.canRedo()).toBe(true);
-    expect(press(document.body, "Z", { ctrlKey: true, shiftKey: true })).toBe(false);
-    expect(press(document.body, "Y", { ctrlKey: true })).toBe(false);
-    expect(doodl.canRedo()).toBe(true);
-    // and a capital Z with no Shift is not an undo either
-    doodl.redo();
-    expect(press(document.body, "Z", { ctrlKey: true })).toBe(false);
-    expect(doodl.getAllShapes()).toHaveLength(1);
   });
 
   test("a bare z, Ctrl+X and the arrows are not commands", () => {
