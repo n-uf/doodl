@@ -18,6 +18,8 @@ const nextConfig = {
     return [
       // the sample PDFs of the studio are demo files, not pages: keep them out of search results
       ...SAMPLE_PDF_FILES.map((file) => ({ source: `/${file}`, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
+      // the fonts never change under their name: cache them for a year
+      { source: "/fonts/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       {
         source: "/:path*",
         headers: [
