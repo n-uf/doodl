@@ -171,6 +171,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // Notes is mouse-only for now: its bookkeeping (a stroke becomes a note, an edit is recorded) hears only the mouse, so
     // the core takes no finger or pen, and the page still scrolls under a finger while a note is being added.
     touch: false,
+    // The core calls this at a press before it reads the press: what it changes (the tool, the selection, the marks) is
+    // what this very press sees. (Defined below; a press comes only after the session has started.)
+    onBeforePress: (event) => onMouseDown(event),
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
@@ -350,15 +353,16 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     canvas.style.cursor = gesture?.cursor ?? cursorAt(last);
   };
 
-  const onMouseDown = (event: MouseEvent): void => {
+  /** The core's press hook (`onBeforePress`): a primary press on the canvas, before the core reads it. */
+  function onMouseDown(event: MouseEvent): void {
     if (event.button !== 0 || strokeActive || gesture) return;
     // (The marks are where the page has them now, even if the page scrolled this very frame.)
     if (editing()) reproject();
     last = { x: event.clientX, y: event.clientY };
     if (drawingOn() && (!editing() || !onMark(last))) {
       // The next mark: this very press draws it. The note being written is saved (the overlay does it, or says it did
-      // not), the core goes back to the drawing tool before it reads the press (its own listener is after this one), and
-      // what follows is the start of any stroke. (A session with no marks shown has the drawing tool already.)
+      // not), the core goes back to the drawing tool before it reads the press (this is its press hook), and what
+      // follows is the start of any stroke. (A session with no marks shown has the drawing tool already.)
       const saved = options.onNext?.() === true;
       if (destroyed) return;
       if (saved) {
@@ -391,11 +395,11 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     syncToScroll();
     strokeActive = true;
     stroke = { scroll: { x: win.scrollX, y: win.scrollY }, before: doodl.getAllShapes() };
-  };
-  canvas.addEventListener("mousedown", onMouseDown, true);
+  }
   // The core puts its own mouse-up listener on the window while it handles the mouse-down (a bubble listener on the
-  // canvas). This is another one on the canvas, made after the core's, so it runs after it: the listener it adds here is
-  // behind the core's on the window, and runs second when the button is released. The stroke is finished by then.
+  // canvas, after the press hook). This is another one on the canvas, made after the core's, so it runs after it: the
+  // listener it adds here is behind the core's on the window, and runs second when the button is released. The stroke
+  // is finished by then.
   const onMouseDownLate = (): void => {
     if (strokeActive || gesture) win.addEventListener("mouseup", onMouseUp);
   };
@@ -508,7 +512,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       destroyed = true;
       if (frame) win.cancelAnimationFrame(frame);
       canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("mousedown", onMouseDown, true);
       canvas.removeEventListener("mousedown", onMouseDownLate);
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
