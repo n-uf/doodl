@@ -8,9 +8,12 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import {
   clearPathCache,
+  DEFAULT_MARKER_SETTINGS,
   getPathCacheSize,
+  markerSettings,
   renderTextHighlight,
   resetMarkerSettings,
   setMarkerSettings,
@@ -132,5 +135,73 @@ describe("marker path cache and marker settings", () => {
     expect(getPathCacheSize()).toBe(0);
     renderTextHighlight(ctx, highlight(5));
     expect(getPathCacheSize()).toBe(3);
+  });
+});
+
+describe("the cache key carries the marker settings in effect", () => {
+  const other = { ...DEFAULT_MARKER_SETTINGS, waveAmplitude: 4.5, endTaper: 0.6 };
+
+  function draw(shape: TextHighlightShape, settings?: typeof other): string[] {
+    const { ctx, fills } = recordingContext();
+    if (settings) {
+      runWithShapeRenderContext(
+        { enablePixelSnapping: true, scale: 1, markerSettings: settings },
+        () => renderTextHighlight(ctx, shape)
+      );
+    } else {
+      renderTextHighlight(ctx, shape);
+    }
+    return fills;
+  }
+
+  test("the settings of the render context draw the mark, not the page-wide default", () => {
+    const shape = highlight(40);
+    const byDefault = draw(shape);
+    const own = draw(shape, other);
+    expect(own).toHaveLength(3);
+    for (let i = 0; i < 3; i++) expect(own[i]).not.toEqual(byDefault[i]);
+    // and outside that render the default is back
+    expect(draw(shape)).toEqual(byDefault);
+  });
+
+  test("two settings never share a path: neither one's cached paths serve the other", () => {
+    const shape = highlight(40);
+    const byDefault = draw(shape);
+    expect(getPathCacheSize()).toBe(3);
+    const own = draw(shape, other);
+    // three new paths beside the three of the default, not three reused
+    expect(getPathCacheSize()).toBe(6);
+    // each look is stable when drawn again, from the cache
+    expect(draw(shape, other)).toEqual(own);
+    expect(draw(shape)).toEqual(byDefault);
+    expect(getPathCacheSize()).toBe(6);
+  });
+
+  test("two documents drawing in turn keep their own looks", () => {
+    const shape = highlight(60, 30);
+    const wavy = { ...DEFAULT_MARKER_SETTINGS, waveAmplitude: 5 };
+    const flat = { ...DEFAULT_MARKER_SETTINGS, waveAmplitude: 0 };
+    const a1 = draw(shape, wavy);
+    const b1 = draw(shape, flat);
+    expect(a1).not.toEqual(b1);
+    expect(draw(shape, wavy)).toEqual(a1);
+    expect(draw(shape, flat)).toEqual(b1);
+  });
+
+  test("settings that do not shape a path (opacities, glow) share the cached paths", () => {
+    const shape = highlight(40);
+    draw(shape);
+    draw(shape, { ...DEFAULT_MARKER_SETTINGS, mainOpacity: 0.2, glowOpacity: 0.1 });
+    expect(getPathCacheSize()).toBe(3);
+  });
+
+  test("a change made straight on the exported object no longer reads stale paths", () => {
+    const shape = highlight(40);
+    const before = draw(shape);
+    // no setMarkerSettings, so nothing clears the cache
+    markerSettings.waveAmplitude = 4.5;
+    markerSettings.endTaper = 0.6;
+    const after = draw(shape);
+    for (let i = 0; i < 3; i++) expect(after[i]).not.toEqual(before[i]);
   });
 });
