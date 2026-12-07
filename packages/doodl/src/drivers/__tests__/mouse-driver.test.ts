@@ -9,6 +9,7 @@
 
 import { afterEach, describe, expect, test } from "vitest";
 import type { Point } from "../../types";
+import { createView } from "../../view";
 import { MouseDriver } from "../mouse-driver";
 
 /** A canvas laid out at the origin, its buffer sized like RenderDriver does at `dpr`. */
@@ -161,5 +162,62 @@ describe("MouseDriver clamp at high DPR", () => {
     const { end } = dragOutside(canvas, undefined);
 
     expect(end).toEqual({ x: 400, y: 300 });
+  });
+});
+
+describe("MouseDriver.setScale after construction", () => {
+  /** Press at (100, 60) and release at (5000, 4000): the start and end points. */
+  function press(canvas: HTMLCanvasElement): void {
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 60 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));
+  }
+
+  function make(options: ConstructorParameters<typeof MouseDriver>[2]) {
+    const canvas = createCanvas(400, 300, 1);
+    const seen: { start?: Point; end?: Point } = {};
+    const driver = new MouseDriver(
+      canvas,
+      {
+        onStart: (p) => (seen.start = p),
+        onMove: () => {},
+        onEnd: (p) => (seen.end = p),
+        onDblClick: () => {},
+      },
+      options
+    );
+    return { canvas, driver, seen };
+  }
+
+  test("the next point is divided by the new scale, and so is the clamp", () => {
+    const { canvas, driver, seen } = make({
+      getLogicalSize: () => ({ width: 400, height: 300 }),
+    });
+    press(canvas);
+    expect(seen.start).toEqual({ x: 100, y: 60 });
+    expect(seen.end).toEqual({ x: 400, y: 300 });
+
+    driver.setScale(2);
+    press(canvas);
+    expect(seen.start).toEqual({ x: 50, y: 30 });
+    expect(seen.end).toEqual({ x: 200, y: 150 });
+    driver.destroy();
+  });
+
+  test("with a shared view it writes the view's scale, which its other readers see", () => {
+    const view = createView();
+    const { canvas, driver, seen } = make({ view });
+    view.width = 400;
+    view.height = 300;
+    driver.setScale(4);
+    expect(view.scale).toBe(4);
+    press(canvas);
+    expect(seen.start).toEqual({ x: 25, y: 15 });
+    expect(seen.end).toEqual({ x: 100, y: 75 });
+
+    // the owner of the view changes it directly: the driver follows
+    view.scale = 0.5;
+    press(canvas);
+    expect(seen.start).toEqual({ x: 200, y: 120 });
+    driver.destroy();
   });
 });
