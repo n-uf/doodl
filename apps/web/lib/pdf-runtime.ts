@@ -1,6 +1,6 @@
 /**
  * Gets the page and the pdf.js worker ready to open a PDF. Where the browser has every built-in pdf.js needs this does
- * what it always did (the version-pinned CDN worker). Where one is missing (iOS before 18.2, say) the built-ins are
+ * what it always did (the version-pinned CDN worker). Where one is missing (any Safari before 27, say) the built-ins are
  * installed on the page, and the worker, which is a separate global the page cannot reach, is a small module script
  * (a blob URL) that installs them and then imports the same CDN worker.
  */
