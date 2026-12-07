@@ -35,6 +35,8 @@ value HANDLE_HIT_TOLERANCE
 value HANDLE_SIZE
 value HIGHLIGHT_STYLE
 value HistoryDriver
+value KEYBOARD_NUDGE_STEP
+value KEYBOARD_NUDGE_STEP_SHIFT
 value KeyboardDriver
 value MIN_POLYGON_VERTICES
 value MIN_SHAPE_SIZE
@@ -249,6 +251,7 @@ type DrawingController
 type DrawingMetadata
 type DrawingState
 type EllipseShape
+type ExtendedKeyboardCommand
 type ExtractTextOptions
 type ExtractedText
 type FindTextAccept
