@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RectShape } from "../../shapes/rect/types";
-import { addMarks, makeDoc, rect } from "./helpers";
+import { addMarks, collectReportedErrors, makeDoc, rect } from "./helpers";
 
 describe("a throwing shapesChange listener during a host sync", () => {
   it("still ends the nudge burst, so two nudges around the sync are two undo steps", () => {
@@ -13,7 +13,13 @@ describe("a throwing shapesChange listener during a host sync", () => {
     const off = doc.on("shapesChange", (_page, _shapes, meta) => {
       if (meta.origin === "host") throw new Error("listener");
     });
-    expect(() => doc.setPageShapes("2", [rect("hostMark")])).toThrow("listener");
+    const reported = collectReportedErrors();
+    try {
+      expect(doc.setPageShapes("2", [rect("hostMark")])).toBe(true);
+      expect((reported.errors[0] as Error).message).toBe("listener");
+    } finally {
+      reported.restore();
+    }
     off();
     expect(doc.getShape("hostMark")).toBeDefined();
 
