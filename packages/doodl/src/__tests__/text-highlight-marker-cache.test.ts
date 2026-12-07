@@ -166,6 +166,35 @@ describe("the cache key carries the marker settings in effect", () => {
     expect(draw(shape)).toEqual(byDefault);
   });
 
+  // one test per field in the key: changing only that field never reuses a path
+  for (const [field, value] of [
+    ["edgeSegments", 12],
+    ["waveAmplitude", 4.5],
+    ["endTaper", 0.6],
+    ["capsuleRatio", 0.2],
+    ["glowExpand", 4],
+    ["centerInset", 0.4],
+  ] as const) {
+    test(`two settings that differ only in ${field} never share a path`, () => {
+      const shape = highlight(40);
+      const byDefault = draw(shape);
+      expect(getPathCacheSize()).toBe(3);
+      draw(shape, { [field]: value });
+      expect(getPathCacheSize()).toBe(6);
+      // each look is stable when drawn again, from the cache
+      expect(draw(shape, { [field]: value })).toEqual(draw(shape, { [field]: value }));
+      expect(draw(shape)).toEqual(byDefault);
+      expect(getPathCacheSize()).toBe(6);
+    });
+  }
+
+  test("a field that is present but undefined is not set: the default is used, never NaN", () => {
+    const shape = highlight(40);
+    const byDefault = draw(shape);
+    expect(draw(shape, { waveAmplitude: undefined, endTaper: undefined })).toEqual(byDefault);
+    expect(getPathCacheSize()).toBe(3);
+  });
+
   test("two settings never share a path: neither one's cached paths serve the other", () => {
     const shape = highlight(40);
     const byDefault = draw(shape);
