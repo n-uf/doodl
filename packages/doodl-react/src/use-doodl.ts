@@ -97,8 +97,11 @@ export interface UseDoodlOptions
   /**
    * Rendering and performance configuration, the core's `performanceConfig`
    * option (pixel ratio cap, image smoothing, dirty rects, spatial index, and
-   * so on). It is read when the instance is created (at mount), not synced
-   * afterwards, so an inline object literal does no harm.
+   * so on). It is read when the instance is created (at mount). After that only
+   * `rendering.maxDevicePixelRatio` is synced (through the core's
+   * `setMaxDevicePixelRatio`, when that number changes; dropping it removes
+   * the cap); every other field is not synced afterwards. An inline object
+   * literal does no harm: only the number is compared.
    */
   performanceConfig?: DoodlOptions["performanceConfig"];
   /** Initial shapes */
@@ -233,6 +236,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onHistoryChangeRef = useRef(onHistoryChange);
   // The `minStrokePx` the instance has (set at creation and on each sync)
   const appliedMinStrokePxRef = useRef(minStrokePx);
+  // Same for the pixel ratio cap in `performanceConfig.rendering`
+  const appliedMaxDprRef = useRef(
+    performanceConfig?.rendering?.maxDevicePixelRatio,
+  );
   // The text style the instance starts with (the prop at mount)
   const initialTextStyleRef = useRef(textStyleProp);
 
@@ -318,6 +325,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     // What `minStrokePx` the instance was created with (the sync effect below
     // sends only a change)
     appliedMinStrokePxRef.current = minStrokePx;
+    appliedMaxDprRef.current = performanceConfig?.rendering?.maxDevicePixelRatio;
 
     // Sizing. The buffer is sized before any shape is set: the bounds policy
     // enforces shapes against the canvas size, so loading them into the default
@@ -518,10 +526,21 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   // undefined clears it. Only a change is sent (the instance already has the
   // value it was created with, and the setter re-indexes every shape).
   useEffect(() => {
-    if (appliedMinStrokePxRef.current === minStrokePx) return;
+    // `Object.is`, so a NaN that is already applied is not sent again
+    if (Object.is(appliedMinStrokePxRef.current, minStrokePx)) return;
     appliedMinStrokePxRef.current = minStrokePx;
     doodlRef.current?.setMinStrokePx(minStrokePx);
   }, [minStrokePx]);
+
+  // Sync performanceConfig.rendering.maxDevicePixelRatio, the one part of the
+  // config the core can change (`setMaxDevicePixelRatio`). Keyed by the number,
+  // so a new config object with the same cap does nothing.
+  const maxDevicePixelRatio = performanceConfig?.rendering?.maxDevicePixelRatio;
+  useEffect(() => {
+    if (Object.is(appliedMaxDprRef.current, maxDevicePixelRatio)) return;
+    appliedMaxDprRef.current = maxDevicePixelRatio;
+    doodlRef.current?.setMaxDevicePixelRatio(maxDevicePixelRatio);
+  }, [maxDevicePixelRatio]);
 
   // Sync enablePing
   useEffect(() => {
