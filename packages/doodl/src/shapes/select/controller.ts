@@ -54,6 +54,7 @@ type SelectMode = "idle" | "transforming" | "vertex-editing";
 
 /**
  * Active transform state
+ * @internal Exported for the page view's resumable select controller, not public API.
  */
 export interface ActiveTransform {
   type: TransformType;
@@ -69,6 +70,7 @@ export interface ActiveTransform {
 
 /**
  * Controller state
+ * @internal Exported for the page view's resumable select controller, not public API.
  */
 export interface SelectState {
   mode: SelectMode;
@@ -94,6 +96,7 @@ const NO_ACTION: ControllerAction<DrawShape> = {};
 export class SelectController implements DrawingController<DrawShape> {
   // (protected, not private, for the page view's resumable subclass: a visibility
   // change costs no bytes in the `createDoodl` bundle, a new method would)
+  /** @internal */
   protected _state: SelectState = {
     mode: "idle",
     transform: null,
@@ -101,6 +104,7 @@ export class SelectController implements DrawingController<DrawShape> {
     vertexEdit: null,
   };
 
+  /** @internal */
   protected _context: ControllerContext<DrawShape> | null = null;
 
   // ===========================================================================
@@ -380,6 +384,7 @@ export class SelectController implements DrawingController<DrawShape> {
     this._context = null;
   }
 
+  /** @internal */
   protected _resetTransform(): void {
     this._state.mode = "idle";
     this._state.transform = null;
