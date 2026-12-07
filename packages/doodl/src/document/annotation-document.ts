@@ -67,6 +67,21 @@ function pingTarget(ids: string[]): string | string[] {
   return ids.length === 1 ? ids[0]! : ids;
 }
 
+/**
+ * Report an error a listener (or a view's `invalidate`) threw. It is thrown again
+ * outside the call that caused it, so it still reaches the console and the page's
+ * error handlers (`reportError` where there is one, else a microtask that throws),
+ * and the document goes on with the other listeners and the later events.
+ */
+function reportListenerError(error: unknown): void {
+  const report = (globalThis as { reportError?: (e: unknown) => void }).reportError;
+  if (typeof report === "function") report.call(globalThis, error);
+  else
+    queueMicrotask(() => {
+      throw error;
+    });
+}
+
 const DEFAULT_GESTURE_LABELS: Record<string, string> = {
   draw: "Draw",
   polygon: "Draw",
@@ -434,8 +449,6 @@ export class AnnotationDocument {
   private readonly claims = new Map<string, Map<PageId, boolean>>();
   private txCounter = 0;
   private builder: TxBuilder | null = null;
-  private depth = 0;
-  private errors: unknown[] = [];
   private selectionSnapshot: DocumentSelection | null = null;
   private historySnapshot: DocumentHistoryState | null = null;
 
@@ -478,53 +491,28 @@ export class AnnotationDocument {
     this.listeners.get(event)?.delete(handler as unknown as Listener);
   }
 
+  /**
+   * Call every listener of an event, each on its own: a listener that throws does
+   * not stop the other listeners or the events after it, and its error is reported
+   * asynchronously (see `reportListenerError`).
+   */
   private emit<K extends DocumentEventName>(
     event: K,
     ...args: Parameters<DocumentEvents[K]>
   ): void {
     const set = this.listeners.get(event);
-    if (set && set.size > 0) {
-      for (const fn of [...set]) {
-        this.capture(() => (fn as (...a: unknown[]) => void)(...args));
+    if (!set || set.size === 0) return;
+    for (const fn of [...set]) {
+      try {
+        (fn as (...a: unknown[]) => void)(...args);
+      } catch (error) {
+        reportListenerError(error);
       }
     }
-    if (this.depth === 0) this.throwPending();
   }
 
-  /** Run a listener or view callback; a throw is kept, not propagated, until the commit ends. */
-  private capture(fn: () => void): void {
-    try {
-      fn();
-    } catch (error) {
-      this.errors.push(error);
-    }
-  }
-
-  private throwPending(): void {
-    if (this.errors.length === 0) return;
-    const first = this.errors[0];
-    this.errors = [];
-    throw first;
-  }
-
-  /**
-   * Run a multi-event operation: listener errors are collected across all of its
-   * events (so one throwing listener never drops the rest of a commit's events) and
-   * the first one is rethrown once, when the outermost operation ends.
-   */
-  private guarded<T>(fn: () => T): T {
-    this.depth++;
-    let result: T;
-    try {
-      result = fn();
-    } catch (error) {
-      this.depth--;
-      if (this.depth === 0) this.errors = [];
-      throw error;
-    }
-    this.depth--;
-    if (this.depth === 0) this.throwPending();
-    return result;
+  private hasListeners(event: DocumentEventName): boolean {
+    return (this.listeners.get(event)?.size ?? 0) > 0;
   }
 
   private warn(key: string, message: string): void {
@@ -550,23 +538,21 @@ export class AnnotationDocument {
    * host sync (no history) and forgets it.
    */
   removePage(id: PageIdInput, options: { discardShapes?: boolean } = {}): void {
-    this.guarded(() => {
-      const pageId = toPageId(id);
-      this.pages.delete(pageId);
-      if (options.discardShapes) {
-        this.setPageShapes(pageId, [], { origin: "host" });
-        // the page's marks are gone for good: its patches leave the history too
-        if (this.history.dropPage(pageId)) this.emit("historyChange", this.historyState());
-        this.store.delete(pageId);
-        // the version entry stays: a page version only ever increases, so a view
-        // that saw version N never sees N again for different content
-        this.pendingPings.delete(pageId);
-      }
-      if (this._active === pageId) {
-        const next = this.pages.keys().next();
-        this.setActivePage(next.done ? null : next.value);
-      }
-    });
+    const pageId = toPageId(id);
+    this.pages.delete(pageId);
+    if (options.discardShapes) {
+      this.setPageShapes(pageId, [], { origin: "host" });
+      // the page's marks are gone for good: its patches leave the history too
+      if (this.history.dropPage(pageId)) this.emit("historyChange", this.historyState());
+      this.store.delete(pageId);
+      // the version entry stays: a page version only ever increases, so a view
+      // that saw version N never sees N again for different content
+      this.pendingPings.delete(pageId);
+    }
+    if (this._active === pageId) {
+      const next = this.pages.keys().next();
+      this.setActivePage(next.done ? null : next.value);
+    }
   }
 
   getPageInfo(id: PageIdInput): PageInfo | undefined {
@@ -672,12 +658,10 @@ export class AnnotationDocument {
 
   setTool(tool: DrawTool): void {
     if (tool === this._tool) return;
-    this.guarded(() => {
-      // Changing tool finishes an open polygon (3+ points) or drops it.
-      if (this.session?.multiClick) this.session.commit();
-      this._tool = tool;
-      this.emit("toolChange", tool);
-    });
+    // Changing tool finishes an open polygon (3+ points) or drops it.
+    if (this.session?.multiClick) this.session.commit();
+    this._tool = tool;
+    this.emit("toolChange", tool);
   }
 
   get style(): ShapeStyle {
@@ -697,10 +681,8 @@ export class AnnotationDocument {
   setReadOnly(readOnly: boolean): void {
     if (readOnly === this._readOnly) return;
     this._readOnly = readOnly;
-    this.guarded(() => {
-      if (readOnly) this.session?.cancel();
-      this.emit("readOnlyChange", readOnly);
-    });
+    if (readOnly) this.session?.cancel();
+    this.emit("readOnlyChange", readOnly);
   }
 
   /**
@@ -713,9 +695,7 @@ export class AnnotationDocument {
   }
 
   setActivePage(id: PageIdInput | null): void {
-    this.guarded(() => {
-      if (this.setActiveSilent(id === null ? null : toPageId(id))) this.emitActiveChange();
-    });
+    if (this.setActiveSilent(id === null ? null : toPageId(id))) this.emitActiveChange();
   }
 
   /** Change the active page without emitting; returns whether it changed. */
@@ -762,28 +742,24 @@ export class AnnotationDocument {
     ids: readonly string[],
     options: { mode?: SelectMode; origin?: string; keepActive?: boolean } = {}
   ): void {
-    this.guarded(() => {
-      const valid = this.filterSelectable(ids, true);
-      const before = this.selection.ids();
-      const changed = this.selection.apply(valid, options.mode ?? "replace");
-      let activeChanged = false;
-      const last = valid[valid.length - 1];
-      if (last !== undefined && !options.keepActive) {
-        const pid = this.pageOf(last);
-        if (pid !== undefined) activeChanged = this.setActiveSilent(pid);
-      }
-      if (changed) this.emitSelection(before, options.origin ?? "host");
-      if (activeChanged) this.emitActiveChange();
-    });
+    const valid = this.filterSelectable(ids, true);
+    const before = this.selection.ids();
+    const changed = this.selection.apply(valid, options.mode ?? "replace");
+    let activeChanged = false;
+    const last = valid[valid.length - 1];
+    if (last !== undefined && !options.keepActive) {
+      const pid = this.pageOf(last);
+      if (pid !== undefined) activeChanged = this.setActiveSilent(pid);
+    }
+    if (changed) this.emitSelection(before, options.origin ?? "host");
+    if (activeChanged) this.emitActiveChange();
   }
 
   clearSelection(origin = "host"): boolean {
-    return this.guarded(() => {
-      const before = this.selection.ids();
-      if (!this.selection.clear()) return false;
-      this.emitSelection(before, origin);
-      return true;
-    });
+    const before = this.selection.ids();
+    if (!this.selection.clear()) return false;
+    this.emitSelection(before, origin);
+    return true;
   }
 
   /** Select every selectable mark on a page (default: the active page). */
@@ -794,12 +770,10 @@ export class AnnotationDocument {
       .filter((s) => isSelectable(s.behavior))
       .map((s) => s.id);
     if (ids.length === 0) return false;
-    return this.guarded(() => {
-      const before = this.selection.ids();
-      const changed = this.selection.replace(ids);
-      if (changed) this.emitSelection(before, options.origin ?? "user");
-      return changed;
-    });
+    const before = this.selection.ids();
+    const changed = this.selection.replace(ids);
+    if (changed) this.emitSelection(before, options.origin ?? "user");
+    return changed;
   }
 
   /**
@@ -818,14 +792,12 @@ export class AnnotationDocument {
     } else if (target.kind === "paper") {
       pageId = toPageId(target.pageId);
     }
-    return this.guarded(() => {
-      const before = this.selection.ids();
-      const changed = applyClick(this.selection, resolved, options);
-      const activeChanged = pageId !== undefined && this.setActiveSilent(pageId);
-      if (changed) this.emitSelection(before, "user");
-      if (activeChanged) this.emitActiveChange();
-      return changed;
-    });
+    const before = this.selection.ids();
+    const changed = applyClick(this.selection, resolved, options);
+    const activeChanged = pageId !== undefined && this.setActiveSilent(pageId);
+    if (changed) this.emitSelection(before, "user");
+    if (activeChanged) this.emitActiveChange();
+    return changed;
   }
 
   /** Redraw the affected views first, then tell listeners (the active page is already updated). */
@@ -1079,35 +1051,33 @@ export class AnnotationDocument {
     selectionBefore: string[] | null;
     historyChanged: boolean;
   }): void {
-    this.guarded(() => {
-      const meta: ShapesChangeMeta = {
+    const meta: ShapesChangeMeta = {
+      origin: a.origin,
+      label: a.label,
+      transactionId: a.transactionId,
+    };
+    const touched = new Set(a.pageIds);
+    if (a.selectionBefore) {
+      for (const p of this.pagesOfIdDiff(a.selectionBefore, this.selection.ids())) {
+        touched.add(p);
+      }
+    }
+    this.invalidate([...touched]);
+    for (const pid of a.pageIds) {
+      this.emit("shapesChange", pid, this.getPageShapes(pid), meta);
+    }
+    if (a.pageIds.length > 0) {
+      this.emit("change", {
+        pageIds: a.pageIds,
         origin: a.origin,
-        label: a.label,
         transactionId: a.transactionId,
-      };
-      const touched = new Set(a.pageIds);
-      if (a.selectionBefore) {
-        for (const p of this.pagesOfIdDiff(a.selectionBefore, this.selection.ids())) {
-          touched.add(p);
-        }
-      }
-      this.invalidate([...touched]);
-      for (const pid of a.pageIds) {
-        this.emit("shapesChange", pid, this.getPageShapes(pid), meta);
-      }
-      if (a.pageIds.length > 0) {
-        this.emit("change", {
-          pageIds: a.pageIds,
-          origin: a.origin,
-          transactionId: a.transactionId,
-        });
-      }
-      if (a.selectionBefore) {
-        const sel = this.getSelection();
-        this.emit("selectionChange", { ...sel, origin: a.origin });
-      }
-      if (a.historyChanged) this.emit("historyChange", this.historyState());
-    });
+      });
+    }
+    if (a.selectionBefore) {
+      const sel = this.getSelection();
+      this.emit("selectionChange", { ...sel, origin: a.origin });
+    }
+    if (a.historyChanged) this.emit("historyChange", this.historyState());
   }
 
   // ---------------------------------------------------------------------------
@@ -1171,10 +1141,6 @@ export class AnnotationDocument {
   }
 
   private applyHistory(kind: "undo" | "redo", pageId?: PageIdInput): boolean {
-    return this.guarded(() => this.applyHistoryNow(kind, pageId));
-  }
-
-  private applyHistoryNow(kind: "undo" | "redo", pageId?: PageIdInput): boolean {
     if (this._readOnly || this.session) return false;
     const pid = this.historyPage(pageId);
     const tx = kind === "undo" ? this.history.takeUndo(pid) : this.history.takeRedo(pid);
@@ -1221,19 +1187,15 @@ export class AnnotationDocument {
    * first (3+ points) or dropped, then the new gesture starts (Q12).
    */
   beginGesture(pageId: PageIdInput, options: GestureOptions = {}): DocumentGesture | null {
-    return this.guarded(() => this.beginGestureNow(pageId, options));
-  }
-
-  private beginGestureNow(pageId: PageIdInput, options: GestureOptions): DocumentGesture | null {
     const pid = toPageId(pageId);
     const open = this.session;
     if (open && open.multiClick && open.pageId !== pid) open.commit();
     const info = this.lock.tryBegin(pid, options);
     if (!info) return null;
     const session = new GestureSession(info, {
-      preview: (g) => this.guarded(() => this.emitPreview(g)),
-      cancel: (g) => this.guarded(() => this.endGesture(g)),
-      commit: (g, shapes, o) => this.guarded(() => this.commitGesture(g, shapes, o)),
+      preview: (g) => this.emitPreview(g),
+      cancel: (g) => this.endGesture(g),
+      commit: (g, shapes, o) => this.commitGesture(g, shapes, o),
       style: () => this._style,
     }, new Set(this.getPageShapes(pid).map((s) => s.id)));
     this.session = session;
@@ -1347,9 +1309,14 @@ export class AnnotationDocument {
     for (const pid of pageIds) {
       const set = this.views.get(pid);
       if (!set) continue;
-      for (const v of [...set]) this.capture(() => v.invalidate?.());
+      for (const v of [...set]) {
+        try {
+          v.invalidate?.();
+        } catch (error) {
+          reportListenerError(error);
+        }
+      }
     }
-    if (this.depth === 0) this.throwPending();
   }
 
   /**
@@ -1366,24 +1333,22 @@ export class AnnotationDocument {
       this.warn(`loc:${id}`, `locate(): "${id}" is not in this document`);
       return false;
     }
-    return this.guarded(() => {
-      if (options.select) this.select([id], { origin: "host" });
-      else this.setActivePage(pid);
-      const shape = this.getShape(id);
-      let bounds: Bounds | null = null;
-      if (shape) {
-        try {
-          bounds = getShapeBounds(shape);
-        } catch {
-          bounds = null;
-        }
+    if (options.select) this.select([id], { origin: "host" });
+    else this.setActivePage(pid);
+    const shape = this.getShape(id);
+    let bounds: Bounds | null = null;
+    if (shape) {
+      try {
+        bounds = getShapeBounds(shape);
+      } catch {
+        bounds = null;
       }
-      this.emit("locate", { id, pageId: pid, bounds, ping: !!options.ping });
-      if (options.ping) {
-        this.ping(id, typeof options.ping === "object" ? options.ping : undefined);
-      }
-      return true;
-    });
+    }
+    this.emit("locate", { id, pageId: pid, bounds, ping: !!options.ping });
+    if (options.ping) {
+      this.ping(id, typeof options.ping === "object" ? options.ping : undefined);
+    }
+    return true;
   }
 
   /**
