@@ -179,9 +179,11 @@ export interface GestureInfo {
  * - `"cancel"`: it was cancelled (Escape, read-only, `cancel()`), nothing was recorded;
  * - `"settled"`: a change that did not come from the person touched the marks it was
  *   editing (a host sync of its page, or a host transaction on its marks), so the
- *   document committed it so far as its own step and freed the lock. The pointer may
- *   still be down: a view that sees this reason starts a new gesture of the same kind
- *   from the current pointer, on the marks as they are now, with the same selection.
+ *   document committed it so far as its own step (origin `"settle"`) and freed the lock.
+ *   The end is announced after the host change's own events, so the handler sees the
+ *   synced marks. The pointer may still be down: a view that sees this reason starts a
+ *   new gesture of the same kind on the next pointer move, on the marks as they are now,
+ *   with the same selection.
  */
 export type GestureEndReason = "commit" | "cancel" | "settled";
 
