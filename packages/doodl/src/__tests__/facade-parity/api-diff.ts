@@ -11,20 +11,16 @@
  *   interface is gone;
  * - `narrowed member`: a member that used to be offered or accepted is not any
  *   more:
- *   - a function or method that needs more arguments, takes narrower ones, or
+ *   - a function or method of the library that needs more arguments, takes narrower ones, or
  *     returns something that is not assignable to what it returned;
- *   - in an options, config or callbacks type (what a caller PASSES IN): an
- *     option that became required, or whose type no longer takes everything it
- *     took;
- *   - in every other type (what a caller READS): a member that became
- *     optional, or whose type no longer is assignable to what it was;
- *   - a function the CALLER supplies (a function member of an options, config or callbacks type, a
- *     `DoodlEvents` handler, a `...Callback` type) in the other direction: a function written against the old
- *     type must still fit the new one, so a handler's payload may only narrow and what it must return only widen;
- *   - in an options, config or callbacks type, or a type a caller implements (`ShapeModule`,
- *     `RenderStateProvider`, `DrawingController`, ...): a NEW member that is required (an optional one is
- *     an addition), and the methods of a type a caller implements are checked in the caller-supplied direction;
- *   - a union alias (`DrawTool`, `BlendMode`, ...) that lost a member;
+ *   - by the DIRECTION of the type it is a member of (`TYPE_FLOW`, below: every exported interface and type
+ *     alias has a row, and the test fails on an export without one):
+ *     - `in` (the caller builds or implements it): a NEW member that is required, an optional member that became
+ *       required, a member whose type no longer takes what it took; a function in it is checked the caller's way
+ *       (a handler's payload may only narrow, what it must return only widen); a union may not lose a value;
+ *     - `out` (the library gives it): a member that became optional, or whose type is wider than it was; a union
+ *       may not gain a value;
+ *     - `both` (shapes, state, options a caller builds and reads back): either list;
  *   - a type or an exported value that is no longer a type or a value.
  *
  * Additions are never a problem. A change that a human has judged and accepts
@@ -46,42 +42,158 @@ export interface ApiProblem {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PACKAGE_ROOT = path.resolve(HERE, "../../..");
 
-/** Interfaces and aliases that a caller PASSES IN (options, configuration, callbacks). */
-const INPUT_ROLE = /(Options|Config|Callbacks)$/;
+/**
+ * Which way does a value of this type travel between a caller and the library?
+ *
+ * - `in`: the caller BUILDS it (or writes it: a function, an object it implements) and the library takes it. A
+ *   new member that is required, an optional member that became required, or a member that takes less than it
+ *   took is a break, because every object a caller already writes stops type-checking. Functions in it are
+ *   written by the caller and called by the library, so they are checked in the other direction (a handler's
+ *   payload may only narrow, what it must return only widen: `callbackFits`).
+ * - `out`: the library GIVES it and the caller reads it. A removed member, a member that became optional, or a
+ *   member that gives more than it gave (wider) is a break, because every reader of it stops type-checking.
+ * - `both`: the caller builds it AND reads it (a shape passed to `addShape` and read back from `getShapes`):
+ *   either rule, so a member must keep its type exactly and nothing new may be required.
+ *
+ * EVERY exported interface and type alias has a row (the test fails on one without, in the old file or in
+ * today's entry), so adding an export forces the question "who builds it?". This is also why a member typed by a
+ * NAMED type can be compared by name alone (`compat` calls equal printed names the same): what is inside that
+ * named type is checked by its own row, once, by the rule of its own direction, not by its place of use.
+ * Classes are compared as classes (the library offers them), and are not in the table.
+ */
+export type Flow = "in" | "out" | "both";
+
+export const TYPE_FLOW: Readonly<Record<string, Flow>> = {
+  // --- what a caller writes or implements, and the library takes
+  ActivationAnimationRenderer: "in",
+  ActivationAnimationType: "in",
+  BatchShapeUpdate: "in",
+  BoundsPolicy: "in",
+  BuiltinActivationAnimation: "in",
+  CanvasBounds: "in",
+  CreateInkBracketShapesOptions: "in",
+  DoodlEvents: "in",
+  DoodlOptions: "in",
+  DrawingController: "in",
+  ExtractTextOptions: "in",
+  FindTextOptions: "in",
+  HighlightMergeOptions: "in",
+  HistoryChangeCallback: "in",
+  HistoryDriverOptions: "in",
+  InkBracketBounds: "in",
+  KeyboardDriverCallbacks: "in",
+  KeyboardDriverOptions: "in",
+  MouseDriverCallbacks: "in",
+  MouseDriverOptions: "in",
+  MultiClickController: "in",
+  PingOptions: "in",
+  PointerDriverCallbacks: "in",
+  PointerDriverOptions: "in",
+  RenderDriverOptions: "in",
+  RenderStateProvider: "in",
+  SelectionDriverCallbacks: "in",
+  SelectionDriverOptions: "in",
+  ShapeModule: "in",
+  ShapeUpdate: "in",
+  TextSnapMode: "in",
+  UnderlineAlign: "in",
+  UnderlineBelowRectOptions: "in",
+  UnderlineRect: "in",
+  // --- what the library gives, and a caller reads
+  ActivationAnimationFrame: "out",
+  ActiveDrawingState: "out",
+  BoundsEnforcementResult: "out",
+  BoundsOverflow: "out",
+  DoodlRuntimeState: "out",
+  DrawToolConfig: "out",
+  FindTextResult: "out",
+  HistoryState: "out",
+  HitTestResult: "out",
+  KeyboardCommand: "out",
+  PointerPoint: "out",
+  SelectionState: "out",
+  TextExtractionContext: "out",
+  TextMatch: "out",
+  TransformState: "out",
+  // --- what a caller builds AND reads (shapes and their parts, state, values a caller computes with)
+  BlendMode: "both",
+  Bounds: "both",
+  ControllerAction: "both",
+  ControllerContext: "both",
+  DrawModifiers: "both",
+  DrawShape: "both",
+  DrawTool: "both",
+  DrawingMetadata: "both",
+  DrawingState: "both",
+  EllipseShape: "both",
+  ExtractedText: "both",
+  FreehandPathMode: "both",
+  FreehandShape: "both",
+  HandlePosition: "both",
+  MarkerSettings: "both",
+  Point: "both",
+  PolygonShape: "both",
+  RectShape: "both",
+  ShapeBehavior: "both",
+  ShapeBehaviorPreset: "both",
+  ShapeBehaviorValue: "both",
+  ShapeCreationBehavior: "both",
+  ShapeCreationMode: "both",
+  ShapeOutline: "both",
+  ShapeOutlineGlow: "both",
+  ShapeOutlineStyle: "both",
+  ShapeShadow: "both",
+  ShapeStyle: "both",
+  ShapeStyleMode: "both",
+  Size: "both",
+  StrokeAlign: "both",
+  TextAlign: "both",
+  TextBaseline: "both",
+  TextHighlightAnchor: "both",
+  TextHighlightShape: "both",
+  TextShape: "both",
+  TextStyle: "both",
+  Transform: "both",
+  TransformOrigin: "both",
+  TransformType: "both",
+};
+
+/** `in` types whose new members are additions: a map of handlers is registered one event at a time. */
+const ADDITIVE_IN = new Set(["DoodlEvents"]);
 
 /**
- * Types whose function members (or whose own call signature) are written by the CALLER and called by the library:
- * the members of an options, config or callbacks type, every `DoodlEvents` handler, `HistoryChangeCallback`.
- * For these the direction of a function is the reverse of a function the library offers: what the library hands
- * the caller's function may only get narrower, and what it expects back only wider (see `callbackFits`).
+ * The direction of a type that has no row. Only a synthetic API in a self-test gets here (a real export without a
+ * row fails the floor check): the old naming rules, so a self-test names its types as the real ones are named.
  */
-const CALLER_SUPPLIED_NAME = /(Options|Config|Callbacks|Callback|Events|Handler)$/;
+const flowOfUnlisted = (name: string): Flow =>
+  /(Options|Config|Callbacks|Callback|Events|Handler)$/.test(name) ||
+  /^(ShapeModule|RenderStateProvider|DrawingController|MultiClickController|ActivationAnimationRenderer|TextExtractor)$/.test(name)
+    ? "in"
+    : "out";
 
-/**
- * Types a caller IMPLEMENTS and hands to the library (what `registerShape`, `registerActivationAnimation`,
- * `createRenderDriver` and a custom tool's controller take). The library calls their methods, so they are
- * checked like caller-supplied functions, and a new required member breaks every implementation.
- * Classes a caller extends (`BaseController`) are not in the list: they are compared as classes.
- */
-const CALLER_IMPLEMENTED = /^(ShapeModule|RenderStateProvider|DrawingController|MultiClickController|ActivationAnimationRenderer|TextExtractor)$/;
-
-/** Does the caller write the functions of this type? */
-const isCallerSupplied = (name: string): boolean => CALLER_SUPPLIED_NAME.test(name) || CALLER_IMPLEMENTED.test(name);
-
-/**
- * Is this an object the caller fills in (options, config, callbacks) or implements? A member it lacks cannot be
- * REQUIRED by a new version: every existing caller's object would stop type-checking. (A `...Events` map is not
- * one: handlers are given one event at a time.)
- */
-const isCallerFilled = (name: string): boolean => INPUT_ROLE.test(name) || CALLER_IMPLEMENTED.test(name);
+const flowOf = (name: string): Flow => TYPE_FLOW[name] ?? flowOfUnlisted(name);
+const takesIn = (flow: Flow): boolean => flow === "in" || flow === "both";
+const givesOut = (flow: Flow): boolean => flow === "out" || flow === "both";
 
 /** How much the last `diffApi` looked at (so a test can tell a real comparison from an empty one) */
-export const lastRun = { names: 0, members: 0 };
+export const lastRun = {
+  names: 0,
+  members: 0,
+  /** exported interfaces and aliases (of the old file and of the new entry) by direction */
+  classified: { in: 0, out: 0, both: 0 },
+  /** exported interfaces and aliases with no row in TYPE_FLOW */
+  unclassified: [] as string[],
+  /** rows of TYPE_FLOW whose name is exported by neither file */
+  stale: [] as string[],
+};
 
 /** Compare the exports of `oldFile` (a .d.ts) with those of `newFile` (the entry source). */
 export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
   lastRun.names = 0;
   lastRun.members = 0;
+  lastRun.classified = { in: 0, out: 0, both: 0 };
+  lastRun.unclassified = [];
+  lastRun.stale = [];
   const configPath = path.join(PACKAGE_ROOT, "tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, PACKAGE_ROOT);
@@ -106,8 +218,23 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
   const newExports = exportsOf(newFile);
   const problems: ApiProblem[] = [];
   const add = (kind: ApiProblem["kind"], at: string, detail: string): void => {
+    // one report per place and kind: a `both` member that broke in each direction is still one finding
+    if (problems.some((p) => p.kind === kind && p.at === at)) return;
     problems.push({ kind, at, detail });
   };
+
+  // every exported interface and type alias has a direction (see TYPE_FLOW)
+  const isPlainType = (s: ts.Symbol): boolean => (s.flags & ts.SymbolFlags.Type) !== 0 && (s.flags & ts.SymbolFlags.Class) === 0;
+  const typeNames = new Set<string>();
+  for (const exports of [oldExports, newExports]) {
+    for (const [name, s] of exports) if (isPlainType(s)) typeNames.add(name);
+  }
+  for (const name of [...typeNames].sort()) {
+    const flow = TYPE_FLOW[name];
+    if (flow) lastRun.classified[flow]++;
+    else lastRun.unclassified.push(name);
+  }
+  lastRun.stale = Object.keys(TYPE_FLOW).filter((name) => !typeNames.has(name));
 
   const text = (t: ts.Type): string =>
     checker.typeToString(t, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
@@ -232,34 +359,33 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
 
   // --- members --------------------------------------------------------------
 
-  function memberProblems(at: string, o: ts.Symbol, n: ts.Symbol, inputRole: boolean, callerSupplies = false): void {
+  /** Calls of a function type, by the direction its type travels: the caller's functions must still fit (in), the library's must still serve (out) */
+  function callProblems(at: string, ot: ts.Type, nt: ts.Type, flow: Flow): void {
+    if (takesIn(flow)) callbackProblems(at, ot, nt);
+    if (givesOut(flow)) signatureProblems(at, ot, nt, ts.SignatureKind.Call);
+  }
+
+  function memberProblems(at: string, o: ts.Symbol, n: ts.Symbol, flow: Flow): void {
     lastRun.members++;
     const ot = memberType(o);
     const nt = memberType(n);
+    // a `?` lost or gained: an optional member that became required breaks every object a caller builds; a required
+    // one that became optional breaks every reader of it
+    if (takesIn(flow) && isOptional(o) && !isOptional(n)) add("narrowed member", at, "a member that was optional is now required");
+    if (givesOut(flow) && !isOptional(o) && isOptional(n)) add("narrowed member", at, "a member that was always there is now optional");
     if (calls(ot).length > 0 && calls(nt).length > 0) {
-      // (a function member can lose or gain its `?` too: an optional one that became required breaks every caller's
-      // object; a required one that became optional breaks every caller's call)
-      if (inputRole && isOptional(o) && !isOptional(n)) add("narrowed member", at, "an option that was optional is now required");
-      if (!inputRole && !isOptional(o) && isOptional(n)) add("narrowed member", at, "a member that was always there is now optional");
-      if (callerSupplies) callbackProblems(at, ot, nt);
-      else signatureProblems(at, ot, nt, ts.SignatureKind.Call);
+      callProblems(at, ot, nt, flow);
       return;
     }
-    if (inputRole) {
-      if (isOptional(o) && !isOptional(n)) add("narrowed member", at, "an option that was optional is now required");
-      else if (!compat(ot, nt)) add("narrowed member", at, `no longer takes everything it took: ${text(ot)} -> ${text(nt)}`);
-      return;
-    }
-    if (!isOptional(o) && isOptional(n)) add("narrowed member", at, "a member that was always there is now optional");
-    else if (!compat(nt, ot)) add("narrowed member", at, `no longer gives what it gave: ${text(ot)} -> ${text(nt)}`);
+    if (takesIn(flow) && !compat(ot, nt)) add("narrowed member", at, `no longer takes everything it took: ${text(ot)} -> ${text(nt)}`);
+    if (givesOut(flow) && !compat(nt, ot)) add("narrowed member", at, `no longer gives what it gave: ${text(ot)} -> ${text(nt)}`);
   }
 
   function membersOf(type: ts.Type): Map<string, ts.Symbol> {
     return new Map(checker.getPropertiesOfType(type).filter((p) => !isPrivate(p)).map((p) => [p.getName(), p]));
   }
 
-  function compareMembers(name: string, oldType: ts.Type, newType: ts.Type, inputRole: boolean): void {
-    const callerSupplies = isCallerSupplied(name);
+  function compareMembers(name: string, oldType: ts.Type, newType: ts.Type, flow: Flow): void {
     const have = membersOf(newType);
     const before = membersOf(oldType);
     for (const [member, o] of before) {
@@ -268,18 +394,27 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
         add("lost member", `${name}.${member}`, "removed");
         continue;
       }
-      memberProblems(`${name}.${member}`, o, n, inputRole, callerSupplies);
+      memberProblems(`${name}.${member}`, o, n, flow);
     }
-    if (isCallerFilled(name)) {
+    if (takesIn(flow) && !ADDITIVE_IN.has(name)) {
       for (const [member, n] of have) {
         if (!before.has(member) && !isOptional(n)) {
-          add("narrowed member", `${name}.${member}`, "a new member that is required: every object a caller already has lacks it");
+          add("narrowed member", `${name}.${member}`, "a new member that is required: every object a caller builds lacks it");
         }
       }
     }
-    // a callback type keeps its call signature: for one the caller writes, the caller's functions must still fit
-    if (callerSupplies) callbackProblems(name, oldType, newType);
-    else signatureProblems(name, oldType, newType, ts.SignatureKind.Call);
+    // a callback type keeps its call signature
+    if (calls(oldType).length > 0) callProblems(name, oldType, newType, flow);
+  }
+
+  /** A union alias: what a caller passes in is still accepted (in), what the library gives is still what it gave (out). */
+  function unionProblems(name: string, ot: ts.Type, nt: ts.Type, flow: Flow, generic: boolean): void {
+    // (the type parameter of a generic union is not the same symbol in the two files: its parts compare by what they print)
+    const parts = (t: ts.Type): ts.Type[] => ((t.flags & ts.TypeFlags.Union ? (t as ts.UnionType).types : [t]) as ts.Type[]);
+    const within = (a: ts.Type, b: ts.Type): boolean =>
+      generic ? parts(a).every((x) => parts(b).some((y) => text(x) === text(y) || assignable(x, y))) : assignable(a, b);
+    if (takesIn(flow) && !within(ot, nt)) add("narrowed member", name, `a value a caller passed is not accepted any more: ${text(ot)} -> ${text(nt)}`);
+    if (givesOut(flow) && !within(nt, ot)) add("narrowed member", name, `a value the library did not give can now come back: ${text(ot)} -> ${text(nt)}`);
   }
 
   // --- exports ----------------------------------------------------------------
@@ -289,6 +424,7 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
     (s.declarations ?? [])
       .map((d) => d.getText().replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/\s+/g, " "))
       .join("\n");
+  const sameDeclaration = (a: ts.Symbol, b: ts.Symbol): boolean => declText(a).replace(/ {2,}/g, " ") === declText(b).replace(/ {2,}/g, " ");
 
   for (const [name, o] of oldExports) {
     lastRun.names++;
@@ -308,21 +444,16 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
       const ot = checker.getDeclaredTypeOfSymbol(o);
       const nt = checker.getDeclaredTypeOfSymbol(n);
       const generic = !!(ot as ts.InterfaceType).typeParameters?.length || !!ot.aliasTypeArguments?.length;
-      if (ot.flags & ts.TypeFlags.Union && !generic) {
-        // a union alias (DrawTool, BlendMode ...): every old member is still in it
-        if (!assignable(ot, nt)) add("narrowed member", name, `lost a member: ${text(ot)} -> ${text(nt)}`);
-      } else if (generic && CALLER_IMPLEMENTED.test(name)) {
-        // a generic type a caller implements (ShapeModule<T>, TextExtractor<T>): the type parameter prints as the same
-        // name in both files, so its members compare by what a caller's implementation still has to be
-        if (declText(o).replace(/ {2,}/g, " ") !== declText(n).replace(/ {2,}/g, " ")) compareMembers(name, ot, nt, true);
-      } else if (generic && !(o.flags & ts.SymbolFlags.Class)) {
-        // a generic type: type parameters of the two files do not compare; the written-out declaration must read the same
-        if (declText(o).replace(/ {2,}/g, " ") !== declText(n).replace(/ {2,}/g, " ")) {
-          const ok = compareGenericMembers(name, ot, nt);
-          if (!ok) add("narrowed member", name, "generic declaration changed (review it)");
-        }
-      } else if (!(ot.flags & ts.TypeFlags.Union)) {
-        compareMembers(name, ot, nt, isCallerFilled(name));
+      // a class is offered by the library: its instance members are read and called
+      const flow: Flow = o.flags & ts.SymbolFlags.Class ? "out" : flowOf(name);
+      if (ot.flags & ts.TypeFlags.Union) {
+        // a union alias (DrawTool, BlendMode ...)
+        unionProblems(name, ot, nt, flow, generic);
+      } else if (generic && !(o.flags & ts.SymbolFlags.Class) && sameDeclaration(o, n)) {
+        // a generic type whose written-out declaration did not change: nothing to compare (its type parameters are
+        // not comparable between two files; their names print the same, which `compat` takes as equal)
+      } else {
+        compareMembers(name, ot, nt, flow);
       }
     }
 
@@ -336,7 +467,7 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
           if (member === "prototype") continue;
           const nstat = haveStatics.get(member);
           if (!nstat) add("lost member", `${name}.${member}`, "removed (static)");
-          else memberProblems(`${name}.${member}`, ostat, nstat, false);
+          else memberProblems(`${name}.${member}`, ostat, nstat, "out");
         }
       } else if (calls(ov).length > 0) {
         signatureProblems(name, ov, nv, ts.SignatureKind.Call);
@@ -347,36 +478,6 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
         if (!assignable(nw, ow)) add("narrowed member", name, `${text(ow)} -> ${text(nw)}`);
       }
     }
-  }
-
-  /** Members of a generic interface or alias, compared by the printed type of each (type parameters print by name). */
-  function compareGenericMembers(name: string, ot: ts.Type, nt: ts.Type): boolean {
-    const have = membersOf(nt);
-    const before = problems.length;
-    for (const [member, o] of membersOf(ot)) {
-      const n = have.get(member);
-      if (!n) {
-        add("lost member", `${name}.${member}`, "removed");
-        continue;
-      }
-      if (text(memberType(o)) !== text(memberType(n)) || isOptional(o) !== isOptional(n)) {
-        // an added optional parameter on a function member is the one change that is safe
-        const oc = calls(memberType(o));
-        const nc = calls(memberType(n));
-        const safe = oc.length === 1 && nc.length === 1 && addedOnlyOptionalParams(oc[0]!, nc[0]!);
-        if (!safe) add("narrowed member", `${name}.${member}`, `${text(memberType(o))} -> ${text(memberType(n))}`);
-      }
-    }
-    return problems.length === before;
-  }
-
-  function addedOnlyOptionalParams(o: ts.Signature, n: ts.Signature): boolean {
-    const op = o.getParameters();
-    const np = n.getParameters();
-    if (np.length < op.length) return false;
-    if (!op.every((p, i) => text(paramType(p)) === text(paramType(np[i]!)) && paramIsOptional(p) === paramIsOptional(np[i]!))) return false;
-    if (!np.slice(op.length).every(paramIsOptional)) return false;
-    return text(checker.getReturnTypeOfSignature(o)) === text(checker.getReturnTypeOfSignature(n));
   }
 
   return problems;
