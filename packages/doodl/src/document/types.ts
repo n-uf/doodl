@@ -160,7 +160,6 @@ export interface ClickOptions {
 export interface GestureOptions {
   /** `"draw"`, `"move"`, `"resize"`, `"vertex"`, `"polygon"`, `"select"`, or a caller string. */
   kind?: string;
-  pointerId?: number | null;
   /** Several clicks make one gesture (polygon). Defaults to `kind === "polygon"`. */
   multiClick?: boolean;
 }
@@ -168,7 +167,6 @@ export interface GestureOptions {
 export interface GestureInfo {
   id: number;
   pageId: PageId;
-  pointerId: number | null;
   kind: string;
   multiClick: boolean;
 }
