@@ -231,4 +231,77 @@ describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, (
     const wider = EVENTS_API.replace("pick: (n: number) => void", "pick: (n: number | string) => void");
     expect(lines(run(EVENTS_API, wider))).toEqual([]);
   });
+
+  // What a caller fills in or implements cannot GAIN a required member, whatever the old file's members were.
+  test("a new REQUIRED option is reported; a new optional one is an addition", () => {
+    const required = OLD_API.replace("export interface Options { ", "export interface Options { must: boolean; ");
+    expect(lines(run(OLD_API, required))).toEqual(["narrowed member: Options.must"]);
+    const optional = OLD_API.replace("export interface Options { ", "export interface Options { extra?: boolean; ");
+    expect(lines(run(OLD_API, optional))).toEqual([]);
+  });
+
+  test("a new required member of a type a reader only reads is an addition", () => {
+    const next = OLD_API.replace("export interface Shape { ", "export interface Shape { tag: string; ");
+    expect(lines(run(OLD_API, next))).toEqual([]);
+  });
+
+  const MODULE_API = `
+    export declare class Ctx { fill(): void }
+    export interface ShapeModule<T extends { id: string }> {
+      render(ctx: Ctx, shape: T): void;
+      hitTestFill?(p: number, shape: T): boolean;
+      getBounds(shape: T): { w: number };
+    }
+    export interface RenderStateProvider { getShapes: () => string[]; isReadOnly?: () => boolean }
+    export type TextExtractor<T extends { id: string }> = (shape: T) => string;
+    export type ActivationAnimationRenderer = (ctx: Ctx, frame: number) => void;
+    export declare function registerShape<T extends { id: string }>(type: string, module: ShapeModule<T>): void;
+  `;
+
+  test("a caller-implemented type (ShapeModule) that gains a required member is reported; an optional one is not", () => {
+    const required = MODULE_API.replace("getBounds(shape: T): { w: number };", "getBounds(shape: T): { w: number }; scale: number;");
+    expect(lines(run(MODULE_API, required))).toEqual(["narrowed member: ShapeModule.scale"]);
+    const optional = MODULE_API.replace("getBounds(shape: T): { w: number };", "getBounds(shape: T): { w: number }; scale?: number;");
+    expect(lines(run(MODULE_API, optional))).toEqual([]);
+    const method = MODULE_API.replace("getBounds(shape: T): { w: number };", "getBounds(shape: T): { w: number }; layout(shape: T): void;");
+    expect(lines(run(MODULE_API, method))).toEqual(["narrowed member: ShapeModule.layout"]);
+  });
+
+  test("an optional member of a caller-implemented type that became required is reported", () => {
+    const next = MODULE_API.replace("hitTestFill?(", "hitTestFill(");
+    expect(lines(run(MODULE_API, next))).toEqual(["narrowed member: ShapeModule.hitTestFill"]);
+  });
+
+  test("a method of a caller-implemented type is checked in the caller's direction: a widened parameter is reported, a narrowed one is not", () => {
+    const wider = MODULE_API.replace("render(ctx: Ctx, shape: T): void;", "render(ctx: Ctx | string, shape: T): void;");
+    expect(lines(run(MODULE_API, wider))).toEqual(["narrowed member: ShapeModule.render"]);
+    const fewer = MODULE_API.replace("render(ctx: Ctx, shape: T): void;", "render(ctx: Ctx): void;");
+    expect(lines(run(MODULE_API, fewer))).toEqual(["narrowed member: ShapeModule.render"]); // callers' render needs the shape
+    const narrower = MODULE_API.replace("hitTestFill?(p: number, shape: T)", "hitTestFill?(p: 1, shape: T)");
+    expect(lines(run(MODULE_API, narrower))).toEqual([]);
+    const returns = MODULE_API.replace("getBounds(shape: T): { w: number };", "getBounds(shape: T): { w: number; h: number };");
+    expect(lines(run(MODULE_API, returns))).toEqual(["narrowed member: ShapeModule.getBounds"]); // callers' bounds lack h
+    const returnsLess = MODULE_API.replace("getBounds(shape: T): { w: number };", "getBounds(shape: T): { };");
+    expect(lines(run(MODULE_API, returnsLess))).toEqual([]);
+  });
+
+  test("the same rules for RenderStateProvider, TextExtractor and ActivationAnimationRenderer", () => {
+    const provider = MODULE_API.replace("isReadOnly?: () => boolean", "isReadOnly?: () => boolean; getEdit: () => number");
+    expect(lines(run(MODULE_API, provider))).toEqual(["narrowed member: RenderStateProvider.getEdit"]);
+    // what the library gets back from the caller's function: expecting MORE of it breaks implementations, less does not
+    const providerExpectsMore = MODULE_API.replace("getShapes: () => string[]", "getShapes: () => 'a'[]");
+    expect(lines(run(MODULE_API, providerExpectsMore))).toEqual(["narrowed member: RenderStateProvider.getShapes"]);
+    const providerExpectsLess = MODULE_API.replace("getShapes: () => string[]", "getShapes: () => (string | number)[]");
+    expect(lines(run(MODULE_API, providerExpectsLess))).toEqual([]);
+    const extractorMoreArgs = MODULE_API.replace("(shape: T) => string;", "(shape: T, context: number) => string;");
+    expect(lines(run(MODULE_API, extractorMoreArgs))).toEqual([]); // the library passes one more; an implementation ignores it
+    const extractor = MODULE_API.replace("(shape: T) => string;", "() => string;");
+    expect(lines(run(MODULE_API, extractor))).toEqual(["narrowed member: TextExtractor"]); // the library no longer passes the shape
+    const extractorExpectsMore = MODULE_API.replace("(shape: T) => string;", "(shape: T) => 'x';");
+    expect(lines(run(MODULE_API, extractorExpectsMore))).toEqual(["narrowed member: TextExtractor"]);
+    const extractorExpectsLess = MODULE_API.replace("(shape: T) => string;", "(shape: T) => string | null;");
+    expect(lines(run(MODULE_API, extractorExpectsLess))).toEqual([]);
+    const renderer = MODULE_API.replace("(ctx: Ctx, frame: number) => void;", "(ctx: Ctx, frame: number | string) => void;");
+    expect(lines(run(MODULE_API, renderer))).toEqual(["narrowed member: ActivationAnimationRenderer"]);
+  });
 });

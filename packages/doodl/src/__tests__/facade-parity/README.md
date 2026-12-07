@@ -33,7 +33,7 @@ Rules of the suite:
 | `notes-listener-order.test.ts` | 12 | the order of the core's pointer listeners against a host's, as `doodl-notes` relies on it (`draw-session.ts` ~306-312, 359-361, 396-402) |
 | `render-and-hit.test.ts` | 31 | the DPR cap (buffer, CSS size, render transform, runtime change), `minStrokePx` (drawn floor, display only, hit tests), and hit tolerance, handle size and vertex grab in CSS px at scales 0.25, 1 and 4, all through `render()` and a recording context |
 | `golden-state.test.ts` | 21 | `exportJSON` writes the golden files byte for byte; they load and round-trip; the 26.11.1 file loads |
-| `api-diff.ts`, `api-diff.test.ts` | 20 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member; a function the caller supplies (option callbacks, `DoodlEvents` handlers, `...Callback` types) is checked the other way round, so a widened payload is reported |
+| `api-diff.ts`, `api-diff.test.ts` | 26 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member; a function the caller supplies (option callbacks, `DoodlEvents` handlers, `...Callback` types) is checked the other way round, so a widened payload is reported; options, config, callbacks and the types a caller implements (`ShapeModule`, `RenderStateProvider`, `DrawingController`, `MultiClickController`, `TextExtractor`, `ActivationAnimationRenderer`) may not gain a required member or turn an optional one required |
 | `golden-shapes.ts` | | the nine golden shapes and the frozen clock |
 
 ### `RULING CHANGES` tests (for stage 0b and stage 6)

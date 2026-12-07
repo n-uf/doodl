@@ -21,6 +21,9 @@
  *   - a function the CALLER supplies (a function member of an options, config or callbacks type, a
  *     `DoodlEvents` handler, a `...Callback` type) in the other direction: a function written against the old
  *     type must still fit the new one, so a handler's payload may only narrow and what it must return only widen;
+ *   - in an options, config or callbacks type, or a type a caller implements (`ShapeModule`,
+ *     `RenderStateProvider`, `DrawingController`, ...): a NEW member that is required (an optional one is
+ *     an addition), and the methods of a type a caller implements are checked in the caller-supplied direction;
  *   - a union alias (`DrawTool`, `BlendMode`, ...) that lost a member;
  *   - a type or an exported value that is no longer a type or a value.
  *
@@ -52,7 +55,25 @@ const INPUT_ROLE = /(Options|Config|Callbacks)$/;
  * For these the direction of a function is the reverse of a function the library offers: what the library hands
  * the caller's function may only get narrower, and what it expects back only wider (see `callbackFits`).
  */
-const CALLER_SUPPLIED = /(Options|Config|Callbacks|Callback|Events|Handler)$/;
+const CALLER_SUPPLIED_NAME = /(Options|Config|Callbacks|Callback|Events|Handler)$/;
+
+/**
+ * Types a caller IMPLEMENTS and hands to the library (what `registerShape`, `registerActivationAnimation`,
+ * `createRenderDriver` and a custom tool's controller take). The library calls their methods, so they are
+ * checked like caller-supplied functions, and a new required member breaks every implementation.
+ * Classes a caller extends (`BaseController`) are not in the list: they are compared as classes.
+ */
+const CALLER_IMPLEMENTED = /^(ShapeModule|RenderStateProvider|DrawingController|MultiClickController|ActivationAnimationRenderer|TextExtractor)$/;
+
+/** Does the caller write the functions of this type? */
+const isCallerSupplied = (name: string): boolean => CALLER_SUPPLIED_NAME.test(name) || CALLER_IMPLEMENTED.test(name);
+
+/**
+ * Is this an object the caller fills in (options, config, callbacks) or implements? A member it lacks cannot be
+ * REQUIRED by a new version: every existing caller's object would stop type-checking. (A `...Events` map is not
+ * one: handlers are given one event at a time.)
+ */
+const isCallerFilled = (name: string): boolean => INPUT_ROLE.test(name) || CALLER_IMPLEMENTED.test(name);
 
 /** How much the last `diffApi` looked at (so a test can tell a real comparison from an empty one) */
 export const lastRun = { names: 0, members: 0 };
@@ -216,6 +237,10 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
     const ot = memberType(o);
     const nt = memberType(n);
     if (calls(ot).length > 0 && calls(nt).length > 0) {
+      // (a function member can lose or gain its `?` too: an optional one that became required breaks every caller's
+      // object; a required one that became optional breaks every caller's call)
+      if (inputRole && isOptional(o) && !isOptional(n)) add("narrowed member", at, "an option that was optional is now required");
+      if (!inputRole && !isOptional(o) && isOptional(n)) add("narrowed member", at, "a member that was always there is now optional");
       if (callerSupplies) callbackProblems(at, ot, nt);
       else signatureProblems(at, ot, nt, ts.SignatureKind.Call);
       return;
@@ -234,15 +259,23 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
   }
 
   function compareMembers(name: string, oldType: ts.Type, newType: ts.Type, inputRole: boolean): void {
-    const callerSupplies = CALLER_SUPPLIED.test(name);
+    const callerSupplies = isCallerSupplied(name);
     const have = membersOf(newType);
-    for (const [member, o] of membersOf(oldType)) {
+    const before = membersOf(oldType);
+    for (const [member, o] of before) {
       const n = have.get(member);
       if (!n) {
         add("lost member", `${name}.${member}`, "removed");
         continue;
       }
       memberProblems(`${name}.${member}`, o, n, inputRole, callerSupplies);
+    }
+    if (isCallerFilled(name)) {
+      for (const [member, n] of have) {
+        if (!before.has(member) && !isOptional(n)) {
+          add("narrowed member", `${name}.${member}`, "a new member that is required: every object a caller already has lacks it");
+        }
+      }
     }
     // a callback type keeps its call signature: for one the caller writes, the caller's functions must still fit
     if (callerSupplies) callbackProblems(name, oldType, newType);
@@ -278,6 +311,10 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
       if (ot.flags & ts.TypeFlags.Union && !generic) {
         // a union alias (DrawTool, BlendMode ...): every old member is still in it
         if (!assignable(ot, nt)) add("narrowed member", name, `lost a member: ${text(ot)} -> ${text(nt)}`);
+      } else if (generic && CALLER_IMPLEMENTED.test(name)) {
+        // a generic type a caller implements (ShapeModule<T>, TextExtractor<T>): the type parameter prints as the same
+        // name in both files, so its members compare by what a caller's implementation still has to be
+        if (declText(o).replace(/ {2,}/g, " ") !== declText(n).replace(/ {2,}/g, " ")) compareMembers(name, ot, nt, true);
       } else if (generic && !(o.flags & ts.SymbolFlags.Class)) {
         // a generic type: type parameters of the two files do not compare; the written-out declaration must read the same
         if (declText(o).replace(/ {2,}/g, " ") !== declText(n).replace(/ {2,}/g, " ")) {
@@ -285,7 +322,7 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
           if (!ok) add("narrowed member", name, "generic declaration changed (review it)");
         }
       } else if (!(ot.flags & ts.TypeFlags.Union)) {
-        compareMembers(name, ot, nt, INPUT_ROLE.test(name));
+        compareMembers(name, ot, nt, isCallerFilled(name));
       }
     }
 
