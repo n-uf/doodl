@@ -12,14 +12,18 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { DEFAULT_SHAPE_STYLE, HIGHLIGHT_STYLE } from "../../types/style";
-import { click, dblclick, down, drag, lastShape, make, move, press, tap, up, useRig } from "./harness";
+import { click, dblclick, down, drag, lastShape, make, mountTextLayer, move, press, tap, up, useRig } from "./harness";
 
 useRig();
 
 const ID = /^shape-\d+-[a-z0-9]{6}$/;
 
-/** The events of one finished drawing: a step, the shape, the state, then the new shape selected */
-const DRAWN = ["historyChange", "shapesChange", "stateChange", "selectionChange"];
+/**
+ * The events of one finished drawing: a step, the shape, the state, then the new shape selected.
+ * TODAY: the order retires at stage 6; ruled (section 14): shapes, state, selection, history
+ * (`event-order-ruled.test.ts`, RULED.md). Every use of DRAWN and the two `historyChange` first lists below retire with it.
+ */
+const DRAWN =["historyChange", "shapesChange", "stateChange", "selectionChange"];
 
 describe("each tool makes its shape", () => {
   test("rect: from the press to the release, with the drawing style", () => {
@@ -274,10 +278,39 @@ describe("shapes with no drawing tool come in through the API", () => {
     doodl.addShape({ id: "g1", type: "region", rects: [{ x: 10, y: 100, width: 40, height: 20 }], style: {} } as never);
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["h1", "g1"]);
     expect(doodl.getSelectedIds()).toEqual([]);
+    // TODAY order, retires at stage 6 (ruled: shapes, state, history for each)
     expect(log.names()).toEqual(["historyChange", "shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange"]);
   });
 
-  test("overlapping text highlights merge into the new one (its id, its text, the joined rects); apart they stay two", () => {
+  // RULED (flips at stage 7, package B; section 14 item 7, section 4): the merged mark's text is in reading order.
+  // With no text layer the texts are joined in the order of the rects, and the mark gets `textStale: true` because
+  // the merged rects overlapped (the overlap may repeat chars). Fails today: "second first", no textStale.
+  test.fails("RULED (flips at stage 7): a merged highlight's text is in reading order; with no text layer it is joined that way and marked textStale", () => {
+    const { doodl } = make();
+    const hl = (id: string, x: number, text: string): never =>
+      ({ id, type: "text-highlight", rects: [{ x, y: 10, width: 50, height: 12 }], text, style: {} }) as never;
+    doodl.addShape(hl("h1", 10, "first"));
+    doodl.addShape(hl("h2", 40, "second")); // overlaps h1, and lies to its right
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["h2"]);
+    expect(lastShape(doodl)).toMatchObject({ text: "first second", textStale: true, rects: [{ x: 10, y: 10, width: 80, height: 12 }] });
+  });
+
+  // RULED (flips at stage 7; section 14 item 7, section 4 rule 1): with a text layer the merged mark re-reads its
+  // text from its merged rects, in reading order, and is not stale. Fails today (the texts are joined as given).
+  test.fails("RULED (flips at stage 7): with a text layer a merged highlight re-reads its text from the merged rects", () => {
+    const { doodl } = make({ textLayer: mountTextLayer("hello brave new world") });
+    const hl = (id: string, x: number, width: number, text: string): never =>
+      ({ id, type: "text-highlight", rects: [{ x, y: 0, width, height: 20 }], text, style: {} }) as never;
+    doodl.addShape(hl("h1", 0, 50, "hello")); // chars 0..5
+    doodl.addShape(hl("h2", 40, 60, "second")); // chars 4..10: overlaps h1
+    expect(doodl.getShapes().map((s) => s.id)).toEqual(["h2"]);
+    expect(lastShape(doodl)).toMatchObject({ text: "hello brave" });
+    expect(lastShape(doodl).textStale).toBeUndefined();
+  });
+
+  // TODAY. Retires at stage 7 (the text order of a merge, section 14 item 7): the id, the joined rects and the one
+  // undo step per addShape stay.
+  test("TODAY (retires at stage 7): overlapping text highlights merge into the new one (its id, its text, the joined rects); apart they stay two", () => {
     const { doodl } = make();
     const hl = (id: string, x: number, text: string): never =>
       ({ id, type: "text-highlight", rects: [{ x, y: 10, width: 50, height: 12 }], text, style: {} }) as never;
