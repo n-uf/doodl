@@ -15,7 +15,8 @@
  * Each case below that fails today is a `test.fails`; the stage that adds the matcher to the key driver (stage 3,
  * `history` option included) turns each into a plain `test`. The cases that pass today stay plain. The `history`
  * option's name is the page-aware driver's (`history?: boolean`); the stage 3 builder may rename it, then this
- * file follows (the facade's `history?: false` reaches the driver at stage 6). See facade-parity/RULED.md.
+ * file follows (the facade's `history?: false` reaches the driver at stage 6). The council confirmed the name in
+ * section 16.1 item 8: `history?: boolean`, default `true`. See facade-parity/RULED.md.
  */
 
 import { describe, expect, test } from "vitest";
@@ -68,6 +69,33 @@ function run(layout: Layout, modifier: "ctrlKey" | "metaKey", history: boolean):
   driver.destroy();
   return { commands, prevented: event.defaultPrevented };
 }
+
+// Section 16.1 item 9: the handler's return decides the default. `true` and `undefined` (a void handler) prevent it;
+// `false` leaves the key to the page. Develop's keyboard-driver.test.ts says the same; these agree with it (plain tests).
+describe("what the handler returns decides whether the key's default is prevented", () => {
+  const press = (result: boolean | undefined): { commands: KeyboardCommand[]; prevented: boolean } => {
+    const target = new EventTarget();
+    const commands: KeyboardCommand[] = [];
+    const driver = new KeyboardDriver(
+      {
+        onCommand: ((command: KeyboardCommand) => {
+          commands.push(command);
+          return result;
+        }) as never,
+      },
+      { target }
+    );
+    const event = new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    driver.destroy();
+    return { commands, prevented: event.defaultPrevented };
+  };
+
+  test("true prevents", () => expect(press(true)).toEqual({ commands: ["undo"], prevented: true }));
+  test("undefined (a void handler) still prevents", () => expect(press(undefined)).toEqual({ commands: ["undo"], prevented: true }));
+  test("false leaves the key to the page, the command is still reported", () =>
+    expect(press(false)).toEqual({ commands: ["undo"], prevented: false }));
+});
 
 for (const modifier of ["ctrlKey", "metaKey"] as const) {
   describe(`the undo and redo matcher, with ${modifier === "ctrlKey" ? "Ctrl" : "Cmd"}`, () => {
