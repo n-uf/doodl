@@ -31,6 +31,7 @@ import {
   SelectionModel,
   sameSelection,
 } from "./document-selection";
+import { reportListenerError } from "../report-error";
 import { GestureLock } from "./gesture-lock";
 import {
   type AnnotationDocumentOptions,
@@ -80,14 +81,7 @@ function pingTarget(ids: string[]): string | string[] {
  * error handlers (`reportError` where there is one, else a microtask that throws),
  * and the document goes on with the other listeners and the later events.
  */
-export function reportListenerError(error: unknown): void {
-  const report = (globalThis as { reportError?: (e: unknown) => void }).reportError;
-  if (typeof report === "function") report.call(globalThis, error);
-  else
-    queueMicrotask(() => {
-      throw error;
-    });
-}
+export { reportListenerError };
 
 const DEFAULT_GESTURE_LABELS: Record<string, string> = {
   draw: "Draw",
