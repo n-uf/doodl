@@ -11,7 +11,7 @@
  * - off means empty: a document made again with `history: false` from the marks
  *   of one that has entries restores nothing;
  * - the default: without the option the history records and undo restores.
- * The keys are in host-owns-undo-keys.test.ts.
+ * The keys (the input module, engine stage 5) get their own test file when that stage lands.
  */
 
 import { describe, expect, it } from "vitest";

@@ -14,6 +14,15 @@ import type { DrawingState } from "../types/state";
 import type { Bounds, Point } from "../types/geometry";
 import type { ShapeStyle } from "../types/style";
 
+/** The marker fields a document sets itself; the others follow the page-wide default. */
+export type OwnMarkerSettings = Readonly<Partial<MarkerSettings>>;
+
+/**
+ * What can be given for the marker fields of a document: a number sets a field, `null`
+ * makes it follow the default again (a value that is not a finite number is ignored).
+ */
+export type MarkerSettingsInput = { [K in keyof MarkerSettings]?: number | null };
+
 // =============================================================================
 // IDS AND RECORDS
 // =============================================================================
@@ -333,10 +342,11 @@ export interface DocumentEvents {
   /** The text style for new text changed (`setTextStyle`). */
   textStyleChange: (style: Readonly<TextStyle>) => void;
   /**
-   * This document's own marker settings changed (`setMarkerSettings`); `undefined`
-   * when it went back to the page-wide default.
+   * This document's own marker fields changed (`setMarkerSettings`); `undefined`
+   * when it has none left and follows the page-wide default for all of them.
    */
-  markerSettingsChange: (settings: Readonly<MarkerSettings> | undefined) => void;  readOnlyChange: (readOnly: boolean) => void;
+  markerSettingsChange: (settings: OwnMarkerSettings | undefined) => void;
+  readOnlyChange: (readOnly: boolean) => void;
   activePageChange: (pageId: PageId | null) => void;
   /**
    * A gesture began (`gesture` is its info, no reason), or ended (`null` and the
@@ -461,12 +471,11 @@ export interface AnnotationDocumentOptions {
    */
   textStyle?: Partial<TextStyle>;
   /**
-   * The marker look of this document's text highlights: a partial over
-   * `DEFAULT_MARKER_SETTINGS`. Without it the document draws with the page-wide
-   * default (`setMarkerSettings` of the package). See
-   * `AnnotationDocument.markerSettings`.
+   * The marker fields this document sets for its text highlights (see
+   * `AnnotationDocument.markerSettings`). Every field it does not set is the page-wide
+   * default (`setMarkerSettings` of the package) as it is when drawing.
    */
-  markerSettings?: Partial<MarkerSettings>;
+  markerSettings?: MarkerSettingsInput;
   readOnly?: boolean;
   /**
    * The undo history: its options, or `false` for a host that keeps its own undo.
@@ -476,9 +485,9 @@ export interface AnnotationDocumentOptions {
    * (marks, selection, gestures, commands and their events behave as with one):
    * - no gesture, commit, `transact`, `setPageShapes` (even with `history: true`)
    *   or command records an entry;
-   * - the key binder (`bindDocumentInput`) leaves Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z
-   *   and Ctrl/Cmd+Y alone: not prevented, not stopped, nothing changed, so they
-   *   reach the host's own listeners;
+   * - the key binder (the document's input module, engine stage 5; not built yet)
+   *   leaves Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y alone: not prevented, not
+   *   stopped, nothing changed, so they reach the host's own listeners;
    * - every member that touches the history answers as an empty history does and
    *   never throws: `undo()`, `redo()` and the `"undo"`/`"redo"`/`{ undo }`/
    *   `{ redo }` commands return false; `canUndo()`/`canRedo()` false;
