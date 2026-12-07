@@ -386,7 +386,6 @@ interface GestureHooks {
 class GestureSession implements DocumentGesture {
   readonly id: number;
   readonly pageId: PageId;
-  readonly pointerId: number | null;
   readonly kind: string;
   readonly multiClick: boolean;
   private _active = true;
@@ -402,7 +401,6 @@ class GestureSession implements DocumentGesture {
   ) {
     this.id = info.id;
     this.pageId = info.pageId;
-    this.pointerId = info.pointerId;
     this.kind = info.kind;
     this.multiClick = info.multiClick;
   }

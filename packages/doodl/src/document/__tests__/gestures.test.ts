@@ -8,9 +8,9 @@ describe("gesture lock", () => {
   it("refuses a second gesture, on any page, until the first ends", () => {
     const { doc } = makeDoc();
     const events = record(doc, ["gestureChange"]);
-    const first = doc.beginGesture("1", { kind: "draw", pointerId: 7 });
+    const first = doc.beginGesture("1", { kind: "draw" });
     expect(first).not.toBeNull();
-    expect(doc.gesture?.pointerId).toBe(7);
+    expect(doc.gesture?.kind).toBe("draw");
 
     expect(doc.beginGesture("2", { kind: "draw" })).toBeNull();
     expect(doc.beginGesture("1", { kind: "move" })).toBeNull();
