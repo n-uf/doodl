@@ -101,7 +101,25 @@ function tag(shape: DrawShape, pageId: PageId): DocShape {
   return shape.pageId === pageId ? (shape as DocShape) : { ...shape, pageId };
 }
 
-const MARKER_KEYS = Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
+/**
+ * `base` with only the fields that differ between `before` and `after` laid over it: a
+ * changed or added field takes its `after` value, a removed one is removed. So a change
+ * made to a mark as it was lands on the mark as it is now, and what else changed in
+ * between (a drag's move) stays.
+ */
+function overlayChanges(base: DocShape, before: DocShape, after: DocShape): DocShape {
+  const next = { ...base } as Record<string, unknown>;
+  const b = before as unknown as Record<string, unknown>;
+  const a = after as unknown as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (deepEqual(b[key], a[key])) continue;
+    if (key in a) next[key] = a[key];
+    else delete next[key];
+  }
+  return next as unknown as DocShape;
+}
+
+const MARKER_KEYS =Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
 
 /**
  * A document's own marker fields with an input applied: a finite number sets a field,
@@ -517,6 +535,9 @@ export class AnnotationDocument {
   private builder: TxBuilder | null = null;
   private selectionSnapshot: DocumentSelection | null = null;
   private historySnapshot: DocumentHistoryState | null = null;
+  /** While a gesture is being settled, its end is held in `settledEnds`; see `settleGesture`. */
+  private settling = false;
+  private settledEnds: Array<() => void> = [];
   /** True while the events of a change are being fired; see `notify`. */
   private notifying = false;
   private readonly notifyQueue: Array<() => void> = [];
@@ -1127,11 +1148,14 @@ export class AnnotationDocument {
    * transaction that touches one of those marks settles the gesture first: the gesture
    * so far is committed as its own step (end reason `"settled"`, the lock is free), and
    * the transaction is applied after it. The settled step has its own origin,
-   * `"settle"`, on its events and transaction. A transaction gives whole marks, so on
-   * the marks it touches the host's marks win over the move (as a sync's list does):
-   * the move is its own entry, and the transaction's marks replace what it moved. For
-   * a change that keeps the move, use `updateShapes`, which patches fields. A
-   * transaction that touches none of the gesture's marks leaves it running.
+   * `"settle"`, on its events and transaction. On a mark the gesture moved, only the
+   * fields the transaction changed (the mark before to after, as the builder saw it)
+   * are laid over the settled mark, so the move survives: dragging `a` to x 40 and a
+   * transaction that sets its width gives x 40 and the new width, as `updateShapes`
+   * does; both compose by field. A field the transaction changed that the gesture
+   * also changed takes the transaction's value. A removal removes the mark. A
+   * transaction that touches none of the gesture's marks leaves it running. The
+   * gesture's `gestureChange(null, "settled")` fires after the transaction's own events.
    * Called inside another transaction's function it joins that transaction's fate.
    */
   transact(
@@ -1156,32 +1180,41 @@ export class AnnotationDocument {
     let finished = staging.finish();
     // A transaction that touches a mark a running gesture is editing settles the gesture
     // first, as its own step. The edits were staged against the marks as they were, so
-    // they are applied again, as the marks they ended as, over the settled ones.
+    // they are applied again over the settled ones: of a mark that was changed, only the
+    // fields the transaction changed (before to after), so the move survives.
     const g = this.session;
     const edited = g && this.editedIds(g);
+    let settled = false;
     if (g && edited && finished.patches.some((p) => p.pageId === g.pageId && edited.has(p.id))) {
-      g._settle();
+      this.settleGesture(g);
+      settled = true;
       staging = this.newStaging();
       for (const p of finished.patches) {
+        const current = staging.get(p.id, p.pageId);
         if (p.after === null) staging.remove(p.id, p.pageId);
-        else if (staging.find(p.id, p.pageId)) staging.update(p.after, p.pageId);
-        else staging.add(p.pageId, p.after);
+        else if (current) {
+          staging.update(p.before ? overlayChanges(current, p.before, p.after) : p.after, p.pageId);
+        } else staging.add(p.pageId, p.after);
       }
       finished = staging.finish();
     }
-    return this.runStaged(
-      staging,
-      {
-        label,
-        origin,
-        record: options.history !== false,
-        assignId: true,
-        coalesceKey: options.coalesceKey,
-        trackAll: options.trackAll,
-        selection: builder.selection?.ids(),
-      },
-      finished
-    ).tx;
+    try {
+      return this.runStaged(
+        staging,
+        {
+          label,
+          origin,
+          record: options.history !== false,
+          assignId: true,
+          coalesceKey: options.coalesceKey,
+          trackAll: options.trackAll,
+          selection: builder.selection?.ids(),
+        },
+        finished
+      ).tx;
+    } finally {
+      if (settled) this.announceSettled();
+    }
   }
 
   /**
@@ -1226,7 +1259,11 @@ export class AnnotationDocument {
     entries: Iterable<readonly [PageIdInput, readonly DrawShape[]]>,
     options: SetPageShapesOptions & { replaceUnlisted?: boolean } = {}
   ): boolean {
-    const list = [...entries].map(([id, shapes]) => [toPageId(id), shapes] as const);
+    // a page listed twice: the last entry for it wins (collapsed here, because the
+    // staging compares each list against the stored marks, not against an earlier entry)
+    const byPage = new Map<PageId, readonly DrawShape[]>();
+    for (const [id, shapes] of entries) byPage.set(toPageId(id), shapes);
+    const list = [...byPage];
     const build = (): Staging => {
       const staging = this.newStaging();
       const listed = new Set<PageId>();
@@ -1241,13 +1278,15 @@ export class AnnotationDocument {
     };
     let staging = build();
     let finished = staging.finish();
+    let settled = false;
     const g = this.session;
     if (g && this.editedIds(g) && finished.pages.has(g.pageId)) {
       // the marks this sync removes are not committed: no step for a mark about to be gone
       const gone = new Set(
         finished.patches.filter((p) => p.after === null && p.pageId === g.pageId).map((p) => p.id)
       );
-      g._settle(gone);
+      this.settleGesture(g, gone);
+      settled = true;
       staging = build();
       finished = staging.finish();
     }
@@ -1256,11 +1295,15 @@ export class AnnotationDocument {
     // Done before the commit so a throwing listener cannot skip it; `finish()` only
     // reads, and a sync changes shapes exactly when a page list changes.
     if (finished.pages.size > 0) this.history.breakCoalescing();
-    return this.runStaged(
-      staging,
-      { label: "Sync", origin: options.origin ?? "host", record, assignId: record },
-      finished
-    ).changed;
+    try {
+      return this.runStaged(
+        staging,
+        { label: "Sync", origin: options.origin ?? "host", record, assignId: record },
+        finished
+      ).changed;
+    } finally {
+      if (settled) this.announceSettled();
+    }
   }
 
   /**
@@ -1311,8 +1354,8 @@ export class AnnotationDocument {
    *
    * During a gesture that moves or edits a mark an update changes, the gesture is
    * settled first (see `transact`), and then the update is merged into the mark as
-   * the gesture left it, so a restyle of a mark being moved keeps the move. That
-   * differs from `transact`, which gives whole marks and so wins over the move.
+   * the gesture left it, so a restyle of a mark being moved keeps the move. A
+   * `transact` that changes the same marks composes the same way, by field.
    */
   updateShapes(
     updates: readonly ShapeUpdate[],
@@ -1323,18 +1366,26 @@ export class AnnotationDocument {
     // changes a mark settles.
     const g = this.session;
     const edited = g && !this.builder && !this._readOnly ? this.editedIds(g) : null;
-    if (g && edited && updates.some((u) => this.updateChangesEdited(u, edited))) g._settle();
-    return this.transact(
-      options.label ?? "Update",
-      (tx) => {
-        for (const { id, updates: patch } of updates) {
-          const base = tx.get(id);
-          if (!base) continue;
-          tx.update({ ...base, ...patch, id, type: base.type, pageId: base.pageId } as DrawShape);
-        }
-      },
-      options
-    );
+    let settled = false;
+    if (g && edited && updates.some((u) => this.updateChangesEdited(u, edited))) {
+      this.settleGesture(g);
+      settled = true;
+    }
+    try {
+      return this.transact(
+        options.label ?? "Update",
+        (tx) => {
+          for (const { id, updates: patch } of updates) {
+            const base = tx.get(id);
+            if (!base) continue;
+            tx.update({ ...base, ...patch, id, type: base.type, pageId: base.pageId } as DrawShape);
+          }
+        },
+        options
+      );
+    } finally {
+      if (settled) this.announceSettled();
+    }
   }
 
   private updateChangesEdited(u: ShapeUpdate, edited: ReadonlySet<string>): boolean {
@@ -1709,17 +1760,44 @@ export class AnnotationDocument {
 
   /** The preview is gone, the gesture has ended (and why); redraw its page. */
   private announceGestureEnd(g: GestureSession, reason: GestureEndReason): void {
-    const hadPreview = g.shapes.length > 0;
-    if (hadPreview) {
-      this.emit("gesturePreview", {
-        gestureId: g.id,
-        pageId: g.pageId,
-        kind: g.kind,
-        shapes: EMPTY_SHAPES,
-      });
+    const announce = (): void => {
+      if (g.shapes.length > 0) {
+        this.emit("gesturePreview", {
+          gestureId: g.id,
+          pageId: g.pageId,
+          kind: g.kind,
+          shapes: EMPTY_SHAPES,
+        });
+      }
+      this.emit("gestureChange", null, reason);
+      this.invalidate([g.pageId]);
+    };
+    // a settled gesture gives way to a host change: its end is announced after that
+    // change's own events (see `settleGesture`)
+    if (this.settling) this.settledEnds.push(announce);
+    else announce();
+  }
+
+  /**
+   * Settle a gesture because a host change touches its marks: commit what it holds as
+   * its own step (origin "settle"), with its end announced later, by `announceSettled`,
+   * after the host change has been applied and its events have fired, so a view that
+   * restarts a drag from the `gestureChange` handler sees the synced marks. The lock is
+   * free at once. `drop` are marks the host change removes (no step for them).
+   */
+  private settleGesture(g: GestureSession, drop?: ReadonlySet<string>): void {
+    this.settling = true;
+    try {
+      g._settle(drop);
+    } finally {
+      this.settling = false;
     }
-    this.emit("gestureChange", null, reason);
-    this.invalidate([g.pageId]);
+  }
+
+  private announceSettled(): void {
+    const ends = this.settledEnds;
+    this.settledEnds = [];
+    for (const announce of ends) announce();
   }
 
   private commitGesture(
