@@ -62,6 +62,11 @@ import {
 const EMPTY_SHAPES: readonly DocShape[] = Object.freeze([]);
 const MAX_PENDING_PINGS_PER_PAGE = 20;
 
+/** One mark goes to a view as a string (as before), several as an array. */
+function pingTarget(ids: string[]): string | string[] {
+  return ids.length === 1 ? ids[0]! : ids;
+}
+
 const DEFAULT_GESTURE_LABELS: Record<string, string> = {
   draw: "Draw",
   polygon: "Draw",
@@ -390,6 +395,18 @@ class GestureSession implements DocumentGesture {
 
 type Listener = (...args: never[]) => void;
 
+/** Documents made with `history: false` (read by the key binder; not part of the public API). */
+const HOST_OWNS_UNDO = new WeakSet<AnnotationDocument>();
+
+/**
+ * Whether the document keeps an undo history (false when it was made with
+ * `history: false`). The key binder reads it to leave the undo and redo keys to
+ * the host. Internal: not exported from the package.
+ */
+export function documentKeepsHistory(doc: AnnotationDocument): boolean {
+  return !HOST_OWNS_UNDO.has(doc);
+}
+
 export class AnnotationDocument {
   private readonly pages = new Map<PageId, PageInfo>();
   private readonly store = new Map<PageId, readonly DocShape[]>();
@@ -400,7 +417,7 @@ export class AnnotationDocument {
   private readonly views = new Map<PageId, Set<DocumentPageView>>();
   private readonly pendingPings = new Map<
     PageId,
-    { id: string; options?: DocumentPingOptions }[]
+    { ids: string[]; options?: DocumentPingOptions }[]
   >();
   private readonly warned = new Set<string>();
   private readonly warnFn: (message: string) => void;
@@ -427,6 +444,7 @@ export class AnnotationDocument {
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
+    if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
     this.now = options.now ?? Date.now;
     this.warnFn =
       options.warn ??
@@ -935,7 +953,8 @@ export class AnnotationDocument {
    * highlights for a new mark), so one undo removes both and one redo restores both.
    * Refused (false) for any id that is not the latest entry, including one already
    * undone. Amended patches bypass the tracked-only filter. Emits one `shapesChange`
-   * per touched page carrying the same transaction id.
+   * per touched page carrying the same transaction id. A document made with
+   * `history: false` has no entry to amend: always false, nothing changes.
    */
   amendTransaction(
     transactionId: number,
@@ -1034,8 +1053,9 @@ export class AnnotationDocument {
       if (o.record) {
         const tracked = o.trackAll ? patches : patches.filter(isTrackedPatch);
         if (tracked.length > 0) {
-          this.history.record({ ...tx, patches: tracked, pageIds: patchPageIds(tracked) });
-          historyChanged = true;
+          historyChanged =
+            this.history.record({ ...tx, patches: tracked, pageIds: patchPageIds(tracked) }) !==
+            null;
         }
       }
     }
@@ -1130,7 +1150,8 @@ export class AnnotationDocument {
   /**
    * Revert the latest history entry (any page). In per-page mode, the latest entry
    * touching `pageId` (default: the active page); the whole entry is reverted.
-   * Refused while a gesture is running or in a read-only document.
+   * Refused while a gesture is running or in a read-only document. A document made
+   * with `history: false` has nothing to undo or redo: false, nothing changes.
    */
   undo(pageId?: PageIdInput): boolean {
     return this.applyHistory("undo", pageId);
@@ -1305,7 +1326,8 @@ export class AnnotationDocument {
     if (queue && view.ping) {
       this.pendingPings.delete(pid);
       for (const p of queue) {
-        if (this.pageOf(p.id) === pid) view.ping(p.id, p.options);
+        const live = p.ids.filter((id) => this.pageOf(id) === pid);
+        if (live.length > 0) view.ping(pingTarget(live), p.options);
       }
     }
     view.invalidate?.();
@@ -1364,26 +1386,42 @@ export class AnnotationDocument {
     });
   }
 
-  /** Ping a mark, now if a view of its page is attached, else when one attaches. */
-  ping(id: string, options?: DocumentPingOptions): boolean {
-    const pid = this.pageOf(id);
-    if (pid === undefined) return false;
-    const targets = [...(this.views.get(pid) ?? [])].filter((v) => v.ping);
-    if (targets.length > 0) {
-      for (const v of targets) v.ping?.(id, options);
-      return true;
+  /**
+   * Ping a mark, or several, now if a view of its page is attached, else when
+   * one attaches. The marks of one page play as one run (`timing`, `stagger`
+   * and `order` of `DocumentPingOptions` apply within a page; each page plays
+   * its own). Returns false when no id is in this document.
+   */
+  ping(target: string | readonly string[], options?: DocumentPingOptions): boolean {
+    const byPage = new Map<PageId, string[]>();
+    for (const id of typeof target === "string" ? [target] : new Set(target)) {
+      const pid = this.pageOf(id);
+      if (pid === undefined) continue;
+      const list = byPage.get(pid);
+      if (list) list.push(id);
+      else byPage.set(pid, [id]);
     }
-    const queue = this.pendingPings.get(pid) ?? [];
-    const next = queue.filter((p) => p.id !== id);
-    next.push({ id, options });
-    if (next.length > MAX_PENDING_PINGS_PER_PAGE) next.shift();
-    this.pendingPings.set(pid, next);
+    if (byPage.size === 0) return false;
+    for (const [pid, ids] of byPage) {
+      const targets = [...(this.views.get(pid) ?? [])].filter((v) => v.ping);
+      if (targets.length > 0) {
+        for (const v of targets) v.ping?.(pingTarget(ids), options);
+        continue;
+      }
+      // Queued marks collapse: a later ping of a mark replaces its earlier one.
+      const next = (this.pendingPings.get(pid) ?? [])
+        .map((p) => ({ ...p, ids: p.ids.filter((id) => !ids.includes(id)) }))
+        .filter((p) => p.ids.length > 0);
+      next.push({ ids, options });
+      if (next.length > MAX_PENDING_PINGS_PER_PAGE) next.shift();
+      this.pendingPings.set(pid, next);
+    }
     return true;
   }
 
   /** Pings waiting for a view (for tests and diagnostics). */
   pendingPingIds(pageId: PageIdInput): string[] {
-    return (this.pendingPings.get(toPageId(pageId)) ?? []).map((p) => p.id);
+    return (this.pendingPings.get(toPageId(pageId)) ?? []).flatMap((p) => p.ids);
   }
 
   // ---------------------------------------------------------------------------
