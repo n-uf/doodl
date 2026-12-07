@@ -101,7 +101,7 @@ describe("every event goes through the queue", () => {
       }
     );
     expect(log.slice(0, 3)).toEqual(OUTER);
-    expect(log.slice(3)).toEqual(["gestureChange", "activePageChange"].filter((n) => log.includes(n as never)));
+    expect(log.slice(3)).toEqual(["gestureChange", "activePageChange"]);
   });
 
   it("a gesture preview: gesturePreview after the set", () => {
