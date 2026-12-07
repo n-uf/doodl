@@ -255,6 +255,140 @@ describe("the key arbiter", () => {
   });
 });
 
+describe("what counts as a press, and when a driver starts", () => {
+  test("a press on the surface's container, off the canvas, does not mark the driver", () => {
+    const a = instance();
+    const b = instance();
+    pressOn(b.container);
+    key(document.body, "Delete");
+    expect(a.commands).toEqual(["delete"]);
+    expect(b.commands).toEqual(["delete"]);
+    // and a press on the canvas does
+    pressOn(b.surface);
+    key(document.body, "Delete");
+    expect(a.commands).toEqual(["delete"]);
+    expect(b.commands).toEqual(["delete", "delete"]);
+  });
+
+  test("a driver created after a press starts unpressed: it does not outrank the pressed one", () => {
+    const a = instance();
+    pressOn(a.surface);
+    const b = instance(); // made later, never pressed
+    key(document.body, "Delete");
+    expect(a.commands).toEqual(["delete"]);
+    expect(b.commands).toEqual([]);
+    // and once b is pressed it is the most recent
+    pressOn(b.surface);
+    key(document.body, "Delete");
+    expect(a.commands).toEqual(["delete"]);
+    expect(b.commands).toEqual(["delete"]);
+  });
+
+  test("when the most recently pressed driver is destroyed, the next most recent press wins, then all act", () => {
+    const a = instance();
+    const b = instance();
+    const c = instance();
+    pressOn(a.surface);
+    pressOn(c.surface);
+    pressOn(b.surface);
+    b.driver.destroy();
+    key(document.body, "Delete");
+    expect(c.commands).toEqual(["delete"]);
+    expect(a.commands).toEqual([]);
+    c.driver.destroy();
+    key(document.body, "Delete");
+    expect(a.commands).toEqual(["delete"]);
+  });
+});
+
+describe("pressTarget: a press target that is not the surface", () => {
+  /** A driver with only an `accept` (everything in scope) and a press target: a root, as the binder will pass. */
+  function rooted(): { root: HTMLDivElement; inner: HTMLButtonElement; commands: KeyboardCommand[]; driver: KeyboardDriver } {
+    const root = document.createElement("div");
+    const inner = document.createElement("button");
+    root.appendChild(inner);
+    document.body.appendChild(root);
+    const commands: KeyboardCommand[] = [];
+    const driver = new KeyboardDriver(
+      { onCommand: (c) => (commands.push(c), true) },
+      { accept: () => true, pressTarget: root }
+    );
+    drivers.push(driver);
+    return { root, inner, commands, driver };
+  }
+
+  test("two drivers with only an accept and a pressTarget join: a press inside one's target, Ctrl+Z at the body, it alone acts", () => {
+    const one = rooted();
+    const two = rooted();
+    key(document.body, "z", { ctrlKey: true });
+    expect(one.commands).toEqual(["undo"]);
+    expect(two.commands).toEqual(["undo"]); // no press yet: both act
+    pressOn(two.inner);
+    key(document.body, "z", { ctrlKey: true });
+    expect(one.commands).toEqual(["undo"]);
+    expect(two.commands).toEqual(["undo", "undo"]);
+    pressOn(one.root);
+    key(document.body, "z", { ctrlKey: true });
+    expect(one.commands).toEqual(["undo", "undo"]);
+    expect(two.commands).toEqual(["undo", "undo"]);
+  });
+
+  test("a driver with a pressTarget and one with a surface arbitrate against each other", () => {
+    const a = instance();
+    const r = rooted();
+    pressOn(r.inner);
+    key(document.body, "z", { ctrlKey: true });
+    expect(r.commands).toEqual(["undo"]);
+    expect(a.commands).toEqual([]);
+    pressOn(a.surface);
+    key(document.body, "z", { ctrlKey: true });
+    expect(a.commands).toEqual(["undo"]);
+    expect(r.commands).toEqual(["undo"]);
+  });
+
+  test("a pressTarget replaces the surface as the press element, and changes nothing else: the scope stays the surface's", () => {
+    const other = instance();
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const container = document.createElement("div");
+    const surface = document.createElement("canvas");
+    container.appendChild(surface);
+    document.body.appendChild(container);
+    const link = document.createElement("a");
+    document.body.appendChild(link);
+    const commands: KeyboardCommand[] = [];
+    drivers.push(new KeyboardDriver({ onCommand: (c) => (commands.push(c), true) }, { surface, pressTarget: root }));
+    // a press on the surface is no press for it now; one on the root is
+    pressOn(other.surface);
+    pressOn(surface);
+    key(document.body, "Delete");
+    expect(commands).toEqual([]);
+    pressOn(root);
+    key(document.body, "Delete");
+    expect(commands).toEqual(["delete"]);
+    // the surface scope still holds: a key aimed at a site link is left alone
+    expect(key(link, "Delete")).toBe(false);
+    expect(commands).toEqual(["delete"]);
+  });
+
+  test("a press on a closed shadow host that holds the press target marks the driver (the press is retargeted)", () => {
+    const other = instance();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "closed" });
+    const target = document.createElement("div");
+    const button = document.createElement("button");
+    target.appendChild(button);
+    root.appendChild(target);
+    const commands: KeyboardCommand[] = [];
+    drivers.push(new KeyboardDriver({ onCommand: (c) => (commands.push(c), true) }, { accept: () => true, pressTarget: target }));
+    pressOn(button);
+    key(document.body, "Delete");
+    expect(commands).toEqual(["delete"]);
+    expect(other.commands).toEqual([]);
+  });
+});
+
 describe("the arbiter's window listener", () => {
   test("one pointerdown listener on the window while any driver is live, none after the last is destroyed", () => {
     const add = vi.spyOn(window, "addEventListener");

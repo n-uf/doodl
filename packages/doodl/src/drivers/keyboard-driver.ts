@@ -86,8 +86,23 @@ export interface KeyboardDriverOptions {
    * the `surface` check described above (everything is in scope with no
    * surface); a function given here replaces it. A host or binder that has its
    * own idea of "where this driver hears keys" supplies it, e.g. a root.
+   *
+   * Keep it pure and cheap: it takes part in the key arbiter, which calls every
+   * driver's `accept` on every key down (to see who else is in scope), not only
+   * the driver's own.
    */
   accept?: (event: KeyboardEvent) => boolean;
+  /**
+   * The element whose press (a `pointerdown` on it or inside it, mouse, touch
+   * or pen) marks this driver as the most recently pressed one, for the key
+   * arbiter that settles which driver acts when a key is in the scope of
+   * several. Defaults to `surface`. A driver with neither takes no part in the
+   * arbiter: it hears every key in its scope, whoever was pressed last. Give it
+   * where the driver's idea of "its own" is not the canvas, e.g. a root with
+   * its own `accept`. Unlike `surface` it has no other meaning: it changes
+   * neither the scope nor the editable-field rule.
+   */
+  pressTarget?: Element;
   /**
    * Whether the undo and redo keys are commands (default `true`). With `false`,
    * for a host that keeps its own undo, every key the matcher calls undo or
@@ -276,13 +291,15 @@ export function getKeyboardEventTarget(event: Event): EventTarget | null {
  * the most recent press acts. When none of them has been pressed, every
  * in-scope driver acts. A page with one driver sees no difference.
  *
- * One arbiter per window, module-level by design. A driver with a `surface`
- * joins it; a press (`pointerdown`, which mouse, touch and pen all send) on
- * the surface marks the driver most recent. The window listener exists only
- * while a driver is joined. A driver that leaves is forgotten.
+ * One arbiter per window, module-level by design. A driver with a press
+ * target (`pressTarget`, else `surface`) joins it; a press (`pointerdown`,
+ * which mouse, touch and pen all send) on the target marks the driver most
+ * recent. The window listener exists only while a driver is joined. A driver
+ * that leaves is forgotten.
  */
 interface ArbiterMember {
-  surface: Element;
+  /** the element whose press marks the driver */
+  target: Element;
   /** true when the key is in the driver's scope (and the driver is enabled) */
   scoped: (event: KeyboardEvent) => boolean;
   /** the number of the driver's latest press; 0 when never pressed */
@@ -298,7 +315,7 @@ function arbiterOnPress(event: Event): void {
   // closed shadow host, nested surfaces) tie, and all act, as before.
   const press = ++arbiterPresses;
   for (const member of arbiterMembers.values()) {
-    if (path.includes(member.surface) || hostsSurface(member.surface, path[0])) {
+    if (path.includes(member.target) || hostsSurface(member.target, path[0])) {
       member.press = press;
     }
   }
@@ -361,9 +378,10 @@ export class KeyboardDriver {
     const surface = options.surface;
     this._accept =
       options.accept ?? ((event) => isKeyboardEventInScope(event, surface));
-    if (surface) {
+    const target = options.pressTarget ?? surface;
+    if (target) {
       arbiterJoin(this, {
-        surface,
+        target,
         scoped: (event) => !this._disabled && this._accept(event),
         press: 0,
       });
