@@ -20,10 +20,11 @@ export interface ShapeRenderContext {
    */
   minStrokePx?: number;
   /**
-   * The marker look of the document being drawn (its own settings, set by its view
-   * for each render). Unset: the page-wide default (`setMarkerSettings`).
+   * The marker look the document being drawn sets itself (only its own fields, set by
+   * its view for each render). Each field not set here, and all of them when unset, is
+   * the page-wide default as it is when drawing (`setMarkerSettings`).
    */
-  markerSettings?: MarkerSettings;
+  markerSettings?: Partial<MarkerSettings>;
 }
 
 const DEFAULT_SHAPE_RENDER_CONTEXT: ShapeRenderContext = {
