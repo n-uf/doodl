@@ -11,12 +11,9 @@
  * The same cases apply with Cmd on a Mac. With `history: false` every one of them is untouched: not prevented,
  * no command.
  *
- * Today's matcher lower-cases nothing: "Z" and "Y" match nothing, and a non-ASCII letter is never matched.
- * Each case below that fails today is a `test.fails`; the stage that adds the matcher to the key driver (stage 3,
- * `history` option included) turns each into a plain `test`. The cases that pass today stay plain. The `history`
- * option's name is the page-aware driver's (`history?: boolean`); the stage 3 builder may rename it, then this
- * file follows (the facade's `history?: false` reaches the driver at stage 6). The council confirmed the name in
- * section 16.1 item 8: `history?: boolean`, default `true`. See facade-parity/RULED.md.
+ * Stage 3 added the matcher and the `history` option to the key driver (the council confirmed the name in
+ * section 16.1 item 8: `history?: boolean`, default `true`), so every case here is a plain `test`. The facade's
+ * `history?: false` reaches the driver at stage 6. See facade-parity/RULED.md.
  */
 
 import { describe, expect, test } from "vitest";
@@ -29,20 +26,22 @@ interface Layout {
   shift?: boolean;
   /** what the matcher must make of it */
   command: KeyboardCommand | null;
-  /** today's matcher already agrees, with and without `history: false` */
-  today: { default: boolean; historyFalse: boolean };
 }
 
 const CASES: Layout[] = [
-  { name: "QWERTY Ctrl+Z", key: "z", code: "KeyZ", command: "undo", today: { default: true, historyFalse: false } },
-  { name: "AZERTY Ctrl+Z (the Z key is KeyW)", key: "z", code: "KeyW", command: "undo", today: { default: true, historyFalse: false } },
-  { name: "Dvorak, physical KeyZ (key ';')", key: ";", code: "KeyZ", command: null, today: { default: true, historyFalse: true } },
-  { name: "Russian Ctrl+Z (key 'я')", key: "я", code: "KeyZ", command: "undo", today: { default: false, historyFalse: true } },
-  { name: "Russian Ctrl+Y (key 'н')", key: "н", code: "KeyY", command: "redo", today: { default: false, historyFalse: true } },
-  { name: "Ctrl+Shift+Z (key 'Z')", key: "Z", code: "KeyZ", shift: true, command: "redo", today: { default: false, historyFalse: true } },
-  { name: "Ctrl+Y with Caps Lock (key 'Y')", key: "Y", code: "KeyY", command: "redo", today: { default: false, historyFalse: true } },
-  // not in the council's table; follows from "an ASCII-letter key matches, case-insensitively"
-  { name: "Ctrl+Z with Caps Lock (key 'Z', no Shift)", key: "Z", code: "KeyZ", command: "undo", today: { default: false, historyFalse: true } },
+  { name: "QWERTY Ctrl+Z", key: "z", code: "KeyZ", command: "undo" },
+  { name: "AZERTY Ctrl+Z (the Z key is KeyW)", key: "z", code: "KeyW", command: "undo" },
+  { name: "Dvorak, physical KeyZ (key ';')", key: ";", code: "KeyZ", command: null },
+  { name: "Russian Ctrl+Z (key 'я')", key: "я", code: "KeyZ", command: "undo" },
+  { name: "Russian Ctrl+Y (key 'н')", key: "н", code: "KeyY", command: "redo" },
+  { name: "Ctrl+Shift+Z (key 'Z')", key: "Z", code: "KeyZ", shift: true, command: "redo" },
+  { name: "Ctrl+Y with Caps Lock (key 'Y')", key: "Y", code: "KeyY", command: "redo" },
+  // not in the council's table; follow from "an ASCII-letter key matches, case-insensitively" and the plain Ctrl+Y
+  { name: "Ctrl+Z with Caps Lock (key 'Z', no Shift)", key: "Z", code: "KeyZ", command: "undo" },
+  { name: "Ctrl+Shift+Y (key 'Y')", key: "Y", code: "KeyY", shift: true, command: "redo" },
+  { name: "Greek Ctrl+Z (key 'ζ')", key: "ζ", code: "KeyZ", command: "undo" },
+  { name: "a non-letter on the Y position never falls back (key '1', code KeyY)", key: "1", code: "KeyY", command: null },
+  { name: "a named key on the Z position never falls back (key 'Dead', code KeyZ)", key: "Dead", code: "KeyZ", command: null },
 ];
 
 function run(layout: Layout, modifier: "ctrlKey" | "metaKey", history: boolean): { commands: KeyboardCommand[]; prevented: boolean } {
@@ -55,7 +54,7 @@ function run(layout: Layout, modifier: "ctrlKey" | "metaKey", history: boolean):
         return true;
       },
     },
-    { target, ...(history ? {} : { history: false }) } as never
+    { target, history }
   );
   const event = new KeyboardEvent("keydown", {
     key: layout.key,
@@ -100,8 +99,7 @@ describe("what the handler returns decides whether the key's default is prevente
 for (const modifier of ["ctrlKey", "metaKey"] as const) {
   describe(`the undo and redo matcher, with ${modifier === "ctrlKey" ? "Ctrl" : "Cmd"}`, () => {
     for (const layout of CASES) {
-      const t = layout.today.default ? test : test.fails;
-      t(`${layout.name}: ${layout.command ?? "no command"}${layout.today.default ? "" : " (flips at stage 3)"}`, () => {
+      test(`${layout.name}: ${layout.command ?? "no command"}`, () => {
         const { commands, prevented } = run(layout, modifier, true);
         expect(commands).toEqual(layout.command ? [layout.command] : []);
         expect(prevented).toBe(layout.command !== null);
@@ -111,8 +109,7 @@ for (const modifier of ["ctrlKey", "metaKey"] as const) {
 
   describe(`with history: false, ${modifier === "ctrlKey" ? "Ctrl" : "Cmd"} undo and redo in every spelling are untouched`, () => {
     for (const layout of CASES) {
-      const t = layout.today.historyFalse ? test : test.fails;
-      t(`${layout.name}: not prevented, no command${layout.today.historyFalse ? "" : " (flips at stage 3)"}`, () => {
+      test(`${layout.name}: not prevented, no command`, () => {
         const { commands, prevented } = run(layout, modifier, false);
         expect(commands).toEqual([]);
         expect(prevented).toBe(false);
@@ -120,3 +117,39 @@ for (const modifier of ["ctrlKey", "metaKey"] as const) {
     }
   });
 }
+
+describe("history: false only releases the undo and redo keys", () => {
+  test("Delete, Backspace and Escape are still commands, and select-all and the arrows still reach onExtendedCommand", () => {
+    const target = new EventTarget();
+    const commands: KeyboardCommand[] = [];
+    const extended: unknown[] = [];
+    const driver = new KeyboardDriver(
+      {
+        onCommand: (command) => {
+          commands.push(command);
+          return true;
+        },
+        onExtendedCommand: (command) => {
+          extended.push(command);
+          return true;
+        },
+      },
+      { target, history: false }
+    );
+    const keys: Array<[string, KeyboardEventInit]> = [
+      ["Delete", {}],
+      ["Backspace", {}],
+      ["Escape", {}],
+      ["a", { ctrlKey: true }],
+      ["ArrowLeft", {}],
+    ];
+    for (const [key, init] of keys) {
+      const event = new KeyboardEvent("keydown", { key, ...init, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    driver.destroy();
+    expect(commands).toEqual(["delete", "delete", "escape"]);
+    expect(extended).toEqual(["selectAll", { nudge: [-1, 0] }]);
+  });
+});
