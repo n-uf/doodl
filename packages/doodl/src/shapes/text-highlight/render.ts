@@ -46,8 +46,10 @@ function getPathCacheKey(
   const ry = Math.round(y * 2) / 2;
   const rw = Math.round(width * 2) / 2;
   const rh = Math.round(height * 2) / 2;
-  // The settings that shape a path (the opacities do not)
-  const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio},${s.glowExpand},${s.centerInset}`;
+  // The settings that shape a path (the opacities do not). glowExpand and centerInset are
+  // left out on purpose: buildMarkerPath does not read them, they only move the rect it is
+  // given, and the rect is in the key.
+  const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio}`;
   return `${look};${rx},${ry},${rw},${rh},${seed},${waveIntensity.toFixed(1)}`;
 }
 
