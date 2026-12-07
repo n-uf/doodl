@@ -5,7 +5,9 @@
  * page; scroll view lists every page but only mounts the ones near the viewport (a 122-page file stays light).
  */
 
+import "@/lib/pdf-polyfills-install"; // first: the built-ins older Safari lacks, before pdf.js loads
 import type { PdfAnnotationPageProps } from "@n-uf/doodl-react-pdf";
+import { configurePdfWorker } from "@/lib/pdf-runtime";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { StudioApi } from "./types";
 import type { StudioInternal } from "./use-studio";
@@ -16,8 +18,8 @@ const PdfAnnotationPage = lazy(() =>
 ) as React.LazyExoticComponent<React.ComponentType<PdfAnnotationPageProps>>;
 
 if (typeof window !== "undefined") {
-  // pdf.js worker from the version-pinned CDN, set once (shared helper of doodl-react-pdf)
-  void import("@n-uf/doodl-react-pdf/components").then((m) => m.configureDefaultPdfWorker());
+  // the pdf.js worker from the version-pinned CDN (with the built-ins where the browser lacks them), set once
+  void import("@n-uf/doodl-react-pdf/components").then((m) => configurePdfWorker(m));
 }
 
 function Note({ children }: { children: React.ReactNode }): React.ReactElement {
