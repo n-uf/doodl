@@ -505,6 +505,9 @@ export class AnnotationDocument {
   private builder: TxBuilder | null = null;
   private selectionSnapshot: DocumentSelection | null = null;
   private historySnapshot: DocumentHistoryState | null = null;
+  /** True while the events of a change are being fired; see `notify`. */
+  private notifying = false;
+  private readonly notifyQueue: Array<() => void> = [];
 
   constructor(options: AnnotationDocumentOptions = {}) {
     this._tool = options.tool ?? "select";
@@ -1057,7 +1060,7 @@ export class AnnotationDocument {
   private emitSelection(before: string[], origin: string): void {
     const sel = this.getSelection();
     this.invalidate(this.pagesOfIdDiff(before, sel.ids));
-    this.emit("selectionChange", { ...sel, origin });
+    this.notify(() => this.emit("selectionChange", { ...sel, origin }));
   }
 
   private pagesOfIdDiff(a: readonly string[], b: readonly string[]): PageId[] {
@@ -1418,15 +1421,45 @@ export class AnnotationDocument {
     return { tx, changed: pages.size > 0 || selChanged };
   }
 
-  /** Emit the events of one commit: shapesChange per page, change once, selection, history. */
-  private flush(a: {
-    pageIds: PageId[];
-    origin: string;
-    label: string | null;
-    transactionId: number | null;
-    selectionBefore: string[] | null;
-    historyChanged: boolean;
-  }): void {
+  /**
+   * Fire the events of one change. A change made from inside a listener (an undo from a
+   * `historyChange` handler, an `amendTransaction` from `shapesChange`) is applied at
+   * once, so the document is always consistent, but its events wait: they fire as their
+   * own set, in the order the changes were made, after the running set is done. So every
+   * set keeps the written order, and a listener of the outer change never sees the inner
+   * one's events in the middle of it.
+   */
+  private notify(fire: () => void): void {
+    if (this.notifying) {
+      this.notifyQueue.push(fire);
+      return;
+    }
+    this.notifying = true;
+    try {
+      fire();
+      for (let i = 0; i < this.notifyQueue.length; i++) this.notifyQueue[i]!();
+    } finally {
+      this.notifyQueue.length = 0;
+      this.notifying = false;
+    }
+  }
+
+  /**
+   * Emit the events of one commit: shapesChange per page, change once, stateChange,
+   * selection, history (then `after`, which an undo or redo uses for `historyApplied`).
+   * What each event carries is read now, at the change.
+   */
+  private flush(
+    a: {
+      pageIds: PageId[];
+      origin: string;
+      label: string | null;
+      transactionId: number | null;
+      selectionBefore: string[] | null;
+      historyChanged: boolean;
+    },
+    after?: () => void
+  ): void {
     const meta: ShapesChangeMeta = {
       origin: a.origin,
       label: a.label,
@@ -1439,23 +1472,26 @@ export class AnnotationDocument {
       }
     }
     this.invalidate([...touched]);
-    for (const pid of a.pageIds) {
-      this.emit("shapesChange", pid, this.getPageShapes(pid), meta);
-    }
-    if (a.pageIds.length > 0) {
-      this.emit("change", {
-        pageIds: a.pageIds,
-        origin: a.origin,
-        transactionId: a.transactionId,
-      });
-      // the payload is built only when someone listens
-      if (this.hasListeners("stateChange")) this.emit("stateChange", this.getState());
-    }
-    if (a.selectionBefore) {
-      const sel = this.getSelection();
-      this.emit("selectionChange", { ...sel, origin: a.origin });
-    }
-    if (a.historyChanged) this.emit("historyChange", this.historyState());
+    const lists = a.pageIds.map((pid) => [pid, this.getPageShapes(pid)] as const);
+    // the payload is built only when someone listens
+    const state =
+      a.pageIds.length > 0 && this.hasListeners("stateChange") ? this.getState() : null;
+    const sel = a.selectionBefore ? this.getSelection() : null;
+    const history = a.historyChanged ? this.historyState() : null;
+    this.notify(() => {
+      for (const [pid, list] of lists) this.emit("shapesChange", pid, list, meta);
+      if (a.pageIds.length > 0) {
+        this.emit("change", {
+          pageIds: a.pageIds,
+          origin: a.origin,
+          transactionId: a.transactionId,
+        });
+        if (state) this.emit("stateChange", state);
+      }
+      if (sel) this.emit("selectionChange", { ...sel, origin: a.origin });
+      if (history) this.emit("historyChange", history);
+      after?.();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1538,15 +1574,17 @@ export class AnnotationDocument {
     else this.history.pushUndo(tx);
 
     const pageIds = [...pages.keys()];
-    this.flush({
-      pageIds,
-      origin: kind,
-      label: tx.label,
-      transactionId: tx.id,
-      selectionBefore: selChanged ? selectionBefore : null,
-      historyChanged: true,
-    });
-    this.emit("historyApplied", { kind, label: tx.label, transactionId: tx.id, pageIds });
+    this.flush(
+      {
+        pageIds,
+        origin: kind,
+        label: tx.label,
+        transactionId: tx.id,
+        selectionBefore: selChanged ? selectionBefore : null,
+        historyChanged: true,
+      },
+      () => this.emit("historyApplied", { kind, label: tx.label, transactionId: tx.id, pageIds })
+    );
     return true;
   }
 
@@ -1595,20 +1633,32 @@ export class AnnotationDocument {
   }
 
   private endGesture(g: GestureSession, reason: GestureEndReason): void {
-    if (this.session !== g) return;
-    const hadPreview = g.shapes.length > 0;
+    if (this.endGestureState(g, reason)) this.announceGestureEnd(g, reason);
+  }
+
+  /** End the gesture's state (inactive, lock freed, no session); false when it was not the running one. */
+  private endGestureState(g: GestureSession, reason: GestureEndReason): boolean {
+    if (this.session !== g) return false;
     g._deactivate(reason);
     this.lock.release(g.id);
     this.session = null;
-    if (hadPreview) {
-      this.emit("gesturePreview", {
-        gestureId: g.id,
-        pageId: g.pageId,
-        kind: g.kind,
-        shapes: EMPTY_SHAPES,
-      });
-    }
-    this.emit("gestureChange", null, reason);
+    return true;
+  }
+
+  /** The preview is gone, the gesture has ended (and why); redraw its page. */
+  private announceGestureEnd(g: GestureSession, reason: GestureEndReason): void {
+    const hadPreview = g.shapes.length > 0;
+    this.notify(() => {
+      if (hadPreview) {
+        this.emit("gesturePreview", {
+          gestureId: g.id,
+          pageId: g.pageId,
+          kind: g.kind,
+          shapes: EMPTY_SHAPES,
+        });
+      }
+      this.emit("gestureChange", null, reason);
+    });
     this.invalidate([g.pageId]);
   }
 
@@ -1618,7 +1668,20 @@ export class AnnotationDocument {
     options: GestureCommitOptions,
     reason: GestureEndReason
   ): DocumentTransaction | null {
-    this.endGesture(g, reason);
+    // The gesture is over first (a listener of the commit sees no gesture); the
+    // commit is applied; then the gesture's end is announced, so its listeners see
+    // the committed marks.
+    if (!this.endGestureState(g, reason)) return null;
+    const tx = this.commitGestureShapes(g, shapes, options);
+    this.announceGestureEnd(g, reason);
+    return tx;
+  }
+
+  private commitGestureShapes(
+    g: GestureSession,
+    shapes: readonly DocShape[],
+    options: GestureCommitOptions
+  ): DocumentTransaction | null {
     if (this._readOnly || shapes.length === 0) return null;
     const label = options.label ?? DEFAULT_GESTURE_LABELS[g.kind] ?? capitalise(g.kind);
     return this.transact(
@@ -1668,10 +1731,20 @@ export class AnnotationDocument {
       this.pendingPings.delete(pid);
       for (const p of queue) {
         const live = p.ids.filter((id) => this.pageOf(id) === pid);
-        if (live.length > 0) view.ping(pingTarget(live), p.options);
+        if (live.length > 0) {
+          try {
+            view.ping(pingTarget(live), p.options);
+          } catch (error) {
+            reportListenerError(error);
+          }
+        }
       }
     }
-    view.invalidate?.();
+    try {
+      view.invalidate?.();
+    } catch (error) {
+      reportListenerError(error);
+    }
     return () => {
       const s = this.views.get(pid);
       s?.delete(view);
@@ -1749,7 +1822,13 @@ export class AnnotationDocument {
     for (const [pid, ids] of byPage) {
       const targets = [...(this.views.get(pid) ?? [])].filter((v) => v.ping);
       if (targets.length > 0) {
-        for (const v of targets) v.ping?.(pingTarget(ids), options);
+        for (const v of targets) {
+          try {
+            v.ping?.(pingTarget(ids), options);
+          } catch (error) {
+            reportListenerError(error);
+          }
+        }
         continue;
       }
       // Queued marks collapse: a later ping of a mark replaces its earlier one.

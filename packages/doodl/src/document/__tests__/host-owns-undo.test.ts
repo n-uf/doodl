@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { AnnotationDocument } from "../annotation-document";
+import { type AnnotationDocument, documentKeepsHistory } from "../annotation-document";
 import type { AnnotationDocumentOptions, DocumentEventName, DocumentHistoryState } from "../types";
 import { makeDoc, rect, record } from "./helpers";
 
@@ -297,6 +297,15 @@ describe("history left out — the default", () => {
       expect(events.count("historyChange"), `default history: ${JSON.stringify(history)} records`).toBe(1);
       expect(doc.undo(), `default history: ${JSON.stringify(history)} undo restores`).toBe(true);
       expect(doc.getShape("a"), `default history: ${JSON.stringify(history)} undo restores`).toBeUndefined();
+    }
+  });
+});
+
+describe("documentKeepsHistory: what the key binder (engine stage 5) reads", () => {
+  it("is false only for a document made with history: false", () => {
+    expect(documentKeepsHistory(makeWith(false).doc)).toBe(false);
+    for (const history of [undefined, {}, { maxEntries: 0 }] as const) {
+      expect(documentKeepsHistory(makeWith(history).doc)).toBe(true);
     }
   });
 });
