@@ -1,14 +1,34 @@
 import { defineConfig } from "vitest/config";
 
+const exclude = ["node_modules", "dist", "coverage"];
+
 export default defineConfig({
   test: {
-    name: "doodl",
     globals: true,
-    include: [
-      "src/**/*.test.{ts,tsx}",
-      "src/**/__tests__/**/*.test.{ts,tsx}",
-    ],
-    exclude: ["node_modules", "dist", "coverage"],
     passWithNoTests: true,
+    projects: [
+      {
+        test: {
+          name: "doodl",
+          globals: true,
+          include: [
+            "src/**/*.test.{ts,tsx}",
+            "src/**/__tests__/**/*.test.{ts,tsx}",
+          ],
+          exclude,
+        },
+      },
+      {
+        // The facade parity suite again, on the facade on the document (engine
+        // stage 6a): `makeDoodl` reads DOODL_FACADE. Goes with the swap (6b).
+        test: {
+          name: "doodl-next",
+          globals: true,
+          include: ["src/__tests__/facade-parity/**/*.test.ts"],
+          exclude,
+          env: { DOODL_FACADE: "next" },
+        },
+      },
+    ],
   },
 });

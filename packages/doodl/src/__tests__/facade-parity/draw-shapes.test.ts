@@ -12,7 +12,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { DEFAULT_SHAPE_STYLE, HIGHLIGHT_STYLE } from "../../types/style";
-import { click, dblclick, down, drag, lastShape, make, mountTextLayer, move, press, tap, up, useRig } from "./harness";
+import { byEngine, click, dblclick, down, drag, lastShape, make, mountTextLayer, move, press, tap, up, useRig } from "./harness";
 
 useRig();
 
@@ -23,7 +23,10 @@ const ID = /^shape-\d+-[a-z0-9]{6}$/;
  * TODAY: the order retires at stage 6; ruled (section 14): shapes, state, selection, history
  * (`event-order-ruled.test.ts`, RULED.md). Every use of DRAWN and the two `historyChange` first lists below retire with it.
  */
-const DRAWN = ["historyChange", "shapesChange", "stateChange", "selectionChange"];
+const DRAWN = byEngine(
+  ["historyChange", "shapesChange", "stateChange", "selectionChange"],
+  ["shapesChange", "stateChange", "selectionChange", "historyChange"]
+);
 
 describe("each tool makes its shape", () => {
   test("rect: from the press to the release, with the drawing style", () => {
@@ -202,7 +205,7 @@ describe("a finished drawing", () => {
       expect(doodl.getShapes()).toHaveLength(1);
       expect(doodl.getSelectedIds()).toEqual([lastShape(doodl).id]);
       expect(log.names()).toEqual(DRAWN);
-      expect(log.events[3]).toEqual({ name: "selectionChange", ids: [lastShape(doodl).id] });
+      expect(log.events[byEngine(3, 2)]).toEqual({ name: "selectionChange", ids: [lastShape(doodl).id] });
       // the tool stays: the next press draws again
       expect(doodl.getTool()).toBe(tool);
       // one step
@@ -279,7 +282,12 @@ describe("shapes with no drawing tool come in through the API", () => {
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["h1", "g1"]);
     expect(doodl.getSelectedIds()).toEqual([]);
     // TODAY order, retires at stage 6 (ruled: shapes, state, history for each)
-    expect(log.names()).toEqual(["historyChange", "shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange"]);
+    expect(log.names()).toEqual(
+      byEngine(
+        ["historyChange", "shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange"],
+        ["shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange", "historyChange"]
+      )
+    );
   });
 
   // RULED (flips at stage 7, package B; section 14 item 7, section 4): the merged mark's text is in reading order.

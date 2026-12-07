@@ -335,3 +335,98 @@ Choices made where the spec was open (the hub may overrule any):
     render flag every animation frame whether or not anything changed (RULED stage 4, choice 10: frames on demand come
     with the facade swap). A host should therefore mount only the pages that are visible, and destroy a view when its
     page scrolls away (the document keeps the marks and the history).
+
+## Stage 6a: the facade on the document (engine stage 6a)
+
+`src/doodl-next.ts` (`createDoodlNext(canvas, options)`, class `DoodlNext implements DoodlApi`) is the whole `Doodl`
+API on one `AnnotationDocument` (page `"main"`), one `PageView` and one surface binding (`bindDocumentInput(doc,
+null, { scope: "surface", surface: canvas })`; none with `keyboard: false`). It sits next to the old class: internal,
+not on the entry, `api.txt` unchanged (311 names), the createDoodl bundle stays the old class. Stage 6b swaps
+`createDoodl` itself.
+
+The parity suite runs on both engines (vitest projects `doodl` and `doodl-next`, see the README). Every
+`RULED (flips at stage 6)` test is green on the facade and still `test.fails` on the old class; every
+`TODAY (retires at stage 6)` test is skipped on the facade (`legacyOnly`) and retires with the old class at 6b. Where
+a plain test pins an event list or an index that the ruled order changes, `byEngine(today, ruled)` gives both: in
+`events.test.ts` (12), `select-move-resize-delete.test.ts` (8), `draw-shapes.test.ts` (3), `host-api.test.ts` (2),
+`golden-state.test.ts`, `keys.test.ts`, `undo-redo.test.ts` and `press-hook-and-options.test.ts` (1 each).
+
+| Flipped on the facade | File |
+|---|---|
+| the ruled event order of every operation (the table's rows), an equal sync fires nothing, a second `addShape` fires `historyChange` again, undo and redo order, a drawing's order, handlers see the final state (`canUndo()` included), a move and a resize fire one `stateChange` at the release, a throwing listener does not stop the others (re-thrown asynchronously, each in its own microtask with no `reportError`) | `event-order-ruled.test.ts` |
+| `setShapes` keeps the selection of surviving marks; `addShape` keeps a rect's non-empty host text with a text layer | `host-api.test.ts` |
+| Escape that leaves polygon vertex editing prevents the key's default | `keys.test.ts` |
+| `select`, `selectAll`, `deselectAll` fire `selectionChange` only when the ids change | `select-move-resize-delete.test.ts` |
+| undo restores the selection; undo reverts only its own step (host `setShapes`, `importJSON`, a host edit of another shape survive); an untracked add makes no step; a redone add goes back to its recorded index | `undo-redo.test.ts` |
+
+The createDoodl bundle (the old class) grows from 33,354 B (stage 5) to 33,432 B (budget 33,500 B): the press hook,
+`selectionClick` and frames on demand. Measured as if flipped (createDoodl on the facade, as `api-report.mjs`
+measures it) it is 46,489 B with no trace of the old class; doodl-notes' embed.js is 82,257 B today and 94,881 B
+flipped (budget 100,000 B). 6b has to settle the createDoodl budget for the flipped size.
+
+New options (only `onBeforePress` is on the public `DoodlOptions` type):
+
+- **`onBeforePress(event, point)`**, both engines: called at every primary press (mouse button 0, or a touch or pen
+  `pointerdown` when `touch` is on) before the instance reads it, with the point in shape units. A tool set or a
+  selection made in it applies to this very press; `preventDefault` does not stop the press; `destroy` in it ends
+  the press. doodl-notes' `draw-session.ts` uses it in place of its capture listener on the canvas
+  (`notes-listener-order.test.ts` stays as a guard).
+- **`history: false`**, the facade only: no step is recorded, `undo`/`redo` do nothing, `historyChange` never fires,
+  the undo keys are left to the page. Not on the public `DoodlOptions` until 6b.
+
+The six points the brief left open (the hub may overrule any):
+
+1. **Stored text when the layer renders nothing.** Kept. `addShape` and a move or resize read the layer through the
+   view's `readShapeText(shape, before?)`: a non-empty host or stored text stays; the layer is read only for an empty
+   or missing one, and an empty read never wipes a stored text.
+2. **A touch cancelled during an open polygon.** The polygon stays and the cancelled touch's vertex is dropped; the
+   next tap goes on from the clicks before it (and closes the polygon on its third tap, as develop's touch polygon
+   does). A cancel on the first click leaves nothing and drops the polygon. The old class drops the polygon
+   (changelog). Pinned in `press-hook-and-options.test.ts` and `page-view-input.test.ts`.
+3. **The active-page key filter.** Moot in the facade: one page, always `"main"`, so every key the binding takes goes to
+   that view (stage 5 choice 12 stays for several pages).
+4. **`selectionClick`.** Added to `ControllerAction` (`selectionClick?: { id: string | null }`): `SelectController`
+   says which mark a press was on (or bare paper), and the view applies the document-wide rules from it (stage 4
+   choice 1) instead of reading back `setSelection`. The old class ignores the field.
+5. **`stateChange` for temporary marks only.** Kept: a change of temporary marks (`setShapesByBehavior`,
+   `clearShapesByBehavior`) is a committed change of the document, so it fires `shapesChange` then `stateChange`, as
+   for any other. A no-op clear fires nothing.
+6. **Frames on demand.** Done in `RenderDriver`: a frame is asked for only when something changed (`_want()`), changes
+   before it share it, an animation (pings) asks for its next one from the frame, and after `destroy` none is asked
+   for again. Both engines get it (+1 B on the old bundle: 33,431 → 33,432 B). This retires stage 4 choice 10 and
+   stage 5 choice 16. Pinned in `drivers/__tests__/render-driver-frames.test.ts` and `render-and-hit.test.ts`.
+
+Already ruled, as built: two presses (select, then drag) for mouse, pen and touch; a tiny drag still makes a shape;
+Escape never clears the selection under the surface scope; loads ignore `pageId` and the facade gives the field back
+as the host set it.
+
+Unruled behaviour changes the facade brings (on the document's rules; the hub to confirm):
+
+- `select(ids)` drops ids that are not on the canvas (the old class kept them in the selection).
+- `selectAll()` selects only selectable marks (backdrops and other untracked marks are skipped).
+- `addShape` with an id that is already there replaces that shape (the old class added a second one).
+- A `removeShape` of an unknown id, a `clearAll` on an empty canvas, a `clearHistory` with no history and a
+  `clearShapesByBehavior` that matches nothing fire nothing and record no step.
+- `deleteSelected()` during a drag first settles the drag as its own step, then deletes: two steps, as `createDoodl`
+  makes them (the document refused a delete while a gesture ran; now only read-only refuses).
+- `setTool` during an open polygon drops it, as before; `canUndo()`/`canRedo()` are false and `undo()`/`redo()`
+  refused while a press runs.
+
+Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
+
+- Escape that leaves polygon vertex editing now prevents the key's default (stage 5).
+- Escape during a vertex drag cancels the drag: the polygon goes back, no step (stage 5).
+- Events follow the ruled order: shapes, state, selection if it changed, history if it changed; `shapesChange` on
+  every drag move, `stateChange` once per committed change (once at the release of a move or a resize, where it never
+  fired before).
+- A listener that throws no longer stops the other listeners or the other events of the call; the error is re-thrown
+  asynchronously.
+- Undo and redo restore the selection from around the step, and revert only their own step (host edits since stay).
+- `setShapes` keeps the selection of the marks that survive; an equal `setShapes`, `setState` or `importJSON` fires
+  nothing.
+- `addShape` keeps a non-empty host text under a text layer (the layer fills only an empty one).
+- Adding an untracked mark makes no undo step.
+- A touch the browser cancels during an open polygon keeps the polygon, without that touch's vertex.
+- The unruled items above.
+- New: `onBeforePress(event, point)`; `history: false`.
+- Frames on demand: an idle canvas no longer runs a frame loop.

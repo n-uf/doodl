@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, down, drag, make, move, press, up, useRig } from "./harness";
+import { addTwoRects, byEngine, down, drag, legacyOnly, make, move, press, up, useRig } from "./harness";
 
 useRig();
 
@@ -47,22 +47,25 @@ describe("the events of each operation, in order", () => {
   // importJSON); the ruled rows are in event-order-ruled.test.ts. The other rows stay as they are, except the
   // "deselectAll" row: with no selection it fires selectionChange today, and the ruled rule (16.1 item 7) fires
   // nothing; its ruled twin is in select-move-resize-delete.test.ts, and the row retires at stage 6.
+  // `byEngine(today, ruled)`: the facade on the document (stage 6a) runs the ruled order.
   const rows: Array<[string, (r: ReturnType<typeof make>) => void, string[]]> = [
-    ["addShape", (r) => r.doodl.addShape(rect("c")), [HISTORY, SHAPES, STATE]],
-    ["removeShape", (r) => r.doodl.removeShape("a"), [HISTORY, SHAPES, SELECTION, STATE]],
-    ["deleteSelected", (r) => r.doodl.deleteSelected(), [HISTORY, SHAPES, SELECTION, STATE]],
-    ["clearAll", (r) => r.doodl.clearAll(), [HISTORY, SHAPES, SELECTION, STATE]],
-    ["updateShapes that changes a shape", (r) => r.doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]), [HISTORY, SHAPES, STATE]],
+    ["addShape", (r) => r.doodl.addShape(rect("c")), byEngine([HISTORY, SHAPES, STATE], [SHAPES, STATE, HISTORY])],
+    ["removeShape", (r) => r.doodl.removeShape("a"), byEngine([HISTORY, SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION, HISTORY])],
+    ["deleteSelected", (r) => r.doodl.deleteSelected(), byEngine([HISTORY, SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION, HISTORY])],
+    ["clearAll", (r) => r.doodl.clearAll(), byEngine([HISTORY, SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION, HISTORY])],
+    ["updateShapes that changes a shape", (r) => r.doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]), byEngine([HISTORY, SHAPES, STATE], [SHAPES, STATE, HISTORY])],
     ["updateShapes that changes nothing", (r) => r.doodl.updateShapes([{ id: "a", updates: { x: 50 } as never }]), []],
-    ["setShapes", (r) => r.doodl.setShapes([rect("x")]), [SHAPES, SELECTION, STATE]],
-    ["setState", (r) => r.doodl.setState({ version: 1, shapes: [rect("x")] }), [SHAPES, SELECTION, STATE]],
-    ["importJSON", (r) => r.doodl.importJSON(JSON.stringify({ shapes: [rect("x")] })), [SHAPES, SELECTION, STATE]],
+    ["setShapes", (r) => r.doodl.setShapes([rect("x")]), byEngine([SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION])],
+    ["setState", (r) => r.doodl.setState({ version: 1, shapes: [rect("x")] }), byEngine([SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION])],
+    ["importJSON", (r) => r.doodl.importJSON(JSON.stringify({ shapes: [rect("x")] })), byEngine([SHAPES, SELECTION, STATE], [SHAPES, STATE, SELECTION])],
     ["setShapesByBehavior", (r) => r.doodl.setShapesByBehavior("backdrop", [rect("x")]), [SHAPES, STATE]],
-    ["clearShapesByBehavior", (r) => r.doodl.clearShapesByBehavior("backdrop"), [SHAPES, STATE]],
+    // (ruled: with no backdrop shape there is nothing to clear, and an equal sync fires nothing; 15 item 2)
+    ["clearShapesByBehavior", (r) => r.doodl.clearShapesByBehavior("backdrop"), byEngine([SHAPES, STATE], [])],
     ["select", (r) => r.doodl.select(["b"]), [SELECTION]],
     ["selectAll", (r) => r.doodl.selectAll(), [SELECTION]],
     ["deselectAll", (r) => r.doodl.deselectAll(), [SELECTION]],
-    ["clearHistory", (r) => r.doodl.clearHistory(), [HISTORY]],
+    // (ruled: the history is already empty, so clearing it changes nothing and fires nothing)
+    ["clearHistory", (r) => r.doodl.clearHistory(), byEngine([HISTORY], [])],
     ["setTool", (r) => r.doodl.setTool("rect"), ["toolChange"]],
     ["setStyle", (r) => r.doodl.setStyle({ stroke: "#000" }), ["styleChange"]],
     ["setTextStyle (a change)", (r) => r.doodl.setTextStyle({ fontSize: 30 }), ["textStyleChange"]],
@@ -90,7 +93,7 @@ describe("the events of each operation, in order", () => {
   // TODAY. Retires at stage 6: an undo or a redo fires selectionChange on every call, and historyChange first.
   // Ruled (section 8.1 "Undo restores the selection from before", section 14 order): shapesChange, stateChange,
   // then selectionChange only if the selection changed, then historyChange; see event-order-ruled.test.ts.
-  test("TODAY (retires at stage 6): undo and redo: historyChange, shapesChange, selectionChange, stateChange", () => {
+  legacyOnly("TODAY (retires at stage 6): undo and redo: historyChange, shapesChange, selectionChange, stateChange", () => {
     const rig = ready();
     rig.doodl.addShape(rect("c"));
     rig.log.clear();
@@ -121,12 +124,15 @@ describe("a drag with Select", () => {
     expect(log.names()).toEqual([SHAPES, SHAPES, SHAPES]);
     expect(doodl.canUndo()).toBe(false); // no step until the pointer goes up
     up(130, 120);
-    expect(log.names()).toEqual([SHAPES, SHAPES, SHAPES, SHAPES, HISTORY]);
+    // (ruled, section 14 item 1: one stateChange at the release; event-order-ruled.test.ts)
+    expect(log.names()).toEqual(
+      byEngine([SHAPES, SHAPES, SHAPES, SHAPES, HISTORY], [SHAPES, SHAPES, SHAPES, SHAPES, STATE, HISTORY])
+    );
     expect(log.events.at(-1)).toEqual({ name: HISTORY, canUndo: true, canRedo: false });
   });
 
   // TODAY. Retires at stage 6 (section 14 item 1: stateChange fires once, at the end of a move or a resize).
-  test("TODAY (retires at stage 6): stateChange never fires for a move or a resize: a host that saves on stateChange does not see them", () => {
+  legacyOnly("TODAY (retires at stage 6): stateChange never fires for a move or a resize: a host that saves on stateChange does not see them", () => {
     const { doodl, canvas, log } = ready();
     drag(canvas, [100, 90], [130, 120]); // move
     drag(canvas, [180, 160], [200, 180]); // resize (the selection's bottom-right handle moved with the shape)
@@ -169,7 +175,7 @@ describe("when an event fires, and what the instance already says", () => {
 
   // TODAY. Retires at stage 6 (section 14 items 2 and 3): canUndo() is false inside shapesChange of a finished
   // drawing, and the order is shapes, state, selection with historyChange before them all.
-  test("TODAY (retires at stage 6): in shapesChange, selectionChange and stateChange the instance already holds the new state (canUndo() not yet)", () => {
+  legacyOnly("TODAY (retires at stage 6): in shapesChange, selectionChange and stateChange the instance already holds the new state (canUndo() not yet)", () => {
     const { doodl, canvas } = make({ initialTool: "rect" });
     const seen: string[] = [];
     doodl.on("shapesChange", () => seen.push(`shapes:${doodl.getShapes().length}:undo=${doodl.canUndo()}`));
@@ -183,7 +189,7 @@ describe("when an event fires, and what the instance already says", () => {
   });
 
   // TODAY. Retires at stage 6 (section 14 item 2).
-  test("TODAY (retires at stage 6): historyChange of an undo fires before the shapes are put back: a handler reading getShapes sees the shapes as they were", () => {
+  legacyOnly("TODAY (retires at stage 6): historyChange of an undo fires before the shapes are put back: a handler reading getShapes sees the shapes as they were", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
     let seenInHistoryChange: string[] = [];
@@ -211,7 +217,7 @@ describe("when an event fires, and what the instance already says", () => {
   });
 
   // TODAY. Retires at stage 6 (section 14 item 9: each listener on its own, the error re-thrown asynchronously).
-  test("TODAY (retires at stage 6): a listener that throws stops the call: the error reaches the caller, later listeners and later events of the call do not run, the change is already made", () => {
+  legacyOnly("TODAY (retires at stage 6): a listener that throws stops the call: the error reaches the caller, later listeners and later events of the call do not run, the change is already made", () => {
     const { doodl, log } = make();
     doodl.on("shapesChange", () => {
       throw new Error("boom");
