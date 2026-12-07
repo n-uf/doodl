@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createAnnotationDocument } from "../annotation-document";
-import { addMarks, fakeView, ids, makeDoc, rect, record } from "./helpers";
+import { addMarks, collectReportedErrors, fakeView, ids, makeDoc, rect, record } from "./helpers";
 
 describe("events fire once per transaction", () => {
   it("a three-mark, two-page transaction: shapesChange per page, one change, one selectionChange, one historyChange", () => {
@@ -77,7 +77,13 @@ describe("events fire once per transaction", () => {
     doc.on("toolChange", () => {
       heard++;
     });
-    expect(() => doc.setTool("rect")).toThrow("listener");
+    const reported = collectReportedErrors();
+    try {
+      expect(() => doc.setTool("rect")).not.toThrow();
+      expect((reported.errors[0] as Error).message).toBe("listener");
+    } finally {
+      reported.restore();
+    }
     expect(heard).toBe(1);
     expect(doc.tool).toBe("rect");
   });

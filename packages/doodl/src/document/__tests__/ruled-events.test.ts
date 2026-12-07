@@ -9,8 +9,8 @@
  *
  * Listeners are isolated (item 9): each is called on its own; an error is re-thrown asynchronously (`reportError`,
  * or `queueMicrotask` where that is missing); nothing is thrown to the caller and no other listener or event is
- * skipped. Today the first error is rethrown to the caller after all the events: `listener-errors.test.ts` (its
- * tests marked TODAY retire at stage 2). The ruled test below is a `test.fails` until stage 2 flips it.
+ * skipped. This holds since engine stage 2 (the tests below were `it.fails` before it); the old rule's tests in
+ * `listener-errors.test.ts` were rewritten to it.
  * See facade-parity/RULED.md.
  */
 
@@ -96,7 +96,7 @@ describe("inside any handler the document already shows the new state", () => {
 });
 
 describe("listeners are isolated", () => {
-  it.fails("a throwing listener throws nothing to the caller, skips no other listener or event, and its error is re-thrown asynchronously (flips at stage 2)", async () => {
+  it("a throwing listener throws nothing to the caller, skips no other listener or event, and its error is re-thrown asynchronously", async () => {
     const reported: unknown[] = [];
     vi.stubGlobal("reportError", (error: unknown) => reported.push(error));
     try {
@@ -138,7 +138,7 @@ describe("listeners are isolated", () => {
     }
   });
 
-  it.fails("a throwing undo listener throws nothing to the caller and still emits historyChange and historyApplied (flips at stage 2)", () => {
+  it("a throwing undo listener throws nothing to the caller and still emits historyChange and historyApplied", () => {
     vi.stubGlobal("reportError", () => undefined);
     try {
       const { doc } = makeDoc();
