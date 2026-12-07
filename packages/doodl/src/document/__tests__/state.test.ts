@@ -150,11 +150,13 @@ describe("loading a state", () => {
     expect(multi.pageOf("b")).toBe("2");
   });
 
-  it("a mark for a page that is not defined is not loaded, and is counted", () => {
+  it("a mark for a page that is not defined is held, not drawn, and is counted", () => {
     const { doc } = makeDoc();
     const result = doc.setState({ version: 1, shapes: [{ ...rect("x"), pageId: "nope" }, { ...rect("a"), pageId: "1" }] });
     expect(result.unplaced).toBe(1);
     expect(ids(doc.getAllShapes())).toEqual(["a"]);
+    expect(doc.getShape("x")).toBeUndefined();
+    expect(doc.undoCount).toBe(0);
   });
 
   it("reads like Doodl: invalid marks are dropped and counted, a newer file is refused, a load makes no entry", () => {
