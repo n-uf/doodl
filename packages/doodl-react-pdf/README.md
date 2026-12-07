@@ -73,8 +73,10 @@ iOS has the same version numbers):
 | `ReadableStream` async iteration (`values()`, `Symbol.asyncIterator`)   | 27           |
 
 pdf.js also uses built-ins that it checks for itself (`Float16Array`,
-`ImageDecoder`) or reaches only for form fields (iterator helpers). They are
-not in the table.
+`ImageDecoder`) or reaches only for forms, annotation editing or a custom range
+transport (iterator helpers). They are not in the table, and neither are
+built-ins that Safari 17.4 already has (`AbortSignal.any`,
+`ArrayBuffer.prototype.transferToFixedLength`, `Set.prototype.intersection`).
 
 An app that must run on an older Safari needs two things:
 
@@ -121,12 +123,12 @@ been checked.
 `pdfjs-dist` 5.7 also ships a `legacy` build (`pdfjs-dist/legacy/build/pdf.mjs`
 and `pdf.worker.mjs`) that carries its own copies of most of these built-ins:
 `Promise.withResolvers`, `Promise.try`, `URL.parse`, the `Uint8Array` base64 and
-hex methods, the `Map` and `WeakMap` methods and `Math.sumPrecise`. It does not
-cover two, so you still polyfill them on the page and in the worker: `Blob` and
-`Response` `bytes`, and `ReadableStream` async iteration (the page reads text
-with `for await`, so without it the text layer stays empty). pdf.js names Safari
-18 and newer as the legacy build's Safari target, so on its own it does not
-reach older versions.
+hex methods, `Blob` and `Response` `bytes`, the `Map` and `WeakMap` methods and
+`Math.sumPrecise`. It does not cover one, so you still polyfill it on the page
+and in the worker: `ReadableStream` async iteration (the page reads text with
+`for await`, so without it the text layer stays empty). pdf.js's FAQ lists
+Safari 18 and newer as supported for the legacy build, so on its own it is not
+known to reach older versions.
 
 `react-pdf` 10.4 has no option for it: it imports the bare `pdfjs-dist`. To use
 the legacy build, alias `pdfjs-dist` to `pdfjs-dist/legacy/build/pdf.mjs` in
@@ -139,7 +141,8 @@ not give you the legacy one. We have not tried this setup.
 ### Safari text selection
 
 Safari reads only `-webkit-user-select` until it supports unprefixed
-`user-select` (27.3 per MDN, checked 2026-12-07). In the next release the text
+`user-select` (macOS Safari 27.3 per MDN, checked 2026-12-07; MDN lists only the
+prefixed property for iOS). In the next release the text
 marker sets `-webkit-user-select: text` on its container while it is enabled,
 and puts back the value the container had before when it is disabled. A host
 needs to do nothing.
