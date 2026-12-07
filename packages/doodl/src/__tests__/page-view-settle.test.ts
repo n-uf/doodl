@@ -279,6 +279,21 @@ describe("a vertex drag goes on with the same vertex", () => {
     expect(doc.gesture).toBeNull();
     window.dispatchEvent(pointerEvent("pointerup", 120, 90));
   });
+
+  it("the polygon removed mid-drag and the pointer lifting with no move after it: no vertex editing left", () => {
+    const { doc, canvas, view } = mountView({ size: { width: 200, height: 120 } });
+    const mods = { shift: false, ctrl: false, alt: false };
+    doc.setPageShapes("p", [polygon()]);
+    doc.select(["poly"]);
+    canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+    down(canvas, 120, 90);
+    move(125, 95);
+    doc.setPageShapes("p", [rect("n", 1, 1, 5, 5)]);
+    up(125, 95); // no move after the sync
+    expect(doc.gesture).toBeNull();
+    expect(view.handleKey("Escape", mods)).toBe(false);
+    expect(marks(doc).map((s) => s.id)).toEqual(["n"]);
+  });
 });
 
 describe("what a sync does not settle", () => {
