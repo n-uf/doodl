@@ -127,6 +127,8 @@ describe("develop-all-kinds.json: today's exportJSON writes it again, byte for b
     expect(doodl.importJSON(file(NAME))).toEqual({ version: 1, dropped: 0 });
     expect(JSON.parse(JSON.stringify(doodl.getShapes()))).toEqual(parsed(NAME).shapes);
     expect(doodl.getShapes().map((s) => s.id)).toEqual(GOLDEN_SHAPES.map((s) => s.id));
+    // TODAY order, retires at stage 6: ruled (section 14) is shapesChange, stateChange, and selectionChange only if
+    // the selection changed (here it did not: [shapesChange, stateChange]); see event-order-ruled.test.ts, RULED.md
     expect(log.names()).toEqual(["shapesChange", "selectionChange", "stateChange"]);
   });
 
