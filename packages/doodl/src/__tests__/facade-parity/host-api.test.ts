@@ -306,3 +306,21 @@ describe("behaviour presets", () => {
     expect(ids(doodl)).toEqual(["a"]);
   });
 });
+
+describe("a host's pageId", () => {
+  const pageIdOf = (doodl: ReturnType<typeof make>["doodl"]): unknown => doodl.getAllShapes()[0]?.pageId;
+
+  test("comes back as the host last set it, through setShapes and updateShape", () => {
+    const { doodl } = make();
+    doodl.setShapes([rect("a", 10, { pageId: "p1" })]);
+    expect(pageIdOf(doodl)).toBe("p1");
+    doodl.setShapes([rect("a")]);
+    expect(pageIdOf(doodl)).toBeUndefined();
+    doodl.setShapes([rect("a", 10, { pageId: "p2" })]);
+    expect(pageIdOf(doodl)).toBe("p2");
+    doodl.updateShape("a", { pageId: "p3" } as never);
+    expect(pageIdOf(doodl)).toBe("p3");
+    expect(doodl.getShapes()[0]?.pageId).toBe("p3");
+    expect(doodl.getState().shapes[0]?.pageId).toBe("p3");
+  });
+});
