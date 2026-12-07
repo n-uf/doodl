@@ -54,11 +54,13 @@ URL without mutating global state.
 
 The latest Chrome, Edge, Firefox and Safari, as for `react-pdf` and pdf.js.
 
-Without polyfills the floor is Safari and iOS 27. The pdf.js 5.7 build that
-`react-pdf` 10.4 loads calls newer JavaScript built-ins without checking that
-they exist. On an older browser a PDF then fails to open, or its text layer
-stays empty. The first Safari version with each built-in (from MDN's
-compatibility data, checked 2026-12-07; iOS has the same version numbers):
+Without polyfills the floor is Safari and iOS 27. `pdfjs-dist` 5.7.284 (the
+non-legacy build, which the doodl studio uses through a package override) calls
+newer JavaScript built-ins without checking that they exist. On an older browser
+a PDF then fails to open, or its text layer stays empty. `react-pdf` 10.4 on its
+own installs `pdfjs-dist` 5.4.296, which has not been checked. The first Safari
+version with each built-in (from MDN's compatibility data, checked 2026-12-07;
+iOS has the same version numbers):
 
 | Built-in                                                                | First Safari |
 | ----------------------------------------------------------------------- | ------------ |
