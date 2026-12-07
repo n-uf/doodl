@@ -29,8 +29,11 @@ const MAX_PATH_CACHE_SIZE = 500;
 /**
  * Generate cache key for a marker path
  * Uses rounded values for stability across frames. The settings that shape a
- * path are part of the key, so two documents with different marker settings
- * never share a path, and a change of settings never reads an old one.
+ * path are part of the key, so a change of those settings never reads an old
+ * path. The layer rect is rounded to 0.5 px in the key while the path is built
+ * from the exact rect, so two looks (glowExpand or centerInset closer than
+ * about 0.5 px) can share a glow or center path within that rounding, off by
+ * at most 0.25 px.
  */
 function getPathCacheKey(
   s: MarkerSettings,
@@ -48,7 +51,7 @@ function getPathCacheKey(
   const rh = Math.round(height * 2) / 2;
   // The settings that shape a path (the opacities do not). glowExpand and centerInset are
   // left out on purpose: buildMarkerPath does not read them, they only move the rect it is
-  // given, and the rect is in the key.
+  // given, and the rect is in the key (rounded to 0.5 px, see above).
   const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio}`;
   return `${look};${rx},${ry},${rw},${rh},${seed},${waveIntensity.toFixed(1)}`;
 }
