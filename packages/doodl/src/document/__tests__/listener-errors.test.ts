@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { addMarks, fakeView, makeDoc, record, rect } from "./helpers";
 
+// TODAY'S RULE: the first listener error is rethrown to the caller after every event was delivered. The ruling
+// (n-uf/doodl#95, section 14 item 9) changes it: nothing is thrown to the caller, each error is re-thrown
+// asynchronously. The three tests below that expect a synchronous throw retire at stage 2, which flips the ruled
+// `it.fails` in ruled-events.test.ts. That every event is delivered and the state kept stays true.
 describe("a throwing listener never drops the rest of a commit's events", () => {
-  it("delivers every event, rethrows the first error once, keeps the state", () => {
+  it("TODAY (retires at stage 2): delivers every event, rethrows the first error once, keeps the state", () => {
     const { doc } = makeDoc();
     const events = record(doc, ["shapesChange", "change", "selectionChange", "historyChange"]);
     let secondShapesListenerRan = 0;
@@ -38,7 +42,7 @@ describe("a throwing listener never drops the rest of a commit's events", () => 
     expect(doc.canUndo()).toBe(true);
   });
 
-  it("a throwing selectionChange listener does not skip the activePageChange", () => {
+  it("TODAY (retires at stage 2): a throwing selectionChange listener does not skip the activePageChange", () => {
     const { doc } = makeDoc();
     addMarks(doc, [["2", rect("a2")]]);
     const events = record(doc, ["activePageChange"]);
@@ -50,7 +54,7 @@ describe("a throwing listener never drops the rest of a commit's events", () => 
     expect(doc.getSelection().ids).toEqual(["a2"]);
   });
 
-  it("a throwing undo listener still emits historyChange and historyApplied", () => {
+  it("TODAY (retires at stage 2): a throwing undo listener still emits historyChange and historyApplied", () => {
     const { doc } = makeDoc();
     addMarks(doc, [["1", rect("a")]]);
     const events = record(doc, ["historyChange", "historyApplied"]);

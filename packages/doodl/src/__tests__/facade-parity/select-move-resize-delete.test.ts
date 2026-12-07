@@ -11,6 +11,10 @@
  * Added here: what each kind of shape does when it is moved and resized, the
  * select rules (which press selects, which drags), the `select` / `selectAll`
  * / `deselectAll` calls, and every way to delete.
+ *
+ * TODAY, retires at stage 6: the `log.names()` lists below that put `historyChange`
+ * first, or `selectionChange` before `stateChange`, pin the old event order (ruled in
+ * `event-order-ruled.test.ts`, section 14; RULED.md). The step counts and the shapes stay.
  */
 
 import { describe, expect, test } from "vitest";
