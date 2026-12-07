@@ -1,0 +1,53 @@
+name: Perf
+
+# The e2e tests whose titles start with "perf: " (doodl-notes: the idle cost of the animated page, at DPR 1 and 2).
+# They time a page that repaints by itself and flaked on shared runners, so they do not gate pull requests: the PR
+# browser job skips them (they need DOODL_PERF=1) and this job runs them every day instead. A red run here is the
+# signal (the failed step and its annotation); it opens no issue and sends nothing.
+# Locally: `pnpm --filter @n-uf/doodl-notes test:perf`.
+
+on:
+  schedule:
+    # Daily, 04:17 UTC (scheduled runs use the default branch).
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    name: perf tests (doodl-notes)
+    # Same runner as the browser job in ci.yml (see the pin note there).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # No build step: the e2e config reads the core from its source, as in the browser job.
+      - name: Install Chromium (headless shell)
+        run: pnpm --filter @n-uf/doodl-react exec playwright install --with-deps --only-shell chromium
+
+      # The verbose reporter lists each test; the measured figures are printed as "idle animated.html dpr<N>: ...".
+      - name: Perf tests (doodl-notes)
+        run: pnpm --filter @n-uf/doodl-notes test:perf --reporter=verbose
+
+      - name: Say what failed
+        if: failure()
+        run: |
+          echo "::error title=Perf tests failed::doodl-notes idle cost on the animated page is over its limit (or the run broke). See the 'Perf tests (doodl-notes)' step for the measured figures."
+          echo "### Perf tests failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "The doodl-notes idle-cost tests on the animated page (DPR 1 and 2) failed. The figures are in the \`Perf tests (doodl-notes)\` step log. Re-run with workflow_dispatch to see whether it repeats." >> "$GITHUB_STEP_SUMMARY"
