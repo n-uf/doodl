@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, byEngine, flipsAt6, legacyOnly, make, press, shape, useRig } from "./harness";
+import { addTwoRects, byEngine, flipsAt6, legacyOnly, make, press, shape, tap, useRig } from "./harness";
 
 useRig();
 
@@ -177,6 +177,18 @@ describe("undo and redo", () => {
     expect(ids(doodl)).toEqual(["a"]);
     doodl.setReadOnly(false);
     expect(doodl.undo()).toBe(true);
+  });
+
+  test("a polygon open between clicks: the old class undoes and keeps the polygon; the facade refuses, and canUndo() says so", () => {
+    const { doodl, canvas } = make();
+    doodl.addShape(rect("a"));
+    doodl.setTool("polygon");
+    tap(canvas, 100, 100);
+    tap(canvas, 200, 100);
+    expect(doodl.canUndo()).toBe(byEngine(true, false));
+    expect(doodl.undo()).toBe(byEngine(true, false));
+    expect(press(document.body, "z", { ctrlKey: true })).toBe(false);
+    expect(ids(doodl)).toEqual(byEngine([], ["a"]));
   });
 });
 
