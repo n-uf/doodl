@@ -14,6 +14,7 @@ import { createPolygonShape } from "../shapes/polygon/types";
 import type { DrawTool } from "../tools";
 import { isDeletable, isSelectable, isTracked } from "../types/behavior";
 import type { Bounds, Point } from "../types/geometry";
+import type { ShapeUpdate } from "../types/state";
 import { DEFAULT_SHAPE_STYLE, type ShapeStyle } from "../types/style";
 import { runDocumentCommand } from "./document-commands";
 import {
@@ -900,6 +901,33 @@ export class AnnotationDocument {
       record,
       assignId: record,
     }).changed;
+  }
+
+  /**
+   * Update several marks, on any pages, as ONE transaction (a style bar restyling a
+   * selection, a text edit): one history entry, one `shapesChange` per touched page
+   * and one `change`; the selection stays. Each update is merged into the mark as it
+   * stands, so updates of one id apply in order. An unknown id is skipped, an update
+   * cannot change a mark's id, type or page, and a call that changes no mark makes no
+   * entry and fires nothing (the result is null, as it is for a read-only document).
+   * Only tracked marks make an entry. The document does no bounds policy and reads no
+   * text layer: a caller that needs either passes the finished mark as the update.
+   */
+  updateShapes(
+    updates: readonly ShapeUpdate[],
+    options: TransactOptions & { label?: string } = {}
+  ): DocumentTransaction | null {
+    return this.transact(
+      options.label ?? "Update",
+      (tx) => {
+        for (const { id, updates: patch } of updates) {
+          const base = tx.get(id);
+          if (!base) continue;
+          tx.update({ ...base, ...patch, id, type: base.type, pageId: base.pageId } as DrawShape);
+        }
+      },
+      options
+    );
   }
 
   /** Remove the selected marks that may be deleted, across pages, as one transaction. */
