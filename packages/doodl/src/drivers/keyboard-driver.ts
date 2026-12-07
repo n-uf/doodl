@@ -405,16 +405,14 @@ export class KeyboardDriver {
 
   private _detectCommand(e: KeyboardEvent): KeyboardCommand | null {
     const isCtrl = e.ctrlKey || e.metaKey;
-    // With Shift held most layouts report "Z", not "z".
-    const letter = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
     // Undo: Ctrl+Z (without Shift)
-    if (isCtrl && letter === "z" && !e.shiftKey) {
+    if (isCtrl && e.key === "z" && !e.shiftKey) {
       return "undo";
     }
 
     // Redo: Ctrl+Shift+Z or Ctrl+Y
-    if ((isCtrl && letter === "z" && e.shiftKey) || (isCtrl && letter === "y")) {
+    if ((isCtrl && e.key === "z" && e.shiftKey) || (isCtrl && e.key === "y")) {
       return "redo";
     }
 
