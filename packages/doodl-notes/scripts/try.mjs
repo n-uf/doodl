@@ -29,6 +29,20 @@ const outDir = join(root, "node_modules/.cache/doodl-notes-try");
 
 export const PORTS = [5320, 5321, 5322, 5323, 5324, 5325, 5326, 5327, 5328, 5329];
 
+/**
+ * Test switch of engine stage 6a: with `DOODL_FACADE=next` the bundles get the core's entry with `createDoodl` on the
+ * facade on the document (`createDoodlNext`, the core's `notes-core-entry.ts`) for `@n-uf/doodl`, so the e2e suite runs
+ * the overlay on it before stage 6b swaps `createDoodl` itself. Goes with 6b.
+ */
+const NEXT_FACADE = process.env.DOODL_FACADE === "next";
+const nextFacadeEntry = join(root, "..", "doodl", "src", "__tests__", "facade-parity", "notes-core-entry.ts");
+const nextFacadePlugin = {
+  name: "doodl-next-facade",
+  setup(build) {
+    build.onResolve({ filter: /^@n-uf\/doodl$/ }, () => ({ path: nextFacadeEntry }));
+  },
+};
+
 async function bundle(name, entry, minify) {
   await build({
     entry: { [name]: entry },
@@ -43,6 +57,7 @@ async function bundle(name, entry, minify) {
     silent: true,
     config: false,
     noExternal: [/.*/],
+    esbuildPlugins: NEXT_FACADE ? [nextFacadePlugin] : [],
     esbuildOptions(options) {
       // Bundle the core from its TypeScript source: no `pnpm build` of the core first.
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
