@@ -6,6 +6,8 @@
  * through every render signature.
  */
 
+import type { MarkerSettings } from "../../text-highlight/render";
+
 export interface ShapeRenderContext {
   /** When true, axis-aligned rects snap to device pixels */
   enablePixelSnapping: boolean;
@@ -17,6 +19,11 @@ export interface ShapeRenderContext {
    * outside a render (an export) sees none.
    */
   minStrokePx?: number;
+  /**
+   * The marker look of the document being drawn (its own settings, set by its view
+   * for each render). Unset: the page-wide default (`setMarkerSettings`).
+   */
+  markerSettings?: MarkerSettings;
 }
 
 const DEFAULT_SHAPE_RENDER_CONTEXT: ShapeRenderContext = {

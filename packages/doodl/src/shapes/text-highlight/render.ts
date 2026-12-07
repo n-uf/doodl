@@ -13,6 +13,7 @@
 
 import type { Bounds } from "../../types/geometry";
 import { mapBlendMode } from "../common/utils/canvas";
+import { getShapeRenderContext } from "../common/utils/render-context";
 import type { TextHighlightShape } from "./types";
 
 // =============================================================================
@@ -27,9 +28,12 @@ const MAX_PATH_CACHE_SIZE = 500;
 
 /**
  * Generate cache key for a marker path
- * Uses rounded values for stability across frames
+ * Uses rounded values for stability across frames. The settings that shape a
+ * path are part of the key, so two documents with different marker settings
+ * never share a path, and a change of settings never reads an old one.
  */
 function getPathCacheKey(
+  s: MarkerSettings,
   x: number,
   y: number,
   width: number,
@@ -42,13 +46,16 @@ function getPathCacheKey(
   const ry = Math.round(y * 2) / 2;
   const rw = Math.round(width * 2) / 2;
   const rh = Math.round(height * 2) / 2;
-  return `${rx},${ry},${rw},${rh},${seed},${waveIntensity.toFixed(1)}`;
+  // The four settings buildMarkerPath reads (the opacities and the glow do not shape a path)
+  const look = `${s.edgeSegments},${s.waveAmplitude},${s.endTaper},${s.capsuleRatio}`;
+  return `${look};${rx},${ry},${rw},${rh},${seed},${waveIntensity.toFixed(1)}`;
 }
 
 /**
  * Get a cached Path2D or create a new one
  */
 function getCachedPath(
+  s: MarkerSettings,
   x: number,
   y: number,
   width: number,
@@ -56,12 +63,12 @@ function getCachedPath(
   seed: number,
   waveIntensity: number
 ): Path2D {
-  const key = getPathCacheKey(x, y, width, height, seed, waveIntensity);
+  const key = getPathCacheKey(s, x, y, width, height, seed, waveIntensity);
 
   let path = pathCache.get(key);
   if (!path) {
     path = new Path2D();
-    buildMarkerPath(path, x, y, width, height, seed, waveIntensity);
+    buildMarkerPath(s, path, x, y, width, height, seed, waveIntensity);
 
     // FIFO eviction if the cache is full (a hit does not refresh its key)
     if (pathCache.size >= MAX_PATH_CACHE_SIZE) {
@@ -193,6 +200,9 @@ export function renderTextHighlight(
   }
 
   const baseOpacity = shape.style.fillOpacity ?? 0.4;
+  // The settings of the document being drawn (set by its view for each render),
+  // else the page-wide default
+  const settings = getShapeRenderContext().markerSettings ?? markerSettings;
 
   // Draw each highlight rect with marker effect
   for (let i = 0; i < shape.rects.length; i++) {
@@ -200,7 +210,7 @@ export function renderTextHighlight(
     // Use deterministic seed based on position for consistent randomization
     const seed = rect.x * 1000 + rect.y * 100 + rect.width + i;
 
-    renderMarkerHighlight(ctx, rect, fillColor, baseOpacity, seed);
+    renderMarkerHighlight(ctx, settings, rect, fillColor, baseOpacity, seed);
   }
 
   ctx.restore();
@@ -215,13 +225,13 @@ export function renderTextHighlight(
  */
 function renderMarkerHighlight(
   ctx: CanvasRenderingContext2D,
+  s: MarkerSettings,
   rect: Bounds,
   color: string,
   opacity: number,
   seed: number
 ): void {
   const { x, y, width, height } = rect;
-  const s = markerSettings;
 
   // Skip tiny rects
   if (width < 2 || height < 2) return;
@@ -235,6 +245,7 @@ function renderMarkerHighlight(
     ctx.globalAlpha = opacity * s.glowOpacity;
     ctx.fillStyle = color;
     const glowPath = getCachedPath(
+      s,
       x - expand,
       y - expand,
       width + expand * 2,
@@ -246,12 +257,13 @@ function renderMarkerHighlight(
 
     // Layer 2: Main marker body
     ctx.globalAlpha = opacity * s.mainOpacity;
-    const mainPath = getCachedPath(x, y, width, height, seed, 1.0);
+    const mainPath = getCachedPath(s, x, y, width, height, seed, 1.0);
     ctx.fill(mainPath);
 
     // Layer 3: Center intensity
     ctx.globalAlpha = opacity * s.centerOpacity;
     const centerPath = getCachedPath(
+      s,
       x + inset * 0.5,
       y + inset,
       width - inset,
@@ -267,6 +279,7 @@ function renderMarkerHighlight(
     ctx.fillStyle = color;
     drawMarkerPath(
       ctx,
+      s,
       x - expand,
       y - expand,
       width + expand * 2,
@@ -279,7 +292,7 @@ function renderMarkerHighlight(
     // Layer 2: Main marker body
     ctx.globalAlpha = opacity * s.mainOpacity;
     ctx.fillStyle = color;
-    drawMarkerPath(ctx, x, y, width, height, seed, 1.0);
+    drawMarkerPath(ctx, s, x, y, width, height, seed, 1.0);
     ctx.fill();
 
     // Layer 3: Center intensity (narrower, slightly higher opacity)
@@ -287,6 +300,7 @@ function renderMarkerHighlight(
     ctx.fillStyle = color;
     drawMarkerPath(
       ctx,
+      s,
       x + inset * 0.5,
       y + inset,
       width - inset,
@@ -303,6 +317,7 @@ function renderMarkerHighlight(
  * onto the current path of a context (direct drawing, see `drawMarkerPath`)
  */
 function buildMarkerPath(
+  s: MarkerSettings,
   path: Path2D | CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -311,7 +326,6 @@ function buildMarkerPath(
   seed: number,
   waveIntensity: number
 ): void {
-  const s = markerSettings;
   const capsuleRadius = Math.min(height * s.capsuleRatio, width * 0.2, 6);
   const taper = height * s.endTaper * waveIntensity;
 
@@ -389,6 +403,7 @@ function buildMarkerPath(
  */
 function drawMarkerPath(
   ctx: CanvasRenderingContext2D,
+  s: MarkerSettings,
   x: number,
   y: number,
   width: number,
@@ -397,7 +412,7 @@ function drawMarkerPath(
   waveIntensity: number
 ): void {
   ctx.beginPath();
-  buildMarkerPath(ctx, x, y, width, height, seed, waveIntensity);
+  buildMarkerPath(s, ctx, x, y, width, height, seed, waveIntensity);
 }
 
 // =============================================================================
