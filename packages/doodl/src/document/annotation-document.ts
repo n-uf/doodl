@@ -603,13 +603,13 @@ export class AnnotationDocument {
 
   private placeHeld(pageId: PageId): void {
     if (this.held.size === 0) return;
-    const place: DrawShape[] = [...(this.held.get(pageId) ?? [])];
-    this.held.delete(pageId);
-    const pageless = this.held.get("");
-    if (pageless && this.knownPageIds().length === 1) {
-      place.push(...pageless);
-      this.held.delete("");
-    }
+    // a one-page document takes every held mark, whatever page it named
+    const place: DrawShape[] =
+      this.knownPageIds().length === 1
+        ? [...this.held.values()].flat()
+        : [...(this.held.get(pageId) ?? [])];
+    if (this.knownPageIds().length === 1) this.held.clear();
+    else this.held.delete(pageId);
     if (place.length === 0) return;
     const have = new Set(this.getPageShapes(pageId).map((s) => s.id));
     const fresh = place.filter((s) => !have.has(s.id));
@@ -721,8 +721,10 @@ export class AnnotationDocument {
    * invalid marks are dropped (and warned about), a file from a newer doodl throws a
    * `StateError`, and the bounds policy is not applied.
    *
-   * Each mark goes to the page its `pageId` names; a mark without one goes to
-   * `options.pageId`, else to the only page of a one-page document. A mark whose page is
+   * A document with exactly one page puts every mark on it, whatever `pageId` the file
+   * names (a file saved from several pages shows all its marks on the one page).
+   * Otherwise each mark goes to the page its `pageId` names; a mark without one goes to
+   * `options.pageId`. A mark whose page is
    * not defined here, or that has no page to go to, is held (counted in `unplaced`): it
    * is not drawn, not selectable and not in the history, `definePage` places it when its
    * page is defined, and `getState` writes it back as it was loaded. A load replaces the
@@ -774,7 +776,9 @@ export class AnnotationDocument {
       const named = (shape as { pageId?: unknown }).pageId;
       const pid =
         typeof named === "string" || typeof named === "number" ? toPageId(named) : fallback;
-      if (pid !== undefined && known.includes(pid)) into(loaded, pid, shape);
+      // a one-page document puts every mark on its page, whatever page the file names
+      if (only !== undefined) into(loaded, only, shape);
+      else if (pid !== undefined && known.includes(pid)) into(loaded, pid, shape);
       else {
         // no page to be on yet: kept, placed when `definePage` defines it, written back as it is
         into(held, pid ?? "", shape);

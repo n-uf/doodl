@@ -53,6 +53,28 @@ describe("marks with no page to be on are held", () => {
     expect(saved(doc)[0]).not.toHaveProperty("pageId");
   });
 
+  it("a one-page document puts every mark on its page, whatever pageId the file names", () => {
+    const first = makeDoc().doc;
+    addMarks(first, [["1", rect("a")], ["2", rect("b", 40)], ["3", rect("c", 70)]]);
+    const file = first.exportJSON();
+    expect(saved(first).map((s) => s.pageId)).toEqual(["1", "2", "3"]);
+
+    const one = createAnnotationDocument({ pages: [{ id: "main", width: 100, height: 100 }], warn: () => {} });
+    expect(JSON.parse(JSON.stringify(one.importJSON(file)))).toEqual({ version: 1, dropped: 0, unplaced: 0 });
+    expect(ids(one.getPageShapes("main"))).toEqual(["a", "b", "c"]);
+    expect(one.getPageShapes("main").every((s) => s.pageId === "main")).toBe(true);
+    // and it saves as a one-page file
+    expect(saved(one).every((s) => !("pageId" in s))).toBe(true);
+  });
+
+  it("marks held while no page was defined go to the page that makes it a one-page document", () => {
+    const doc = createAnnotationDocument({ warn: () => {} });
+    expect(doc.setState({ version: 1, shapes: [on("x", "p"), on("y", "q"), rect("z")] }).unplaced).toBe(3);
+    doc.definePage("only", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("only"))).toEqual(["x", "y", "z"]);
+    expect(saved(doc).map((s) => s.id)).toEqual(["x", "y", "z"]);
+  });
+
   it("a mark that names no page stays held when the document has several pages", () => {
     const doc = createAnnotationDocument({ warn: () => {} });
     doc.definePage("a", { width: 100, height: 100 });
