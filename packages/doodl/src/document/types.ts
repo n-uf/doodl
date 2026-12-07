@@ -331,7 +331,9 @@ export interface DocumentPingOptions {
  *
  * **Listeners.** Each is called on its own. One that throws stops no other listener and
  * no later event, and the call that caused the change returns normally; the error is
- * reported with `reportError` (a throwing microtask where there is none).
+ * reported with `reportError` (a throwing microtask where there is none). As in the
+ * DOM, a listener removed by an earlier listener of the same event is not called in
+ * it, and a listener added during an event is not called for that event.
  */
 export interface DocumentEvents {
   /** Once per commit per page. Never during a gesture. */

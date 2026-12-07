@@ -555,7 +555,9 @@ export class AnnotationDocument {
   /**
    * Call every listener of an event, each on its own: a listener that throws does
    * not stop the other listeners or the events after it, and its error is reported
-   * asynchronously (see `reportListenerError`).
+   * asynchronously (see `reportListenerError`). As in the DOM, a listener removed
+   * by an earlier listener of the same event is not called, and one added during
+   * the event waits for the next.
    */
   private emit<K extends DocumentEventName>(
     event: K,
@@ -564,6 +566,7 @@ export class AnnotationDocument {
     const set = this.listeners.get(event);
     if (!set || set.size === 0) return;
     for (const fn of [...set]) {
+      if (!set.has(fn)) continue;
       try {
         (fn as (...a: unknown[]) => void)(...args);
       } catch (error) {
