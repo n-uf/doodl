@@ -53,7 +53,6 @@ import { touchActionFor } from "./drivers/touch-input";
 import { SpatialIndex } from "./drivers/utils";
 import {
   createHighlightController,
-  createSelectController,
   createTextController,
   createTextHighlightController,
   EllipseController,
@@ -195,9 +194,10 @@ class ResumableSelectController extends SelectController {
    * holds them now. A move or a resize goes on with the dragged marks that still
    * exist and can be edited (same handle); a vertex drag goes on with the same
    * vertex. The new drag starts at `point`, so nothing jumps: the marks stay
-   * where the sync left them until the pointer moves on. A drag whose marks (or
-   * vertex) are gone ends: false, and the controller is idle again (a polygon's
-   * vertex editing stays).
+   * where the sync left them until the pointer moves on. A drag ends (false, and
+   * the controller is idle again) when any of its marks is gone (ruling 16 item
+   * 2: the dragged mark is gone, the drag ends there), or its vertex is. A mark
+   * that is still there but can no longer be edited is skipped.
    */
   resumeDrag(point: Point, context: ControllerContext<DrawShape>): boolean {
     this._context = context;
@@ -208,7 +208,11 @@ class ResumableSelectController extends SelectController {
       const bounds: Bounds[] = [];
       for (const id of transform.originalShapes.keys()) {
         const shape = context.getShape(id);
-        if (shape && isShapeEditable(shape)) {
+        if (!shape) {
+          this._resetTransform();
+          return false;
+        }
+        if (isShapeEditable(shape)) {
           originals.set(id, { ...shape });
           bounds.push(getShapeBounds(shape, context.ctx));
         }
@@ -235,8 +239,12 @@ class ResumableSelectController extends SelectController {
 
     if (mode === "vertex-editing" && vertexEdit && vertexEdit.draggingVertexIndex !== null) {
       const shape = context.getShape(vertexEdit.shapeId);
+      if (!shape) {
+        // the host removed the polygon: vertex editing has nothing to edit (no dangling id)
+        this.reset();
+        return false;
+      }
       if (
-        shape &&
         isVertexEditable(shape) &&
         vertexEdit.draggingVertexIndex < shape.points.length
       ) {
@@ -383,7 +391,7 @@ export class PageView {
       {
         onStart: (point, mods) => this._onStart(point, mods),
         onMove: (point, mods) => this._onMove(point, mods),
-        onEnd: (point, mods) => this._onEnd(point, mods),
+        onEnd: () => this._onEnd(),
         onDblClick: (point, mods) => this._onDblClick(point, mods),
         onHover: (point, mods) => this._onHover(point, mods),
         // The browser took a touch or pen gesture (or the system did)
@@ -1048,7 +1056,7 @@ export class PageView {
 
   private _onStart(point: Point, mods: DrawModifiers): void {
     // A release that never came leaves its press open: it ends here
-    if (this._pressed) this._onEnd(point, mods);
+    if (this._pressed) this._onEnd();
     this._lastPoint = point;
     const doc = this.document;
     const tool = this._toolNow();
@@ -1064,6 +1072,10 @@ export class PageView {
     }
 
     if (tool === "select") {
+      // One gesture lock: while another page's gesture is under way, a press here
+      // starts nothing, the selection included.
+      const held = doc.gesture;
+      if (held && held !== this._gesture) return;
       this._selectDown(point, mods, style);
       this._beginPress(tool);
       return;
@@ -1305,7 +1317,7 @@ export class PageView {
     this._invalidate();
   }
 
-  private _onEnd(_point: Point, _mods: DrawModifiers): void {
+  private _onEnd(): void {
     if (!this._pressed || !this._pressTool) return;
     const tool = this._pressTool;
     const controller = this._controllers[tool];
