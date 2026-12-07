@@ -22,7 +22,7 @@ type Snapshot = { ids: string[]; selection: string[]; canUndo: boolean; canRedo:
 
 const snapshot = (doc: Doc): Snapshot => ({
   ids: ids(doc.getAllShapes()),
-  selection: doc.getSelection().ids,
+  selection: [...doc.getSelection().ids],
   canUndo: doc.canUndo(),
   canRedo: doc.canRedo(),
 });
