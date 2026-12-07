@@ -56,13 +56,14 @@ const COUNT_RAF = () => {
   };
 };
 
-/** Counts the window's live key listeners (keydown, keyup, keypress) by type. */
 /**
  * The perf tests (titles start with "perf: ") measure time on a page that repaints by itself, and their limits do not hold
  * on a shared CI runner: they run only with `DOODL_PERF=1`, in the scheduled perf job (`.github/workflows/perf.yml`) or
  * locally with `pnpm --filter @n-uf/doodl-notes test:perf`. Without it they are skipped.
  */
 const PERF = process.env.DOODL_PERF === "1";
+
+/** Counts the window's live key listeners (keydown, keyup, keypress) by type. */
 const COUNT_KEY_LISTENERS = () => {
   const live = new Set<string>();
   const ids = new WeakMap<object, number>();
