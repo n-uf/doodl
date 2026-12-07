@@ -172,8 +172,6 @@ describe("the cache key carries the marker settings in effect", () => {
     ["waveAmplitude", 4.5],
     ["endTaper", 0.6],
     ["capsuleRatio", 0.2],
-    ["glowExpand", 4],
-    ["centerInset", 0.4],
   ] as const) {
     test(`two settings that differ only in ${field} never share a path`, () => {
       const shape = highlight(40);
@@ -239,14 +237,31 @@ describe("the cache key carries the marker settings in effect", () => {
     expect(draw(shape, {})).toEqual(draw(shape));
   });
 
-  test("glowExpand and centerInset are part of the key", () => {
+  // glowExpand and centerInset are not key fields: buildMarkerPath does not read them, they
+  // move the rect of one layer, and the rect is in the key. So only that layer gets a new path
+  // and the look still changes.
+  test("glowExpand moves only the glow layer: one new path, a different drawing", () => {
     const shape = highlight(40);
-    draw(shape);
+    const byDefault = draw(shape);
     expect(getPathCacheSize()).toBe(3);
-    draw(shape, { glowExpand: 4 });
-    expect(getPathCacheSize()).toBe(6);
-    draw(shape, { centerInset: 0.4 });
-    expect(getPathCacheSize()).toBe(9);
+    const wider = draw(shape, { glowExpand: 4 });
+    expect(getPathCacheSize()).toBe(4);
+    expect(wider).not.toEqual(byDefault);
+    expect(draw(shape)).toEqual(byDefault);
+    expect(draw(shape, { glowExpand: 4 })).toEqual(wider);
+    expect(getPathCacheSize()).toBe(4);
+  });
+
+  test("centerInset moves only the center layer: one new path, a different drawing", () => {
+    const shape = highlight(40);
+    const byDefault = draw(shape);
+    // the inset is capped at 2 px, so a smaller value than the default is the one that differs
+    const deeper = draw(shape, { centerInset: 0.02 });
+    expect(getPathCacheSize()).toBe(4);
+    expect(deeper).not.toEqual(byDefault);
+    expect(draw(shape)).toEqual(byDefault);
+    expect(draw(shape, { centerInset: 0.02 })).toEqual(deeper);
+    expect(getPathCacheSize()).toBe(4);
   });
 
   test("settings that do not shape a path (opacities, glow) share the cached paths", () => {
