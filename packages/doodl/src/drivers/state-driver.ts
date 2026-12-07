@@ -13,13 +13,13 @@ import { isValidShape } from "../shapes";
 import type { DrawingState, DrawShape } from "../types";
 import {
   createEmptyState,
-  DRAWING_STATE_FORMAT,
   DRAWING_STATE_VERSION,
   SHAPE_VERSION,
 } from "../types";
 import {
   assertNotNewer,
   isValidMetadata,
+  makeEnvelope,
   orderEnvelope,
   readState,
   StateError,
@@ -82,17 +82,16 @@ export function isValidState(obj: unknown): obj is DrawingState {
  */
 export function serializeState(state: DrawingState): string {
   assertNotNewer(state.version, state.shapeVersion);
-  const serializable = orderEnvelope({
-    ...state,
-    format: DRAWING_STATE_FORMAT,
-    version: DRAWING_STATE_VERSION,
-    shapeVersion: SHAPE_VERSION,
-    metadata: {
-      ...state.metadata,
+  const { format, version, shapeVersion, shapes, metadata, ...rest } = state;
+  const serializable = makeEnvelope(
+    shapes,
+    {
+      ...metadata,
       modifiedAt: new Date().toISOString(),
-      createdAt: state.metadata?.createdAt ?? new Date().toISOString(),
+      createdAt: metadata?.createdAt ?? new Date().toISOString(),
     },
-  });
+    rest
+  );
 
   return JSON.stringify(serializable, null, 2);
 }
@@ -155,21 +154,15 @@ export function mergeStates(
   const overlayIds = new Set(overlay.shapes.map((s) => s.id));
   const baseShapes = base.shapes.filter((s) => !overlayIds.has(s.id));
 
-  return {
-    format: DRAWING_STATE_FORMAT,
-    version: DRAWING_STATE_VERSION,
-    shapeVersion: SHAPE_VERSION,
-    shapes: [...baseShapes, ...overlay.shapes],
-    metadata: {
-      createdAt:
-        base.metadata?.createdAt ??
-        overlay.metadata?.createdAt ??
-        new Date().toISOString(),
-      modifiedAt: new Date().toISOString(),
-      source: overlay.metadata?.source ?? base.metadata?.source,
-      pageIndex: overlay.metadata?.pageIndex ?? base.metadata?.pageIndex,
-    },
-  };
+  return makeEnvelope([...baseShapes, ...overlay.shapes], {
+    createdAt:
+      base.metadata?.createdAt ??
+      overlay.metadata?.createdAt ??
+      new Date().toISOString(),
+    modifiedAt: new Date().toISOString(),
+    source: overlay.metadata?.source ?? base.metadata?.source,
+    pageIndex: overlay.metadata?.pageIndex ?? base.metadata?.pageIndex,
+  });
 }
 
 /**
