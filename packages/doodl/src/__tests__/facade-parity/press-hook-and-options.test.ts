@@ -53,6 +53,37 @@ describe("onBeforePress", () => {
     expect(doodl.getShapes()).toHaveLength(1);
   });
 
+  test("a throw in the hook is reported (reportError) and the press goes on: it draws", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const boom = new Error("host hook");
+    const { doodl, canvas } = make({
+      initialTool: "rect",
+      onBeforePress: () => {
+        throw boom;
+      },
+    });
+    expect(() => drag(canvas, [20, 20], [120, 90])).not.toThrow();
+    expect(reported).toHaveBeenCalledWith(boom);
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+
+  test("a throw in the hook at a touch is reported too, and the touch goes on", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const { doodl, canvas } = make({
+      initialTool: "rect",
+      onBeforePress: () => {
+        throw new Error("host hook");
+      },
+    });
+    canvas.dispatchEvent(pointerEvent("pointerdown", 20, 20));
+    window.dispatchEvent(pointerEvent("pointermove", 60, 50));
+    window.dispatchEvent(pointerEvent("pointerup", 120, 90));
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+
   test("destroying the instance in the hook ends the press: nothing is drawn, nothing throws", () => {
     const { doodl, canvas, log } = make({ initialTool: "rect", onBeforePress: () => doodl.destroy() });
     expect(() => drag(canvas, [20, 20], [120, 90])).not.toThrow();

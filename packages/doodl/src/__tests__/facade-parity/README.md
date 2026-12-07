@@ -27,7 +27,7 @@ Rules of the suite:
 | File | Tests | Pins |
 | --- | --- | --- |
 | `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer; the engine switch `NEXT`, `flipsAt6`, `legacyOnly`, `byEngine` |
-| `press-hook-and-options.test.ts` | 12 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
+| `press-hook-and-options.test.ts` | 14 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, a throw in it is reported and the press goes on, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
 | `notes-core-entry.ts` | | the core's entry with `createDoodl` on the facade, which doodl-notes' `scripts/try.mjs` bundles under `DOODL_FACADE=next` so its e2e suite runs on the facade; goes with 6b |
 | `create-and-tools.test.ts` | 22 | defaults, options, tool switching, cursor and `touch-action` per tool, a tool change cancelling a press or a polygon, readOnly, style, destroy |
 | `draw-shapes.test.ts` | 27 | what each tool makes (rect, ellipse, polygon, freehand, text, text-highlight, region), modifiers, event order of a finished drawing, merge of text highlights, shapes that only come in through the API |
