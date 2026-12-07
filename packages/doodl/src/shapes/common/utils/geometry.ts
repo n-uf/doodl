@@ -30,6 +30,33 @@ export function distanceBetweenPoints(p1: Point, p2: Point): number {
 }
 
 /**
+ * Squared distance from the point (px, py) to the segment (x0, y0)–(x1, y1).
+ * Takes numbers, so a caller testing many segments allocates nothing.
+ */
+export function distanceSquaredToSegment(
+  px: number,
+  py: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const lengthSquared = dx * dx + dy * dy;
+
+  let t = 0;
+  if (lengthSquared > 0) {
+    t = ((px - x0) * dx + (py - y0) * dy) / lengthSquared;
+    t = Math.max(0, Math.min(1, t));
+  }
+
+  const ex = px - (x0 + t * dx);
+  const ey = py - (y0 + t * dy);
+  return ex * ex + ey * ey;
+}
+
+/**
  * Calculate distance from a point to a line segment
  */
 export function distanceToLineSegment(
@@ -37,21 +64,9 @@ export function distanceToLineSegment(
   p1: Point,
   p2: Point
 ): number {
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const lengthSquared = dx * dx + dy * dy;
-
-  if (lengthSquared === 0) {
-    return distanceBetweenPoints(point, p1);
-  }
-
-  let t = ((point.x - p1.x) * dx + (point.y - p1.y) * dy) / lengthSquared;
-  t = Math.max(0, Math.min(1, t));
-
-  const closestX = p1.x + t * dx;
-  const closestY = p1.y + t * dy;
-
-  return distanceBetweenPoints(point, { x: closestX, y: closestY });
+  return Math.sqrt(
+    distanceSquaredToSegment(point.x, point.y, p1.x, p1.y, p2.x, p2.y)
+  );
 }
 
 // =============================================================================
