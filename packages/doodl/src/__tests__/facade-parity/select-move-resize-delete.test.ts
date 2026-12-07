@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, click, down, drag, make, move, press, shape, up, useRig } from "./harness";
+import { addTwoRects, byEngine, click, down, drag, flipsAt6, legacyOnly, make, move, press, shape, up, useRig } from "./harness";
 
 useRig();
 
@@ -91,7 +91,7 @@ describe("selecting with the mouse", () => {
 });
 
 describe("select, selectAll, deselectAll", () => {
-  test("TODAY (retires at stage 6): each fires selectionChange with the ids, every time (no check that anything changed)", () => {
+  legacyOnly("TODAY (retires at stage 6): each fires selectionChange with the ids, every time (no check that anything changed)", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     log.clear();
@@ -110,7 +110,7 @@ describe("select, selectAll, deselectAll", () => {
 
   // Section 16.1 item 7 (council, n-uf/doodl#95), covered by section 15's changelog line: select(), selectAll() and
   // deselectAll() fire selectionChange only when the ordered id list changes, like every other change.
-  test.fails("RULED (flips at stage 6): select, selectAll and deselectAll fire selectionChange only when the ordered id list changes", () => {
+  flipsAt6("RULED (flips at stage 6): select, selectAll and deselectAll fire selectionChange only when the ordered id list changes", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     log.clear();
@@ -135,19 +135,21 @@ describe("select, selectAll, deselectAll", () => {
     expect(doodl.canUndo()).toBe(false);
   });
 
-  test("select takes any ids: an id that is not on the canvas is kept in the selection", () => {
+  // Stage 6a (not in RULED.md's rows; the hub to confirm): the document's selection holds only marks that are
+  // there and selectable, so on the facade `select` drops an unknown id and `selectAll` skips a backdrop mark.
+  test("select takes any ids: an id that is not on the canvas is kept in the selection (facade: dropped)", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.select(["nope", "a"]);
-    expect(doodl.getSelectedIds()).toEqual(["nope", "a"]);
+    expect(doodl.getSelectedIds()).toEqual(byEngine(["nope", "a"], ["a"]));
   });
 
-  test("selectAll takes every shape on the canvas, including the ones a click cannot select", () => {
+  test("selectAll takes every shape on the canvas, including the ones a click cannot select (facade: selectable ones)", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.addShape({ id: "bd", type: "rect", x: 300, y: 200, width: 20, height: 20, style: {}, behavior: "backdrop" } as never);
     doodl.selectAll();
-    expect(doodl.getSelectedIds()).toEqual(["a", "b", "bd"]);
+    expect(doodl.getSelectedIds()).toEqual(byEngine(["a", "b", "bd"], ["a", "b"]));
   });
 
   test("a readOnly instance still selects, by click and by call", () => {
@@ -296,6 +298,10 @@ describe("resizing from a handle", () => {
 });
 
 describe("deleting", () => {
+  /** The events of a delete that drops a selected shape: today's order, and the ruled one (section 14) */
+  const DELETED_TODAY = ["historyChange", "shapesChange", "selectionChange", "stateChange"];
+  const DELETED_RULED = ["shapesChange", "stateChange", "selectionChange", "historyChange"];
+
   test("Delete and Backspace delete the selection: one step, events in order, selection cleared", () => {
     for (const key of ["Delete", "Backspace"]) {
       const { doodl, log } = make();
@@ -305,7 +311,7 @@ describe("deleting", () => {
       expect(press(document.body, key), key).toBe(true);
       expect(doodl.getShapes().map((s) => s.id)).toEqual(["b"]);
       expect(doodl.getSelectedIds()).toEqual([]);
-      expect(log.names()).toEqual(["historyChange", "shapesChange", "selectionChange", "stateChange"]);
+      expect(log.names()).toEqual(byEngine(DELETED_TODAY, DELETED_RULED));
       expect(doodl.undo()).toBe(true);
       expect(doodl.getShapes().map((s) => s.id)).toEqual(["a", "b"]);
       expect(doodl.canUndo()).toBe(false);
@@ -342,9 +348,10 @@ describe("deleting", () => {
     doodl.removeShape("a");
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["b"]);
     expect(doodl.getSelectedIds()).toEqual(["b"]);
-    expect(log.names()).toEqual(["historyChange", "shapesChange", "selectionChange", "stateChange"]);
+    expect(log.names()).toEqual(byEngine(DELETED_TODAY, DELETED_RULED));
 
-    // unknown id: nothing changes, but a step is pushed and everything fires (today's behaviour)
+    // unknown id: nothing changes, but a step is pushed and everything fires (today's behaviour). The facade:
+    // a change that changes nothing records nothing and fires nothing (the ruled rule for every change, 15 item 2)
     const steps = (): number => {
       let n = 0;
       while (doodl.undo()) n++;
@@ -352,8 +359,8 @@ describe("deleting", () => {
     };
     log.clear();
     doodl.removeShape("nope");
-    expect(log.names()).toEqual(["historyChange", "shapesChange", "selectionChange", "stateChange"]);
-    expect(steps()).toBe(2);
+    expect(log.names()).toEqual(byEngine(DELETED_TODAY, []));
+    expect(steps()).toBe(byEngine(2, 1));
   });
 
   test("clearAll empties the canvas as one step and fires the selection too; on an empty canvas it makes no step but still fires", () => {
@@ -364,14 +371,15 @@ describe("deleting", () => {
     doodl.clearAll();
     expect(doodl.getAllShapes()).toEqual([]);
     expect(doodl.getSelectedIds()).toEqual([]);
-    expect(log.names()).toEqual(["historyChange", "shapesChange", "selectionChange", "stateChange"]);
+    expect(log.names()).toEqual(byEngine(DELETED_TODAY, DELETED_RULED));
     expect(doodl.undo()).toBe(true);
     expect(doodl.getShapes()).toHaveLength(2);
     doodl.clearAll();
     doodl.clearHistory();
     log.clear();
     doodl.clearAll();
-    expect(log.names()).toEqual(["shapesChange", "selectionChange", "stateChange"]);
+    // (facade: an empty canvas has nothing to clear, so nothing fires; 15 item 2)
+    expect(log.names()).toEqual(byEngine(["shapesChange", "selectionChange", "stateChange"], []));
     expect(doodl.canUndo()).toBe(false);
   });
 

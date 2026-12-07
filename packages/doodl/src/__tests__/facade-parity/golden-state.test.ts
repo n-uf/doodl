@@ -42,7 +42,7 @@ import {
   type DrawShape,
 } from "../../../index";
 import { GOLDEN_NOW, GOLDEN_SHAPES } from "./golden-shapes";
-import { make, useRig } from "./harness";
+import { byEngine, make, useRig } from "./harness";
 
 useRig();
 
@@ -129,7 +129,9 @@ describe("develop-all-kinds.json: today's exportJSON writes it again, byte for b
     expect(doodl.getShapes().map((s) => s.id)).toEqual(GOLDEN_SHAPES.map((s) => s.id));
     // TODAY order, retires at stage 6: ruled (section 14) is shapesChange, stateChange, and selectionChange only if
     // the selection changed (here it did not: [shapesChange, stateChange]); see event-order-ruled.test.ts, RULED.md
-    expect(log.names()).toEqual(["shapesChange", "selectionChange", "stateChange"]);
+    expect(log.names()).toEqual(
+      byEngine(["shapesChange", "selectionChange", "stateChange"], ["shapesChange", "stateChange"])
+    );
   });
 
   test("it round-trips: import then export is the same text", () => {

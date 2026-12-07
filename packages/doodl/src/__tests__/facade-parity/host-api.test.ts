@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, test, vi } from "vitest";
-import { addTwoRects, lastShape, make, mountTextLayer, shape, useRig } from "./harness";
+import { addTwoRects, byEngine, flipsAt6, lastShape, legacyOnly, make, mountTextLayer, shape, useRig } from "./harness";
 
 useRig();
 
@@ -28,7 +28,7 @@ describe("setShapes", () => {
   // RULED (flips at stage 6; section 8.1 "setShapes and the selection", 8.2 item 2): the selection of marks that
   // still exist is kept, and selectionChange fires only if the ordered list of selected ids differs. A sync that is
   // structurally equal to what is there fires nothing (section 15 item 2). Fails today on the selection.
-  test.fails("RULED (flips at stage 6): setShapes keeps the selection of marks that survive, and drops the rest", () => {
+  flipsAt6("RULED (flips at stage 6): setShapes keeps the selection of marks that survive, and drops the rest", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -45,7 +45,7 @@ describe("setShapes", () => {
   });
 
   // TODAY. Retires at stage 6.
-  test("TODAY (retires at stage 6): setShapes replaces everything and clears the selection, even with the same shapes", () => {
+  legacyOnly("TODAY (retires at stage 6): setShapes replaces everything and clears the selection, even with the same shapes", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -108,7 +108,9 @@ describe("addShape", () => {
     expect(ids(doodl)).toEqual(["a"]);
     expect(doodl.getSelectedIds()).toEqual([]);
     // TODAY order, retires at stage 6 (ruled: shapesChange, stateChange, historyChange; event-order-ruled.test.ts)
-    expect(log.names()).toEqual(["historyChange", "shapesChange", "stateChange"]);
+    expect(log.names()).toEqual(
+      byEngine(["historyChange", "shapesChange", "stateChange"], ["shapesChange", "stateChange", "historyChange"])
+    );
     expect(doodl.undo()).toBe(true);
     expect(ids(doodl)).toEqual([]);
   });
@@ -137,11 +139,13 @@ describe("addShape", () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  test("the same id twice adds two shapes with that id: there is no uniqueness check", () => {
+  // Stage 6a (not in RULED.md's rows; the hub to confirm): the document holds one mark per id on a page, so on
+  // the facade a second addShape of an id replaces that shape in place (one step) instead of adding a twin.
+  test("the same id twice adds two shapes with that id: there is no uniqueness check (facade: the second replaces the first)", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape(rect("a", 100));
-    expect(ids(doodl)).toEqual(["a", "a"]);
+    expect(ids(doodl)).toEqual(byEngine(["a", "a"], ["a"]));
   });
 });
 
@@ -162,7 +166,7 @@ describe("text a host gives, and text a layer gives", () => {
 
   // RULED (flips at stage 6; the page view reads text with the union rule from stage 4; section 8.1 "Host text on
   // addShape", 8.2 item 4): a non-empty text from the host is kept; an empty or missing one is read from the layer.
-  test.fails("RULED (flips at stage 6): with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one", () => {
+  flipsAt6("RULED (flips at stage 6): with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one", () => {
     const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
     doodl.addShape(wide("a", { text: "mine" }));
     expect(shape(doodl, "a").text).toBe("mine");
@@ -177,7 +181,7 @@ describe("text a host gives, and text a layer gives", () => {
   });
 
   // TODAY. Retires at stage 6.
-  test("TODAY (retires at stage 6): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
+  legacyOnly("TODAY (retires at stage 6): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
     const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
     doodl.addShape(wide("a", { text: "mine" }));
     expect(shape(doodl, "a").text).toBe(LAYER_TEXT);
