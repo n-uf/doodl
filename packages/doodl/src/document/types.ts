@@ -164,6 +164,18 @@ export interface GestureInfo {
   multiClick: boolean;
 }
 
+/**
+ * Why a gesture ended:
+ * - `"commit"`: it was committed (the pointer went up, the polygon was closed);
+ * - `"cancel"`: it was cancelled (Escape, read-only, `cancel()`), nothing was recorded;
+ * - `"settled"`: a change that did not come from the person touched the marks it was
+ *   editing (a host sync of its page, or a host transaction on its marks), so the
+ *   document committed it so far as its own step and freed the lock. The pointer may
+ *   still be down: a view that sees this reason starts a new gesture of the same kind
+ *   from the current pointer, on the marks as they are now, with the same selection.
+ */
+export type GestureEndReason = "commit" | "cancel" | "settled";
+
 export interface GestureCommitOptions {
   label?: string;
   /**
@@ -180,6 +192,8 @@ export interface DocumentGesture extends GestureInfo {
   readonly points: readonly Point[];
   /** Working copies shown by the view. Never in history until commit. */
   readonly shapes: readonly DocShape[];
+  /** Why it ended; `null` while it is active. */
+  readonly endReason: GestureEndReason | null;
   /** Replace the working copies (new ids are adds, existing ids are updates). */
   setPreview(shapes: readonly DrawShape[]): void;
   /** Append a click (multi-click gestures). */
@@ -324,7 +338,11 @@ export interface DocumentEvents {
    */
   markerSettingsChange: (settings: Readonly<MarkerSettings> | undefined) => void;  readOnlyChange: (readOnly: boolean) => void;
   activePageChange: (pageId: PageId | null) => void;
-  gestureChange: (gesture: GestureInfo | null) => void;
+  /**
+   * A gesture began (`gesture` is its info, no reason), or ended (`null` and the
+   * reason, see `GestureEndReason`).
+   */
+  gestureChange: (gesture: GestureInfo | null, reason?: GestureEndReason) => void;
   /** Optional live working copy of a gesture, without history. */
   gesturePreview: (event: GesturePreviewEvent) => void;
   locate: (event: LocateEvent) => void;
