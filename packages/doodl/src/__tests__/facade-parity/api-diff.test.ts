@@ -70,7 +70,8 @@ describe("today's entry against @n-uf/doodl 26.11.1", () => {
 // ---------------------------------------------------------------------------
 // The diff itself: it must see what it is for, and let additions through.
 
-describe("diffApi sees a loss and lets an addition pass", () => {
+// (each self-test builds a TypeScript program: 0.5 to 2 s on a busy machine)
+describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "doodl-api-diff-"));
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -180,8 +181,54 @@ describe("diffApi sees a loss and lets an addition pass", () => {
     expect(lines(run(OLD_API, next))).toEqual(["narrowed member: LIMIT"]);
   });
 
-  test("a callback an option holds that takes less now", () => {
-    const next = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: 1) => void");
-    expect(lines(run(OLD_API, next))).toEqual(["narrowed member: Options.onDone"]);
+  // A function the CALLER supplies is checked the other way round: the old caller's function must still fit.
+  test("a callback an option holds: a payload widened breaks callers, a payload narrowed does not", () => {
+    const wider = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: number | string) => void");
+    expect(lines(run(OLD_API, wider))).toEqual(["narrowed member: Options.onDone"]);
+    const narrower = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: 1) => void");
+    expect(lines(run(OLD_API, narrower))).toEqual([]);
+  });
+
+  test("a callback an option holds: more arguments are fine, fewer are not, and a result nobody gave is not", () => {
+    const fewer = OLD_API.replace("onDone?: (n: number) => void", "onDone?: () => void");
+    expect(lines(run(OLD_API, fewer))).toEqual(["narrowed member: Options.onDone"]); // callers' functions need the argument
+    const more = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: number, extra: string) => void");
+    expect(lines(run(OLD_API, more))).toEqual([]); // old function ignores the extra argument
+    const result = OLD_API.replace("onDone?: (n: number) => void", "onDone?: (n: number) => boolean");
+    expect(lines(run(OLD_API, result))).toEqual(["narrowed member: Options.onDone"]); // now it must return something
+  });
+
+  const EVENTS_API = `
+    export interface DoodlEvents {
+      change: (n: number) => void;
+      done: (state: { ok: boolean }) => void;
+    }
+    export type HistoryChangeCallback = (state: { canUndo: boolean }) => void;
+    export interface Offer { pick: (n: number) => void }
+  `;
+
+  test("a DoodlEvents handler whose payload widened breaks callers; a narrower or richer one does not", () => {
+    const wider = EVENTS_API.replace("change: (n: number) => void", "change: (n: number | string) => void");
+    expect(lines(run(EVENTS_API, wider))).toEqual(["narrowed member: DoodlEvents.change"]);
+    const richer = EVENTS_API.replace("(state: { ok: boolean })", "(state: { ok: boolean; extra: number })");
+    expect(lines(run(EVENTS_API, richer))).toEqual([]);
+    const poorer = EVENTS_API.replace("(state: { ok: boolean })", "(state: { })");
+    expect(lines(run(EVENTS_API, poorer))).toEqual(["narrowed member: DoodlEvents.done"]);
+    const narrower = EVENTS_API.replace("change: (n: number) => void", "change: (n: 1) => void");
+    expect(lines(run(EVENTS_API, narrower))).toEqual([]);
+  });
+
+  test("a ...Callback type is checked the same way", () => {
+    const wider = EVENTS_API.replace("(state: { canUndo: boolean })", "(state: { canUndo: boolean | null })");
+    expect(lines(run(EVENTS_API, wider))).toEqual(["narrowed member: HistoryChangeCallback"]);
+    const richer = EVENTS_API.replace("(state: { canUndo: boolean })", "(state: { canUndo: boolean; canRedo: boolean })");
+    expect(lines(run(EVENTS_API, richer))).toEqual([]);
+  });
+
+  test("a function the library offers keeps the old direction: it may not take narrower arguments, and may take wider ones", () => {
+    const narrower = EVENTS_API.replace("pick: (n: number) => void", "pick: (n: 1) => void");
+    expect(lines(run(EVENTS_API, narrower))).toEqual(["narrowed member: Offer.pick"]);
+    const wider = EVENTS_API.replace("pick: (n: number) => void", "pick: (n: number | string) => void");
+    expect(lines(run(EVENTS_API, wider))).toEqual([]);
   });
 });

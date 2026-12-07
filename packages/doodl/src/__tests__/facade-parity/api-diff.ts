@@ -18,6 +18,9 @@
  *     took;
  *   - in every other type (what a caller READS): a member that became
  *     optional, or whose type no longer is assignable to what it was;
+ *   - a function the CALLER supplies (a function member of an options, config or callbacks type, a
+ *     `DoodlEvents` handler, a `...Callback` type) in the other direction: a function written against the old
+ *     type must still fit the new one, so a handler's payload may only narrow and what it must return only widen;
  *   - a union alias (`DrawTool`, `BlendMode`, ...) that lost a member;
  *   - a type or an exported value that is no longer a type or a value.
  *
@@ -42,6 +45,14 @@ export const PACKAGE_ROOT = path.resolve(HERE, "../../..");
 
 /** Interfaces and aliases that a caller PASSES IN (options, configuration, callbacks). */
 const INPUT_ROLE = /(Options|Config|Callbacks)$/;
+
+/**
+ * Types whose function members (or whose own call signature) are written by the CALLER and called by the library:
+ * the members of an options, config or callbacks type, every `DoodlEvents` handler, `HistoryChangeCallback`.
+ * For these the direction of a function is the reverse of a function the library offers: what the library hands
+ * the caller's function may only get narrower, and what it expects back only wider (see `callbackFits`).
+ */
+const CALLER_SUPPLIED = /(Options|Config|Callbacks|Callback|Events|Handler)$/;
 
 /** How much the last `diffApi` looked at (so a test can tell a real comparison from an empty one) */
 export const lastRun = { names: 0, members: 0 };
@@ -161,14 +172,52 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
     }
   }
 
+  /**
+   * A function a CALLER wrote against the old type `o` still fits the new signature `n`: it takes everything the
+   * library now hands it (each parameter of `n` is usable as the parameter of `o`), it asks for no more arguments,
+   * and what it returns is what `n` expects (a new `void` expects nothing).
+   */
+  function callbackFits(n: ts.Signature, o: ts.Signature): boolean {
+    const oParams = o.getParameters();
+    const nParams = n.getParameters();
+    if ((o.typeParameters?.length ?? 0) > 0 || (n.typeParameters?.length ?? 0) > 0) {
+      return checker.signatureToString(o) === checker.signatureToString(n);
+    }
+    if (oParams.filter((p) => !paramIsOptional(p)).length > nParams.length) return false;
+    for (let i = 0; i < Math.min(oParams.length, nParams.length); i++) {
+      if (!compat(paramType(nParams[i]!), paramType(oParams[i]!))) return false;
+    }
+    const nRet = checker.getReturnTypeOfSignature(n);
+    if (nRet.flags & ts.TypeFlags.Void) return true;
+    return compat(checker.getReturnTypeOfSignature(o), nRet);
+  }
+
+  /** The caller's functions of the old type are still accepted where the new type is expected. */
+  function callbackProblems(at: string, oldType: ts.Type, newType: ts.Type): void {
+    const newSigs = calls(newType);
+    for (const o of calls(oldType)) {
+      // `assignable` first: it is exact; the signature check is for what two files cannot share (a class with
+      // private members declared in both, an alias that prints the same in both)
+      if (assignable(oldType, newType) || newSigs.some((n) => callbackFits(n, o))) continue;
+      add(
+        "narrowed member",
+        at,
+        `a function the caller supplies, ${checker.signatureToString(o)}, no longer fits; now ${
+          newSigs.map((n) => checker.signatureToString(n)).join(" | ") || "(none)"
+        }`
+      );
+    }
+  }
+
   // --- members --------------------------------------------------------------
 
-  function memberProblems(at: string, o: ts.Symbol, n: ts.Symbol, inputRole: boolean): void {
+  function memberProblems(at: string, o: ts.Symbol, n: ts.Symbol, inputRole: boolean, callerSupplies = false): void {
     lastRun.members++;
     const ot = memberType(o);
     const nt = memberType(n);
     if (calls(ot).length > 0 && calls(nt).length > 0) {
-      signatureProblems(at, ot, nt, ts.SignatureKind.Call);
+      if (callerSupplies) callbackProblems(at, ot, nt);
+      else signatureProblems(at, ot, nt, ts.SignatureKind.Call);
       return;
     }
     if (inputRole) {
@@ -185,6 +234,7 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
   }
 
   function compareMembers(name: string, oldType: ts.Type, newType: ts.Type, inputRole: boolean): void {
+    const callerSupplies = CALLER_SUPPLIED.test(name);
     const have = membersOf(newType);
     for (const [member, o] of membersOf(oldType)) {
       const n = have.get(member);
@@ -192,10 +242,11 @@ export function diffApi(oldFile: string, newFile: string): ApiProblem[] {
         add("lost member", `${name}.${member}`, "removed");
         continue;
       }
-      memberProblems(`${name}.${member}`, o, n, inputRole);
+      memberProblems(`${name}.${member}`, o, n, inputRole, callerSupplies);
     }
-    // a type a caller CALLS (a callback type) keeps its call signatures
-    signatureProblems(name, oldType, newType, ts.SignatureKind.Call);
+    // a callback type keeps its call signature: for one the caller writes, the caller's functions must still fit
+    if (callerSupplies) callbackProblems(name, oldType, newType);
+    else signatureProblems(name, oldType, newType, ts.SignatureKind.Call);
   }
 
   // --- exports ----------------------------------------------------------------
