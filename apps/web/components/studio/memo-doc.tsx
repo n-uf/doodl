@@ -38,13 +38,14 @@ export function MemoDoc({
 }): React.ReactElement {
   const pageRef = useRef<HTMLElement | null>(null);
   // The site is a long document (5 000 to 9 000 px tall) under one canvas. A touch screen caps a canvas near 16.7
-  // million pixels (a phone at 3x would need about 29 million), so on a device whose main pointer is a finger the
+  // million pixels (a phone at 3x would need about 29 million), so on a device that has a finger the
   // buffer's pixel ratio is capped so the whole canvas stays under TOUCH_CANVAS_PIXELS (a phone-wide page keeps 2x).
   // The finger still scrolls the document: the core sets `touch-action` per tool (the Select tool on empty space pans
   // and pinches, a drawing tool or a gesture on a mark takes the touch).
   const [touch, setTouch] = useState(false);
   useLayoutEffect(() => {
-    const mq = window.matchMedia("(pointer: coarse)");
+    // any-pointer, not pointer: the limit belongs to the browser, and an iPad with a trackpad reports a fine main pointer
+    const mq = window.matchMedia("(any-pointer: coarse)");
     const read = () => setTouch(mq.matches);
     read();
     mq.addEventListener("change", read); // a convertible switching to tablet mode
