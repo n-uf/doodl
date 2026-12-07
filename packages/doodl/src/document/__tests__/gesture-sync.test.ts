@@ -47,10 +47,11 @@ describe("a host sync during a gesture commits the gesture first, as its own ste
     expect(doc.gesture).toBeNull();
     expect(doc.undoCount).toBe(entries + 1);
     expect(doc.historyState().undoLabel).toBe("Move");
-    // in this order: the gesture ends, its commit (user), then the sync (host, no transaction)
+    // in this order: its commit (user), the gesture's end announced (it sees the committed
+    // marks), then the sync (host, no transaction)
     expect(events.log.map((e) => [e[0], (e[3] as { origin?: string } | undefined)?.origin ?? null])).toEqual([
-      ["gestureChange", null],
       ["shapesChange", "user"],
+      ["gestureChange", null],
       ["shapesChange", "host"],
     ]);
     const metas = events.log.filter((e) => e[0] === "shapesChange").map((e) => e[3] as { transactionId: number | null });
