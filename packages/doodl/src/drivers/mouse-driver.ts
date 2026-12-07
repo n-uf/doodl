@@ -26,6 +26,13 @@ import { createTouchInput, type TouchInput } from "./touch-input";
 // =============================================================================
 
 export interface MouseDriverCallbacks {
+  /**
+   * A primary press is about to be taken (mouse, or a touch or pen with
+   * `ownsTouch`): called before the driver reads it as a press, so what this
+   * changes (a tool, a selection, the shapes) is what `onStart` sees. The
+   * press goes on unless the driver was disabled or destroyed meanwhile.
+   */
+  onPress?: (event: MouseEvent, point: Point) => void;
   onStart: (point: Point, modifiers: DrawModifiers) => void;
   onMove: (point: Point, modifiers: DrawModifiers) => void;
   onEnd: (point: Point, modifiers: DrawModifiers) => void;
@@ -141,6 +148,8 @@ export class MouseDriver {
 
   /** Cleanup and detach all event listeners */
   destroy(): void {
+    // a press hook that destroys the instance ends its press
+    this._disabled = true;
     this._detachEvents();
     this._detachWindowEvents();
     this._touch?.destroy();
@@ -218,6 +227,8 @@ export class MouseDriver {
     if (this._touch?.busy()) return;
 
     const point = this._read(e);
+    this._callbacks.onPress?.(e, point);
+    if (this._disabled) return;
 
     this._isActive = true;
     this._attachWindowEvents();
