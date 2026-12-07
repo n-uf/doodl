@@ -14,6 +14,8 @@
  */
 
 import type { DrawModifiers, Point } from "../types";
+import { createView, type View } from "../view";
+import { clientToCanvas, modifiersOf } from "./pointer-math";
 
 // =============================================================================
 // TYPES
@@ -57,7 +59,7 @@ export class PointerDriver {
 
   // State
   private _activePointerId: number | null = null;
-  private _scale = 1;
+  private _view: View;
   private _disabled = false;
   private _preventTouchDefault: boolean;
   private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
@@ -78,7 +80,7 @@ export class PointerDriver {
   ) {
     this._canvas = canvas;
     this._callbacks = callbacks;
-    this._scale = options.scale ?? 1;
+    this._view = createView({ scale: options.scale });
     this._disabled = options.disabled ?? false;
     this._preventTouchDefault = options.preventTouchDefault ?? true;
 
@@ -178,21 +180,15 @@ export class PointerDriver {
   // ===========================================================================
 
   private _getCanvasPoint(e: PointerEvent): PointerPoint {
-    const rect = this._canvas.getBoundingClientRect();
     return {
-      x: (e.clientX - rect.left) / this._scale,
-      y: (e.clientY - rect.top) / this._scale,
+      ...clientToCanvas(this._canvas, this._view, e.clientX, e.clientY),
       pressure: e.pressure > 0 ? e.pressure : 1,
       pointerType: e.pointerType as "mouse" | "touch" | "pen",
     };
   }
 
   private _updateModifiers(e: PointerEvent | MouseEvent): void {
-    this._modifiers = {
-      shift: e.shiftKey,
-      ctrl: e.ctrlKey || e.metaKey,
-      alt: e.altKey,
-    };
+    this._modifiers = modifiersOf(e);
   }
 
   // ===========================================================================
@@ -255,10 +251,8 @@ export class PointerDriver {
     if (this._disabled) return;
 
     this._updateModifiers(e);
-    const rect = this._canvas.getBoundingClientRect();
     const point: PointerPoint = {
-      x: (e.clientX - rect.left) / this._scale,
-      y: (e.clientY - rect.top) / this._scale,
+      ...clientToCanvas(this._canvas, this._view, e.clientX, e.clientY),
       pressure: 1,
       pointerType: "mouse",
     };
@@ -297,7 +291,7 @@ export class PointerDriver {
 
   /** Set scale factor for coordinate conversion */
   setScale(scale: number): void {
-    this._scale = scale;
+    this._view.scale = scale;
   }
 
   /** Enable/disable pointer interactions */

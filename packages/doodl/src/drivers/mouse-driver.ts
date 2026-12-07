@@ -20,6 +20,7 @@
 
 import type { DrawModifiers, Point } from "../types";
 import { createView, type View } from "../view";
+import { clientToCanvas, modifiersOf } from "./pointer-math";
 
 /** A touch or pen press that moves farther than this (CSS px) is not a tap */
 const TAP_SLOP = 10;
@@ -227,22 +228,20 @@ export class MouseDriver {
   // COORDINATE CONVERSION
   // ===========================================================================
 
-  private _getCanvasPoint(clientX: number, clientY: number): Point {
-    const rect = this._canvas.getBoundingClientRect();
-    const { scale } = this._view;
-    let x = (clientX - rect.left) / scale;
-    let y = (clientY - rect.top) / scale;
-
-    if (this._clamp) {
-      // Clamp to LOGICAL bounds (logical size / scale)
-      const size = this._getLogicalSize();
-      const logicalWidth = size.width / scale;
-      const logicalHeight = size.height / scale;
-      x = Math.max(0, Math.min(logicalWidth, x));
-      y = Math.max(0, Math.min(logicalHeight, y));
-    }
-
-    return { x, y };
+  /**
+   * Take an event in: its modifiers are kept (`getModifiers`) and its point
+   * on the canvas is returned, clamped to the LOGICAL bounds (logical size /
+   * scale).
+   */
+  private _read(e: MouseEvent): Point {
+    this._modifiers = modifiersOf(e);
+    return clientToCanvas(
+      this._canvas,
+      this._view,
+      e.clientX,
+      e.clientY,
+      this._clamp ? this._getLogicalSize() : undefined
+    );
   }
 
   private _getLogicalSize(): { width: number; height: number } {
@@ -257,14 +256,6 @@ export class MouseDriver {
     return { width: this._canvas.width, height: this._canvas.height };
   }
 
-  private _updateModifiers(e: MouseEvent): void {
-    this._modifiers = {
-      shift: e.shiftKey,
-      ctrl: e.ctrlKey || e.metaKey,
-      alt: e.altKey,
-    };
-  }
-
   // ===========================================================================
   // EVENT HANDLERS
   // ===========================================================================
@@ -276,8 +267,7 @@ export class MouseDriver {
     // A finger or pen gesture under way (a touch laptop) is not broken either.
     if (this._touched || this._pointerId !== null) return;
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
 
     this._isActive = true;
     this._attachWindowEvents();
@@ -288,8 +278,7 @@ export class MouseDriver {
   private _handleMouseMove(e: MouseEvent): void {
     if (!this._isActive || this._disabled) return;
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
 
     this._callbacks.onMove(point, this._modifiers);
   }
@@ -297,8 +286,7 @@ export class MouseDriver {
   private _handleMouseUp(e: MouseEvent): void {
     if (!this._isActive) return;
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
 
     this._isActive = false;
     this._detachWindowEvents();
@@ -309,8 +297,7 @@ export class MouseDriver {
   private _handleDblClick(e: MouseEvent): void {
     if (this._disabled) return;
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
 
     this._callbacks.onDblClick(point, this._modifiers);
   }
@@ -325,8 +312,7 @@ export class MouseDriver {
     if (this._isActive) return;
     if (this._touched) return;
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
 
     this._callbacks.onHover?.(point, this._modifiers);
   }
@@ -351,8 +337,7 @@ export class MouseDriver {
     // A press that never ended (no up or cancel came): it is cancelled here
     this._cancelPointer();
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
     this._pointerId = e.pointerId;
     this._attachPointerWindowEvents();
 
@@ -376,11 +361,7 @@ export class MouseDriver {
   private _handlePointerMove(e: PointerEvent): void {
     if (e.pointerId !== this._pointerId || !this._pointerOwned) return;
 
-    this._updateModifiers(e);
-    this._callbacks.onMove(
-      this._getCanvasPoint(e.clientX, e.clientY),
-      this._modifiers
-    );
+    this._callbacks.onMove(this._read(e), this._modifiers);
   }
 
   /** The pointer lifted (a tap, or the end of an owned gesture) or was cancelled */
@@ -388,8 +369,7 @@ export class MouseDriver {
     if (e.pointerId !== this._pointerId) return;
     if (e.type === "pointercancel") return this._cancelPointer();
 
-    this._updateModifiers(e);
-    const point = this._getCanvasPoint(e.clientX, e.clientY);
+    const point = this._read(e);
     const tap = this._tap;
     const owned = this._pointerOwned;
     this._resetPointer();
