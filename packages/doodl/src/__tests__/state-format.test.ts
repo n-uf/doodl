@@ -359,8 +359,9 @@ describe("loading never rewrites geometry", () => {
   });
 
   // RULED (flips at stage 6; section 14 event order, section 8.1 setShapes): a load fires shapesChange, then
-  // stateChange, then selectionChange only if the selection changed. Loading a new file keeps no selection (the ids
-  // differ), so with something selected it fires; with nothing selected it does not.
+  // stateChange, then selectionChange only if the ordered list of selected ids differs. Loading a new file keeps no
+  // selection (the ids differ), so with something selected it fires; with nothing selected it does not. A load that
+  // is structurally equal to what is there fires nothing (section 15 item 2).
   test.fails("RULED (flips at stage 6): loading notifies shapesChange, stateChange, then selectionChange when the selection changed", () => {
     const doodl = create({}, small);
     doodl.addShape({ id: "old", type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} } as never);
@@ -372,7 +373,12 @@ describe("loading never rewrites geometry", () => {
     doodl.importJSON(JSON.stringify(file));
     expect(events).toEqual(["shapes", "state", "selection"]);
     events.length = 0;
-    doodl.importJSON(JSON.stringify(file)); // nothing selected now
+    doodl.importJSON(JSON.stringify(file)); // the same file again: nothing changed
+    expect(events).toEqual([]);
+    // and into an instance with nothing selected, a different file: shapes and state, no selection
+    doodl.setShapes([]);
+    events.length = 0;
+    doodl.importJSON(JSON.stringify(file));
     expect(events).toEqual(["shapes", "state"]);
   });
 
