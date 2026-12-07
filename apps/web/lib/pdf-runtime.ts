@@ -38,7 +38,10 @@ export function configurePdfWorker(components: PdfComponents): void {
   }
   const cdn = components.pdfWorkerCdnUrl();
   if (workerBlobUrl?.cdn !== cdn) {
-    const source = `(${installPdfPolyfills.toString()})();\nawait import(${JSON.stringify(cdn)});`;
+    // (the export is for pdf.js's fallback, which runs the worker on the main thread and imports `workerSrc` for it)
+    const source =
+      `(${installPdfPolyfills.toString()})();\n` +
+      `export const { WorkerMessageHandler } = await import(${JSON.stringify(cdn)});`;
     workerBlobUrl = { cdn, url: URL.createObjectURL(new Blob([source], { type: "text/javascript" })) };
   }
   components.pdfjs.GlobalWorkerOptions.workerSrc = workerBlobUrl.url;
