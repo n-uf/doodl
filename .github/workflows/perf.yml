@@ -5,15 +5,23 @@ name: Perf
 # browser job skips them (they need DOODL_PERF=1) and this job runs them every day instead. A red run here is the
 # signal (the failed step and its annotation); it opens no issue and sends nothing.
 # Locally: `pnpm --filter @n-uf/doodl-notes test:perf`.
+#
+# GitHub starts scheduled runs only from the workflow file on the default branch (`main`): the cron becomes active
+# once this file is on `main`. The scheduled run then checks out `develop` (the latest work, not `main`); a manual
+# run (workflow_dispatch) checks out the branch it was dispatched from.
 
 on:
   schedule:
-    # Daily, 04:17 UTC (scheduled runs use the default branch).
+    # Daily, 04:17 UTC.
     - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: perf
+  cancel-in-progress: false
 
 jobs:
   perf:
@@ -24,6 +32,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
