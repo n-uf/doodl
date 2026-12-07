@@ -119,7 +119,7 @@ function overlayChanges(base: DocShape, before: DocShape, after: DocShape): DocS
   return next as unknown as DocShape;
 }
 
-const MARKER_KEYS =Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
+const MARKER_KEYS = Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
 
 /**
  * A document's own marker fields with an input applied: a finite number sets a field,
@@ -130,6 +130,8 @@ function mergeOwnMarkerSettings(
   base: OwnMarkerSettings | null,
   input: MarkerSettingsInput
 ): OwnMarkerSettings | null {
+  // plain JS may pass undefined: nothing to apply, the fields stay as they are
+  if (input == null) return base;
   const next: Partial<MarkerSettings> = { ...base };
   for (const key of MARKER_KEYS) {
     const value = input[key];
