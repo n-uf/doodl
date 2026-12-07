@@ -201,6 +201,8 @@ export class SelectionDriver {
     // - No CSS/JS workaround exists for containing selection
     // - The real fix is post-processing filters (drag bounds, container-size, span validation)
     this._textContainer.style.userSelect = "text";
+    // (Safari before 18.4 reads only the prefixed property: a page that sets it to `none` would keep the text unselectable)
+    this._textContainer.style.setProperty("-webkit-user-select", "text");
     this._textContainer.style.cursor = "text";
 
     // Attach listeners
@@ -244,6 +246,7 @@ export class SelectionDriver {
 
     // Restore text layer styles
     this._textContainer.style.userSelect = "";
+    this._textContainer.style.removeProperty("-webkit-user-select");
     this._textContainer.style.cursor = "default";
 
     // Detach listeners
