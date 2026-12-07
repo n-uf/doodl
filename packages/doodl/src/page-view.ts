@@ -990,6 +990,23 @@ export class PageView {
   }
 
   /**
+   * Whether this view has work under way that Escape cancels (level 2 of the
+   * binder's Escape table): a press, a drag of marks or of a vertex, a polygon
+   * under way, a text-selection drag (its preview). Develop's
+   * `_gestureInProgress`, for a view.
+   *
+   * @internal
+   */
+  isBusy(): boolean {
+    return (
+      this._pressed ||
+      this._preview !== null ||
+      this._gesture?.active === true ||
+      this._mouse.isActive()
+    );
+  }
+
+  /**
    * A key the document binder offers this view first: vertex deletion while
    * editing a polygon, and Escape leaving vertex editing (a view-local mode:
    * the key is used). Returns true when the view used it.
