@@ -3,7 +3,7 @@ import { fakeView, makeDoc, record } from "./helpers";
 
 describe("marker settings per document: only its own fields are stored", () => {
   it("a document has none of its own unless it is given some", () => {
-    expect(makeDoc().doc.markerSettings).toBeUndefined();
+    expect(makeDoc().doc.markerSettings).toBeNull();
   });
 
   it("the markerSettings option stores the fields it gives, and no others", () => {
@@ -22,15 +22,15 @@ describe("marker settings per document: only its own fields are stored", () => {
     doc.setMarkerSettings({ waveAmplitude: null });
     expect(doc.markerSettings).toEqual({ endTaper: 0.6 });
     doc.setMarkerSettings({ endTaper: null });
-    expect(doc.markerSettings).toBeUndefined();
+    expect(doc.markerSettings).toBeNull();
   });
 
   it("null for all of it follows the page-wide default for every field", () => {
     const { doc } = makeDoc({ markerSettings: { waveAmplitude: 4 } });
     const events = record(doc, ["markerSettingsChange"]);
     doc.setMarkerSettings(null);
-    expect(doc.markerSettings).toBeUndefined();
-    expect(events.log).toEqual([["markerSettingsChange", undefined]]);
+    expect(doc.markerSettings).toBeNull();
+    expect(events.log).toEqual([["markerSettingsChange", null]]);
     doc.setMarkerSettings(null);
     expect(events.count("markerSettingsChange")).toBe(1);
   });
@@ -40,7 +40,7 @@ describe("marker settings per document: only its own fields are stored", () => {
     const b = makeDoc().doc;
     a.setMarkerSettings({ glowExpand: 3 });
     expect(a.markerSettings?.glowExpand).toBe(3);
-    expect(b.markerSettings).toBeUndefined();
+    expect(b.markerSettings).toBeNull();
     b.setMarkerSettings({ glowExpand: 5 });
     expect(a.markerSettings?.glowExpand).toBe(3);
   });
