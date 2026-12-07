@@ -67,12 +67,56 @@ describe("marks with no page to be on are held", () => {
     expect(saved(one).every((s) => !("pageId" in s))).toBe(true);
   });
 
-  it("marks held while no page was defined go to the page that makes it a one-page document", () => {
+  it("a document that reaches one page later through definePage places only the marks held for that page (a lazy host)", () => {
+    // a three-page file, loaded before any page exists; the host defines page 3 first
+    const doc = createAnnotationDocument({ warn: () => {} });
+    const file = { version: 1, shapes: [on("a", "1"), on("b", "2", 40), on("c", "3", 70), on("c2", "3", 75)] };
+    expect(doc.setState(file).unplaced).toBe(4);
+    doc.definePage("3", { width: 100, height: 100 });
+    // exactly one page now, but only page 3's marks are placed; the others wait
+    expect(ids(doc.getPageShapes("3"))).toEqual(["c", "c2"]);
+    expect(doc.getPageShapes("1")).toEqual([]);
+    expect(saved(doc).map((s) => s.id).sort()).toEqual(["a", "b", "c", "c2"]);
+    doc.definePage("1", { width: 100, height: 100 });
+    doc.definePage("2", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a"]);
+    expect(ids(doc.getPageShapes("2"))).toEqual(["b"]);
+    // saved in page order: the order the pages were defined in (3, 1, 2)
+    expect(saved(doc).map((s) => `${s.id}@${s.pageId}`)).toEqual(["c@3", "c2@3", "a@1", "b@2"]);
+  });
+
+  it("marks that name no page are placed once the document is a one-page document; the others stay held", () => {
     const doc = createAnnotationDocument({ warn: () => {} });
     expect(doc.setState({ version: 1, shapes: [on("x", "p"), on("y", "q"), rect("z")] }).unplaced).toBe(3);
     doc.definePage("only", { width: 100, height: 100 });
-    expect(ids(doc.getPageShapes("only"))).toEqual(["x", "y", "z"]);
+    expect(ids(doc.getPageShapes("only"))).toEqual(["z"]);
     expect(saved(doc).map((s) => s.id)).toEqual(["x", "y", "z"]);
+    doc.definePage("p", { width: 100, height: 100 });
+    expect(ids(doc.getPageShapes("p"))).toEqual(["x"]);
+  });
+
+  it("a held mark is written back where it stood in the file", () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }, { id: "2", width: 10, height: 10 }], warn: () => {} });
+    doc.setState({ version: 1, shapes: [on("a", "1"), on("lost", "7", 5), on("b", "1", 9), on("c", "2", 3)] });
+    expect(saved(doc).map((s) => s.id)).toEqual(["a", "lost", "b", "c"]);
+    // marks added in the meantime come after what was placed; a held mark first in the file stays first
+    const first = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }, { id: "2", width: 10, height: 10 }], warn: () => {} });
+    first.setState({ version: 1, shapes: [on("lost", "7"), on("a", "1")] });
+    expect(saved(first).map((s) => s.id)).toEqual(["lost", "a"]);
+    // and a one-page load: [a@1, lost@7, b@1] with page 1 only. Everything lands on page 1, nothing is held
+    const one = createAnnotationDocument({ pages: [{ id: "1", width: 10, height: 10 }], warn: () => {} });
+    one.setState({ version: 1, shapes: [on("a", "1"), on("lost", "7", 5), on("b", "1", 9)] });
+    expect(saved(one).map((s) => s.id)).toEqual(["a", "lost", "b"]);
+  });
+
+  it("a held mark keeps its place when the document has two pages and the file names a third", () => {
+    const { doc } = makeDoc();
+    doc.setState({ version: 1, shapes: [on("a", "1"), on("lost", "7", 5), on("b", "1", 9)] });
+    expect(ids(doc.getPageShapes("1"))).toEqual(["a", "b"]);
+    expect(saved(doc).map((s) => s.id)).toEqual(["a", "lost", "b"]);
+    // a mark added later goes after the placed ones; the held mark stays between a and b's slot
+    doc.transact("Add", (b) => b.add("2", rect("later", 60)));
+    expect(saved(doc).map((s) => s.id)).toEqual(["a", "lost", "b", "later"]);
   });
 
   it("a mark that names no page stays held when the document has several pages", () => {
@@ -162,6 +206,22 @@ describe("a load is one set of events", () => {
     doc.setState({ version: 1, shapes: [on("a", "1")] });
     expect(events.count("selectionChange")).toBe(1);
     expect(events.count("change")).toBe(2);
+  });
+
+  it("a page listed twice: the last entry for it wins, as if only it was given", () => {
+    const { doc } = makeDoc();
+    expect(doc.setShapesByPage([["1", [rect("x")]], ["2", [rect("p2")]], ["1", [rect("y", 40)]]])).toBe(true);
+    expect(ids(doc.getPageShapes("1"))).toEqual(["y"]);
+    expect(ids(doc.getPageShapes("2"))).toEqual(["p2"]);
+    // the same with ids of the first entry already on the page
+    doc.setShapesByPage([["1", [rect("y", 40), rect("z", 70)]], [1, [rect("w")]]]);
+    expect(ids(doc.getPageShapes("1"))).toEqual(["w"]);
+    // and one event set: one shapesChange for page 1
+    const events = record(doc, ["shapesChange", "change"]);
+    doc.setShapesByPage([["1", [rect("q")]], ["1", [rect("r")]]]);
+    expect(events.count("shapesChange")).toBe(1);
+    expect(events.count("change")).toBe(1);
+    expect(ids(doc.getPageShapes("1"))).toEqual(["r"]);
   });
 
   it("setShapesByPage: pages not listed stay, unless replaceUnlisted empties them", () => {
