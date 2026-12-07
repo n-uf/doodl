@@ -11,9 +11,21 @@
  * own engine, history and keyboard, and a host that keeps the shapes of every page in one map (what
  * a controlled consumer does). Its document-wide getters report what is observable today, never a
  * made-up answer: `selection()` is the union of the pages' own selections, `canUndo()` is "any
- * page can undo". A later stage swaps THIS FILE'S implementation (stage 4: two core page views on
- * one `AnnotationDocument`; stage 8: the React layers inside `AnnotationDocumentProvider`) and the
- * tests, whose `it.fails` it turns green, are flipped to `it` in that same stage.
+ * page can undo". A later stage swaps THIS FILE'S implementation and the tests, whose `it.fails` it
+ * turns green, are flipped to `it` in that same stage. What each stage adds to the adapter:
+ *
+ *   stage 4  views on one document: two core page views on one `AnnotationDocument` (shared
+ *            selection, one gesture lock); no keys yet, so `selection()` and the lock tests flip;
+ *   stage 5  the key binding: the document root takes the keys (root scope, focus, gap, outside)
+ *            and reports `origin` on `HostEvent`; undo, redo, Delete and the key-scope tests flip;
+ *   stage 7  the text driver: the document's text-selection driver over the pages' text layers;
+ *   stage 8  React: the layers inside `AnnotationDocumentProvider` replace the core views.
+ *
+ * `mountMultiPage` is the one dispatch point. A harness with `text: true` stays on today's
+ * per-page layers (`mountPerPageEngines`) until stage 7, because the text guards in
+ * `text-cross-page` need Ctrl+Z (stage 5) and the text driver (stage 7): a stage 4 or 5 swap
+ * that moved them onto the document would turn those plain `it` guards red. Stage 7 moves
+ * `text: true` over, in the same change that flips the text `it.fails`.
  *
  * Nothing in here changes `packages/*\/src` outside this test folder.
  */
@@ -191,9 +203,19 @@ async function until<T>(read: () => T | null | undefined | false): Promise<T> {
   }
 }
 
-/** Mount two pages in `document.body` and wait until their layers are live (today: two separate engines). */
-export async function mountMultiPage(
-  initial: Partial<HarnessState> = {},
+/**
+ * Mount two pages in `document.body` and wait until they are live. Today every harness is two
+ * separate engines; see the header for which stage moves which harness onto the document.
+ */
+export function mountMultiPage(initial: Partial<HarnessState> = {}): Promise<MultiPageHarness> {
+  // Stage 4: `if (!initial.text) return mountOnDocument(initial)` (two core views, one document).
+  // Stage 7: no condition; `text: true` moves over with the text driver.
+  return mountPerPageEngines(initial);
+}
+
+/** Today's implementation: one `PageAnnotationLayer` (one engine, history and keyboard) per page. */
+async function mountPerPageEngines(
+  initial: Partial<HarnessState>,
 ): Promise<MultiPageHarness> {
   const host = document.createElement("div");
   document.body.appendChild(host);
