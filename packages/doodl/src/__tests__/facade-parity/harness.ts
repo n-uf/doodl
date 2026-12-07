@@ -35,11 +35,16 @@ export function fakeContext(): CanvasRenderingContext2D {
   ) as unknown as CanvasRenderingContext2D;
 }
 
-export function createCanvas(width = W, height = H, parent: HTMLElement = document.body): HTMLCanvasElement {
+export function createCanvas(
+  width = W,
+  height = H,
+  parent: HTMLElement = document.body,
+  context?: CanvasRenderingContext2D
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext = (() => fakeContext()) as unknown as typeof canvas.getContext;
+  canvas.getContext = (() => context ?? fakeContext()) as unknown as typeof canvas.getContext;
   // Pointer coordinates are relative to the canvas origin.
   canvas.getBoundingClientRect = () =>
     ({ left: 0, top: 0, right: width, bottom: height, width, height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
@@ -116,15 +121,29 @@ export interface Rig {
   log: EventLog;
 }
 
-/** A `Doodl` through `createDoodl`, with an event log attached before anything happens. */
+/**
+ * THE one place that creates the engine in this suite: every test file gets its instance from here (directly, or
+ * through `make`). The suite runs against whatever this returns, so running it against another facade (stage 6a:
+ * the legacy `Doodl` and the new one) is a change of this one line. The instance is destroyed after the test.
+ */
+export function makeDoodl(canvas: HTMLCanvasElement, options: DoodlOptions = {}): Doodl {
+  const doodl = createDoodl(canvas, options);
+  instances.push(doodl);
+  return doodl;
+}
+
+/**
+ * A `Doodl` with an event log attached before anything happens. `context` replaces the canvas's no-op 2D
+ * context (a test that reads what was drawn gives a recording one).
+ */
 export function make(
   options: DoodlOptions = {},
   size: { width: number; height: number } = { width: W, height: H },
-  parent: HTMLElement = document.body
+  parent: HTMLElement = document.body,
+  context?: CanvasRenderingContext2D
 ): Rig {
-  const canvas = createCanvas(size.width, size.height, parent);
-  const doodl = createDoodl(canvas, options);
-  instances.push(doodl);
+  const canvas = createCanvas(size.width, size.height, parent, context);
+  const doodl = makeDoodl(canvas, options);
   return { doodl, canvas, log: recordEvents(doodl) };
 }
 
