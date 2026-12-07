@@ -86,6 +86,10 @@ function hasOwnPageId(shape: object): boolean {
   return Object.prototype.hasOwnProperty.call(shape, "pageId");
 }
 
+/** Where a mark keeps the `pageId` its host gave it (the document's own `pageId` is its page). */
+const HOST_PAGE = "__hostPageId";
+type HostPage = { [HOST_PAGE]?: unknown };
+
 export class DoodlNext implements DoodlApi {
   private _doc: AnnotationDocument;
   private _view: PageView;
@@ -93,20 +97,11 @@ export class DoodlNext implements DoodlApi {
   private _off: (() => void)[] = [];
   private _listeners = new Map<EventName, Set<Listener>>();
   private _mergeHighlights: boolean;
-  /**
-   * The `pageId` a host gave a shape, by id. The document tags every mark with its
-   * own page; a facade has one page and keeps the host's field as given (loads ignore
-   * `pageId`), so what goes out is what came in.
-   */
-  private _hostPageIds = new Map<string, unknown>();
-  /** Bumped at every change of `_hostPageIds`: part of `getAllShapes`' cache key. */
-  private _pageIdsVersion = 0;
   /** A Select drag showed its working copies (`shapesChange` per move): a cancel puts them back. */
   private _dragShown = false;
   private _out: {
     base: readonly DocShape[];
     working: readonly DocShape[] | null;
-    pageIds: number;
     list: DrawShape[];
   } | null = null;
 
@@ -204,34 +199,22 @@ export class DoodlNext implements DoodlApi {
   // SHAPES IN AND OUT
   // ===========================================================================
 
-  /** A host shape as the document stores it: its `pageId` noted and left out. */
+  /**
+   * A host shape as the document stores it. The document tags every mark with its own
+   * page; the host's `pageId` (a facade has one page, and loads ignore the field) rides
+   * in the mark under `HOST_PAGE`, so it is saved, undone and redone with the mark, and
+   * what goes out is what came in. A `pageId` of `undefined` is no `pageId`.
+   */
   private _in(shape: DrawShape): DrawShape {
-    if (!hasOwnPageId(shape)) {
-      this._notePageId(shape.id, false);
-      return shape;
-    }
+    if (!hasOwnPageId(shape)) return shape;
     const { pageId, ...bare } = shape;
-    this._notePageId(shape.id, true, pageId);
-    return bare as DrawShape;
-  }
-
-  /** Note (or forget) the host's `pageId` of a shape. */
-  private _notePageId(id: string, has: boolean, pageId?: unknown): void {
-    const ids = this._hostPageIds;
-    if (has) {
-      if (ids.has(id) && Object.is(ids.get(id), pageId)) return;
-      ids.set(id, pageId);
-    } else if (!ids.delete(id)) {
-      return;
-    }
-    this._pageIdsVersion += 1;
+    return (pageId === undefined ? bare : { ...bare, [HOST_PAGE]: pageId }) as DrawShape;
   }
 
   /** A document mark as the host sees it: the document's page tag out, the host's back. */
   private _toHost(shape: DocShape): DrawShape {
-    const { pageId: _page, ...bare } = shape;
-    const ids = this._hostPageIds;
-    return (ids.has(shape.id) ? { ...bare, pageId: ids.get(shape.id) } : bare) as DrawShape;
+    const { pageId: _page, [HOST_PAGE]: hostPage, ...bare } = shape as DocShape & HostPage;
+    return (hostPage === undefined ? bare : { ...bare, pageId: hostPage }) as DrawShape;
   }
 
   /** Canvas size in shape coordinates, for the bounds policy. */
@@ -289,11 +272,10 @@ export class DoodlNext implements DoodlApi {
     const base = this._page();
     const g = this._doc.gesture;
     const working = g && g.pageId === MAIN && g.shapes.length > 0 ? g.shapes : null;
-    const pageIds = this._pageIdsVersion;
+    // While nothing changes the same objects come back, as the old class gave its own
+    // (RULED.md, stage 6a): a host that edits one in place sees the edit in later reads.
     const cache = this._out;
-    if (cache && cache.base === base && cache.working === working && cache.pageIds === pageIds) {
-      return [...cache.list];
-    }
+    if (cache && cache.base === base && cache.working === working) return [...cache.list];
     let marks: readonly DocShape[] = base;
     if (working) {
       // a draw's new marks are a preview; only the marks it changes show
@@ -301,7 +283,7 @@ export class DoodlNext implements DoodlApi {
       marks = base.map((s) => byId.get(s.id) ?? s);
     }
     const list = marks.map((s) => this._toHost(s));
-    this._out = { base, working, pageIds, list };
+    this._out = { base, working, list };
     return [...list];
   }
 
@@ -315,10 +297,6 @@ export class DoodlNext implements DoodlApi {
     const held = shapes
       .map((shape) => this._enforce(shape, "setShapes - shape rejected:"))
       .filter((s): s is DrawShape => s !== null);
-    if (this._hostPageIds.size > 0) {
-      this._hostPageIds.clear();
-      this._pageIdsVersion += 1;
-    }
     this._doc.setPageShapes(MAIN, held.map((s) => this._in(s)));
   }
 
@@ -400,7 +378,7 @@ export class DoodlNext implements DoodlApi {
    * of one id apply in order, and an update cannot change the id or the type.
    */
   updateShapes(updates: ShapeUpdate[]): void {
-    // the marks without the document's page tag (the host's `pageId` stays noted)
+    // the marks without the document's page tag (the host's `pageId` stays in HOST_PAGE)
     const original = new Map(
       this._page().map((s) => {
         const { pageId: _p, ...bare } = s;
@@ -408,18 +386,22 @@ export class DoodlNext implements DoodlApi {
       })
     );
     const next = new Map<string, DrawShape>();
-    // a `pageId` in an update is the host's own field: noted, as on the way in, once
-    // the update is held (a rejected one notes nothing)
-    const pageIds = new Map<string, unknown>();
     const ctx = this._view.getMeasureContext();
     for (const { id, updates: patch } of updates) {
       const base = next.get(id) ?? original.get(id);
       if (!base) continue;
       let shape = { ...base, ...patch, id, type: base.type } as DrawShape;
-      const notes = hasOwnPageId(patch);
-      if (notes) {
-        const { pageId: _p, ...bare } = shape;
-        shape = bare as DrawShape;
+      if (hasOwnPageId(patch)) {
+        // a `pageId` in an update is the host's own field: it goes to HOST_PAGE, as on the
+        // way in, and a new one is a change of the mark (a step, shapesChange, stateChange)
+        const pageId = (patch as { pageId?: unknown }).pageId;
+        const { pageId: _p, ...kept } = shape as DrawShape & HostPage;
+        if (!Object.is((base as HostPage)[HOST_PAGE], pageId)) {
+          const { [HOST_PAGE]: _was, ...rest } = kept;
+          shape = (pageId === undefined ? rest : { ...rest, [HOST_PAGE]: pageId }) as DrawShape;
+        } else {
+          shape = kept as DrawShape;
+        }
       }
       if (
         JSON.stringify(getShapeBounds(shape, ctx)) !== JSON.stringify(getShapeBounds(base, ctx))
@@ -431,9 +413,7 @@ export class DoodlNext implements DoodlApi {
       // Last, as drawing does: the text a geometric shape covers follows where it ended up
       shape = this._view.readShapeText(shape, base);
       next.set(id, shape);
-      if (notes) pageIds.set(id, (patch as { pageId?: unknown }).pageId);
     }
-    for (const [id, pageId] of pageIds) this._notePageId(id, true, pageId);
     const changed = [...next.values()].filter(
       (s) => JSON.stringify(s) !== JSON.stringify(original.get(s.id))
     );
