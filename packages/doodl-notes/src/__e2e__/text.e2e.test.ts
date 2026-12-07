@@ -349,6 +349,73 @@ describe("the notes' text on the page", () => {
     expect(errors).toEqual([]);
   });
 
+  it("does not read the halos again for a page that writes the root's style every frame, and still follows a real change meanwhile", async () => {
+    const { page, errors } = await withBackdrop(bodyWhite);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    // A scroll-driven CSS variable on <html>, every frame; every hit test of the document is counted.
+    await page.evaluate(() => {
+      const w = window as unknown as { __hits: number; __frames: number; __stop: boolean };
+      w.__hits = w.__frames = 0;
+      w.__stop = false;
+      const real = document.elementsFromPoint.bind(document);
+      document.elementsFromPoint = (x: number, y: number) => (w.__hits++, real(x, y));
+      const tick = () => {
+        document.documentElement.style.setProperty("--scroll", String(w.__frames++));
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    await page.waitForTimeout(1200);
+    const idle = await page.evaluate(() => ({ hits: (window as unknown as { __hits: number }).__hits, frames: (window as unknown as { __frames: number }).__frames }));
+    expect(idle.frames).toBeGreaterThan(30);
+    expect(idle.hits).toBe(0);
+    // A real change of the theme is still seen while the page animates.
+    await page.evaluate(() => document.body.style.setProperty("background", "rgb(9, 8, 7)", "important"));
+    await waitHalo(page, "rgb(9, 8, 7)");
+    await page.evaluate(() => ((window as unknown as { __stop: boolean }).__stop = true));
+    expect(errors).toEqual([]);
+  });
+
+  it("waits for a background transition of the page to end: the halo is the colour it ends on, never one on the way", async () => {
+    const { page, errors } = await open();
+    await page.evaluate(() => {
+      const sheet = document.createElement("style");
+      sheet.textContent = '.plan,.grid,main{background:transparent!important}body{background:#fff;transition:background-color 500ms linear}html[data-theme="dark"] body{background:rgb(34, 34, 34)}';
+      document.head.append(sheet);
+    });
+    await addNote(page, cta(page), "Make this clearer");
+    await toggle(page).click();
+    await label(page).waitFor();
+    await settled(page);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    // Every colour the halo is ever given from here on.
+    await page.evaluate(() => {
+      const w = window as unknown as { __seen: string[] };
+      w.__seen = [];
+      const text = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".label")!;
+      new MutationObserver(() => w.__seen.push(text.style.getPropertyValue("--halo"))).observe(text, { attributes: true, attributeFilter: ["style"] });
+      document.documentElement.setAttribute("data-theme", "dark");
+    });
+    await waitHalo(page, "rgb(34, 34, 34)");
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual(["rgb(34, 34, 34)"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("sees a background inside an open shadow root over the text, which the document's own hit test stops at the host of", async () => {
+    const { page, errors } = await withBackdrop(bodyWhite);
+    await waitHalo(page, "rgb(255, 255, 255)");
+    const t = await box(label(page));
+    await page.evaluate(({ x, y, width, height }) => {
+      const host = document.createElement("div");
+      host.style.cssText = `position:absolute;left:${x + scrollX - 60}px;top:${y + scrollY - 20}px;width:${width + 120}px;height:${height + 40}px`;
+      host.attachShadow({ mode: "open" }).innerHTML = '<div style="width:100%;height:100%;background:rgb(40, 20, 60)"></div>';
+      document.body.append(host);
+    }, t);
+    await waitHalo(page, "rgb(40, 20, 60)");
+    expect(errors).toEqual([]);
+  });
+
   it("falls back to the page's colour scheme when no ancestor has a colour: white, or near-black for a dark page", async () => {
     const light = await withBackdrop();
     expect((await halo(light.page)).color).toBe("#fff");
