@@ -30,16 +30,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+// the package's public entry, as a consumer reads it (the engine swap keeps these names)
 import {
   createFromShapes,
   deserializeState,
+  getShapeTypes,
   isValidState,
   serializeState,
   StateError,
-} from "../../drivers/state-driver";
-import { validateShapes } from "../../drivers/state-format";
-import { getShapeTypes } from "../../shapes/common/registry";
-import type { DrawShape } from "../../shapes";
+  validateShapes,
+  type DrawShape,
+} from "../../../index";
 import { GOLDEN_NOW, GOLDEN_SHAPES } from "./golden-shapes";
 import { make, useRig } from "./harness";
 
