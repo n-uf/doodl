@@ -4,7 +4,8 @@
  * now, with the fields a document sets itself (the render context) over it. A change of
  * the page-wide settings also drops the cache, and the same highlight is drawn with the
  * new look; two looks share a path only within the key's 0.5 px rounding of each layer's
- * rect (glowExpand or centerInset values closer than about 0.5 px, off by at most 0.25 px).
+ * rect (glowExpand, or the inset from centerInset (a fraction of the height), less than
+ * 0.25 px apart; each edge is off by under 0.25 px).
  *
  * Node has no Path2D, so a recording stand-in logs every path call, and a
  * recording context logs each fill with the ops of the path it filled.
