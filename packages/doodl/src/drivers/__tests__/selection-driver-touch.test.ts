@@ -457,6 +457,16 @@ describe("SelectionDriver: touch details", () => {
     expect(remove).toHaveBeenCalledWith("-webkit-user-select");
   });
 
+  test("a -webkit-user-select the container had of its own comes back on disable", () => {
+    const h = setup({}, false);
+    const style = h.container.style;
+    vi.spyOn(style, "getPropertyValue").mockImplementation((p: string) => (p === "-webkit-user-select" ? "none" : ""));
+    const set = vi.spyOn(style, "setProperty");
+    h.driver.enable();
+    h.driver.disable();
+    expect(set.mock.calls.filter(([p]) => p === "-webkit-user-select").map(([, v]) => v)).toEqual(["text", "none"]);
+  });
+
   test("a context menu (long press) is prevented only while a finger is down", () => {
     const h = setup({ touch: true });
     const menu = () => {
