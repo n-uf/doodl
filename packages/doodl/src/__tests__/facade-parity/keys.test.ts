@@ -7,10 +7,12 @@
  * the facade): the canvas, the page (window, document, html, body), and an
  * element inside the canvas's container; never an editable field or any other
  * element of the host page. The ruling keeps this scope for `createDoodl`,
- * changes Escape's reach by scope (surface: the selection is never cleared),
- * and moves several instances on one page to "the one pressed last acts" (stage
- * 3). The two-instance test below pins today's rule for it: every instance in
- * scope acts.
+ * changes Escape's reach by scope (surface: the selection is never cleared,
+ * which is today's rule and stays), and moves several instances on one page to
+ * "the one pressed last acts" (stage 3). Tests marked `TODAY` retire at the
+ * stage named; the `RULED` one beside each is a `test.fails` until that stage
+ * flips it (RULED.md). The two-instance tests with no press pin the rule that
+ * stays: with no press yet, every instance in scope acts.
  *
  * Reused, not repeated (see README.md): the editable-target and shadow-DOM
  * cases, Escape by situation and the key-less `keyboard: false` listener check
@@ -56,7 +58,25 @@ describe("which command a key is", () => {
     expect(count()).toBe(2);
   });
 
-  test("SURPRISE: the key is matched as the lower-case letter. A real Ctrl+Shift+Z reports \"Z\", and is not a redo; nor is Ctrl+Y with caps lock", () => {
+  // RULED (flips at stage 3, the key driver; section 3 rule 4, the key list of decision 1.7: Ctrl and Cmd; Z,
+  // Shift+Z and Y): a real Ctrl+Shift+Z reports "Z" and is a redo, and so is Ctrl+Y with caps lock ("Y").
+  // Fails today on the first `true`.
+  test.fails("RULED (flips at stage 3): a real Ctrl+Shift+Z (key \"Z\") and Cmd+Shift+Z redo; Ctrl+Y with caps lock (\"Y\") redoes too", () => {
+    const { doodl } = make();
+    doodl.addShape({ id: "a", type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} } as never);
+    doodl.undo();
+    expect(press(document.body, "Z", { ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(doodl.getAllShapes()).toHaveLength(1);
+    doodl.undo();
+    expect(press(document.body, "Z", { metaKey: true, shiftKey: true })).toBe(true);
+    expect(doodl.getAllShapes()).toHaveLength(1);
+    doodl.undo();
+    expect(press(document.body, "Y", { ctrlKey: true })).toBe(true);
+    expect(doodl.getAllShapes()).toHaveLength(1);
+  });
+
+  // TODAY. Retires at stage 3.
+  test("TODAY (retires at stage 3): the key is matched as the lower-case letter. A real Ctrl+Shift+Z reports \"Z\", and is not a redo; nor is Ctrl+Y with caps lock", () => {
     const { doodl } = make();
     doodl.addShape({ id: "a", type: "rect", x: 1, y: 1, width: 5, height: 5, style: {} } as never);
     doodl.undo();
@@ -214,7 +234,33 @@ describe("Escape", () => {
     expect(doodl.getSelectedIds()).toEqual(["a", "b"]);
   });
 
-  test("SURPRISE: Escape leaves vertex editing of a polygon, keeps the selection, and still reports false (the key is left to the page)", () => {
+  // RULED (flips at stage 6; the binder's Escape table, stage 5; section 3 level 3, section 14 item 5): leaving a
+  // view-local mode is an action, so the key's default is prevented. The selection is kept. Fails today on the
+  // `true` assertion (the facade reports "not ours").
+  test.fails("RULED (flips at stage 6): Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection", () => {
+    const { doodl, canvas } = make();
+    doodl.addShape({
+      id: "p",
+      type: "polygon",
+      points: [
+        { x: 50, y: 200 },
+        { x: 150, y: 200 },
+        { x: 150, y: 280 },
+        { x: 50, y: 280 },
+      ],
+      style: doodl.getStyle(),
+    } as never);
+    doodl.select(["p"]);
+    canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 240, bubbles: true })); // vertex editing
+    expect(press(document.body, "Escape")).toBe(true);
+    expect(doodl.getSelectedIds()).toEqual(["p"]);
+    // the mode is over: Escape again has nothing to leave, and nothing to cancel
+    expect(press(document.body, "Escape")).toBe(false);
+    expect(doodl.getSelectedIds()).toEqual(["p"]);
+  });
+
+  // TODAY. Retires at stage 6.
+  test("TODAY (retires at stage 6): Escape leaves vertex editing of a polygon, keeps the selection, and still reports false (the key is left to the page)", () => {
     const { doodl, canvas } = make();
     doodl.addShape({
       id: "p",
@@ -262,6 +308,27 @@ describe("Escape", () => {
 });
 
 describe("several instances on one page (today: every instance in scope acts)", () => {
+  // RULED (flips at stage 3, the key arbiter; section 3 "Several bindings on one page"): when a key is in the
+  // scope of more than one binding, only the one with the most recent press acts; with no press yet, every
+  // in-scope binding acts (the first test below, which stays). Fails today: both instances act.
+  test.fails("RULED (flips at stage 3): after a press on one instance's canvas, a key aimed at the page acts there alone", () => {
+    const a = make();
+    const b = make();
+    for (const { doodl } of [a, b]) addTwoRects(doodl);
+    tap(b.canvas, 380, 280); // a press on empty paper of b: b is the most recent
+    for (const { doodl } of [a, b]) doodl.select(["b"]);
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(b.doodl.getShapes().map((s) => s.id)).toEqual(["a"]);
+    expect(a.doodl.getShapes().map((s) => s.id)).toEqual(["a", "b"]);
+    // and a press on a hands the keys over
+    tap(a.canvas, 380, 280);
+    a.doodl.select(["a"]);
+    b.doodl.select(["a"]);
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(a.doodl.getShapes().map((s) => s.id)).toEqual(["b"]);
+    expect(b.doodl.getShapes().map((s) => s.id)).toEqual(["a"]);
+  });
+
   test("a key aimed at the page reaches all of them: Ctrl+Z undoes a step in each, Delete deletes in each", () => {
     const a = make();
     const b = make();
