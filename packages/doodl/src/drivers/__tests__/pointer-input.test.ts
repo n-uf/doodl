@@ -5,9 +5,9 @@
  * The mouse path (mouse events) is covered by the other driver and Doodl tests.
  */
 
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Point } from "../../types";
-import { MouseDriver, type MouseDriverOptions } from "../mouse-driver";
+import { MouseDriver, type MouseDriverCallbacks, type MouseDriverOptions } from "../mouse-driver";
 
 const W = 400;
 const H = 300;
@@ -52,13 +52,14 @@ let driver: MouseDriver | undefined;
  * `ownsTouch` turns touch and pen on (the default here, owning every touch);
  * pass `{ ownsTouch: undefined }` for a driver that looks at no pointer event.
  */
-function setup(options: MouseDriverOptions = {}): HTMLCanvasElement {
+function setup(options: MouseDriverOptions = {}, onPress?: MouseDriverCallbacks["onPress"]): HTMLCanvasElement {
   const canvas = createCanvas();
   const at = (name: string) => (p?: Point) =>
     log.push(p ? `${name} ${p.x},${p.y}` : name);
   driver = new MouseDriver(
     canvas,
     {
+      onPress,
       onStart: at("start"),
       onMove: at("move"),
       onEnd: at("end"),
@@ -76,6 +77,7 @@ afterEach(() => {
   driver = undefined;
   log.length = 0;
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("touch and pen press, move and lift", () => {
@@ -373,5 +375,66 @@ describe("cancel() during a touch (Escape, a tool change)", () => {
     canvas.dispatchEvent(move);
     expect(move.defaultPrevented).toBe(false);
     expect(log).toEqual(["start 10,10"]);
+  });
+});
+
+describe("the host's press hook (onPress) at a touch", () => {
+  const heard = (p: Point) => log.push(`press ${p.x},${p.y}`);
+
+  test("a touch the view takes: the hook hears it at the finger-down, before the start", () => {
+    const canvas = setup({}, (_e, p) => heard(p));
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointerup", 60, 10));
+    expect(log).toEqual(["press 10,10", "start 10,10", "end 60,10"]);
+  });
+
+  test("a touch that may scroll the page: a scroll never reaches the hook, a tap does, at its lift", () => {
+    const canvas = setup({ ownsTouch: () => false }, (_e, p) => heard(p));
+    canvas.dispatchEvent(pointer("pointerdown", 100, 100));
+    window.dispatchEvent(pointer("pointermove", 100, 140));
+    window.dispatchEvent(pointer("pointerup", 100, 180));
+    expect(log).toEqual([]);
+    canvas.dispatchEvent(pointer("pointerdown", 100, 100));
+    expect(log).toEqual([]);
+    window.dispatchEvent(pointer("pointerup", 101, 100));
+    expect(log).toEqual(["press 100,100", "start 100,100", "end 101,100"]);
+  });
+
+  test("a hook that hands the touch to the page (a tool change): who owns it is asked again; the hook is heard once", () => {
+    let owns = true;
+    const asked: boolean[] = [];
+    const canvas = setup({ ownsTouch: () => (asked.push(owns), owns) }, (_e, p) => {
+      heard(p);
+      owns = false;
+    });
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    expect(asked).toEqual([true, false]);
+    expect(log).toEqual(["press 10,10"]);
+    // not ours any more: its moves may scroll, and its tap lands without a second call of the hook
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    canvas.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+    window.dispatchEvent(pointer("pointerup", 10, 10));
+    expect(log).toEqual(["press 10,10", "start 10,10", "end 10,10"]);
+  });
+
+  test("a throw in the hook is reported and drops that press (touch and mouse); the next press works", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    let fail = true;
+    const canvas = setup({}, () => {
+      if (fail) throw new Error("host hook");
+    });
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointerup", 60, 10));
+    canvas.dispatchEvent(pointer("pointerdown", 10, 10, { type: "mouse" }));
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 60, clientY: 10, bubbles: true }));
+    expect(reported).toHaveBeenCalledTimes(2);
+    expect(log).toEqual([]);
+    fail = false;
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 60, clientY: 10, bubbles: true }));
+    expect(log).toEqual(["start 10,10", "end 60,10"]);
   });
 });
