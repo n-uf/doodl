@@ -1124,3 +1124,35 @@ describe("Ctrl+Z while a polygon is open", () => {
     expect(doc.canRedo()).toBe(true);
   });
 });
+
+describe("a page view's onBeforePress under a root binding", () => {
+  it("runs after the binder moved the focus to the root: preventDefault in it cannot keep the focus", () => {
+    installCanvasStubs();
+    const root = document.createElement("div");
+    const field = document.createElement("input");
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    root.append(canvas);
+    document.body.append(field, root);
+    const doc = createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] });
+    const seen: (Element | null)[] = [];
+    const view = createPageView(doc, 1, canvas, {
+      onBeforePress: (event) => {
+        seen.push(document.activeElement);
+        event.preventDefault();
+      },
+    });
+    const unbind = bindDocumentInput(doc, root);
+    extra.push(() => {
+      unbind();
+      view.destroy();
+      root.remove();
+      field.remove();
+    });
+    field.focus();
+    click(canvas, 20, 20);
+    expect(seen).toEqual([root]);
+    expect(document.activeElement).toBe(root);
+  });
+});
