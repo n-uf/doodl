@@ -175,10 +175,17 @@ export interface DoodlOptions {
    * What the hook changes (`setTool`, `select`, `setShapes`) is what this very
    * press sees: a host can switch to a drawing tool so the press draws, or
    * select the mark under the pointer so the press drags it. `point` is in
-   * shape coordinates, as the press is read. `event.preventDefault()` keeps
-   * the focus where it is and does not stop the press; destroying the instance
-   * in the hook ends it. With this hook a host never depends on the order of
-   * its own listeners and the instance's.
+   * shape coordinates, as the press is read. A touch the page may scroll
+   * (Select over empty space) reaches the hook only at its tap; if the hook
+   * changes the tool, who owns the touch is asked again. What the hook throws
+   * is reported (`reportError`) and drops that press; destroying the instance
+   * in the hook ends it. `event.preventDefault()` does not stop the press. It
+   * keeps the focus where it is only where nothing moved it first: under a
+   * root binding (page views with `bindDocumentInput`, `scope: "root"`) the
+   * binder has already moved the focus to the root, in the capture phase, so
+   * the hook cannot keep it; a host that needs it kept marks that part with
+   * `outside` or presses on an interactive element. With this hook a host
+   * never depends on the order of its own listeners and the instance's.
    */
   onBeforePress?: (event: MouseEvent, point: Point) => void;
   /**
