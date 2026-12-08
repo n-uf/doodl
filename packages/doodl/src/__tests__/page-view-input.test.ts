@@ -231,9 +231,40 @@ describe("touch and pen come through pointer events, when touch is on", () => {
     window.dispatchEvent(pointerEvent("pointercancel", 160, 100));
     expect(doc.gesture?.multiClick).toBe(true);
     expect(doc.getPageShapes("p")).toHaveLength(0);
-    // the next tap adds the third vertex and closes it: with no hover a touch never moves the cursor off the
-    // first click, so develop's polygon closes on its third tap
+    // the next taps go on from the two before it: a third and a fourth vertex leave the polygon open (a touch
+    // sends no move, so the view moves the cursor to each tap; the base controller left it on the first
+    // click, which closed the polygon on its third tap wherever it landed)
     tap(120, 90);
+    expect(doc.gesture?.multiClick).toBe(true);
+    expect(doc.getPageShapes("p")).toHaveLength(0);
+    tap(20, 90);
+    expect(doc.gesture?.multiClick).toBe(true);
+    expect(doc.getPageShapes("p")).toHaveLength(0);
+    // a tap on the first vertex closes it, and adds no vertex of its own
+    tap(22, 22);
+    expect(doc.gesture).toBeNull();
+    const shapes = doc.getPageShapes("p");
+    expect(shapes).toHaveLength(1);
+    expect((shapes[0] as unknown as { points: unknown[] }).points).toEqual([
+      { x: 20, y: 20 },
+      { x: 120, y: 20 },
+      { x: 120, y: 90 },
+      { x: 20, y: 90 },
+    ]);
+  });
+
+  it("a touch polygon does not close on its third tap; a tap near its first vertex closes it", () => {
+    const { doc, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
+    const tap = (x: number, y: number): void => {
+      canvas.dispatchEvent(pointerEvent("pointerdown", x, y));
+      window.dispatchEvent(pointerEvent("pointerup", x, y));
+    };
+    tap(20, 20);
+    tap(120, 20);
+    tap(120, 90);
+    expect(doc.getPageShapes("p")).toHaveLength(0);
+    expect(doc.gesture?.multiClick).toBe(true);
+    tap(21, 21);
     expect(doc.gesture).toBeNull();
     const shapes = doc.getPageShapes("p");
     expect(shapes).toHaveLength(1);
