@@ -101,7 +101,9 @@ describe("every event goes through the queue", () => {
       }
     );
     expect(log.slice(0, 3)).toEqual(OUTER);
-    expect(log.slice(3)).toEqual(["gestureChange", "activePageChange"]);
+    // the outer set made a step (canUndo); a drawing gesture refuses undo, and historyChange
+    // says so (engine stage 6a: the undo gate is the document's)
+    expect(log.slice(3)).toEqual(["gestureChange", "activePageChange", "historyChange"]);
   });
 
   it("a gesture preview: gesturePreview after the set", () => {

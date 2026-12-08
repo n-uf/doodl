@@ -1086,3 +1086,41 @@ describe("Escape", () => {
     expect(doc.getSelection().ids).toEqual([]);
   });
 });
+
+// Owner, 2026-12-07, "Remove the last point".
+describe("Ctrl+Z while a polygon is open", () => {
+  it("takes back the polygon's last point, with no step; on the first point it drops the polygon", () => {
+    const { doc, root, c1 } = mountTwo({}, { tool: "polygon" });
+    // a click as a person makes it: the pointer moves there first (the polygon follows it)
+    const tap = (x: number, y: number): void => {
+      pointer(c1, "move", x, y);
+      click(c1, x, y);
+    };
+    tap(20, 20);
+    tap(120, 20);
+    tap(120, 80);
+    expect(doc.gesture?.multiClick).toBe(true);
+    root.focus();
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(true);
+    expect(doc.gesture?.multiClick).toBe(true);
+    tap(60, 90);
+    c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 60, clientY: 90, bubbles: true }));
+    expect(doc.gesture).toBeNull();
+    const shapes = doc.getPageShapes(1);
+    expect(shapes).toHaveLength(1);
+    expect((shapes[0] as unknown as { points: unknown[] }).points).toEqual([
+      { x: 20, y: 20 },
+      { x: 120, y: 20 },
+      { x: 60, y: 90 },
+    ]);
+    // the polygon is one step
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(true);
+    expect(doc.getPageShapes(1)).toEqual([]);
+
+    tap(20, 20);
+    expect(key(root, "z", { ctrl: true }).defaultPrevented).toBe(true);
+    expect(doc.gesture).toBeNull();
+    expect(doc.canUndo()).toBe(false);
+    expect(doc.canRedo()).toBe(true);
+  });
+});
