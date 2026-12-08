@@ -203,6 +203,25 @@ function sameGeometry(a: DrawShape, b: DrawShape): boolean {
  */
 class ResumableSelectController extends SelectController {
   /**
+   * A press, as `SelectController` reads it, plus what it landed on (`selectionClick`:
+   * the mark under the pointer, or null for bare paper) when it engaged no handle and no
+   * vertex, so the view applies the document's selection rules. Here, not in
+   * `SelectController`, so the `createDoodl` bundle does not carry it.
+   */
+  override onStart(
+    point: Point,
+    style: ShapeStyle,
+    modifiers: DrawModifiers,
+    context: ControllerContext<DrawShape>
+  ): ControllerAction<DrawShape> {
+    const action = super.onStart(point, style, modifiers, context);
+    const s = this._state;
+    // a vertex (priority 0) or a resize handle (priority 1) took the press
+    if (s.mode === "vertex-editing" || s.transform?.type === "scale") return action;
+    return { ...action, selectionClick: { id: context.findShapeAtPoint(point)?.id ?? null } };
+  }
+
+  /**
    * Begin a new drag of the same kind from `point`, on the marks as `context`
    * holds them now. A move or a resize goes on with the same dragged marks (same
    * handle), all of which must still exist; a vertex drag goes on with the same
