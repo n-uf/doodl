@@ -1181,8 +1181,14 @@ export class PageView {
    * A key the document binder offers this view first: vertex deletion while
    * editing a polygon, and Escape leaving vertex editing (a view-local mode:
    * the key is used). Returns true when the view used it.
+   *
+   * `repeat` is the key's auto-repeat (`event.repeat`: the key is held). A held Delete
+   * in vertex editing never falls back to the document's delete: once the hovered
+   * vertex is gone, the repeats find none and are used up here (true, nothing done),
+   * so holding the key takes vertices and never the whole polygon. A single press with
+   * no vertex to take stays the document's (false).
    */
-  handleKey(key: string, modifiers: DrawModifiers): boolean {
+  handleKey(key: string, modifiers: DrawModifiers, repeat = false): boolean {
     if (this.document.readOnly) return false;
     const select = this._select();
     if (!select.isVertexEditing()) return false;
@@ -1193,7 +1199,7 @@ export class PageView {
         this._invalidate();
         return true;
       }
-      return false;
+      return repeat && (key === "Delete" || key === "Backspace");
     }
     const pid = this.pageId;
     this.document.transact(

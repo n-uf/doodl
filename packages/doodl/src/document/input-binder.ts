@@ -250,8 +250,12 @@ export function bindDocumentInput(
   // membership test here, so a key from an open shadow root within the root counts, and
   // so does a key inside a root that sits in a shadow tree.
   let keyInRoot = false;
+  // Whether it is an auto-repeat (the key is held): a held Delete never falls back to
+  // deleting the whole polygon out of vertex editing (the view's `handleKey`).
+  let keyRepeat = false;
   const accept = (event: KeyboardEvent): boolean => {
     keyInRoot = inDocumentPart(event);
+    keyRepeat = event.repeat;
     return rootScope ? acceptInRoot(event) : acceptOnSurface(event);
   };
 
@@ -292,7 +296,7 @@ export function bindDocumentInput(
         if (doc.readOnly) return false;
         const modifiers = keyboard.getModifiers();
         for (const view of keyViews()) {
-          if (view.handleKey("Delete", modifiers)) return true;
+          if (view.handleKey("Delete", modifiers, keyRepeat)) return true;
         }
         return doc.command("delete");
       }

@@ -547,3 +547,15 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    ("a root inside an open shadow tree": press, Delete, undo, Escape level 4, a press outside, an `outside` part, a gap
    click, a field).
    Changelog (internal until 6b): none; `createDoodl` binds no root.
+4. **A held Delete in vertex editing never deletes the whole polygon** (the hub's ruling, 2026-12-07; stage 5 item 5,
+   moved here from the 6b brief). In vertex editing the view's `handleKey("Delete", modifiers, repeat)` takes the vertex
+   under the pointer as before; when there is none (or it cannot go: the minimum count), a repeated key (`event.repeat`)
+   is used up (the view says true, the key's default is prevented, nothing changes), so holding the key takes the hovered
+   vertex once and then does nothing. A single, non-repeated Delete with no vertex to take keeps today's rule: it is the
+   document's, and removes the selected polygon. The binder reads `event.repeat` in its `accept` hook (as it reads the
+   key's target) and passes it on; the driver and the old class are unchanged, so on the old class a held Delete still
+   takes the vertex and then the polygon (one `TODAY` test). Backspace has the same rule. Pinned in
+   `__tests__/page-view-keys.test.ts`, `document/__tests__/input-binder.test.ts` and
+   `facade-parity/vertex-editing-stale.test.ts` ("a held Delete in vertex editing").
+   Changelog: "Holding Delete in polygon vertex editing removes the vertex under the pointer, then nothing more; it no
+   longer goes on to remove the whole polygon."
