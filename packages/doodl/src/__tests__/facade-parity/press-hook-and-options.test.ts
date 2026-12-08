@@ -53,35 +53,80 @@ describe("onBeforePress", () => {
     expect(doodl.getShapes()).toHaveLength(1);
   });
 
-  test("a throw in the hook is reported (reportError) and the press goes on: it draws", () => {
+  // The hook is a guard (it switches the tool or the selection): a broken one must not let the press draw with
+  // the wrong tool. What it throws is reported (reportError), that press is dropped, the next one works.
+  test("a throw in the hook is reported and drops that press: nothing is drawn; the next press draws", () => {
     const reported = vi.fn();
     vi.stubGlobal("reportError", reported);
     const boom = new Error("host hook");
-    const { doodl, canvas } = make({
+    let fail = true;
+    const { doodl, canvas, log } = make({
       initialTool: "rect",
       onBeforePress: () => {
-        throw boom;
+        if (fail) throw boom;
       },
     });
     expect(() => drag(canvas, [20, 20], [120, 90])).not.toThrow();
     expect(reported).toHaveBeenCalledWith(boom);
+    expect(doodl.getShapes()).toEqual([]);
+    expect(log.events).toEqual([]);
+    fail = false;
+    drag(canvas, [20, 20], [120, 90]);
     expect(doodl.getShapes()).toHaveLength(1);
   });
 
-  test("a throw in the hook at a touch is reported too, and the touch goes on", () => {
+  test("a throw in the hook at a touch is reported and drops that touch; the next touch draws", () => {
     const reported = vi.fn();
     vi.stubGlobal("reportError", reported);
+    let fail = true;
     const { doodl, canvas } = make({
       initialTool: "rect",
       onBeforePress: () => {
-        throw new Error("host hook");
+        if (fail) throw new Error("host hook");
+      },
+    });
+    const stroke = (): void => {
+      canvas.dispatchEvent(pointerEvent("pointerdown", 20, 20));
+      window.dispatchEvent(pointerEvent("pointermove", 60, 50));
+      window.dispatchEvent(pointerEvent("pointerup", 120, 90));
+    };
+    stroke();
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(doodl.getShapes()).toEqual([]);
+    fail = false;
+    stroke();
+    expect(doodl.getShapes()).toHaveLength(1);
+  });
+
+  test("a touch that may scroll the page (Select, empty space) reaches the hook only at its tap", () => {
+    const types: string[] = [];
+    const { canvas } = make({ onBeforePress: (event) => types.push(event.type) });
+    // a scroll: never the view's, never the hook's
+    canvas.dispatchEvent(pointerEvent("pointerdown", 300, 200));
+    window.dispatchEvent(pointerEvent("pointermove", 300, 260));
+    window.dispatchEvent(pointerEvent("pointerup", 300, 280));
+    expect(types).toEqual([]);
+    // a tap: the view takes it at its lift, and the hook hears it then
+    canvas.dispatchEvent(pointerEvent("pointerdown", 300, 200));
+    expect(types).toEqual([]);
+    window.dispatchEvent(pointerEvent("pointerup", 300, 200));
+    expect(types).toEqual(["pointerup"]);
+  });
+
+  test("a hook that switches to Select over empty space hands the touch to the page: it draws nothing", () => {
+    const types: string[] = [];
+    const { doodl, canvas } = make({
+      initialTool: "rect",
+      onBeforePress: (event) => {
+        types.push(event.type);
+        doodl.setTool("select");
       },
     });
     canvas.dispatchEvent(pointerEvent("pointerdown", 20, 20));
     window.dispatchEvent(pointerEvent("pointermove", 60, 50));
     window.dispatchEvent(pointerEvent("pointerup", 120, 90));
-    expect(reported).toHaveBeenCalledTimes(1);
-    expect(doodl.getShapes()).toHaveLength(1);
+    expect(doodl.getShapes()).toEqual([]);
+    expect(types).toEqual(["pointerdown"]);
   });
 
   test("destroying the instance in the hook ends the press: nothing is drawn, nothing throws", () => {

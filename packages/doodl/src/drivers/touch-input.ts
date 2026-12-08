@@ -20,7 +20,7 @@
  * Internal: not exported from the package.
  */
 
-import { callHostHook } from "../report-error";
+import { hostHookThrew } from "../report-error";
 import type { DrawModifiers, Point } from "../types";
 
 /** A touch or pen press that moves farther than this (CSS px) is not a tap */
@@ -103,7 +103,8 @@ export function createTouchInput(
   /** `cancel()` dropped the owned press: its touch moves still must not scroll */
   let scrollLock = false;
   /** An unowned press that is a tap so far: where it began, and its point */
-  let tap: { x: number; y: number; point: Point } | null = null;
+  /** (`heard`: the host's hook already heard it, at the finger-down) */
+  let tap: { x: number; y: number; point: Point; heard: unknown } | null = null;
 
   // (A mouse event that follows a touch or pen press is the browser's copy of
   // it, for old pages: `touched` skips it. The pointer event comes first, so
@@ -122,13 +123,19 @@ export function createTouchInput(
     cancelPointer();
 
     const point = read(e);
-    // a throw in the host's hook is reported; the press goes on
-    callHostHook(callbacks.onPress, e, point);
-    if (isDisabled()) return;
+    // The host's hook hears only a touch the view takes (one that may scroll the page
+    // reaches it at its tap); a throw in it is reported and drops the press. The hook
+    // may change the tool, so who owns the touch is asked again after it (heard once).
+    let takes = ownsTouch(point);
+    const heard = takes && callbacks.onPress;
+    if (heard) {
+      if (hostHookThrew(heard, e, point) || isDisabled()) return;
+      takes = ownsTouch(point);
+    }
     pointerId = e.pointerId;
     attachWindowEvents();
 
-    if (ownsTouch(point)) {
+    if (takes) {
       owned = true;
       try {
         // Move and up reach us wherever the finger or pen goes (the window
@@ -140,7 +147,7 @@ export function createTouchInput(
       callbacks.onStart(point, modifiers());
     } else {
       // The browser may take this one for a scroll: only a tap reaches us
-      tap = { x: e.clientX, y: e.clientY, point };
+      tap = { x: e.clientX, y: e.clientY, point, heard };
     }
   }
 
@@ -164,7 +171,9 @@ export function createTouchInput(
       pressed &&
       Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) <= TAP_SLOP
     ) {
-      // A tap: the press and the lift, as a click is (a scroll is not one)
+      // A tap: the press and the lift, as a click is (a scroll is not one). The view
+      // takes it now: the host's hook hears it here.
+      if ((!pressed.heard && hostHookThrew(callbacks.onPress, e, pressed.point)) || isDisabled()) return;
       callbacks.onStart(pressed.point, modifiers());
       callbacks.onEnd(point, modifiers());
     } else if (wasOwned) {
