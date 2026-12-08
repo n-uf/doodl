@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, byEngine, flipsAt6, legacyOnly, make, press, shape, tap, useRig } from "./harness";
+import { addTwoRects, byEngine, dblclick, flipsAt6, legacyOnly, make, press, shape, tap, useRig } from "./harness";
 
 useRig();
 
@@ -179,16 +179,103 @@ describe("undo and redo", () => {
     expect(doodl.undo()).toBe(true);
   });
 
-  test("a polygon open between clicks: the old class undoes and keeps the polygon; the facade refuses, and canUndo() says so", () => {
+});
+
+/**
+ * Undo while a polygon is open (owner, 2026-12-07, "Remove the last point"): the facade takes
+ * back the polygon's last point, dropping it on the first, with no step and redo left alone;
+ * the old class undid the step before the polygon and kept the polygon.
+ */
+describe("undo while a polygon is open", () => {
+  const pointsOf = (doodl: ReturnType<typeof make>["doodl"], id: string): unknown =>
+    (shape(doodl, id) as unknown as { points: unknown }).points;
+
+  test("three clicks, then Ctrl+Z: the polygon goes on from the first two", () => {
+    const { doodl, canvas } = make();
+    doodl.addShape(rect("a", 300));
+    doodl.setTool("polygon");
+    tap(canvas, 20, 20);
+    tap(canvas, 120, 20);
+    tap(canvas, 120, 90);
+    expect(press(document.body, "z", { ctrlKey: true })).toBe(true);
+    tap(canvas, 60, 100);
+    dblclick(canvas, 60, 100);
+    const polygon = doodl.getShapes().find((s) => s.type === "polygon")!;
+    expect(pointsOf(doodl, polygon.id)).toEqual(
+      byEngine(
+        [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }, { x: 60, y: 100 }],
+        [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 60, y: 100 }]
+      )
+    );
+    // the facade's Ctrl+Z took a point, not the rect
+    expect(ids(doodl).includes("a")).toBe(byEngine(false, true));
+  });
+
+  test("Ctrl+Z on the first point drops the polygon and records no step; redo is left alone", () => {
     const { doodl, canvas } = make();
     doodl.addShape(rect("a"));
+    doodl.addShape(rect("b", 300));
+    doodl.undo(); // b can be redone
     doodl.setTool("polygon");
-    tap(canvas, 100, 100);
-    tap(canvas, 200, 100);
-    expect(doodl.canUndo()).toBe(byEngine(true, false));
-    expect(doodl.undo()).toBe(byEngine(true, false));
-    expect(press(document.body, "z", { ctrlKey: true })).toBe(false);
-    expect(ids(doodl)).toEqual(byEngine([], ["a"]));
+    tap(canvas, 20, 100);
+    expect(doodl.canRedo()).toBe(byEngine(true, false));
+    expect(doodl.redo()).toBe(byEngine(true, false));
+    if (byEngine(true, false)) return; // the old class redid b; the rest is the facade's
+    expect(press(document.body, "z", { ctrlKey: true })).toBe(true);
+    expect(ids(doodl)).toEqual(["a"]);
+    expect(doodl.canUndo()).toBe(true);
+    expect(doodl.canRedo()).toBe(true);
+    // the polygon is gone: the next tap starts a new one, and undo is the history's again
+    expect(doodl.undo()).toBe(true);
+    expect(ids(doodl)).toEqual([]);
+  });
+
+  test("after the polygon is closed, Ctrl+Z undoes it as one step", () => {
+    const { doodl, canvas } = make({ initialTool: "polygon" });
+    tap(canvas, 20, 20);
+    tap(canvas, 120, 20);
+    tap(canvas, 120, 90);
+    dblclick(canvas, 120, 90);
+    expect(doodl.getShapes()).toHaveLength(1);
+    expect(press(document.body, "z", { ctrlKey: true })).toBe(true);
+    expect(doodl.getShapes()).toEqual([]);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("canUndo() is true while the polygon has a point, and historyChange says when that changes", () => {
+    const { doodl, canvas, log } = make({ initialTool: "polygon" });
+    tap(canvas, 20, 20);
+    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    expect(log.events).toEqual(byEngine([], [{ name: "historyChange", canUndo: true, canRedo: false }]));
+    tap(canvas, 120, 20);
+    expect(doodl.undo()).toBe(byEngine(false, true));
+    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    expect(doodl.undo()).toBe(byEngine(false, true));
+    // the first point taken back: the polygon is gone, nothing to undo, and historyChange says so
+    expect(doodl.canUndo()).toBe(false);
+    expect(log.events).toEqual(
+      byEngine(
+        [],
+        [
+          { name: "historyChange", canUndo: true, canRedo: false },
+          { name: "historyChange", canUndo: false, canRedo: false },
+        ]
+      )
+    );
+    expect(doodl.getShapes()).toEqual([]);
+  });
+
+  test("a polygon opens: canUndo and one historyChange; it closes: its step, one more", () => {
+    const { doodl, canvas, log } = make({ initialTool: "polygon" });
+    tap(canvas, 20, 20);
+    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(byEngine(0, 1));
+    tap(canvas, 120, 20);
+    tap(canvas, 120, 90);
+    dblclick(canvas, 120, 90);
+    expect(doodl.getShapes()).toHaveLength(1);
+    expect(doodl.canUndo()).toBe(true);
+    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(byEngine(1, 2));
   });
 });
 

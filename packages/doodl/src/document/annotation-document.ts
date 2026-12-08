@@ -391,12 +391,24 @@ class GestureSession implements DocumentGesture {
     info: GestureInfo,
     private readonly hooks: GestureHooks,
     /** Ids on the page when the gesture began: a commit never re-adds one the host removed since. */
-    readonly knownIds: ReadonlySet<string>
+    readonly knownIds: ReadonlySet<string>,
+    /** `GestureOptions.takeBack` (multi-click gestures only). */
+    private readonly _takeBack?: () => boolean
   ) {
     this.id = info.id;
     this.pageId = info.pageId;
     this.kind = info.kind;
     this.multiClick = info.multiClick;
+  }
+
+  /** Undo can take back a click of this gesture (an open polygon whose owner can). */
+  get canTakeBack(): boolean {
+    return this.multiClick && this._takeBack !== undefined;
+  }
+
+  /** Undo while it is open: its owner takes back the last click. */
+  takeBack(): boolean {
+    return this.canTakeBack && this._takeBack!() === true;
   }
 
   get active(): boolean {
@@ -541,6 +553,8 @@ export class AnnotationDocument {
   private builder: TxBuilder | null = null;
   private selectionSnapshot: DocumentSelection | null = null;
   private historySnapshot: DocumentHistoryState | null = null;
+  /** What `historyChange` last told (null: never; it would have said nothing can be undone). */
+  private lastToldHistory: DocumentHistoryState | null = null;
   /** While a gesture is being settled, its end is held in `settledEnds`; see `settleGesture`. */
   private settling: GestureSession | null = null;
   private settledEnds: Array<() => void> = [];
@@ -691,7 +705,9 @@ export class AnnotationDocument {
       if (this.session?.pageId === pageId) this.session.cancel();
       this.setPageShapes(pageId, [], { origin: "host" });
       // the page's marks are gone for good: its patches leave the history too
-      if (this.history.dropPage(pageId)) this.emit("historyChange", this.historyState());
+      if (this.history.dropPage(pageId)) {
+        this.emit("historyChange", this.toldHistory(this.historyState()));
+      }
       this.store.delete(pageId);
       // the version entry stays: a page version only ever increases, so a view
       // that saw version N never sees N again for different content
@@ -1066,7 +1082,9 @@ export class AnnotationDocument {
   private emitActiveChange(): void {
     this.emit("activePageChange", this._active);
     // In per-page mode the next undo/redo depends on the active page.
-    if (this.history.mode === "per-page") this.emit("historyChange", this.historyState());
+    if (this.history.mode === "per-page") {
+      this.emit("historyChange", this.toldHistory(this.historyState()));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1640,7 +1658,7 @@ export class AnnotationDocument {
     const state =
       a.pageIds.length > 0 && this.hasListeners("stateChange") ? this.getState() : null;
     const sel = a.selectionBefore ? this.getSelection() : null;
-    const history = a.historyChanged ? this.historyState() : null;
+    const history = a.historyChanged ? this.toldHistory(this.historyState()) : null;
     this.notify(() => {
       for (const [pid, list] of lists) this.fire("shapesChange", pid, list, meta);
       if (a.pageIds.length > 0) {
@@ -1676,9 +1694,13 @@ export class AnnotationDocument {
    * something in it changes, so it works as a `useSyncExternalStore` snapshot.
    */
   historyState(): DocumentHistoryState {
-    const fresh = this.history.state(
+    let fresh = this.history.state(
       this.history.mode === "per-page" ? (this._active ?? undefined) : undefined
     );
+    // While a gesture runs undo and redo are refused, except that an open polygon can
+    // take back its last click: `canUndo`/`canRedo` say so.
+    const s = this.session;
+    if (s) fresh = { ...fresh, canUndo: s.canTakeBack, canRedo: false };
     if (this.historySnapshot && DocumentHistory.sameState(this.historySnapshot, fresh)) {
       return this.historySnapshot;
     }
@@ -1686,21 +1708,34 @@ export class AnnotationDocument {
     return fresh;
   }
 
+  /**
+   * Whether `undo()` does something: while a gesture runs, only for an open polygon
+   * (it takes back the last click); else, whether the history has an entry.
+   */
   canUndo(pageId?: PageIdInput): boolean {
+    const s = this.session;
+    if (s) return s.canTakeBack;
     return this.history.canUndo(this.historyPage(pageId));
   }
 
+  /** Whether `redo()` does something: never while a gesture runs. */
   canRedo(pageId?: PageIdInput): boolean {
+    if (this.session) return false;
     return this.history.canRedo(this.historyPage(pageId));
   }
 
   /**
    * Revert the latest history entry (any page). In per-page mode, the latest entry
    * touching `pageId` (default: the active page); the whole entry is reverted.
-   * Refused while a gesture is running or in a read-only document. A document made
-   * with `history: false` has nothing to undo or redo: false, nothing changes.
+   * While a polygon is open, take back its last click instead (on the first click the
+   * polygon is dropped; no step, redo left alone: owner, 2026-12-07, "Remove the last
+   * point"). Refused while any other gesture is running or in a read-only document. A
+   * document made with `history: false` has nothing to undo or redo: false, nothing
+   * changes (an open polygon still gives back its last click).
    */
   undo(pageId?: PageIdInput): boolean {
+    const s = this.session;
+    if (s) return !this._readOnly && s.takeBack();
     return this.applyHistory("undo", pageId);
   }
 
@@ -1709,7 +1744,26 @@ export class AnnotationDocument {
   }
 
   clearHistory(): void {
-    if (this.history.clear()) this.emit("historyChange", this.historyState());
+    if (this.history.clear()) this.emit("historyChange", this.toldHistory(this.historyState()));
+  }
+
+  /** `historyChange` is about to tell `state`: remember what it told. */
+  private toldHistory(state: DocumentHistoryState): DocumentHistoryState {
+    this.lastToldHistory = state;
+    return state;
+  }
+
+  /**
+   * A gesture began or ended: when that changes what `canUndo`/`canRedo` say (an open
+   * polygon can be undone, any other gesture cannot), `historyChange` tells it.
+   */
+  private tellHistoryIfChanged(): void {
+    const now = this.historyState();
+    const told = this.lastToldHistory;
+    const changed = told
+      ? told.canUndo !== now.canUndo || told.canRedo !== now.canRedo
+      : now.canUndo || now.canRedo;
+    if (changed) this.emit("historyChange", this.toldHistory(now));
   }
 
   private historyPage(pageId?: PageIdInput): PageId | undefined {
@@ -1776,12 +1830,13 @@ export class AnnotationDocument {
       cancel: (g) => this.endGesture(g, "cancel"),
       commit: (g, shapes, o, reason) => this.commitGesture(g, shapes, o, reason),
       style: () => this._style,
-    }, new Set(this.getPageShapes(pid).map((s) => s.id)));
+    }, new Set(this.getPageShapes(pid).map((s) => s.id)), options.takeBack);
     this.session = session;
     // working on a page makes it the active page, even when no click led here
     const activeChanged = this.setActiveSilent(pid);
     this.emit("gestureChange", { ...info });
     if (activeChanged) this.emitActiveChange();
+    this.tellHistoryIfChanged();
     return session;
   }
 
@@ -1821,6 +1876,7 @@ export class AnnotationDocument {
       }
       this.emit("gestureChange", null, reason);
       this.invalidate([g.pageId]);
+      this.tellHistoryIfChanged();
     };
     // a settled gesture gives way to a host change: its end is announced after that
     // change's own events (see `settleGesture`)
