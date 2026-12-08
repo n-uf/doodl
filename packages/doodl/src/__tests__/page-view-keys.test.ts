@@ -100,6 +100,51 @@ describe("handleKey: Delete", () => {
     expect(one.view.handleKey("Backspace", MODS)).toBe(true);
     expect(points(doc, "1")).toBe(3);
   });
+
+  // The hub's ruling (stage 5 follow-ups): a held Delete takes vertices and never the polygon.
+  it("a repeated Delete is used up: with no vertex to take it returns true and changes nothing; a single one returns false", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 120, 90);
+    expect(one.view.handleKey("Delete", MODS)).toBe(true); // the press takes the hovered vertex
+    expect(points(doc, "1")).toBe(3);
+    // the key is held: the repeats find no vertex under the pointer and are used up
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(true);
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(true);
+    expect(points(doc, "1")).toBe(3);
+    expect(doc.getPageShapes("1")).toHaveLength(1);
+    // one more single press with nothing to take is the document's (the binder deletes the selection)
+    expect(one.view.handleKey("Delete", MODS)).toBe(false);
+  });
+
+  it("a repeated Delete over a vertex that cannot go (the minimum count) is used up too", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1", polygon([[20, 20], [120, 20], [120, 90]]));
+    hover(one.canvas, 120, 90);
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(true);
+    expect(points(doc, "1")).toBe(3);
+    expect(doc.canUndo()).toBe(false);
+  });
+
+  it("a repeated Delete with a vertex under the pointer takes it, as a press does; Escape's repeat is not special", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 120, 90);
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(true);
+    expect(points(doc, "1")).toBe(3);
+    expect(one.view.handleKey("Escape", MODS, true)).toBe(true);
+    expect(one.view.handleKey("Escape", MODS, true)).toBe(false);
+  });
+
+  it("outside vertex editing a repeat is not the view's, and neither in a read-only document", () => {
+    const { doc, one } = twoPages();
+    doc.setPageShapes("1", [polygon()]);
+    doc.select(["poly"]);
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(false);
+    editPolygon(doc, one.canvas, "1");
+    doc.setReadOnly(true);
+    expect(one.view.handleKey("Delete", MODS, true)).toBe(false);
+  });
 });
 
 describe("handleKey: Escape and the other cases", () => {
