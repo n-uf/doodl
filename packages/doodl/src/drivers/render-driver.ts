@@ -191,8 +191,8 @@ export class RenderDriver {
     // Initialize dirty rectangle manager
     this._dirtyRectManager = new DirtyRectManager();
 
-    // Start render loop
-    this._startLoop();
+    // The first frame
+    this._want();
   }
 
   /**
@@ -219,11 +219,9 @@ export class RenderDriver {
    * Destroy and cleanup
    */
   destroy(): void {
-    this._stopLoop();
-  }
-
-  private _startLoop(): void {
-    this._want();
+    if (this._rafId !== null) cancelAnimationFrame(this._rafId);
+    // destroyed: no frame is asked for again
+    this._rafId = -1;
   }
 
   /**
@@ -243,12 +241,6 @@ export class RenderDriver {
         }
       });
     }
-  }
-
-  private _stopLoop(): void {
-    if (this._rafId !== null) cancelAnimationFrame(this._rafId);
-    // destroyed: no frame is asked for again
-    this._rafId = -1;
   }
 
   // ===========================================================================
