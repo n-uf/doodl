@@ -162,6 +162,13 @@ export interface GestureOptions {
   kind?: string;
   /** Several clicks make one gesture (polygon). Defaults to `kind === "polygon"`. */
   multiClick?: boolean;
+  /**
+   * A multi-click gesture only: take back its last click, as `undo()` does while it is
+   * open (owner, 2026-12-07, "Remove the last point"). The owner of the gesture does it
+   * (on its first click it cancels the gesture) and says whether it did. With it the
+   * open gesture can always be undone: `canUndo()` is true.
+   */
+  takeBack?: () => boolean;
 }
 
 export interface GestureInfo {

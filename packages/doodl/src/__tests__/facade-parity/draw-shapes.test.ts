@@ -28,6 +28,15 @@ const DRAWN = byEngine(
   ["shapesChange", "stateChange", "selectionChange", "historyChange"]
 );
 
+/**
+ * On the facade an open polygon's last point can be taken back by undo (owner, 2026-12-07,
+ * "Remove the last point"), so `historyChange` tells when one opens and when it ends without
+ * a step; the old class fires nothing while a polygon is under way.
+ */
+const OPENED = byEngine([], [{ name: "historyChange", canUndo: true, canRedo: false }]);
+const DROPPED = byEngine([], [...OPENED, { name: "historyChange", canUndo: false, canRedo: false }]);
+const POLYGON_DRAWN = byEngine(DRAWN, ["historyChange", ...DRAWN]);
+
 describe("each tool makes its shape", () => {
   test("rect: from the press to the release, with the drawing style", () => {
     const { doodl, canvas } = make({ initialTool: "rect" });
@@ -108,9 +117,9 @@ describe("each tool makes its shape", () => {
     tap(canvas, 50, 50);
     tap(canvas, 150, 50);
     tap(canvas, 150, 120);
-    // nothing exists, nothing was fired, while the polygon is under way
+    // nothing exists while the polygon is under way; on the facade, undo can take back a point
     expect(doodl.getAllShapes()).toEqual([]);
-    expect(log.events).toEqual([]);
+    expect(log.events).toEqual(OPENED);
     dblclick(canvas, 150, 120);
     expect(lastShape(doodl)).toMatchObject({
       type: "polygon",
@@ -121,7 +130,7 @@ describe("each tool makes its shape", () => {
       ],
       style: DEFAULT_SHAPE_STYLE,
     });
-    expect(log.names()).toEqual(DRAWN);
+    expect(log.names()).toEqual(POLYGON_DRAWN);
   });
 
   test("polygon: a click near the first vertex closes it, and the closing click adds no vertex", () => {
@@ -139,7 +148,7 @@ describe("each tool makes its shape", () => {
     tap(canvas, 150, 50);
     dblclick(canvas, 150, 50);
     expect(doodl.getAllShapes()).toEqual([]);
-    expect(log.events).toEqual([]);
+    expect(log.events).toEqual(DROPPED);
   });
 
   test("polygon: Escape cancels the polygon under way and the key is the instance's", () => {
@@ -149,7 +158,7 @@ describe("each tool makes its shape", () => {
     expect(press(document.body, "Escape")).toBe(true);
     dblclick(canvas, 150, 50);
     expect(doodl.getAllShapes()).toEqual([]);
-    expect(log.events).toEqual([]);
+    expect(log.events).toEqual(DROPPED);
   });
 
   test("text: the tool asks for the text, trims it and places it where the press was", () => {
@@ -204,8 +213,9 @@ describe("a finished drawing", () => {
       draw(canvas);
       expect(doodl.getShapes()).toHaveLength(1);
       expect(doodl.getSelectedIds()).toEqual([lastShape(doodl).id]);
-      expect(log.names()).toEqual(DRAWN);
-      expect(log.events[byEngine(3, 2)]).toEqual({ name: "selectionChange", ids: [lastShape(doodl).id] });
+      const drawn = tool === "polygon" ? POLYGON_DRAWN : DRAWN;
+      expect(log.names()).toEqual(drawn);
+      expect(log.events[drawn.indexOf("selectionChange")]).toEqual({ name: "selectionChange", ids: [lastShape(doodl).id] });
       // the tool stays: the next press draws again
       expect(doodl.getTool()).toBe(tool);
       // one step
