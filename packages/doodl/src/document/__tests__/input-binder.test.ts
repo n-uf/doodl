@@ -907,17 +907,19 @@ describe("Escape", () => {
     expect(m.doc.getSelection().ids).toEqual([]);
   });
 
-  it("level 2 cancels only the busy views: another page's vertex editing stays", () => {
+  it("level 2 cancels only the busy views; a Shift-press on another page has already ended page 2's vertex editing", () => {
     const m = mountTwo();
     m.doc.setPageShapes(1, [rect("a", 10, 10)]);
     m.doc.setPageShapes(2, [polygon()]);
     // page 2 is in vertex editing
     m.doc.select(["poly"]);
     m.c2.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
-    // page 1: a Shift-press adds the mark to the selection (the polygon stays selected, so page 2
-    // keeps its vertex editing), the next press drags it
+    // page 1: a Shift-press adds the mark to the selection. The polygon stays selected, but page 1
+    // is the active page now, so page 2's vertex editing is over (page-aware review of stage 5,
+    // item 1); the next press drags the mark
     click(m.c1, 20, 20, { shift: true });
     expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
+    expect(m.doc.activePageId).toBe("1");
     pointer(m.c1, "down", 20, 20);
     pointer(m.c1, "move", 40, 20);
     expect(m.doc.gesture?.kind).toBe("move");
@@ -928,22 +930,14 @@ describe("Escape", () => {
     expect(cancel2).not.toHaveBeenCalled();
     expect(m.doc.gesture).toBeNull();
     pointer(m.c1, "up", 40, 20);
-    // nothing runs now. Keys are offered to the views of the active page only: with page 1
-    // active, Escape finds no mode to leave and clears the selection (level 4) ...
-    expect(m.doc.activePageId).toBe("1");
+    // nothing runs and no view holds a mode: Escape clears the selection (level 4)
     expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
-    m.doc.setActivePage(2);
-    // ... and with page 2 active, Escape leaves page 2's vertex editing (level 3) and keeps it
-    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
-    expect(cancel2).not.toHaveBeenCalled();
-    expect([...m.doc.getSelection().ids].sort()).toEqual(["a", "poly"]);
-    // the mode is over: the next Escape clears the selection (level 4)
     expect(key(m.root, "Escape").defaultPrevented).toBe(true);
     expect(m.doc.getSelection().ids).toEqual([]);
   });
 
-  it("keys are offered only to the views of the active page: a view of another page keeps its vertex editing", () => {
-    // (no clearing on Escape here, or the first key would clear the selection and end the mode)
+  it("keys are offered only to the views of the active page; leaving the page ends its vertex editing", () => {
+    // (no clearing on Escape here, or the first key would clear the selection)
     const m = mountTwo({ escapeClearsSelection: false });
     m.doc.setPageShapes(1, [polygon()]);
     m.doc.select(["poly"]);
@@ -953,10 +947,24 @@ describe("Escape", () => {
     m.doc.setActivePage(2);
     key(m.root, "Escape");
     expect(view1).not.toHaveBeenCalled();
+    // back on page 1 the mode is not there to come back to: Escape finds nothing to leave
     m.doc.setActivePage(1);
-    expect(key(m.root, "Escape").defaultPrevented).toBe(true);
+    expect(key(m.root, "Escape").defaultPrevented).toBe(false);
     expect(view1).toHaveBeenCalledWith("Escape", expect.anything());
     expect(m.doc.getSelection().ids).toEqual(["poly"]);
+  });
+
+  it("Delete after the active page moved away and back removes the whole polygon: no mode is left to take a vertex", () => {
+    const m = mountTwo();
+    m.doc.setPageShapes(1, [polygon()]);
+    m.doc.select(["poly"]);
+    m.c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 30, bubbles: true }));
+    m.root.focus();
+    m.c1.dispatchEvent(new MouseEvent("mousemove", { clientX: 20, clientY: 20, bubbles: true })); // over a vertex
+    m.doc.setActivePage(2);
+    m.doc.setActivePage(1);
+    expect(key(m.root, "Delete").defaultPrevented).toBe(true);
+    expect(m.doc.getPageShapes(1)).toHaveLength(0);
   });
 
   it("Delete in vertex editing with no hovered vertex falls back to deleting the selection", () => {
