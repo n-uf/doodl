@@ -27,12 +27,12 @@ Rules of the suite:
 | File | Tests | Pins |
 | --- | --- | --- |
 | `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer; the engine switch `NEXT`, `flipsAt6`, `legacyOnly`, `byEngine` |
-| `press-hook-and-options.test.ts` | 14 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, a throw in it is reported and the press goes on, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
+| `press-hook-and-options.test.ts` | 16 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, a throw in it is reported and drops that press, a touch the page may scroll heard only at its tap, a hook that hands the touch to the page, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
 | `notes-core-entry.ts` | | the core's entry with `createDoodl` on the facade, which doodl-notes' `scripts/try.mjs` bundles under `DOODL_FACADE=next` so its e2e suite runs on the facade; goes with 6b |
 | `create-and-tools.test.ts` | 22 | defaults, options, tool switching, cursor and `touch-action` per tool, a tool change cancelling a press or a polygon, readOnly, style, destroy |
 | `draw-shapes.test.ts` | 27 | what each tool makes (rect, ellipse, polygon, freehand, text, text-highlight, region), modifiers, event order of a finished drawing, merge of text highlights, shapes that only come in through the API |
 | `select-move-resize-delete.test.ts` | 28 | click and shift-click select, `select`/`selectAll`/`deselectAll`, moving each kind (geometry moves, not a transform), resize from a handle, every delete path |
-| `undo-redo.test.ts` | 16 | what makes a step, 50 steps, selection after undo, the snapshot rule (host edits and `importJSON` lost by an undo), untracked (backdrop) shapes |
+| `undo-redo.test.ts` | 27 | what makes a step, 50 steps, selection after undo, undo while a polygon is open (the owner's "Remove the last point"), the snapshot rule (host edits and `importJSON` lost by an undo), untracked (backdrop) shapes |
 | `host-api.test.ts` | 21 | `setShapes`, `addShape` with host text with and without a text layer, `getShapes` vs `getAllShapes`, behaviour presets |
 | `events.test.ts` | 40 | the events of each operation in order, a select drag (`shapesChange` on every move), when an event fires and what the instance already says |
 | `keys.test.ts` | 22 | which command a key is, the surface-scope matrix, `keyboard: false`, Escape, readOnly, several instances on one page |
