@@ -27,6 +27,9 @@
  *   `pressTarget` (a press on the surface, not its container, marks the binding;
  *   a closed shadow host that holds it is not a hidden field). A root, when given,
  *   counts too (its own content). The root takes no focus and gets no `tabindex`.
+ * - The root may sit in an open shadow tree (a component's template). Membership of a
+ *   press, a focus move or a key is read from the event's composed path (the root is on
+ *   it), and focus from the root's own tree, because the document sees only the host.
  * - `outside` (a selector) marks parts of the root that are not the document's,
  *   such as a side panel in a root that wraps the whole viewer: presses and keys
  *   there are treated as outside the root.
@@ -131,8 +134,8 @@ function isElement(node: unknown): node is Element {
   return typeof Element !== "undefined" && node instanceof Element;
 }
 
-function isNode(node: unknown): node is Node {
-  return typeof Node !== "undefined" && node instanceof Node;
+function isShadowRoot(node: unknown): node is ShadowRoot {
+  return typeof ShadowRoot !== "undefined" && node instanceof ShadowRoot;
 }
 
 /**
@@ -160,24 +163,34 @@ export function bindDocumentInput(
     addedTabIndex = true;
   }
 
+  // Membership is read from the event's composed path, never from `event.target`: a
+  // listener on the document sees an event from inside a shadow tree retargeted to its
+  // host, so a root that sits in a shadow tree (a component's own template) would
+  // always look "outside". The entries of the path before the root are the target and
+  // its ancestors up to the root, through every open shadow boundary on the way.
+  /** The path from the event's target up to and including the root; null when the root is not on it. */
+  const pathToRoot = (event: Event): EventTarget[] | null => {
+    if (!root) return null;
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    const at = path.indexOf(root);
+    return at < 0 ? null : path.slice(0, at + 1);
+  };
   const outsideSelector = options.outside;
   /** In the root, but in a part that is not the document's (`options.outside`). */
-  const inOutsidePart = (target: unknown): boolean => {
-    if (!outsideSelector || !root || !isElement(target)) return false;
-    const part = target.closest(outsideSelector);
-    return part !== null && part !== root && root.contains(part);
+  const inOutsidePart = (event: Event): boolean => {
+    const path = outsideSelector ? pathToRoot(event) : null;
+    // (the root itself is not a part of itself)
+    return path !== null && path.slice(0, -1).some((n) => isElement(n) && n.matches(outsideSelector!));
   };
   const gapAreaSelector = options.gapArea;
   /** Where a press outside every page counts as a gap click. */
-  const inGapArea = (target: unknown): boolean => {
+  const inGapArea = (event: Event): boolean => {
     if (!gapAreaSelector) return true;
-    if (!root || !isElement(target)) return false;
-    const area = target.closest(gapAreaSelector);
-    return area !== null && root.contains(area);
+    const path = pathToRoot(event);
+    return path !== null && path.some((n) => isElement(n) && n.matches(gapAreaSelector));
   };
   /** Inside the root and not in an outside part. */
-  const inDocumentPart = (target: unknown): boolean =>
-    root !== null && isNode(target) && root.contains(target) && !inOutsidePart(target);
+  const inDocumentPart = (event: Event): boolean => pathToRoot(event) !== null && !inOutsidePart(event);
 
   // Where the last primary press, or else the last keyboard focus move, landed:
   // in the document's part of the root, or outside it (outside the root, or in an
@@ -192,13 +205,28 @@ export function bindDocumentInput(
   // from the press, not from the keyboard.
   let pressing = false;
 
+  /**
+   * The focused element as seen from the root's own tree: `document.activeElement`, or, for
+   * a root in a shadow tree, that tree's `activeElement` (the document only sees the host).
+   * Null when nothing is focused there: the host itself having focus counts as nothing.
+   */
+  const focusedAtRoot = (): Element | null => {
+    const tree = root?.getRootNode();
+    if (isShadowRoot(tree)) {
+      const inside = tree.activeElement;
+      if (inside) return inside;
+      return document.activeElement === tree.host ? null : document.activeElement;
+    }
+    return document.activeElement;
+  };
+
   /** `scope: "root"`: from inside the root, or with nothing focused after a press inside. */
   const acceptInRoot = (event: KeyboardEvent): boolean => {
-    const active = document.activeElement;
+    const active = focusedAtRoot();
     if (!active || active === document.body || active === document.documentElement) {
       return lastPlace === "inside";
     }
-    return lastPlace !== "outside" && inDocumentPart(event.target);
+    return lastPlace !== "outside" && inDocumentPart(event);
   };
 
   /**
@@ -206,7 +234,7 @@ export function bindDocumentInput(
    * canvas of the document; and the root's own content.
    */
   const acceptOnSurface = (event: KeyboardEvent): boolean => {
-    if (inDocumentPart(event.target)) return true;
+    if (inDocumentPart(event)) return true;
     if (options.surface) return isKeyboardEventInScope(event, options.surface);
     const views = getPageViews(doc);
     // with no view yet only the page itself counts
@@ -216,14 +244,14 @@ export function bindDocumentInput(
 
   // The event the driver is working on. The driver asks `accept` first, on every
   // key down, and calls `onCommand` (which carries no event) right after, so this
-  // is the target of the key a command answers. Only level 4 of the Escape table
-  // reads it, and Escape under way (level 2) skips `accept` and does not need it.
-  // It is the retargeted `event.target`, the one `acceptInRoot` and `inDocumentPart`
-  // use: with focus inside an open shadow root within the root it is that host,
-  // which the root contains (`composedPath()[0]` is not, `contains` stops at a shadow tree).
-  let keyTarget: EventTarget | null = null;
+  // is whether the key a command answers was aimed inside the document's part of the
+  // root. Only level 4 of the Escape table reads it, and Escape under way (level 2)
+  // skips `accept` and does not need it. It is read from the composed path, like every
+  // membership test here, so a key from an open shadow root within the root counts, and
+  // so does a key inside a root that sits in a shadow tree.
+  let keyInRoot = false;
   const accept = (event: KeyboardEvent): boolean => {
-    keyTarget = event.target;
+    keyInRoot = inDocumentPart(event);
     return rootScope ? acceptInRoot(event) : acceptOnSurface(event);
   };
 
@@ -249,7 +277,7 @@ export function bindDocumentInput(
     // Levels 4 and 5: the selection. Under a root scope the key must aim at the
     // root, not at the body fallback.
     if (!escapeClears) return false;
-    if (rootScope && !(isNode(keyTarget) && inDocumentPart(keyTarget))) return false;
+    if (rootScope && !keyInRoot) return false;
     return doc.clearSelection("user");
   };
 
@@ -298,7 +326,7 @@ export function bindDocumentInput(
     const e = event as MouseEvent & { isPrimary?: boolean };
     if (e.isPrimary === false) return;
     pressing = true;
-    lastPlace = inDocumentPart(e.target) ? "inside" : "outside";
+    lastPlace = inDocumentPart(e) ? "inside" : "outside";
   };
   const onPressEnd = (): void => {
     pressing = false;
@@ -306,7 +334,7 @@ export function bindDocumentInput(
   /** Focus that moves without a press (Tab, a script) re-evaluates where keys belong. */
   const onFocusIn = (event: Event): void => {
     if (pressing) return;
-    lastPlace = inDocumentPart(event.target) ? "inside" : "outside";
+    lastPlace = inDocumentPart(event) ? "inside" : "outside";
   };
 
   // Capture phase: a page view that stops the press (or captures the pointer)
@@ -316,14 +344,14 @@ export function bindDocumentInput(
     const e = event as MouseEvent & { isPrimary?: boolean };
     if (e.isPrimary === false) return;
     const target = e.target;
-    if (inOutsidePart(target)) return;
+    if (inOutsidePart(e)) return;
     if (isElement(target) && target !== root && target.closest(INTERACTIVE)) return;
     const onPage =
       isElement(target) && getPageViews(doc).some((view) => view.containsTarget(target));
-    if (!onPage && e.button === 0 && inGapArea(target)) {
+    if (!onPage && e.button === 0 && inGapArea(e)) {
       doc.click({ kind: "gap" }, { shift: e.shiftKey });
     }
-    if (rootScope && document.activeElement !== root) {
+    if (rootScope && focusedAtRoot() !== root) {
       root.focus({ preventScroll: true });
     }
   };
