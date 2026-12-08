@@ -16,7 +16,7 @@
  * one gesture. See touch-input.ts for the touch rules.
  */
 
-import { callHostHook } from "../report-error";
+import { hostHookThrew } from "../report-error";
 import type { DrawModifiers, Point } from "../types";
 import { createView, type View } from "../view";
 import { clientToCanvas, modifiersOf } from "./pointer-math";
@@ -228,9 +228,8 @@ export class MouseDriver {
     if (this._touch?.busy()) return;
 
     const point = this._read(e);
-    // a throw in the host's hook is reported; the press goes on
-    callHostHook(this._callbacks.onPress, e, point);
-    if (this._disabled) return;
+    // a throw in the host's hook is reported and drops the press
+    if (hostHookThrew(this._callbacks.onPress, e, point) || this._disabled) return;
 
     this._isActive = true;
     this._attachWindowEvents();
