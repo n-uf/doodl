@@ -392,8 +392,8 @@ The six points the brief left open (the hub may overrule any):
    view's `readShapeText(shape, before?)`: a non-empty host or stored text stays; the layer is read only for an empty
    or missing one, and an empty read never wipes a stored text.
 2. **A touch cancelled during an open polygon.** The polygon stays and the cancelled touch's vertex is dropped; the
-   next tap goes on from the clicks before it (and closes the polygon on its third tap, as develop's touch polygon
-   does). A cancel on the first click leaves nothing and drops the polygon. The old class drops the polygon
+   next tap goes on from the clicks before it (it no longer closes on its third tap, see the stage 5 follow-ups,
+   item 5). A cancel on the first click leaves nothing and drops the polygon. The old class drops the polygon
    (changelog). Pinned in `press-hook-and-options.test.ts` and `page-view-input.test.ts`.
 3. **The active-page key filter.** Moot in the facade: one page, always `"main"`, so every key the binding takes goes to
    that view (stage 5 choice 12 stays for several pages).
@@ -559,3 +559,15 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    `facade-parity/vertex-editing-stale.test.ts` ("a held Delete in vertex editing").
    Changelog: "Holding Delete in polygon vertex editing removes the vertex under the pointer, then nothing more; it no
    longer goes on to remove the whole polygon."
+5. **A touch polygon closes on a tap near its first vertex, not on its third tap.** `PolygonController.onEnd` closes when
+   the cursor (`_currentPoint`) is near the first vertex, and the cursor moves only with the pointer's moves. A touch sends
+   none before its press, so the cursor stayed on the first click and the third tap closed the polygon wherever it
+   landed. The view's own `PagePolygonController.onStart` now sets the cursor to the tap before the base adds the vertex
+   (the old class's controller is untouched: 15 B of budget, and it goes at 6b; on it the bug stays, one `TODAY`
+   expectation in `press-hook-and-options.test.ts`). A cancelled touch drops its own vertex and the cursor goes back to
+   the last kept click (`keepClicks(count, true)`), so the preview does not end at a point that was dropped; an undo of
+   a click keeps the pointer's cursor, as before. Tests rewritten to place a fourth vertex and close on the first, with
+   exact points: `page-view-input.test.ts` (the cancelled touch, and a plain third-tap case) and
+   `facade-parity/press-hook-and-options.test.ts` (both engines).
+   Changelog: "A touch polygon no longer closes on its third tap; tap near its first point to close it (as the mouse
+   does)."
