@@ -210,11 +210,20 @@ describe("a touch the browser cancels during an open polygon", () => {
     canvas.dispatchEvent(pointerEvent("pointerdown", 200, 150));
     window.dispatchEvent(pointerEvent("pointercancel", 200, 150));
     expect(doodl.getShapes()).toEqual([]);
-    // the next tap is the third vertex on the facade (with no hover the touch polygon closes on its third tap,
-    // as develop's does); on the old class it starts a new polygon
+    // the next tap is the third vertex on the facade, and it stays open: a touch polygon closes on a tap near
+    // its first vertex, not on its third tap; on the old class it starts a new polygon
     tap(120, 90);
+    expect(doodl.getShapes()).toEqual([]);
+    // a fourth vertex, then a tap on the first closes it (facade). TODAY the old class has the stale-cursor
+    // bug: its new polygon (120,90), (20,90) closes on its third tap wherever it lands, because a touch never
+    // moves its cursor off the first click (its controller has 15 B of budget; it goes with the class at 6b)
+    tap(20, 90);
+    tap(22, 22);
     expect(doodl.getShapes().map((s) => (s as unknown as { points: Point[] }).points)).toEqual(
-      byEngine([], [[{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }]])
+      byEngine(
+        [[{ x: 120, y: 90 }, { x: 20, y: 90 }, { x: 22, y: 22 }]],
+        [[{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }, { x: 20, y: 90 }]]
+      )
     );
   });
 });
