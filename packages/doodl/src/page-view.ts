@@ -151,7 +151,12 @@ export interface PageViewOptions {
   syncPageSize?: boolean;
   /**
    * Called at every primary press on the canvas, before the view reads it (see
-   * `DoodlOptions.onBeforePress`): what it changes is what the press sees.
+   * `DoodlOptions.onBeforePress`): what it changes is what the press sees. A
+   * throw in it is reported and drops that press. Under a root binding
+   * (`bindDocumentInput` with `scope: "root"`) the binder has already moved the
+   * focus to the root, in the capture phase, when the hook runs: its
+   * `preventDefault()` cannot keep the focus. A host that needs that marks the
+   * part with `outside` or presses on an interactive element.
    */
   onBeforePress?: (event: MouseEvent, point: Point) => void;
   /**
