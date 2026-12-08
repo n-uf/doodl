@@ -571,3 +571,12 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    `facade-parity/press-hook-and-options.test.ts` (both engines).
    Changelog: "A touch polygon no longer closes on its third tap; tap near its first point to close it (as the mouse
    does)."
+6. **The 6a reviewer's nits.**
+   - (a) `canUndo()` and `undo()` agree while the mouse is down on a polygon click: both say no. The document's gesture
+     says an open polygon can take back its last click, but the view refuses it under the press (it would take back the
+     very click being placed), so the facade's `canUndo()`/`canRedo()`/`undo()`/`redo()` all wait for any press, not only a
+     press with no gesture. After the click is placed `canUndo()` is true again and `undo()` takes a point back. A
+     direct `doc.canUndo()` (and the told `historyChange` state) still says true during the press: the document does not
+     know the view's press; a host that wants the toolbar to follow the press asks the facade. Pinned in
+     `undo-redo.test.ts` ("while the mouse is down on a polygon click ... agree").
+   - (b) see the next commit's entry below.
