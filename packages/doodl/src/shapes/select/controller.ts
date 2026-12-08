@@ -168,22 +168,8 @@ export class SelectController implements DrawingController<DrawShape> {
       }
     }
 
-    // Priority 2: Check shape hit. The action also says what the press landed on (`selectionClick`), so a host that
-    // applies the selection by its own rules (the page view) needs no second hit test.
+    // Priority 2: Check shape hit
     const hitShape = context.findShapeAtPoint(point);
-    return {
-      ...this._pressOn(hitShape, point, modifiers, context),
-      selectionClick: { id: hitShape?.id ?? null },
-    };
-  }
-
-  /** A press that engaged no vertex and no handle, on `hitShape` (null: bare paper) */
-  private _pressOn(
-    hitShape: DrawShape | null,
-    point: Point,
-    modifiers: DrawModifiers,
-    context: ControllerContext<DrawShape>
-  ): ControllerAction<DrawShape> {
     const hitId = hitShape?.id ?? null;
 
     // Clicked empty area
