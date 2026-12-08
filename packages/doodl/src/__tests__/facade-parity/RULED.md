@@ -322,7 +322,12 @@ Choices made where the spec was open (the hub may overrule any):
 13. **A view's vertex editing ends with its polygon** (the page-aware review of stage 4, item A).
     The view listens to `selectionChange` and `shapesChange` and leaves vertex editing when the edited polygon is
     no longer selected or no longer on its page (a press on a mark of another page, a host select, an undo, a host
-    sync), and invalidates. A Shift-selection that keeps the polygon selected keeps the mode.
+    sync), and invalidates. A Shift-selection that keeps the polygon selected on its page keeps the mode.
+    **Changed in the stage 5 follow-ups (page-aware review of stage 5, item 1):** the view also listens to
+    `activePageChange` and leaves the mode when the document's active page is no longer the view's page (a
+    Shift-press on a mark of another page, `setActivePage`, `null`). The polygon may still be selected: keys are
+    offered only to the views of the active page (choice 12), so a mode left behind could not be left with Escape
+    and a Delete would remove the whole polygon unseen. Coming back to the page does not bring the mode back.
 14. **A touch the browser cancels during an open polygon** (`pointercancel`) no longer drops the polygon: the view
     only ends the press (`_endPress`), so the clicks so far stay and the next tap goes on. Any other cancelled press is
     dropped as before. This reverses the stage 4 "Not ported" line about the page-aware view; develop's `createDoodl`
