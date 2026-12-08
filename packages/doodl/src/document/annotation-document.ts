@@ -1698,9 +1698,21 @@ export class AnnotationDocument {
       this.history.mode === "per-page" ? (this._active ?? undefined) : undefined
     );
     // While a gesture runs undo and redo are refused, except that an open polygon can
-    // take back its last click: `canUndo`/`canRedo` say so.
+    // take back its last click: `canUndo`/`canRedo` say so. The label and pages of the
+    // last step are not what undo does now (it takes back a click, or is refused), so
+    // they go too: no label (a take-back is no step and has no name), and the
+    // gesture's own page for a take-back.
     const s = this.session;
-    if (s) fresh = { ...fresh, canUndo: s.canTakeBack, canRedo: false };
+    if (s) {
+      fresh = {
+        canUndo: s.canTakeBack,
+        canRedo: false,
+        undoLabel: null,
+        redoLabel: null,
+        undoPageIds: s.canTakeBack ? [s.pageId] : [],
+        redoPageIds: [],
+      };
+    }
     if (this.historySnapshot && DocumentHistory.sameState(this.historySnapshot, fresh)) {
       return this.historySnapshot;
     }

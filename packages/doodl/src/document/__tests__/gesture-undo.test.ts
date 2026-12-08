@@ -99,3 +99,52 @@ describe("undo during any other gesture", () => {
     expect(events.log).toEqual([]);
   });
 });
+
+// The 6a reviewer's nit 2: during a gesture historyState() overlaid only canUndo/canRedo, so an open polygon
+// still showed the label (and pages) of the last step. A take-back is no step and has no name: no label.
+describe("historyState() during a gesture", () => {
+  it("an open polygon: canUndo is true, no label, no redo, the gesture's page; afterwards the last step's own again", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")]]);
+    expect(doc.historyState()).toEqual(expect.objectContaining({ canUndo: true, undoLabel: "Add", undoPageIds: ["1"] }));
+    doc.undo();
+    expect(doc.historyState()).toEqual(expect.objectContaining({ canRedo: true, redoLabel: "Add" }));
+    const gesture = doc.beginGesture("1", { kind: "polygon", takeBack: () => true })!;
+    expect(doc.historyState()).toEqual({
+      canUndo: true,
+      canRedo: false,
+      undoLabel: null,
+      redoLabel: null,
+      undoPageIds: ["1"],
+      redoPageIds: [],
+    });
+    gesture.cancel();
+    expect(doc.historyState()).toEqual(expect.objectContaining({ canRedo: true, redoLabel: "Add", undoLabel: null }));
+  });
+
+  it("any other gesture: nothing to undo or redo and no label or page of the last step", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")], ["1", rect("b")]]);
+    doc.undo();
+    const gesture = doc.beginGesture("1", { kind: "drag" })!;
+    expect(doc.historyState()).toEqual({
+      canUndo: false,
+      canRedo: false,
+      undoLabel: null,
+      redoLabel: null,
+      undoPageIds: [],
+      redoPageIds: [],
+    });
+    gesture.cancel();
+    expect(doc.historyState()).toEqual(expect.objectContaining({ undoLabel: "Add", redoLabel: "Add" }));
+  });
+
+  it("it is the same object while nothing in it changes, as a snapshot must be", () => {
+    const { doc } = makeDoc();
+    addMarks(doc, [["1", rect("a")]]);
+    const gesture = doc.beginGesture("1", { kind: "polygon", takeBack: () => true })!;
+    expect(doc.historyState()).toBe(doc.historyState());
+    gesture.cancel();
+    expect(doc.historyState()).toBe(doc.historyState());
+  });
+});
