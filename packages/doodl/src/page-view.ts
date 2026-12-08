@@ -317,12 +317,32 @@ class PagePolygonController extends PolygonController {
   }
 
   /**
-   * Keep only the first `count` clicks (at least one) and return the preview of
-   * what is left. The cursor stays where it was: a press moves it only through
-   * the pointer's moves, and closing near the first vertex reads it.
+   * A click, as `PolygonController` reads it, after the cursor moved to it. The base class
+   * moves the cursor only through the pointer's moves, and closing near the first vertex
+   * (`onEnd`) reads the cursor: a touch sends no move before its press, so a tap never
+   * moved it off the first click and the polygon closed on its third tap, wherever it
+   * landed. Here, not in `PolygonController`, so the `createDoodl` bundle does not carry it
+   * (it has 15 B of budget until the swap).
    */
-  keepClicks(count: number): ControllerAction<DrawShape> {
+  override onStart(
+    point: Point,
+    style: ShapeStyle,
+    modifiers: DrawModifiers,
+    context: ControllerContext<DrawShape>
+  ): ControllerAction<DrawShape> {
+    this._currentPoint = { ...point };
+    return super.onStart(point, style, modifiers, context);
+  }
+
+  /**
+   * Keep only the first `count` clicks (at least one) and return the preview of
+   * what is left. The cursor stays where it was (the pointer's own, for an undo with
+   * the mouse resting), unless `cursorAtLast`: a cancelled touch's cursor is its own
+   * dropped click, so it goes back to the last click that is kept.
+   */
+  keepClicks(count: number, cursorAtLast = false): ControllerAction<DrawShape> {
     this._points.length = Math.min(Math.max(count, 1), this._points.length);
+    if (cursorAtLast) this._currentPoint = null;
     const cursor = this._currentPoint ?? this._points[this._points.length - 1]!;
     return this.onMove(cursor, { shift: false, ctrl: false, alt: false });
   }
@@ -1110,7 +1130,7 @@ export class PageView {
     }
     this._endPress();
     const polygon = this._controllers.polygon as PagePolygonController;
-    this._applyDraw(polygon.keepClicks(this._clicksBefore), true);
+    this._applyDraw(polygon.keepClicks(this._clicksBefore, true), true);
   }
 
   /**
