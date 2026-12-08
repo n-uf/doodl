@@ -369,7 +369,7 @@ export class PageView {
   /** The polygon's clicks before the press under way (a cancelled touch goes back to them). */
   private _clicksBefore = 0;
   private _onDragPreview: (() => void) | undefined;
-  /** Where the pointer was at the latest press or move (page units). */
+  /** Where the pointer was at the latest press, move or hover (page units). */
   private _lastPoint: Point = { x: 0, y: 0 };
   /**
    * The kind of the drag a host change settled while the pointer is still down:
@@ -504,7 +504,10 @@ export class PageView {
       // vertex editing is for one selected polygon of this page, while this is the active
       // page: it ends with any of the three
       doc.on("selectionChange", () => this._leaveStaleVertexEditing()),
-      doc.on("shapesChange", () => this._leaveStaleVertexEditing()),
+      doc.on("shapesChange", () => {
+        this._leaveStaleVertexEditing();
+        this._refreshVertexHover();
+      }),
       doc.on("activePageChange", () => this._leaveStaleVertexEditing()),
       doc.attachView(this.pageId, {
         invalidate: () => this._invalidate(),
@@ -995,6 +998,21 @@ export class PageView {
       return;
     }
     select.exitVertexEdit();
+    this._invalidate();
+  }
+
+  /**
+   * The marks of the page changed (an undo, a host sync, the end of a vertex drag) while a
+   * polygon is in vertex editing: the vertex and edge the pointer was over were read from
+   * the points before, so a Delete would take a vertex that is not under it (or none that
+   * exists). Read them again at the pointer's last position. Never during a press or a
+   * vertex drag: a settled drag is resumed by `resumeDrag`, and no commit happens in one.
+   */
+  private _refreshVertexHover(): void {
+    const select = this._select();
+    const edit = select.getVertexEditState();
+    if (!select.isVertexEditing() || !edit || edit.draggingVertexIndex !== null || this._pressed) return;
+    select.onMove(this._lastPoint, { shift: false, ctrl: false, alt: false });
     this._invalidate();
   }
 
@@ -1558,6 +1576,7 @@ export class PageView {
   }
 
   private _onHover(point: Point, mods: DrawModifiers): void {
+    this._lastPoint = point;
     const tool = this._toolNow();
     const controller = this._controllers[tool];
     if (!controller) return;
@@ -1572,6 +1591,7 @@ export class PageView {
   }
 
   private _onDblClick(point: Point, mods: DrawModifiers): void {
+    this._lastPoint = point;
     const tool = this._toolNow();
     const controller = this._controllers[tool];
     if (!controller?.onDblClick) return;
