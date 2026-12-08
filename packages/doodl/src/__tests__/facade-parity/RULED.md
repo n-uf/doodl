@@ -579,4 +579,12 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
      direct `doc.canUndo()` (and the told `historyChange` state) still says true during the press: the document does not
      know the view's press; a host that wants the toolbar to follow the press asks the facade. Pinned in
      `undo-redo.test.ts` ("while the mouse is down on a polygon click ... agree").
-   - (b) see the next commit's entry below.
+   - (b) During a gesture the document's `historyState()` (and the `historyChange` payload it builds) now has **no
+     label**: `undoLabel` and `redoLabel` are `null`, `redoPageIds` is empty, and `undoPageIds` is the gesture's page for an
+     open polygon (the take-back changes that page) and empty for any other gesture. Chosen: none, not a "take back" label.
+     A take-back is not a step and has no name of its own, so any string would be the doodl library's own English in a
+     host's toolbar, and a host that wants wording for it can test `canUndo` while a polygon is open. A host that showed the
+     last step's label during a gesture ("Undo Add rect" with an open polygon, where undo takes back a point; or with a
+     drag, where undo is refused) now shows none. After the gesture the last step's label is back. Pinned in
+     `document/__tests__/gesture-undo.test.ts` ("historyState() during a gesture").
+   Changelog: "While a gesture runs (an open polygon, a drag), the history state has no undo or redo label."
