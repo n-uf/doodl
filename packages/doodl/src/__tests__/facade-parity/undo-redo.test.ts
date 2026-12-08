@@ -24,7 +24,21 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, byEngine, dblclick, flipsAt6, legacyOnly, make, press, shape, tap, useRig } from "./harness";
+import {
+  addTwoRects,
+  byEngine,
+  dblclick,
+  down,
+  flipsAt6,
+  hover,
+  legacyOnly,
+  make,
+  press,
+  shape,
+  tap,
+  up,
+  useRig,
+} from "./harness";
 
 useRig();
 
@@ -263,6 +277,30 @@ describe("undo while a polygon is open", () => {
       )
     );
     expect(doodl.getShapes()).toEqual([]);
+  });
+
+  // The page-aware review of 6a, nit 1: with the button down on a polygon click `canUndo()` said true and
+  // `undo()` refused (the click being placed is not taken back under the press). They agree now: false while
+  // it is down, and true again when the click is placed.
+  test("while the mouse is down on a polygon click canUndo() and undo() agree (false); after it, a point is taken back", () => {
+    const { doodl, canvas } = make({ initialTool: "polygon" });
+    // the first click
+    hover(canvas, 20, 20);
+    down(canvas, 20, 20);
+    expect(doodl.canUndo()).toBe(false);
+    expect(doodl.undo()).toBe(false);
+    up(20, 20);
+    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    tap(canvas, 120, 20);
+    // a later click
+    hover(canvas, 120, 90);
+    down(canvas, 120, 90);
+    expect(doodl.canUndo()).toBe(false);
+    expect(doodl.canRedo()).toBe(false);
+    expect(doodl.undo()).toBe(false);
+    up(120, 90);
+    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    expect(doodl.undo()).toBe(byEngine(false, true));
   });
 
   test("a polygon opens: canUndo and one historyChange; it closes: its step, one more", () => {

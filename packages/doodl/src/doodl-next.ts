@@ -459,22 +459,25 @@ export class DoodlNext implements DoodlApi {
   // ===========================================================================
 
   /**
-   * A press that has no gesture yet (a select press before it drags): undo and redo
-   * wait for it. While a gesture runs the document itself says what undo does (an open
-   * polygon takes back its last point; any other gesture refuses).
+   * The button or finger is down: undo and redo wait for it, `canUndo()`/`canRedo()` say
+   * so and `undo()`/`redo()` do nothing. That is a select press before it drags (no
+   * gesture yet), and also a click on an open polygon: the document's gesture says an
+   * open polygon can take back its last point, but the view refuses it while the click
+   * is being placed (it would take back the very click under the press), so the answers
+   * would disagree.
    */
-  private _pressOnly(): boolean {
-    return this._doc.gesture === null && this._view.isPressed();
+  private _pressed(): boolean {
+    return this._view.isPressed();
   }
 
   /** Check if undo is available (while a polygon is open: yes, its last point) */
   canUndo(): boolean {
-    return !this._pressOnly() && this._doc.canUndo();
+    return !this._pressed() && this._doc.canUndo();
   }
 
   /** Check if redo is available (never while a press or a gesture runs) */
   canRedo(): boolean {
-    return !this._pressOnly() && this._doc.canRedo();
+    return !this._pressed() && this._doc.canRedo();
   }
 
   /**
@@ -483,12 +486,12 @@ export class DoodlNext implements DoodlApi {
    * 2026-12-07, "Remove the last point").
    */
   undo(): boolean {
-    return !this._pressOnly() && this._doc.undo();
+    return !this._pressed() && this._doc.undo();
   }
 
   /** Redo last undone action */
   redo(): boolean {
-    return !this._pressOnly() && this._doc.redo();
+    return !this._pressed() && this._doc.redo();
   }
 
   /** Clear history */
