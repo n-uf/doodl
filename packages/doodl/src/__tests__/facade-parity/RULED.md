@@ -516,3 +516,22 @@ Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
 - New: `onBeforePress(event, point)` (a throw in it is reported asynchronously and drops that press; a touch the page
   may scroll reaches it at its tap); `history: false`.
 - Frames on demand: an idle canvas no longer runs a frame loop.
+
+## Stage 5 follow-ups (engine-s5-followups)
+
+The page-aware reviews of stage 5 and of 6a (n-uf/doodl#95) left items for the page view and the binder. The old class
+keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. Each item below is its own commit.
+
+1. **Vertex editing ends when the active page leaves the view's page.** Stage 5 choice 13 now says so.
+2. **Stale hover and edge after the points changed.** When the marks of the view's page change (an undo, a host sync, the
+   end of a vertex drag) while a polygon is in vertex editing and no press or vertex drag is under way, the view reads the
+   vertex and edge under the pointer again, at the pointer's last position (a press, a move, a hover or the double-click
+   that entered the mode). Before, the index of the old points stayed: after an undo of an edge click a Delete took a
+   corner that was not under the pointer, or an index that was not there (an empty "Edit" step), and the Delete after it
+   removed the whole polygon. With nothing under the pointer a single Delete is the document's, as with no hover at all:
+   it removes the polygon, in one step. (The hover is read again, not cleared, so after a vertex drag the vertex under the
+   pointer is still the one Delete takes.) The drag index needs no reset: no commit happens during a vertex drag, and a
+   drag a host sync settled is rebuilt by `resumeDrag`. Pinned in `facade-parity/vertex-editing-stale.test.ts` (the old
+   class keeps its stale index: one `TODAY` test).
+   Changelog: "In polygon vertex editing, Delete after an undo or a host change takes the vertex under the pointer, not
+   one left over from before."
