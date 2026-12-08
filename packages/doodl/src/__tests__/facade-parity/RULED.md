@@ -348,8 +348,9 @@ The parity suite runs on both engines (vitest projects `doodl` and `doodl-next`,
 `RULED (flips at stage 6)` test is green on the facade and still `test.fails` on the old class; every
 `TODAY (retires at stage 6)` test is skipped on the facade (`legacyOnly`) and retires with the old class at 6b. Where
 a plain test pins an event list or an index that the ruled order changes, `byEngine(today, ruled)` gives both: in
-`events.test.ts` (12), `select-move-resize-delete.test.ts` (8), `draw-shapes.test.ts` (3), `host-api.test.ts` (2),
-`golden-state.test.ts`, `keys.test.ts`, `undo-redo.test.ts` and `press-hook-and-options.test.ts` (1 each).
+`events.test.ts` (12), `undo-redo.test.ts` (15, most for the owner's polygon rule), `select-move-resize-delete.test.ts`
+(8), `draw-shapes.test.ts` (5), `host-api.test.ts` (2), `golden-state.test.ts`, `keys.test.ts` and
+`press-hook-and-options.test.ts` (1 each).
 
 | Flipped on the facade | File |
 |---|---|
@@ -359,19 +360,24 @@ a plain test pins an event list or an index that the ruled order changes, `byEng
 | `select`, `selectAll`, `deselectAll` fire `selectionChange` only when the ids change | `select-move-resize-delete.test.ts` |
 | undo restores the selection; undo reverts only its own step (host `setShapes`, `importJSON`, a host edit of another shape survive); an untracked add makes no step; a redone add goes back to its recorded index | `undo-redo.test.ts` |
 
-The createDoodl bundle (the old class) grows from 33,354 B (stage 5) to 33,496 B (budget 33,500 B, 4 B left): the
-press hook (with its error reporting, 64 B of it), `selectionClick` and frames on demand. Measured as if flipped
-(createDoodl on the facade, as `api-report.mjs` measures it) it is 46,585 B with no trace of the old class;
-doodl-notes' embed.js is 82,329 B today and 94,946 B flipped (budget 100,000 B). 6b has to settle the createDoodl
-budget for the flipped size; any core change before 6b that reaches the old class has 4 B.
+The createDoodl bundle (the old class) grows from 33,354 B (stage 5) to 33,485 B (budget 33,500 B, 15 B left): the
+press hook (its error reporting, the dropped press, the touch heard only when the view takes it) and frames on
+demand. `selectionClick` is not in it: the page view's own select controller adds it (`SelectController` is
+develop's), and the render driver's two one-line loop methods were folded into the constructor and `destroy`.
+Measured as if flipped (createDoodl on the facade, as `api-report.mjs` measures it) it is 46,863 B with no trace of
+the old class; doodl-notes' embed.js is 82,333 B today and 95,286 B flipped (budget 100,000 B). Any core change
+before 6b that reaches the old class has 15 B. The owner chose (2026-12-07) to make the code the one-page
+`createDoodl` cannot reach removable from its bundle before 6b, then to set its budget at 44,500 B: a slug of its own
+after 6a, not taken on here.
 
 New options (only `onBeforePress` is on the public `DoodlOptions` type):
 
 - **`onBeforePress(event, point)`**, both engines: called at every primary press (mouse button 0, or a touch or pen
   `pointerdown` when `touch` is on) before the instance reads it, with the point in shape units. A tool set or a
   selection made in it applies to this very press; `preventDefault` does not stop the press; `destroy` in it ends
-  the press. doodl-notes' `draw-session.ts` uses it in place of its capture listener on the canvas
-  (`notes-listener-order.test.ts` stays as a guard).
+  the press; a throw in it is reported and drops that press. A touch the page may scroll reaches it only at its tap
+  (item 4 below). Under a root binding it cannot keep the focus (item 3 below). doodl-notes' `draw-session.ts` uses
+  it in place of its capture listener on the canvas (`notes-listener-order.test.ts` stays as a guard).
 - **`history: false`**, the facade only: no step is recorded, `undo`/`redo` do nothing, `historyChange` never fires,
   the undo keys are left to the page. Not on the public `DoodlOptions` until 6b.
 
@@ -386,9 +392,11 @@ The six points the brief left open (the hub may overrule any):
    (changelog). Pinned in `press-hook-and-options.test.ts` and `page-view-input.test.ts`.
 3. **The active-page key filter.** Moot in the facade: one page, always `"main"`, so every key the binding takes goes to
    that view (stage 5 choice 12 stays for several pages).
-4. **`selectionClick`.** Added to `ControllerAction` (`selectionClick?: { id: string | null }`): `SelectController`
-   says which mark a press was on (or bare paper), and the view applies the document-wide rules from it (stage 4
-   choice 1) instead of reading back `setSelection`. The old class ignores the field.
+4. **`selectionClick`.** Added to `ControllerAction` (`selectionClick?: { id: string | null }`): the page view's
+   select controller (`ResumableSelectController.onStart`, in `page-view.ts`) says which mark a press was on (or bare
+   paper; nothing for a press a vertex or a resize handle took), and the view applies the document-wide rules from
+   it (stage 4 choice 1) instead of reading back `setSelection`. `SelectController` itself is develop's, so the old
+   class's bundle does not carry it.
 5. **`stateChange` for temporary marks only.** Kept: a change of temporary marks (`setShapesByBehavior`,
    `clearShapesByBehavior`) is a committed change of the document, so it fires `shapesChange` then `stateChange`, as
    for any other. A no-op clear fires nothing.
@@ -419,21 +427,54 @@ Ruled to keep parity with the old class (the hub, 2026-12-07):
   changes only `pageId` is a change of the mark: one step, `shapesChange` and `stateChange`, undone and redone like
   any other field; an update to the same `pageId` changes nothing; a removed shape takes its `pageId` with it.
   Pinned in `host-api.test.ts` ("a host's pageId").
-- **A throw in `onBeforePress` no longer aborts the press** (both engines): it is re-thrown asynchronously, by the
-  listener rule (14.2 row 9: `reportError`, else its own `queueMicrotask`; `src/report-error.ts`), and the press goes
-  on. Pinned in `press-hook-and-options.test.ts`.
+- **A throw in `onBeforePress` is reported and drops that press** (both engines; the hub's round 2 revised round 1's
+  "the press goes on"): it is re-thrown asynchronously, by the listener rule (14.2 row 9: `reportError`, else its own
+  `queueMicrotask`; `src/report-error.ts`, `hostHookThrew`), and that press draws, selects and drags nothing (the hook
+  is a guard: a broken one must not let the press go on with the wrong tool). The next press works. Pinned per
+  engine, mouse and touch, in `press-hook-and-options.test.ts`, and in `drivers/__tests__/pointer-input.test.ts`.
 - **`getAllShapes` gives the same shape objects while nothing changes**, as the old class gave its own (`[...shapes]`;
   a fresh array each call). A host that edits one in place sees the edit in later reads until the next change (on the
   old class the edit reached the instance itself; on the facade it stays in the facade's output cache, never in the
   document). Pinned in `host-api.test.ts` ("what getAllShapes gives").
 
-Still open, for the owner (the current refusal stays until then):
+Ruled by the owner (2026-12-07, "Remove the last point"):
 
-- Undo and redo are refused while a press or a gesture runs, a polygon open between clicks included (the document
-  refuses `applyHistory` then): `canUndo()`/`canRedo()` say false, `undo()`/`redo()` return false and Ctrl+Z is
-  left to the page. The old class undid the last step there and kept the polygon. Caveat: `historyChange` does not
-  fire when a gesture starts or ends, so a toolbar that only listens to it keeps its undo button enabled while a
-  polygon is open. Pinned in `undo-redo.test.ts`.
+- **Undo while a polygon is open (at least one point clicked, not closed) takes back its last point**; on the first
+  point it drops the polygon. No step is recorded and redo is left alone. The document is the gate (the hub's round
+  2, item 1): the view opens the polygon's gesture with a `takeBack` (`GestureOptions.takeBack`; the view's
+  `keepClicks(clicks - 1)`, `cancel()` at the first point), and `doc.undo()` during it asks the view to take back one
+  point. So Ctrl+Z through any binding, the facade's `undo()` and a host's `doc.undo()` all do it. `canUndo()` is true
+  while there is a point to take back (a toolbar's undo button acts); `redo()` is refused and `canRedo()` false while
+  it is open. With `history: false` the keys are the host's as ever, but `undo()` still takes back a point. The old
+  class undid the step before the polygon and kept the polygon.
+- **`historyChange` when a polygon opens and when it ends** (closed, dropped, cancelled), if `canUndo()`/`canRedo()`
+  then differ from what it last told, so a toolbar that listens only to `historyChange` stays right. A closed polygon
+  is a step, whose own `historyChange` follows the ruled order as before.
+- Pinned in `undo-redo.test.ts` ("undo while a polygon is open": three clicks then Ctrl+Z goes on from two; Ctrl+Z
+  on one point drops it with no step and redo kept; after closing, Ctrl+Z undoes it as one step; `canUndo()` and its
+  `historyChange`; open, then closed), `draw-shapes.test.ts` (the polygon's events),
+  `document/__tests__/gesture-undo.test.ts` (the document's gate) and `document/__tests__/input-binder.test.ts`
+  (Ctrl+Z through the binder).
+
+Ruled by the hub, round 2 (2026-12-07; its items 2 and 6 go to the stage 5 follow-up slug):
+
+- **Item 1, the undo gate is the document's.** While a gesture other than an open polygon with a `takeBack` runs (a
+  drag, a drawing, a polygon with no `takeBack`), `doc.undo()` and `doc.redo()` are refused and
+  `canUndo()`/`canRedo()` are false; `historyState()` says the same. `historyChange` fires when a gesture's start or
+  end changes those answers (a drag or a drawing that begins after a step fires `historyChange` with
+  `canUndo: false`, and its end one more); with nothing to undo or redo, a gesture fires none. The facade keeps its
+  own gate only for a press with no gesture (a click on paper). Pinned in `document/__tests__/gesture-undo.test.ts`
+  and `event-queue-all.test.ts`.
+- **Item 3, `onBeforePress` and the focus.** Both doc comments (`DoodlOptions.onBeforePress`,
+  `PageViewOptions.onBeforePress`) say it: under a root binding the binder moves the focus to the root in the
+  capture phase, before the hook, so the hook's `preventDefault()` cannot keep it; a host uses `outside` or an
+  interactive element. Pinned in `document/__tests__/input-binder.test.ts` ("a page view's onBeforePress under a root
+  binding").
+- **Item 4, the hook hears only touches the view takes.** A touch the page may scroll (Select over empty space)
+  reaches it at its tap, as the view takes it then; a scroll never does. If the hook changes the tool, `ownsTouch` is
+  asked again, and a touch it handed to the page is heard once (not again at its tap). Pinned in
+  `drivers/__tests__/pointer-input.test.ts` and `press-hook-and-options.test.ts`.
+- **Item 5, a throw in the hook drops that press** (above, "Ruled to keep parity").
 
 Kept as they are (review notes, the hub agreed):
 
@@ -464,7 +505,9 @@ Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
 - A `removeShape`, `clearAll`, `clearHistory` or `clearShapesByBehavior` that changes nothing fires nothing and
   records no step.
 - `deleteSelected()` during a drag records the drag and the delete as two steps.
-- Undo and redo are refused while a polygon is open between clicks (pending the owner's ruling).
-- New: `onBeforePress(event, point)` (a throw in it is reported asynchronously and the press goes on);
-  `history: false`.
+- Undo while a polygon is open takes back its last point; before, it undid the previous step.
+- `historyChange` fires when a press or a drawing begins or ends, if `canUndo()`/`canRedo()` change (they are false
+  while it runs, as before).
+- New: `onBeforePress(event, point)` (a throw in it is reported asynchronously and drops that press; a touch the page
+  may scroll reaches it at its tap); `history: false`.
 - Frames on demand: an idle canvas no longer runs a frame loop.
