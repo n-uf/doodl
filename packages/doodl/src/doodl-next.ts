@@ -63,8 +63,9 @@ export type DoodlApi = { [K in keyof Doodl]: Doodl[K] };
 export interface DoodlNextOptions extends DoodlOptions {
   /**
    * `false`: keep no undo history (a host with its own undo). Nothing is recorded,
-   * `undo()` and `redo()` do nothing and return false, `historyChange` never fires,
-   * and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y are left to the page (not
+   * `undo()` and `redo()` do nothing and return false (but `undo()` still takes back
+   * the last point of an open polygon, and `historyChange` tells when one opens and
+   * ends), and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y are left to the page (not
    * prevented). Read once, at creation. Default: a history of 50 steps.
    */
   history?: false;
@@ -458,33 +459,36 @@ export class DoodlNext implements DoodlApi {
   // ===========================================================================
 
   /**
-   * A press or a gesture runs (a drag, a draw, a polygon open between clicks): the
-   * document refuses undo and redo then, so `canUndo`/`canRedo` say so too.
+   * A press that has no gesture yet (a select press before it drags): undo and redo
+   * wait for it. While a gesture runs the document itself says what undo does (an open
+   * polygon takes back its last point; any other gesture refuses).
    */
-  private _busy(): boolean {
-    return this._view.isPressed() || this._doc.gesture !== null;
+  private _pressOnly(): boolean {
+    return this._doc.gesture === null && this._view.isPressed();
   }
 
-  /** Check if undo is available (never while a press or a gesture runs) */
+  /** Check if undo is available (while a polygon is open: yes, its last point) */
   canUndo(): boolean {
-    return !this._busy() && this._doc.canUndo();
+    return !this._pressOnly() && this._doc.canUndo();
   }
 
   /** Check if redo is available (never while a press or a gesture runs) */
   canRedo(): boolean {
-    return !this._busy() && this._doc.canRedo();
+    return !this._pressOnly() && this._doc.canRedo();
   }
 
-  /** Undo last action */
+  /**
+   * Undo last action. While a polygon is open, take back its last point instead (on
+   * its first point the polygon is dropped): no step, redo left alone (owner,
+   * 2026-12-07, "Remove the last point").
+   */
   undo(): boolean {
-    if (this._busy()) return false;
-    return this._doc.undo();
+    return !this._pressOnly() && this._doc.undo();
   }
 
   /** Redo last undone action */
   redo(): boolean {
-    if (this._busy()) return false;
-    return this._doc.redo();
+    return !this._pressOnly() && this._doc.redo();
   }
 
   /** Clear history */

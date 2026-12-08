@@ -258,6 +258,7 @@ export function bindDocumentInput(
     switch (command) {
       case "undo":
       case "redo":
+        // (an open polygon's undo takes back its last point: the document asks its view)
         return doc.command(command);
       case "delete": {
         if (doc.readOnly) return false;

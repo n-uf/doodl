@@ -1067,6 +1067,22 @@ export class PageView {
   }
 
   /**
+   * Undo while this view's polygon is open (owner, 2026-12-07, "Remove the last
+   * point"): take back its last click; on the first one the polygon is dropped.
+   * No step is recorded and redo is left alone. The document calls it (the
+   * polygon gesture's `takeBack`) from `undo()`. False when no polygon is open
+   * here, or a press is under way.
+   */
+  private _undoClick(): boolean {
+    if (!this._gesture?.multiClick || this.isPressed()) return false;
+    const polygon = this._controllers.polygon as PagePolygonController;
+    const clicks = polygon.clicks;
+    if (clicks <= 1) this.cancel();
+    else this._applyDraw(polygon.keepClicks(clicks - 1), true);
+    return true;
+  }
+
+  /**
    * The canvas's measuring context (text extents), for a host that applies the
    * bounds policy itself (the `Doodl` facade).
    *
@@ -1209,7 +1225,13 @@ export class PageView {
     // Draw tools: one gesture per draw; a polygon keeps its gesture across clicks.
     let g = this._gesture;
     if (!g || !g.active) {
-      g = doc.beginGesture(this.pageId, { kind: "draw", multiClick: tool === "polygon" });
+      const polygon = tool === "polygon";
+      g = doc.beginGesture(this.pageId, {
+        kind: "draw",
+        multiClick: polygon,
+        // undo while it is open takes back its last click (`doc.undo()` asks this view)
+        takeBack: polygon ? () => this._undoClick() : undefined,
+      });
       if (!g) return; // another page's gesture holds the lock
       this._gesture = g;
       this._drawStyle = style;
