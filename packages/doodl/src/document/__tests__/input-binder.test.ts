@@ -975,6 +975,60 @@ describe("Escape", () => {
     expect(m.doc.getAllShapes()).toHaveLength(0);
   });
 
+  // The hub's ruling (stage 5 follow-ups): a held Delete (`event.repeat`) takes vertices and never falls back
+  // to deleting the whole polygon; a single press with no vertex to take keeps the fallback (test above).
+  it("a held Delete in vertex editing takes the hovered vertex and then does nothing: the repeats never delete the polygon", () => {
+    const m = mountTwo();
+    m.doc.setPageShapes(1, [
+      {
+        ...polygon(),
+        points: [
+          { x: 20, y: 20 },
+          { x: 120, y: 20 },
+          { x: 120, y: 90 },
+          { x: 20, y: 90 },
+        ],
+      } as unknown as DrawShape,
+    ]);
+    m.doc.select(["poly"]);
+    m.c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 70, clientY: 50, bubbles: true }));
+    m.root.focus();
+    m.c1.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 90, bubbles: true })); // over a vertex
+    const hold = (repeat: boolean): KeyboardEvent => {
+      const event = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true, repeat });
+      m.root.dispatchEvent(event);
+      return event;
+    };
+    const pointsOf = (): number =>
+      (m.doc.getPageShapes(1)[0] as unknown as { points: unknown[] }).points.length;
+    expect(hold(false).defaultPrevented).toBe(true);
+    expect(pointsOf()).toBe(3);
+    for (let i = 0; i < 5; i++) {
+      // used up by the view: the default is prevented (Backspace would otherwise navigate), nothing changes
+      expect(hold(true).defaultPrevented).toBe(true);
+    }
+    expect(m.doc.getPageShapes(1)).toHaveLength(1);
+    expect(pointsOf()).toBe(3);
+    // one step: the vertex. The key released and pressed again, with no vertex under the pointer: the document's delete
+    expect(m.doc.undo()).toBe(true);
+    expect(pointsOf()).toBe(4);
+    expect(m.doc.canUndo()).toBe(false);
+    m.doc.redo();
+    expect(hold(false).defaultPrevented).toBe(true);
+    expect(m.doc.getPageShapes(1)).toHaveLength(0);
+  });
+
+  it("a repeated Delete outside vertex editing is the document's, as before", () => {
+    const m = mountTwo();
+    m.doc.setPageShapes(1, [rect("a", 10, 10), rect("b", 100, 10)]);
+    m.doc.select(["a"]);
+    m.root.focus();
+    const event = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true, repeat: true });
+    m.root.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(m.doc.getPageShapes(1).map((s) => s.id)).toEqual(["b"]);
+  });
+
   // Level 4: nothing runs; selection not empty; root scope, key aimed inside the root. Cleared; prevented.
   it("level 4: with nothing running, a root scope clears the selection and prevents the default", () => {
     const { doc, root, c1 } = mountTwo();

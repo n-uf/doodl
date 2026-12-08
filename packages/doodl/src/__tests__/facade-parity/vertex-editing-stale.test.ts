@@ -9,6 +9,9 @@
  * polygon. The page view reads the hover again at the pointer's last position when the marks of its
  * page change, so Delete answers for what is under the pointer. The old class keeps the stale index
  * (`TODAY (retires at stage 6)`; it is deleted at stage 6b); the tests of the fix run on the facade.
+ *
+ * The second part is the hub's ruling on a held Delete in vertex editing (`event.repeat`): it takes
+ * vertices and never falls back to deleting the whole polygon.
  */
 
 import { describe, expect, test } from "vitest";
@@ -113,5 +116,55 @@ describe("vertex editing after an undo changed the points under the hover", () =
     rig.doodl.undo();
     expect(press(document.body, "Delete")).toBe(true);
     expect(count(rig)).toBe(3);
+  });
+});
+
+describe("a held Delete in vertex editing", () => {
+  /** The square in vertex editing, the pointer on its first vertex. */
+  function onFirstVertex(): Rig {
+    const rig = make();
+    rig.doodl.setShapes([square()]);
+    rig.doodl.select(["p"]);
+    dblclick(rig.canvas, 200, 100);
+    hover(rig.canvas, 100, 100);
+    return rig;
+  }
+  const held = (repeat: boolean): boolean => press(document.body, "Delete", { repeat });
+
+  // The hub's ruling (stage 5 follow-ups): auto-repeat takes vertices and never the whole polygon.
+  nextOnly("takes the hovered vertex once and then the repeats do nothing: the polygon stays", () => {
+    const rig = onFirstVertex();
+    const { doodl } = rig;
+    expect(held(false)).toBe(true);
+    expect(count(rig)).toBe(3);
+    for (let i = 0; i < 4; i++) expect(held(true)).toBe(true); // used up (prevented), nothing taken
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["p"]);
+    expect(count(rig)).toBe(3);
+    // one step; the key released and pressed again with no vertex under the pointer is the single-press rule
+    expect(doodl.undo()).toBe(true);
+    expect(count(rig)).toBe(4);
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  nextOnly("a single Delete with no vertex under the pointer still removes the polygon", () => {
+    const { doodl, canvas } = onFirstVertex();
+    hover(canvas, 200, 175); // inside, away from every vertex and edge
+    expect(held(false)).toBe(true);
+    expect(doodl.getAllShapes()).toEqual([]);
+  });
+
+  nextOnly("a repeat with no vertex under the pointer, in vertex editing, removes nothing", () => {
+    const { doodl, canvas } = onFirstVertex();
+    hover(canvas, 200, 175);
+    expect(held(true)).toBe(true);
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["p"]);
+  });
+
+  legacyOnly("TODAY (retires at stage 6): the old class takes the vertex and then the whole polygon on the repeat", () => {
+    const rig = onFirstVertex();
+    expect(held(false)).toBe(true);
+    expect(count(rig)).toBe(3);
+    expect(held(true)).toBe(true);
+    expect(rig.doodl.getAllShapes()).toEqual([]);
   });
 });
