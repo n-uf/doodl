@@ -1164,3 +1164,146 @@ describe("a page view's onBeforePress under a root binding", () => {
     expect(document.activeElement).toBe(root);
   });
 });
+
+// A root that sits in an open shadow tree (a component's own template): the document-level listeners see
+// every event retargeted to the host, so membership is read from the composed path and focus from the
+// root's own tree (page-aware review of stage 5, item 3).
+describe("a root inside an open shadow tree", () => {
+  interface Shadowed {
+    doc: AnnotationDocument;
+    host: HTMLElement;
+    shadow: ShadowRoot;
+    root: HTMLDivElement;
+    panel: HTMLDivElement;
+    canvas: HTMLCanvasElement;
+    outsideButton: HTMLButtonElement;
+  }
+
+  function mountShadowed(options: DocumentInputOptions = {}): Shadowed {
+    installCanvasStubs();
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "open" });
+    const root = document.createElement("div");
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    root.append(canvas, panel);
+    shadow.appendChild(root);
+    const outsideButton = document.createElement("button");
+    document.body.append(host, outsideButton);
+    const doc = createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] });
+    doc.setPageShapes(1, [rect("a", 10, 10), rect("b", 100, 10)]);
+    const view = createPageView(doc, 1, canvas);
+    const unbind = bindDocumentInput(doc, root, options);
+    extra.push(() => {
+      unbind();
+      view.destroy();
+      host.remove();
+      outsideButton.remove();
+    });
+    return { doc, host, shadow, root, panel, canvas, outsideButton };
+  }
+
+  /** Events as a browser sends them: composed, so they cross the shadow boundary. */
+  const send = (target: EventTarget, type: string, init: Record<string, unknown> = {}): Event => {
+    const base = { bubbles: true, cancelable: true, composed: true, button: 0, ...init };
+    const event = type.startsWith("key") ? new KeyboardEvent(type, base) : new MouseEvent(type, base);
+    if (type.startsWith("pointer")) {
+      Object.defineProperties(event, {
+        pointerId: { value: 1 },
+        isPrimary: { value: true },
+        pointerType: { value: "mouse" },
+      });
+    }
+    target.dispatchEvent(event);
+    return event;
+  };
+  const press = (target: EventTarget, x = 20, y = 20): void => {
+    for (const type of ["pointerdown", "mousedown"]) send(target, type, { clientX: x, clientY: y, buttons: 1 });
+    for (const type of ["pointerup", "mouseup"]) send(target, type, { clientX: x, clientY: y, buttons: 0 });
+  };
+  const keyDown = (target: EventTarget, name: string): KeyboardEvent =>
+    send(target, "keydown", { key: name }) as KeyboardEvent;
+
+  it("a press on a page focuses the root in its own tree and a key from it acts", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    expect(s.doc.getSelection().ids).toEqual(["a"]);
+    expect(s.shadow.activeElement).toBe(s.root);
+    expect(keyDown(s.root, "Delete").defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1).map((x) => x.id)).toEqual(["b"]);
+    expect(s.doc.undo()).toBe(true);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+  });
+
+  it("undo and redo keys act too", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    keyDown(s.root, "Delete");
+    const ctrlZ = send(s.root, "keydown", { key: "z", ctrlKey: true });
+    expect(ctrlZ.defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+  });
+
+  it("Escape (level 4) clears the selection when the key is aimed inside the root", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    expect(s.doc.getSelection().ids).toEqual(["a"]);
+    expect(keyDown(s.root, "Escape").defaultPrevented).toBe(true);
+    expect(s.doc.getSelection().ids).toEqual([]);
+  });
+
+  it("with nothing focused after a press inside, a key on the body acts (the shadow host does not count as focus)", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    s.root.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(keyDown(document.body, "Delete").defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1).map((x) => x.id)).toEqual(["b"]);
+  });
+
+  it("a press outside the host: keys stay away until the next press inside", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    press(s.outsideButton);
+    s.outsideButton.focus();
+    expect(keyDown(s.outsideButton, "Delete").defaultPrevented).toBe(false);
+    expect(keyDown(s.outsideButton, "Escape").defaultPrevented).toBe(false);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+    expect(s.doc.getSelection().ids).toEqual(["a"]);
+    // keyboard focus entering the root (no press) brings them back, as outside a shadow tree
+    s.root.focus();
+    expect(keyDown(s.root, "Delete").defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1)).toHaveLength(1);
+  });
+
+  it("a press on a part of the root that is outside, in the shadow tree, acts as a press outside", () => {
+    const s = mountShadowed({ outside: ".panel" });
+    press(s.canvas);
+    press(s.panel);
+    s.root.focus();
+    expect(keyDown(s.panel, "Delete").defaultPrevented).toBe(false);
+    expect(keyDown(s.root, "Delete").defaultPrevented).toBe(false);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+  });
+
+  it("a gap click inside the shadow root clears the selection, and a press on a page does not", () => {
+    const s = mountShadowed();
+    press(s.canvas);
+    expect(s.doc.getSelection().ids).toEqual(["a"]);
+    press(s.panel);
+    expect(s.doc.getSelection().ids).toEqual([]);
+  });
+
+  it("a key in a field of the shadow tree is the field's", () => {
+    const s = mountShadowed();
+    const input = document.createElement("input");
+    s.root.appendChild(input);
+    press(s.canvas);
+    input.focus();
+    expect(keyDown(input, "Delete").defaultPrevented).toBe(false);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+  });
+});

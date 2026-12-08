@@ -535,3 +535,15 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    class keeps its stale index: one `TODAY` test).
    Changelog: "In polygon vertex editing, Delete after an undo or a host change takes the vertex under the pointer, not
    one left over from before."
+3. **A root inside a shadow tree.** The binder's document-level listeners see an event from inside a shadow tree
+   retargeted to its host, so a root in a component's template looked "outside" and never got keys. Membership of a press,
+   a focus move and a key is now read from the event's composed path (the root is on it); `outside` and `gapArea` match
+   the path entries before the root, so they work across shadow boundaries too (an `outside` part in the same tree, or an
+   open shadow tree inside the root); the focus is read from the root's own tree (`root.getRootNode().activeElement` when
+   that is a shadow root; the host itself having focus counts as nothing focused). An open shadow root only: a closed one
+   hides its inside from the path. Escape level 4 asks the same path test (the stage 5 choice 4 reading of
+   `event.target` is replaced by it). Binding the same root twice (the first unbind removes the `tabindex` while the
+   second binding is active) is still open: nothing here changes it. Pinned in `document/__tests__/input-binder.test.ts`
+   ("a root inside an open shadow tree": press, Delete, undo, Escape level 4, a press outside, an `outside` part, a gap
+   click, a field).
+   Changelog (internal until 6b): none; `createDoodl` binds no root.
