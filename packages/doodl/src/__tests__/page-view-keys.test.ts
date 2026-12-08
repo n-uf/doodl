@@ -7,9 +7,10 @@
  *   vertex count, is not the view's (false); Escape leaves vertex editing and says so (true);
  *   outside vertex editing, and in a read-only document, the view answers false; with two
  *   views only the one that is editing answers.
- * - Vertex editing belongs to one selected polygon of its page: it ends when the selection
- *   moves off the polygon (a press on a mark of another page) or the polygon is gone from the
- *   page (an undo, a host sync).
+ * - Vertex editing belongs to one selected polygon of its page, while that page is the active
+ *   one: it ends when the selection moves off the polygon (a press on a mark of another page),
+ *   the polygon is gone from the page (an undo, a host sync) or another page (or none) becomes
+ *   the active page.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -153,14 +154,43 @@ describe("vertex editing ends with its polygon's selection or presence", () => {
     expect(points(doc, "1")).toBe(4);
   });
 
-  it("a host select of another mark ends it too, and a Shift-selection that keeps the polygon does not", () => {
+  it("a host select of another mark ends it too, and a selection that keeps the polygon on its page does not", () => {
     const { doc, one } = twoPages();
     doc.setPageShapes("2", [rect("b", 10, 10, 40, 40)]);
     editPolygon(doc, one.canvas, "1");
-    doc.select(["poly", "b"]);
+    doc.setPageShapes("1", [polygon(), rect("a", 150, 10, 30, 30)]);
+    doc.select(["poly", "a"]);
     expect(one.view.handleKey("Escape", MODS)).toBe(true);
     editPolygon(doc, one.canvas, "1");
     doc.select(["b"]);
+    expect(one.view.handleKey("Escape", MODS)).toBe(false);
+  });
+
+  // (page-aware review of stage 5, item 1) the selection still holds the polygon, but the active
+  // page is another one: the key filter would no longer offer it a key, so the mode ends with it
+  // and a Delete cannot take the whole polygon out from under a mode nobody sees.
+  it("a selection that keeps the polygon but makes another page the active one ends it", () => {
+    const { doc, one } = twoPages();
+    doc.setPageShapes("2", [rect("b", 10, 10, 40, 40)]);
+    editPolygon(doc, one.canvas, "1");
+    expect(doc.activePageId).toBe("1");
+    doc.select(["poly", "b"]);
+    expect(doc.activePageId).toBe("2");
+    expect(doc.getSelection().ids).toEqual(["poly", "b"]);
+    expect(one.view.handleKey("Escape", MODS)).toBe(false);
+  });
+
+  it("setActivePage to another page, or to none, ends it; setting the same page again does not", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    doc.setActivePage("1");
+    expect(one.view.handleKey("Escape", MODS)).toBe(true);
+    editPolygon(doc, one.canvas, "1");
+    doc.setActivePage("2");
+    expect(one.view.handleKey("Escape", MODS)).toBe(false);
+    editPolygon(doc, one.canvas, "1");
+    doc.setActivePage(null);
+    expect(doc.activePageId).toBeNull();
     expect(one.view.handleKey("Escape", MODS)).toBe(false);
   });
 

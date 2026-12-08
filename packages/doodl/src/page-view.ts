@@ -501,9 +501,11 @@ export class PageView {
       doc.on("toolChange", () => this._onToolChange()),
       doc.on("readOnlyChange", () => this._onReadOnlyChange()),
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),
-      // vertex editing is for one selected polygon of this page: it ends with either
+      // vertex editing is for one selected polygon of this page, while this is the active
+      // page: it ends with any of the three
       doc.on("selectionChange", () => this._leaveStaleVertexEditing()),
       doc.on("shapesChange", () => this._leaveStaleVertexEditing()),
+      doc.on("activePageChange", () => this._leaveStaleVertexEditing()),
       doc.attachView(this.pageId, {
         invalidate: () => this._invalidate(),
         ping: (id, o) => this._playPing(id, o),
@@ -977,10 +979,11 @@ export class PageView {
   }
 
   /**
-   * Vertex editing belongs to one polygon of this page that is selected. When the
-   * selection moves off it (a press on another page, a host select) or the polygon
-   * is gone from the page (an undo, a host sync), the view leaves the mode, so it
-   * stops drawing handles, stops claiming touches and stops answering keys.
+   * Vertex editing belongs to one polygon of this page that is selected, while this
+   * is the document's active page. When the selection moves off it (a press on
+   * another page, a host select), the polygon is gone from the page (an undo, a host
+   * sync) or another page (or none) becomes the active one, the view leaves the mode,
+   * so it stops drawing handles, stops claiming touches and stops answering keys.
    */
   private _leaveStaleVertexEditing(): void {
     const select = this._select();
@@ -988,7 +991,9 @@ export class PageView {
     if (!select.isVertexEditing() || !edit) return;
     const doc = this.document;
     const here = doc.getPageShapes(this.pageId).some((s) => s.id === edit.shapeId);
-    if (here && doc.getSelection().ids.includes(edit.shapeId)) return;
+    if (here && doc.activePageId === this.pageId && doc.getSelection().ids.includes(edit.shapeId)) {
+      return;
+    }
     select.exitVertexEdit();
     this._invalidate();
   }
