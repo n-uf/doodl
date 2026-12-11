@@ -26,7 +26,10 @@ import {
   resolveReducedMotion,
   type PingTarget,
 } from "./effects/ping-plan";
-import type { AnnotationDocument } from "./document/annotation-document";
+import {
+  emitDocumentShapeClick,
+  type AnnotationDocument,
+} from "./document/annotation-document";
 import {
   toPageId,
   type DocShape,
@@ -61,6 +64,7 @@ import {
   PolygonController,
   RectController,
   shapeWantsCapturedText,
+  sortShapesByBehavior,
   type ShapeEditState,
 } from "./shapes";
 import type {
@@ -90,7 +94,12 @@ import type {
   Point,
   ShapeStyle,
 } from "./types";
-import { createPerformanceConfig, TOOL_CONFIGS } from "./types";
+import {
+  createPerformanceConfig,
+  isClickable,
+  isSelectable,
+  TOOL_CONFIGS,
+} from "./types";
 import type { BoundsPolicy } from "./types/bounds-policy";
 
 // =============================================================================
@@ -140,6 +149,9 @@ export function getPageViews(doc: AnnotationDocument): PageView[] {
 // =============================================================================
 // HELPERS
 // =============================================================================
+
+/** Max CSS-pixel pointer movement between press and release to count as a plain click. */
+const CLICK_DRAG_THRESHOLD_PX = 4;
 
 const TEXT_SELECTION_TOOLS: ReadonlySet<DrawTool> = new Set([
   "text-highlight",
@@ -205,7 +217,14 @@ export class PageView implements TextSelectionSurface {
   /** The pressed pointer, and the tool it pressed with. */
   private _pressId: number | null = null;
   private _pressTool: DrawTool | null = null;
+  private _pressOrigin: { clientX: number; clientY: number } | null = null;
+  private _pressDragged = false;
+  private _pendingBackdropClick: {
+    shapeId: string;
+    modifiers: DrawModifiers;
+  } | null = null;
   private _captured = false;
+  private _hoverPointer = false;
 
   private _index: SpatialIndex<DrawShape>;
   private _indexVersion = -1;
@@ -274,6 +293,8 @@ export class PageView implements TextSelectionSurface {
 
     canvas.addEventListener("pointerdown", this._onPointerDown);
     canvas.addEventListener("pointermove", this._onHover);
+    canvas.addEventListener("pointerleave", this._onPointerLeave);
+    canvas.addEventListener("mouseleave", this._onPointerLeave);
     canvas.addEventListener("dblclick", this._onDblClick);
 
     this._unsubscribe.push(
@@ -305,9 +326,12 @@ export class PageView implements TextSelectionSurface {
   destroy(): void {
     if (this._destroyed) return;
     this.cancel();
+    if (this._hoverPointer) this._updateCursor();
     this._destroyed = true;
     this.canvas.removeEventListener("pointerdown", this._onPointerDown);
     this.canvas.removeEventListener("pointermove", this._onHover);
+    this.canvas.removeEventListener("pointerleave", this._onPointerLeave);
+    this.canvas.removeEventListener("mouseleave", this._onPointerLeave);
     this.canvas.removeEventListener("dblclick", this._onDblClick);
     for (const off of this._unsubscribe) off();
     this._unsubscribe = [];
@@ -593,6 +617,38 @@ export class PageView implements TextSelectionSurface {
     return null;
   }
 
+  /** Topmost clickable non-selectable mark of this page at a point (page units). */
+  private _hitTestClickableBackdrop(point: Point): DocShape | null {
+    const shapes = this._ensureIndex();
+    const clickable = (shapes as DocShape[]).filter(
+      (s) => !isSelectable(s.behavior) && isClickable(s.behavior)
+    );
+    if (clickable.length === 0) return null;
+    const ordered = sortShapesByBehavior(clickable);
+    if (this._index.size === 0) return findTopmostShapeAtPoint(point, ordered);
+    const candidates = this._index.queryPoint(point);
+    if (candidates.length === 0) return null;
+    const ids = new Set(candidates.map((c) => c.id));
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const shape = ordered[i]!;
+      if (ids.has(shape.id) && isPointInShape(point, shape)) return shape;
+    }
+    return null;
+  }
+
+  /** Whether a resize/vertex handle or selectable mark claims this point in select mode. */
+  private _isOverInteractiveSelectTarget(point: Point): boolean {
+    const select = this._select();
+    if (select.isVertexEditing()) return true;
+    if (
+      !this.document.readOnly &&
+      select.hitTestResizeHandle(point, this._context()) !== null
+    ) {
+      return true;
+    }
+    return this.hitTest(point) !== null;
+  }
+
   // ===========================================================================
   // RENDER STATE
   // ===========================================================================
@@ -749,6 +805,7 @@ export class PageView implements TextSelectionSurface {
 
   private _onReadOnlyChange(): void {
     this.cancel();
+    this._updateCursor();
   }
 
   /** The document ended this view's gesture (Escape, tool change, another page's press). */
@@ -760,8 +817,9 @@ export class PageView implements TextSelectionSurface {
   }
 
   private _updateCursor(): void {
-    const config = TOOL_CONFIGS[this.document.tool];
+    const config = TOOL_CONFIGS[this._toolNow()];
     this.canvas.style.cursor = config?.cursor ?? "default";
+    this._hoverPointer = false;
   }
 
   // ===========================================================================
@@ -865,8 +923,22 @@ export class PageView implements TextSelectionSurface {
     }
 
     if (tool === "select") {
+      const wasVertexEditing = this._select().isVertexEditing();
       this._selectDown(point, mods, style, pointerId);
       this._beginPress(e, tool);
+      if (
+        !wasVertexEditing &&
+        this._gesture === null &&
+        this.hitTest(point) === null &&
+        !mods.shift &&
+        !mods.ctrl &&
+        !mods.alt
+      ) {
+        const backdropHit = this._hitTestClickableBackdrop(point);
+        if (backdropHit) {
+          this._pendingBackdropClick = { shapeId: backdropHit.id, modifiers: mods };
+        }
+      }
       return;
     }
 
@@ -1028,9 +1100,18 @@ export class PageView implements TextSelectionSurface {
 
   // --- press tracking (pointer capture, with window listeners as the fallback) ---
 
+  private _clearPressTracking(): void {
+    this._pressOrigin = null;
+    this._pressDragged = false;
+    this._pendingBackdropClick = null;
+  }
+
   private _beginPress(e: PointerLike, tool: DrawTool): void {
     this._pressId = e.pointerId ?? 1;
     this._pressTool = tool;
+    this._pressOrigin = { clientX: e.clientX, clientY: e.clientY };
+    this._pressDragged = false;
+    this._pendingBackdropClick = null;
     this._captured = false;
     if (e.pointerId !== undefined && typeof this.canvas.setPointerCapture === "function") {
       try {
@@ -1046,6 +1127,7 @@ export class PageView implements TextSelectionSurface {
   }
 
   private _endPress(): void {
+    this._clearPressTracking();
     if (this._pressId === null) return;
     if (this._captured && typeof this.canvas.releasePointerCapture === "function") {
       try {
@@ -1069,6 +1151,16 @@ export class PageView implements TextSelectionSurface {
   private _onPressMove = (event: Event): void => {
     const e = event as PointerLike;
     if (!this._isPress(e) || !this._pressTool) return;
+    if (
+      !this._pressDragged &&
+      this._pressOrigin !== null &&
+      Math.hypot(
+        e.clientX - this._pressOrigin.clientX,
+        e.clientY - this._pressOrigin.clientY
+      ) > CLICK_DRAG_THRESHOLD_PX
+    ) {
+      this._pressDragged = true;
+    }
     const point = this._toPage(e);
     const mods = modifiersOf(e);
     const controller = this._controllers[this._pressTool];
@@ -1087,12 +1179,37 @@ export class PageView implements TextSelectionSurface {
     if (!this._isPress(e) || !this._pressTool) return;
     const tool = this._pressTool;
     const controller = this._controllers[tool];
+    const pressOrigin = this._pressOrigin;
+    const dragged =
+      this._pressDragged ||
+      (pressOrigin !== null &&
+        Math.hypot(
+          e.clientX - pressOrigin.clientX,
+          e.clientY - pressOrigin.clientY
+        ) > CLICK_DRAG_THRESHOLD_PX);
+    const pending = this._pendingBackdropClick;
     this._endPress();
     if (!controller) return;
     const action = controller.onEnd();
 
     if (tool === "select") {
       this._commitSelectGesture(action.updateShapes);
+      if (this._toolNow() === "select" && !dragged && pending !== null) {
+        const upPoint = this._toPage(e);
+        if (this.hitTest(upPoint) === null) {
+          const hit = this._hitTestClickableBackdrop(upPoint);
+          if (hit && hit.id === pending.shapeId) {
+            emitDocumentShapeClick(this.document, {
+              id: hit.id,
+              pageId: this.pageId,
+              shape: hit,
+              point: upPoint,
+              bounds: getShapeBounds(hit),
+              modifiers: pending.modifiers,
+            });
+          }
+        }
+      }
       return;
     }
     this._applyDraw(action);
@@ -1151,11 +1268,25 @@ export class PageView implements TextSelectionSurface {
     const action = controller.onMove(point, modifiersOf(e));
     if (tool === "select") {
       if (this._select().isVertexEditing()) this._invalidate();
+      const showPointer =
+        this._gesture === null &&
+        !this._isOverInteractiveSelectTarget(point) &&
+        this._hitTestClickableBackdrop(point) !== null;
+      if (showPointer) {
+        this.canvas.style.cursor = "pointer";
+        this._hoverPointer = true;
+      } else if (this._hoverPointer) {
+        this._updateCursor();
+      }
       return;
     }
     if (action.preview !== undefined || action.clearPreview || action.addShape) {
       this._applyDraw(action);
     }
+  };
+
+  private _onPointerLeave = (): void => {
+    if (this._hoverPointer) this._updateCursor();
   };
 
   private _onDblClick = (event: Event): void => {

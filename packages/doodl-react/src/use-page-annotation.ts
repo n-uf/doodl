@@ -16,6 +16,7 @@ import type {
   DrawShape,
   DrawTool,
   PageIdInput,
+  ShapeClickEvent,
   ShapeStyle,
 } from "@n-uf/doodl";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,6 +44,8 @@ export interface UsePageAnnotationOptions {
   initialStyle?: ShapeStyle;
   /** Callback when shapes change */
   onShapesChange?: (shapes: DrawShape[]) => void;
+  /** Callback when a clickable non-selectable mark on this page receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
 }
 
 export interface UsePageAnnotationReturn {
@@ -91,9 +94,14 @@ export function usePageAnnotation(
     initialTool = "select",
     initialStyle,
     onShapesChange,
+    onShapeClick,
   } = options;
 
   const controllerRef = useRef<PageAnnotationController | null>(null);
+  const onShapeClickRef = useRef(onShapeClick);
+  useEffect(() => {
+    onShapeClickRef.current = onShapeClick;
+  }, [onShapeClick]);
   const [shapes, setShapes] = useState<DrawShape[]>(initialShapes ?? []);
   const [tool, setToolState] = useState<DrawTool>(initialTool);
   const [canUndo, setCanUndo] = useState(false);
@@ -123,6 +131,10 @@ export function usePageAnnotation(
     controller.on("historyChange", ({ canUndo: u, canRedo: r }) => {
       setCanUndo(u);
       setCanRedo(r);
+    });
+
+    controller.on("shapeClick", (event) => {
+      onShapeClickRef.current?.(event);
     });
 
     controllerRef.current = controller;

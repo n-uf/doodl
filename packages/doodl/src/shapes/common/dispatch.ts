@@ -5,6 +5,7 @@
 import {
   getStyleMode,
   getZOrder,
+  isClickable,
   isDeletable,
   isEditable,
   isPersisted,
@@ -243,6 +244,13 @@ export function filterDeletableShapes<T extends DrawShape>(shapes: T[]): T[] {
 }
 
 /**
+ * Filter shapes by clickable behavior
+ */
+export function filterClickableShapes<T extends DrawShape>(shapes: T[]): T[] {
+  return shapes.filter((shape) => isClickable(shape.behavior));
+}
+
+/**
  * Check if a specific shape is selectable based on its behavior
  */
 export function isShapeSelectable<T extends DrawShape>(shape: T): boolean {
@@ -263,6 +271,13 @@ export function isShapeDeletable<T extends DrawShape>(shape: T): boolean {
   return isDeletable(shape.behavior);
 }
 
+/**
+ * Check if a specific shape is clickable based on its behavior
+ */
+export function isShapeClickable<T extends DrawShape>(shape: T): boolean {
+  return isClickable(shape.behavior);
+}
+
 // =============================================================================
 // HIT TESTING
 // =============================================================================
@@ -276,9 +291,12 @@ export function hitTestShape<T extends DrawShape>(
   tolerance: number = DEFAULT_STROKE_TOLERANCE
 ): HitTestResult {
   const module = getShapeModule(shape);
-  const hasFill = shape.style.fill !== "none" && shape.style.fill !== undefined;
+  const styleModeConfig = STYLE_MODE_CONFIGS[getStyleMode(shape.behavior)];
+  const effectiveFill = styleModeConfig?.fillOverride ?? shape.style.fill;
+  const effectiveStroke = styleModeConfig?.strokeOverride ?? shape.style.stroke;
+  const hasFill = effectiveFill !== "none" && effectiveFill !== undefined;
   const hasStroke =
-    shape.style.stroke !== "none" && shape.style.stroke !== undefined;
+    effectiveStroke !== "none" && effectiveStroke !== undefined;
 
   let onFill = false;
   let onStroke = false;

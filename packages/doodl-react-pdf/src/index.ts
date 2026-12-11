@@ -134,5 +134,6 @@ export type {
   DocumentHistoryState,
   DocumentSelection,
   DocumentSelectionChangeEvent,
+  ShapeClickEvent,
 } from "@n-uf/doodl";
 

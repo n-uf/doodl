@@ -52,6 +52,7 @@ export type {
   PageSize,
   SelectMode,
   SetPageShapesOptions,
+  ShapeClickEvent,
   ShapePatch,
   ShapesChangeMeta,
   TransactionBuilder,

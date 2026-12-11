@@ -54,6 +54,7 @@ export {
   extendBehavior,
   getStyleMode,
   getZOrder,
+  isClickable,
   isDeletable,
   isEditable,
   isPersisted,
@@ -183,6 +184,7 @@ export {
   extractShapeText,
   fillBackground,
   // Behavior filtering
+  filterClickableShapes,
   filterDeletableShapes,
   filterEditableShapes,
   filterPersistedShapes,
@@ -196,6 +198,7 @@ export {
   hitTestShape,
   isPointInShape,
   // Behavior checks (per-shape)
+  isShapeClickable,
   isShapeDeletable,
   isShapeEditable,
   isShapeSelectable,
@@ -496,6 +499,7 @@ export type {
   PageSize,
   SelectMode,
   SetPageShapesOptions,
+  ShapeClickEvent,
   ShapePatch,
   ShapesChangeMeta,
   TransactionBuilder,

@@ -9,6 +9,7 @@ import type {
   DrawTool,
   PageIdInput,
   SelectionDriverOptions,
+  ShapeClickEvent,
   ShapesChangeMeta,
   ShapeStyle,
 } from "@n-uf/doodl";
@@ -125,6 +126,8 @@ export interface PageAnnotationEvents {
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Fired when this page's share of the selection changes (selected shape IDs) */
   selectionChange: (selectedIds: string[]) => void;
+  /** Fired when a clickable non-selectable mark on this page receives a plain click */
+  shapeClick: (event: ShapeClickEvent) => void;
 }
 
 export type PageAnnotationEventName = keyof PageAnnotationEvents;

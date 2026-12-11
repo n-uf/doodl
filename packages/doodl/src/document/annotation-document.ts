@@ -50,6 +50,7 @@ import {
   type PageSize,
   type SelectMode,
   type SetPageShapesOptions,
+  type ShapeClickEvent,
   type ShapePatch,
   type ShapesChangeMeta,
   type TransactOptions,
@@ -407,6 +408,24 @@ export function documentKeepsHistory(doc: AnnotationDocument): boolean {
   return !HOST_OWNS_UNDO.has(doc);
 }
 
+/** Package-internal `shapeClick` emitters keyed by document (not part of the public API). */
+const SHAPE_CLICK_EMITTERS = new WeakMap<
+  AnnotationDocument,
+  (event: ShapeClickEvent) => void
+>();
+
+/**
+ * Emit a `shapeClick` event on `doc`. Called by `PageView` so multi-page backdrop
+ * marks with duplicate ids always carry their exact `pageId`, `shape` and `bounds`.
+ * Internal: not exported from the package.
+ */
+export function emitDocumentShapeClick(
+  doc: AnnotationDocument,
+  event: ShapeClickEvent
+): void {
+  SHAPE_CLICK_EMITTERS.get(doc)?.(event);
+}
+
 export class AnnotationDocument {
   private readonly pages = new Map<PageId, PageInfo>();
   private readonly store = new Map<PageId, readonly DocShape[]>();
@@ -445,6 +464,7 @@ export class AnnotationDocument {
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
     if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
+    SHAPE_CLICK_EMITTERS.set(this, (event) => this.emit("shapeClick", event));
     this.now = options.now ?? Date.now;
     this.warnFn =
       options.warn ??

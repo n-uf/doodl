@@ -32,6 +32,9 @@ export type {
   StrokeAlign,
 } from "./types/style";
 
+// Behavior
+export { isClickable } from "./types/behavior";
+
 // Input
 export { DEFAULT_MODIFIERS } from "./types/input";
 export type { DrawModifiers } from "./types/input";
@@ -163,6 +166,7 @@ export type {
   PageSize,
   SelectMode,
   SetPageShapesOptions,
+  ShapeClickEvent,
   ShapePatch,
   ShapesChangeMeta,
   TransactionBuilder,

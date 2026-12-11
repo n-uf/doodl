@@ -9,6 +9,7 @@ import type {
   DocumentSelectionChangeEvent,
   DrawShape,
   DrawTool,
+  ShapeClickEvent,
   ShapeStyle,
 } from "@n-uf/doodl";
 import type {
@@ -130,6 +131,8 @@ export interface PdfAnnotationPageProps extends PdfAnnotationBaseProps {
    * @deprecated Inside a document the history belongs to the document.
    */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  /** Callback when a clickable non-selectable mark on this page receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
   /** Controller ref for external access */
   controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
   /** Additional className for the container */
@@ -164,6 +167,8 @@ export interface PdfAnnotationViewerProps extends PdfAnnotationBaseProps {
   onHistoryChange?: (state: DocumentHistoryState) => void;
   /** Callback when the selection changes (document-wide) */
   onSelectionChange?: (event: DocumentSelectionChangeEvent) => void;
+  /** Callback when a clickable non-selectable mark on any page receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
   /** Callback when PDF loads successfully */
   onPdfLoad?: (numPages: number) => void;
   /** Callback when PDF dimensions are known */

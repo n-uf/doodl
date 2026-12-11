@@ -35,6 +35,7 @@ export {
   extractTextFromBounds,
   fillBackground,
   // Behavior filtering
+  filterClickableShapes,
   filterDeletableShapes,
   filterEditableShapes,
   filterPersistedShapes,
@@ -79,6 +80,7 @@ export {
   isPointInBounds,
   isPointInShape,
   // Behavior checks (per-shape)
+  isShapeClickable,
   isShapeDeletable,
   isShapeEditable,
   isShapeSelectable,

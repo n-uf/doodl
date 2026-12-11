@@ -157,12 +157,14 @@ export {
   renderShapesWithBehavior,
   sortShapesByBehavior,
   // Behavior filtering
+  filterClickableShapes,
   filterDeletableShapes,
   filterEditableShapes,
   filterPersistedShapes,
   filterSelectableShapes,
   filterTrackedShapes,
   // Behavior checks (per-shape)
+  isShapeClickable,
   isShapeDeletable,
   isShapeEditable,
   isShapeSelectable,

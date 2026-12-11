@@ -241,6 +241,10 @@ export class PageAnnotationController {
       ),
       doc.on("toolChange", (tool) => this._emit("toolChange", tool)),
       doc.on("styleChange", (style) => this._emit("styleChange", { ...style })),
+      doc.on("shapeClick", (event) => {
+        if (event.pageId !== this._pageId) return;
+        this._emit("shapeClick", event);
+      }),
     ];
   }
 

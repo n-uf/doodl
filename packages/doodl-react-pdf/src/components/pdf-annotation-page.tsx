@@ -27,6 +27,7 @@ import {
   type ActivationAnimationType,
   type DrawShape,
   type DrawTool,
+  type ShapeClickEvent,
   type ShapeStyle,
 } from "@n-uf/doodl";
 import {
@@ -99,6 +100,8 @@ export interface PdfAnnotationPageProps {
    * `useDocumentHistory(doc)` or `useAnnotationDocument({ onHistoryChange })`.
    */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  /** Callback when a clickable non-selectable mark on this page receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
   /** Callback when page dimensions are known */
   onDimensionsChange?: (dimensions: PageDimensions) => void;
   /** Callback when page renders successfully */
@@ -151,6 +154,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   mergeHighlights = true,
   onShapesChange,
   onHistoryChange,
+  onShapeClick,
   onDimensionsChange,
   onRenderSuccess,
   onTextLayerChange,
@@ -224,6 +228,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           mergeHighlights={mergeHighlights}
           onShapesChange={onShapesChange}
           onHistoryChange={onHistoryChange}
+          onShapeClick={onShapeClick}
           controllerRef={controllerRef}
           className="pointer-events-auto"
         />

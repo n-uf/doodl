@@ -23,6 +23,7 @@ import type {
   DocumentSelectionChangeEvent,
   DrawShape,
   DrawTool,
+  ShapeClickEvent,
   ShapeStyle,
 } from "@n-uf/doodl";
 import {
@@ -111,6 +112,11 @@ export interface PdfAnnotationViewerProps {
    * pages (`ids` in selection order, `byPage` grouped by page id).
    */
   onSelectionChange?: (event: DocumentSelectionChangeEvent) => void;
+  /**
+   * Callback when a clickable non-selectable mark on any page receives a plain
+   * click in the select tool (including `readOnly: true`).
+   */
+  onShapeClick?: (event: ShapeClickEvent) => void;
   /**
    * Controller ref for external access (single mode: the controller of the shown
    * page). Its `undo`/`redo`/`canUndo`/`canRedo` act on the document; for the
@@ -239,6 +245,7 @@ export const PdfAnnotationViewer = React.forwardRef<
       onDimensionsChange,
       onHistoryChange,
       onSelectionChange,
+      onShapeClick,
       controllerRef,
       pageGap = DEFAULT_PAGE_GAP,
       renderTextLayer = true,
@@ -330,6 +337,7 @@ export const PdfAnnotationViewer = React.forwardRef<
       },
       onSelectionChange,
       onHistoryChange,
+      onShapeClick,
     });
     const rootRef = useAnnotationDocumentRoot(doc);
 

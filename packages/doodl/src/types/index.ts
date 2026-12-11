@@ -39,6 +39,7 @@ export {
   extendBehavior,
   getStyleMode,
   getZOrder,
+  isClickable,
   isDeletable,
   isEditable,
   isPersisted,

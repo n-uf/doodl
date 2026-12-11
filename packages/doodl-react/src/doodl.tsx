@@ -139,6 +139,7 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     onToolChange,
     onStyleChange,
     onHistoryChange,
+    onShapeClick,
   },
   ref
 ) {
@@ -180,6 +181,7 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     onToolChange,
     onStyleChange,
     onHistoryChange,
+    onShapeClick,
   });
 
   // =========================================================================

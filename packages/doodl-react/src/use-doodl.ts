@@ -13,6 +13,7 @@ import {
   type DoodlOptions,
   type DrawShape,
   type DrawTool,
+  type ShapeClickEvent,
   type ShapeStyle,
 } from "@n-uf/doodl";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,6 +41,8 @@ export interface UseDoodlOptions
   onStyleChange?: (style: ShapeStyle) => void;
   /** Callback when history state changes */
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  /** Callback when a clickable non-selectable mark receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
 }
 
 export interface UseDoodlReturn {
@@ -101,6 +104,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     onToolChange,
     onStyleChange,
     onHistoryChange,
+    onShapeClick,
   } = options;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -114,6 +118,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onToolChangeRef = useRef(onToolChange);
   const onStyleChangeRef = useRef(onStyleChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  const onShapeClickRef = useRef(onShapeClick);
 
   // Keep callback refs updated
   useEffect(() => {
@@ -135,6 +140,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   useEffect(() => {
     onHistoryChangeRef.current = onHistoryChange;
   }, [onHistoryChange]);
+
+  useEffect(() => {
+    onShapeClickRef.current = onShapeClick;
+  }, [onShapeClick]);
 
   // State
   const [shapes, setShapesState] = useState<DrawShape[]>(initialShapes ?? []);
@@ -206,6 +215,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       setCanUndo(state.canUndo);
       setCanRedo(state.canRedo);
       onHistoryChangeRef.current?.(state);
+    });
+
+    doodl.on("shapeClick", (event) => {
+      onShapeClickRef.current?.(event);
     });
 
     doodlRef.current = doodl;

@@ -5,6 +5,7 @@ import type {
   DocumentChangeEvent,
   DocumentSelectionChangeEvent,
   DocumentTransaction,
+  ShapeClickEvent,
 } from "../../index";
 
 describe("public API of the document model", () => {
@@ -25,6 +26,7 @@ describe("public API of the document model", () => {
       "NUDGE_STEP_SHIFT",
       "DEFAULT_COALESCE_MS",
       "DEFAULT_MAX_HISTORY_ENTRIES",
+      "emitDocumentShapeClick",
     ]) {
       expect(exported[internal], internal).toBeUndefined();
     }
@@ -36,8 +38,10 @@ describe("public API of the document model", () => {
     });
     const seen: DocumentChangeEvent[] = [];
     const sel: DocumentSelectionChangeEvent[] = [];
+    const clicks: ShapeClickEvent[] = [];
     doc.on("change", (e) => seen.push(e));
     doc.on("selectionChange", (e) => sel.push(e));
+    doc.on("shapeClick", (e) => clicks.push(e));
     const tx: DocumentTransaction | null = doc.transact("x", (b) =>
       b.add(1, { id: "a", type: "rect", style: doc.style })
     );

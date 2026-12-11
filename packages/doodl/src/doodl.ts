@@ -39,7 +39,7 @@ import {
   type AnnotationDocument,
 } from "./document/annotation-document";
 import { bindDocumentInput } from "./document/input-binder";
-import type { DocShape } from "./document/types";
+import type { DocShape, ShapeClickEvent } from "./document/types";
 import { createPageView, type PageView } from "./page-view";
 import { enforceShapeBounds, filterPersistedShapes } from "./shapes";
 import {
@@ -134,6 +134,11 @@ export interface DoodlEvents {
   stateChange: (state: DrawingState) => void;
   /** Fired when history changes (undo/redo availability) */
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  /**
+   * Fired when a clickable non-selectable mark receives a plain click in the
+   * select tool (including `readOnly: true`). Standalone `Doodl` uses page id `"main"`.
+   */
+  shapeClick: (event: ShapeClickEvent) => void;
 }
 
 export interface PingOptions {
@@ -258,7 +263,8 @@ export class Doodl {
           canUndo: state.canUndo,
           canRedo: state.canRedo,
         })
-      )
+      ),
+      doc.on("shapeClick", (event) => this._emit("shapeClick", event))
     );
   }
 

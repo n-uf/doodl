@@ -15,6 +15,9 @@ describe("package entry: document model and page views", () => {
       "createPageView",
       "bindDocumentInput",
       "createDoodl",
+      "isClickable",
+      "filterClickableShapes",
+      "isShapeClickable",
     ]) {
       expect(typeof (api as Record<string, unknown>)[name], name).toBe("function");
     }
@@ -24,7 +27,12 @@ describe("package entry: document model and page views", () => {
 
   it("keeps classes and the view registry out of the value exports", () => {
     const exported = api as Record<string, unknown>;
-    for (const internal of ["PageView", "AnnotationDocument", "getPageViews"]) {
+    for (const internal of [
+      "PageView",
+      "AnnotationDocument",
+      "getPageViews",
+      "emitDocumentShapeClick",
+    ]) {
       expect(exported[internal], internal).toBeUndefined();
     }
   });

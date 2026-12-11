@@ -47,6 +47,9 @@ export interface ShapeBehavior {
 
   /** Style mode for rendering */
   styleMode: ShapeStyleMode;
+
+  /** Non-selectable mark can receive plain click events in the select tool */
+  clickable?: boolean;
 }
 
 // =============================================================================
@@ -274,6 +277,13 @@ export function getStyleMode(
   behavior: ShapeBehaviorValue | undefined
 ): ShapeStyleMode {
   return resolveBehavior(behavior).styleMode;
+}
+
+/**
+ * Check if a non-selectable shape can receive plain click events in the select tool
+ */
+export function isClickable(behavior: ShapeBehaviorValue | undefined): boolean {
+  return resolveBehavior(behavior).clickable === true;
 }
 
 

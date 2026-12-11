@@ -95,6 +95,7 @@ export type {
   DocumentSelection,
   DocumentSelectionChangeEvent,
   PageId,
+  ShapeClickEvent,
   ShapesChangeMeta,
 } from "@n-uf/doodl";
 

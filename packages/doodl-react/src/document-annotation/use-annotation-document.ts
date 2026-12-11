@@ -20,6 +20,7 @@ import {
   type DrawTool,
   type PageId,
   type PageIdInput,
+  type ShapeClickEvent,
   type ShapesChangeMeta,
   type ShapeStyle,
 } from "@n-uf/doodl";
@@ -66,6 +67,8 @@ export interface UseAnnotationDocumentOptions {
   onSelectionChange?: (event: DocumentSelectionChangeEvent) => void;
   /** Undo/redo availability, labels and pages changed. */
   onHistoryChange?: (state: DocumentHistoryState) => void;
+  /** A clickable non-selectable mark received a plain click in the select tool (including readOnly). */
+  onShapeClick?: (event: ShapeClickEvent) => void;
 }
 
 /**
@@ -84,6 +87,7 @@ export function useAnnotationDocument(
     onShapesChange,
     onSelectionChange,
     onHistoryChange,
+    onShapeClick,
   } = options;
 
   // Created once; an adopted document wins. The unused one is a few Maps, no listeners.
@@ -99,9 +103,19 @@ export function useAnnotationDocument(
   const doc = external ?? owned;
 
   // Latest callbacks, so listeners are bound once per document.
-  const callbacks = useRef({ onShapesChange, onSelectionChange, onHistoryChange });
+  const callbacks = useRef({
+    onShapesChange,
+    onSelectionChange,
+    onHistoryChange,
+    onShapeClick,
+  });
   useEffect(() => {
-    callbacks.current = { onShapesChange, onSelectionChange, onHistoryChange };
+    callbacks.current = {
+      onShapesChange,
+      onSelectionChange,
+      onHistoryChange,
+      onShapeClick,
+    };
   });
 
   /** Last array handed to `onShapesChange` per page (a host writing it back is a no-op). */
@@ -119,6 +133,7 @@ export function useAnnotationDocument(
       }),
       doc.on("selectionChange", (event) => callbacks.current.onSelectionChange?.(event)),
       doc.on("historyChange", (state) => callbacks.current.onHistoryChange?.(state)),
+      doc.on("shapeClick", (event) => callbacks.current.onShapeClick?.(event)),
     ];
     return () => {
       for (const off of offs) off();

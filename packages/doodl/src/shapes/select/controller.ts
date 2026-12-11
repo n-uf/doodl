@@ -127,18 +127,9 @@ export class SelectController implements DrawingController<DrawShape> {
     }
 
     // Priority 1: Check resize handles on current selection (editable only)
-    if (
-      context.selectedIds.length > 0 &&
-      this._state.mode !== "vertex-editing" &&
-      this._selectionIsEditable(context)
-    ) {
-      const bounds = this._getSelectionBounds(context);
-      if (bounds) {
-        const handle = hitTestHandle(point, bounds, 4);
-        if (handle) {
-          return this._beginTransform("scale", point, handle, context);
-        }
-      }
+    const handle = this.hitTestResizeHandle(point, context);
+    if (handle) {
+      return this._beginTransform("scale", point, handle, context);
     }
 
     // Priority 2: Check shape hit
@@ -622,6 +613,25 @@ export class SelectController implements DrawingController<DrawShape> {
   // ===========================================================================
   // PUBLIC API
   // ===========================================================================
+
+  /**
+   * Hit-test resize handles on the current editable selection (null if none).
+   */
+  hitTestResizeHandle(
+    point: Point,
+    context: ControllerContext<DrawShape>
+  ): HandlePosition | null {
+    if (
+      context.selectedIds.length === 0 ||
+      this._state.mode === "vertex-editing" ||
+      !this._selectionIsEditable(context)
+    ) {
+      return null;
+    }
+    const bounds = this._getSelectionBounds(context);
+    if (!bounds) return null;
+    return hitTestHandle(point, bounds, 4);
+  }
 
   /**
    * Get current mode

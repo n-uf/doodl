@@ -10,6 +10,7 @@ import type { PingOrder, PingTiming } from "../effects/ping-plan";
 import type { DrawShape } from "../shapes/common/types/shape";
 import type { DrawTool } from "../tools";
 import type { Bounds, Point } from "../types/geometry";
+import type { DrawModifiers } from "../types/input";
 import type { ShapeStyle } from "../types/style";
 
 // =============================================================================
@@ -241,6 +242,16 @@ export interface LocateEvent {
   ping: boolean;
 }
 
+/** Plain click on a clickable non-selectable mark (select tool, including readOnly). */
+export interface ShapeClickEvent {
+  id: string;
+  pageId: PageId;
+  shape: DocShape;
+  point: Point;
+  bounds: Bounds;
+  modifiers: DrawModifiers;
+}
+
 export interface DocumentPingOptions {
   type?: string;
   duration?: number;
@@ -280,6 +291,8 @@ export interface DocumentEvents {
   /** Optional live working copy of a gesture, without history. */
   gesturePreview: (event: GesturePreviewEvent) => void;
   locate: (event: LocateEvent) => void;
+  /** Plain click on a clickable non-selectable mark (select tool, including readOnly). */
+  shapeClick: (event: ShapeClickEvent) => void;
 }
 
 export type DocumentEventName = keyof DocumentEvents;

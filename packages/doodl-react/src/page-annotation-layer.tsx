@@ -30,6 +30,7 @@ import {
   type DrawShape,
   type DrawTool,
   type PageIdInput,
+  type ShapeClickEvent,
   type ShapesChangeMeta,
   type ShapeStyle,
 } from "@n-uf/doodl";
@@ -134,6 +135,8 @@ export interface PageAnnotationLayerProps {
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   /** Callback when this page's share of the selection changes (selected ids) */
   onSelectionChange?: (selectedIds: string[]) => void;
+  /** Callback when a clickable non-selectable mark on this page receives a plain click */
+  onShapeClick?: (event: ShapeClickEvent) => void;
   /** Expose controller ref */
   controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
   /** Additional className */
@@ -163,6 +166,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   onShapesChange,
   onHistoryChange,
   onSelectionChange,
+  onShapeClick,
   controllerRef: externalControllerRef,
   className = "",
   style_,
@@ -224,6 +228,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   const onShapesChangeRef = useRef(onShapesChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
   const onSelectionChangeRef = useRef(onSelectionChange);
+  const onShapeClickRef = useRef(onShapeClick);
 
   // Flag to prevent feedback loop when syncing shapes from props
   const isSyncingFromPropsRef = useRef(false);
@@ -242,6 +247,10 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     onSelectionChangeRef.current = onSelectionChange;
   }, [onSelectionChange]);
+
+  useEffect(() => {
+    onShapeClickRef.current = onShapeClick;
+  }, [onShapeClick]);
 
   // Track text layer offset for canvas positioning
   const [textLayerOffset, setTextLayerOffset] = useState<{
@@ -275,7 +284,11 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     onSelectionChangeRef.current?.(ids);
   }, []);
 
-  // Inside a document the tool is the document's (the pointer-events rule follows it)
+  const handleShapeClick = useCallback((event: ShapeClickEvent) => {
+    onShapeClickRef.current?.(event);
+  }, []);
+
+  // Inside a document the tool and readOnly are the document's (the pointer-events rule follows them)
   const documentTool = useSyncExternalStore(
     useCallback(
       (onChange: () => void) =>
@@ -285,9 +298,25 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     () => sharedDocument?.tool,
     () => undefined
   );
-  const effectiveTool: DrawTool = sharedDocument
-    ? (documentTool ?? tool ?? "select")
-    : (tool ?? "select");
+  const documentReadOnly = useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) =>
+        sharedDocument
+          ? sharedDocument.on("readOnlyChange", onChange)
+          : () => {},
+      [sharedDocument]
+    ),
+    () => sharedDocument?.readOnly,
+    () => undefined
+  );
+  const effectiveReadOnly = sharedDocument
+    ? (documentReadOnly ?? readOnly ?? false)
+    : (readOnly ?? false);
+  const effectiveTool: DrawTool = effectiveReadOnly
+    ? "select"
+    : sharedDocument
+      ? (documentTool ?? tool ?? "select")
+      : (tool ?? "select");
 
   // Compute text layer offset when it changes or when scale changes
   useEffect(() => {
@@ -347,6 +376,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     controller.on("shapesChange", handleShapesChange);
     controller.on("historyChange", handleHistoryChange);
     controller.on("selectionChange", handleSelectionChange);
+    controller.on("shapeClick", handleShapeClick);
 
     // Controlled marks: the host's list is the page's content (no history, not reported)
     if (sharedDocument && p.shapes !== undefined) {
@@ -401,7 +431,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     };
     // Recreate only when the engine's identity changes; everything else is synced below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, usePool, sharedDocument, joinedPageId, handleShapesChange, handleHistoryChange, handleSelectionChange]);
+  }, [enabled, usePool, sharedDocument, joinedPageId, handleShapesChange, handleHistoryChange, handleSelectionChange, handleShapeClick]);
 
   // Resize in place: page size and zoom (the page view, history and selection stay)
   useEffect(() => {
