@@ -441,21 +441,22 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     controller.setScale(scale);
   }, [pageWidth, pageHeight, scale, enabled, usePool, sharedDocument, joinedPageId]);
 
-  // Sync tool (inside a document: only when the prop is given, the document owns it)
-  useEffect(() => {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    if (tool !== undefined) controller.setTool(tool);
-    else if (!sharedDocument) controller.setTool("select");
-  }, [tool, enabled, usePool, sharedDocument, joinedPageId]);
-
-  // Sync readOnly (selection-only)
+  // Sync readOnly (selection-only) before tool so toggling readOnly true -> false
+  // lets the tool sync below restore the requested tool on standalone controllers.
   useEffect(() => {
     const controller = controllerRef.current;
     if (!controller) return;
     if (readOnly !== undefined) controller.setReadOnly(readOnly);
     else if (!sharedDocument) controller.setReadOnly(false);
   }, [readOnly, enabled, usePool, sharedDocument, joinedPageId]);
+
+  // Sync tool (inside a document: only when the prop is given, the document owns it)
+  useEffect(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    if (tool !== undefined) controller.setTool(tool);
+    else if (!sharedDocument) controller.setTool("select");
+  }, [tool, readOnly, enabled, usePool, sharedDocument, joinedPageId]);
 
   // Sync enablePing (activation-frame animation)
   useEffect(() => {

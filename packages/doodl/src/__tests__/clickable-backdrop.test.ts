@@ -175,6 +175,50 @@ describe("ShapeBehavior.clickable and hitTestShape glass mode", () => {
     });
     expect(hitTestShape({ x: 30, y: 25 }, invisibleNormal).hit).toBe(false);
   });
+
+  it("does not add a 5-unit outer stroke tolerance halo to strokeWidth: 0 glass backdrops", () => {
+    const glassUnstroked = makeRect("glass-no-stroke", 10, 10, 40, 30, {
+      behavior: CLICKABLE_BACKDROP,
+      style: NO_PAINT_STYLE,
+    });
+
+    // Interior and exact edges hit via glass fillOverride
+    expect(hitTestShape({ x: 30, y: 25 }, glassUnstroked)).toEqual({
+      hit: true,
+      onFill: true,
+      onStroke: false,
+    });
+    expect(hitTestShape({ x: 10, y: 10 }, glassUnstroked).hit).toBe(true);
+    expect(hitTestShape({ x: 50, y: 40 }, glassUnstroked).hit).toBe(true);
+
+    // 2 to 4 page units outside all four sides must miss under default tolerance (5)
+    for (const offset of [2, 3, 4]) {
+      expect(hitTestShape({ x: 10 - offset, y: 25 }, glassUnstroked).hit).toBe(false);
+      expect(hitTestShape({ x: 50 + offset, y: 25 }, glassUnstroked).hit).toBe(false);
+      expect(hitTestShape({ x: 30, y: 10 - offset }, glassUnstroked).hit).toBe(false);
+      expect(hitTestShape({ x: 30, y: 40 + offset }, glassUnstroked).hit).toBe(false);
+    }
+
+    // Even if stroke color is non-"none", strokeWidth: 0 must not produce an outer halo
+    const glassZeroWidthColor = makeRect("glass-zero-width", 10, 10, 40, 30, {
+      behavior: CLICKABLE_BACKDROP,
+      style: { stroke: "#000", strokeWidth: 0, fill: "none" },
+    });
+    expect(hitTestShape({ x: 30, y: 25 }, glassZeroWidthColor).hit).toBe(true);
+    expect(hitTestShape({ x: 52, y: 25 }, glassZeroWidthColor).hit).toBe(false);
+    expect(hitTestShape({ x: 54, y: 25 }, glassZeroWidthColor).hit).toBe(false);
+
+    // Positive control: a stroked glass backdrop (strokeWidth > 0) still hits within stroke tolerance
+    const glassStroked = makeRect("glass-stroked", 10, 10, 40, 30, {
+      behavior: CLICKABLE_BACKDROP,
+      style: { stroke: "none", strokeWidth: 2, fill: "none" },
+    });
+    expect(hitTestShape({ x: 53, y: 25 }, glassStroked)).toEqual({
+      hit: true,
+      onFill: false,
+      onStroke: true,
+    });
+  });
 });
 
 describe("clickable backdrop hit priority and click lifecycle", () => {
@@ -292,23 +336,67 @@ describe("clickable backdrop hit priority and click lifecycle", () => {
     expect(events).toHaveLength(2);
   });
 
-  it("suppresses shapeClick when pointer releases off-shape or onto a selectable mark", () => {
+  it("suppresses shapeClick when pointer releases off-shape, onto a selectable mark, or onto another clickable backdrop", () => {
     const m = mountMountedDoodl();
     const events: ShapeClickEvent[] = [];
     m.doodl.on("shapeClick", (e) => events.push(e));
     m.doodl.setShapes([
-      makeRect("bg", 20, 20, 20, 20, { behavior: CLICKABLE_BACKDROP }),
-      makeRect("sel", 41, 20, 20, 20),
+      makeRect("bg", 20, 20, 20, 20, {
+        behavior: CLICKABLE_BACKDROP,
+        style: NO_PAINT_STYLE,
+      }),
+      makeRect("sel", 41, 20, 20, 20, {
+        style: { stroke: "none", strokeWidth: 0, fill: "#ff0" },
+      }),
     ]);
 
-    // Release 2 px off right edge of bg (onto empty gap at x=40.5 -> outside bg)
+    // Positive control: pointerdown/up at (39, 30) genuinely arms & fires on bg (not hitting sel)
+    click(m.canvas, 39, 30);
+    expect(events.map((e) => e.id)).toEqual(["bg"]);
+    expect(m.doodl.getSelectedIds()).toEqual([]);
+    events.length = 0;
+
+    // Release 1.5 px off right edge of bg into empty gap at x=40.5 (beyond bg's hit boundary, within 4 px drag threshold)
     pointer(m.canvas, "down", 39, 30);
     pointer(m.canvas, "up", 40.5, 30);
     expect(events).toHaveLength(0);
 
-    // Release 3 px right onto selectable shape (within 4 px drag threshold, but hits selectable)
+    // Release 3 px right onto selectable shape (within 4 px drag threshold; down armed bg, up hits sel)
     pointer(m.canvas, "down", 39, 30);
     pointer(m.canvas, "up", 42, 30);
+    expect(events).toHaveLength(0);
+    expect(m.doodl.getSelectedIds()).toEqual([]);
+
+    // Release off-shape far beyond bg's top edge (within 4 px drag threshold, onto empty canvas)
+    pointer(m.canvas, "down", 30, 21);
+    pointer(m.canvas, "up", 30, 18);
+    expect(events).toHaveLength(0);
+
+    // Release onto a second overlapping clickable backdrop with higher zOrder (within 4 px drag threshold)
+    const bgLower = makeRect("bg-lower", 20, 60, 40, 30, {
+      behavior: extendBehavior("backdrop", { clickable: true, zOrder: 10 }),
+      style: NO_PAINT_STYLE,
+    });
+    const bgUpper = makeRect("bg-upper", 40, 60, 40, 30, {
+      behavior: extendBehavior("backdrop", { clickable: true, zOrder: 20 }),
+      style: NO_PAINT_STYLE,
+    });
+    m.doodl.setShapes([bgLower, bgUpper]);
+
+    // Positive controls for both halves
+    click(m.canvas, 39, 75);
+    click(m.canvas, 41, 75);
+    expect(events.map((e) => e.id)).toEqual(["bg-lower", "bg-upper"]);
+    events.length = 0;
+
+    // Press on bg-lower (x=39), release 2 px right onto overlapping bg-upper (x=41) -> suppressed
+    pointer(m.canvas, "down", 39, 75);
+    pointer(m.canvas, "up", 41, 75);
+    expect(events).toHaveLength(0);
+
+    // Press on bg-upper (x=41), release 2 px left onto bg-lower (x=39) -> suppressed
+    pointer(m.canvas, "down", 41, 75);
+    pointer(m.canvas, "up", 39, 75);
     expect(events).toHaveLength(0);
   });
 

@@ -293,10 +293,15 @@ export function hitTestShape<T extends DrawShape>(
   const module = getShapeModule(shape);
   const styleModeConfig = STYLE_MODE_CONFIGS[getStyleMode(shape.behavior)];
   const effectiveFill = styleModeConfig?.fillOverride ?? shape.style.fill;
-  const effectiveStroke = styleModeConfig?.strokeOverride ?? shape.style.stroke;
+  const hasVisibleStrokeWidth = (shape.style.strokeWidth ?? 2) > 0;
+  const effectiveStroke = hasVisibleStrokeWidth
+    ? (styleModeConfig?.strokeOverride ?? shape.style.stroke)
+    : shape.style.stroke;
   const hasFill = effectiveFill !== "none" && effectiveFill !== undefined;
   const hasStroke =
-    effectiveStroke !== "none" && effectiveStroke !== undefined;
+    hasVisibleStrokeWidth &&
+    effectiveStroke !== "none" &&
+    effectiveStroke !== undefined;
 
   let onFill = false;
   let onStroke = false;

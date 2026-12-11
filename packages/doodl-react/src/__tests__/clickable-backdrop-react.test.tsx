@@ -253,6 +253,132 @@ describe("doodl-react onShapeClick forwarding", () => {
     });
   });
 
+  it("restores tool='text-highlight' and pointerEvents: 'none' on standalone PageAnnotationLayer when readOnly toggles true -> false", () => {
+    const onShapeClick = vi.fn<(event: ShapeClickEvent) => void>();
+    const controllerRef: React.MutableRefObject<PageAnnotationController | null> = {
+      current: null,
+    };
+    const shapes = [makeBackdrop("ro-toggle-bg", 20, 20, 60, 40)];
+
+    const { host, root } = renderEl(
+      <PageAnnotationLayer
+        pageWidth={200}
+        pageHeight={120}
+        scale={1}
+        usePool={false}
+        tool="text-highlight"
+        readOnly={true}
+        shapes={shapes}
+        controllerRef={controllerRef}
+        onShapeClick={onShapeClick}
+      />
+    );
+
+    const canvas = host.querySelector("canvas")!;
+    expect(canvas.style.pointerEvents).toBe("auto");
+    expect(controllerRef.current?.isReadOnly()).toBe(true);
+    expect(controllerRef.current?.getTool()).toBe("select");
+
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(1);
+
+    // Toggle readOnly true -> false: standalone controller must restore tool="text-highlight"
+    act(() =>
+      root.render(
+        <PageAnnotationLayer
+          pageWidth={200}
+          pageHeight={120}
+          scale={1}
+          usePool={false}
+          tool="text-highlight"
+          readOnly={false}
+          shapes={shapes}
+          controllerRef={controllerRef}
+          onShapeClick={onShapeClick}
+        />
+      )
+    );
+
+    expect(canvas.style.pointerEvents).toBe("none");
+    expect(controllerRef.current?.isReadOnly()).toBe(false);
+    expect(controllerRef.current?.getTool()).toBe("text-highlight");
+
+    // In text-highlight tool (non-readOnly), backdrop clicks must not fire
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(1);
+
+    // Toggle back false -> true: pointerEvents returns to "auto" and backdrop clicks resume
+    act(() =>
+      root.render(
+        <PageAnnotationLayer
+          pageWidth={200}
+          pageHeight={120}
+          scale={1}
+          usePool={false}
+          tool="text-highlight"
+          readOnly={true}
+          shapes={shapes}
+          controllerRef={controllerRef}
+          onShapeClick={onShapeClick}
+        />
+      )
+    );
+
+    expect(canvas.style.pointerEvents).toBe("auto");
+    expect(controllerRef.current?.isReadOnly()).toBe(true);
+    expect(controllerRef.current?.getTool()).toBe("select");
+
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("forces pointerEvents: 'auto' on shared-document PageAnnotationLayer with tool='text-highlight' and readOnly=true, and reacts to live readOnlyChange", () => {
+    const doc = createAnnotationDocument({
+      tool: "text-highlight",
+      readOnly: true,
+    });
+    doc.setPageShapes(1, [makeBackdrop("shared-ro-bg", 20, 20, 60, 40)]);
+    const onShapeClick = vi.fn<(event: ShapeClickEvent) => void>();
+
+    const { host } = renderEl(
+      <AnnotationDocumentProvider document={doc}>
+        <PageAnnotationLayer
+          pageId={1}
+          pageWidth={200}
+          pageHeight={120}
+          scale={1}
+          usePool={false}
+          onShapeClick={onShapeClick}
+        />
+      </AnnotationDocumentProvider>
+    );
+
+    const canvas = host.querySelector("canvas")!;
+    expect(canvas.style.pointerEvents).toBe("auto");
+
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(1);
+    expect(onShapeClick.mock.calls[0]![0]).toMatchObject({
+      id: "shared-ro-bg",
+      pageId: "1",
+    });
+
+    // Live readOnlyChange: true -> false reverts pointerEvents to "none" for text-highlight
+    act(() => doc.setReadOnly(false));
+    expect(canvas.style.pointerEvents).toBe("none");
+    expect(doc.tool).toBe("text-highlight");
+
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(1);
+
+    // Live readOnlyChange: false -> true restores pointerEvents "auto" and clickable backdrops
+    act(() => doc.setReadOnly(true));
+    expect(canvas.style.pointerEvents).toBe("auto");
+
+    clickCanvas(canvas, 45, 35);
+    expect(onShapeClick).toHaveBeenCalledTimes(2);
+  });
+
   it("forwards onShapeClick from usePageAnnotation", () => {
     const onShapeClick = vi.fn<(event: ShapeClickEvent) => void>();
     const canvasRef = React.createRef<HTMLCanvasElement>();
