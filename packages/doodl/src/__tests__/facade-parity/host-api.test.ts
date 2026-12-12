@@ -292,6 +292,15 @@ describe("a host's pageId", () => {
     expect(doodl.getState().shapes[0]?.pageId).toBe("p3");
   });
 
+  test("it keeps its place among the shape's fields, so a file loaded and saved again is the same text", () => {
+    const { doodl } = make();
+    const shapes = [{ pageId: "p1", ...(rect("a") as object), note: "n" }, { ...(rect("b", 100) as object), pageId: "p2", note: "n" }];
+    doodl.importJSON(JSON.stringify({ shapes }));
+    expect(JSON.stringify(doodl.getState().shapes)).toBe(JSON.stringify(shapes));
+    doodl.updateShape("a", { pageId: undefined } as never);
+    expect(Object.keys(doodl.getShapes()[0]!)).not.toContain("pageId");
+  });
+
   test("an update of the pageId alone is a change of the shape: a step, shapesChange and stateChange; undo puts it back", () => {
     const { doodl, log } = make();
     doodl.setShapes([rect("a", 10, { pageId: "p1" })]);
