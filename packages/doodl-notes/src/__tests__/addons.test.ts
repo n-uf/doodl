@@ -123,9 +123,11 @@ describe("createAddons", () => {
     const off = addons.use({ name: "one", setup: again });
     expect(again).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
-    // (What the second caller is given does not take the first one's add-on off.)
+    // (What the second caller is given does not take the first one's add-on off: its name is still taken.)
     off();
+    addons.use({ name: "one", setup: again });
+    expect(again).not.toHaveBeenCalled();
+    warn.mockRestore();
     addons.use({ name: "three", setup: (host) => host.setMenu([{ label: "still here", run: again }]) });
     expect(addons.menu()).toHaveLength(1);
     expect(() => addons.use({ name: "No Name", setup: again })).toThrow(/add-on name/);
