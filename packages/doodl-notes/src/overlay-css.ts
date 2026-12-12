@@ -189,6 +189,12 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .swatches{display:flex;gap:6px;align-items:center}
 .swatch{width:18px;height:18px;padding:0;border-radius:50%;border:2px solid var(--doodl-notes-bg);background:var(--c)}
 .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--doodl-notes-fg)}
+.comment .swatches,.card .swatches{container-type:inline-size}
+.comment .swatch,.card .swatch{flex:none}
+.esc-tip{margin-left:auto;padding-left:8px;flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;font-size:11px;line-height:1.2;color:var(--doodl-notes-quiet);user-select:none;pointer-events:none}
+.esc-tip[hidden]{display:none}
+@container (max-width:230px){.esc-tip{display:none}}
+@media (hover:none) and (pointer:coarse){.esc-tip{display:none}}
 .import{width:100%}
 .list{width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
 .list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left}
