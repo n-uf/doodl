@@ -71,7 +71,8 @@ export interface CommentFormOptions {
 export interface CommentField {
   /**
    * Save what is typed now, if it was not saved yet (the box closes, or the page is left). An IME composition that is
-   * not ended is not text yet, so it is not saved, unless `force` (the note or the overlay goes).
+   * not ended is not text yet, so it is not saved, unless `force` (the note or the overlay goes). The same goes for text
+   * that was saved over a change from elsewhere once, and was changed there again (see `take`).
    */
   flush(force?: boolean): void;
   /** What is typed, trimmed. */
@@ -164,8 +165,10 @@ export function commentForm(options: CommentFormOptions): CommentField {
   const form = el<HTMLFormElement>(doc, "form", { onsubmit: (event) => event.preventDefault() }, field, note);
   return {
     form,
-    // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.)
-    flush: (force = false) => (composing && !force ? undefined : flush()),
+    // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.
+    // And with nothing typed since a change from elsewhere, reading the document, as each save does, is no reason to
+    // write over that change: the other person's browser would answer the same way, and so on.)
+    flush: (force = false) => (!force && (composing || (!typedSince && timer === undefined)) ? undefined : flush()),
     value,
     typed: () => typed,
     take(comment) {
