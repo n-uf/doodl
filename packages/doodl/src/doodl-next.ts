@@ -125,6 +125,7 @@ export class DoodlNext implements DoodlApi {
       tool: readOnly ? "select" : (options.initialTool ?? "select"),
       style: options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE },
       textStyle: options.initialTextStyle,
+      selectionAdjustingTools: options.selectionAdjustingTools,
       readOnly,
       history: options.history === false ? false : { maxEntries: 50 },
       // the old class never warned about ids; it drops nothing silently either
@@ -141,7 +142,6 @@ export class DoodlNext implements DoodlApi {
       mergeHighlights: options.mergeHighlights,
       clampInput: options.clampInput,
       boundsPolicy: options.boundsPolicy,
-      selectionAdjustingTools: options.selectionAdjustingTools,
       touch: options.touch,
       enablePing: options.enablePing,
       defaultActivationAnimation: options.defaultActivationAnimation,
@@ -589,17 +589,18 @@ export class DoodlNext implements DoodlApi {
     this._doc.setTool(next);
   }
 
-  /** The drawing tools that adjust the selection (the `selectionAdjustingTools` option). */
+  /** The drawing tools that adjust the selection (the `selectionAdjustingTools` option): a copy. */
   getSelectionAdjustingTools(): readonly CanvasDrawTool[] {
-    return this._view.getSelectionAdjustingTools();
+    return [...this._doc.selectionAdjustingTools];
   }
 
   /**
    * Change which drawing tools adjust the selection, from the next press on; the handles
    * follow at once. It changes neither the active tool nor the selection, and fires nothing.
+   * The list is copied, and anything in it but a `CanvasDrawTool` is left out.
    */
   setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
-    this._view.setSelectionAdjustingTools(tools);
+    this._doc.setSelectionAdjustingTools(tools);
   }
 
   /** Get current style */
