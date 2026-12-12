@@ -1,5 +1,5 @@
 /**
- * PageView: one page of an AnnotationDocument, drawn on one canvas.
+ * PageView: one page of a document, drawn on one canvas.
  *
  * The view renders its page's marks (with the gesture's working copies on
  * top while this page owns the gesture), keeps a spatial index for hit tests,
@@ -34,7 +34,7 @@ import {
   type ActivationAnimationType,
 } from "./effects/activation-animation";
 import { deepEqual } from "./document/document-history";
-import type { AnnotationDocument } from "./document/annotation-document";
+import type { DocumentCore } from "./document/document-core";
 import {
   toPageId,
   type DocShape,
@@ -173,10 +173,10 @@ export interface PageViewOptions {
 // REGISTRY (for the input binder)
 // =============================================================================
 
-const VIEWS = new WeakMap<AnnotationDocument, Set<PageView>>();
+const VIEWS = new WeakMap<DocumentCore, Set<PageView>>();
 
 /** Page views currently attached to a document (internal: the input binder uses it). */
-export function getPageViews(doc: AnnotationDocument): PageView[] {
+export function getPageViews(doc: DocumentCore): PageView[] {
   return [...(VIEWS.get(doc) ?? [])];
 }
 
@@ -361,7 +361,7 @@ class PagePolygonController extends PolygonController {
 // =============================================================================
 
 export class PageView {
-  readonly document: AnnotationDocument;
+  readonly document: DocumentCore;
   readonly pageId: PageId;
   readonly canvas: HTMLCanvasElement;
 
@@ -442,7 +442,7 @@ export class PageView {
   private _destroyed = false;
 
   constructor(
-    doc: AnnotationDocument,
+    doc: DocumentCore,
     pageId: PageIdInput,
     canvas: HTMLCanvasElement,
     options: PageViewOptions = {}
@@ -1816,7 +1816,7 @@ export class PageView {
  * handles pointer input for it. Destroying the view leaves the document as is.
  */
 export function createPageView(
-  doc: AnnotationDocument,
+  doc: DocumentCore,
   pageId: PageIdInput,
   canvas: HTMLCanvasElement,
   options?: PageViewOptions
