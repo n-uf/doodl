@@ -60,7 +60,7 @@ function setup(host: AddonHost, script: string | undefined): void {
     const problem = el<HTMLParagraphElement>(document, "p", { className: "fine", hidden: true });
     problem.setAttribute("role", "status");
 
-    const body = el<HTMLDivElement>(
+    const content = el<HTMLDivElement>(
       document,
       "div",
       { className: "anywhere" },
@@ -79,7 +79,7 @@ function setup(host: AddonHost, script: string | undefined): void {
         textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site. Live sessions are not part of the script.",
       }),
     );
-    const opened = host.openPanel({ title: "Use on another site", body, onClose: () => void (panel === opened && (panel = undefined)) });
+    const opened = host.openPanel({ title: "Use on another site", content, styles: CSS, onClose: () => void (panel === opened && (panel = undefined)) });
     panel = opened;
     if (text !== undefined) return;
     void (async () => {
@@ -98,7 +98,6 @@ function setup(host: AddonHost, script: string | undefined): void {
     })();
   }
 
-  host.addStyles(CSS);
   host.setButton({ icon: "globe", label: "Use on another site", run: () => (panel ? panel.close() : open()) });
 }
 

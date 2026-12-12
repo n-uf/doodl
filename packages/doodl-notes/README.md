@@ -545,9 +545,10 @@ what takes it off again.
   and runs it as a snippet in the browser's developer tools; nothing is installed on the other site.
 
 An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what changed, put in notes from elsewhere, add
-items to the dock's menu, one button to the dock and one panel above it, draw on a layer over the page that takes no
-presses, and say something in the message line; nothing else of the overlay is reachable. Notes it puts in are checked like an imported file, and are not steps of the person's undo. Without an add-on
-none of this runs. The types are `NotesAddon` and `AddonHost`.
+items to the dock's menu, one button to the dock and one panel above it, hear where the person points, show other
+pointers on the page, and say something in the message line; nothing else of the overlay is reachable. An add-on gives
+data and the overlay draws it. Notes it puts in are checked like an imported file, and are not steps of the person's
+undo. Without an add-on none of this runs. The types are `NotesAddon` and `AddonHost`.
 
 ## Reading notes without the overlay
 
