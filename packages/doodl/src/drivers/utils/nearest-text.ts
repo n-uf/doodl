@@ -38,14 +38,17 @@ const isText = (at: TextPosition | undefined): at is TextPosition =>
  * A point is where the browser says, if that is in a text: undefined when the text is not the
  * container's (another page's). Else it is the nearest place: below a column of text its end,
  * above it its start, beside a line that end of the line, between two lines the nearer one.
- * The lines are read once, when first needed: they do not move during a press.
+ * The lines are read when first needed, and again only when the container has moved or changed
+ * size since: the page can scroll or zoom during a press.
  */
 export function textPress(
-  container: Node
+  container: Element
 ): (x: number, y: number) => [...TextPosition, ...TextPosition] | undefined {
   const root = container.getRootNode();
   let start: TextPosition | undefined;
-  let lines: Line[] | undefined;
+  let lines: Line[];
+  /** Where the container was when the lines were read */
+  let place: string;
   /** From the window's directions to the text's own: a page can be turned */
   let upright: DOMMatrix;
 
@@ -103,7 +106,9 @@ export function textPress(
 
     let at = caretAt(p, root);
     if (!isText(at)) {
-      lines ??= read();
+      const now = JSON.stringify(container.getBoundingClientRect());
+      if (now !== place) lines = read();
+      place = now;
       if (!lines.length) return;
       p = upright.transformPoint(p);
 
