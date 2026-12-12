@@ -877,3 +877,5 @@ before. From the 43,488 B above, as measured at each step:
 | the host's own objects come back | 43,539 | +7 |
 | many marks at once, linear | 43,791 | +252 |
 | a list with the same id twice | 43,927 | +136 |
+
+The budget is 45,500 B since 2026-12-12 (the owner): room for the faster redraw, pickable parts, the touch marker and the frame grab.
