@@ -1,6 +1,6 @@
 import type { Note } from "@n-uf/doodl-notes";
 import { describe, expect, it } from "vitest";
-import { MAX_AHEAD, MAX_ENTRIES, createSync, readEntries } from "../sync";
+import { MAX_AHEAD, MAX_ENTRIES, MAX_NOTE_CHARS, MAX_TOTAL_CHARS, createSync, readEntries } from "../sync";
 import type { Entry } from "../sync";
 
 const note = (id: string, comment: string): Note => ({ id, comment, createdAt: "2026-12-11T00:00:00.000Z" }) as Note;
@@ -123,6 +123,33 @@ describe("createSync", () => {
     a.local({ put: [note("n", "2")], remove: [] });
     const again = createSync("a2", wire(a.all()));
     expect(a.remote(wire(again.local({ put: [note("n", "3")], remove: [] }))).put[0]?.comment).toBe("3");
+  });
+});
+
+describe("how much is taken in", () => {
+  const big = (id: string, chars = MAX_NOTE_CHARS - 200): Entry => ({ id, clock: [1, "x"], note: note(id, "x".repeat(chars)) });
+  const size = (of: ReturnType<typeof createSync>): number => JSON.stringify(of.all()).length;
+
+  it("no note the page would not show for its size, and no more than one message can carry", () => {
+    expect(wire([big("huge", MAX_NOTE_CHARS)])).toEqual([]);
+    const a = createSync("a");
+    for (let at = 0; at < 100; at++) a.remote(wire([big(`n${at}`)]));
+    expect(size(a)).toBeLessThan(MAX_TOTAL_CHARS * 1.01);
+    expect(a.all().length).toBeGreaterThan(20);
+    // Full: a note gets smaller, and then there is room for another.
+    expect(a.remote(wire([big("more")])).put).toEqual([]);
+    a.remote(wire([{ id: "n0", clock: [2, "x"], note: null }]));
+    expect(a.remote(wire([big("more")])).put).toHaveLength(1);
+  });
+
+  it("what the page did not take in is not passed on", () => {
+    const a = createSync("a");
+    const mine = note("had", "mine");
+    a.remote(wire([{ id: "had", clock: [1, "x"], note: mine }]));
+    a.remote(wire([{ id: "had", clock: [2, "x"], note: note("had", "cannot be drawn") }, { id: "new", clock: [1, "x"], note: note("new", "nor can this") }]));
+    a.refused("had", mine);
+    a.refused("new", undefined);
+    expect(texts(a)).toEqual({ had: "mine" });
   });
 });
 

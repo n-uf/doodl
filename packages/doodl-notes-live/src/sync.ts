@@ -28,6 +28,13 @@ export interface Entry {
 
 /** The most notes a session holds, and the most deleted ones. */
 export const MAX_ENTRIES = 5000;
+/** A note over this many characters of JSON is not taken in: the overlay would not show it (`MAX_ADDON_NOTE_CHARS` there). */
+export const MAX_NOTE_CHARS = 100_000;
+/**
+ * The most characters all of it takes: a page full of notes (2 million) and its clocks. Everyone greets everyone with all
+ * they have, in one message, and one over 8 MB is refused whole (see `room.ts`): then nobody could join any more.
+ */
+export const MAX_TOTAL_CHARS = 2_200_000;
 /** A counter over this is not one that was counted to: it would leave no room for anyone to win over it. */
 const MAX_COUNT = 2 ** 40;
 /** How far over one's own counter another's may be. (A session of people gets to a few thousand.) */
@@ -57,7 +64,7 @@ export function readEntries(raw: unknown): Entry[] {
     const [count, by] = clock as unknown[];
     if (!Number.isSafeInteger(count) || (count as number) < 1 || (count as number) > MAX_COUNT) return [];
     if (typeof by !== "string" || by.length > 100) return [];
-    if (note !== null && (typeof note !== "object" || (note as Note).id !== id)) return [];
+    if (note !== null && (typeof note !== "object" || (note as Note).id !== id || JSON.stringify(note).length > MAX_NOTE_CHARS)) return [];
     return [{ id, clock: [count as number, by] as const, note: note as Note | null }];
   });
 }
@@ -67,6 +74,11 @@ export interface Sync {
   local(change: NotesChange): Entry[];
   /** Entries came from another browser. Returns what that changes in the notes: each id once, as it is in the end. */
   remote(entries: readonly Entry[]): { put: Note[]; remove: string[] };
+  /**
+   * The page did not take this note in: it shows `note` still, or nothing under that id. So that is what this browser has
+   * and passes on. (The clock stays: who gets it has this one for the latest too.)
+   */
+  refused(id: string, note: Note | undefined): void;
   /** Does the session know this note (or that it was deleted)? */
   has(id: string): boolean;
   all(): Entry[];
@@ -78,13 +90,25 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
   /** How many of the entries are notes, and how many deleted ones. */
   const held = { notes: 0, gone: 0 };
   const kind = ({ note }: Entry): "notes" | "gone" => (note ? "notes" : "gone");
-  for (const entry of entries.values()) held[kind(entry)]++;
-  const set = (entry: Entry): void => {
-    const old = entries.get(entry.id);
-    if (old) held[kind(old)]--;
+  /** How many characters each entry is, and all of them. */
+  const sizes = new Map<string, number>();
+  let total = 0;
+  const drop = (id: string): void => {
+    const old = entries.get(id);
+    if (!old) return;
+    held[kind(old)]--;
+    total -= sizes.get(id) ?? 0;
+    sizes.delete(id);
+    entries.delete(id);
+  };
+  const set = (entry: Entry, size = JSON.stringify(entry).length): void => {
+    drop(entry.id);
     held[kind(entry)]++;
+    total += size;
+    sizes.set(entry.id, size);
     entries.set(entry.id, entry);
   };
+  for (const entry of [...entries.values()]) (entries.delete(entry.id), set(entry));
   return {
     local({ put, remove }) {
       const clock = (): Clock => [++count, self];
@@ -103,9 +127,12 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
       for (const entry of incoming) {
         const mine = entries.get(entry.id);
         if (entry.clock[0] > most || (mine ? !wins(entry, mine) : held[kind(entry)] >= MAX_ENTRIES)) continue;
+        const size = JSON.stringify(entry).length;
+        const more = size - (sizes.get(entry.id) ?? 0);
+        if (more > 0 && total + more > MAX_TOTAL_CHARS) continue;
         if (!before.has(entry.id)) before.set(entry.id, mine);
         count = Math.max(count, entry.clock[0]);
-        set(entry);
+        set(entry, size);
       }
       const put: Note[] = [];
       const remove: string[] = [];
@@ -116,6 +143,12 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
         else if (was?.note) remove.push(id);
       }
       return { put, remove };
+    },
+    refused(id, note) {
+      const entry = entries.get(id);
+      if (!entry) return;
+      if (note) set({ ...entry, note });
+      else drop(id);
     },
     has: (id) => entries.has(id),
     all: () => [...entries.values()],
