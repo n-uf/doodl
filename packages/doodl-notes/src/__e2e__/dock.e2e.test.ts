@@ -316,7 +316,7 @@ describe("the dock and the adding session", () => {
     // No notes: the arrow is a "⋯" with the import and the switch only.
     await page.locator(".dock .more").click();
     const empty = await page.locator(".menu [role^=menuitem]").allTextContents();
-    expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Keyboard shortcuts"]);
+    expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Keyboard shortcuts", "Dark mode"]);
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("Alt+Shift+D");
@@ -334,12 +334,12 @@ describe("the dock and the adding session", () => {
     expect(await arrow.getAttribute("aria-expanded")).toBe("true");
     expect(await page.getByRole("menu", { name: "More ways to share" }).count()).toBe(1);
     const labels = (await page.locator(".menu [role^=menuitem]").allTextContents()).map((text) => text.replace(/(On|Off)$/, "").trim());
-    expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Delete all notes…", "Keyboard shortcuts"]);
+    expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Delete all notes…", "Keyboard shortcuts", "Dark mode"]);
     expect(await dockFocus(page)).toBe("button.item quiet download-brief");
     await page.keyboard.press("ArrowDown");
     expect(await dockFocus(page)).toBe("button.item quiet copy-link");
     await page.keyboard.press("End");
-    expect(await dockFocus(page)).toBe("button.item quiet keys-switch sep");
+    expect(await dockFocus(page)).toBe("button.item quiet dark-switch");
 
     // Download brief, Download notes file: files, and the menu closes.
     const [brief] = await Promise.all([page.waitForEvent("download"), page.locator(".menu .download-brief").click()]);
