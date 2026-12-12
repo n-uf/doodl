@@ -136,7 +136,7 @@ export interface Dock {
 const TIPS: Record<"draw" | "highlight" | "select", string> = {
   draw: "Draw around what should change",
   highlight: "Select text to highlight",
-  select: "Click a mark to move or resize it",
+  select: "Drag a mark to move its note · drag a number to move only the number",
 };
 /** Said after the tip while no "esc" is written under Done: with the shortcuts off, on a device with a keyboard (a touch-only one has no Esc to press). */
 const ESC_TAIL = " · Esc to finish";
