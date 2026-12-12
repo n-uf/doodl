@@ -472,6 +472,78 @@ describe("the marker by touch on <Doodl>", () => {
     expect(layer.style.touchAction).toBe("pan-y");
   });
 
+  /**
+   * Over no letter a browser may name any element (Chromium up to 150 a PDF.js text layer, at
+   * offset 0; see doodl-react-pdf's touch-marker tests): here the text layer, at every such
+   * point. The text is an ordinary page's: a paragraph of two lines, and one after it.
+   */
+  for (const where of ["on the page", "in a shadow root"] as const) {
+    it(`a drag that ends over no letter of ordinary text ${where} goes to the nearest place in it`, async () => {
+      const box = document.createElement("div");
+      box.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${BOX}px`;
+      host.append(box);
+      const tree = where === "on the page" ? box : box.attachShadow({ mode: "open" });
+      const layer = document.createElement("div");
+      layer.style.cssText = `position:absolute;inset:0;padding:60px 40px;box-sizing:border-box;font:${CHAR}px/24px monospace`;
+      layer.innerHTML = `<p style="margin:0;white-space:pre-line">alpha beta gamma\ndelta</p><p style="margin:60px 0 0">second paragraph</p>`;
+      const cv = document.createElement("canvas");
+      cv.style.cssText = "position:absolute;inset:0";
+      tree.append(layer, cv);
+
+      const texts = [...layer.querySelectorAll("p")].map((p) => p.firstChild as Text);
+      const boxes = (): DOMRect[] =>
+        texts.flatMap((text) => {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          return [...range.getClientRects()].filter((r) => r.width > 0); // (a line break has one of no width)
+        });
+      const doc = document as unknown as Record<"caretPositionFromPoint", (x: number, y: number, o?: unknown) => unknown>;
+      const real = doc.caretPositionFromPoint.bind(document);
+      let missed = 0;
+      doc.caretPositionFromPoint = (x, y, o) => {
+        if (boxes().some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return real(x, y, o);
+        missed++;
+        return { offsetNode: layer, offset: 0 };
+      };
+
+      const instance = createDoodl(cv, { textLayer: layer });
+      instance.setTool("text-highlight");
+      const frame = window.frameElement?.getBoundingClientRect();
+      const k = frame ? frame.width / window.innerWidth : 1;
+      const put = (x: number, y: number) => ({ x: (frame?.left ?? 0) + x * k, y: (frame?.top ?? 0) + y * k, id: 1 });
+      try {
+        await nextFrames(2);
+        const [first, short, last] = boxes() as [DOMRect, DOMRect, DOMRect];
+        const char = first.width / "alpha beta gamma".length;
+        /** From the middle of the text's first line ("beta gamma" on) to a point: the text highlighted */
+        const to = async (x: number, y: number): Promise<string> => {
+          instance.setShapes([]);
+          const from = [first.left + 6 * char + 1, first.top + first.height / 2] as const;
+          await touch("touchStart", [put(...from)]);
+          for (let i = 1; i <= 6; i++) {
+            await touch("touchMove", [put(from[0] + ((x - from[0]) * i) / 6, from[1] + ((y - from[1]) * i) / 6)]);
+            await new Promise((resolve) => setTimeout(resolve, 16));
+          }
+          await touch("touchEnd", []);
+          await nextFrames(4);
+          return instance.getShapes().map(textOf).join("|").replace(/\s+/g, " ").trim();
+        };
+        expect(await to(first.left - 20, first.top + 5)).toBe("alpha");
+        expect(await to(first.left + 100, first.top - 40)).toBe("alpha");
+        expect(await to(first.right + 60, first.top + 5)).toBe("beta gamma");
+        // level with the short line, far to its right
+        expect(await to(short.right + 200, short.top + short.height / 2)).toBe("beta gamma delta");
+        // between the paragraphs, nearer the second: its sixth letter
+        expect(await to(last.left + 6 * char + 1, last.top - 15)).toBe("beta gamma delta second");
+        expect(await to(last.left + 20, last.bottom + 40)).toBe("beta gamma delta second paragraph");
+        expect(missed).toBeGreaterThan(5);
+      } finally {
+        delete (document as Partial<Document>).caretPositionFromPoint;
+        instance.destroy();
+      }
+    });
+  }
+
   it("the mouse path is unchanged: a mouse drag still highlights", async () => {
     await mount("text-highlight");
     await drag(FROM(), TO());
