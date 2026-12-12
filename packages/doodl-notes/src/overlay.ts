@@ -1149,6 +1149,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // and not saved yet stays, and is saved over the change: see `CommentField.take`).
     if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
     else if ([writing, viewerId, selCardId, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
+    // (A mark in the hand, with no box.)
+    else if (session?.selection().some((id) => gone.has(noteIdOf(id)))) notify("The note you had selected was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
     const changed = writing === undefined ? undefined : fresh.get(writing);
     if (changed) {
@@ -2026,16 +2028,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const inside = note && insideWindow(now, session.size());
       const clamped = inside && (resized ? inside : now);
       layer.shift(id, undefined);
+      if (!note) {
+        // Deleted elsewhere in the middle of the drag (an add-on's change waits for the release, but the window that lost the
+        // focus does not tell of one): its mark goes too.
+        reloadMarks();
+        continue;
+      }
       // The page went to another path while the note was open (the route change waits for the comment to be done): the note
       // is of the page it was opened on, and where it would be anchored now is the new page's.
-      if (note && (deferredPath !== undefined || pagePath(win.location) !== path)) {
+      if (deferredPath !== undefined || pagePath(win.location) !== path) {
         session.show(before, session.selection(), false);
         session.message("The page changed: the mark stays where it was");
         cancelledMarks();
         continue;
       }
-      const fresh = note && clamped && reanchor(note, clamped);
-      if (!note || !fresh) {
+      const fresh = clamped && reanchor(note, clamped);
+      if (!fresh) {
         // Nothing of the mark is inside the window: it goes back where it was.
         session.show(before, session.selection(), false);
         session.message("Keep the mark inside the window");
