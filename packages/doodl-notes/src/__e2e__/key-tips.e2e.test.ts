@@ -427,6 +427,7 @@ describe("key tips", () => {
   it("follows a window that gets narrower while adding: the line above does not cover the bar that wrapped", async () => {
     const { page } = await open({ width: 800, height: 600 });
     await startAdding(page);
+    await page.waitForTimeout(400);
     const wide = await layout(page);
     expect(wide.rows).toBe(1);
     expect(wide.tipOverlaps).toBe(false);
@@ -434,18 +435,21 @@ describe("key tips", () => {
     await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect().height > 70);
     const narrow = await layout(page);
     expect(narrow.rows).toBeGreaterThan(1);
-    expect(narrow.tipOverlaps).toBe(false);
+    // (The layout changes with the media query, a frame before the resize event moves the line: poll.)
+    await expect.poll(async () => (await layout(page)).tipOverlaps).toBe(false);
     expect(narrow.right).toBeLessThanOrEqual(375 - 8);
     // Wider again: one row, nothing covered.
     await page.setViewportSize({ width: 800, height: 600 });
     await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect().height < 70);
-    expect((await layout(page)).tipOverlaps).toBe(false);
+    await expect.poll(async () => (await layout(page)).tipOverlaps).toBe(false);
   });
 
   it("keeps a moved bar as wide as its rows need at a narrow width: two rows at 375, one at 580, 8 px margins", async () => {
     for (const [width, rows] of [[375, 2], [580, 1]] as const) {
       const { page } = await open({ width, height: 700 });
       await startAdding(page);
+      // (The bar grows into the adding one in 200 ms, and its width is the animation's until then.)
+      await page.waitForTimeout(400);
       const grip = (await page.locator(".dock .grip").boundingBox())!;
       await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
       await page.mouse.down();
