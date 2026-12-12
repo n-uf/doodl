@@ -84,10 +84,10 @@
     "@n-uf/doodl-react": "workspace:*"
   },
   "peerDependencies": {
-    "pdfjs-dist": "^5.0.0",
+    "pdfjs-dist": "^5.0.0 || ^6.0.0",
     "react": "^19",
     "react-dom": "^19",
-    "react-pdf": "^10.0.0"
+    "react-pdf": "^10.0.0 || ^11.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
@@ -95,11 +95,11 @@
     "@types/react-dom": "^19.2.3",
     "@vitest/browser": "^3.2.7",
     "jsdom": "^26.1.0",
-    "pdfjs-dist": "5.7.284",
+    "pdfjs-dist": "6.5.438",
     "playwright": "^1.58.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-pdf": "^10.4.1",
+    "react-pdf": "^11.1.0",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
