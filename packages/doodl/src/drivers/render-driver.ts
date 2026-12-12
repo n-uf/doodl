@@ -78,6 +78,11 @@ export interface RenderStateProvider {
   getPingEffects?: () => PingEffect[];
   /** When true, skip resize-handle chrome (selection-only / readOnly) */
   isReadOnly?: () => boolean;
+  /**
+   * Paint over the selected shapes' own frames (the page view's frame around several).
+   * @internal
+   */
+  paintSelection?: (ctx: CanvasRenderingContext2D) => void;
 }
 
 /**
@@ -565,14 +570,10 @@ export class RenderDriver {
         } else if (!this._stateProvider.isReadOnly?.()) {
           // Render selection UI (delegated to shape modules).
           // Skipped in readOnly — consumers style selection via shape props.
-          const selectedShapes = shapes.filter((s) => selectedIds.has(s.id));
-          for (const shape of selectedShapes) {
-            const shouldRenderSelection =
-              isFullRedraw || this._shapeIntersectsDirty(shape, dirtyRegions);
-            if (shouldRenderSelection) {
-              renderShapeSelection(ctx, shape);
-            }
+          for (const shape of shapesToRender) {
+            if (selectedIds.has(shape.id)) renderShapeSelection(ctx, shape);
           }
+          this._stateProvider.paintSelection?.(ctx);
         }
 
         // Render ephemeral ping effects (post-pass, on top of everything)
