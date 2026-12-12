@@ -732,3 +732,37 @@ Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
   mark that can be moved, else `false`; it returned a boolean. Test it for truth, not with `=== true`.
 - While a polygon is being drawn, the selection shows no handles (every press adds a point).
 - New: `selectionAdjustingTools`, `getSelectionAdjustingTools()`, `setSelectionAdjustingTools()`, type `CanvasDrawTool`.
+
+## Clean-up before the swap (engine-s6-cleanup)
+
+No rule changes here: the owner's order was "clean up, then 44.5 kB", so that `createDoodl` on the facade carries only
+what one page can reach. No assertion of an earlier stage changed.
+
+Where things live now:
+
+- `DocumentCore` (`document/document-core.ts`) is what a page view, the key binding and the facade use.
+  `AnnotationDocument` extends it and has every member it had; the facade runs on the core. A member only a host of a
+  whole document calls goes into `AnnotationDocument`.
+- The core has hooks the subclass fills in: `statePayload` (`stateChange`), `definePage` (held marks), `viewAttached`
+  (pings that wait), `command` (select all, nudge), `emitActiveChange` (per-page undo), `warn` (the texts). Its
+  constructor calls none of them, as the subclass's fields are not set up yet.
+- `HistoryStack` keeps the two stacks; `DocumentHistory` adds the per-page mode, merging and amended steps.
+- `bindDocumentKeys` (`document/key-binding.ts`) is the key half both bindings share; `bindDocumentInput` adds the root
+  (focus, gap clicks, Escape's last level, extended keys), and the facade uses `bindSurfaceKeys`.
+- The core says nothing about a wrong id, as `createDoodl` never did (the facade passed a silent `warn` before).
+
+Sizes, `index.ts` as it will be after the swap (pako level 9, as `api-report.mjs`):
+
+| step | createDoodl on the facade | effect |
+|---|---|---|
+| before (4872c0c) | 47,675 | |
+| the document core | 46,197 | -1,478 |
+| the key half of the binder | 45,288 | -909 |
+| select all and nudge | 44,783 | -505 |
+| `stateChange` payload, held marks | 44,405 | -378 |
+| history | 43,843 | -562 |
+| warnings | 43,567 | -276 |
+| `getState`, `updateShapes` | 43,486 | -81 |
+
+Today's createDoodl (33,497 B) and render-only (10,241 B) did not move. The 47,894 B of the section above was measured
+with a scratch entry that is not quite `index.ts`; the same state is 47,675 B here.
