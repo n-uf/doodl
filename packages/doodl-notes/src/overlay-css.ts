@@ -102,6 +102,46 @@ const KEY_TIPS = `.dock .key{display:none}
 @media not all and (hover:none) and (pointer:coarse){.dock .group,.dock.keys .group{row-gap:18px;padding-bottom:16px}.dock .group button:not(.swatch){height:30px}}
 }`;
 
+/**
+ * The bar standing up (`.dock.up`, set by dock.ts while the person wants it so, at a side edge, and the column fits the
+ * window): one column in the same order, the buttons the same size, the dividers across, the grip across the top with
+ * its dots turned.
+ * - the key tips (`.key`) of the adding bar go beside the icon (to its right: the bar is as wide as an icon and a few
+ *   glyphs) and not under it, which would make the column much taller; with the shortcuts off the space for them is not
+ *   kept (`.keys` is on the bar only while they are on). The idle bar has one tip, the toggle key under "+", on every
+ *   platform, so its column is as narrow as an icon (`.wide-key`: a key wider than that, "Alt+Shift+D", widens it); "esc"
+ *   is under Done;
+ * - the AI + arrow split button stands up too: the copy button above its arrow, joined (the arrow points to the middle of
+ *   the page, where the menu opens: `data-side`), the count badge and the amber dot stay on the list button;
+ * - the colour dots are one column, a dot lined up with the centre of an icon above it.
+ * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
+ */
+const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none}
+.dock.up .group,.dock.up.keys .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;height:auto;padding:0}
+.dock.up.keys .adding{align-items:flex-start;min-width:78px}
+.dock.up.wide-key .idle{min-width:66px}
+.dock.up .grip,.dock.up.keys .grip{width:auto;height:16px;align-self:stretch}
+.dock.up .grip svg{transform:rotate(90deg)}
+.dock.up .group button:not(.swatch),.dock.up.keys .group button:not(.swatch){height:36px}
+.dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
+.dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
+.dock.up.keys .swatch{margin-left:10px}
+.dock.up .done{align-self:stretch;width:auto}
+.dock.up .key{left:calc(100% + 4px);top:50%;transform:translateY(-50%)}
+.dock.up .swatch .key{left:calc(100% + 14px);top:50%}
+.dock.up .done .key,.dock.up .launcher .key{top:calc(100% + 4px);left:50%;transform:translateX(-50%)}
+.dock.up.keys .done,.dock.up.keys .launcher{margin-bottom:16px}
+.dock.up .split{flex-direction:column;align-items:stretch;width:36px}
+.dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0;border-radius:8px 8px 0 0}
+.dock.up .split .handoff{width:36px;height:24px;border-radius:0 0 8px 8px}
+.dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
+.dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
+.dock.up .more svg{transform:rotate(90deg)}
+@media (min-width:601px){.dock.no-keys{height:44px}}
+.dock.no-keys .group,.dock.no-keys.keys .group{row-gap:4px;padding-bottom:0}
+.dock.no-keys .group button:not(.swatch){height:36px}
+.dock.up.no-keys{height:auto}`;
+
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
@@ -167,6 +207,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--doodl-notes-ring)}
 .dock .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--doodl-notes-ring),0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
 ${KEY_TIPS}
+${UPRIGHT}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
 .hint button{padding:6px 12px}

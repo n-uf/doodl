@@ -44,6 +44,12 @@ import { ESCAPE_KEY, action, comboLabel, isApple } from "./ui";
 /** The default margin of a corner (px), and how near to it a dropped bar is pulled to it. */
 const MARGIN = 16;
 const SNAP = 48;
+/** A dragged bar stands up when the pointer is within `TURN_IN` px of a side edge, and lies flat again beyond `TURN_OUT` px (the gap between them is the hysteresis); a drag turns it only after `TURN_TRAVEL` px of travel. */
+const TURN_IN = 70;
+const TURN_OUT = 200;
+const TURN_TRAVEL = 40;
+/** Narrower than this (px) the bar lies flat: the panels need the room beside it. */
+const UP_MIN_WIDTH = 460;
 
 export type AddTool = "select" | "highlight" | "rect" | "ellipse" | "freehand";
 
@@ -124,7 +130,7 @@ export interface Dock {
   readonly more: HTMLButtonElement;
   update(view: DockView): void;
   /** Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and as `aria-keyshortcuts` writes it. */
-  setKeys(on: boolean, toggle?: { label: string; aria: string }): void;
+  setKeys(on: boolean, toggle?: { label: string; aria: string }, switchable?: boolean): void;
   /** The pressed tool button takes the focus (the keys work from there). */
   focusTool(tool: AddTool): void;
   /** "Copy for agent" says "Copied" for a moment. */
@@ -209,7 +215,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     opener.setAttribute("aria-haspopup", "menu");
     opener.setAttribute("aria-expanded", "false");
   }
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group" }, launcher, history[0].undo, history[0].redo, list, showText, share, split, more);
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, split, more);
 
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
@@ -238,7 +244,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const colors = el<HTMLDivElement>(doc, "div", { className: "swatches" }, ...dots);
   colors.setAttribute("role", "group");
   colors.setAttribute("aria-label", "Colour");
-  const adding = el<HTMLDivElement>(doc, "div", { className: "group" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
+  const adding = el<HTMLDivElement>(doc, "div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
   const grip = gripFor(doc, "Move the notes bar", true);
   const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
@@ -298,12 +304,39 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const measure = (): void => {
     if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
   };
-  const isHome = (s: DockSpot): boolean => s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
+  const isHome = (s: DockSpot): boolean => s.up !== true && s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
+  /** The bar stands up now (the person's choice, and it fits the window as it is now: see `standsUp`). */
+  let upright = false;
+  /**
+   * Whether the bar, in the form it has now (idle, or adding: they differ a lot in length), stands up: the person wants
+   * it (`spot.up`), the window is wide enough for the panels beside it, and the column fits the window's height. It is
+   * measured by standing the bar up for a moment (a reflow, no paint) when it lies, so the answer does not depend on how
+   * it is drawn now, and the bar never flips back and forth. The person's choice is kept in `spot`: a window that has
+   * the room again gets the standing bar back.
+   */
+  const standsUp = (): boolean => {
+    if (!spot.up) return false;
+    const { width, height } = viewportSize(doc);
+    if (width < UP_MIN_WIDTH) return false;
+    // (A bar that is growing has the animation's height, and one that is hidden has none: both keep the last answer.)
+    if (growing || !bar.offsetWidth) return upright;
+    const lying = !bar.classList.contains("up");
+    if (lying) bar.classList.add("up");
+    const need = bar.offsetHeight;
+    if (lying) bar.classList.remove("up");
+    return need + 2 * SCREEN_MARGIN <= height;
+  };
+  /** Stand the bar up or lay it down by `spot.up` and the room; the toolbar's `aria-orientation` follows. */
+  const orient = (): void => {
+    upright = standsUp();
+    bar.classList.toggle("up", upright);
+    bar.setAttribute("aria-orientation", upright ? "vertical" : "horizontal");
+  };
   const sides = (s: DockSpot): { top: boolean; left: boolean } => ({ top: s.corner.startsWith("top"), left: s.corner.endsWith("left") });
   /** Keep a spot's offsets on screen (8 px margin). */
   const kept = (s: DockSpot): DockSpot => {
     const { width, height } = viewportSize(doc);
-    return { corner: s.corner, dx: clampTo(s.dx, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN), dy: clampTo(s.dy, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN) };
+    return { ...s, dx: clampTo(s.dx, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN), dy: clampTo(s.dy, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN) };
   };
   /** The spot of a bar whose top-left is at (left, top): the nearest corner (by the bar's centre) and the distance from it. */
   const spotAt = (left: number, top: number): DockSpot => {
@@ -318,40 +351,54 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
   /** Put the bar, and the column of panels that goes with it, at `spot`. */
   function apply(): void {
-    const { top, left } = sides(spot);
+    // (The spot is the person's; what is drawn is kept on the screen, so a window that is small for a while does not move it for good.)
+    const shown = isHome(spot) ? spot : kept(spot);
+    const { top, left } = sides(shown);
     const px = (n: number): string => `${n}px`;
-    Object.assign(bar.style, { top: top ? px(spot.dy) : "auto", bottom: top ? "auto" : px(spot.dy), left: left ? px(spot.dx) : "auto", right: left ? "auto" : px(spot.dx) });
-    // The panels: beside the bar on its inner side (above a bar at the bottom, below one at the top), lined up with its
-    // outer edge, and no wider than the window leaves room for.
+    Object.assign(bar.style, { top: top ? px(shown.dy) : "auto", bottom: top ? "auto" : px(shown.dy), left: left ? px(shown.dx) : "auto", right: left ? "auto" : px(shown.dx) });
+    // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
+    bar.dataset.side = left ? "left" : "right";
     const { width } = viewportSize(doc);
-    const reach = Math.min(340, width - 32);
-    const edge = clampTo(spot.dx, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, width - SCREEN_MARGIN - reach));
-    const gap = `${spot.dy + size.height + 8}px`;
-    Object.assign(stack.style, {
-      top: top ? gap : "auto",
-      bottom: top ? "auto" : gap,
-      left: left ? px(edge) : "auto",
-      right: left ? "auto" : px(edge),
-      flexDirection: top ? "column" : "column-reverse",
-      alignItems: left ? "flex-start" : "flex-end",
-    });
+    if (upright) {
+      // The panels: beside the bar on the side of the middle of the page, from the bar's own end (top or bottom) towards
+      // the other end, and no wider than the window leaves room for.
+      const beside = shown.dx + size.width + 8;
+      Object.assign(stack.style, {
+        top: top ? px(shown.dy) : "auto",
+        bottom: top ? "auto" : px(shown.dy),
+        left: left ? px(beside) : "auto",
+        right: left ? "auto" : px(beside),
+        maxWidth: px(Math.max(0, width - beside - SCREEN_MARGIN)),
+        flexDirection: top ? "column" : "column-reverse",
+        alignItems: left ? "flex-start" : "flex-end",
+      });
+    } else {
+      // The panels: beside the bar on its inner side (above a bar at the bottom, below one at the top), lined up with its
+      // outer edge, and no wider than the window leaves room for.
+      const reach = Math.min(340, width - 32);
+      const edge = clampTo(shown.dx, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, width - SCREEN_MARGIN - reach));
+      const gap = `${shown.dy + size.height + 8}px`;
+      Object.assign(stack.style, {
+        top: top ? gap : "auto",
+        bottom: top ? "auto" : gap,
+        left: left ? px(edge) : "auto",
+        right: left ? "auto" : px(edge),
+        maxWidth: "",
+        flexDirection: top ? "column" : "column-reverse",
+        alignItems: left ? "flex-start" : "flex-end",
+      });
+    }
     place.moved?.();
   }
-  /** The bar's spot, kept on screen: after the window or the bar changed size. */
+  /** The bar stands up or lies down by the room, and what it is drawn at is kept on the screen: after the window or the bar changed size. */
   const reclamp = (): void => {
+    orient();
     measure();
-    if (!isHome(spot)) spot = kept(spot);
     apply();
   };
-  // A resize listener only while the bar is not at the site's default place (a default place cannot leave the screen) or
-  // while notes are added (a narrower window can wrap the bar into two rows: it gets taller, and the line above it must
-  // follow). Idle at the default place it costs nothing.
-  let watching = false;
-  const watch = (): void => {
-    if (watching === (!isHome(spot) || lastAdding)) return;
-    watching = !watching;
-    win[watching ? "addEventListener" : "removeEventListener"]("resize", reclamp, { passive: true });
-  };
+  // A resize can leave the screen (a bar that was put near an edge), wrap the bar into two rows (a narrow window: it gets
+  // taller, and the panels beside it must follow) and take or give the room a standing bar needs.
+  win.addEventListener("resize", reclamp, { passive: true });
   /** Slide from where the bar was to where it is now (a snap), unless the person asks for less motion. */
   const glide = (from: DOMRect): void => {
     const to = bar.getBoundingClientRect();
@@ -362,13 +409,23 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const settle = (from: DOMRect, next: DockSpot | undefined): void => {
     spot = next ?? home;
     reclamp();
-    watch();
     place.onPlace(next && !isHome(next) ? next : undefined);
     glide(from);
   };
   const reset = (): void => settle(bar.getBoundingClientRect(), undefined);
   let started: DockSpot = spot;
   let origin: DOMRect;
+  /** Where the pointer holds the bar (from its top-left): a bar that turns mid-drag is picked up by its grip. */
+  let held: { x: number; y: number } | undefined;
+  /** Stand the bar up (`want`) or lay it flat while it is dragged. True when its form changed (it may not, when the window has no room to stand it up: the person's choice is kept). */
+  const turn = (want: boolean): boolean => {
+    if (!!spot.up === want) return false;
+    const was = upright;
+    spot = { corner: spot.corner, dx: spot.dx, dy: spot.dy, ...(want ? { up: true as const } : {}) };
+    orient();
+    measure();
+    return upright !== was;
+  };
   const drag = draggable(bar, {
     // Any empty part of the bar: padding, gaps, dividers, the grip. Not a button.
     grab: (target) => !target.closest("button"),
@@ -377,32 +434,59 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       measure();
       started = spot;
       origin = bar.getBoundingClientRect();
+      held = undefined;
     },
-    move(dx, dy) {
+    move(dx, dy, pointer) {
       const { width, height } = viewportSize(doc);
-      const left = clampTo(origin.left + dx, SCREEN_MARGIN, width - origin.width - SCREEN_MARGIN);
-      const top = clampTo(origin.top + dy, SCREEN_MARGIN, height - origin.height - SCREEN_MARGIN);
-      spot = spotAt(left, top);
+      let left: number;
+      let top: number;
+      if (pointer) {
+        held ??= { x: pointer.x - dx - origin.left, y: pointer.y - dy - origin.top };
+        // A real drag (not a nudge of a bar that lies near an edge) turns it: the pointer's distance to the side edge.
+        if (Math.hypot(dx, dy) >= TURN_TRAVEL) {
+          const near = Math.min(pointer.x, width - pointer.x);
+          if (turn(spot.up ? near <= TURN_OUT : near < TURN_IN)) {
+            const g = grip.getBoundingClientRect();
+            const b = bar.getBoundingClientRect();
+            held = { x: g.left + g.width / 2 - b.left, y: g.top + g.height / 2 - b.top };
+          }
+        }
+        [left, top] = [pointer.x - held.x, pointer.y - held.y];
+      } else {
+        // An arrow key: a step towards a side edge, ending within TURN_IN of it, stands the bar up; a step away from it, ending beyond TURN_OUT, lays it flat. The bar keeps its near edge and its anchored end.
+        const onLeft = origin.left + origin.width / 2 < width / 2;
+        const onTop = origin.top + origin.height / 2 < height / 2;
+        const towards = dx !== 0 && (onLeft ? dx < 0 : dx > 0);
+        const near = Math.max(SCREEN_MARGIN, onLeft ? origin.left + dx : width - (origin.left + origin.width + dx));
+        if (spot.up ? dx !== 0 && !towards && near > TURN_OUT : towards && near < TURN_IN) turn(!spot.up);
+        left = onLeft ? origin.left + dx : origin.left + origin.width + dx - size.width;
+        top = onTop ? origin.top + dy : origin.top + origin.height + dy - size.height;
+      }
+      left = clampTo(left, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN);
+      top = clampTo(top, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN);
+      spot = { ...spotAt(left, top), ...(spot.up ? { up: true as const } : {}) };
       apply();
     },
     end(by) {
-      // Dropped near a corner (within the snap distance of its margin on BOTH sides): pulled to that corner. Anywhere
+      // Dropped near a corner (within the snap distance of its margin on BOTH sides): pulled to that corner; a standing
+      // bar is pulled to the margin of its edge and of its end by itself, since it is meant to sit along an edge. Anywhere
       // else it stays where it was dropped, as the nearest corner and an offset. (An arrow key's small step is never
       // pulled back.)
-      const snap = by === "pointer" && Math.abs(spot.dx - MARGIN) <= SNAP && Math.abs(spot.dy - MARGIN) <= SNAP;
+      const near = (n: number): boolean => by === "pointer" && Math.abs(n - MARGIN) <= SNAP;
+      const snapX = upright ? near(spot.dx) : near(spot.dx) && near(spot.dy);
+      const snapY = upright ? near(spot.dy) : snapX;
       const dropped = bar.getBoundingClientRect();
-      settle(dropped, kept({ corner: spot.corner, dx: snap ? MARGIN : spot.dx, dy: snap ? MARGIN : spot.dy }));
+      settle(dropped, kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy }));
     },
     cancel() {
       spot = started;
-      apply();
+      reclamp();
     },
     // Home and Enter on the grip, like a double click on it: the default place.
     home: reset,
   });
   grip.addEventListener("dblclick", reset);
-  apply();
-  watch();
+  reclamp();
 
   return {
     bar,
@@ -414,7 +498,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     handoff,
     more,
     update(view) {
-      const before = bar.offsetWidth;
+      const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright };
       writing = view.busy;
       idle.hidden = view.adding;
       adding.hidden = !view.adding;
@@ -463,12 +547,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       paintHistory();
       tipKind = view.adding && !view.busy ? (view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw") : undefined;
       showTip();
-      // The bar grows to the left in place (the dock sits at the right edge), unless the person asks for less motion.
-      const after = bar.offsetWidth;
-      if (view.adding !== lastAdding && before && after && before !== after && !reduced() && bar.animate) {
+      // The bar grows in place (to the left when the dock sits at the right edge; down or up when it stands), unless the
+      // person asks for less motion. (The other variant may fit the window differently: a bar that changes form grows
+      // nowhere, it is simply drawn in its new form.)
+      orient();
+      const after = { width: bar.offsetWidth, height: bar.offsetHeight };
+      const [from, to] = upright ? [before, after] : [{ width: before.width }, { width: after.width }];
+      const changed = upright ? before.width !== after.width || before.height !== after.height : before.width !== after.width;
+      if (view.adding !== lastAdding && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
+        // The panels beside the bar are put by the size it will have, not by the one it passes through.
+        reclamp();
         bar.style.overflow = "hidden";
         growing = true;
-        const animation = bar.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 200, easing: "ease-out" });
+        const px = (size: { width?: number; height?: number }) => ({ ...(size.width === undefined ? {} : { width: `${size.width}px` }), ...(size.height === undefined ? {} : { height: `${size.height}px` }) });
+        const animation = bar.animate([px(from), px(to)], { duration: 200, easing: "ease-out" });
         // The bar's size is read once it has grown (while it grows, its width is the animation's), and only then a bar
         // that was put near an edge is brought back on screen.
         const grown = (): void => {
@@ -480,19 +572,23 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         animation.oncancel = grown;
       }
       lastAdding = view.adding;
-      watch();
       // The bar changed size, so a bar that was put near an edge may stick out now.
       if (!growing) reclamp();
     },
-    setKeys(on, toggle) {
+    setKeys(on, toggle, switchable = true) {
       // The keys are written under the icons (the `key` captions), so the tooltips keep the name only; the bar's `keys`
-      // class sets the icons up for the captions (and, with none, centres them again at the same bar height).
+      // class sets the icons up for the captions (and, with none, centres them again at the same bar height). A
+      // person's switch can turn them on again, so the bar keeps its height whether they show or not; where the site
+      // turned them off for good (`switchable` false: `no-keys`) there is nothing to keep room for.
       shortcuts = on;
       bar.classList.toggle("keys", on);
+      bar.classList.toggle("no-keys", !switchable);
       showTip();
       launcher.title = "Add note";
       showKey(launcherKey, on && toggle ? toggle.label : "");
       launcherKey.classList.toggle("long", launcherKey.textContent.length > 11);
+      // (A standing bar has the toggle key under "+", on every platform; a key wider than the column asks it to be wider: `wide-key`.)
+      bar.classList.toggle("wide-key", launcherKey.textContent.length > 4);
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
       ADD_TOOLS.forEach(({ tool, label, key }, at) => {
@@ -559,7 +655,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
       if (messageTimer !== undefined) win.clearTimeout(messageTimer);
       drag.destroy();
-      if (watching) win.removeEventListener("resize", reclamp);
+      win.removeEventListener("resize", reclamp);
       bar.remove();
       tip.remove();
       hint.remove();
