@@ -91,6 +91,10 @@ interface Session {
   page: string;
   me: Person;
   sync: Sync;
+  /** Messages with notes that are not read yet: the person is pressing something (see `takeIn`). */
+  inbox: { entries: Entry[]; greeting: boolean }[];
+  /** The overlay was asked to take in what came, and has not done it yet. */
+  asked: boolean;
   /** What came in and is not on the page yet, by id (null: deleted): the person is on another path. */
   later: Map<string, Note | null>;
   /** Notes of the session that this page has not been given yet. One of the person's own may have the same id. */
@@ -316,40 +320,87 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.outbox.clear();
     if (entries.length) send(of, { entries });
   }
+  /** Read the messages that came in: what they change in the notes is in `later` then. Returns whether someone greeted. */
+  function readInbox(of: Session): boolean {
+    let greeted = false;
+    for (const { entries, greeting } of of.inbox.splice(0)) {
+      for (const { id } of entries) {
+        if (!of.sync.has(id)) of.strange.add(id);
+        of.unsent.delete(id);
+      }
+      const won = of.sync.remote(entries);
+      for (const note of won.put) of.later.set(note.id, note);
+      for (const id of won.remove) of.later.set(id, null);
+      if (!greeting) continue;
+      greeted = true;
+      // (A greeting has all that its sender has, and had before this browser's versions reached them.)
+      for (const id of [...won.put.map((note) => note.id), ...won.remove]) if (of.released.delete(id)) of.strange.add(id);
+    }
+    return greeted;
+  }
   /**
    * Put what came in on the page, or keep it until the person is back on the session's path. (The clocks are saved only
    * with the notes they belong to: a reload meanwhile asks the others again.)
+   *
+   * The messages are read only when the overlay takes a change: a mark being dragged here is put down first, and then what
+   * came in loses or wins by its clock. One call waits for that, however many come in meanwhile. If the page goes to another
+   * path before, the overlay drops the call, and `onPath` comes here again.
    */
-  function apply(of: Session, { put, remove }: NotesChange): void {
-    if (!here(of)) {
-      for (const note of put) of.later.set(note.id, note);
-      for (const id of remove) of.later.set(id, null);
-      return;
-    }
-    // One of the person's own, changed since they left this session (or never shared in it), is not replaced: they get a
-    // copy of it, which is theirs alone.
-    const own = new Map(host.getNotes().map((note) => [note.id, note]));
-    const copies = put.flatMap((note) => {
-      const mine = of.strange.delete(note.id) ? own.get(note.id) : undefined;
-      return mine && textOf(mine) !== textOf(note) ? [{ ...mine, id: `n_${random(9)}` }] : [];
+  function takeIn(of: Session): void {
+    if (!here(of)) return void readInbox(of);
+    if (of.asked || (of.inbox.length === 0 && of.later.size === 0)) return;
+    of.asked = true;
+    let greeted = false;
+    let own = new Map<string, Note>();
+    let put: Note[] = [];
+    let copies: Note[] = [];
+    let some = false;
+    host.applyNotes((notes) => {
+      of.asked = false;
+      if (session !== of) return undefined;
+      greeted = readInbox(of);
+      const waiting = [...of.later];
+      of.later.clear();
+      some = waiting.length > 0;
+      own = new Map(notes.map((note) => [note.id, note]));
+      put = waiting.flatMap(([, note]) => note ?? []);
+      // One of the person's own, changed since they left this session (or never shared in it), is not replaced: they get a
+      // copy of it, which is theirs alone.
+      copies = put.flatMap((note) => {
+        const mine = of.strange.delete(note.id) ? own.get(note.id) : undefined;
+        return mine && textOf(mine) !== textOf(note) ? [{ ...mine, id: `n_${random(9)}` }] : [];
+      });
+      // (A note that came and went while the person was on another path was never here: one of their own with its id stays.)
+      const gone = waiting.flatMap(([id, note]) => (note ? [] : [id]));
+      const stays = gone.filter((id) => of.strange.delete(id));
+      for (const id of [...copies.map((copy) => copy.id), ...stays]) of.copies.add(id);
+      return { put: [...put, ...copies], remove: gone.filter((id) => !stays.includes(id)) };
     });
-    // (A note that came and went while the person was on another path was never here: one of their own with its id stays.)
-    const stays = remove.filter((id) => of.strange.delete(id));
-    for (const id of [...copies.map((copy) => copy.id), ...stays]) of.copies.add(id);
-    host.applyNotes({ put: [...put, ...copies], remove: remove.filter((id) => !stays.includes(id)) });
-    // (What the page did not take in, as it cannot be drawn or the page is full, is not passed on either.)
-    const now = new Map(host.getNotes().map((note) => [note.id, note]));
-    for (const note of put) {
-      const shown = now.get(note.id);
-      if (!shown || (shown === own.get(note.id) && textOf(shown) !== textOf(note))) of.sync.refused(note.id, shown);
-    }
-    save(of);
-    if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
+    // (This one goes in right after it, and is given the notes as they are with that.)
+    host.applyNotes((notes) => {
+      if (session !== of) return undefined;
+      // (What the page did not take in, as it cannot be drawn or the page is full, is not passed on either.)
+      const now = new Map(notes.map((note) => [note.id, note]));
+      for (const note of put) {
+        const shown = now.get(note.id);
+        const was = own.get(note.id);
+        if (!shown || (was && textOf(shown) === textOf(was) && textOf(shown) !== textOf(note))) of.sync.refused(note.id, shown);
+      }
+      if (some) save(of);
+      if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
+      if (greeted && of.unsent.size > 0) sendUnsent(of, notes);
+      return undefined;
+    });
   }
-  function catchUp(of: Session): void {
-    const waiting = [...of.later];
-    of.later.clear();
-    if (waiting.length > 0) apply(of, { put: waiting.flatMap(([, note]) => note ?? []), remove: waiting.flatMap(([id, note]) => (note ? [] : [id])) });
+  /** What the person has for the others, now that it is known that nobody there has another version. */
+  function sendUnsent(of: Session, notes: readonly Note[]): void {
+    const put = notes.filter(({ id }) => of.unsent.has(id));
+    of.unsent.clear();
+    if (put.length === 0) return;
+    for (const { id } of put) of.released.add(id);
+    window.setTimeout(() => put.forEach(({ id }) => of.released.delete(id)), MOVE_GRACE_MS);
+    queue(of, { put, remove: [] });
+    host.notify("What you added or changed on this page meanwhile is in the live session now.");
   }
 
   function rename(of: Session, name: string): void {
@@ -582,28 +633,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     }
     if (at !== undefined) point(of, peer, at, pressed === true);
     if (!Array.isArray(entries)) return;
-    const read = readEntries(entries);
-    // (In one go with the notes: a mark being dragged here is let go first, and then this still loses or wins by its clock.)
-    host.whenQuiet(() => {
-      if (session !== of) return;
-      for (const { id } of read) {
-        if (!of.sync.has(id)) of.strange.add(id);
-        of.unsent.delete(id);
-      }
-      const won = of.sync.remote(read);
-      // (A greeting has all that its sender has, and had before this browser's versions reached them.)
-      if (me !== undefined) for (const id of [...won.put.map((note) => note.id), ...won.remove]) if (of.released.delete(id)) of.strange.add(id);
-      if (won.put.length > 0 || won.remove.length > 0) apply(of, won);
-      if (me !== undefined && here(of) && of.unsent.size > 0) {
-        const put = host.getNotes().filter(({ id }) => of.unsent.has(id));
-        of.unsent.clear();
-        if (put.length === 0) return;
-        for (const { id } of put) of.released.add(id);
-        window.setTimeout(() => put.forEach(({ id }) => of.released.delete(id)), MOVE_GRACE_MS);
-        queue(of, { put, remove: [] });
-        host.notify("What you added or changed on this page meanwhile is in the live session now.");
-      }
-    });
+    of.inbox.push({ entries: readEntries(entries), greeting: me !== undefined });
+    takeIn(of);
   }
   function point(of: Session, peer: string, at: unknown, pressed: boolean): void {
     if (!of.people.has(peer)) return;
@@ -631,6 +662,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       // (The host who left gave their key away: they come back like anyone else.)
       me: { ...(was ? { ...was.me, host: was.me.host && secret !== undefined } : fresh), name, away: document.hidden },
       sync: createSync(random(6), was?.entries),
+      inbox: [],
+      asked: false,
       later: new Map(),
       strange: new Set(),
       unsent: new Set(was?.changed.map(({ id }) => id)),
@@ -756,8 +789,10 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   });
   host.onPath(() => {
     if (session) {
-      if (here(session)) catchUp(session);
-      else session.points.clear();
+      // (A change that still waited was dropped with the path.)
+      session.asked = false;
+      takeIn(session);
+      if (!here(session)) session.points.clear();
     } else {
       // (A card that is open is for the page it was opened on.)
       panel?.close();
