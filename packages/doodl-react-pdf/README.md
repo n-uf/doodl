@@ -28,7 +28,7 @@ Import browser-only components via dynamic import to avoid SSR issues.
 
 `PdfAnnotationPage` needs no Tailwind: the annotation layer is placed with
 inline styles, over the page it annotates. The `components` entry also imports
-`@n-uf/doodl-react-pdf/styles/text-layer.css` (pdfjs-5 font scaling for the text
+`@n-uf/doodl-react-pdf/styles/text-layer.css` (font scaling for the text
 layer), scoped to the `data-doodl-page` wrapper `PdfAnnotationPage` renders, so
 other `.textLayer` elements on your page keep their own styles. The import is in
 the published build (a side-effect import of that subpath, resolved through the
