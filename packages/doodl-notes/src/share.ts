@@ -107,9 +107,9 @@ export async function decodeLink(payload: string): Promise<string> {
  * is removed, with `history.replaceState` and the current state: the path, the query and what comes before it in the
  * fragment (a hash route, `#/pricing`) stay. `history` is not patched.
  */
-export function takeFragment(win: Window): string | undefined {
+export function takeFragment(win: Window, key = LINK_KEY): string | undefined {
   const { href, hash } = win.location;
-  const at = hash.lastIndexOf(LINK_KEY);
+  const at = hash.lastIndexOf(key);
   if (at < 0) return undefined;
   try {
     // The current state is kept, except Next's `__NA` mark: Next's replaceState passes a state with it straight
@@ -124,5 +124,12 @@ export function takeFragment(win: Window): string | undefined {
   } catch {
     // A sandboxed page may not change its address: the notes are still shown.
   }
-  return hash.slice(at + LINK_KEY.length);
+  return hash.slice(at + key.length);
+}
+
+/** The same for a link made by an add-on, `#doodl-<name>=<payload>` (see `addons.ts`): the add-on's name and its payload. */
+export function takeAddonFragment(win: Window): { name: string; payload: string } | undefined {
+  const name = /#doodl-([a-z][a-z0-9-]*)=/.exec(win.location.hash)?.[1];
+  const payload = name && takeFragment(win, `#doodl-${name}=`);
+  return name && payload ? { name, payload } : undefined;
 }
