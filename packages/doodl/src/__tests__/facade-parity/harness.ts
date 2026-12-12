@@ -5,40 +5,15 @@
  * canvas, so the 2D context is a no-op proxy and the render loop is stubbed
  * out. A test file calls `useRig()` once at the top, then `make()`.
  *
- * Stage 0 of the engine ruling (n-uf/doodl#95). These tests pin what develop
- * does today, through the public API only, so that stage 6 (the engine swap)
- * can run the same suite against the new facade. Nothing here reaches into a
+ * Written at stage 0 of the engine ruling (n-uf/doodl#95) against the old
+ * `Doodl` class, through the public API only, so that the same suite could run
+ * on the engine that replaced it (stage 6b). Nothing here reaches into a
  * private member of `Doodl`.
  */
 
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { createDoodl, type Doodl, type DoodlOptions } from "../../doodl";
-import { createDoodlNext } from "../../doodl-next";
 import { registerBuiltinShapes } from "../../shapes/register-builtins";
-
-/**
- * The engine under test: the old `Doodl` class, or with `DOODL_FACADE=next` the facade on the
- * document (stage 6a; the `doodl-next` vitest project sets it). Stage 6b swaps `createDoodl` onto
- * the facade and this switch goes.
- */
-export const NEXT = process.env.DOODL_FACADE === "next";
-
-/**
- * A ruled test that flips at stage 6: a plain test on the facade, still `test.fails` on the old
- * class (which keeps the old rule until 6b deletes it).
- */
-export const flipsAt6 = NEXT ? test : test.fails;
-
-/** A TODAY test that retires at stage 6: it runs on the old class only. */
-export const legacyOnly = NEXT ? test.skip : test;
-
-/**
- * An expectation that the swap changes in passing (an old event order inside a test about something
- * else): `today` on the old class, `ruled` on the facade. 6b keeps `ruled` and drops the call.
- */
-export function byEngine<T>(today: T, ruled: T): T {
-  return NEXT ? ruled : today;
-}
 
 export const W = 400;
 export const H = 300;
@@ -148,13 +123,11 @@ export interface Rig {
 
 /**
  * THE one place that creates the engine in this suite: every test file gets its instance from here (directly, or
- * through `make`). The suite runs against whatever this returns, so running it against another facade (stage 6a:
- * the legacy `Doodl` and the new one) is a change of this one line. The instance is destroyed after the test.
+ * through `make`), so running the suite against another facade is a change of this one line. The instance is
+ * destroyed after the test.
  */
 export function makeDoodl(canvas: HTMLCanvasElement, options: DoodlOptions = {}): Doodl {
-  const doodl = NEXT
-    ? (createDoodlNext(canvas, options) as unknown as Doodl)
-    : createDoodl(canvas, options);
+  const doodl = createDoodl(canvas, options);
   instances.push(doodl);
   return doodl;
 }

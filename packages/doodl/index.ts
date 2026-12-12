@@ -142,7 +142,11 @@ export {
   TOOL_CONFIGS,
   TOOL_TARGET_SHAPE,
 } from "./src/tools";
-export type { DrawTool, ToolConfig as DrawToolConfig } from "./src/tools";
+export type {
+  CanvasDrawTool,
+  DrawTool,
+  ToolConfig as DrawToolConfig,
+} from "./src/tools";
 
 // Controller interfaces
 export type {

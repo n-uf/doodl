@@ -26,7 +26,7 @@ export type DrawTool =
 
 /**
  * The tools that draw on the canvas. Excludes `"select"` and the text-selection tools.
- * Not on the package entry until the swap (stage 6b), with `selectionAdjustingTools`.
+ * The `selectionAdjustingTools` option is a list of them.
  */
 export type CanvasDrawTool =
   | "rect"

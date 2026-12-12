@@ -25,7 +25,7 @@
  *   host is kept, otherwise it is read from the layer.
  *
  * Views listen to no keys (the binding does). Internal: not exported from the
- * package; the `createDoodl` bundle does not import it before the swap (stage 6).
+ * package; `createDoodl` runs on one of these.
  */
 
 import {
@@ -877,7 +877,7 @@ export class PageView {
    * is new here and already holds a non-empty text keeps it (a host's), otherwise
    * the text under it is read from the layer. A mark whose geometry did not
    * change (`before`) is left alone. Never wipes stored text because the layer
-   * has nothing rendered yet. The facade's `addShape` uses it too (stage 6).
+   * has nothing rendered yet. The facade's `addShape` uses it too.
    */
   readShapeText(shape: DrawShape, before?: DrawShape): DrawShape {
     const layer = this._textLayer;
