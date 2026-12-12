@@ -120,10 +120,8 @@ export class HistoryStack {
   breakCoalescing(): void {}
 
   /** Where the entry to undo or redo is in a stack: the latest one, whatever the page; -1 for none. */
-  protected indexFor(
-    stack: readonly DocumentTransaction[],
-    _pageId?: PageIdInput | null
-  ): number {
+  protected indexFor(stack: readonly DocumentTransaction[], pageId?: PageIdInput | null): number;
+  protected indexFor(stack: readonly DocumentTransaction[]): number {
     return stack.length - 1;
   }
 

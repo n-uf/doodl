@@ -763,6 +763,7 @@ Sizes, `index.ts` as it will be after the swap (pako level 9, as `api-report.mjs
 | history | 43,843 | -562 |
 | warnings | 43,567 | -276 |
 | `getState`, `updateShapes` | 43,486 | -81 |
+| the hooks' signatures (lint) | 43,488 | +2 |
 
 Today's createDoodl (33,497 B) and render-only (10,241 B) did not move. The 47,894 B of the section above was measured
 with a scratch entry that is not quite `index.ts`; the same state is 47,675 B here.
