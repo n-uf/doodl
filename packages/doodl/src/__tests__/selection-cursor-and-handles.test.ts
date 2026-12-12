@@ -279,7 +279,7 @@ describe("the cursor says what a press would do", () => {
     const adjusts = tool === "select" || DEFAULT.includes(tool);
     it(`${tool}: ${adjusts ? "the handle's, move on the selected mark, else its own" : "its own everywhere"}`, () => {
       const { canvas } = mount(tool);
-      // Select never wrote one yet (the host's stays); a drawing tool has its own from the start
+      // Select without a tool change has none (the host's shows); a drawing tool has its own from the start
       const own = tool === "select" ? "" : TOOL_CONFIGS[tool].cursor;
       expect(cursorAt(canvas, PAPER)).toBe(own);
       expect(cursorAt(canvas, HANDLE)).toBe(adjusts ? "nwse-resize" : own);
@@ -287,7 +287,7 @@ describe("the cursor says what a press would do", () => {
       expect(cursorAt(canvas, [70, 30])).toBe(adjusts ? "ns-resize" : own);
       expect(cursorAt(canvas, [40, 50])).toBe(adjusts ? "ew-resize" : own);
       expect(cursorAt(canvas, BODY)).toBe(adjusts ? "move" : own);
-      expect(cursorAt(canvas, PAPER)).toBe(adjusts ? TOOL_CONFIGS[tool].cursor : own);
+      expect(cursorAt(canvas, PAPER)).toBe(own);
     });
   }
 
@@ -321,7 +321,7 @@ describe("the cursor says what a press would do", () => {
       move(120, 20);
       expect(canvas.style.cursor).toBe("ew-resize");
       up(120, 20);
-      expect(canvas.style.cursor).toBe(TOOL_CONFIGS[tool].cursor);
+      expect(canvas.style.cursor).toBe(tool === "select" ? "" : "crosshair");
     }
   });
 
@@ -392,10 +392,11 @@ describe("the cursor says what a press would do", () => {
       const doc = createAnnotationDocument();
       doc.setPageShapes("p", [markA()]);
       doc.select(["a"]);
-      const { view, canvas } = addPage(doc, "p");
+      const { canvas } = createPaper();
       canvas.style.cursor = own;
+      const view = createPageView(doc, "p", canvas);
       expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
-      expect(cursorAt(canvas, PAPER)).toBe("default");
+      expect(cursorAt(canvas, PAPER)).toBe(own);
       cursorAt(canvas, HANDLE);
       view.destroy();
       expect(canvas.style.cursor).toBe(own);
@@ -500,11 +501,134 @@ describe("the cursor says what a press would do", () => {
     expect(cursorAt(canvas, BODY)).toBe("");
   });
 
-  it("a cursor the host set under Select stays while the view has nothing else to say", () => {
-    const { canvas } = mount("select");
+  it("a cursor the host set under Select stays, over the selected mark too", () => {
+    const { doc, canvas } = mount("select");
     canvas.style.cursor = "grab";
     expect(cursorAt(canvas, PAPER)).toBe("grab");
-    expect(cursorAt(canvas, [15, 12])).toBe("grab");
+    expect(cursorAt(canvas, BODY)).toBe("grab");
+    doc.setTool("select"); // the same tool: no change
+    expect(cursorAt(canvas, HANDLE)).toBe("grab");
+  });
+
+  describe("a host with cursors of its own", () => {
+    /** The host writes the canvas's cursor at every move, before the view hears of it, as doodl-notes does. */
+    const writing = (canvas: HTMLCanvasElement, cursorFor: (at: At) => string): (() => void) => {
+      const onMove = (e: MouseEvent): void => {
+        canvas.style.cursor = cursorFor([e.clientX, e.clientY]);
+      };
+      window.addEventListener("mousemove", onMove, true);
+      return () => window.removeEventListener("mousemove", onMove, true);
+    };
+
+    it("that writes one at every move: it stays over paper, marks and handles, and through a drag", () => {
+      const { doc, canvas } = mount("rect");
+      doc.setTool("select"); // the view gives the canvas the arrow
+      const stop = writing(canvas, ([x, y]) =>
+        x === HANDLE[0] && y === HANDLE[1] ? "nwse-resize" : x > 20 ? "move" : "crosshair"
+      );
+      try {
+        // from a handle the view knows too to paper where it would show the arrow
+        expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
+        expect(cursorAt(canvas, PAPER)).toBe("crosshair");
+        expect(cursorAt(canvas, BODY)).toBe("move");
+        // further than the mark reaches, by the host's own rule
+        expect(cursorAt(canvas, [150, 90])).toBe("move");
+        expect(cursorAt(canvas, PAPER)).toBe("crosshair");
+        hover(canvas, ...BODY);
+        canvas.style.cursor = "all-scroll";
+        down(canvas, ...BODY);
+        expect(canvas.style.cursor).toBe("all-scroll");
+        up(...BODY);
+      } finally {
+        stop();
+      }
+      // With the host's own on the canvas and the pointer at rest, a redraw leaves it too
+      canvas.style.cursor = "wait";
+      doc.clearSelection();
+      expect(canvas.style.cursor).toBe("wait");
+    });
+
+    it("that writes one from the start, with Select: the one it had during a press is not the canvas's own", () => {
+      const { canvas } = mount("select");
+      const stop = writing(canvas, ([x]) => (x > 20 ? "move" : "default"));
+      try {
+        expect(cursorAt(canvas, BODY)).toBe("move");
+        canvas.style.cursor = "grabbing"; // the host's, as the press begins
+        down(canvas, ...BODY);
+        up(...BODY);
+        expect(canvas.style.cursor).toBe("grabbing"); // and the host's to take away
+        expect(cursorAt(canvas, BODY)).toBe("move");
+        expect(cursorAt(canvas, [150, 90])).toBe("move");
+        expect(cursorAt(canvas, PAPER)).toBe("default");
+      } finally {
+        stop();
+      }
+    });
+
+    it("that sets one over the view's: it stays until the host clears it, or a tool change", () => {
+      const { doc, canvas } = mount("rect");
+      expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
+      canvas.style.cursor = "wait";
+      expect(cursorAt(canvas, PAPER)).toBe("wait");
+      expect(cursorAt(canvas, BODY)).toBe("wait");
+      canvas.style.cursor = "";
+      expect(cursorAt(canvas, BODY)).toBe("move");
+      expect(cursorAt(canvas, PAPER)).toBe("crosshair");
+      canvas.style.cursor = "wait";
+      doc.setTool("ellipse");
+      expect(canvas.style.cursor).toBe("crosshair");
+      expect(cursorAt(canvas, BODY)).toBe("move");
+    });
+
+    it("that puts the view's own back after one of its own: the view goes on", () => {
+      const { canvas } = mount("rect");
+      const before = cursorAt(canvas, BODY);
+      canvas.style.cursor = "wait";
+      hover(canvas, ...PAPER);
+      canvas.style.cursor = before;
+      expect(cursorAt(canvas, PAPER)).toBe("crosshair");
+    });
+
+    it("that clears the one it had before the view: it does not come back", () => {
+      const { doc } = mount("select");
+      const { canvas } = createPaper();
+      canvas.style.cursor = "help";
+      const view = createPageView(doc, "p", canvas);
+      expect(cursorAt(canvas, PAPER)).toBe("help");
+      expect(cursorAt(canvas, BODY)).toBe("move");
+      canvas.style.cursor = "";
+      expect(cursorAt(canvas, PAPER)).toBe("");
+      expect(cursorAt(canvas, BODY)).toBe("move");
+      view.destroy();
+      expect(canvas.style.cursor).toBe("");
+    });
+
+    it("on an element around the canvas: under Select it shows again when the pointer leaves the mark", () => {
+      const { doc, canvas } = mount("select");
+      const outer = document.createElement("div");
+      outer.style.cursor = "grab";
+      canvas.before(outer);
+      outer.append(canvas);
+      expect(cursorAt(canvas, BODY)).toBe("move");
+      expect(cursorAt(canvas, PAPER)).toBe(""); // nothing of the canvas's own over the outer one
+      expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
+      doc.clearSelection();
+      expect(canvas.style.cursor).toBe("");
+      expect(outer.style.cursor).toBe("grab");
+      outer.remove();
+    });
+
+    it("that mounts the canvas late, or another in its place: the new one starts from its own", () => {
+      const { doc, view, canvas } = mount("rect");
+      expect(cursorAt(canvas, BODY)).toBe("move");
+      canvas.style.cursor = "wait"; // what the host did to the old canvas is not the new one's
+      view.destroy();
+      const late = addPage(doc, "p");
+      expect(late.canvas.style.cursor).toBe("crosshair");
+      expect(cursorAt(late.canvas, HANDLE)).toBe("nwse-resize");
+      expect(cursorAt(late.canvas, PAPER)).toBe("crosshair");
+      expect(canvas.style.cursor).toBe("wait");
+    });
   });
 
   it("each page by its own selection", () => {
