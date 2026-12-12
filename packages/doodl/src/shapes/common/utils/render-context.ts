@@ -20,6 +20,11 @@ export interface ShapeRenderContext {
    */
   minStrokePx?: number;
   /**
+   * When true, a selected mark shows its frame without resize handles (a press on them
+   * would not resize it). Set by RenderDriver from the view.
+   */
+  hideHandles?: boolean;
+  /**
    * The marker look the document being drawn sets itself (only its own fields, set by
    * its view for each render). Each field not set here, and all of them when unset, is
    * the page-wide default as it is when drawing (`setMarkerSettings`).

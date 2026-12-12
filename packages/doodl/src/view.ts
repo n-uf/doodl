@@ -40,6 +40,11 @@ export interface View {
   minStrokePx: number;
   /** Tolerance of a stroke hit test, in CSS pixels */
   hitTolerancePx: number;
+  /**
+   * The selection shows its frame without resize handles: the page view sets it while a
+   * press on a handle would draw (`selectionAdjustingTools`). Not set: handles show.
+   */
+  hideHandles?: boolean;
 }
 
 export interface ViewInit {

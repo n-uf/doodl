@@ -1740,7 +1740,7 @@ export class Doodl {
     const select = this._controllers["select"];
     return (
       select instanceof SelectController &&
-      select.grabsPoint(point, this._getControllerContext())
+      !!select.grabsPoint(point, this._getControllerContext())
     );
   }
 
