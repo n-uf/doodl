@@ -57,6 +57,7 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { dragOn, escapeDrag, nudgeKey } from "./drag";
+import { createPlaces, createPointers, watchPointer } from "./addon-pointers";
 import { openAddonPanel } from "./addon-ui";
 import type { OpenPanel } from "./addon-ui";
 import { createAddons } from "./addons";
@@ -612,6 +613,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   // ── Add-ons: what they may do with the notes and the dock (see `addons.ts`; nothing runs until one is used) ──
+  const places = createPlaces(doc, host);
   const addons = createAddons({
     win,
     ...(addonFragment ? { fragment: addonFragment } : {}),
@@ -635,7 +637,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         syncKeys();
         options.onClose?.();
         // (Back to the add-on's button, unless closing it opened something else that took the focus.)
-        if (focused && !root.activeElement && opened?.isConnected) opened.focus({ preventScroll: true });
+        if (focused && !root.activeElement) opened?.isConnected && opened.focus({ preventScroll: true });
       };
       const opened = root.activeElement as HTMLElement | null;
       const panel = openAddonPanel(doc, stack, options, closing);
@@ -654,6 +656,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         unstyle?.();
       };
     },
+    findPlace: places.find,
+    watchPointer: (tell) => watchPointer(win, places, tell),
+    makePointers: () => createPointers(win, root, places),
     notify(message, kind) {
       if (!toastActs) notify(message, { kind });
       // (An error that waits is not lost to a later "Cy joined".)
