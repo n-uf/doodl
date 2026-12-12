@@ -144,6 +144,8 @@ export interface DrawSession {
    * the release that follows changes nothing. False when no press is under way.
    */
   cancelGesture(): boolean;
+  /** A press on a mark is under way (a move or a resize). */
+  gesturing(): boolean;
   /** The ids selected. */
   selection(): string[];
   /** Nothing selected. */
@@ -201,13 +203,14 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   /** The stroke under way began on the page off the note's box: let go without a real drag, it is a click, and makes no mark. */
   let clickOutside = false;
   /** A press on a mark is under way (a move or a resize): what the marks were when it began. */
-  let gesture: { before: DrawShape[]; key: string; cursor: string } | null = null;
+  let gesture: { before: DrawShape[]; key: string; cursor: string; from: { x: number; y: number }; reach: number } | null = null;
   const shapesKey = (): string => JSON.stringify(doodl.getAllShapes());
   doodl.on("selectionChange", (ids) => {
     if (!loading) options.onSelect?.(ids);
   });
   doodl.on("shapesChange", () => {
-    if (gesture && !loading) options.onEdit?.(doodl.getAllShapes(), "move", gesture.before);
+    // (Under `DRAG_THRESHOLD` px of reach it is still a click: the marks may shift, but nothing follows them yet.)
+    if (gesture && !loading && gesture.reach >= DRAG_THRESHOLD) options.onEdit?.(doodl.getAllShapes(), "move", gesture.before);
   });
 
   // ── Scroll rule 3: marks follow the page between strokes ──
@@ -341,10 +344,23 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     gesture = null;
     endFrameDrag();
     win.removeEventListener("mouseup", onMouseUp);
+    win.removeEventListener("mousemove", onGestureMove, true);
     if (!started || destroyed) return;
-    if (shapesKey() !== started.key) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+    if (shapesKey() !== started.key) {
+      // A slip of the hand (under 4 px) is a click, not a move or a resize: the marks go back, nothing is recorded.
+      if (started.reach < DRAG_THRESHOLD) putBack(started.before);
+      else options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+    }
     setCursor();
     route();
+  };
+  /** Show these marks again, the same ones selected (they are what a press or a move started from). */
+  const putBack = (marks: DrawShape[]): void => {
+    const picked = doodl.getSelectedIds();
+    loading = true;
+    doodl.setShapes(marks);
+    doodl.select(picked.filter((id) => marks.some((shape) => shape.id === id)));
+    loading = false;
   };
   function onMouseUp(): void {
     if (gesture) finishGesture();
@@ -380,8 +396,20 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
 
   /** A move of the mark in hand by a press inside its frame is under way: where it began, and the marks as they were. */
   let frameDrag: { x: number; y: number; ids: string[]; before: DrawShape[] } | null = null;
+  /** Every move while a press on a mark is down (capture, before the core): how far the pointer got, and a release nobody saw. */
+  const onGestureMove = (event: MouseEvent): void => {
+    if (!gesture || destroyed) return;
+    if (event.buttons === 0) {
+      // The button is up, and its release never came (it was let go outside the window, say): it is replayed, for the core's
+      // drag and for the session's own, which end with it.
+      win.dispatchEvent(new MouseEvent("mouseup", { clientX: event.clientX, clientY: event.clientY, button: 0 }));
+      return;
+    }
+    gesture.reach = Math.max(gesture.reach, Math.hypot(event.clientX - gesture.from.x, event.clientY - gesture.from.y));
+    if (frameDrag && gesture.reach >= DRAG_THRESHOLD) onFrameMove(event);
+  };
   const onFrameMove = (event: MouseEvent): void => {
-    if (!frameDrag || event.buttons === 0) return;
+    if (!frameDrag) return;
     const by = { x: event.clientX - frameDrag.x, y: event.clientY - frameDrag.y };
     const { ids, before } = frameDrag;
     loading = true;
@@ -392,7 +420,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   const endFrameDrag = (): void => {
     frameDrag = null;
-    win.removeEventListener("mousemove", onFrameMove, true);
   };
   /** The press that starts it (capture, on the canvas: before the core sees it, which would read it as a click on empty page). */
   const onFrameDown = (event: MouseEvent): void => {
@@ -404,9 +431,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     event.preventDefault();
     const before = doodl.getAllShapes();
     frameDrag = { x: last.x, y: last.y, ids: doodl.getSelectedIds(), before };
-    gesture = { before, key: shapesKey(), cursor: CURSOR_MOVING };
+    gesture = { before, key: shapesKey(), cursor: CURSOR_MOVING, from: last, reach: 0 };
     setCursor();
-    win.addEventListener("mousemove", onFrameMove, true);
+    win.addEventListener("mousemove", onGestureMove, true);
     win.addEventListener("mouseup", onMouseUp);
   };
   /** The same press as a pointer event: the core's other driver listens to it, and it must not see it either (the mouse events that follow are still sent). */
@@ -456,7 +483,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(last, shape));
       if (!event.shiftKey && !handle && hit && !doodl.getSelectedIds().includes(hit.id)) doodl.select([hit.id]);
       // A move is `grabbing`; a resize keeps the cursor of its handle.
-      gesture = { before: doodl.getAllShapes(), key: shapesKey(), cursor: handle ? getHandleCursor(handle) : hit ? CURSOR_MOVING : CURSOR_EMPTY };
+      gesture = { before: doodl.getAllShapes(), key: shapesKey(), cursor: handle ? getHandleCursor(handle) : hit ? CURSOR_MOVING : CURSOR_EMPTY, from: last, reach: 0 };
+      win.addEventListener("mousemove", onGestureMove, true);
       setCursor();
       return;
     }
@@ -554,10 +582,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       // One event for the selection, the final one (not the empty one that loading the marks makes first).
       if (notify) options.onSelect?.(ids);
     },
+    gesturing: () => gesture !== null && !destroyed,
     cancelGesture() {
       if (!gesture || destroyed) return false;
       gesture = null;
       win.removeEventListener("mouseup", onMouseUp);
+      win.removeEventListener("mousemove", onGestureMove, true);
       if (frameDrag) {
         // A move the session made itself (a press inside the frame): the marks are put back by hand.
         const { ids, before } = frameDrag;
@@ -572,6 +602,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
         doodl.setTool("freehand");
         doodl.setTool("select");
       }
+      // (The page may have scrolled under the drag: the marks are where the page has them now.)
+      if (editing()) reproject();
       setCursor();
       return true;
     },
@@ -595,7 +627,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       canvas.removeEventListener("mousedown", onMouseDownLate);
       canvas.removeEventListener("mousedown", onFrameDown, true);
       canvas.removeEventListener("pointerdown", onFramePointer, true);
-      win.removeEventListener("mousemove", onFrameMove, true);
+      win.removeEventListener("mousemove", onGestureMove, true);
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("mousemove", onMove, true);
