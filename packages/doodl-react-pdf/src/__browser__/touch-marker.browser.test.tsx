@@ -95,10 +95,10 @@ const marks = (): DrawShape[] => shapes.filter((s) => s.type === "text-highlight
 const textOf = (s: DrawShape): string => (s as unknown as { text: string }).text;
 const rectsOf = (s: DrawShape): unknown => (s as unknown as { rects: unknown }).rects;
 
-async function mount(tool: DrawTool, box = BOX): Promise<void> {
+async function mount(tool: DrawTool, box = BOX, data = makePdf(2)): Promise<void> {
   shapes = [];
   changes = { 1: 0, 2: 0 };
-  file = { data: makePdf(2) };
+  file = { data };
   host = document.createElement("div");
   host.style.cssText = `position:absolute;left:0;top:0;width:700px;height:${box}px;overflow:auto`;
   document.body.appendChild(host);
@@ -330,6 +330,87 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         const [x, y] = FROM();
         await swipe([x, y], [x + 40, y - 60]);
         expect(made()).toEqual(["Hello"]);
+      });
+
+      /** The middle of a letter of page 1, page-1-relative */
+      const letter = (line: string, i: number): [number, number] => {
+        const node = [...textLayer().querySelectorAll("span")].find((s) => s.textContent === line)!.firstChild!;
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        const c = layerCanvas(1)!.getBoundingClientRect();
+        return [r.left - c.left + r.width / 2, r.top - c.top + r.height / 2];
+      };
+      /** What a finger has selected after a drag, before it lifts */
+      const selected = async (a: [number, number], b: [number, number]): Promise<string> => {
+        const [from, to] = [toViewport(...a), toViewport(...b)];
+        await touch("touchStart", from);
+        for (let i = 1; i <= 10; i++) {
+          await touch("touchMove", { x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 });
+        }
+        await nextFrames(2);
+        const text = window.getSelection()!.toString().replace(/\s+/g, " ").trim();
+        await touch("touchEnd");
+        await nextFrames(2);
+        return text;
+      };
+
+      const LINES = "BT /F1 20 Tf 80 120 Td (First line) Tj 0 -30 Td (Last line) Tj ET";
+      // (the same lines drawn sideways, as landscape pages are: upright once turned)
+      const SIDEWAYS = "BT /F1 20 Tf 0 1 -1 0 120 40 Tm (First line) Tj 0 1 -1 0 150 40 Tm (Last line) Tj ET";
+      const TURNED: [string, { content: string; rotate: number }][] = [
+        ["turned by 90 degrees", { content: LINES, rotate: 90 }],
+        ["turned by 180 degrees", { content: LINES, rotate: 180 }],
+        ["turned by 270 degrees", { content: LINES, rotate: 270 }],
+        ["turned by 90 degrees, its text drawn sideways", { content: SIDEWAYS, rotate: 90 }],
+      ];
+      for (const [how, page] of TURNED) {
+        it(`a page ${how}: after the last line to its end, before the first one to its start`, async () => {
+          await mount("text-highlight", 700, makePdf(2, page));
+          const [x, y] = letter("First line", 6);
+          const [x1, y1] = letter("First line", 0);
+          const [x2, y2] = letter("Last line", 0);
+          // 1.6 line distances on from the last line, and as far back from the first
+          const [dx, dy] = [x2 - x1, y2 - y1];
+          expect(await selected([x, y], [x + dx * 2.6, y + dy * 2.6])).toMatch(/^l?ine ?Last line$/);
+          expect(await selected([x, y], [x - dx * 1.6, y - dy * 1.6])).toMatch(/^First l?$/);
+        });
+      }
+
+      it("a watermark across the page: the end does not jump into it", async () => {
+        const mark = "BT /F1 36 Tf 0.707 0.707 -0.707 0.707 90 20 Tm (SAMPLE) Tj ET ";
+        const lines = "BT /F1 14 Tf 30 180 Td (First line) Tj 0 -20 Td (Last line) Tj ET";
+        for (const content of [mark + lines, lines + mark]) {
+          await mount("text-highlight", 700, makePdf(2, { content }));
+          const [x, y] = letter("First line", 0);
+          // under the last line, in the box around the watermark but not on its letters
+          const box = [...textLayer().querySelectorAll("span")]
+            .find((s) => s.textContent === "SAMPLE")!
+            .getBoundingClientRect();
+          const c = layerCanvas(1)!.getBoundingClientRect();
+          await swipe([x - 4, y], [box.left - c.left + 8, box.top - c.top + box.height / 2]);
+          expect(made().map((text) => text.replace(/\s+/g, " "))).toEqual(["First line Last line"]);
+          root!.unmount();
+          host!.remove();
+        }
+      });
+
+      it("under the left one of two columns: the end of that column", async () => {
+        const content =
+          "BT /F1 14 Tf 20 170 Td (Left one) Tj 0 -20 Td (Left two) Tj ET " +
+          "BT /F1 14 Tf 170 170 Td (Right one) Tj 0 -20 Td (Right two) Tj 0 -20 Td (Right three) Tj 0 -20 Td (Right four) Tj ET";
+        await mount("text-highlight", 700, makePdf(2, { content }));
+        const [x, y] = letter("Left one", 0);
+        const [, level] = letter("Right three", 0);
+        await swipe([x - 4, y], [x + 20, level]);
+        expect(made().map((text) => text.replace(/\s+/g, " "))).toEqual(["Left one Left two"]);
+        await setTool("text-unhighlight");
+        await swipe([x - 4, y], [x + 20, level]);
+        await setTool("text-highlight");
+        const [, under] = letter("Right four", 0);
+        await swipe([x - 4, y], [x + 20, under + 60]);
+        expect(made().map((text) => text.replace(/\s+/g, " "))).toEqual(["Left one Left two"]);
       });
     });
   }
