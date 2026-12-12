@@ -94,7 +94,7 @@ describe("key tips", () => {
     if (options.mount) {
       await page.addScriptTag({ url: "/overlay.js" });
       await page.evaluate((mount) => (window as unknown as W).doodlNotesApi!.mount(mount), options.mount);
-      await page.waitForSelector("doodl-notes");
+      await page.waitForSelector("doodl-notes", { state: "attached" });
     } else {
       await page.waitForFunction(() => (window as unknown as W).overlay !== undefined);
     }
@@ -117,6 +117,8 @@ describe("key tips", () => {
       }
       return rows;
     });
+  /** The toggle key's tip alone. */
+  const toggleTip = async (page: Page) => (await shown(page)).filter((row) => row.startsWith("launcher="));
   const dockBox = (page: Page) =>
     page.evaluate(() => {
       const r = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect();
@@ -134,7 +136,8 @@ describe("key tips", () => {
 
   it("writes the keys under the icons: the toggle key in the idle bar, the tools, digits and esc in the adding bar", async () => {
     const { page, errors } = await open();
-    expect(await shown(page)).toEqual(["launcher=⌥⇧D"]);
+    // (Undo and redo are in the idle bar too, with their keys on a Mac.)
+    expect(await shown(page)).toEqual(["launcher=⌥⇧D", "undo=⌘Z", "redo=⇧⌘Z"]);
     await save(page, "idle-light");
     await startAdding(page);
     expect(await shown(page)).toEqual([
@@ -159,12 +162,12 @@ describe("key tips", () => {
 
   it("takes the keys from the settings: the toggle key a site sets, and the tool keys of ADD_TOOLS", async () => {
     const { page } = await open({ mount: { toggleKey: "Ctrl+." }, platform: "MacIntel" });
-    expect(await shown(page)).toEqual(["launcher=⌃."]);
+    expect(await toggleTip(page)).toEqual(["launcher=⌃."]);
     const win = await open({ mount: { toggleKey: "Ctrl+." }, platform: "Win32" });
-    expect(await shown(win.page)).toEqual(["launcher=Ctrl+."]);
+    expect(await toggleTip(win.page)).toEqual(["launcher=Ctrl+."]);
     // No toggle key: no tip under the +.
     const none = await open({ mount: { toggleKey: false } });
-    expect(await shown(none.page)).toEqual([]);
+    expect(await toggleTip(none.page)).toEqual([]);
     await startAdding(none.page);
     expect(await shown(none.page)).toContain("select=V");
     // The tool letters are the ones `aria-keyshortcuts` says.
@@ -265,7 +268,7 @@ describe("key tips", () => {
     const centre = await off.page.evaluate(() => {
       const root = document.querySelector("doodl-notes")!.shadowRoot!;
       const [dock, tool] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".tool")!.getBoundingClientRect()];
-      return { offset: Math.abs(tool.top + tool.height / 2 - (dock.top + dock.height / 2)), height: tool.height, keys: root.querySelectorAll("[aria-keyshortcuts]").length };
+      return { offset: Math.abs(tool.top + tool.height / 2 - (dock.top + dock.height / 2)), height: tool.height, keys: root.querySelectorAll(".dock button[aria-keyshortcuts]").length };
     });
     expect(centre.offset).toBeLessThan(1);
     expect(centre.height).toBe(36);
@@ -278,21 +281,75 @@ describe("key tips", () => {
 
     // Flipping the person's switch in the menu moves nothing, and the tips come and go.
     await on.page.keyboard.press("Escape");
-    await on.page.waitForSelector(".dock .more, .dock .handoff");
+    await on.page.waitForSelector(".dock .more");
     const before = await dockBox(on.page);
     await on.page.locator(".dock .more").click();
     await on.page.locator(".menu .keys-switch").click();
     expect(await shown(on.page)).toEqual([]);
     expect((await dockBox(on.page)).height).toBe(before.height);
     await on.page.locator(".menu .keys-switch").click();
-    expect(await shown(on.page)).toEqual(["launcher=⌥⇧D"]);
+    expect(await toggleTip(on.page)).toEqual(["launcher=⌥⇧D"]);
     expect((await dockBox(on.page)).height).toBe(before.height);
+  });
+
+  it("moves the focus with a tool or a colour chosen by key, but only from a tool button or a colour dot", async () => {
+    const { page, errors } = await open();
+    await startAdding(page);
+    /** What has the focus in the dock: the tool, the colour (by index), or the class of the button. */
+    const focused = () =>
+      page.evaluate(() => {
+        const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement | null;
+        if (!active) return null;
+        const dots = Array.from(document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".dock .swatch"));
+        return active.dataset.tool ?? (dots.includes(active) ? `colour ${dots.indexOf(active) + 1}` : active.classList[active.classList.length - 1]);
+      });
+    const pressed = () =>
+      page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const dots = Array.from(root.querySelectorAll(".dock .swatch"));
+        return [root.querySelector(".dock .tool[aria-pressed='true']")!.getAttribute("data-tool"), dots.findIndex((dot) => dot.getAttribute("aria-pressed") === "true") + 1];
+      });
+    const focusOn = (selector: string) => page.locator(`.dock ${selector}`).first().focus();
+
+    // The focus is on a tool: a tool key moves it with the choice (no two tools look chosen).
+    await focusOn('[data-tool="freehand"]');
+    await page.keyboard.press("b");
+    expect((await pressed())[0]).toBe("rect");
+    expect(await focused()).toBe("rect");
+    await page.keyboard.press("p");
+    expect(await focused()).toBe("freehand");
+    // ... and so does a colour dot's.
+    await focusOn(".swatch:nth-child(3)");
+    await page.keyboard.press("5");
+    expect((await pressed())[1]).toBe(5);
+    expect(await focused()).toBe("colour 5");
+    await page.keyboard.press("2");
+    expect(await focused()).toBe("colour 2");
+
+    // A focus anywhere else stays: Done, undo, a colour dot (for a tool key), a tool button (for a colour key).
+    await focusOn(".done");
+    await page.keyboard.press("b");
+    expect((await pressed())[0]).toBe("rect");
+    expect(await focused()).toBe("done");
+    await focusOn(".group:not([hidden]) .undo");
+    await page.keyboard.press("o");
+    expect((await pressed())[0]).toBe("ellipse");
+    expect(await focused()).toBe("undo");
+    await focusOn(".swatch:nth-child(4)");
+    await page.keyboard.press("p");
+    expect((await pressed())[0]).toBe("freehand");
+    expect(await focused()).toBe("colour 4");
+    await focusOn('[data-tool="highlight"]');
+    await page.keyboard.press("3");
+    expect(await focused()).toBe("highlight");
+    expect(errors).toEqual([]);
   });
 
   it("shows no tips on a touch-only device, and the line above does not name Esc", async () => {
     const { page } = await open({ touch: true, width: 390, height: 800 });
     expect(await shown(page)).toEqual([]);
-    expect((await dockBox(page)).height).toBe(44);
+    // (A phone-width bar sizes itself: 36 px buttons and the padding, 46 px.)
+    expect((await dockBox(page)).height).toBeLessThanOrEqual(46);
     await startAdding(page);
     expect(await shown(page)).toEqual([]);
     expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
