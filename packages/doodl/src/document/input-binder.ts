@@ -204,6 +204,11 @@ export function bindDocumentInput(
   // A press is under way (pointerdown until pointerup): focus moves in it come
   // from the press, not from the keyboard.
   let pressing = false;
+  /** The shadow tree the root sits in, when it does (read at bind time). */
+  const shadowTree: ShadowRoot | null = (() => {
+    const tree = root?.getRootNode();
+    return isShadowRoot(tree) ? tree : null;
+  })();
 
   /**
    * The focused element as seen from the root's own tree: `document.activeElement`, or, for
@@ -364,6 +369,10 @@ export function bindDocumentInput(
     document.addEventListener("pointerup", onPressEnd, true);
     document.addEventListener("pointercancel", onPressEnd, true);
     document.addEventListener("focusin", onFocusIn, true);
+    // A focus move between two nodes of one shadow tree (a button beside the root, then Tab into the
+    // root) is retargeted to the same host on both sides, so it never reaches the document: listen
+    // on the root's own shadow tree too.
+    if (shadowTree) shadowTree.addEventListener("focusin", onFocusIn, true);
   }
   root?.addEventListener("pointerdown", onPointerDown, true);
 
@@ -373,6 +382,7 @@ export function bindDocumentInput(
     document.removeEventListener("pointerup", onPressEnd, true);
     document.removeEventListener("pointercancel", onPressEnd, true);
     document.removeEventListener("focusin", onFocusIn, true);
+    shadowTree?.removeEventListener("focusin", onFocusIn, true);
     root?.removeEventListener("pointerdown", onPointerDown, true);
     if (addedTabIndex) root?.removeAttribute("tabindex");
   };

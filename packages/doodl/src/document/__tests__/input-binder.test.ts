@@ -1365,4 +1365,33 @@ describe("a root inside an open shadow tree", () => {
     expect(keyDown(input, "Delete").defaultPrevented).toBe(false);
     expect(s.doc.getPageShapes(1)).toHaveLength(2);
   });
+
+  // A focus move between two nodes of one shadow tree is retargeted to the same host on both sides, so a
+  // browser never delivers it to the document: the binder listens on the root's own tree as well (the
+  // behaviour is pinned in a real browser: doodl-notes `binder-shadow-focus.browser.test.ts`).
+  it("listens for focus in the root's own shadow tree, and stops on unbind", () => {
+    installCanvasStubs();
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "open" });
+    const root = document.createElement("div");
+    shadow.appendChild(root);
+    document.body.appendChild(host);
+    extra.push(() => host.remove());
+    const add = vi.spyOn(shadow, "addEventListener");
+    const remove = vi.spyOn(shadow, "removeEventListener");
+    const unbind = bindDocumentInput(createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] }), root);
+    const added = add.mock.calls.filter((c) => c[0] === "focusin");
+    expect(added).toHaveLength(1);
+    unbind();
+    const removed = remove.mock.calls.filter((c) => c[0] === "focusin");
+    expect(removed).toHaveLength(1);
+    expect(removed[0]?.[1]).toBe(added[0]?.[1]);
+    // a root in the light DOM adds none to any shadow tree
+    const light = document.createElement("div");
+    document.body.appendChild(light);
+    extra.push(() => light.remove());
+    add.mockClear();
+    bindDocumentInput(createAnnotationDocument({ pages: [{ id: 1, width: 200, height: 100 }] }), light)();
+    expect(add).not.toHaveBeenCalled();
+  });
 });
