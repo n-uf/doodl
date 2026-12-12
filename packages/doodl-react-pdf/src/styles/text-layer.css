@@ -1,7 +1,12 @@
 /**
  * PDF.js text layer CSS for pdfjs-dist 5.x + react-pdf 10.x and pdfjs-dist 6.x + react-pdf 11.x
- * (react-pdf 11's own TextLayer.css sets the same font-size and transform; the rules below win by
- * specificity, so the two pairs look the same)
+ * (react-pdf 11's own TextLayer.css sets font-size and transform too, scaled by the browser's minimum
+ * font size (`--min-font-size`, which pdf.js sets on the layer). The rules below set both without that
+ * factor, so the two pairs look the same. The font size is `!important`. The transform wins by
+ * specificity, and only if it is more specific than react-pdf 11's
+ * `.textLayer .markedContent span:not(.markedContent)`, which the spans of a tagged PDF match: it is
+ * listed a second time below with `.markedContent` in it, one class more. Without that a tagged span
+ * was a tenth of its size with a browser minimum font size of 10 px.)
  *
  * Scoped to `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders, so a
  * `.textLayer` that is not a doodl PDF page (another viewer on the same page)
@@ -39,7 +44,9 @@
   -webkit-text-fill-color: transparent !important;
 }
 
-[data-doodl-page] .textLayer span {
+[data-doodl-page] .textLayer span,
+/* the same, for a span in marked content (a tagged PDF): one class more than react-pdf 11's rule for it */
+[data-doodl-page] .textLayer .markedContent span:not(.markedContent) {
   /* Font size scaled by total scale factor (base font-height * zoom) */
   font-size: calc(var(--font-height) * var(--total-scale-factor, 1)) !important;
 

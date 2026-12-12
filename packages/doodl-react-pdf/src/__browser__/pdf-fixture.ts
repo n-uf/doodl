@@ -43,6 +43,39 @@ export function makePdf(pages = 1): Uint8Array {
   return new TextEncoder().encode(body);
 }
 
+/**
+ * A tagged PDF (a catalog with `/MarkInfo /Marked true`) of one 300x200 pt page
+ * with two lines in 24 pt Helvetica: "Tagged big" inside a marked-content
+ * sequence, and "Plain big" outside any. pdf.js puts the first line's text
+ * layer span inside a `.markedContent` element, the second one's directly in
+ * the text layer.
+ */
+export function makeTaggedPdf(): Uint8Array {
+  const content =
+    "/P <</MCID 0>> BDC BT /F1 24 Tf 30 100 Td (Tagged big) Tj ET EMC " +
+    "BT /F1 24 Tf 30 60 Td (Plain big) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> >>",
+    "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(body);
+}
+
 /** Poll until `read` returns something truthy (15 s), then return it */
 export async function until<T>(
   read: () => T | null | undefined | false
