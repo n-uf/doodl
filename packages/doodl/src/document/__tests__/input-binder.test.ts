@@ -1402,6 +1402,19 @@ describe("a root inside an open shadow tree", () => {
     expect(s.doc.getPageShapes(1).map((x) => x.id)).toEqual(["b"]);
   });
 
+  it("with the shadow host itself focused during a press inside, a key on the host acts (nothing in the root's tree has focus)", () => {
+    const s = mountShadowed();
+    s.host.tabIndex = 0;
+    s.doc.select(["a"]);
+    send(s.canvas, "pointerdown", { clientX: 20, clientY: 20, buttons: 1 });
+    s.host.focus(); // the page hands the focus to the component while the button is down
+    send(s.canvas, "pointerup", { clientX: 20, clientY: 20, buttons: 0 });
+    expect(document.activeElement).toBe(s.host);
+    expect(s.shadow.activeElement).toBeNull();
+    expect(keyDown(s.host, "Delete").defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1).map((x) => x.id)).toEqual(["b"]);
+  });
+
   it("a press outside the host: keys stay away until the next press inside", () => {
     const s = mountShadowed();
     press(s.canvas);
