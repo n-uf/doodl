@@ -10,6 +10,7 @@ import { COMMENT_SAVE_DELAY_MS } from "../comment";
 import { parseNotes } from "../notes";
 import type { Note } from "../notes";
 import { mount, unmount } from "../overlay";
+import { SETTINGS_KEY } from "../settings";
 
 const KEY = `doodl-notes:notes:${location.pathname}`;
 
@@ -122,6 +123,60 @@ describe("a comment that is being typed", () => {
     at.host.applyNotes({ remove: ["a"] });
     expect(at.comments()).toEqual({});
     expect(at.$(".card")).toBeNull();
+    expect(at.$(".toast .msg")!.textContent).toContain("deleted elsewhere");
+  });
+});
+
+describe("a note's text that is edited on the page", () => {
+  /** Start with "Show note text" on and one note, and open its text for editing. */
+  async function editOnPage() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ text: true }));
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    await wait(50);
+    at.$(".label")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true }));
+    const field = at.$<HTMLTextAreaElement>(".label-edit")!;
+    at.heard.length = 0;
+    return { at, field, clickAway: () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })) };
+  }
+
+  it("stays with its note when that is deleted elsewhere, and what was typed is saved", async () => {
+    const { at, field, clickAway } = await editOnPage();
+    type(field, "mine");
+    at.host.applyNotes({ remove: ["a"] });
+    expect(field.isConnected).toBe(true);
+    expect(at.$(".toast .msg")!.textContent).toContain("It stays");
+    expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a" }], remove: [] });
+    clickAway();
+    expect(at.comments()).toEqual({ a: "mine" });
+    expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
+  });
+
+  it("shows a new comment from elsewhere when nobody typed in it, and saves nothing over that", async () => {
+    const { at, field, clickAway } = await editOnPage();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(field.value).toBe("theirs");
+    clickAway();
+    expect(field.isConnected).toBe(false);
+    expect(at.comments()).toEqual({ a: "theirs" });
+    expect(at.heard).toEqual([]);
+  });
+
+  it("is saved over a new comment from elsewhere when the person typed in it, also one that is empty", async () => {
+    const { at, field, clickAway } = await editOnPage();
+    type(field, "mine");
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.host.applyNotes({ put: [note("a", "")] });
+    expect(field.value).toBe("mine");
+    clickAway();
+    expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("goes with its note when nobody typed in it, and the person is told", async () => {
+    const { at, field } = await editOnPage();
+    at.host.applyNotes({ remove: ["a"] });
+    expect(field.isConnected).toBe(false);
+    expect(at.comments()).toEqual({});
     expect(at.$(".toast .msg")!.textContent).toContain("deleted elsewhere");
   });
 });
