@@ -154,6 +154,11 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    A mark in hand is grabbed **anywhere inside its frame**, not only on its line (a box or an oval has no fill, a pen
    mark has no inside): at rest, with Select, and with Box or Oval. With **Pen** (or Highlight) a press inside the frame, off
    the line and the handles, draws; to draw inside a mark that is in hand, press outside it first, or press Esc. A closed mark takes no press at rest.
+   The Delete key does not delete an open note (its Delete button does). A press that moves under 4 px is a click, not a
+   move: nothing changes and no step is added. On **touch**, a finger on a mark scrolls the page as it does anywhere
+   (the mark is not dragged); the number can be dragged by touch. A mark that reaches past the window's edge is kept whole
+   when it is moved (a resize cuts it at the edge); a note is anchored on the page it was opened on, so a route change
+   that comes while its comment is edited puts a moved mark back.
 
    A click on a pin (under 4 px) still opens the note (with Select, its box). Dropped within 8 px of its default corner
    the pin snaps back there (no offset is stored). Esc during a drag puts it back. Each drag is one step of the history
