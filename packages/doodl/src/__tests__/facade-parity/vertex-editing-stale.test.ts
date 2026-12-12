@@ -125,6 +125,24 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["p"]);
   });
 
+  // Round 3: the guard goes up on every change of the polygon's points under a still pointer, the person's
+  // own edits and deletes included (no exception for the view's own commits).
+  nextOnly("edge click, Delete (takes the vertex), Delete again: the second does nothing", () => {
+    const rig = editAndAddVertex([200, 100]);
+    const { doodl, canvas } = rig;
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(count(rig)).toBe(4);
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(count(rig)).toBe(4);
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["p"]);
+    hover(canvas, 200, 175); // the pointer moves: today's rule again
+    expect(press(document.body, "Delete")).toBe(true);
+    expect(doodl.getAllShapes()).toEqual([]);
+  });
+
+  // (A nudge and Ctrl+A are root-scope keys: the facade binds none. Their tests are in
+  // `document/__tests__/input-binder.test.ts`, "the guard of a still pointer".)
+
   nextOnly("a polygon whose points never changed under the pointer keeps today's rule: a single Delete with no vertex removes it", () => {
     const rig = make();
     const { doodl, canvas } = rig;
