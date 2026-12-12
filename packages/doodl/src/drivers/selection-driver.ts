@@ -29,7 +29,7 @@ import {
   type DragBoundsTracker,
   type SpanRectsCache,
 } from "./utils";
-import { textPositionAt } from "./utils/nearest-text";
+import { textPress } from "./utils/nearest-text";
 
 // =============================================================================
 // TYPES
@@ -112,8 +112,8 @@ export class SelectionDriver {
   private _touched = false;
   /** The pointer that makes the selection (the primary one), or null */
   private _pointerId: number | null = null;
-  /** Where the press began, in the text */
-  private _anchor: [Node, number] | null = null;
+  /** The press under way, in the text: from where it began to a point */
+  private _press!: ReturnType<typeof textPress>;
   /** The container's own `touch-action` and `-webkit-touch-callout`, put back on disable */
   private _touchAction = "";
   private _callout = "";
@@ -369,7 +369,7 @@ export class SelectionDriver {
         return;
       }
       this._pointerId = p.pointerId;
-      this._anchor = null;
+      this._press = textPress(this._textContainer);
       this._begin(p);
       this._select(p);
     } else if (p.pointerId === this._pointerId) {
@@ -393,9 +393,9 @@ export class SelectionDriver {
   /** Select from where the press began to the text under the pointer, or the nearest to it */
   private _select(e: PointerEvent): void {
     this._dragTracker.update(e.clientY);
-    const at = textPositionAt(this._textContainer, e.clientX, e.clientY);
+    const ends = this._press(e.clientX, e.clientY);
     // (over another page's text: nothing to extend to)
-    if (at) window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
+    if (ends) window.getSelection()?.setBaseAndExtent(...ends);
   }
 
   /**

@@ -10,9 +10,10 @@ export function pageText(n: number): string {
 
 /**
  * A PDF of `pages` pages (default 1), each 300x200 pt with one line of text
- * (`pageText(n)`) in 24 pt Helvetica at (30, 100).
+ * (`pageText(n)`) in 24 pt Helvetica at (30, 100). Or every page with this
+ * `content` (its font is /F1), turned by `rotate` degrees.
  */
-export function makePdf(pages = 1): Uint8Array {
+export function makePdf(pages = 1, page: { content?: string; rotate?: number } = {}): Uint8Array {
   // 1 catalog, 2 page tree, 3 font, then a page and its content per page
   const pageObject = (i: number): number => 4 + 2 * i;
   const kids = Array.from({ length: pages }, (_, i) => `${pageObject(i)} 0 R`);
@@ -22,9 +23,9 @@ export function makePdf(pages = 1): Uint8Array {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
   for (let i = 0; i < pages; i++) {
-    const content = `BT /F1 24 Tf 30 100 Td (${pageText(i + 1)}) Tj ET`;
+    const content = page.content ?? `BT /F1 24 Tf 30 100 Td (${pageText(i + 1)}) Tj ET`;
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents ${pageObject(i) + 1} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate ${page.rotate ?? 0} /Contents ${pageObject(i) + 1} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
     );
   }
