@@ -273,7 +273,10 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
 - **The dock stands up at a side edge.** Dragged to the left or right edge of the window (the pointer within 70 px of
   it, after 40 px of travel), the dock turns into one column and stands there, and it lies flat again when it is
   dragged more than 200 px from the edge (between the two it stays as it is, so it does not flicker). It turns while
-  it is dragged, with the grip under the pointer, and Esc puts it back as it was. Both bars do it, the idle one and
+  it is dragged, picked up by its grip (when the window's edge keeps the new form from reaching the pointer, a column
+  taller than the room below it or a flat bar wider than the room beside it, it stands where the window allows and
+  follows the pointer from there), and Esc puts it back as it was. In a window under 460 px wide a drag to the edge
+  does not stand it up (and stores nothing that says so). Both bars do it, the idle one and
   the adding one, each by its own fit, so starting or ending a note never moves the edge it stands at or the end it is
   anchored by (the column grows towards the middle). Upright, the buttons keep their size and order, the dividers
   run across, the key letters stand beside the icons (under the Add note button and Done, as they do flat), the count
