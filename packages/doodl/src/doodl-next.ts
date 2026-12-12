@@ -8,7 +8,8 @@
  * and reached by the parity suite and doodl-notes' e2e through a test switch.
  *
  * What it adds to `DoodlOptions`: `history: false` (the document keeps no history and
- * the undo keys are left to the page). The rules that change with the swap are the
+ * the undo keys are left to the page) and `selectionAdjustingTools`, with its getter and
+ * setter (both join the public types at 6b). The rules that change with the swap are the
  * council's (n-uf/doodl#95) and are listed in `__tests__/facade-parity/RULED.md`:
  * events in one order (shapes, state, selection if it changed, history if it
  * changed), `stateChange` once per committed change (a drag's release included),
@@ -51,6 +52,7 @@ import {
   DRAWING_STATE_VERSION,
   SHAPE_VERSION,
 } from "./types";
+import type { CanvasDrawTool } from "./tools";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { isPersisted } from "./types/behavior";
 
@@ -69,6 +71,15 @@ export interface DoodlNextOptions extends DoodlOptions {
    * prevented). Read once, at creation. Default: a history of 50 steps.
    */
   history?: false;
+  /**
+   * The drawing tools that adjust the selection: with one of these active, a press on the
+   * selection's handles or on a selected, editable mark resizes or moves it, exactly as the
+   * Select tool would, and the tool stays active. With any other drawing tool, a press
+   * always draws. `[]`: every tool always draws. Read-only: no effect.
+   *
+   * @default ["rect", "ellipse", "polygon", "text"]
+   */
+  selectionAdjustingTools?: readonly CanvasDrawTool[];
 }
 
 type EventName = keyof DoodlEvents;
@@ -129,6 +140,7 @@ export class DoodlNext implements DoodlApi {
       mergeHighlights: options.mergeHighlights,
       clampInput: options.clampInput,
       boundsPolicy: options.boundsPolicy,
+      selectionAdjustingTools: options.selectionAdjustingTools,
       touch: options.touch,
       enablePing: options.enablePing,
       defaultActivationAnimation: options.defaultActivationAnimation,
@@ -574,6 +586,19 @@ export class DoodlNext implements DoodlApi {
     // the old rule: a tool change drops a polygon under way (the document would finish it)
     this._view.cancel();
     this._doc.setTool(next);
+  }
+
+  /** The drawing tools that adjust the selection (the `selectionAdjustingTools` option). */
+  getSelectionAdjustingTools(): readonly CanvasDrawTool[] {
+    return this._view.getSelectionAdjustingTools();
+  }
+
+  /**
+   * Change which drawing tools adjust the selection, from the next press on. It changes
+   * neither the active tool nor the selection, and fires nothing.
+   */
+  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
+    this._view.setSelectionAdjustingTools(tools);
   }
 
   /** Get current style */
