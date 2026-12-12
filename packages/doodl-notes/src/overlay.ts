@@ -1040,6 +1040,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (old && old.comment !== comment) {
       const next = { ...old, comment };
       notes[index] = next;
+      wrote(id, comment);
       history.retext(id, old.comment, comment);
       showNotes();
       scheduleSave();
@@ -1066,6 +1067,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const before = [...notes];
     const next = update(notes[index]!);
     if (JSON.stringify(next) === JSON.stringify(notes[index])) return;
+    if (next.comment !== notes[index]!.comment) wrote(id, next.comment);
     notes[index] = next;
     if (label) record(`${label} ${index + 1}`, before, edit ? id : undefined);
     showNotes();
@@ -1101,11 +1103,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function mergeFromAddon({ put, remove }: NotesChange): readonly Note[] {
     if (unmounted) return [];
     const { edited } = layer.labels;
-    const typedIn = new Set(
-      remove.filter(
-        (id) => (id === writing && commentField?.typed()) || (id === viewerId && viewer?.typed) || (id === selCardId && selCard?.typed) || (id === edited?.id && edited.typed),
-      ),
-    );
+    const typing = (id: string): boolean =>
+      (id === writing && commentField?.typed() === true) || (id === viewerId && viewer?.typed === true) || (id === selCardId && selCard?.typed === true) || (id === edited?.id && edited.typed);
+    const typedIn = new Set(remove.filter(typing));
     if (typedIn.size > 0) flushTyping(true);
     const ids = remove.filter((id) => !typedIn.has(id));
     const known = new Map(notes.map((note) => [note.id, note]));
@@ -1127,6 +1127,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (refused && !toldFull) notify("This page is full: some notes from elsewhere are not shown.", { kind: "error" });
     toldFull ||= refused;
     const fresh = new Map(taken.map((note) => [note.id, note]));
+    // (A field the person types in tells of its own text, see `CommentField.take`. Any other text they wrote is told of here.)
+    const replaced = taken.flatMap(({ id, comment }) => {
+      const was = known.get(id)?.comment;
+      if (was === comment) return [];
+      theirText.set(id, comment);
+      return was && was === ownText.get(id) && !typing(id) ? [{ id, was }] : [];
+    });
     const next = inOrder(
       notes.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
       taken.filter((note) => !known.has(note.id)),
@@ -1157,19 +1164,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (selCardId !== undefined && gone.has(selCardId)) closeSelCard();
     showNotes();
     reloadMarks();
+    for (const { id, was } of replaced) changedElsewhere(id, false, was);
     const onPage = edited?.typed ? fresh.get(edited.id) : undefined;
     if (onPage && onPage.comment !== known.get(onPage.id)?.comment) notify("The text you are editing was changed elsewhere. Yours is saved when you finish; press Esc to keep theirs.");
     return notes.filter((note) => typedIn.has(note.id));
   }
+  /** The text the person wrote last in each note during this visit, and the last one that came from elsewhere. */
+  const ownText = new Map<string, string>();
+  const theirText = new Map<string, string>();
+  /** The note `id` has this comment by the person's doing. (Taking the other text, or undoing back to it, does not make it their own.) */
+  function wrote(id: string, comment: string): void {
+    if (comment === theirText.get(id)) ownText.delete(id);
+    else ownText.set(id, comment);
+  }
   /**
-   * One text of the note `id` took the place of another, and the person had typed one of them (`CommentFormOptions.onElsewhere`):
-   * they are told, with a way to the other text. When it is theirs that went, that is a step too: the message goes by
-   * itself, and Undo still brings their text back.
+   * One text of the note `id` took the place of another, and the person wrote one of them (in a field that is open, see
+   * `CommentFormOptions.onElsewhere`, or before: see `mergeFromAddon`): they are told, with a way to the other text. When it
+   * is theirs that went, that is a step too: the message goes by itself, and Undo still brings their text back.
    */
   function changedElsewhere(id: string, kept: boolean, other: string): void {
-    if (choosing) return;
     const index = notes.findIndex((note) => note.id === id);
-    if (!kept && index >= 0) {
+    if (choosing || index < 0) return;
+    if (!kept) {
       const before = notes.map((note) => (note.id === id ? { ...note, comment: other } : note));
       record(`replace your text of note ${index + 1}`, before, id).theirs = true;
       syncDock();
@@ -1225,6 +1241,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const was = notes.map((note) => note.id);
     const ids = new Set(next.map((note) => note.id));
     for (const id of ids) if (!was.includes(id)) revived[id] = Date.now();
+    const had = new Map(notes.map((note) => [note.id, note.comment]));
+    for (const { id, comment } of next) if (had.has(id) && had.get(id) !== comment) wrote(id, comment);
     notes.splice(0, notes.length, ...next);
     // An open note stays while it is still there in the same place; otherwise (its number may have changed) it closes.
     if (viewer) {
