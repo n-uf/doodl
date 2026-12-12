@@ -143,8 +143,12 @@ build the blob only when a built-in is missing (`typeof Promise.try !==
 
 The doodl studio runs this setup (`apps/web/lib/pdf-polyfills.ts`). It was
 tried on an iOS 17.5 Safari with `pdfjs-dist` 5.7.284. With 6.5.438 it was
-tried only in Chrome, with the missing built-ins deleted by hand in the page and
-in the worker; not yet on a Safari. Older versions have not been checked.
+tried in Chrome, with the missing built-ins deleted by hand in the page and in
+the worker, and in Safari on an iOS 17.5 simulator (an iPhone 15 Pro, not a
+device), running the production studio with its polyfills: a PDF opens and
+draws, a finger drag with Rectangle makes a mark, and the text under it is read.
+Not tried there: marking text by finger, find, desktop Safari and a real phone.
+Older versions have not been checked.
 
 ### The legacy build
 
