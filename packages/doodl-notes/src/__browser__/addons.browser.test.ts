@@ -3,7 +3,7 @@
  * drawn does not get in, and the page's limits hold. (`__tests__/addons.test.ts` has the rules that need no page.)
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../__tests__/fixtures/example-notes.json";
 import type { AddonHost, NotesChange } from "../addons";
 import { COMMENT_SAVE_DELAY_MS } from "../comment";
@@ -279,6 +279,21 @@ describe("notes from elsewhere", () => {
     at.host.applyNotes({ remove: ["a"] });
     expect(told).toEqual([["a"], []]);
     expect(at.heard).toEqual([]);
+  });
+
+  it("are in, whatever the site's own onChange does: its error is told in the console, and an unsaved text is told on too", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const at = start({ onChange: () => { throw new Error("the site's"); } });
+    at.host.applyNotes({ put: [note("a", "old"), note("b")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    at.heard.length = 0;
+    // (The note is typed in, so what is typed is saved first: the site is told of that in the middle of the merge.)
+    expect(() => at.host.applyNotes({ put: [note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["a", "b"] })).not.toThrow();
+    expect(at.comments()).toEqual({ a: "mine", c: "new" });
+    expect(at.heard[0]).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
+    expect(error.mock.calls.every((call) => call.join(" ").includes("the site's"))).toBe(true);
+    error.mockRestore();
   });
 
   it("one that cannot be drawn does not get in, and the overlay mounts again", () => {

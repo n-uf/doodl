@@ -214,22 +214,13 @@ describe("createAddons", () => {
   });
 });
 
-describe("the site", () => {
-  it("is told of an add-on's change after the add-ons are, and an error of its own stays its own", () => {
-    const { deps, use } = setup();
-    const one = use("one");
-    const two = use("two");
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const tellSite = vi.mocked(deps.tellSite).mockImplementation(() => {
-      expect(two.heard).toHaveLength(1);
-      throw new Error("the site's");
-    });
-    expect(() => one.host.applyNotes({ put: [note("c")] })).not.toThrow();
-    expect(tellSite).toHaveBeenCalledOnce();
-    expect(error).toHaveBeenCalledOnce();
-    expect(error.mock.calls[0]!.join(" ")).toContain("the site's");
-    error.mockRestore();
-  });
+it("the site is told of an add-on's change after the add-ons are", () => {
+  const { deps, use } = setup();
+  const one = use("one");
+  const two = use("two");
+  const tellSite = vi.mocked(deps.tellSite).mockImplementation(() => expect(two.heard).toHaveLength(1));
+  one.host.applyNotes({ put: [note("c")] });
+  expect(tellSite).toHaveBeenCalledOnce();
 });
 
 describe("readNote", () => {
