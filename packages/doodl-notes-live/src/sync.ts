@@ -75,10 +75,11 @@ export interface Sync {
   /** Entries came from another browser. Returns what that changes in the notes: each id once, as it is in the end. */
   remote(entries: readonly Entry[]): { put: Note[]; remove: string[] };
   /**
-   * The page did not take this note in: it shows `note` still, or nothing under that id. So that is what this browser has
-   * and passes on. (The clock stays: who gets it has this one for the latest too.)
+   * The page did not take `note` in, as `remote` gave it: it shows `shown` still, or nothing under that id. So that is what
+   * this browser has and passes on. (The clock stays: who gets it has this one for the latest too.) Nothing, when the note
+   * was changed again or deleted meanwhile.
    */
-  refused(id: string, note: Note | undefined): void;
+  refused(note: Note, shown: Note | undefined): void;
   /** Does the session know this note (or that it was deleted)? */
   has(id: string): boolean;
   all(): Entry[];
@@ -144,11 +145,11 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
       }
       return { put, remove };
     },
-    refused(id, note) {
-      const entry = entries.get(id);
-      if (!entry) return;
-      if (note) set({ ...entry, note });
-      else drop(id);
+    refused(note, shown) {
+      const entry = entries.get(note.id);
+      if (entry?.note !== note) return;
+      if (shown) set({ ...entry, note: shown });
+      else drop(note.id);
     },
     has: (id) => entries.has(id),
     all: () => [...entries.values()],
