@@ -13,15 +13,23 @@ import { live } from "@n-uf/doodl-notes-live";
 overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[live()]} />
 ```
 
-1. **Start live session** in the dock's menu starts one with the notes of the page, and copies its link.
-2. Whoever opens the link is in. What one person adds, types, moves or deletes shows on the others' pages.
-3. The dock says **Live 2** while it is on; a click copies the link again. **Leave live session** ends it for that
-   person, and the notes stay on their page. A reload goes back in.
+1. **Live** in the dock asks for a name ("Host" is suggested). **Start and copy link** shares the notes of the page.
+2. Whoever opens the link sees who invites them and what happens, gives a name, and presses **Join** or **Not now**.
+   Nothing connects before Join.
+3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer and their presses.
+4. The dock shows who is there. A click on it opens the list: change your name, go to where someone points, copy the link
+   again, or **Leave**. The notes stay on the page.
+
+**When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
+Nobody is in charge: "host" is only who started it. Everyone has all the notes, so when the host closes the tab the rest
+go on, and the link still lets people in for as long as anyone is there. Someone who opens the link again on the same
+browser is the same person, with what they shared.
 
 ## What to know before using it
 
 - **The link is the key.** Anyone who has it can see and change the notes, and delete all of them; the others have no undo
-  for that. There are no accounts and no read-only guests.
+  for that. There are no accounts and no read-only guests, and a name is only what someone typed. The link carries the
+  name of who copied it.
 - **Notes carry some of the page.** A note holds the words it is on and some text near it, which can be private on a page
   behind a sign-in. Everyone in the session gets that.
 - **The people in a session see each other's IP addresses.** That is how a direct connection works.
@@ -34,6 +42,8 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
   `live({ turn: [...] })` adds a TURN server for those.
 - **About ten people.** Tried with eight on one machine (2026-12-11): all connected within 5 seconds.
+- **The public relays are other people's.** A session uses twelve of them, because some are always down. For a product of
+  your own, name relays you can count on (`relays`).
 - **The page's own rules hold.** A Content-Security-Policy whose `connect-src` leaves out the relays stops a session. Name
   the relays with `relays` (or `data-relays` on the script tag) and allow those.
 - **The whole note is last-write-wins.** When two people change the same note at the same moment, one of the two versions
@@ -54,13 +64,17 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/index.ts` | the session: the menu, the chip, what is sent and when | with the page (2.6 kB gzip as `live.js`) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (8.2 kB gzip as `live.js`, all but the connection) |
+| `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
+| `src/pointers.ts` | the others' pointers on the page | with it |
+| `src/people.ts` | names, colours, letters: pure data | with it |
+| `src/memory.ts` | the link, and what a browser keeps of a session | with it |
 | `src/sync.ts` | which version of a note wins: pure data | with it |
-| `src/room.ts` | the connection; the only file that knows Trystero | when a session starts (73 kB gzip) |
+| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (73 kB gzip) |
 
 ```bash
-pnpm --filter @n-uf/doodl-notes-live test                                  # the sync rules, in Node
+pnpm --filter @n-uf/doodl-notes-live test                                  # the rules that are pure data, in Node
 pnpm --filter @n-uf/doodl-notes-live build
 pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
-pnpm --filter @n-uf/doodl-notes-live exec node scripts/two-browsers.mjs    # two real browsers, over the public relays
+pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
 ```
