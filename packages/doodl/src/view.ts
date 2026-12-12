@@ -41,8 +41,9 @@ export interface View {
   /** Tolerance of a stroke hit test, in CSS pixels */
   hitTolerancePx: number;
   /**
-   * The selection shows its frame without resize handles: the page view sets it while a
-   * press on a handle would draw (`selectionAdjustingTools`). Not set: handles show.
+   * A selected mark shows its frame without resize handles: the page view sets it while a
+   * press on one would draw (`selectionAdjustingTools`), and while several marks are
+   * selected (their common frame has the handles). Not set: handles show.
    */
   hideHandles?: boolean;
 }
