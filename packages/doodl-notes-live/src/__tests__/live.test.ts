@@ -262,6 +262,51 @@ describe("other pages of the site", () => {
     expect(bob.comments()).toEqual({ one: "by bob again" });
   });
 
+  it("what comes in while the person drags a mark waits for the release, in one go, and everyone ends up the same", async () => {
+    const { ann, bob } = await two();
+    const before = ann.comments();
+    ann.hold();
+    bob.edit({ put: [note("one", "by bob")] });
+    await settle();
+    const { held } = ann;
+    bob.edit({ put: [note("three", "new")], remove: ["two"] });
+    bob.edit({ put: [note("four", "came")] });
+    await settle();
+    bob.edit({ remove: ["four"] });
+    await settle();
+    expect(ann.comments()).toEqual(before);
+    expect(ann.held).toBe(held);
+    ann.release({ put: [note("one", "moved by ann")] });
+    await settle();
+    expect(ann.comments()).toEqual({ one: expect.stringMatching(/by (ann|bob)$/) as string, three: "new" });
+    expect(bob.comments()).toEqual(ann.comments());
+  });
+
+  it("what waited for the release is not lost when the page goes to another path first", async () => {
+    const { ann, bob } = await two();
+    ann.hold();
+    bob.edit({ put: [note("one", "by bob")] });
+    await settle();
+    ann.route("/b");
+    ann.release();
+    expect(ann.comments()).toEqual({});
+    bob.edit({ put: [note("three", "new")] });
+    await settle();
+    ann.route("/a");
+    expect(ann.comments()).toMatchObject({ one: "by bob", three: "new" });
+    // (There and back while they still press.)
+    ann.hold();
+    bob.edit({ put: [note("one", "again")] });
+    await settle();
+    ann.route("/b");
+    ann.route("/a");
+    ann.release();
+    expect(ann.comments()).toMatchObject({ one: "again", three: "new" });
+    bob.edit({ put: [note("one", "and again")] });
+    await settle();
+    expect(ann.comments().one).toBe("and again");
+  });
+
   it("the link is the one of the page the session is for, wherever it is copied", async () => {
     const { ann, link } = await two();
     ann.route("/b");
