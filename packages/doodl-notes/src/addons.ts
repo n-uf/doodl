@@ -70,16 +70,21 @@ export interface AddonHost {
   readonly linkPayload: string | undefined;
   /** The path whose notes are shown (a single-page app has many). */
   path(): string;
-  /** The person's own notes of that path, in order. (Copies, here and in the calls below: changing one changes nothing.) */
+  /**
+   * The person's own notes of that path, in order. (Copies, here and in the calls below: changing one changes nothing. All
+   * are copied each time, so this is not for every move of the pointer.)
+   */
   getNotes(): Note[];
   /**
    * Put in notes from elsewhere, and take out those that are gone. `change` is given the notes as they are and returns what
-   * to put in (`put`) and which ids to take out (`remove`); with neither, nothing changes. It is called once: now, or, while
-   * the person is pressing something (they may be dragging a mark), right after the release. So make a changed note from the
-   * one it is given, not from a copy kept from before: that would undo what the person did meanwhile.
+   * to put in (`put`: only the notes that changed) and which ids to take out (`remove`); with neither, nothing changes. It is
+   * called once: now, or a little later. So make a changed note from the one it is given, not from a copy kept from before:
+   * that would undo what the person did meanwhile.
    *
+   * - **It waits while the person is pressing something,** as they may be dragging a mark, and goes in after the release.
    * - **Calls go in one after the other.** One made inside `change`, `onNotes` or `onPath` goes in after what is under way.
-   *   So a second call is given what the first one put in. What was refused (a note that cannot be drawn, or that the page
+   *   When there are many, the page gets a break between them, and the person may change something then.
+   * - **A later call is given what the first one put in.** What was refused (a note that cannot be drawn, or that the page
    *   has no room for) is as it was before: a new one is not there, a known one is unchanged.
    * - **A call that waits is dropped when the page goes to another path**, and `change` is not called: it was for the notes
    *   of the path before. Keep what must not be lost, and take it up in `onPath`.
@@ -182,6 +187,12 @@ export function readNote(raw: unknown): Note | undefined {
   }
 }
 
+/** For an add-on, which may change what it gets. (As JSON, which is how notes are saved: a site may have put more on them.) */
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** Changes go in for this long without a break. */
+const MAX_TURN_MS = 30;
+
 interface Entry {
   name: string;
   notes: ((change: NotesChange) => void)[];
@@ -228,18 +239,19 @@ export function createAddons(deps: AddonsDeps): Addons {
     if (put.length === 0 && remove.length === 0) return;
     inTurn(() => {
       for (const entry of [...entries.values()]) {
-        if (entry !== from) for (const tell of entry.notes) safely(entry.name, () => tell(structuredClone({ put, remove })));
+        if (entry !== from) for (const tell of entry.notes) safely(entry.name, () => tell(copy({ put, remove })));
       }
     });
   }
 
   // ── Changes go in one after the other, and wait for the pointer to be up ──
   let pressed = false;
-  /** The release is being handled: what waits goes in right after that. */
-  let released = false;
+  /** What waits goes in once the work under way is done: a timer is set for it. */
+  let due = false;
   /** A change is going in, or the add-ons are being told of something: what an add-on asks for meanwhile comes after it. */
   let busy = false;
   const waiting: (() => void)[] = [];
+  /** Tell the add-ons. (What they ask for goes in later: the overlay is in the middle of what it tells of.) */
   function inTurn(run: () => void): void {
     if (busy) return run();
     busy = true;
@@ -248,10 +260,21 @@ export function createAddons(deps: AddonsDeps): Addons {
     } finally {
       busy = false;
     }
-    next();
+    later();
+  }
+  function later(): void {
+    if (due || waiting.length === 0) return;
+    due = true;
+    win.setTimeout(() => {
+      due = false;
+      next();
+    }, 0);
   }
   function next(): void {
-    while (waiting.length > 0 && !busy && !pressed && !released) {
+    const start = performance.now();
+    while (waiting.length > 0 && !busy && !pressed && !due && !deps.dragging()) {
+      // (Many changes, or two add-ons that go on answering each other, do not hold the page.)
+      if (performance.now() - start > MAX_TURN_MS) return later();
       busy = true;
       waiting.shift()!();
       busy = false;
@@ -270,13 +293,8 @@ export function createAddons(deps: AddonsDeps): Addons {
   const release = (): void => {
     pressed = false;
     win.removeEventListener("pointermove", move, true);
-    if (released || waiting.length === 0) return;
     // (After the release is handled: what the press changed is told to the add-ons first.)
-    released = true;
-    win.setTimeout(() => {
-      released = false;
-      next();
-    }, 0);
+    later();
   };
   // (The window lost the focus, or the browser took the pointer: no release may follow. But a mark that is still dragged
   // after that was handled is in the hand until the pointer says that it is not.)
@@ -330,13 +348,13 @@ export function createAddons(deps: AddonsDeps): Addons {
       const host: AddonHost = {
         linkPayload: payload,
         path: deps.path,
-        getNotes: () => structuredClone([...deps.notes()]),
+        getNotes: () => copy([...deps.notes()]),
         applyNotes(change) {
           const path = deps.path();
           const apply = (): void => {
             if (!on() || deps.path() !== path) return;
             const notes = deps.notes();
-            const made: unknown = change(structuredClone([...notes]));
+            const made: unknown = change(copy([...notes]));
             if (typeof (made as PromiseLike<unknown> | null | undefined)?.then === "function") {
               void Promise.resolve(made).catch(() => undefined);
               throw new Error("The function given to applyNotes returned a promise, so nothing was changed. Get the data first, then call applyNotes.");
@@ -353,7 +371,7 @@ export function createAddons(deps: AddonsDeps): Addons {
             if (read.size === 0 && ids.length === 0) return;
             const stayed = deps.merge({ put: [...read.values()], remove: ids });
             changed(entry);
-            if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell(structuredClone({ put: stayed, remove: [] })));
+            if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell(copy({ put: stayed, remove: [] })));
             deps.tellSite();
           };
           waiting.push(() => void safely(entry.name, apply));
