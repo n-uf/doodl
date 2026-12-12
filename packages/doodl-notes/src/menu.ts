@@ -56,7 +56,10 @@ export function openMenu(options: { doc: Document; root: ParentNode; label: stri
     if (to === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    buttons[(to + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+    const target = buttons[(to + buttons.length) % buttons.length];
+    target?.focus({ preventScroll: true });
+    // (Not the page's scroll: the menu is fixed. The menu's own, when a low window makes it scroll.)
+    target?.scrollIntoView?.({ block: "nearest" });
   });
   options.root.append(menu);
   buttons[0]?.focus({ preventScroll: true });

@@ -364,7 +364,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     Object.assign(bar.style, { top: top ? px(shown.dy) : "auto", bottom: top ? "auto" : px(shown.dy), left: left ? px(shown.dx) : "auto", right: left ? "auto" : px(shown.dx) });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
-    const { width } = viewportSize(doc);
+    const { width, height } = viewportSize(doc);
+    // The column of panels is no taller than the room the bar leaves (the menu, which scrolls, takes the rest: a window
+    // a few hundred px high does not cut its top row off).
+    const roomFor = (taken: number): string => px(Math.max(0, height - taken - SCREEN_MARGIN));
     if (upright) {
       // The panels: beside the bar on the side of the middle of the page, from the bar's own end (top or bottom) towards
       // the other end, and no wider than the window leaves room for.
@@ -375,6 +378,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         left: left ? px(beside) : "auto",
         right: left ? "auto" : px(beside),
         maxWidth: px(Math.max(0, width - beside - SCREEN_MARGIN)),
+        maxHeight: roomFor(shown.dy),
         flexDirection: top ? "column" : "column-reverse",
         alignItems: left ? "flex-start" : "flex-end",
       });
@@ -390,6 +394,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         left: left ? px(edge) : "auto",
         right: left ? "auto" : px(edge),
         maxWidth: "",
+        maxHeight: roomFor(shown.dy + size.height + 8),
         flexDirection: top ? "column" : "column-reverse",
         alignItems: left ? "flex-start" : "flex-end",
       });

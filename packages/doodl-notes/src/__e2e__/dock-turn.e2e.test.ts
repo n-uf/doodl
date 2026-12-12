@@ -517,6 +517,46 @@ describe("the dock stands upright at a side edge", () => {
     expect([low.errors, high.errors].flat()).toEqual([]);
   });
 
+  // ── A menu taller than the window ──
+  for (const [name, height, stored] of [
+    ["flat, at the bottom right", 320, undefined],
+    ["flat, at the top left", 340, { corner: "top-left", dx: 16, dy: 16 }],
+    ["standing, beside the bar", 440, { corner: "top-left", dx: 16, dy: 16, up: true }],
+  ] as const) {
+    it(`a menu that does not fit the window scrolls, with its first row reachable and the focused row in view (${name}, ${height} px high)`, async () => {
+      const { page, errors } = await open({ height, stored: stored ? { dock: stored } : {} });
+      await addNote(page);
+      await page.locator(".dock .handoff").click();
+      const menu = page.locator(".menu");
+      await menu.waitFor();
+      // (Made taller than any room that is left, whatever the window: copies of the menu's last row after it, each a row
+      // of its own that the keys do not visit.)
+      await menu.evaluate((element) => {
+        for (let i = 0; i < 12; i++) element.append(element.lastElementChild!.cloneNode(true));
+      });
+      const m = await box(page, ".menu");
+      const k = await bar(page);
+      expect(m.y, "top of the menu").toBeGreaterThanOrEqual(0);
+      expect(m.bottom, "bottom of the menu").toBeLessThanOrEqual(height);
+      if (name.startsWith("flat")) expect(m.bottom <= k.y + 1 || m.y >= k.bottom - 1, "clear of the bar").toBe(true);
+      expect(await menu.evaluate((element) => ({ scrolls: element.scrollHeight > element.clientHeight, overflow: getComputedStyle(element).overflowY }))).toEqual({ scrolls: true, overflow: "auto" });
+      // The first row is at the top of the menu, whole, and can be pressed.
+      const first = await page.locator(".menu .item").first().boundingBox();
+      expect(first!.y).toBeGreaterThanOrEqual(m.y);
+      // The keyboard: the last row, focused, scrolls into view inside the menu.
+      await page.locator(".menu .item").first().focus();
+      await page.keyboard.press("End");
+      const last = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const item = root.activeElement as HTMLElement;
+        const [r, panel] = [item.getBoundingClientRect(), root.querySelector(".menu")!.getBoundingClientRect()];
+        return { inside: r.top >= panel.top - 1 && r.bottom <= panel.bottom + 1, inMenu: root.querySelector(".menu")!.contains(item) };
+      });
+      expect(last).toEqual({ inside: true, inMenu: true });
+      expect(errors).toEqual([]);
+    });
+  }
+
   // ── The window ──
   it("each form checks its own fit: at 500 px high the idle bar stands and the adding bar lies flat, and the person's choice is kept", async () => {
     const { page, errors } = await open({ height: 500, stored: { dock: { corner: "top-left", dx: 16, dy: 60, up: true } } });
