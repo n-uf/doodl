@@ -439,6 +439,7 @@ export class PageView {
     list: DrawShape[];
   } | null = null;
   private _selectionCache: { sel: unknown; set: Set<string> } | null = null;
+  private _byId: { list: readonly DocShape[]; map: Map<string, DocShape> } | null = null;
 
   private _unsubscribe: (() => void)[] = [];
   private _destroyed = false;
@@ -1403,7 +1404,14 @@ export class PageView {
       get selectedIds() {
         return [...(doc.getSelection().byPage.get(pid) ?? [])];
       },
-      getShape: (id) => doc.getPageShapes(pid).find((s) => s.id === id),
+      // Asked for every selected mark at each pointer move: a search each would be quadratic
+      getShape: (id) => {
+        const list = doc.getPageShapes(pid);
+        if (view._byId?.list !== list) {
+          view._byId = { list, map: new Map(list.map((s) => [s.id, s])) };
+        }
+        return view._byId.map.get(id);
+      },
       findShapeAtPoint: (p) => view.hitTest(p),
       // Text extent is measured on the canvas, so selection and resize agree with what is drawn
       ctx: this._render.getMeasureContext(),
@@ -1773,11 +1781,8 @@ export class PageView {
       this._invalidate();
       return;
     }
-    const pid = this.pageId;
-    const onPage = this.document.getPageShapes(pid);
-    const finals = this._constrain(updates).map((s) =>
-      this.readShapeText(s, onPage.find((o) => o.id === s.id))
-    );
+    const { getShape } = this._context();
+    const finals = this._constrain(updates).map((s) => this.readShapeText(s, getShape(s.id)));
     this._endOwnGesture(() => {
       g.setPreview(finals);
       g.commit({ select: "keep" });
