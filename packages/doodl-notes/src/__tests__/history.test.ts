@@ -119,34 +119,36 @@ describe("the history of a visit", () => {
       const add = history.undo()!;
       expect(add.before).toHaveLength(1);
       expect(add.after[1]).toMatchObject({ color: "green" });
-      // The steps that could be redone hold it too.
-      history.redo();
-      history.undo();
-      expect(history.peekRedo()?.before[1]).toMatchObject({ color: "green" });
+      // The steps that could be redone hold it too (the next to redo is the add).
+      expect(history.peekRedo()?.after[1]).toMatchObject({ color: "green" });
+      history.amend("b", note("b", "", "blue"));
+      expect(history.peekRedo()?.after[1]).toMatchObject({ color: "blue" });
     });
 
-    it("never makes an edit of the text on the page a step that changes nothing: it stops there, and its later text follows only while it stays a change", () => {
+    it("keeps the earlier text of an edit of the text on the page, and gives redo the last typed text, also when the typing passed through the earlier text", () => {
       const history = createHistory();
-      history.record({ label: "edit comment of note 1", before: [note("a", "a")], after: [note("a", "b")], edit: true });
-      // Typed over "b" with "a": the edit's later text must not become "a" too (undo and redo would then change nothing).
-      history.retext("a", "b", "a");
-      const edit = history.peekUndo()!;
-      expect(texts(edit.before)).toEqual(["a:a"]);
-      expect(texts(edit.after)).toEqual(["a:b"]);
-      // Typed over to something else: the edit's later text follows, and its earlier text stays.
-      history.retext("a", "b", "c");
-      expect(texts(history.peekUndo()!.before)).toEqual(["a:a"]);
-      expect(texts(history.peekUndo()!.after)).toEqual(["a:c"]);
+      // "Fix" is edited on the page to "Fix this"; in the box " this" is deleted, then " that one" is typed.
+      history.record({ label: "edit comment of note 1", before: [note("a", "Fix")], after: [note("a", "Fix this")], edit: "a" });
+      history.retext("a", "Fix this", "Fix");
+      history.retext("a", "Fix", "Fix that one");
+      const edit = history.undo()!;
+      expect(texts(edit.before)).toEqual(["a:Fix"]);
+      expect(texts(history.redo()!.after)).toEqual(["a:Fix that one"]);
     });
 
-    it("stops at an edit of the text on the page also on the side of the steps that could be redone", () => {
+    it("stops at an edit of the text on the page also on the side of the steps that could be redone, and the text it comes back to is the typed one", () => {
       const history = createHistory();
-      history.record({ label: "edit comment of note 1", before: [note("a", "a")], after: [note("a", "b")], edit: true });
+      history.record({ label: "edit comment of note 1", before: [note("a", "a")], after: [note("a", "b")], edit: "a" });
       history.undo();
-      history.retext("a", "a", "b");
+      history.retext("a", "a", "c");
       const redo = history.peekRedo()!;
-      expect(texts(redo.before)).toEqual(["a:a"]);
+      expect(texts(redo.before)).toEqual(["a:c"]);
       expect(texts(redo.after)).toEqual(["a:b"]);
+      // The edit of another note does not stop the typing in this one.
+      history.clear();
+      history.record({ label: "edit comment of note 2", before: [note("a", "x"), note("b", "1")], after: [note("a", "x"), note("b", "2")], edit: "b" });
+      history.retext("a", "x", "y");
+      expect(texts(history.peekUndo()!.after)).toEqual(["a:y", "b:2"]);
     });
   });
 
