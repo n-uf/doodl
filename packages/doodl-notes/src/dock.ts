@@ -276,6 +276,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
 
   const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   let lastAdding = false;
+  let lastTool: AddTool | undefined;
+  let lastColor: string | undefined;
   /** The bar is growing or shrinking into the other variant (its width is the animation's until it ends). */
   let growing = false;
 
@@ -424,6 +426,18 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         made.setAttribute("aria-pressed", String(made.dataset.color === view.color));
         made.disabled = view.busy;
       }
+      // A key changed the tool (or the colour) while a tool button (or a colour dot) had the focus: the focus goes to
+      // the one now chosen, so its ring does not sit on the old one beside the new one's pressed look. A focus
+      // anywhere else (a field, undo, Done, the other row) stays where it is.
+      const active = (bar.getRootNode() as Document | ShadowRoot).activeElement;
+      const toolChanged = lastTool !== undefined && view.tool !== lastTool;
+      if (toolChanged && active && tools.includes(active as HTMLButtonElement)) {
+        tools.find((made) => made.dataset.tool === view.tool)?.focus({ preventScroll: true });
+      } else if (!toolChanged && lastColor !== undefined && view.color !== lastColor && active && dots.includes(active as HTMLButtonElement)) {
+        dots.find((made) => made.dataset.color === view.color)?.focus({ preventScroll: true });
+      }
+      lastTool = view.tool;
+      lastColor = view.color;
       for (const [buttons, step, verb] of [
         [undoButtons, view.undo, "Undo"],
         [redoButtons, view.redo, "Redo"],
