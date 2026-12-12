@@ -202,7 +202,8 @@ describe("the comment box of a new note saves as you type", () => {
 
     // Unmount, with a box open: nothing typed is lost.
     await startAdding(page);
-    await drawMark(page, "rect", await around(free(page), 20));
+    // (Further out than the first mark round it: a press on that mark's number is the number's.)
+    await drawMark(page, "rect", await around(free(page), 36));
     await waitState(page, "commenting");
     await page.keyboard.type("unmounted in a hurry");
     const kept = await page.evaluate(() => {
@@ -354,8 +355,8 @@ describe("the comment box of a new note saves as you type", () => {
       expect(await state(page)).toBe("drawing");
       expect(await comments(page)).toEqual(["one", "two"]);
       // The next note again, then a drag outside the box and the mark: the box closes (with its text) and the same
-      // drag is the next mark.
-      await drawMark(page, tool, await around(team(page)));
+      // drag is the next mark. (Further out than the second one: a press on its number is the number's.)
+      await drawMark(page, tool, await around(team(page), 30));
       await waitState(page, "commenting");
       await page.keyboard.type("three");
       await drawMark(page, tool, { x1: EMPTY.x, y1: EMPTY.y, x2: EMPTY.x + 160, y2: EMPTY.y + 70 });
