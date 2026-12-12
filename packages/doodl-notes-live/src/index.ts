@@ -13,12 +13,13 @@
  *
  * What is shared: the notes of the page at the moment a session is started, and every change after that. Someone who
  * joins shares only what they add or change from then on: notes they already had on the page stay theirs. A session is
- * for one path; on another path of a single-page app it waits. A reload goes back in (`sessionStorage`: this tab only).
+ * for one path; on another path of a single-page app it waits. A reload goes back in (`sessionStorage`: this tab only),
+ * and so does coming back to the page after others of the site.
  */
 
-import type { AddonHost, NotesAddon, NotesChange } from "@n-uf/doodl-notes";
+import type { AddonHost, Note, NotesAddon, NotesChange } from "@n-uf/doodl-notes";
 import type { Connect, PeerOptions, Room, RoomKey } from "./room";
-import { createSync, readEntries } from "./sync";
+import { createSync, readEntries, textOf } from "./sync";
 import type { Clock, Entry, Sync } from "./sync";
 
 export type { Connect, PeerOptions, Room, RoomEvents, RoomKey } from "./room";
@@ -51,13 +52,21 @@ function random(bytes: number): string {
 interface Saved {
   room: string;
   path: string;
+  /** The address of the page, for the link. */
+  page: string;
   clocks: [id: string, clock: Clock, gone: boolean][];
 }
 
 interface Session {
   key: RoomKey;
   path: string;
+  /** The address of the page the session is for (the person may be on another path when they copy the link). */
+  page: string;
   sync: Sync;
+  /** What came in and is not on the page yet, by id (null: deleted): the person is on another path. */
+  later: Map<string, Note | null>;
+  /** Notes of the session that this page has not been given yet. One of the person's own may have the same id. */
+  strange: Set<string>;
   room?: Room;
   peers: Set<string>;
   /** Waiting to be sent, the last version of each. */
@@ -76,12 +85,14 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
   let session: Session | undefined;
 
   const here = (of: Session): boolean => host.path() === of.path;
+  /** The address of the page now, without a doodl link's part. */
+  const address = (): string => location.href.split("#doodl")[0]!;
 
   // ── This tab's memory of the session ──
   function save(of: Session): void {
     const clocks = of.sync.all().map(({ id, clock, note }): Saved["clocks"][number] => [id, clock, note === null]);
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ room: `${of.key.id}.${of.key.key}`, path: of.path, clocks } satisfies Saved));
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ room: `${of.key.id}.${of.key.key}`, path: of.path, page: of.page, clocks } satisfies Saved));
     } catch {
       // Storage is blocked: a reload leaves the session.
     }
@@ -93,15 +104,16 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
       // Nothing was kept.
     }
   }
-  function saved(): { key: RoomKey; path: string; entries: Entry[] } | undefined {
+  function saved(): { key: RoomKey; path: string; page: string; entries: Entry[] } | undefined {
     try {
-      const { room, path, clocks } = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as Saved;
+      const { room, path, page, clocks } = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as Saved;
       const key = readRoomKey(room);
-      if (!key || typeof path !== "string") return undefined;
+      // (Only on its own page: the notes its clocks belong to are not here on another one, and would look lost.)
+      if (!key || path !== host.path() || typeof page !== "string") return undefined;
       const notes = new Map(host.getNotes().map((note) => [note.id, note]));
       // (A note that should be here and is not was lost, not deleted: the others have it, so its clock is dropped.)
       const entries = readEntries(clocks.map(([id, clock, gone]) => ({ id, clock, note: gone ? null : notes.get(id) })));
-      return { key, path, entries };
+      return { key, path, page, entries };
     } catch {
       return undefined;
     }
@@ -111,7 +123,7 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
   function show(): void {
     if (!session) {
       host.setChip(undefined);
-      host.setMenu([{ label: "Start live session", title: "Work on these notes together, browser to browser. Nothing is uploaded.", run: () => void start() }]);
+      host.setMenu([{ label: "Start live session", title: "Work on these notes together, browser to browser: no server keeps them. The people who join, and the public servers that connect you, see your IP address.", run: () => void start() }]);
       return;
     }
     const people = session.peers.size + 1;
@@ -128,7 +140,7 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
 
   async function copyLink(first = false): Promise<void> {
     if (!session) return;
-    const link = `${location.href.split("#doodl")[0]}#doodl-live=${session.key.id}.${session.key.key}`;
+    const link = `${session.page}#doodl-live=${session.key.id}.${session.key.key}`;
     const copied = await host.copy(link);
     const note = "Anyone who opens it can see and change these notes, and sees your IP address.";
     if (copied) host.notify(`${first ? "Live session started. Link copied." : "Copied the live link."} ${note}`);
@@ -149,14 +161,36 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
       send(of, entries);
     }, SEND_DELAY_MS);
   }
-  /** Bring the page in line with the session: after a time on another path. */
+  /**
+   * Put what came in on the page, or keep it until the person is back on the session's path. (The clocks are saved only
+   * with the notes they belong to: a reload meanwhile asks the others again.)
+   */
+  function apply(of: Session, { put, remove }: NotesChange): void {
+    if (!here(of)) {
+      for (const note of put) of.later.set(note.id, note);
+      for (const id of remove) of.later.set(id, null);
+      return;
+    }
+    // One of the person's own, changed since they left this session (or never shared in it), is not replaced: they get a
+    // copy of it, which is theirs alone.
+    const own = new Map(host.getNotes().map((note) => [note.id, note]));
+    const copies = put.flatMap((note) => {
+      const mine = of.strange.delete(note.id) ? own.get(note.id) : undefined;
+      return mine && textOf(mine) !== textOf(note) ? [{ ...mine, id: `n_${random(9)}` }] : [];
+    });
+    // (A note that came and went while the person was on another path was never here: one of their own with its id stays.)
+    host.applyNotes({ put: [...put, ...copies], remove: remove.filter((id) => !of.strange.delete(id)) });
+    save(of);
+    if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
+  }
   function catchUp(of: Session): void {
-    const entries = of.sync.all();
-    host.applyNotes({ put: entries.flatMap(({ note }) => (note ? [note] : [])), remove: entries.flatMap(({ id, note }) => (note ? [] : [id])) });
+    const waiting = [...of.later];
+    of.later.clear();
+    if (waiting.length > 0) apply(of, { put: waiting.flatMap(([, note]) => note ?? []), remove: waiting.flatMap(([id, note]) => (note ? [] : [id])) });
   }
 
-  async function open(key: RoomKey, path: string, entries: readonly Entry[], share: boolean): Promise<void> {
-    const of: Session = { key, path, sync: createSync(random(6), entries), peers: new Set(), outbox: new Map(), told: new Set() };
+  async function open(key: RoomKey, page: string, entries: readonly Entry[], share: boolean): Promise<void> {
+    const of: Session = { key, path: host.path(), page, sync: createSync(random(6), entries), later: new Map(), strange: new Set(), peers: new Set(), outbox: new Map(), told: new Set() };
     session = of;
     if (share) of.sync.local({ put: host.getNotes(), remove: [] });
     save(of);
@@ -175,10 +209,9 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
           // (In one go with the notes: a mark being dragged here is let go first, and then this still loses or wins by its clock.)
           host.whenQuiet(() => {
             if (session !== of) return;
+            for (const { id } of read) if (!of.sync.has(id)) of.strange.add(id);
             const won = of.sync.remote(read);
-            if (won.put.length === 0 && won.remove.length === 0) return;
-            save(of);
-            if (here(of)) host.applyNotes(won);
+            if (won.put.length > 0 || won.remove.length > 0) apply(of, won);
           });
         },
         joined(peer) {
@@ -218,7 +251,7 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
 
   async function start(): Promise<void> {
     if (session) return;
-    const opened = open({ id: random(16), key: random(32) }, host.path(), [], true);
+    const opened = open({ id: random(16), key: random(32) }, address(), [], true);
     // (The link first, while the click still allows the clipboard.)
     await copyLink(true);
     await opened;
@@ -247,16 +280,21 @@ function setup(host: AddonHost, options: LiveOptions): () => void {
     if (session && here(session)) queue(session, change);
   });
   host.onPath(() => {
-    if (session && here(session)) catchUp(session);
+    if (!session) resume(saved());
+    else if (here(session)) catchUp(session);
   });
+  /** Back into the session this tab was in. */
+  function resume(before: ReturnType<typeof saved>): void {
+    if (before) void open(before.key, before.page, before.entries, false);
+  }
 
   const invited = readRoomKey(host.fragment);
   const before = saved();
   show();
   if (invited && invited.id !== before?.key.id) {
-    void open(invited, host.path(), [], false);
+    void open(invited, address(), [], false);
     host.notify("Joining the live session. The others see what you add from now on, and your IP address.");
-  } else if (before) void open(before.key, before.path, before.entries, false);
+  } else if (before) resume(before);
   else if (host.fragment !== undefined) host.notify("This live link is not complete. Ask for it again.", "error");
 
   return () => close(true);

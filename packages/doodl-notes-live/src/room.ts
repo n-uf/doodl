@@ -4,7 +4,7 @@
  * one's own) is another `Connect`.
  */
 
-import { joinRoom } from "@trystero-p2p/nostr";
+import { joinRoom, scale } from "@trystero-p2p/nostr";
 
 export interface RoomKey {
   id: string;
@@ -35,12 +35,26 @@ export interface PeerOptions {
   turn?: { urls: string | string[]; username?: string; credential?: string }[];
 }
 
+/**
+ * How many of the library's 30 public relays a session uses (everyone in it the same ones). They are other people's and
+ * free, and come and go: of the five it takes by itself for this add-on, three were down on 2026-12-11, and a group of
+ * eight took more than a minute to find each other over the two that were left. Each of them sees the person's IP address
+ * and the site's origin, so no more than that does it (the README says so).
+ */
+const PUBLIC_RELAYS = 12;
+
+/** The most that is taken in at once, in bytes: a page full of notes (2 million characters) is under it. The library's own limit is 256 MB. */
+const MAX_RECEIVE_BYTES = 8_000_000;
+
 export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey, events: RoomEvents): Room {
   const room = joinRoom(
     {
       appId: "doodl-notes-live",
       password: key,
-      ...(relays ? { relayConfig: { urls: relays } } : {}),
+      maxReceiveBytes: MAX_RECEIVE_BYTES,
+      // Two who have not found each other yet hear each other through the people who are connected to both.
+      use: [scale()],
+      relayConfig: relays ? { urls: relays } : { redundancy: PUBLIC_RELAYS },
       ...(turn ? { turnConfig: turn } : {}),
     },
     id,
