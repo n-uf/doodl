@@ -136,8 +136,8 @@ describe("key tips", () => {
 
   it("writes the keys under the icons: the toggle key in the idle bar, the tools, digits and esc in the adding bar", async () => {
     const { page, errors } = await open();
-    // (Undo and redo are in the idle bar too, with their keys on a Mac.)
-    expect(await shown(page)).toEqual(["launcher=⌥⇧D", "undo=⌘Z", "redo=⇧⌘Z"]);
+    // (Undo and redo keys are not written in the idle bar: at rest they work only with the focus inside the overlay.)
+    expect(await shown(page)).toEqual(["launcher=⌥⇧D"]);
     await save(page, "idle-light");
     await startAdding(page);
     expect(await shown(page)).toEqual([
@@ -199,9 +199,15 @@ describe("key tips", () => {
     expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("title")).toBe("Pen");
   });
 
-  it("puts undo and redo keys under the icons only where they fit; elsewhere they stay in the tooltip", async () => {
+  it("puts undo and redo keys under the icons of the adding bar only, and only where they fit; elsewhere they stay in the tooltip", async () => {
     const mac = await open({ platform: "MacIntel" });
-    expect(await mac.page.locator(".dock .undo").first().getAttribute("title")).toBe("Undo");
+    // At rest the keys work only with the focus inside the overlay: the tip is in the tooltip, not under the icon.
+    expect(await mac.page.locator(".dock .undo").first().getAttribute("title")).toBe("Undo (⌘Z)");
+    expect(await mac.page.locator(".dock .redo").first().getAttribute("title")).toBe("Redo (⇧⌘Z)");
+    expect(await shown(mac.page)).toEqual(["launcher=⌥⇧D"]);
+    await startAdding(mac.page);
+    expect(await mac.page.locator(".dock .group:not([hidden]) .undo").getAttribute("title")).toBe("Undo");
+    expect((await shown(mac.page)).filter((row) => /^(undo|redo)=/.test(row))).toEqual(["undo=⌘Z", "redo=⇧⌘Z"]);
     const win = await open({ platform: "Win32" });
     await startAdding(win.page);
     expect((await shown(win.page)).filter((row) => /^(undo|redo)=/.test(row))).toEqual([]);
@@ -342,6 +348,17 @@ describe("key tips", () => {
     await focusOn('[data-tool="highlight"]');
     await page.keyboard.press("3");
     expect(await focused()).toBe("highlight");
+
+    // H and V are different, as they are on develop: they enter the tool through `enterTool`, which always puts the
+    // focus on the tool's button, from wherever it was.
+    await focusOn(".done");
+    await page.keyboard.press("v");
+    expect((await pressed())[0]).toBe("select");
+    expect(await focused()).toBe("select");
+    await focusOn(".group:not([hidden]) .undo");
+    await page.keyboard.press("h");
+    expect((await pressed())[0]).toBe("highlight");
+    expect(await focused()).toBe("highlight");
     expect(errors).toEqual([]);
   });
 
@@ -394,6 +411,108 @@ describe("key tips", () => {
     await page.waitForSelector(".dock .launcher");
     await save(page, "adding-375");
     expect(errors).toEqual([]);
+  });
+
+  /** How the bar and the line above it sit now. */
+  const layout = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const [dock, tip] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".tip")!.getBoundingClientRect()];
+      // The rows: the controls' centres, in a new row where they are over 25 px apart.
+      const centres = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).map((button) => button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2).sort((a, b) => a - b);
+      const rows = centres.filter((centre, at) => at === 0 || centre - (centres[at - 1] as number) > 25).length;
+      return { x: dock.x, y: dock.y, right: dock.right, bottom: dock.bottom, width: dock.width, height: dock.height, rows, tipVisible: tip.height > 0, tipOverlaps: tip.height > 0 && tip.bottom > dock.top && tip.top < dock.bottom && tip.right > dock.left && tip.left < dock.right, vw: innerWidth };
+    });
+
+  it("follows a window that gets narrower while adding: the line above does not cover the bar that wrapped", async () => {
+    const { page } = await open({ width: 800, height: 600 });
+    await startAdding(page);
+    const wide = await layout(page);
+    expect(wide.rows).toBe(1);
+    expect(wide.tipOverlaps).toBe(false);
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect().height > 70);
+    const narrow = await layout(page);
+    expect(narrow.rows).toBeGreaterThan(1);
+    expect(narrow.tipOverlaps).toBe(false);
+    expect(narrow.right).toBeLessThanOrEqual(375 - 8);
+    // Wider again: one row, nothing covered.
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect().height < 70);
+    expect((await layout(page)).tipOverlaps).toBe(false);
+  });
+
+  it("keeps a moved bar as wide as its rows need at a narrow width: two rows at 375, one at 580, 8 px margins", async () => {
+    for (const [width, rows] of [[375, 2], [580, 1]] as const) {
+      const { page } = await open({ width, height: 700 });
+      await startAdding(page);
+      const grip = (await page.locator(".dock .grip").boundingBox())!;
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x - 60, grip.y - 160, { steps: 8 });
+      await page.mouse.up();
+      const moved = await layout(page);
+      expect(moved.rows, `rows at ${width}`).toBe(rows);
+      expect(moved.x, `left margin at ${width}`).toBeGreaterThanOrEqual(8);
+      expect(moved.right, `right margin at ${width}`).toBeLessThanOrEqual(width - 8);
+      expect(moved.tipOverlaps).toBe(false);
+      // Not squeezed: every control is whole and inside the bar.
+      const squeezed = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const dock = root.querySelector(".dock")!.getBoundingClientRect();
+        return Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).some((button) => {
+          const r = button.getBoundingClientRect();
+          return r.left < dock.left || r.right > dock.right || r.bottom > dock.bottom;
+        });
+      });
+      expect(squeezed, `squeezed at ${width}`).toBe(false);
+    }
+  });
+
+  it("keeps the bar's height when the shortcuts switch is flipped, at a narrow width too", async () => {
+    const on = await open({ width: 375, height: 700 });
+    const off = await open({ width: 375, height: 700, keysOff: true });
+    const idle = [(await layout(on.page)).height, (await layout(off.page)).height];
+    expect(idle[0]).toBe(idle[1]);
+    await startAdding(on.page);
+    await startAdding(off.page);
+    // (The bar grows into the adding one in 200 ms, and its width is the animation's until then.)
+    await on.page.waitForTimeout(400);
+    const adding = [await layout(on.page), await layout(off.page)];
+    expect(adding[0]!.height).toBe(adding[1]!.height);
+    expect(adding[0]!.tipOverlaps).toBe(false);
+    expect(adding[1]!.tipOverlaps).toBe(false);
+    // Flipped live, from the idle bar's menu.
+    await on.page.keyboard.press("Escape");
+    await on.page.waitForSelector(".dock .more");
+    const before = await layout(on.page);
+    await on.page.locator(".dock .more").click();
+    await on.page.locator(".menu .keys-switch").click();
+    expect(await shown(on.page)).toEqual([]);
+    expect((await layout(on.page)).height).toBe(before.height);
+    await on.page.locator(".menu .keys-switch").click();
+    expect((await layout(on.page)).height).toBe(before.height);
+  });
+
+  it("does not draw a long toggle key over another control's tip on a Mac, in either bar", async () => {
+    const { page } = await open({ width: 700, height: 500, platform: "MacIntel", mount: { toggleKey: "Ctrl+Alt+Shift+Meta+D" } });
+    expect(await toggleTip(page)).toEqual(["launcher=⌃⌥⇧⌘D"]);
+    // Idle: that tip is the only one in the bar.
+    expect(await shown(page)).toEqual(["launcher=⌃⌥⇧⌘D"]);
+    const rect = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const [dock, key] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".launcher .key")!.getBoundingClientRect()];
+      return key.left >= dock.left && key.right <= dock.right && key.bottom <= dock.bottom;
+    });
+    expect(rect).toBe(true);
+    await startAdding(page);
+    // Adding: the launcher is not there; the tips do not meet.
+    const overlap = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const boxes = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) .key")).filter((key) => !key.hidden).map((key) => key.getBoundingClientRect());
+      return boxes.some((a, at) => boxes.some((b, other) => other > at && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    });
+    expect(overlap).toBe(false);
   });
 
   it("stays on screen in every corner, at rest and after a drag, with the tips on", async () => {
