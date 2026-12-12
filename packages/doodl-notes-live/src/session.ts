@@ -22,7 +22,7 @@ export const SEND_DELAY_MS = 80;
 /** Someone who joined and meets nobody is told after this long. */
 export const ALONE_MS = 12_000;
 /** Someone who should find others in the room and meets nobody asks for them again, this long after they came in. */
-export const AGAIN_MS: readonly number[] = [10_000, 25_000, 50_000, 90_000];
+export const AGAIN_MS: readonly number[] = [10_000, 20_000, 35_000, 60_000, 90_000];
 /** Someone whose connection is gone may be reloading the page: they are shown as away for this long before they have left. */
 export const GRACE_MS = 8000;
 /** The same after a move to another room, where everyone has to find everyone again. */
@@ -380,7 +380,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       for (const id of [...copies.map((copy) => copy.id), ...stays]) of.copies.add(id);
       return { put: [...put, ...copies], remove: gone.filter((id) => !stays.includes(id)) };
     });
-    // (This one goes in right after it, and is given the notes as they are with that.)
+    // (This one goes in after it, and is given the notes as they are with that. The person may have changed some between.)
     host.applyNotes((notes) => {
       if (session !== of) return undefined;
       // (What the page did not take in, as it cannot be drawn or the page is full, is not passed on either.)
@@ -388,7 +388,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       for (const note of put) {
         const shown = now.get(note.id);
         const was = own.get(note.id);
-        if (!shown || (was && textOf(shown) === textOf(was) && textOf(shown) !== textOf(note))) of.sync.refused(note.id, shown);
+        if (!shown || (was && textOf(shown) === textOf(was) && textOf(shown) !== textOf(note))) of.sync.refused(note, shown);
       }
       if (some) save(of);
       if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");

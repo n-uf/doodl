@@ -146,10 +146,18 @@ describe("how much is taken in", () => {
     const a = createSync("a");
     const mine = note("had", "mine");
     a.remote(wire([{ id: "had", clock: [1, "x"], note: mine }]));
-    a.remote(wire([{ id: "had", clock: [2, "x"], note: note("had", "cannot be drawn") }, { id: "new", clock: [1, "x"], note: note("new", "nor can this") }]));
-    a.refused("had", mine);
-    a.refused("new", undefined);
+    const { put } = a.remote(wire([{ id: "had", clock: [2, "x"], note: note("had", "cannot be drawn") }, { id: "new", clock: [1, "x"], note: note("new", "nor can this") }]));
+    a.refused(put[0]!, mine);
+    a.refused(put[1]!, undefined);
     expect(texts(a)).toEqual({ had: "mine" });
+  });
+
+  it("a note that was changed or deleted before it was known to be refused keeps that", () => {
+    const a = createSync("a");
+    const { put } = a.remote(wire([{ id: "one", clock: [1, "x"], note: note("one", "1") }, { id: "two", clock: [1, "x"], note: note("two", "2") }]));
+    a.local({ put: [note("one", "mine")], remove: ["two"] });
+    for (const one of put) a.refused(one, undefined);
+    expect(a.all().map(({ id, note }) => [id, note?.comment])).toEqual([["one", "mine"], ["two", undefined]]);
   });
 });
 
