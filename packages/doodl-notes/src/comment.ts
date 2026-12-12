@@ -246,6 +246,10 @@ export function commentForm(options: CommentFormOptions): CommentField {
     follow() {},
     destroy() {
       flush();
+      // (Closed in a composition that changed nothing: what came during it is taken in now, as at its end.)
+      composing = false;
+      settle();
+      flush();
       win.removeEventListener("pagehide", onHide, true);
       form.remove();
     },
