@@ -24,6 +24,7 @@ import {
 import { HANDLE_SIZE } from "../../config";
 import type { Bounds, Point } from "../../types/geometry";
 import type { ShapeStyle } from "../../types/style";
+import { getHandlePositions } from "../select/selection-ui";
 import { getShapeModule, getShapeModuleByType, isShapeType } from "./registry";
 import type { HitTestResult, ShapeEditState } from "./types/module";
 import type { DrawShape } from "./types/shape";
@@ -612,13 +613,12 @@ function renderDefaultSelection<T extends DrawShape>(
   ctx: CanvasRenderingContext2D,
   shape: T
 ): void {
-  // Import lazily to avoid circular dependencies
-  // These are from select/selection-ui.ts
   const bounds = getShapeBounds(shape, ctx);
 
   // The context is scaled to the instance's render scale: the outline and the
   // handles are sized in CSS pixels, so they look the same at any zoom.
-  const scale = safeScale(getShapeRenderContext().scale);
+  const view = getShapeRenderContext();
+  const scale = safeScale(view.scale);
 
   ctx.save();
 
@@ -628,42 +628,17 @@ function renderDefaultSelection<T extends DrawShape>(
   ctx.setLineDash([4 / scale, 4 / scale]);
   ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
 
-  // Resize handles only when editable
-  if (!isEditable(shape.behavior)) {
-    ctx.restore();
-    return;
-  }
-
-  ctx.setLineDash([]);
-  const handleSize = HANDLE_SIZE / scale;
-  const halfHandle = handleSize / 2;
-
-  const handlePositions = [
-    { x: bounds.x - halfHandle, y: bounds.y - halfHandle },
-    { x: bounds.x + bounds.width / 2 - halfHandle, y: bounds.y - halfHandle },
-    { x: bounds.x + bounds.width - halfHandle, y: bounds.y - halfHandle },
-    {
-      x: bounds.x + bounds.width - halfHandle,
-      y: bounds.y + bounds.height / 2 - halfHandle,
-    },
-    {
-      x: bounds.x + bounds.width - halfHandle,
-      y: bounds.y + bounds.height - halfHandle,
-    },
-    {
-      x: bounds.x + bounds.width / 2 - halfHandle,
-      y: bounds.y + bounds.height - halfHandle,
-    },
-    { x: bounds.x - halfHandle, y: bounds.y + bounds.height - halfHandle },
-    { x: bounds.x - halfHandle, y: bounds.y + bounds.height / 2 - halfHandle },
-  ];
-
-  for (const pos of handlePositions) {
+  // Resize handles only when editable, and where a press on them resizes
+  if (!view.hideHandles && isEditable(shape.behavior)) {
+    // The border is the outline's line, without its dashes
+    ctx.setLineDash([]);
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(pos.x, pos.y, handleSize, handleSize);
-    ctx.strokeStyle = "#3B82F6";
-    ctx.lineWidth = 1 / scale;
-    ctx.strokeRect(pos.x, pos.y, handleSize, handleSize);
+    const size = HANDLE_SIZE / scale;
+    // Drawn where the select controller tests them (`hitTestHandle`)
+    for (const { x, y } of getHandlePositions(bounds, scale).values()) {
+      ctx.fillRect(x, y, size, size);
+      ctx.strokeRect(x, y, size, size);
+    }
   }
 
   ctx.restore();

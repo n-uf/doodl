@@ -533,8 +533,8 @@ export class RenderDriver {
     runWithShapeRenderContext(
       {
         enablePixelSnapping: this._enablePixelSnapping,
-        scale: this._view.scale,
-        minStrokePx: this._view.minStrokePx,
+        // scale, minStrokePx and hideHandles
+        ...this._view,
       },
       () => {
         // Render shapes with behavior-aware sorting and styling
