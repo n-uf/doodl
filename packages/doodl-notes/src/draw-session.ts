@@ -89,6 +89,12 @@ export interface DrawSessionOptions {
    */
   onOutside?(): boolean;
   /**
+   * Is a mark that is in hand (selected, with its frame) grabbed anywhere inside its frame, not only on its line? True for
+   * an opened note at rest, with Select, and with Box or Oval; false with Pen or Highlight, which always draw. Asked at each press.
+   * (The core's select tool takes a press that is off the line for a click on empty page, so the session moves the marks itself then.)
+   */
+  frameGrab?(): boolean;
+  /**
    * The marks as they are on the page now, asked after the page scrolled or the window was resized, so the marks shown
    * for editing stay over their content. Undefined leaves them where they are.
    */
@@ -333,6 +339,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const finishGesture = (): void => {
     const started = gesture;
     gesture = null;
+    endFrameDrag();
     win.removeEventListener("mouseup", onMouseUp);
     if (!started || destroyed) return;
     if (shapesKey() !== started.key) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
@@ -354,12 +361,60 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const cursorAt = (at: { x: number; y: number }): string => {
     const handle = handleAt(at);
     if (handle) return getHandleCursor(handle);
-    if (doodl.getAllShapes().some((shape) => isPointInShape(at, shape))) return CURSOR_MARK;
+    if (doodl.getAllShapes().some((shape) => isPointInShape(at, shape)) || inFrame(at)) return CURSOR_MARK;
     return drawingOn() ? drawCursor : CURSOR_EMPTY;
   };
-  /** Is the press at `at` on the selected mark's handles or on a mark's stroke? Within the reach the core's select tool has. */
+  /** Is the point inside the frame of the selected marks (their combined box), where the marks in hand are grabbed (see `frameGrab`)? */
+  const inFrame = (at: { x: number; y: number }): boolean => {
+    if (!editing() || !options.frameGrab?.()) return false;
+    const picked = doodl.getSelectedIds();
+    const frame = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
+    return frame !== null && at.x >= frame.x && at.x <= frame.x + frame.width && at.y >= frame.y && at.y <= frame.y + frame.height;
+  };
+  /** Is the press at `at` on the selected mark's handles or on a mark's stroke, or inside the frame of the mark in hand? Within the reach the core's select tool has. */
   const onMark = (at: { x: number; y: number }): boolean =>
-    handleAt(at) !== null || doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE));
+    handleAt(at) !== null || doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE)) || inFrame(at);
+  /** A press inside the frame of the mark in hand, off its line and its handles: the one press the core cannot move (see `frameGrab`). */
+  const frameGrabbed = (at: { x: number; y: number }): boolean =>
+    inFrame(at) && handleAt(at) === null && !doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE));
+
+  /** A move of the mark in hand by a press inside its frame is under way: where it began, and the marks as they were. */
+  let frameDrag: { x: number; y: number; ids: string[]; before: DrawShape[] } | null = null;
+  const onFrameMove = (event: MouseEvent): void => {
+    if (!frameDrag || event.buttons === 0) return;
+    const by = { x: event.clientX - frameDrag.x, y: event.clientY - frameDrag.y };
+    const { ids, before } = frameDrag;
+    loading = true;
+    doodl.setShapes(before.map((shape) => (ids.includes(shape.id) ? transformShape(shape, by) : shape)));
+    doodl.select(ids);
+    loading = false;
+    options.onEdit?.(doodl.getAllShapes(), "move", before);
+  };
+  const endFrameDrag = (): void => {
+    frameDrag = null;
+    win.removeEventListener("mousemove", onFrameMove, true);
+  };
+  /** The press that starts it (capture, on the canvas: before the core sees it, which would read it as a click on empty page). */
+  const onFrameDown = (event: MouseEvent): void => {
+    if (event.button !== 0 || strokeActive || gesture || frameDrag || destroyed) return;
+    if (editing()) reproject();
+    last = { x: event.clientX, y: event.clientY };
+    if (!frameGrabbed(last)) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    const before = doodl.getAllShapes();
+    frameDrag = { x: last.x, y: last.y, ids: doodl.getSelectedIds(), before };
+    gesture = { before, key: shapesKey(), cursor: CURSOR_MOVING };
+    setCursor();
+    win.addEventListener("mousemove", onFrameMove, true);
+    win.addEventListener("mouseup", onMouseUp);
+  };
+  /** The same press as a pointer event: the core's other driver listens to it, and it must not see it either (the mouse events that follow are still sent). */
+  const onFramePointer = (event: PointerEvent): void => {
+    if (event.button === 0 && !gesture && !strokeActive && frameGrabbed({ x: event.clientX, y: event.clientY })) event.stopImmediatePropagation();
+  };
+  canvas.addEventListener("mousedown", onFrameDown, true);
+  canvas.addEventListener("pointerdown", onFramePointer, true);
   /** Where the pointer was last seen (for the cursor after a press ends). */
   let last = { x: -1, y: -1 };
   const setCursor = (): void => {
@@ -503,10 +558,20 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (!gesture || destroyed) return false;
       gesture = null;
       win.removeEventListener("mouseup", onMouseUp);
-      // The core puts every shape the press touched back (and lets go of the pointer) when its tool changes; the
-      // selection stays.
-      doodl.setTool("freehand");
-      doodl.setTool("select");
+      if (frameDrag) {
+        // A move the session made itself (a press inside the frame): the marks are put back by hand.
+        const { ids, before } = frameDrag;
+        endFrameDrag();
+        loading = true;
+        doodl.setShapes(before);
+        doodl.select(ids);
+        loading = false;
+      } else {
+        // The core puts every shape the press touched back (and lets go of the pointer) when its tool changes; the
+        // selection stays.
+        doodl.setTool("freehand");
+        doodl.setTool("select");
+      }
       setCursor();
       return true;
     },
@@ -528,6 +593,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (frame) win.cancelAnimationFrame(frame);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDownLate);
+      canvas.removeEventListener("mousedown", onFrameDown, true);
+      canvas.removeEventListener("pointerdown", onFramePointer, true);
+      win.removeEventListener("mousemove", onFrameMove, true);
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("mousemove", onMove, true);
