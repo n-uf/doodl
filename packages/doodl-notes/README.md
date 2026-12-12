@@ -551,8 +551,8 @@ data and the overlay draws it. Notes it puts in are checked like an imported fil
 undo. Without an add-on none of this runs. The types are `NotesAddon` and `AddonHost`. This part of the API is new and may
 still change.
 
-When a note someone has open is changed elsewhere, the last one to write wins: the box shows the new comment, and the
-message line offers to put theirs back. What they are typing at that moment stays.
+When a comment someone wrote is changed elsewhere, the last one to write wins: the new comment is shown, the message line
+offers to put their own back, and so does Undo. What they are typing at that moment stays.
 
 ## Reading notes without the overlay
 
