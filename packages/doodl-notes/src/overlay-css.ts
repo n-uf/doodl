@@ -27,9 +27,11 @@
  * - `.fix` is a note of the `fixed` placement mode (viewport px, outside the page's flow);
  * - `.badge` numbers a note, `.tag` says "page changed here" or "drawn at 1440 px",
  *   `.note.lost` is a note whose anchor was not found (drawn dashed); `.notes.adding` is the layer while notes are added
- *   (a pin shows the pointer: it is not dragged then), and `.notes.select` while Select is on: the layer is above the
- *   draw canvas, so a press on a pin is the pin's (it opens the note's box), and the pins sit a little way out from the
- *   mark's corner, clear of its top-left handle;
+ *   (the pins are above the draw canvas, so a press on a pin is the pin's, with any tool: it is dragged, or a click opens
+ *   the note's box with Select), and `.notes.select` while Select is on: the layer is above the draw canvas, and the pins
+ *   sit a little way out from the mark's corner, clear of its top-left handle. `.notes.hand` / `.note.hand` is an opened
+ *   note at rest, whose mark is in hand (frame and handles on the draw canvas): its pin is above the canvas and sits out
+ *   the same way. Hovering or focusing a pin strengthens its mark's outline;
  * - `.label` is a note's text (the dock's `.show-text` switch): frameless, in the note's colour, 16 px sans-serif like doodl's
  *   text, wrapped at 220 px (the layer sets the font size and the width for the person's size). It sits above the
  *   draw canvas and takes presses on its own box only (the person's own, `data-own`; a shared one takes none). `.selected`
@@ -178,8 +180,7 @@ ${KEY_TIPS}
 .notes{position:absolute;left:0;top:0;width:0;height:0;overflow-x:clip;overflow-y:visible;pointer-events:none}
 .note{position:absolute;pointer-events:none}
 .fix{position:fixed;z-index:1}
-.notes.adding .fix{z-index:2}
-.notes.adding:not(.select) .fix .badge{pointer-events:none}
+.notes.adding .fix,.notes.hand .fix{z-index:2}
 .note canvas{display:block}
 .note.bare canvas{visibility:hidden}
 .label{--halo:var(--doodl-notes-bg);position:absolute;z-index:2;width:max-content;max-width:220px;margin:0;color:var(--c);text-shadow:${HALO};font:16px/1.25 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;user-select:none;pointer-events:none}
@@ -199,10 +200,11 @@ ${KEY_TIPS}
 .badge,.tag{position:absolute;z-index:1;left:-9px;top:-9px;height:18px;border-radius:9px;font:600 11px/16px system-ui,sans-serif;text-align:center;border:1px solid var(--c)}
 .badge{width:18px;padding:0;background:var(--c);color:var(--c-fg);pointer-events:auto;touch-action:none}
 .badge[data-movable]{cursor:grab}
-.notes.adding .badge{cursor:pointer}
 .notes.select{z-index:2}
-.notes.select .badge,.notes.select .tag{z-index:2}
+.notes.adding .badge,.notes.adding .tag,.notes.hand .badge,.notes.hand .tag{z-index:2}
 .notes.select .badge{margin:-12px 0 0 -12px}
+.note.hand .badge{margin:-12px 0 0 -12px}
+.note:has(.badge:hover) canvas,.note:has(.badge:focus-visible) canvas{filter:drop-shadow(0 0 1px var(--c)) drop-shadow(0 0 1px var(--c))}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}

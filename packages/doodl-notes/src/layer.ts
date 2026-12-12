@@ -83,12 +83,14 @@ const SCROLL_GIVE_UP_MS = 2000;
 /** A pin can be dragged this far from its mark's box on every side (px), as long as it stays on screen (its radius from the edge). */
 const PIN_ZONE = 48;
 const PIN_RADIUS = 9;
+/** A pin dropped this close to its default corner (displayed px) snaps back there: its offset is removed. */
+const PIN_SNAP = 8;
 
 /** What the layer asks of the overlay about the pins it draws. */
 export interface PinHooks {
   /** Is this note the person's own (shared, read-only notes are not): its pin shows a grab cursor. */
   own(id: string): boolean;
-  /** May the pin of this note be dragged right now (only from rest). */
+  /** May the pin of this note be dragged right now (at rest and while notes are added, with any tool). */
   can(id: string): boolean;
   /** The pin was dropped: its new offset from the default place, in anchor px (`undefined`: back at the default). */
   set(id: string, pin: NotePin | undefined): void;
@@ -164,6 +166,11 @@ export interface NotesLayer {
    * top-left handle).
    */
   setMode(mode: "rest" | "adding" | "select"): void;
+  /**
+   * The note whose mark is in hand at rest (an opened note: its frame and handles are on the draw session's canvas), or none.
+   * Its pin is above that canvas and sits a little way out from the mark's corner, clear of the top-left handle.
+   */
+  setHand(id: string | undefined): void;
   /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
   shift(id: string, by: { x: number; y: number } | undefined): void;
   /**
@@ -486,9 +493,14 @@ export function createNotesLayer(
       },
       end() {
         const scale = entry.drawn?.scale ?? 1;
-        const [dx, dy] = [Math.round(now.x / scale), Math.round(now.y / scale)];
+        // Dropped close to its default corner, the pin goes back there (no offset is kept).
+        const home = Math.hypot(now.x, now.y) <= PIN_SNAP;
+        const [dx, dy] = home ? [0, 0] : [Math.round(now.x / scale), Math.round(now.y / scale)];
         entry.dragging = false;
         pins.set(entry.note.id, dx || dy ? { dx, dy } : undefined);
+        // (A drop that changes nothing, or snaps to where the pin already was, leaves no placement to put it right.)
+        const shown = pinOffset(entry, scale);
+        paintPin(entry, shown.x, shown.y);
       },
       cancel() {
         entry.dragging = false;
@@ -885,6 +897,10 @@ export function createNotesLayer(
     setMode(mode) {
       container.classList.toggle("adding", mode !== "rest");
       container.classList.toggle("select", mode === "select");
+    },
+    setHand(id) {
+      container.classList.toggle("hand", id !== undefined);
+      for (const [key, entry] of entries) entry.element.classList.toggle("hand", key === id);
     },
     shift(id, by) {
       const entry = entries.get(id);

@@ -44,6 +44,8 @@ export interface NoteViewOptions {
   onClose(): void;
   /** Take the focus when the box opens (default true); a box that opens beside a selected mark leaves it where it is. */
   focus?: boolean;
+  /** The edit of the comment ended (Esc, Ctrl/⌘+Enter, a press outside): the box is still there, but a route change that waited for the edit can be carried out. */
+  onEditEnd?(): void;
 }
 
 export interface NoteView {
@@ -53,6 +55,8 @@ export interface NoteView {
   update(note: Note): void;
   /** Leave the edit and keep the text (Ctrl/⌘+Enter); nothing when the box is not editing. */
   submit(): void;
+  /** What is said beside the number now ("not found", "page changed here", or nothing): it changes when the note is found again. */
+  setStatus(text: string | undefined): void;
   /** Save what is typed now, if it was not saved yet (the page is left); `force`: also a composition not ended (the note goes). */
   flush(force?: boolean): void;
   /** Esc: leave the edit, or close the note. */
@@ -74,7 +78,14 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const grip = gripFor(doc, "Move this box");
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, el(doc, "span", { className: "name", textContent: `Note ${options.number}` }));
   // A long status shortens with an ellipsis (its full text is the title), so it never pushes the button out of the row.
-  if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status, title: options.status }));
+  const status = el<HTMLElement>(doc, "span", { className: "muted", hidden: !options.status });
+  const showStatus = (text: string | undefined): void => {
+    status.textContent = text ?? "";
+    status.title = text ?? "";
+    status.hidden = !text;
+  };
+  showStatus(options.status);
+  head.append(status);
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
     ? el<HTMLElement>(doc, "p", { className: "text" })
@@ -185,6 +196,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   }
   /** Leave the edit (what was typed is saved first), and show the text. */
   function show(): void {
+    const wasEditing = form !== undefined;
     leaveOutside();
     form?.destroy();
     form = undefined;
@@ -194,6 +206,8 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     text.classList.toggle("muted", none);
     escTip.hidden = true;
     layout(text);
+    // (Last: the overlay may take this box away in answer.)
+    if (wasEditing) options.onEditEnd?.();
   }
   /** A press outside the field while it is edited leaves the edit (the press itself goes on to what it was on). */
   let stopWatching: (() => void) | undefined;
@@ -246,6 +260,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       show();
       text.focus();
     },
+    setStatus: showStatus,
     flush: (force) => form?.flush(force),
     place,
     dismiss() {
