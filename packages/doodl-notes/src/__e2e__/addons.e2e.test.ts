@@ -256,3 +256,24 @@ it("on a phone-wide window the add-ons' buttons leave the bar's own on one row",
   expect(idle.buttons.every((button) => inside(button, idle.bar))).toBe(true);
   await page.context().close();
 });
+
+it("in a window a little wider than a phone the add-ons' buttons go to a second row, and nothing sticks out", async () => {
+  for (const width of [601, 640, 700, 1100]) {
+    const { page, seen, bare } = await withButtons({ width, height: 700 });
+    const all = { left: 0, top: 0, right: width, bottom: 700 };
+    const idle = await seen();
+    expect(idle.bar.height).toBe(bare.bar.height);
+    await page.locator(".dock .launcher").click();
+    const adding = await seen();
+    expect(inside(adding.bar, all), `the bar at ${width}`).toBe(true);
+    expect(adding.buttons.filter((button) => !inside(button, adding.bar)), `buttons at ${width}`).toEqual([]);
+    const [own, theirs] = [adding.buttons.filter(({ addon }) => !addon), adding.buttons.filter(({ addon }) => addon)];
+    const second = theirs[0]!.top > Math.max(...own.map(({ bottom }) => bottom));
+    expect(second, `a second row at ${width}`).toBe(width < 1100);
+    // (Under the key letters, where there are any, and not on them.)
+    const letters = await page.locator(".dock .adding .key").evaluateAll((keys) => Math.max(...keys.map((key) => key.getBoundingClientRect().bottom)));
+    if (second) expect(theirs[0]!.top).toBeGreaterThanOrEqual(letters);
+    else expect(adding.bar.height).toBe(bare.bar.height);
+    await page.context().close();
+  }
+});
