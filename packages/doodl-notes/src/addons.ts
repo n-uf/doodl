@@ -320,12 +320,7 @@ export function createAddons(deps: AddonsDeps): Addons {
           const stayed = deps.merge({ put: [...read.values()], remove: ids });
           changed(entry);
           if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
-          // (The change is in. What the site does with it is not the add-on's to fail on.)
-          try {
-            deps.tellSite();
-          } catch (error) {
-            console.error("doodl-notes: the site's onChange failed.", error);
-          }
+          deps.tellSite();
         },
         onNotes: (listener) => void entry.notes.push(listener),
         onPath: (listener) => void entry.paths.push(listener),

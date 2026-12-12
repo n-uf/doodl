@@ -610,7 +610,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     notes: () => notes,
     path: () => path,
     merge: (change) => mergeFromAddon(change),
-    tellSite: () => !unmounted && options.onChange?.(overlay.getDocument()),
+    tellSite,
     setButtons: (buttons) => !unmounted && dock.setButtons(buttons),
     openPanel(options) {
       closeMenu();
@@ -1069,8 +1069,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** The notes changed: the site (`onChange`) and the add-ons are told. */
   function tellChanged(): void {
-    options.onChange?.(overlay.getDocument());
+    tellSite();
     addons.changed();
+  }
+  /** (The change is in: an error of the site's own does not keep the rest from hearing of it.) */
+  function tellSite(): void {
+    if (unmounted || !options.onChange) return;
+    const now = overlay.getDocument();
+    try {
+      options.onChange(now);
+    } catch (error) {
+      console.error("doodl-notes: the site's onChange failed.", error);
+    }
   }
 
   // ── Add-ons (see `addons.ts`) ──
