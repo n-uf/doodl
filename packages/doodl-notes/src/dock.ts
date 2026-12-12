@@ -10,6 +10,11 @@
  *   by `⋯` when there are no notes);
  * - "Show note text" (`[T]`, a switch with `aria-pressed`, off until the person turns it on; remembered per site) follows the
  *   list, for as long as there are notes: the comments are shown on the page beside the marks (see `note-label.ts`);
+ * - key tips: while the shortcuts are on (and the device has a pointer), the key of a control is written under its icon,
+ *   always: the toggle key under `[+]` (as `comboLabel` writes it: ⌥⇧D on a Mac), the tool letters, the colour digits,
+ *   "esc" under Done, and Undo and Redo's keys where they fit the button (⌘Z; elsewhere they are in the tooltip). The
+ *   tooltips then keep the name only, and the line above the bar drops "Esc to finish". The bar is 56 px high whether
+ *   they show or not (see `KEY_TIPS` in `overlay-css.ts`);
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
@@ -33,7 +38,7 @@ import { icon } from "./icons";
 import type { IconName } from "./icons";
 import { COLORS } from "./palette";
 import type { DockSpot } from "./settings";
-import { ESCAPE_KEY, action, isApple } from "./ui";
+import { ESCAPE_KEY, action, comboLabel, isApple } from "./ui";
 
 /** The default margin of a corner (px), and how near to it a dropped bar is pulled to it. */
 const MARGIN = 16;
@@ -129,10 +134,12 @@ export interface Dock {
 }
 
 const TIPS: Record<"draw" | "highlight" | "select", string> = {
-  draw: "Draw around what should change · Esc to finish",
-  highlight: "Select text to highlight · Esc to finish",
-  select: "Click a mark to move or resize it · Esc to finish",
+  draw: "Draw around what should change",
+  highlight: "Select text to highlight",
+  select: "Click a mark to move or resize it",
 };
+/** Said after the tip while no "esc" is written under Done: with the shortcuts off, on a device with a keyboard (a touch-only one has no Esc to press). */
+const ESC_TAIL = " · Esc to finish";
 
 const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
 
@@ -144,12 +151,28 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     return made;
   };
 
+  // The key tip: the control's key under its icon, always (see `setKeys`). A caption, hidden from a screen reader (the
+  // button's `aria-keyshortcuts` says it) and empty, so hidden, while the shortcuts are off.
+  const keyTip = (): HTMLSpanElement => {
+    const made = el<HTMLSpanElement>(doc, "span", { className: "key", hidden: true });
+    made.setAttribute("aria-hidden", "true");
+    return made;
+  };
+  const showKey = (tip: HTMLSpanElement, text: string): void => {
+    tip.textContent = text;
+    tip.hidden = !text;
+  };
+
   // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip ──
-  const launcher = button("primary launcher", "Add note", [icon(doc, "plus")], handlers.add);
+  const launcherKey = keyTip();
+  const launcher = button("primary launcher", "Add note", [icon(doc, "plus"), launcherKey], handlers.add);
   // Undo and redo, one pair in the idle bar and one in the adding bar. Greyed with `aria-disabled` (not `disabled`): they
   // stay focusable and keep their tooltip, and a press does nothing.
+  const historyKeys = { undo: [] as HTMLSpanElement[], redo: [] as HTMLSpanElement[] };
   const historyButton = (name: "undo" | "redo", press: () => void): HTMLButtonElement => {
-    const made: HTMLButtonElement = button(`quiet ${name}`, "", [icon(doc, name)], () => {
+    const tip = keyTip();
+    historyKeys[name].push(tip);
+    const made: HTMLButtonElement = button(`quiet ${name}`, "", [icon(doc, name), tip], () => {
       if (made.getAttribute("aria-disabled") !== "true") press();
     });
     return made;
@@ -190,22 +213,26 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
   let writing = false;
-  const tools = ADD_TOOLS.map(({ tool, icon: name }) => {
-    const made = button("tool", "", [icon(doc, name)], () => handlers.tool(tool));
+  const toolKeys = ADD_TOOLS.map(keyTip);
+  const tools = ADD_TOOLS.map(({ tool, icon: name }, at) => {
+    const made = button("tool", "", [icon(doc, name), toolKeys[at] as HTMLSpanElement], () => handlers.tool(tool));
     made.dataset.tool = tool;
     // (Cancelling the press keeps the focus where it is in every browser: Safari and Firefox on macOS give a clicked button
     // none at all, Chromium gives it, and either way the next letters typed must reach the field.)
     made.addEventListener("mousedown", (event) => writing && event.preventDefault());
     return made;
   });
-  const dots = COLORS.map(({ value }) => {
-    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className: "swatch", onclick: () => handlers.color(value) });
+  const dotKeys = COLORS.map(keyTip);
+  const dots = COLORS.map(({ value }, at) => {
+    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className: "swatch", onclick: () => handlers.color(value) }, dotKeys[at] as HTMLSpanElement);
     made.style.setProperty("--c", value);
     made.dataset.color = value;
     return made;
   });
   const done = action(doc, "Done", { kind: "primary", name: "done", onclick: handlers.done });
   done.dataset.action = "done";
+  const doneKey = keyTip();
+  done.append(doneKey);
   const rule = (): HTMLElement => el(doc, "i", { className: "rule" });
   const colors = el<HTMLDivElement>(doc, "div", { className: "swatches" }, ...dots);
   colors.setAttribute("role", "group");
@@ -225,10 +252,26 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let said: string | undefined;
   let messageTimer: number | undefined;
   let copiedTimer: number | undefined;
-  let tipText = "";
+  let tipKind: keyof typeof TIPS | undefined;
   const showTip = (): void => {
-    tip.textContent = said ?? tipText;
+    const touchOnly = win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
+    tip.textContent = said ?? (tipKind ? TIPS[tipKind] + (shortcuts || touchOnly ? "" : ESC_TAIL) : "");
     tip.hidden = !tip.textContent;
+  };
+
+  // Undo and redo: the key under the icon only where it fits the button's width (⌘Z, ⇧⌘Z on a Mac); elsewhere it is
+  // in the tooltip ("Undo: delete note 3 (Ctrl+Z)"), since "Ctrl+Z" is wider than the 36 px button.
+  const apple = isApple(win);
+  const historyLabels = { undo: apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", redo: apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z" };
+  const historyNames = { undo: "Undo", redo: "Redo" };
+  let shortcuts = false;
+  const paintHistory = (): void => {
+    for (const kind of ["undo", "redo"] as const) {
+      const label = historyLabels[kind];
+      const inline = shortcuts && label.length <= 4;
+      for (const tip of historyKeys[kind]) showKey(tip, inline ? label : "");
+      for (const made of kind === "undo" ? undoButtons : redoButtons) made.title = shortcuts && !inline ? `${historyNames[kind]} (${label})` : historyNames[kind];
+    }
   };
 
   const reduced = (): boolean => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -240,7 +283,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const { stack, home } = place;
   let spot: DockSpot = place.saved ?? home;
   /** The bar's size as last seen: a hidden bar (the import panel stands in its place) has none to measure. */
-  const size = { width: 300, height: 44 };
+  const size = { width: 300, height: 56 };
   const measure = (): void => {
     if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
   };
@@ -386,13 +429,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         [redoButtons, view.redo, "Redo"],
       ] as const) {
         const name = step ? `${verb}: ${step}` : verb;
+        historyNames[verb === "Undo" ? "undo" : "redo"] = name;
         for (const made of buttons) {
           made.setAttribute("aria-disabled", String(!step));
           made.setAttribute("aria-label", name);
-          made.title = name;
         }
       }
-      tipText = view.adding && !view.busy ? TIPS[view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw"] : "";
+      paintHistory();
+      tipKind = view.adding && !view.busy ? (view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw") : undefined;
       showTip();
       // The bar grows to the left in place (the dock sits at the right edge), unless the person asks for less motion.
       const after = bar.offsetWidth;
@@ -415,23 +459,33 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (!growing) reclamp();
     },
     setKeys(on, toggle) {
-      launcher.title = on && toggle ? `Add note (${toggle.label})` : "Add note";
+      // The keys are written under the icons (the `key` captions), so the tooltips keep the name only; the bar's `keys`
+      // class sets the icons up for the captions (and, with none, centres them again at the same bar height).
+      shortcuts = on;
+      bar.classList.toggle("keys", on);
+      showTip();
+      launcher.title = "Add note";
+      showKey(launcherKey, on && toggle ? toggle.label : "");
+      launcherKey.classList.toggle("long", launcherKey.textContent.length > 11);
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
       ADD_TOOLS.forEach(({ label, key }, at) => {
         const made = tools[at] as HTMLButtonElement;
-        made.title = on ? `${label} (${key.toUpperCase()})` : label;
+        made.title = label;
+        showKey(toolKeys[at] as HTMLSpanElement, on ? key.toUpperCase() : "");
         made.setAttribute("aria-label", label);
         if (on) made.setAttribute("aria-keyshortcuts", key.toUpperCase());
         else made.removeAttribute("aria-keyshortcuts");
       });
       COLORS.forEach(({ name }, at) => {
         const made = dots[at] as HTMLButtonElement;
-        made.title = on ? `${name} (${at + 1})` : name;
+        made.title = name;
+        showKey(dotKeys[at] as HTMLSpanElement, on ? String(at + 1) : "");
         made.setAttribute("aria-label", name);
         if (on) made.setAttribute("aria-keyshortcuts", String(at + 1));
         else made.removeAttribute("aria-keyshortcuts");
       });
+      paintHistory();
       // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
       const undoKeys = "Control+Z Meta+Z";
       const redoKeys = `Control+Shift+Z Meta+Shift+Z${isApple(win) ? "" : " Control+Y"}`;
@@ -444,7 +498,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
           else made.removeAttribute("aria-keyshortcuts");
         }
       }
-      done.title = on ? "Done (Esc)" : "Done";
+      done.title = "Done";
+      showKey(doneKey, on ? "esc" : "");
       if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
       else done.removeAttribute("aria-keyshortcuts");
     },

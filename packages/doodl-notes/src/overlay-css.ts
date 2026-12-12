@@ -63,6 +63,37 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
   .map((offset) => `${offset} var(--halo)`)
   .join(",");
 
+/**
+ * The key tips: the key of a control, 11 px in the quiet colour, under its icon (`.key`, a caption of the button, in
+ * the button's hit area; the active tool's and colour's in the accent; a colour's digit a lighter 400). The dock is
+ * 56 px high on a device with a pointer (44 px, as before, on a touch-only one, which has no keys), whether the
+ * shortcuts are on or not, so flipping the switch moves nothing:
+ * - off: the buttons are 36 px and centred in the bar, as always;
+ * - on (`.keys`): the buttons shrink to a 30 px row at the top of the bar and the captions run below it, 4 px under
+ *   each button (a colour dot's 11 px under, clear of the ring of the chosen one), with the focus ring of a button
+ *   drawn tight (offset 0) so it stays clear of its caption. The captions are never inside a filled or tinted
+ *   button, so nothing has to be legible on those. A long toggle key (`.long`) starts at the button's left edge
+ *   and runs on under the next ones, which have no caption in the idle bar.
+ */
+const KEY_TIPS = `.dock .key{display:none}
+@media not all and (hover:none) and (pointer:coarse){
+.dock{height:56px}
+.dock .key{display:block;position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);font:500 11px/12px system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--doodl-notes-quiet);white-space:nowrap}
+.dock .key.long{left:0;transform:none}
+.dock .swatch .key{top:calc(100% + 11px);font-weight:400}
+.dock [aria-pressed="true"] .key{color:var(--doodl-notes-accent)}
+.dock.keys{align-items:flex-start}
+.dock.keys .group,.dock.keys .grip{height:30px}
+.dock.keys .group button:not(.swatch){height:30px}
+.dock.keys .group button:not(.swatch):focus-visible{outline-offset:0}
+}
+@media (max-width:600px){
+.dock,.dock.keys{height:auto;align-items:flex-start}
+.dock .group,.dock.keys .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto;row-gap:4px}
+.dock .rule{display:none}
+@media not all and (hover:none) and (pointer:coarse){.dock.keys .group{row-gap:18px;padding-bottom:16px}}
+}`;
+
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 @media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){${DARK}}}
@@ -129,6 +160,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .swatches{gap:10px;padding:0 4px}
 .dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--doodl-notes-ring)}
 .dock .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--doodl-notes-ring),0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
+${KEY_TIPS}
 .tip{padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
 .hint button{padding:6px 12px}
