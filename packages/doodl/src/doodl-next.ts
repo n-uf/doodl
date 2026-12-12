@@ -1,9 +1,10 @@
 /**
  * The `Doodl` facade on the document (engine stage 6a).
  *
- * The whole public API of `Doodl` and its events, run on one `AnnotationDocument`
- * (one page, `"main"`), one `PageView` on the canvas and one surface binding for the
- * keys (none with `keyboard: false`). It sits next to the old class until stage 6b
+ * The whole public API of `Doodl` and its events, run on one `DocumentCore` (one page,
+ * `"main"`; not the whole `AnnotationDocument`, so this bundle has none of what only a
+ * host of several pages calls), one `PageView` on the canvas and one surface binding for
+ * the keys (none with `keyboard: false`). It sits next to the old class until stage 6b
  * swaps `createDoodl` onto it; until then it is internal (not on the package entry)
  * and reached by the parity suite and doodl-notes' e2e through a test switch.
  *
@@ -17,13 +18,8 @@
  * keep the selection of surviving marks, an untracked add that makes no step.
  */
 
-import {
-  bindDocumentInput,
-} from "./document/input-binder";
-import {
-  AnnotationDocument,
-  reportListenerError,
-} from "./document/annotation-document";
+import { bindDocumentInput } from "./document/input-binder";
+import { DocumentCore, reportListenerError } from "./document/document-core";
 import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
 import type { Doodl, DoodlEvents, DoodlOptions, PingOptions } from "./doodl";
 import { readState, readStateJSON } from "./drivers/state-format";
@@ -104,7 +100,7 @@ const HOST_PAGE = "__hostPageId";
 type HostPage = { [HOST_PAGE]?: unknown };
 
 export class DoodlNext implements DoodlApi {
-  private _doc: AnnotationDocument;
+  private _doc: DocumentCore;
   private _view: PageView;
   private _unbindKeys: (() => void) | null;
   private _off: (() => void)[] = [];
@@ -121,7 +117,7 @@ export class DoodlNext implements DoodlApi {
   constructor(canvas: HTMLCanvasElement, options: DoodlNextOptions = {}) {
     const readOnly = options.readOnly ?? false;
     this._mergeHighlights = options.mergeHighlights ?? true;
-    const doc = new AnnotationDocument({
+    const doc = new DocumentCore({
       tool: readOnly ? "select" : (options.initialTool ?? "select"),
       style: options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE },
       textStyle: options.initialTextStyle,
