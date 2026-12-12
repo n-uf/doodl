@@ -97,6 +97,7 @@ import type {
   ShapeStyle,
 } from "./types";
 import { createPerformanceConfig, TOOL_CONFIGS } from "./types";
+import type { CanvasDrawTool } from "./tools";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { createView, hitToleranceUnits, toMinStrokePx, type View } from "./view";
 
@@ -126,6 +127,15 @@ export interface PageViewOptions {
   clampInput?: boolean;
   /** Marks that leave the page: "constrain" (default), "reject" or "allow". */
   boundsPolicy?: BoundsPolicy;
+  /**
+   * The drawing tools that adjust the selection: with one of these active, a press on
+   * the selection's handles or on a selected, editable mark resizes or moves it, exactly
+   * as the Select tool would, and the tool stays active. With any other drawing tool, a
+   * press always draws. A host with several pages gives every view the same list.
+   *
+   * @default ["rect", "ellipse", "polygon", "text"]
+   */
+  selectionAdjustingTools?: readonly CanvasDrawTool[];
   /**
    * Touch and pen (default true), through pointer events (the primary pointer
    * only). `false` attaches no pointer listener and sets no `touch-action`,
@@ -188,6 +198,9 @@ const TEXT_SELECTION_TOOLS: ReadonlySet<DrawTool> = new Set([
   "text-highlight",
   "text-unhighlight",
 ]);
+
+/** `selectionAdjustingTools` when not given: the shape tools. Pen and Highlight write over the selection. */
+const SELECTION_ADJUSTING_TOOLS: readonly CanvasDrawTool[] = ["rect", "ellipse", "polygon", "text"];
 
 /** Whether the layer holds any text at all (an unrendered layer holds none). */
 function layerHasText(layer: HTMLElement): boolean {
@@ -367,6 +380,7 @@ export class PageView {
   private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
   private _mergeHighlights: boolean;
   private _boundsPolicy: BoundsPolicy;
+  private _adjustingTools: readonly DrawTool[];
   private _syncPageSize: boolean;
   private _touch: boolean;
   private _enablePing: boolean;
@@ -383,7 +397,11 @@ export class PageView {
   private _drawStyle: ShapeStyle | null = null;
   private _polygonId: string | null = null;
 
-  /** A pointer press of ours is under way, and the tool it pressed with. */
+  /**
+   * A pointer press of ours is under way, and the tool whose controller took it: it keeps
+   * the press's moves, release and cancel (`"select"` for an adjusting press, whatever the
+   * active tool).
+   */
   private _pressed = false;
   private _pressTool: DrawTool | null = null;
   /** The polygon's clicks before the press under way (a cancelled touch goes back to them). */
@@ -422,6 +440,7 @@ export class PageView {
     this._selectionOptions = options.selectionOptions ?? {};
     this._mergeHighlights = options.mergeHighlights ?? true;
     this._boundsPolicy = options.boundsPolicy ?? "constrain";
+    this._adjustingTools = [...(options.selectionAdjustingTools ?? SELECTION_ADJUSTING_TOOLS)];
     this._touch = options.touch !== false;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation = options.defaultActivationAnimation ?? "ping";
@@ -641,6 +660,16 @@ export class PageView {
 
   getBoundsPolicy(): BoundsPolicy {
     return this._boundsPolicy;
+  }
+
+  /** The drawing tools that adjust the selection (see `PageViewOptions.selectionAdjustingTools`). */
+  getSelectionAdjustingTools(): readonly CanvasDrawTool[] {
+    return this._adjustingTools as readonly CanvasDrawTool[];
+  }
+
+  /** Applies from the next press: a press under way stays with what took it. */
+  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
+    this._adjustingTools = [...tools];
   }
 
   /** Request a redraw. */
@@ -1264,6 +1293,30 @@ export class PageView {
     return this.document.readOnly ? "select" : this.document.tool;
   }
 
+  /**
+   * Whether the active tool adjusts the selection: Select, or a listed drawing tool,
+   * but not while a polygon is open (on any page): every press is the polygon's then.
+   */
+  private _adjusts(): boolean {
+    const tool = this._toolNow();
+    return (
+      tool === "select" ||
+      (this._adjustingTools.includes(tool) && !this.document.gesture?.multiClick)
+    );
+  }
+
+  /**
+   * Whether a press at `point` adjusts this page's selection: it lands on a handle or on
+   * a selected, editable mark, by the select controller's own test.
+   */
+  private _adjustsAt(point: Point): boolean {
+    return (
+      this._selectedOnPage().size > 0 &&
+      this._adjusts() &&
+      this._select().grabsPoint(point, this._context())
+    );
+  }
+
   private _styleFor(tool: DrawTool): ShapeStyle {
     return TOOL_CONFIGS[tool]?.styleOverride ?? this.document.style;
   }
@@ -1285,13 +1338,15 @@ export class PageView {
       return;
     }
 
-    if (tool === "select") {
+    if (tool === "select" || this._adjustsAt(point)) {
       // One gesture lock: while another page's gesture is under way, a press here
       // starts nothing, the selection included.
       const held = doc.gesture;
       if (held && held !== this._gesture) return;
-      this._selectDown(point, mods, style);
-      this._beginPress(tool);
+      // With a drawing tool Shift is only the gesture's modifier: it never toggles the selection
+      this._selectDown(point, tool === "select" ? mods : { ...mods, shift: false }, style);
+      // The press is the select controller's to its end, whatever the tool
+      this._beginPress("select");
       return;
     }
 
