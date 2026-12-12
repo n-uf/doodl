@@ -1574,7 +1574,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       );
     }
     items.push({ label: "Import notes…", icon: "import", name: "import-notes", run: () => openImport() });
-    items.push(...addons.menu().map((item) => ({ icon: "people" as const, ...item, name: "addon" })));
+    items.push(...addons.menu().map((item) => ({ icon: "plus" as const, ...item, name: "addon" })));
     if (notes.length) items.push({ label: "Delete all notes…", icon: "trash", name: "delete-all", run: () => removeAll() });
     items.push({
       label: "Keyboard shortcuts",
