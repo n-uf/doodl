@@ -510,7 +510,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const { launcher, list: notesButton } = dock;
   const toggleLabel = combo ? { label: comboLabel(toggleKey as string, isApple(win)), aria: ariaKeys(toggleKey as string) } : undefined;
   /** Tooltips and `aria-keyshortcuts` name a key only while the shortcuts are on. */
-  const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel);
+  const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel, !siteKeysOff);
   syncKeyHints();
   stack.append(dock.tip, dock.hint);
   root.append(dock.bar, stack);
