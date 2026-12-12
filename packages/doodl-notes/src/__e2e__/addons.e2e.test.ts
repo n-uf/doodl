@@ -116,3 +116,143 @@ it("an add-on hears of a new note, of the colour picked in its box and of what i
   expect(errors).toEqual([]);
   await page.close();
 });
+
+it("hold the modifier for Select, and a change from elsewhere: a mark in the hand is not replaced, and the tool comes back", async () => {
+  const { page, errors } = await drawn();
+  const mod = (await page.evaluate(() => /Mac/.test(navigator.platform))) ? "Meta" : "Control";
+  const pressed = (tool: string) => page.locator(`.dock [data-tool="${tool}"][aria-pressed="true"]`).waitFor();
+  /** The colour of the first note, and where its mark is on the page (a mark that moves may be tied to another element). */
+  const note = () =>
+    page.evaluate(() => {
+      const { color, target, shapes } = (window as any).host.getNotes()[0];
+      return { color: color as string | undefined, x: target.box.x + shapes[0].x, y: target.box.y + shapes[0].y };
+    });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+  const was = await note();
+
+  // The mark is pressed and dragged with the modifier held; the change waits for the release, and both are kept.
+  await page.keyboard.down(mod);
+  await pressed("select");
+  const target = (await page.locator('[data-testid="free-cta"]').boundingBox())!;
+  const at = { x: target.x - 12 + (target.width + 24) / 4, y: target.y - 12 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 20, at.y + 10, { steps: 4 });
+  await page.evaluate(() => {
+    const { host } = window as any;
+    host.whenQuiet(() => host.applyNotes({ put: [{ ...JSON.parse(JSON.stringify(host.getNotes()[0])), color: "#0000aa" }] }));
+  });
+  expect((await note()).color).toBe(was.color);
+  await page.mouse.move(at.x + 40, at.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await note()).color).toBe("#0000aa");
+  const moved = await note();
+  expect([moved.x - was.x, moved.y - was.y].map(Math.round)).toEqual([40, 20]);
+  await page.keyboard.up(mod);
+  await pressed("rect");
+
+  // The note whose box is open goes while the modifier is held: the box closes, and the tool still comes back.
+  await page.mouse.move(target.x - 60, target.y + 90);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 10, target.y + 140, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => (window as any).overlay.state === "commenting");
+  await page.keyboard.down(mod);
+  await pressed("select");
+  await page.evaluate(() => {
+    const { host } = window as any;
+    host.applyNotes({ remove: [host.getNotes().at(-1).id] });
+  });
+  await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+  await page.keyboard.up(mod);
+  await pressed("rect");
+  expect(await page.locator(".badge").count()).toBe(1);
+  expect(errors).toEqual([]);
+  await page.close();
+});
+
+/** Where the bar, the buttons in it and the panel are, on a page opened with this bar and two add-ons: one with an icon and a text, one with a text only. */
+async function withButtons({ width, height, dock, dark = false }: { width: number; height: number; dock?: object; dark?: boolean }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });
+  await context.addInitScript((dock) => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...(dock ? { dock } : {}) })), dock);
+  const page = await context.newPage();
+  await page.goto(tryout.url);
+  await page.waitForFunction(() => (window as any).overlay !== undefined);
+  const seen = () =>
+    page.evaluate(async () => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const bar = root.querySelector(".dock")!;
+      // (After the bar has grown into its other form, and what sits by it was put again.)
+      while (bar.getAnimations().length) await new Promise(requestAnimationFrame);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const rect = (element: Element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        return { left, top, right, bottom, width: right - left, height: bottom - top };
+      };
+      const panel = root.querySelector(".stack .panel");
+      return {
+        up: bar.classList.contains("up"),
+        bar: rect(bar),
+        buttons: [...bar.querySelectorAll<HTMLElement>("button")].filter((button) => button.offsetWidth).map((button) => ({ addon: button.dataset.addon, ...rect(button) })),
+        texts: [...bar.querySelectorAll<HTMLElement>(".addon span")].map((text) => text.offsetWidth > 0),
+        panel: panel ? rect(panel) : undefined,
+      };
+    });
+  const bare = await seen();
+  await page.evaluate(() => {
+    const { overlay } = window as any;
+    const button = (name: string, button: object) =>
+      overlay.use({
+        name,
+        setup(host: any) {
+          const run = () => host.openPanel({ title: "Far", content: document.createElement("p") });
+          host.setButton({ ...button, run });
+        },
+      });
+    button("both", { label: "Use on another site", icon: "globe", text: "Anywhere" });
+    button("words", { label: "Share these notes", text: "Share" });
+  });
+  return { page, seen, bare };
+}
+type Box = { left: number; top: number; right: number; bottom: number };
+const inside = (box: Box, outer: Box): boolean => box.left >= outer.left && box.top >= outer.top && box.right <= outer.right && box.bottom <= outer.bottom;
+const apart = (a: Box, b: Box): boolean => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+
+for (const dark of [false, true]) {
+  it(`the add-ons' buttons stand in the upright bar, beside their panel (${dark ? "dark" : "light"})`, async () => {
+    const { page, seen, bare } = await withButtons({ width: 900, height: 800, dock: { corner: "bottom-right", dx: 16, dy: 16, up: true }, dark });
+    expect(bare.up).toBe(true);
+    const idle = await seen();
+    expect(idle.up).toBe(true);
+    // (The icon alone, so it is as wide as the bar's own; a text with no icon stays.)
+    expect(idle.texts).toEqual([false, true]);
+    const [both, words] = idle.buttons.slice(-2);
+    expect([both!.addon, both!.width, both!.height, words!.addon, words!.height]).toEqual(["both", 36, 36, "words", 36]);
+    expect(idle.buttons.every((button) => inside(button, idle.bar))).toBe(true);
+
+    await page.locator(".dock .addon").first().click();
+    const open = await seen();
+    expect(inside(open.panel!, { left: 0, top: 0, right: 900, bottom: 800 })).toBe(true);
+    expect(apart(open.panel!, open.bar)).toBe(true);
+    const [back, text] = await page.locator(".stack .panel").evaluate((panel) => [getComputedStyle(panel).backgroundColor, getComputedStyle(panel).color]);
+    expect([back, text].map((color) => Number(/\d+/.exec(color!)![0]) > 128)).toEqual(dark ? [false, true] : [true, false]);
+    await page.keyboard.press("Escape");
+
+    await page.locator(".dock .launcher").click();
+    const adding = await seen();
+    expect(adding.up).toBe(true);
+    expect(adding.buttons.every((button) => inside(button, adding.bar))).toBe(true);
+    expect(inside(adding.bar, { left: 0, top: 0, right: 900, bottom: 800 })).toBe(true);
+    await page.context().close();
+  });
+}
+
+it("on a phone-wide window the add-ons' buttons leave the bar's own on one row", async () => {
+  const { page, seen, bare } = await withButtons({ width: 375, height: 700 });
+  const idle = await seen();
+  expect(idle.bar.height).toBe(bare.bar.height);
+  expect(idle.texts).toEqual([false, true]);
+  expect(idle.buttons.every((button) => inside(button, idle.bar))).toBe(true);
+  await page.context().close();
+});
