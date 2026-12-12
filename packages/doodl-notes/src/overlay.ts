@@ -1120,6 +1120,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const wasViewing = state === "viewing";
     const wasAdding = adding;
     adding = false;
+    // (The session ends while ⌘ is held: the next one starts with the tool the person chose, not with Select.)
+    holdFrom = undefined;
     pendingRange = undefined;
     dropClick?.();
     closeSession();
@@ -1175,7 +1177,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       setState("drawing");
       if (tool === "select") loadMarks([]);
     }
-    dock.focusTool(tool);
+    // (Not for ⌘ held for Select, or let go: the focus stays where it is, in a field of the page, say, with its caret.)
+    if (!switching) dock.focusTool(tool);
   }
 
   /** The canvas and the core, starting with this tool (a drawing tool, or Select). */
@@ -1966,18 +1969,24 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
   /** While the comment field is open: keyup and keypress from the field stop here too. */
   const onKeyOther = (event: KeyboardEvent): void => {
+    // (A key up of ⌘ from the field or the list is the hold's too, which this listener would hide from it.)
+    hold.keyup(event);
     const origin = event.composedPath()[0];
     if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true)) event.stopImmediatePropagation();
   };
+  /** A note's number (its badge, or something in it). */
+  const isPin = (node: EventTarget | undefined): boolean => node instanceof Element && node.getRootNode() === root && node.closest(".badge") !== null;
   // ── Hold ⌘ (Ctrl off the Mac) for Select: see `hold.ts` (`holdFrom`, `switching` and `holding` are with the tool, above). ──
   const hold = watchHold(win, doc, isApple(win), {
     can(press) {
       if (unmounted || !keysOn || !adding || tool === "select" || session?.drawing()) return false;
       if (state !== "drawing" && state !== "highlighting" && state !== "commenting") return false;
-      // A press on the bar or a box of the overlay is theirs; on the canvas or the page it is Select's.
+      // A press on the bar or a box of the overlay is theirs; on a number, the canvas or the page it is Select's.
       const origin = press?.composedPath()[0];
-      return !(origin instanceof Node && origin.getRootNode() === root && origin !== session?.canvas);
+      return !(origin instanceof Node && origin.getRootNode() === root && origin !== session?.canvas && !isPin(origin));
     },
+    // A number takes its press itself (a click opens its note, a drag moves it): the hold starts, and the press is not handed on.
+    keeps: (press) => isPin(press.composedPath()[0]),
     start() {
       holdFrom = tool;
       switching = true;
@@ -1987,7 +1996,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     end() {
       const back = holdFrom;
       holdFrom = undefined;
-      if (back && adding && tool === "select") pickTool(back);
+      if (back && adding && tool === "select") {
+        switching = true;
+        pickTool(back);
+        switching = false;
+      }
     },
     busy: () => session?.gesturing() === true,
     canvas: () => session?.canvas,
