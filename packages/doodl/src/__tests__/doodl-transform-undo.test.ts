@@ -408,10 +408,6 @@ describe("a drag that is interrupted", () => {
     doodl.undo();
     expect(doodl.canRedo()).toBe(true);
 
-    // TODAY: an undo clears the selection, so it is selected again here. Retires at stage 6: under the ruling
-    // (section 8.1 "Undo", 13.1 Q6) undo restores the selection from before, so this line is a no-op, and the
-    // test after this one says so.
-    doodl.select(["a"]);
     down(canvas, 100, 90);
     move(110, 100);
     expect(doodl.canUndo()).toBe(false);
@@ -420,9 +416,7 @@ describe("a drag that is interrupted", () => {
     expect(doodl.canUndo()).toBe(true);
   });
 
-  // RULED (flips at stage 6): undoing a drag restores the selection from before it, redo the one after it.
-  // Fails today on the first selection assertion: the undo clears the selection.
-  test.fails("RULED (flips at stage 6): undo of a drag restores the selection from before it, redo brings it back", () => {
+  test("undo of a drag restores the selection from before it, redo brings it back", () => {
     const { doodl, canvas } = setup();
     doodl.select(["a"]);
     drag(canvas, 100, 90, 130, 120);

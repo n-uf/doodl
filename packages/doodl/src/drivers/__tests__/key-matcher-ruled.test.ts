@@ -12,8 +12,8 @@
  * no command.
  *
  * Stage 3 added the matcher and the `history` option to the key driver (the council confirmed the name in
- * section 16.1 item 8: `history?: boolean`, default `true`), so every case here is a plain `test`. The facade's
- * `history?: false` reaches the driver at stage 6. See facade-parity/RULED.md.
+ * section 16.1 item 8: `history?: boolean`, default `true`), so every case here is a plain `test`.
+ * See facade-parity/RULED.md.
  */
 
 import { describe, expect, test } from "vitest";

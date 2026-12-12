@@ -12,30 +12,22 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { DEFAULT_SHAPE_STYLE, HIGHLIGHT_STYLE } from "../../types/style";
-import { byEngine, click, dblclick, down, drag, lastShape, make, mountTextLayer, move, press, tap, up, useRig } from "./harness";
+import { click, dblclick, down, drag, lastShape, make, mountTextLayer, move, press, tap, up, useRig } from "./harness";
 
 useRig();
 
 const ID = /^shape-\d+-[a-z0-9]{6}$/;
 
-/**
- * The events of one finished drawing: a step, the shape, the state, then the new shape selected.
- * TODAY: the order retires at stage 6; ruled (section 14): shapes, state, selection, history
- * (`event-order-ruled.test.ts`, RULED.md). Every use of DRAWN and the two `historyChange` first lists below retire with it.
- */
-const DRAWN = byEngine(
-  ["historyChange", "shapesChange", "stateChange", "selectionChange"],
-  ["shapesChange", "stateChange", "selectionChange", "historyChange"]
-);
+/** The events of one finished drawing: the shape, the state, the new shape selected, the step (section 14). */
+const DRAWN = ["shapesChange", "stateChange", "selectionChange", "historyChange"];
 
 /**
- * On the facade an open polygon's last point can be taken back by undo (owner, 2026-12-07,
- * "Remove the last point"), so `historyChange` tells when one opens and when it ends without
- * a step; the old class fires nothing while a polygon is under way.
+ * An open polygon's last point can be taken back by undo (owner, 2026-12-07, "Remove the last
+ * point"), so `historyChange` tells when one opens and when it ends without a step.
  */
-const OPENED = byEngine([], [{ name: "historyChange", canUndo: true, canRedo: false }]);
-const DROPPED = byEngine([], [...OPENED, { name: "historyChange", canUndo: false, canRedo: false }]);
-const POLYGON_DRAWN = byEngine(DRAWN, ["historyChange", ...DRAWN]);
+const OPENED = [{ name: "historyChange", canUndo: true, canRedo: false }];
+const DROPPED = [...OPENED, { name: "historyChange", canUndo: false, canRedo: false }];
+const POLYGON_DRAWN = ["historyChange", ...DRAWN];
 
 describe("each tool makes its shape", () => {
   test("rect: from the press to the release, with the drawing style", () => {
@@ -291,13 +283,10 @@ describe("shapes with no drawing tool come in through the API", () => {
     doodl.addShape({ id: "g1", type: "region", rects: [{ x: 10, y: 100, width: 40, height: 20 }], style: {} } as never);
     expect(doodl.getShapes().map((s) => s.id)).toEqual(["h1", "g1"]);
     expect(doodl.getSelectedIds()).toEqual([]);
-    // TODAY order, retires at stage 6 (ruled: shapes, state, history for each)
-    expect(log.names()).toEqual(
-      byEngine(
-        ["historyChange", "shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange"],
-        ["shapesChange", "stateChange", "historyChange", "shapesChange", "stateChange", "historyChange"]
-      )
-    );
+    expect(log.names()).toEqual([
+      "shapesChange", "stateChange", "historyChange", // the first
+      "shapesChange", "stateChange", "historyChange", // the second
+    ]);
   });
 
   // RULED (flips at stage 7, package B; section 14 item 7, section 4): the merged mark's text is in reading order.

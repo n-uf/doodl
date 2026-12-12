@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The cursor and the handles say what a press would do (council round 7, stage S2), on the
- * new engine only: the handles are drawn, and a handle's or a mark's own cursor is shown,
- * only where a press there adjusts the selection. Under Select, under a drawing tool of
+ * The cursor and the handles say what a press would do (council round 7, stage S2):
+ * the handles are drawn, and a handle's or a mark's own cursor is shown, only where a press there adjusts the selection. Under Select, under a drawing tool of
  * `selectionAdjustingTools`, not under any other tool, not while a polygon is open.
  *
  * The page is 200 x 100; "a" is 60 x 40 at (40, 30), filled, selected unless a test says
@@ -256,12 +255,12 @@ describe("handles show only where a press on them resizes", () => {
       expect([shown(), other.shown()]).toEqual([FRAME_AND_HANDLES, FRAME_AND_HANDLES]);
     });
 
-    it("the old class is as it was: each mark has its own eight", () => {
+    it("createDoodl shows the same", () => {
       const { canvas, shown } = createPaper();
       const doodl = createDoodl(canvas);
       doodl.setShapes([markA(), B]);
       doodl.select(["a", "b"]);
-      expect(shown()).toEqual({ handles: 16, frames: 2 });
+      expect(shown()).toEqual(THREE_FRAMES);
       doodl.destroy();
     });
   });

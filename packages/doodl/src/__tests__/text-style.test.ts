@@ -182,7 +182,8 @@ describe("text style for new text", () => {
     });
     doodl.setTextStyle({ color: undefined });
     expect(doodl.getTextStyle()).not.toHaveProperty("color");
-    expect(placeText(doodl, canvas, "b").style.fill).toBe(doodl.getStyle().fill);
+    // (clear of "a": a press on the selected text would move it, `selectionAdjustingTools`)
+    expect(placeText(doodl, canvas, "b", [20, 120]).style.fill).toBe(doodl.getStyle().fill);
   });
 
   test("initialTextStyle sets the style; a later call merges over it", () => {
@@ -319,7 +320,7 @@ describe("text extent follows the font", () => {
 
       ctx.font = `20px ${family}`;
       const measured = ctx.measureText(text).width;
-      const bounds = getShapeBounds(shape, doodl["_renderDriver"].getMeasureContext());
+      const bounds = getShapeBounds(shape, doodl["_view"].getMeasureContext());
       expect(Math.abs(bounds.width - measured) / measured).toBeLessThan(0.05);
 
       // The estimate (0.6 em per character) is right only for monospace
@@ -354,7 +355,7 @@ describe("text extent follows the font", () => {
   test("remeasureText drops cached widths, adds no undo entry and changes no shape", () => {
     const { doodl, canvas } = create();
     const shape = placeText(doodl, canvas, "abcdefghij");
-    const measureCtx = doodl["_renderDriver"].getMeasureContext();
+    const measureCtx = doodl["_view"].getMeasureContext();
     const before = getShapeBounds(shape, measureCtx).width;
 
     // The font "loads": the same family now measures wider
@@ -427,7 +428,7 @@ describe("hit testing many texts", () => {
     const { doodl } = create();
     const shapes = textShapes(2000);
     doodl.setShapes(shapes as never);
-    const ctx = doodl["_renderDriver"].getMeasureContext();
+    const ctx = doodl["_view"].getMeasureContext();
     const scan = () =>
       findTopmostShapeAtPoint({ x: 390, y: 290 }, doodl.getShapes(), undefined, ctx);
 
@@ -443,17 +444,18 @@ describe("hit testing many texts", () => {
     // Loose, for slow CI: the real guard is the call count above
     expect(best).toBeLessThan(50);
 
-    // A replaced shape is measured again; the rest still are not
+    // A replaced shape is measured again; the rest still are not. Three, whatever the number of texts: the
+    // drawing's own mark before and after the change (do its bounds change?), and the object getShapes() gives
     doodl.updateShape("t5", { fontSize: 30 } as never);
     scan();
-    expect(measureCalls - calls).toBeLessThanOrEqual(2);
+    expect(measureCalls - calls).toBe(3);
   });
 
   test("a text edited in place and passed back is measured again", () => {
     const widthOf = (doodl: Doodl, id: string): number =>
       getShapeBounds(
         doodl.getShapes().find((s) => s.id === id)!,
-        doodl["_renderDriver"].getMeasureContext()
+        doodl["_view"].getMeasureContext()
       ).width;
 
     for (const load of ["setShapes", "setState", "importJSON"] as const) {

@@ -6,7 +6,7 @@
  * editable mark is Select's own gesture (resize or move) and the tool stays active; a press
  * anywhere else draws. With any other drawing tool every press draws. Routing is the page
  * view's, so most cases run on a document and a view; the option, the getter and setter, the
- * events and Escape run on the facade (`createDoodlNext`).
+ * events and Escape run on `createDoodl`.
  *
  * The page is 200 x 100. "a" (selected unless a test says otherwise) is 60 x 40 at (40, 30):
  * its bottom-right handle is at (100, 70), its body is filled, so (70, 50) is on it.
@@ -15,7 +15,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationDocument } from "../document/annotation-document";
 import type { AnnotationDocumentOptions } from "../document/types";
-import { createDoodlNext, type DoodlNext, type DoodlNextOptions } from "../doodl-next";
+import { createDoodl, type Doodl, type DoodlOptions } from "../doodl";
 import type { PageViewOptions } from "../page-view";
 import type { CanvasDrawTool } from "../tools";
 import type { DrawShape, DrawTool } from "../types";
@@ -466,14 +466,14 @@ describe("several pages", () => {
 });
 
 describe("the facade", () => {
-  const made: DoodlNext[] = [];
+  const made: Doodl[] = [];
   afterEach(() => {
     for (const d of made.splice(0)) d.destroy();
   });
 
-  function facade(options: DoodlNextOptions = {}): { doodl: DoodlNext; canvas: HTMLCanvasElement } {
+  function facade(options: DoodlOptions = {}): { doodl: Doodl; canvas: HTMLCanvasElement } {
     const canvas = createCanvas(200, 100);
-    const doodl = createDoodlNext(canvas, { initialTool: "rect", ...options });
+    const doodl = createDoodl(canvas, { initialTool: "rect", ...options });
     made.push(doodl);
     doodl.setShapes([markA()]);
     doodl.select(["a"]);

@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as entry from "../../index";
 import * as pageViewModule from "../page-view";
 
-// Engine stage 4: the page view is internal. It joins the public API with the React provider
-// (stage 8) and the facade (stage 6), not before: `api.txt` is unchanged and the createDoodl bundle
-// does not hold it (the repo's `scripts/api-report.mjs` pins the API and the createDoodl size).
+// The page view is internal: `createDoodl` runs on one, and it joins the public API with the React
+// provider (stage 8), not before (the repo's `scripts/api-report.mjs` pins the API).
 describe("the page view stays internal", () => {
   it("is not on the package entry", () => {
     const exported = entry as Record<string, unknown>;
