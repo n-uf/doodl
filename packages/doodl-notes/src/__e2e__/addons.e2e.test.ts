@@ -248,11 +248,12 @@ for (const [how, where] of [
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     await page.mouse.move(at.x + 20, at.y + 10, { steps: 4 });
-    // (Who looks at another window with the button down may never be told of its release, so a change waits no longer.)
+    // (The mark is in the hand also when a frame or another window takes the focus.)
     if (where === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.evaluate(() => (window as any).host.applyNotes((notes: any[]) => ({ remove: [notes[0].id] })));
     const count = () => page.evaluate(() => (window as any).host.getNotes().length as number);
-    expect(await count()).toBe(where === "blur" ? 0 : 1);
+    await page.waitForTimeout(50);
+    expect(await count()).toBe(1);
     await page.mouse.move(at.x + 40, at.y + 20, { steps: 4 });
     await page.mouse.up();
     await expect.poll(count).toBe(0);

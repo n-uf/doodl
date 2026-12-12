@@ -652,6 +652,24 @@ describe("notes from elsewhere", () => {
     expect(Object.keys(start().comments())).toEqual(["good"]);
   });
 
+  it("that are the same as they were leave the person their Undo", async () => {
+    const at = start();
+    at.sent({ put: [note("a", "old"), note("b")] });
+    await edit(at, "a");
+    at.$<HTMLButtonElement>('.card .swatch[title="Green"]')!.click();
+    const green = at.host.getNotes()[0]!.color;
+    expect(green).toBeTruthy();
+    at.$(".card textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    at.$(".card")!.querySelector(".text")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    const undo = at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!;
+    const label = undo.getAttribute("aria-label");
+    expect(undo.getAttribute("aria-disabled")).toBe("false");
+    at.host.applyNotes((notes) => ({ put: notes }));
+    expect(undo.getAttribute("aria-label")).toBe(label);
+    undo.click();
+    expect(at.host.getNotes()[0]!.color).not.toBe(green);
+  });
+
   it("stop at what the page can save, and the person's own notes are still saved", async () => {
     const at = start();
     const long = "x".repeat(90_000);
