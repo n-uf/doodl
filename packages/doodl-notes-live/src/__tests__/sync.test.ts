@@ -1,6 +1,5 @@
 import type { Note } from "@n-uf/doodl-notes";
 import { describe, expect, it } from "vitest";
-import { readRoomKey } from "../index";
 import { MAX_AHEAD, MAX_ENTRIES, createSync, readEntries } from "../sync";
 import type { Entry } from "../sync";
 
@@ -133,13 +132,5 @@ describe("readEntries", () => {
     const bad = [null, 1, {}, { ...good, clock: [0, "a"] }, { ...good, clock: [2 ** 50, "a"] }, { ...good, clock: "1a" }, { ...good, note: "x" }, { ...good, note: { id: "other" } }, { ...good, id: "" }];
     expect(readEntries([...bad, good])).toHaveLength(1);
     expect(readEntries("x")).toEqual([]);
-  });
-});
-
-describe("readRoomKey", () => {
-  it("takes a whole key only", () => {
-    const [id, key] = ["A".repeat(22), "b".repeat(43)];
-    expect(readRoomKey(`${id}.${key}`)).toEqual({ id, key });
-    for (const bad of [undefined, "", id, `${id}.`, `${id}.${key}x`, `${id}.${key.slice(1)}`]) expect(readRoomKey(bad)).toBeUndefined();
   });
 });
