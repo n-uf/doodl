@@ -553,6 +553,12 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    second binding is active) is still open: nothing here changes it. Pinned in `document/__tests__/input-binder.test.ts`
    ("a root inside an open shadow tree": press, Delete, undo, Escape level 4, a press outside, an `outside` part, a gap
    click, a field).
+   **Round 2 (confirmed in Chromium):** a focus move between two nodes of one shadow tree (a button beside the root, then
+   Tab into the root) is retargeted to the same host on both sides, so it never reaches the document's `focusin`
+   listener and the last place stayed "outside": Delete did nothing (light DOM worked). The binder also listens for
+   `focusin` on the root's own shadow tree (read at bind time) and removes it on unbind. Pinned in a real browser by
+   doodl-notes `src/__browser__/binder-shadow-focus.browser.test.ts` (light DOM and shadow tree), and by the listener
+   count in `input-binder.test.ts`.
    Changelog (internal until 6b): none; `createDoodl` binds no root.
 4. **A held Delete in vertex editing never deletes the whole polygon** (the hub's ruling, 2026-12-07; stage 5 item 5,
    moved here from the 6b brief). In vertex editing the view's `handleKey("Delete", modifiers, repeat)` takes the vertex
@@ -576,6 +582,9 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    a click keeps the pointer's cursor, as before. Tests rewritten to place a fourth vertex and close on the first, with
    exact points: `page-view-input.test.ts` (the cancelled touch, and a plain third-tap case) and
    `facade-parity/press-hook-and-options.test.ts` (both engines).
+   Round 2: an undo of a touch polygon's tap also puts the cursor back on the last kept tap (a cursor that is a tap's own
+   click, not a pointer's resting place, goes with it), so the preview no longer draws to the removed point; a mouse's
+   resting pointer stays. Pinned in `page-view-input.test.ts`.
    Changelog: "A touch polygon no longer closes on its third tap; tap near its first point to close it (as the mouse
    does)."
 6. **The 6a reviewer's nits.**
