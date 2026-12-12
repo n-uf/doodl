@@ -248,6 +248,8 @@ describe("Select, reshaping marks, undo and redo", () => {
     const corners = await around(cta(page), 12);
     await drawBox(page, corners);
     await waitState(page, "commenting");
+    // (A new note's pin is hidden until a later frame gives it its box: measure after it.)
+    await frames(page);
     const pinBefore = await box(page.locator(".badge"));
     const mid = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
     await drag(page, mid, { x: mid.x + 90, y: mid.y + 50 }, false);
