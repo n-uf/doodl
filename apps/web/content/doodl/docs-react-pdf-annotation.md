@@ -3,7 +3,7 @@
 - url: `/docs/react-pdf-annotation`
 - main keyword: react pdf annotation (variants in body: react pdf annotation layer, pdf annotation react js, pdf annotation javascript, pdf.js annotation)
 - do not use: "viewer annotation(s)" as a phrase in prose (kavun's keyword). Component names in code are fine.
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-04), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: React PDF annotation: shapes, highlights and JSON [49]
 - description: React PDF annotation with doodl: draw rectangles, ellipses, polygons and freehand lines over PDF pages, highlight text and save the marks as JSON. [146]
 - h1: React PDF annotation: shapes, highlights and JSON
@@ -24,8 +24,10 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 ## Set up
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
+
+26.11.1 works with `react-pdf` 10 and `pdfjs-dist` 5. Version 11 of `react-pdf` is out, but this release does not support it yet.
 
 Call `configureDefaultPdfWorker()` once before the first render. It sets PDF.js's worker to a version-pinned file on jsDelivr, unless you already set one. Import the components with a dynamic import in a server-rendered app, since they run only in the browser.
 
@@ -138,7 +140,7 @@ A (43 words): Yes. Pass `readOnly` to `PdfAnnotationViewer`. Drawing, editing, d
 Install the PDF packages and pin the exact version.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 ## Related
@@ -147,4 +149,4 @@ pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
-updated: 2026-12-04
+updated: 2026-12-12

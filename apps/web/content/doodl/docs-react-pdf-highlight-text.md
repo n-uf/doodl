@@ -2,7 +2,7 @@
 
 - url: `/docs/react-pdf-highlight-text`
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-04), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
 - description: Highlight text in a PDF in React with doodl: select with the mouse, read the marked words back, erase, and save the highlights as JSON. [135]
 - h1: React PDF highlight text: select, mark, export
@@ -25,8 +25,10 @@ For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/
 Install the PDF packages and call `configureDefaultPdfWorker()` once before you render. It points PDF.js at a version-pinned worker on the jsDelivr CDN, which means your page fetches from jsDelivr. To host the worker yourself, set `pdfjs.GlobalWorkerOptions.workerSrc` before the helper runs; it leaves a value you set alone.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
+
+26.11.1 works with `react-pdf` 10 and `pdfjs-dist` 5. Version 11 of `react-pdf` is out, but this release does not support it yet.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
@@ -181,7 +183,7 @@ A (51 words): Only if the scan has a text layer. Text highlighting selects text 
 Install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 ## Related
@@ -190,4 +192,4 @@ pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-04
+updated: 2026-12-12
