@@ -86,16 +86,23 @@ function make(options: ConstructorParameters<typeof Doodl>[1] = {}): {
   const canvas = createCanvas(rec);
   const doodl = new Doodl(canvas, { initialTool: "select", ...options });
   instances.push(doodl);
-  // The frame loop is stubbed out: `render()` paints at once, so the recorded
-  // calls are the ones of exactly that frame.
-  const driver = (doodl as unknown as { _renderDriver: { renderNow(): void } })._renderDriver;
-  doodl.render = () => driver.renderNow();
+  // Frames run by hand: `render()` asks for one and paints it at once, so the
+  // recorded calls are the ones of exactly that frame.
+  const render = doodl.render.bind(doodl);
+  doodl.render = () => {
+    render();
+    for (const frame of frames.splice(0)) frame(0);
+  };
   return { doodl, canvas, rec };
 }
 
+/** The animation frames asked for */
+let frames: FrameRequestCallback[] = [];
+
 beforeEach(() => {
   registerBuiltinShapes();
-  vi.stubGlobal("requestAnimationFrame", () => 1);
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
 });
 

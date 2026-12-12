@@ -24,6 +24,7 @@ import { Doodl } from "../doodl";
 import { registerBuiltinShapes } from "../shapes/register-builtins";
 import type { TextHighlightShape } from "../shapes/text-highlight";
 import type { Bounds } from "../types/geometry";
+import { selectTextWith } from "./erase-by-selection";
 
 const CHAR_W = 10;
 const LINE_H = 20;
@@ -137,8 +138,9 @@ function highlight(rects: Bounds[], text = "original text"): void {
   } as unknown as TextHighlightShape);
 }
 
+/** Select the text under `rects` with the eraser, as a person does. */
 function erase(rects: Bounds[]): void {
-  (doodl as unknown as { _applyTextUnhighlight(r: Bounds[]): void })._applyTextUnhighlight(rects);
+  selectTextWith(doodl, "text-unhighlight", rects);
 }
 
 function pieces(): TextHighlightShape[] {

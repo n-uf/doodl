@@ -28,6 +28,8 @@ import { Doodl } from "../doodl";
 import { registerBuiltinShapes } from "../shapes/register-builtins";
 import type { TextHighlightShape } from "../shapes/text-highlight";
 import type { Bounds } from "../types/geometry";
+import { selectTextWith } from "./erase-by-selection";
+import { mountView, type ViewRig } from "./page-view-harness";
 
 const CHAR_W = 10;
 const LINE_H = 20;
@@ -71,13 +73,21 @@ function fakeContext(): CanvasRenderingContext2D {
   ) as unknown as CanvasRenderingContext2D;
 }
 
-let doodl: Doodl;
-
-function setup(withLayer: boolean): void {
+beforeEach(() => {
   registerBuiltinShapes();
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
+});
 
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+let doodl: Doodl;
+
+/** A `Doodl` on a canvas with the two lines as its text layer. */
+function setup(): void {
   const layer = document.createElement("div");
   layer.getBoundingClientRect = () => new DOMRect(0, 0, 800, 200);
   [LINE_1, LINE_2].forEach((line, i) => {
@@ -95,14 +105,8 @@ function setup(withLayer: boolean): void {
   canvas.getContext = (() => fakeContext()) as unknown as typeof canvas.getContext;
   canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 200);
   document.body.appendChild(canvas);
-  doodl = new Doodl(canvas, withLayer ? { textLayer: layer } : {});
+  doodl = new Doodl(canvas, { textLayer: layer });
 }
-
-afterEach(() => {
-  doodl.destroy();
-  document.body.innerHTML = "";
-  vi.unstubAllGlobals();
-});
 
 /** Replace the text layer's text with one line of spans laid end to end. */
 function mount(...spans: string[]): void {
@@ -131,18 +135,24 @@ function over(text: string, line = 0): Bounds {
   return chars(from, from + text.length, line);
 }
 
-function highlight(rects: Bounds[], text = "original text"): void {
-  doodl.addShape({
+/** The mark "h1" over `rects` */
+function mark(rects: Bounds[], text = "original text"): TextHighlightShape {
+  return {
     id: "h1",
     type: "text-highlight",
     rects,
     text,
     style: { stroke: "#000", fill: "#ff0", strokeWidth: 1, opacity: 1 },
-  } as unknown as TextHighlightShape);
+  } as unknown as TextHighlightShape;
 }
 
+function highlight(rects: Bounds[], text?: string): void {
+  doodl.addShape(mark(rects, text));
+}
+
+/** Select the text under `rects` with the eraser, as a person does. */
 function erase(rects: Bounds[]): void {
-  (doodl as unknown as { _applyTextUnhighlight(r: Bounds[]): void })._applyTextUnhighlight(rects);
+  selectTextWith(doodl, "text-unhighlight", rects);
 }
 
 function pieces(): TextHighlightShape[] {
@@ -154,20 +164,11 @@ function texts(): string[] {
   return pieces().map((p) => p.text).sort();
 }
 
-// This file drives the erase through the old `Doodl` class and its private `_applyTextUnhighlight`, as
-// `text-highlight-erase.test.ts` does. Stage 6b deletes that class: the stage 6 change ports `erase()` and `setup()`
-// to the public API (RULED.md). This guard keeps a crash from counting as the ruled failure of a `test.fails`: when
-// the helper is gone it goes red by itself, and the port has to be done.
-describe("the erase helper these tests use exists", () => {
-  beforeEach(() => setup(true));
-
-  test("Doodl has _applyTextUnhighlight (stage 6 ports it to the public API, then removes this guard)", () => {
-    expect(typeof (doodl as unknown as { _applyTextUnhighlight?: unknown })._applyTextUnhighlight).toBe("function");
-  });
-});
-
+// A crash of `erase()` must not count as the ruled failure of a `test.fails`: each describe has plain tests that erase
+// the same way, and they go red with it.
 describe("with a text layer: the text of a piece is the chars under its rects", () => {
-  beforeEach(() => setup(true));
+  beforeEach(() => setup());
+  afterEach(() => doodl.destroy());
 
   test.fails("a mid-line erase keeps the chars on each side, even the 2 of a cut word", () => {
     highlight([over("Reading is mostly a matter of finding the three or four")]);
@@ -289,18 +290,32 @@ describe("with a text layer: the text of a piece is the chars under its rects", 
   });
 });
 
+// With no text layer there is no text to select, so `createDoodl` erases nothing: the rects reach the page view from
+// its host (`applyTextSelection`).
 describe("with no text layer: the pieces keep the old text and are marked stale", () => {
-  beforeEach(() => setup(false));
+  let rig: ViewRig;
+
+  beforeEach(() => {
+    rig = mountView({ doc: { tool: "text-unhighlight" }, size: { width: 800, height: 200 } });
+    rig.doc.setPageShapes("p", [mark([over("is mostly a matter of")])]);
+    rig.view.applyTextSelection([over("mostly a")], "mostly a");
+  });
+  afterEach(() => rig.view.destroy());
+
+  const found = (): TextHighlightShape[] => rig.doc.getPageShapes("p") as unknown as TextHighlightShape[];
+
+  test("the erase splits the mark, each piece keeps the old text and the first one the id", () => {
+    expect(found()).toHaveLength(2);
+    for (const p of found()) expect(p.text).toBe("original text");
+    expect(found()[0]!.id).toBe("h1");
+  });
 
   test.fails("each piece keeps the old text and gets textStale: true", () => {
-    highlight([over("is mostly a matter of")]);
-    erase([over("mostly a")]);
-    const found = pieces();
-    expect(found).toHaveLength(2);
-    for (const p of found) {
+    expect(found()).toHaveLength(2);
+    for (const p of found()) {
       expect(p.text).toBe("original text");
       expect((p as unknown as { textStale?: boolean }).textStale).toBe(true);
     }
-    expect(found[0]!.id).toBe("h1");
+    expect(found()[0]!.id).toBe("h1");
   });
 });
