@@ -158,6 +158,50 @@ describe("handleKey: Delete", () => {
     expect(left).toEqual([{ x: 120, y: 20 }, { x: 120, y: 90 }, { x: 20, y: 90 }]);
   });
 
+  it("a host sync that ends a vertex drag (its vertex is gone at the next move): Delete takes the vertex under the pointer", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1", polygon([[20, 20], [70, 10], [120, 20], [120, 90], [20, 90]]));
+    hover(one.canvas, 20, 90); // on vertex 4
+    down(one.canvas, 20, 90);
+    move(24, 86); // dragging vertex 4
+    // the host takes a point away: no index 4 any more, and the vertex under the pointer is now index 0
+    doc.setPageShapes("1", [polygon([[24, 86], [20, 20], [120, 20], [120, 90]])]);
+    move(25, 86); // the drag cannot go on: the view drops the press
+    expect(doc.gesture).toBeNull();
+    expect(one.view.handleKey("Delete", MODS)).toBe(true);
+    const left = (doc.getPageShapes("1")[0] as unknown as PolygonShape).points;
+    expect(left).toEqual([{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }]);
+    up(25, 86);
+  });
+
+  // (a press in vertex editing holds a vertex, or leaves the mode: the view's two conditions, "pressed" and "a
+  // vertex is dragged", cover for each other, and this fails only without both)
+  it("the hover is not read again under a press: another mark added while a vertex is held does not move the vertex", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 23, 22); // within reach of vertex 0, not on it
+    down(one.canvas, 23, 22);
+    expect(doc.gesture?.kind).toBe("vertex");
+    doc.transact("Add", (tx) => tx.add("1", rect("a", 150, 60, 30, 30)), { origin: "host", history: false });
+    expect(doc.gesture?.kind).toBe("vertex"); // a change of another mark leaves the drag alone
+    up(23, 22); // the pointer never moved
+    expect((doc.getPageShapes("1")[0] as unknown as PolygonShape).points[0]).toEqual({ x: 20, y: 20 });
+    expect(doc.canUndo()).toBe(false);
+  });
+
+  it("a press where the pointer rests ends the guard, from the press on", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 20, 20); // on a vertex, which cannot go once only three are left
+    doc.setPageShapes("1", [polygon([[20, 20], [120, 20], [120, 90]])]);
+    expect(one.view.handleKey("Delete", MODS)).toBe(true); // used up by the guard
+    down(one.canvas, 20, 20);
+    expect(one.view.handleKey("Delete", MODS)).toBe(false);
+    up(20, 20);
+    expect(one.view.handleKey("Delete", MODS)).toBe(false);
+    expect(points(doc, "1")).toBe(3);
+  });
+
   it("points changed under a still pointer (an undo): a Delete with no vertex under it is used up, until the pointer moves", () => {
     const { doc, one } = twoPages();
     editPolygon(doc, one.canvas, "1");
