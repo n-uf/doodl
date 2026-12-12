@@ -97,7 +97,6 @@ import type {
   ShapeStyle,
 } from "./types";
 import { createPerformanceConfig, TOOL_CONFIGS } from "./types";
-import type { CanvasDrawTool } from "./tools";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { createView, hitToleranceUnits, toMinStrokePx, type View } from "./view";
 
@@ -127,16 +126,6 @@ export interface PageViewOptions {
   clampInput?: boolean;
   /** Marks that leave the page: "constrain" (default), "reject" or "allow". */
   boundsPolicy?: BoundsPolicy;
-  /**
-   * The drawing tools that adjust the selection: with one of these active, a press on
-   * the selection's handles or on a selected, editable mark resizes or moves it, exactly
-   * as the Select tool would, and the tool stays active. With any other drawing tool, a
-   * press always draws, and the selection shows no handles. A host with several pages
-   * gives every view the same list.
-   *
-   * @default ["rect", "ellipse", "polygon", "text"]
-   */
-  selectionAdjustingTools?: readonly CanvasDrawTool[];
   /**
    * Touch and pen (default true), through pointer events (the primary pointer
    * only). `false` attaches no pointer listener and sets no `touch-action`,
@@ -199,9 +188,6 @@ const TEXT_SELECTION_TOOLS: ReadonlySet<DrawTool> = new Set([
   "text-highlight",
   "text-unhighlight",
 ]);
-
-/** `selectionAdjustingTools` when not given: the shape tools. Pen and Highlight write over the selection. */
-const SELECTION_ADJUSTING_TOOLS: readonly CanvasDrawTool[] = ["rect", "ellipse", "polygon", "text"];
 
 /** Whether the layer holds any text at all (an unrendered layer holds none). */
 function layerHasText(layer: HTMLElement): boolean {
@@ -389,7 +375,6 @@ export class PageView {
   private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
   private _mergeHighlights: boolean;
   private _boundsPolicy: BoundsPolicy;
-  private _adjustingTools: readonly DrawTool[];
   private _syncPageSize: boolean;
   private _touch: boolean;
   private _enablePing: boolean;
@@ -466,7 +451,6 @@ export class PageView {
     this._selectionOptions = options.selectionOptions ?? {};
     this._mergeHighlights = options.mergeHighlights ?? true;
     this._boundsPolicy = options.boundsPolicy ?? "constrain";
-    this._adjustingTools = [...(options.selectionAdjustingTools ?? SELECTION_ADJUSTING_TOOLS)];
     this._touch = options.touch !== false;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation = options.defaultActivationAnimation ?? "ping";
@@ -715,18 +699,6 @@ export class PageView {
 
   getBoundsPolicy(): BoundsPolicy {
     return this._boundsPolicy;
-  }
-
-  /** The drawing tools that adjust the selection (see `PageViewOptions.selectionAdjustingTools`). */
-  getSelectionAdjustingTools(): readonly CanvasDrawTool[] {
-    return this._adjustingTools as readonly CanvasDrawTool[];
-  }
-
-  /** Applies from the next press: a press under way stays with what took it. */
-  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
-    this._adjustingTools = [...tools];
-    this._updateCursor();
-    this._invalidate();
   }
 
   /** Request a redraw. */
@@ -1421,10 +1393,8 @@ export class PageView {
    */
   private _adjusts(): boolean {
     const tool = this._toolNow();
-    return (
-      tool === "select" ||
-      (this._adjustingTools.includes(tool) && !this.document.gesture?.multiClick)
-    );
+    const listed: readonly DrawTool[] = this.document.selectionAdjustingTools;
+    return tool === "select" || (listed.includes(tool) && !this.document.gesture?.multiClick);
   }
 
   /**
