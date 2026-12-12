@@ -137,7 +137,12 @@ export function createHistory(limit = HISTORY_LIMIT): History {
       const step = past.pop();
       if (step) future.push(step);
       // (The steps before it hold the note as it came from elsewhere: undoing one of them is not to bring their text again.)
-      if (step?.theirs) retextPast(step.edit!, textOf(step, step.after)!, textOf(step, step.before)!);
+      if (step?.theirs) {
+        retextPast(step.edit!, textOf(step, step.after)!, textOf(step, step.before)!);
+        // (The same text was replaced before that too, and put back: it is back now, so that step does nothing.)
+        const left = past.filter((each) => !each.theirs || textOf(each, each.before) !== textOf(each, each.after));
+        past.splice(0, past.length, ...left);
+      }
       return step;
     },
     redo() {
