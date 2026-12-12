@@ -388,3 +388,43 @@ it("in a window a little wider than a phone the add-ons' buttons go to a second 
     await page.context().close();
   }
 });
+
+it("people's discs fit the bar, lying and standing, and cover no initials", async () => {
+  for (const up of [false, true]) {
+    const { page, seen } = await withButtons({ width: 900, height: 800, dock: { corner: "bottom-right", dx: 16, dy: 16, ...(up ? { up } : {}) } });
+    await page.evaluate(() => {
+      (window as any).overlay.use({
+        name: "people",
+        setup(host: any) {
+          const discs = ["AB", "CD", "EF", "WM"].map((text) => ({ text, color: "#2f5bea" }));
+          host.setButton({ label: "Who is here", discs, text: "+2", on: true, run() {} });
+        },
+      });
+    });
+    const now = await seen();
+    expect(now.up).toBe(up);
+    expect(now.buttons.every((button) => inside(button, now.bar))).toBe(true);
+    const { button, words, discs } = await page.locator('.dock [data-addon="people"]').evaluate((button) => {
+      const rect = (of: { getBoundingClientRect(): DOMRect }) => {
+        const { left, top, right, bottom } = of.getBoundingClientRect();
+        return { left, top, right, bottom };
+      };
+      return {
+        button: rect(button),
+        discs: [...button.querySelectorAll(".disc")].map(rect),
+        words: [...button.querySelectorAll(".disc, .discs + span")].map((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return rect(range);
+        }),
+      };
+    });
+    expect(words.every((word) => inside(word, button))).toBe(true);
+    // (Letters are lower than their line: what the next disc covers is measured from the middle of the line.)
+    for (const [at, next] of discs.slice(1).entries()) {
+      if (up) expect(next.top).toBeGreaterThan((words[at]!.top + words[at]!.bottom) / 2 + 4);
+      else expect(next.left).toBeGreaterThanOrEqual(words[at]!.right - 1);
+    }
+    await page.context().close();
+  }
+});
