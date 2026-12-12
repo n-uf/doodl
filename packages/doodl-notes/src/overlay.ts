@@ -372,6 +372,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    * back restores both.
    */
   let tool: AddTool = "freehand";
+  /** While ⌘ (Ctrl off the Mac) is held the overlay acts as Select (`tool` is "select"); this is the tool the person chose, which comes back. */
+  let holdFrom: AddTool | undefined;
+  /** The hold is changing the tool (not the person: a tool the person picks while it is held stays). */
+  let switching = false;
+  const holding = (): boolean => holdFrom !== undefined && tool === "select";
   /** The last tool that adds a note (not Select): Add note starts with it when Select was the last one used. */
   let drawTool: AddTool = "freehand";
   const colors = { draw: DEFAULT_COLOR, highlight: YELLOW };
@@ -570,7 +575,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Show the dock as the overlay is now: its variant, the count, the tool and colour chosen. */
   function syncDock(): void {
-    layer.setMode(!adding ? "rest" : tool === "select" && state === "drawing" ? "select" : tool === "highlight" ? "highlight" : "adding");
+    // (With ⌘ held the layer stays as it is for a drawing tool: the pins do not step out until a mark is pressed.)
+    layer.setMode(!adding ? "rest" : holding() ? "adding" : tool === "select" && state === "drawing" ? "select" : tool === "highlight" ? "highlight" : "adding");
     const total = notes.length + sharedNotes().length + (document_.unsupported?.length ?? 0);
     dock.update({
       adding,
@@ -1600,8 +1606,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const shapes: DrawShape[] = [];
     for (const note of list) layer.marks(note.id)?.forEach((shape, at) => shapes.push({ ...shape, id: `${note.id}#${at}` }));
     shownIds = new Set(shapes.map((shape) => noteIdOf(shape.id)));
-    layer.hideMarks(shownIds);
+    layer.hideMarks(shownIds, handIds());
     return shapes;
+  }
+  /**
+   * The notes whose number sits out from the mark's corner (the mark has its frame and handles). With ⌘ held nothing moves
+   * because of the key alone: the pins stay, and the note whose mark is pressed (selected) steps out, as with Select.
+   */
+  function handIds(): ReadonlySet<string> {
+    if (!holding() || !session) return shownIds;
+    return new Set(session.selection().map(noteIdOf));
   }
 
   /** Show the marks of the notes for editing, with these notes selected. */
@@ -1613,6 +1627,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       shapes.filter((shape) => selected.includes(noteIdOf(shape.id))).map((shape) => shape.id),
       notify,
     );
+    if (holding()) layer.hideMarks(shownIds, handIds());
   }
 
   /** The notes or their places changed: the marks shown are made again from the layer, the same ones selected (and the box of the selected one is kept up to date, or goes). */
@@ -1644,6 +1659,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function markSelected(_ids: string[]): void {
     closeSelCard();
+    if (holding()) layer.hideMarks(shownIds, handIds());
   }
 
   /**
@@ -1843,6 +1859,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   /** The one window key listener (capture: before the core's, and before the field's). On only while the shortcuts are on. */
   const onKey = (event: KeyboardEvent): void => {
+    // (Hold ⌘ for Select watches every key, also those typed in the overlay's fields, which are hidden from what follows.)
+    hold.keydown(event);
     if (handled.has(event)) return;
     const origin = event.composedPath()[0];
     const inside = origin instanceof Node && origin.getRootNode() === root;
@@ -1951,9 +1969,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const origin = event.composedPath()[0];
     if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true)) event.stopImmediatePropagation();
   };
-  // ── Hold ⌘ (Ctrl off the Mac) for Select: see `hold.ts`. The tool the person chose is `holdFrom` meanwhile, and comes back. ──
-  let holdFrom: AddTool | undefined;
-  let switching = false;
+  // ── Hold ⌘ (Ctrl off the Mac) for Select: see `hold.ts` (`holdFrom`, `switching` and `holding` are with the tool, above). ──
   const hold = watchHold(win, doc, isApple(win), {
     can(press) {
       if (unmounted || !keysOn || !adding || tool === "select" || session?.drawing()) return false;
