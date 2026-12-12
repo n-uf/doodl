@@ -78,14 +78,24 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const grip = gripFor(doc, "Move this box");
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, el(doc, "span", { className: "name", textContent: `Note ${options.number}` }));
   // A long status shortens with an ellipsis (its full text is the title), so it never pushes the button out of the row.
-  const status = el<HTMLElement>(doc, "span", { className: "muted", hidden: !options.status });
+  let status: HTMLElement | undefined;
   const showStatus = (text: string | undefined): void => {
-    status.textContent = text ?? "";
-    status.title = text ?? "";
-    status.hidden = !text;
+    if (!text) {
+      status?.remove();
+      status = undefined;
+      return;
+    }
+    if (!status) {
+      status = el<HTMLElement>(doc, "span", { className: "muted" });
+      // (Before the box's one button, at the right end of the header.)
+      const last = head.querySelector("button");
+      if (last) last.before(status);
+      else head.append(status);
+    }
+    status.textContent = text;
+    status.title = text;
   };
   showStatus(options.status);
-  head.append(status);
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
     ? el<HTMLElement>(doc, "p", { className: "text" })
