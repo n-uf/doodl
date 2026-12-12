@@ -10,7 +10,9 @@ import { COMMENT_SAVE_DELAY_MS } from "../comment";
 import { parseNotes } from "../notes";
 import type { Note } from "../notes";
 import { mount, unmount } from "../overlay";
+import type { MountOptions } from "../overlay";
 import { SETTINGS_KEY } from "../settings";
+import { AUTOSAVE_DELAY_MS } from "../storage";
 
 const KEY = `doodl-notes:notes:${location.pathname}`;
 
@@ -36,10 +38,10 @@ const note = (id: string, comment = "", more: Partial<Note> = {}): Note => ({
   ...more,
 });
 
-function start() {
+function start(options: MountOptions = {}) {
   let host!: AddonHost;
   const heard: NotesChange[] = [];
-  const overlay = mount({ addons: [{ name: "far", setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) }] });
+  const overlay = mount({ ...options, addons: [{ name: "far", setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) }] });
   const root = overlay.host.shadowRoot!;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
   return { overlay, host, heard, $, comments: () => Object.fromEntries(host.getNotes().map(({ id, comment }) => [id, comment])) };
@@ -91,6 +93,38 @@ describe("a comment that is being typed", () => {
     expect(field.value).toBe("mine");
     at.$(".card")!.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("is not written over a later change by a save or by a site that reads the notes", async () => {
+    const at = start({ onChange: (now) => void now.notes.length });
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    await saved();
+    at.heard.length = 0;
+    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.overlay.getDocument();
+    await wait(AUTOSAVE_DELAY_MS + 100);
+    expect(at.heard).toEqual([]);
+    expect(at.comments()).toEqual({ a: "theirs again" });
+    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("theirs again");
+    expect(field.value).toBe("mine");
+  });
+
+  it("is told apart from what came from elsewhere, also on a site with its own onChange", async () => {
+    const told: string[][] = [];
+    const at = start({ onChange: (now) => void told.push(now.notes.map(({ comment }) => comment)) });
+    at.host.applyNotes({ put: [note("a", "old"), note("b", "other")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    at.heard.length = 0;
+    at.host.applyNotes({ put: [note("a", "theirs"), note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["b"] });
+    await saved();
+    // (Only the typed note is the person's: neither the new one nor the deletion goes back to where it came from.)
+    expect(at.heard).toMatchObject([{ put: [{ id: "a", comment: "mine" }], remove: [] }]);
+    expect(told.at(-1)).toEqual(["mine", "new"]);
   });
 
   it("an open field nobody typed in shows the new comment", async () => {
