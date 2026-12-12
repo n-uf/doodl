@@ -10,19 +10,28 @@ import type { Connect, Room, RoomEvents, RoomKey } from "../room";
 
 export const note = (id: string, comment = ""): Note => ({ id, comment, createdAt: "2026-12-11T00:00:00.000Z" }) as Note;
 
-/** A room per key. `cut` takes a tab's connection away; `heal` gives it back, and everyone meets again. */
+/**
+ * A room per key. `cut` takes a tab's connection away; `heal` gives it back, and everyone meets again.
+ *
+ * As with the real one, a tab's connection has the same name in every room, and another after each load: the tab's own
+ * ("bob"), then "bob~2" and so on.
+ */
 export class Network {
   private rooms = new Map<string, Map<string, RoomEvents>>();
   private cuts = new Set<string>();
+  private loads = new Map<string, number>();
   /** Every connection that was asked for. */
   asked = 0;
+  /** How long this tab takes to be in a room, in ms. (A real one takes a second or two.) */
+  slow = (_name: string): number => 0;
 
-  private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(a) && !this.cuts.has(b);
+  private tabOf = (id: string): string => id.split("~")[0]!;
+  private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b));
 
   /** A browser with a client of its own in this room: it gets what everyone gets, and says only what it is made to say. */
   stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void } {
     const heard: Record<string, unknown>[] = [];
-    const room = this.connect({ name, run: (work) => work() })(key, {
+    const room = this.connect({ name, run: (work) => work() }, name)(key, {
       message: (data) => void heard.push(data as Record<string, unknown>),
       joined: (peer) => void (greeting !== undefined && room.send(greeting, peer)),
       left: () => undefined,
@@ -31,8 +40,10 @@ export class Network {
     return { heard, say: (data) => room.send(data) };
   }
 
-  connect(tab: Pick<Tab, "name" | "run">): Connect {
-    const { name } = tab;
+  connect(tab: Pick<Tab, "name" | "run">, id?: string): Connect {
+    const load = (this.loads.get(tab.name) ?? 0) + 1;
+    if (id === undefined) this.loads.set(tab.name, load);
+    const name = id ?? (load === 1 ? tab.name : `${tab.name}~${load}`);
     return (key, { message, joined, left, failed }) => {
       this.asked++;
       const events: RoomEvents = {
@@ -43,22 +54,35 @@ export class Network {
       };
       const room = this.rooms.get(key.id) ?? new Map<string, RoomEvents>();
       this.rooms.set(key.id, room);
-      const met = [...room].filter(([other]) => this.meets(name, other));
-      room.set(name, events);
-      queueMicrotask(() => {
+      const meet = (met: [string, RoomEvents][]): void => {
         for (const [other, theirs] of met) {
           if (room.get(name) !== events) return;
+          if (room.get(other) !== theirs) continue;
           theirs.joined(name);
           events.joined(other);
         }
-      });
+      };
+      const enter = (): [string, RoomEvents][] => {
+        const met = [...room].filter(([other]) => this.meets(name, other));
+        room.set(name, events);
+        return met;
+      };
+      let gone = false;
+      const wait = this.slow(tab.name);
+      if (wait > 0) setTimeout(() => gone || meet(enter()), wait);
+      else {
+        const met = enter();
+        queueMicrotask(() => meet(met));
+      }
       return {
         self: async () => name,
         send: (data, to) => {
           const text = JSON.stringify(data);
+          if (room.get(name) !== events) return;
           for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other)) theirs.message(JSON.parse(text), name);
         },
         leave: () => {
+          gone = true;
           if (room.get(name) !== events) return;
           room.delete(name);
           for (const [other, theirs] of room) if (this.meets(name, other)) theirs.left(name);
@@ -70,18 +94,17 @@ export class Network {
   inject(data: unknown): void {
     for (const room of this.rooms.values()) for (const events of room.values()) events.message(JSON.parse(JSON.stringify(data)), "stranger");
   }
-  cut(name: string): void {
-    for (const room of this.rooms.values()) {
-      const mine = room.get(name);
-      if (mine) for (const [other, theirs] of room) if (this.meets(name, other)) (theirs.left(name), mine.left(other));
-    }
-    this.cuts.add(name);
+  cut(tab: string): void {
+    this.eachPair(tab, (id, mine, other, theirs) => (theirs.left(id), mine.left(other)));
+    this.cuts.add(tab);
   }
-  heal(name: string): void {
-    this.cuts.delete(name);
+  heal(tab: string): void {
+    this.cuts.delete(tab);
+    this.eachPair(tab, (id, mine, other, theirs) => (theirs.joined(id), mine.joined(other)));
+  }
+  private eachPair(tab: string, run: (id: string, mine: RoomEvents, other: string, theirs: RoomEvents) => void): void {
     for (const room of this.rooms.values()) {
-      const mine = room.get(name);
-      if (mine) for (const [other, theirs] of room) if (this.meets(name, other)) (theirs.joined(name), mine.joined(other));
+      for (const [id, mine] of [...room]) if (this.tabOf(id) === tab) for (const [other, theirs] of [...room]) if (this.meets(id, other)) run(id, mine, other, theirs);
     }
   }
 }
@@ -164,6 +187,8 @@ export class Tab {
     if (name !== undefined) this.panel!.content.querySelector("input")!.value = name;
     this.run(() => found.click());
   }
+  /** A note from the add-on that this page cannot show, as the overlay's reader would say. */
+  cannotShow = (_note: Note): boolean => false;
   private merge({ put, remove }: NotesChange): void {
     const fresh = new Map(put.map((one) => [one.id, one]));
     const kept = this.here().filter(({ id }) => !remove.includes(id)).map((one) => fresh.get(one.id) ?? one);
@@ -175,7 +200,7 @@ export class Tab {
       fragment,
       path: () => this.path,
       getNotes: () => [...this.here()],
-      applyNotes: ({ put = [], remove = [] }) => this.merge({ put: put as Note[], remove }),
+      applyNotes: ({ put = [], remove = [] }) => this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)), remove }),
       onNotes: (listener) => void (this.tell = listener),
       onPath: (listener) => void (this.tellPath = listener),
       whenQuiet: (work) => this.run(work),

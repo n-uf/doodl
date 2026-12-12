@@ -149,10 +149,18 @@ try {
   await inside(eve, ".live input").fill("Eve");
   await inside(eve, ".live-yes").click();
   await step("a fourth is in", async () => (await people(ann)).includes("Eve") && (await people(cy)).includes("Eve") && (await people(ben)).includes("Eve"), 60000);
-  await step("only the host can remove", async () => ((await inside(ann, ".live-remove").count()) === 3 && (await inside(ben, ".live-remove").count()) === 0) || "wrong buttons");
+  const fay = await open(browsers[1], link, { width: 900, height: 700 });
+  await inside(fay, ".live input").fill("Fay");
+  await inside(fay, ".live-yes").click();
+  await step("and a fifth", async () => (await people(ann)).includes("Fay") && (await people(cy)).includes("Fay") && (await people(ben)).includes("Fay"), 60000);
+  await step("only the host can remove", async () => ((await inside(ann, ".live-remove").count()) === 4 && (await inside(ben, ".live-remove").count()) === 0) || "wrong buttons");
+  // (The second one while the others are still on their way to the next room.)
   await inside(ann, '[aria-label="Remove Eve"]').click();
   await step("Eve is told", async () => (await toast(eve)).startsWith("The host removed you") || toast(eve));
-  for (const [page, all] of [[ann, "Ann (You, host), Ben (), Cy ()"], [ben, "Ben (You), Ann (Host), Cy ()"], [cy, "Cy (You), Ann (Host), Ben ()"]]) await step("the others go on together", is(() => people(page), all), 25000);
+  await inside(ann, '[aria-label="Remove Fay"]').click();
+  await step("Fay is told", async () => (await toast(fay)).startsWith("The host removed you") || toast(fay), 40000);
+  for (const [page, all] of [[ann, "Ann (You, host), Ben (), Cy ()"], [ben, "Ben (You), Ann (Host), Cy ()"], [cy, "Cy (You), Ann (Host), Ben ()"]]) await step("the others go on together", is(() => people(page), all), 40000);
+  await fay.close();
   await inside(ann, ".live .primary").click();
   const old = link;
   link = await ann.evaluate(() => navigator.clipboard.readText());

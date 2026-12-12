@@ -25,13 +25,15 @@ export interface Room {
   send(data: unknown, to?: string): void;
   leave(): void;
   /**
-   * What the others get as `from` for this browser. The host's browser signs it, so that no other can say it is the
-   * host's. Without it everything works, and nobody is shown as the host.
+   * What the others get as `from` for this browser: one name per page load, the same in every room. Who the host is and who
+   * was removed hangs on it: the host signs it. So no browser may be able to send as another, or to pick its own (here the
+   * library makes it from a key, and checks that when two browsers connect).
    */
-  self?(): Promise<string>;
+  self(): Promise<string>;
 }
 
-export type Connect = (key: RoomKey, events: RoomEvents) => Room | Promise<Room>;
+/** A way to connect. Every browser in a room gets one name (`from`) that is the same for all of them: see `Room.self`. */
+export type Connect =(key: RoomKey, events: RoomEvents) => Room | Promise<Room>;
 
 export interface PeerOptions {
   /** Nostr relays to use instead of the public ones (`wss://…`). */
