@@ -893,7 +893,7 @@ describe("dragging", () => {
       expect(errors).toEqual([]);
     });
 
-    it("does not start from a mark, and not while a session is on", async () => {
+    it("does not start from a closed note's mark, and does while a session is on", async () => {
       const { page, errors } = await withNote();
       const m = await box(mark(page));
       // A press on the mark itself (idle) goes through to the page: the dragged-over page is not moved or selected.
@@ -901,7 +901,7 @@ describe("dragging", () => {
       await dragTo(page, { x: m.x + m.width / 2, y: m.y + m.height / 2, width: 0, height: 0 }, { x: m.x + m.width / 2 + 80, y: m.y + m.height / 2 + 40 });
       near((await box(badge(page))).x, before.x, 0.5);
       expect(await pinOf(page)).toBeUndefined();
-      // During an adding session a press on the badge is not a drag either.
+      // During an adding session the pin is dragged too (the number moves alone, with any tool).
       await page.locator(".dock .launcher").click();
       await waitState(page, "drawing");
       const b = await box(badge(page));
@@ -909,7 +909,7 @@ describe("dragging", () => {
       await page.mouse.down();
       await page.mouse.move(centre(b).x + 40, centre(b).y + 40, { steps: 4 });
       await page.mouse.up();
-      expect(await pinOf(page)).toBeUndefined();
+      expect(await pinOf(page)).toEqual({ dx: 40, dy: 40 });
       expect(errors).toEqual([]);
     });
   });
