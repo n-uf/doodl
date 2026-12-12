@@ -195,10 +195,15 @@ export function openCommentField(options: CommentOptions): CommentBox {
   form.style.setProperty("--c", options.color);
   // The colours: the row an open note's box has, under the field. A press on a dot keeps the caret in the field (the
   // button takes no focus from a mouse press); Tab reaches the dots after the field.
-  const colors = swatches(doc, options.color, (color) => {
-    form.style.setProperty("--c", color);
-    options.onColor(color);
-  });
+  const colors = swatches(
+    doc,
+    options.color,
+    (color) => {
+      form.style.setProperty("--c", color);
+      options.onColor(color);
+    },
+    "esc to close",
+  );
   colors.addEventListener("mousedown", (event) => event.preventDefault());
   for (const swatch of colors.querySelectorAll<HTMLElement>("button")) guardKeys(swatch);
   form.append(colors);
