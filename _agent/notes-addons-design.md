@@ -45,6 +45,9 @@ session, the key listener or the settings. (A panel's content is the add-on's ow
 **An add-on is trusted code,** like any script on the site that installs it: it can read the page and the notes, and its
 panel's styles reach the whole overlay while it is open. Only what its peers send is not trusted.
 
+The pointers, the discs and the "people" icon are only of use to the live add-on, so they come into the base with it: until
+then the public types do not name them.
+
 A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
 
 **Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment

@@ -1,8 +1,7 @@
 /**
  * Add-ons: the one way something that is not in this package works with the notes (`overlay.use(addon)`). An add-on
  * gets an `AddonHost`: read the notes, hear what the person changed, put in changes from elsewhere, a few menu items,
- * one button in the dock, one panel above it, pointers on the page and the message line. Nothing else of the overlay is
- * reachable, so the overlay can change without breaking an add-on, and it knows nothing of what an add-on does.
+ * one button in the dock, one panel above it and the message line. Nothing else of the overlay is reachable, so the overlay can change without breaking an add-on, and it knows nothing of what an add-on does.
  *
  * The rules:
  * - **Data goes in, the overlay draws.** An add-on is given no element of the overlay. Its panel's content is its own
@@ -15,7 +14,6 @@
  * - **An add-on that throws does not break the notes.** The error goes to the console and the notes go on.
  */
 
-import type { PagePointers, Places } from "./addon-pointers";
 import type { IconName } from "./icons";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
 import type { Note } from "./notes";
@@ -42,8 +40,6 @@ export interface AddonButton {
   run(): void;
   icon?: IconName;
   text?: string;
-  /** Small discs in place of the icon: a letter or two on a colour (the people in a session). */
-  discs?: readonly { text: string; color: string }[];
   /** The add-on is doing something the person should know of: the button is tinted. */
   on?: boolean;
 }
@@ -61,24 +57,6 @@ export interface AddonPanelOptions {
 
 export interface AddonPanel {
   close(): void;
-}
-
-/**
- * A place on the page, the same one in a window of another size. A short text to pass on as it is: it says which element
- * and how far into it, by counting, and holds no text of the page.
- */
-export type PagePlace = string;
-
-/** Someone's pointer, drawn over the page as an arrow with a name. */
-export interface AddonPointer {
-  id: string;
-  /** A `PagePlace`. It may come from another browser: one that is none, or is not on this page, is not drawn. */
-  at: unknown;
-  label: string;
-  /** `#rrggbb`; any other is not drawn. */
-  color: string;
-  /** How many times they pressed so far: a ring is drawn when it goes up. */
-  presses?: number;
 }
 
 export interface AddonHost {
@@ -109,15 +87,6 @@ export interface AddonHost {
   setButton(button: AddonButton | undefined): void;
   /** Open a panel above the dock. There is one at a time: it takes the place of another, and of the list of notes. */
   openPanel(options: AddonPanelOptions): AddonPanel;
-  /**
-   * Hear where the person points, a few times a second at most, and each press at once (undefined: the pointer left the
-   * page). Nothing listens to the pointer before this. Returns what stops it.
-   */
-  onPointer(listener: (at: PagePlace | undefined, pressed: boolean) => void): () => void;
-  /** Draw these pointers over the page, all there are now: the others go. */
-  showPointers(pointers: readonly AddonPointer[]): void;
-  /** Where in the window a place is now. Undefined: it is not on this page. */
-  findPlace(place: unknown): { x: number; y: number } | undefined;
   /** Say something in the message line. */
   notify(message: string, kind?: "info" | "error"): void;
   /** Copy text to the clipboard. Resolves to whether it was copied. */
@@ -144,10 +113,6 @@ export interface AddonsDeps {
   tellSite(): void;
   setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
   openPanel(options: AddonPanelOptions): AddonPanel;
-  findPlace: Places["find"];
-  /** Returns what stops it. */
-  watchPointer(tell: (at: PagePlace | undefined, pressed: boolean) => void): () => void;
-  makePointers(): PagePointers;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
 }
@@ -205,8 +170,7 @@ interface Entry {
   paths: (() => void)[];
   menu: readonly AddonMenuItem[];
   button: AddonButton | undefined;
-  pointers: PagePointers | undefined;
-  /** What to undo when it is taken off: its open panel, its listening to the pointer. */
+  /** What to undo when it is taken off: its open panel. */
   made: Set<() => void>;
   off: (() => void) | undefined;
 }
@@ -283,7 +247,6 @@ export function createAddons(deps: AddonsDeps): Addons {
     entries.delete(entry.name);
     if (entry.off) safely(entry.name, entry.off);
     for (const undo of [...entry.made]) safely(entry.name, undo);
-    entry.pointers?.destroy();
     syncButtons();
     if (entries.size === 0) watchPointer(false);
   }
@@ -300,7 +263,7 @@ export function createAddons(deps: AddonsDeps): Addons {
         look();
         watchPointer(true);
       }
-      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, pointers: undefined, made: new Set(), off: undefined };
+      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, made: new Set(), off: undefined };
       entries.set(entry.name, entry);
       /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
       const on = (): boolean => entries.get(entry.name) === entry;
@@ -347,19 +310,6 @@ export function createAddons(deps: AddonsDeps): Addons {
           entry.made.add(panel.close);
           return panel;
         },
-        onPointer(listener) {
-          if (!on()) return () => undefined;
-          const stop = deps.watchPointer((at, pressed) => safely(entry.name, () => listener(at, pressed)));
-          entry.made.add(stop);
-          return () => {
-            entry.made.delete(stop);
-            stop();
-          };
-        },
-        showPointers(pointers) {
-          if (on() && (entry.pointers || pointers.length > 0)) (entry.pointers ??= deps.makePointers()).show(pointers);
-        },
-        findPlace: deps.findPlace,
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,
       };
