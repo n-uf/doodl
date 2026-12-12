@@ -673,7 +673,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function closeSession(): void {
     // (The tool and the colours chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
     closeSelCard();
-    layer.setHand(undefined);
     session?.destroy();
     session = undefined;
     // The notes layer draws every mark again.
@@ -841,7 +840,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     openSession("select");
     loadMarks([id]);
     session!.setOffMark("page");
-    layer.setHand(id);
+    // (The pin has moved out of the mark's corner: the box that opened a moment ago is put beside the whole of it again.)
+    viewer?.place();
   }
 
   /** The note's status beside its number (not found, page changed here) as it is now, in the boxes that are open. */
