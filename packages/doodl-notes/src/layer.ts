@@ -85,6 +85,8 @@ const PIN_ZONE = 48;
 const PIN_RADIUS = 9;
 /** A pin dropped this close to its default corner (displayed px) snaps back there: its offset is removed. */
 const PIN_SNAP = 8;
+/** A pin with no offset of its own sits this far (px) out from the corner of a mark in hand, clear of its top-left handle (see `.placed` in the style sheet). */
+const PIN_SIT_OUT = -12;
 
 /** What the layer asks of the overlay about the pins it draws. */
 export interface PinHooks {
@@ -459,6 +461,13 @@ export function createNotesLayer(
     const value = x || y ? `${x}px ${y}px` : "";
     entry.badge.style.translate = value;
     entry.tag.style.translate = value;
+    // A pin with an offset of its own (or being dragged) sits where it was put; only the default one sits out from the handle.
+    entry.badge.classList.toggle("placed", entry.dragging || entry.note.pin !== undefined);
+  }
+  /** Where a pin with no offset is shown, from its default corner: out from the handle of a mark in hand, else on the corner. */
+  function homeOf(entry: Entry): { x: number; y: number } {
+    const out = entry.element.classList.contains("hand") || container.classList.contains("select");
+    return out ? { x: PIN_SIT_OUT, y: PIN_SIT_OUT } : { x: 0, y: 0 };
   }
 
   /** Make the badge draggable (see `PinHooks`): within the zone around the mark, on screen; a press that moves under 4 px is a click. */
@@ -471,7 +480,11 @@ export function createNotesLayer(
       grab: () => pins.can(entry.note.id),
       begin() {
         entry.dragging = true;
-        start = now = pinOffset(entry, entry.drawn?.scale ?? 1);
+        // (Where the pin is shown now: the default one sits out from the handle, and goes on from there with no jump.)
+        const shown = pinOffset(entry, entry.drawn?.scale ?? 1);
+        const sat = entry.note.pin ? { x: 0, y: 0 } : homeOf(entry);
+        start = now = { x: shown.x + sat.x, y: shown.y + sat.y };
+        paintPin(entry, start.x, start.y);
         const mark = entry.canvas.getBoundingClientRect();
         const { width, height } = viewportSize(doc);
         // The pin's centre is at the mark's top-left when it has not been moved: the limits are for how far from there.
@@ -491,8 +504,9 @@ export function createNotesLayer(
       },
       end() {
         const scale = entry.drawn?.scale ?? 1;
-        // Dropped close to its default corner, the pin goes back there (no offset is kept).
-        const home = Math.hypot(now.x, now.y) <= PIN_SNAP;
+        // Dropped close to its default place (where it sits with no offset), the pin goes back there (no offset is kept).
+        const at = homeOf(entry);
+        const home = Math.hypot(now.x - at.x, now.y - at.y) <= PIN_SNAP;
         const [dx, dy] = home ? [0, 0] : [Math.round(now.x / scale), Math.round(now.y / scale)];
         entry.dragging = false;
         pins.set(entry.note.id, dx || dy ? { dx, dy } : undefined);
@@ -502,7 +516,8 @@ export function createNotesLayer(
       },
       cancel() {
         entry.dragging = false;
-        paintPin(entry, start.x, start.y);
+        const shown = pinOffset(entry, entry.drawn?.scale ?? 1);
+        paintPin(entry, shown.x, shown.y);
       },
     });
   }
