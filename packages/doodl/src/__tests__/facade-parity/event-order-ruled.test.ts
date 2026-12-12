@@ -2,8 +2,7 @@
 /**
  * Facade parity, part 8: the RULED events (engine stage 0b; n-uf/doodl#95, section 14).
  *
- * Stage 0 pinned how events behave today, surprises included (`events.test.ts`, the tests marked `TODAY`).
- * The council fixed those at the engine swap, so the ruled versions are here, next to them:
+ * The council's rules for events, which replaced the old class's at the engine swap (stage 6b):
  *
  *   - ONE written event order (items 2 and 3): for every committed change (draw, edit, delete, undo, redo, host
  *     transaction) the change is applied and recorded first, then `shapesChange`, `stateChange`,
@@ -19,14 +18,11 @@
  *   - Listeners are isolated (item 9): each listener is called on its own; an error is re-thrown
  *     asynchronously (`reportError`, `queueMicrotask` where that is missing), and nothing else is skipped.
  *
- * Every test here that fails today is a `test.fails`: stage 6 (the facade runs on the document, whose emitter
- * is fixed at stage 2: `document/__tests__/ruled-events.test.ts`) turns it into a plain `test`, in the same
- * change. A `test.fails` that starts to pass is red on purpose. The tests marked `TODAY` in `events.test.ts` and
- * the other parity files retire in that change. See RULED.md.
+ * The document's own emitter is tested in `document/__tests__/ruled-events.test.ts`. See RULED.md.
  */
 
 import { describe, expect, test, vi } from "vitest";
-import { addTwoRects, down, drag, flipsAt6, make, move, up, useRig } from "./harness";
+import { addTwoRects, down, drag, make, move, up, useRig } from "./harness";
 
 useRig();
 
@@ -61,16 +57,16 @@ describe("the ruled event order of each operation", () => {
   ];
 
   for (const [name, run, expected] of rows) {
-    flipsAt6(`RULED (flips at stage 6): ${name}`, () => {
+    test(name, () => {
       const rig = ready();
       run(rig);
       expect(rig.log.names()).toEqual(expected);
     });
   }
 
-  // RULED (section 15 item 2): a sync or a load that is structurally equal to what is there changes nothing and fires
-  // nothing, so a controlled host that re-syncs on every change does not loop. Fails today (three events each).
-  flipsAt6("RULED (flips at stage 6): an equal setShapes, setState or importJSON fires nothing", () => {
+  // (section 15 item 2): a sync or a load that is structurally equal to what is there changes nothing and fires
+  // nothing, so a controlled host that re-syncs on every change does not loop.
+  test("an equal setShapes, setState or importJSON fires nothing", () => {
     const rig = ready();
     rig.doodl.setShapes(rig.doodl.getAllShapes());
     expect(rig.log.events).toEqual([]);
@@ -81,9 +77,9 @@ describe("the ruled event order of each operation", () => {
     expect(rig.doodl.getSelectedIds()).toEqual(["a"]);
   });
 
-  // RULED (section 15 item 1): historyChange fires whenever the history changed, not only when canUndo/canRedo
+  // (section 15 item 1): historyChange fires whenever the history changed, not only when canUndo/canRedo
   // flip: a second addShape in a row (canUndo is true before and after) fires it again.
-  flipsAt6("RULED (flips at stage 6): a second addShape in a row fires historyChange again, after shapesChange and stateChange", () => {
+  test("a second addShape in a row fires historyChange again, after shapesChange and stateChange", () => {
     const rig = ready();
     rig.doodl.addShape(rect("c"));
     rig.log.clear();
@@ -95,7 +91,7 @@ describe("the ruled event order of each operation", () => {
     expect(rig.log.names()).toEqual([SHAPES, STATE, HISTORY]);
   });
 
-  flipsAt6("RULED (flips at stage 6): undo and redo: shapesChange, stateChange, historyChange; selectionChange only when the selected ids changed", () => {
+  test("undo and redo: shapesChange, stateChange, historyChange; selectionChange only when the selected ids changed", () => {
     const rig = ready();
     rig.doodl.addShape(rect("c"));
     rig.log.clear();
@@ -117,7 +113,7 @@ describe("the ruled event order of each operation", () => {
     expect(rig.log.names()).toEqual([SHAPES, STATE, SELECTION, HISTORY]);
   });
 
-  flipsAt6("RULED (flips at stage 6): a drawing with the mouse: shapesChange, stateChange, selectionChange (the new shape), historyChange", () => {
+  test("a drawing with the mouse: shapesChange, stateChange, selectionChange (the new shape), historyChange", () => {
     const { canvas, log } = make({ initialTool: "rect" });
     drag(canvas, [50, 50], [150, 120]);
     expect(log.names()).toEqual([SHAPES, STATE, SELECTION, HISTORY]);
@@ -145,7 +141,7 @@ describe("inside any change handler the instance already shows the new state", (
     return { seen, final: snap() };
   }
 
-  flipsAt6("RULED (flips at stage 6): after a drawing, an undo and a redo every handler sees the final state, canUndo() included", () => {
+  test("after a drawing, an undo and a redo every handler sees the final state, canUndo() included", () => {
     const rig = make({ initialTool: "rect" });
     for (const [label, act] of [
       ["draw", () => drag(rig.canvas, [50, 50], [150, 120])],
@@ -158,7 +154,7 @@ describe("inside any change handler the instance already shows the new state", (
     }
   });
 
-  flipsAt6("RULED (flips at stage 6): historyChange of an undo fires after the shapes are put back: a handler reading getShapes sees them", () => {
+  test("historyChange of an undo fires after the shapes are put back: a handler reading getShapes sees them", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
     let seenInHistoryChange: string[] = [];
@@ -175,7 +171,7 @@ describe("inside any change handler the instance already shows the new state", (
     expect(seenInHistoryChange).toEqual([]);
   });
 
-  flipsAt6("RULED (flips at stage 6): canUndo() is true inside shapesChange of a finished drawing", () => {
+  test("canUndo() is true inside shapesChange of a finished drawing", () => {
     const { doodl, canvas } = make({ initialTool: "rect" });
     const inside: boolean[] = [];
     doodl.on("shapesChange", () => inside.push(doodl.canUndo()));
@@ -196,7 +192,7 @@ describe("inside any change handler the instance already shows the new state", (
 });
 
 describe("stateChange fires once when a move or a resize ends", () => {
-  flipsAt6("RULED (flips at stage 6): a move: no stateChange on a drag move, one at the end, before historyChange", () => {
+  test("a move: no stateChange on a drag move, one at the end, before historyChange", () => {
     const { canvas, log } = ready();
     down(canvas, 100, 90);
     move(110, 100);
@@ -207,7 +203,7 @@ describe("stateChange fires once when a move or a resize ends", () => {
     expect(log.names().slice(-2)).toEqual([STATE, HISTORY]);
   });
 
-  flipsAt6("RULED (flips at stage 6): a resize from a handle: one stateChange, at the release", () => {
+  test("a resize from a handle: one stateChange, at the release", () => {
     const { doodl, canvas, log } = ready();
     drag(canvas, [150, 130], [170, 150]); // the bottom-right handle of "a"
     expect(doodl.getAllShapes()[0]).toMatchObject({ x: 50, y: 50, width: 120, height: 100 });
@@ -217,7 +213,7 @@ describe("stateChange fires once when a move or a resize ends", () => {
 });
 
 describe("listeners are isolated from each other", () => {
-  flipsAt6("RULED (flips at stage 6): a listener that throws does not stop the others or the other events; the error is re-thrown asynchronously", async () => {
+  test("a listener that throws does not stop the others or the other events; the error is re-thrown asynchronously", async () => {
     const reported: unknown[] = [];
     vi.stubGlobal("reportError", (error: unknown) => reported.push(error));
     const { doodl, log } = make();
@@ -241,9 +237,9 @@ describe("listeners are isolated from each other", () => {
     expect(reported).toEqual([boom, boom2]); // every error is reported, not only the first
   });
 
-  // RULED (section 15 item 6): where `reportError` is missing the error is re-thrown in a queueMicrotask. The test
-  // collects the queued callbacks instead of letting them throw into the runner. Fails today (the call throws).
-  flipsAt6("RULED (flips at stage 6): with no reportError each error is re-thrown in its own queueMicrotask", () => {
+  // (section 15 item 6): where `reportError` is missing the error is re-thrown in a queueMicrotask. The test
+  // collects the queued callbacks instead of letting them throw into the runner.
+  test("with no reportError each error is re-thrown in its own queueMicrotask", () => {
     // really missing (not set to undefined), so an `in` check and a `typeof` check both see it absent
     const savedReportError = Object.getOwnPropertyDescriptor(globalThis, "reportError");
     delete (globalThis as { reportError?: unknown }).reportError;

@@ -2,18 +2,18 @@
 /**
  * Facade parity, part 9 (engine stage 6a): the options stage 6 adds.
  *
- * - `onBeforePress(event, point)`, on both engines: called at every primary press before the instance reads
+ * - `onBeforePress(event, point)`: called at every primary press before the instance reads
  *   it, so what it changes is what this very press sees (doodl-notes' press hook, replacing its dependence on
  *   the order of its own capture listener and the core's; `notes-listener-order.test.ts` stays as a guard).
- * - `history: false`, on the facade only (the old class never had it).
- * - A touch the browser cancels during an open polygon (RULED.md, stage 6, point 2): the facade keeps the
- *   polygon without that touch's vertex; the old class drops the polygon.
+ * - `history: false`.
+ * - A touch the browser cancels during an open polygon (RULED.md, stage 6, point 2) keeps the polygon
+ *   without that touch's vertex.
  */
 
 import { describe, expect, test, vi } from "vitest";
 import type { Point } from "../../types";
 import { pointerEvent } from "../page-view-harness";
-import { addTwoRects, byEngine, down, drag, make, NEXT, press, shape, up, useRig } from "./harness";
+import { addTwoRects, down, drag, make, press, shape, up, useRig } from "./harness";
 
 useRig();
 
@@ -162,11 +162,11 @@ describe("onBeforePress", () => {
   });
 });
 
-describe.skipIf(!NEXT)("history: false (the facade)", () => {
-  const off = { history: false } as never;
+describe("history: false", () => {
+  const off = { history: false } as const;
 
   test("nothing is recorded: undo and redo do nothing, historyChange never fires", () => {
-    const { doodl, canvas, log } = make({ ...(off as object), initialTool: "rect" });
+    const { doodl, canvas, log } = make({ ...off, initialTool: "rect" });
     drag(canvas, [20, 20], [120, 90]);
     doodl.addShape({ id: "x", type: "rect", x: 200, y: 20, width: 20, height: 20, style: {} } as never);
     expect(doodl.getShapes()).toHaveLength(2);
@@ -198,7 +198,7 @@ describe.skipIf(!NEXT)("history: false (the facade)", () => {
 });
 
 describe("a touch the browser cancels during an open polygon", () => {
-  test("the facade keeps the polygon without that touch's vertex; the old class drops it", () => {
+  test("the polygon stays open, without that touch's vertex", () => {
     const { doodl, canvas } = make({ initialTool: "polygon" });
     const tap = (x: number, y: number): void => {
       canvas.dispatchEvent(pointerEvent("pointerdown", x, y));
@@ -210,20 +210,15 @@ describe("a touch the browser cancels during an open polygon", () => {
     canvas.dispatchEvent(pointerEvent("pointerdown", 200, 150));
     window.dispatchEvent(pointerEvent("pointercancel", 200, 150));
     expect(doodl.getShapes()).toEqual([]);
-    // the next tap is the third vertex on the facade, and it stays open: a touch polygon closes on a tap near
-    // its first vertex, not on its third tap; on the old class it starts a new polygon
+    // the next tap is the third vertex, and it stays open: a touch polygon closes on a tap near its first vertex,
+    // not on its third tap
     tap(120, 90);
     expect(doodl.getShapes()).toEqual([]);
-    // a fourth vertex, then a tap on the first closes it (facade). TODAY the old class has the stale-cursor
-    // bug: its new polygon (120,90), (20,90) closes on its third tap wherever it lands, because a touch never
-    // moves its cursor off the first click (its controller has 15 B of budget; it goes with the class at 6b)
+    // a fourth vertex, then a tap on the first closes it
     tap(20, 90);
     tap(22, 22);
-    expect(doodl.getShapes().map((s) => (s as unknown as { points: Point[] }).points)).toEqual(
-      byEngine(
-        [[{ x: 120, y: 90 }, { x: 20, y: 90 }, { x: 22, y: 22 }]],
-        [[{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }, { x: 20, y: 90 }]]
-      )
-    );
+    expect(doodl.getShapes().map((s) => (s as unknown as { points: Point[] }).points)).toEqual([
+      [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }, { x: 20, y: 90 }],
+    ]);
   });
 });

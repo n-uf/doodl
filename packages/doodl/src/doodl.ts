@@ -1,31 +1,51 @@
 /**
  * Doodl - Vanilla canvas drawing and annotation library
  *
- * A framework-agnostic drawing runtime that manages:
- * - Shape state (add, update, remove, selection)
- * - Drawing tools (rect, ellipse, polygon, freehand)
- * - Mouse/keyboard event handling (via MouseDriver)
- * - Canvas rendering with RAF
+ * `createDoodl` and the `Doodl` class: one canvas, its shapes, tools, keys, history and
+ * events. Works with any framework or none.
  *
- * Can be used with any framework or vanilla JS.
+ * `Doodl` is a facade. It runs on one `DocumentCore` (one page, `"main"`; not the whole
+ * `AnnotationDocument`, so this bundle has none of what only a host of several pages
+ * calls), one `PageView` on the canvas and one surface binding for the keys (none with
+ * `keyboard: false`). It keeps no shapes, selection or history of its own. The rules it
+ * follows are the council's (n-uf/doodl#95), listed in
+ * `__tests__/facade-parity/RULED.md`: events in one order (shapes, state, selection if it
+ * changed, history if it changed), `stateChange` once per committed change (a drag's
+ * release included), listeners isolated, undo by patches with the selection restored,
+ * host syncs that keep the selection of surviving marks, an untracked add that makes no
+ * step.
  */
 
-import type { KeyboardCommand, PingEffect, SelectionDriverOptions } from "./drivers";
-import {
-  HistoryDriver,
-  KeyboardDriver,
-  MouseDriver,
-  readState,
-  readStateJSON,
-  RenderDriver,
-  SelectionDriver,
-  SpatialIndex,
-} from "./drivers";
-import {
-  defaultColorForAnimation,
-  defaultDurationForAnimation,
-} from "./effects/activation-animation";
+import { DocumentCore, reportListenerError } from "./document/document-core";
+import { bindSurfaceKeys } from "./document/key-binding";
+import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
+import type { SelectionDriverOptions } from "./drivers/selection-driver";
+import { makeEnvelope, readState, readStateJSON } from "./drivers/state-format";
 import type { ActivationAnimationType } from "./effects/activation-animation";
+import { PageView } from "./page-view";
+import {
+  enforceShapeBounds,
+  filterPersistedShapes,
+  getShapeBounds,
+  type TextStyle,
+} from "./shapes";
+import { generateShapeId } from "./shapes/common/registry";
+import type { TextHighlightShape } from "./shapes/text-highlight";
+import { mergeWithExistingHighlights } from "./shapes/text-highlight";
+import type { CanvasDrawTool } from "./tools";
+import type {
+  DoodlPerformanceConfig,
+  DrawingState,
+  DrawShape,
+  DrawTool,
+  Point,
+  ShapeBehaviorPreset,
+  ShapeStyle,
+  ShapeUpdate,
+} from "./types";
+import { DEFAULT_SHAPE_STYLE } from "./types";
+import type { BoundsPolicy } from "./types/bounds-policy";
+import { isPersisted } from "./types/behavior";
 
 export type {
   ActivationAnimationFrame,
@@ -39,81 +59,9 @@ export {
   getActivationAnimationRenderer,
   registerActivationAnimation,
 } from "./effects/activation-animation";
-import {
-  createHighlightController,
-  createSelectController,
-  createTextController,
-  createTextHighlightController,
-  DEFAULT_TEXT_TOOL_STYLE,
-  EllipseController,
-  enforceShapeBounds,
-  SelectController,
-  extractShapeText,
-  filterPersistedShapes,
-  filterSelectableShapes,
-  filterTrackedShapes,
-  findTopmostShapeAtPoint,
-  FreehandController,
-  getShapeBounds,
-  isPointInShape,
-  mergeTextStyle,
-  PolygonController,
-  RectController,
-  shapeWantsCapturedText,
-  type TextStyle,
-} from "./shapes";
-import type {
-  ControllerAction,
-  ControllerContext,
-  DrawingController,
-} from "./shapes/common/controllers";
-import { drawnStrokeWidth } from "./shapes/common/dispatch";
-import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
-import type { TextHighlightShape } from "./shapes/text-highlight";
-import {
-  createTextHighlightShape,
-  DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  mergeWithExistingHighlights,
-  subtractFromExistingHighlights,
-} from "./shapes/text-highlight";
-import type {
-  Bounds,
-  DoodlPerformanceConfig,
-  DrawingState,
-  DrawModifiers,
-  DrawShape,
-  DrawTool,
-  Point,
-  ShapeStyle,
-  ShapeUpdate,
-} from "./types";
-import {
-  createPerformanceConfig,
-  DEFAULT_SHAPE_STYLE,
-  DRAWING_STATE_FORMAT,
-  DRAWING_STATE_VERSION,
-  generateShapeId,
-  SHAPE_VERSION,
-  TOOL_CONFIGS,
-} from "./types";
-import type { BoundsPolicy } from "./types/bounds-policy";
-import { isPersisted, isTracked } from "./types/behavior";
-import { touchActionFor } from "./drivers/touch-input";
-import {
-  createView,
-  hitToleranceUnits,
-  toMinStrokePx,
-  type View,
-} from "./view";
 
-/** Say so when loading a saved state left shapes out (`importJSON` reports it instead). */
-function warnDroppedShapes(dropped: number): void {
-  if (dropped > 0) {
-    console.warn(
-      `[Doodl] ${dropped} invalid shape${dropped === 1 ? "" : "s"} dropped while loading the state`
-    );
-  }
-}
+/** The one page of the facade's document. */
+const MAIN = "main";
 
 export interface DoodlOptions {
   /**
@@ -151,6 +99,24 @@ export interface DoodlOptions {
    * Pointer selection and programmatic `select()` still work.
    */
   readOnly?: boolean;
+  /**
+   * `false`: keep no undo history (a host with its own undo). Nothing is recorded,
+   * `undo()` and `redo()` do nothing and return false (but `undo()` still takes back
+   * the last point of an open polygon, and `historyChange` tells when one opens and
+   * ends), and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y are left to the page (not
+   * prevented). Read once, at creation. Default: a history of 50 steps.
+   */
+  history?: false;
+  /**
+   * The drawing tools that adjust the selection: with one of these active, a press on the
+   * selection's handles or on a selected, editable mark resizes or moves it, exactly as the
+   * Select tool would, and the tool stays active. With any other drawing tool, a press
+   * always draws, and the selection shows no handles. `[]`: every tool always draws.
+   * Read-only: no effect.
+   *
+   * @default ["rect", "ellipse", "polygon", "text"]
+   */
+  selectionAdjustingTools?: readonly CanvasDrawTool[];
   /**
    * Keyboard shortcuts (default: true): Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y,
    * Delete, Backspace and Escape. `false` attaches no key listener at all, so
@@ -221,10 +187,17 @@ export interface DoodlOptions {
   performanceConfig?: DoodlPerformanceConfig;
 }
 
+/**
+ * The events of one change fire after it is made and recorded, in this order:
+ * `shapesChange`, `stateChange`, `selectionChange` (if the selected ids changed),
+ * `historyChange` (if the history changed). Inside any handler the instance already shows
+ * the new state. A listener that throws stops no other one; its error is reported
+ * asynchronously.
+ */
 export interface DoodlEvents {
-  /** Fired when shapes change */
+  /** Fired when shapes change (during a drag: on every move) */
   shapesChange: (shapes: DrawShape[]) => void;
-  /** Fired when selection changes */
+  /** Fired when the ordered list of selected ids changes */
   selectionChange: (selectedIds: string[]) => void;
   /** Fired when tool changes */
   toolChange: (tool: DrawTool) => void;
@@ -232,7 +205,7 @@ export interface DoodlEvents {
   styleChange: (style: ShapeStyle) => void;
   /** Fired when the text style for new text changes (`setTextStyle`) */
   textStyleChange: (style: TextStyle) => void;
-  /** Fired on any state change */
+  /** Fired once per finished change of the shapes (a drag: at its release) */
   stateChange: (state: DrawingState) => void;
   /** Fired when history changes (undo/redo availability) */
   historyChange: (state: { canUndo: boolean; canRedo: boolean }) => void;
@@ -254,575 +227,167 @@ export interface PingOptions {
 }
 
 type EventName = keyof DoodlEvents;
-type EventCallback<T extends EventName> = DoodlEvents[T];
+type Listener = (arg: unknown) => void;
 
-// =============================================================================
-// DOODL
-// =============================================================================
+/** Say so when loading a saved state left shapes out (`importJSON` reports it too). */
+function warnDroppedShapes(dropped: number): void {
+  if (dropped > 0) {
+    console.warn(
+      `[Doodl] ${dropped} invalid shape${dropped === 1 ? "" : "s"} dropped while loading the state`
+    );
+  }
+}
+
+function hasOwnPageId(shape: object): boolean {
+  return Object.prototype.hasOwnProperty.call(shape, "pageId");
+}
+
+/** Where a mark keeps the `pageId` its host gave it (the document's own `pageId` is its page). */
+const HOST_PAGE = "__hostPageId";
+type HostPage = { [HOST_PAGE]?: unknown };
 
 export class Doodl {
-  // Canvas
-  private _canvas: HTMLCanvasElement;
-
-  // State
-  private _shapes: DrawShape[] = [];
-  private _selectedIds: Set<string> = new Set();
-  private _previewShape: DrawShape | null = null;
-  private _hoveredShapeId: string | null = null;
-
-  // Tool state
-  private _tool: DrawTool = "select";
-  private _style: ShapeStyle = { ...DEFAULT_SHAPE_STYLE };
-  private _textStyle: TextStyle = { ...DEFAULT_TEXT_TOOL_STYLE };
-
-  // Drawing controllers (runtime instances)
-  private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
-
-  // Drivers
-  private _mouseDriver: MouseDriver;
-  /** Null with the `keyboard: false` option: no key listener at all */
-  private _keyboardDriver: KeyboardDriver | null;
-  private _renderDriver: RenderDriver;
-  private _historyDriver: HistoryDriver<DrawShape[]>;
-  private _selectionDriver: SelectionDriver | null = null;
-  /** A pointer drag is in progress: its changes become one undo step at the end */
-  private _dragging = false;
-  /** The tracked shapes before the drag changed any; null until it does */
-  private _dragBase: DrawShape[] | null = null;
-  /** Each shape the drag touched, as it was before (to put back on cancel) */
-  private _dragOrig = new Map<string, DrawShape>();
-  private _modifiers: DrawModifiers = { shift: false, ctrl: false, alt: false };
-
-  // Performance optimization
-  private _spatialIndex: SpatialIndex<DrawShape>;
-
-  // Text layer reference (for text extraction on shape creation/update)
-  private _textLayer: HTMLElement | null = null;
-
-  // Options
-  private _readOnly: boolean;
-  /** Touch and pen input is on (the `touch` option) */
-  private _touch: boolean;
-  private _enablePing: boolean;
-  private _defaultActivationAnimation: ActivationAnimationType;
-  /** Scale, size, DPR cap, `minStrokePx` and hit tolerance (shared with the drivers) */
-  private _view: View;
-  private _selectionOptions: Omit<SelectionDriverOptions, "scale" | "touch">;
+  private _doc: DocumentCore;
+  private _view: PageView;
+  private _unbindKeys: (() => void) | null;
+  private _off: (() => void)[] = [];
+  private _listeners = new Map<EventName, Set<Listener>>();
   private _mergeHighlights: boolean;
-  private _boundsPolicy: BoundsPolicy;
-
-  // Ephemeral visual effects
-  private _pingEffects: Map<string, PingEffect> = new Map();
-
-  // Events
-  private _listeners: Map<EventName, Set<EventCallback<EventName>>> = new Map();
+  /** A Select drag showed its working copies (`shapesChange` per move): a cancel puts them back. */
+  private _dragShown = false;
+  /** What a document mark went out as, so an unchanged mark stays the same object */
+  private _hosts = new WeakMap<DocShape, DrawShape>();
 
   constructor(canvas: HTMLCanvasElement, options: DoodlOptions = {}) {
-    this._canvas = canvas;
-
-    // Apply options
-    // Opening a saved state validates and migrates it but never applies the
-    // bounds policy. The option stays lenient, as it always was: a missing or
-    // unusable `shapes` is an empty canvas. Only a state from a newer doodl
-    // throws StateError.
-    if (options.initialState) {
-      const { state, dropped } = readState(options.initialState, {
-        lenient: true,
-      });
-      this._shapes = state.shapes;
-      warnDroppedShapes(dropped);
-    } else {
-      this._shapes = [];
-    }
-    this._tool = options.initialTool ?? "select";
-    this._style = options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE };
-    this._textStyle = mergeTextStyle(
-      DEFAULT_TEXT_TOOL_STYLE,
-      options.initialTextStyle
-    );
-    this._readOnly = options.readOnly ?? false;
-    this._touch = options.touch !== false;
-    this._enablePing = options.enablePing ?? true;
-    this._defaultActivationAnimation =
-      options.defaultActivationAnimation ?? "ping";
-    this._selectionOptions = options.selectionOptions ?? {};
+    const readOnly = options.readOnly ?? false;
     this._mergeHighlights = options.mergeHighlights ?? true;
-    this._boundsPolicy = options.boundsPolicy ?? "constrain";
-
-    // readOnly is selection-only — keep pointer/keyboard attached for select.
-    if (this._readOnly && this._tool !== "select") {
-      this._tool = "select";
-    }
-    // A tool chosen at creation gets its cursor too (a tool change sets it; Select is left to the host's own).
-    if (this._tool !== "select") this._updateCursor();
-
-    // Create drawing controllers
-    this._controllers = {
-      select: createSelectController(),
-      rect: new RectController(),
-      ellipse: new EllipseController(),
-      polygon: new PolygonController(),
-      freehand: new FreehandController(),
-      highlight: createHighlightController(),
-      text: createTextController({ getTextStyle: () => this._textStyle }),
-      "text-highlight": createTextHighlightController(),
-      "text-unhighlight": createTextHighlightController(), // Same controller, different handling
-    };
-
-    // Resolve performance config with defaults
-    const perfConfig = createPerformanceConfig(options.performanceConfig);
-
-    // The one view the render and mouse drivers read; the render driver
-    // records the logical size in it
-    this._view = createView({
+    const doc = new DocumentCore({
+      tool: readOnly ? "select" : (options.initialTool ?? "select"),
+      style: options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE },
+      textStyle: options.initialTextStyle,
+      selectionAdjustingTools: options.selectionAdjustingTools,
+      readOnly,
+      history: options.history === false ? false : { maxEntries: 50 },
+    });
+    this._doc = doc;
+    this._view = new PageView(doc, MAIN, canvas, {
       scale: options.scale,
-      minStrokePx: toMinStrokePx(options.minStrokePx),
-      maxDevicePixelRatio: perfConfig.rendering.maxDevicePixelRatio,
+      minStrokePx: options.minStrokePx,
+      textLayer: options.textLayer,
+      backgroundColor: options.backgroundColor,
+      performanceConfig: options.performanceConfig,
+      selectionOptions: options.selectionOptions,
+      mergeHighlights: options.mergeHighlights,
+      clampInput: options.clampInput,
+      boundsPolicy: options.boundsPolicy,
+      touch: options.touch,
+      enablePing: options.enablePing,
+      defaultActivationAnimation: options.defaultActivationAnimation,
+      // the page follows the canvas (size / scale)
+      syncPageSize: true,
+      onBeforePress: options.onBeforePress,
+      onDragPreview: () => {
+        this._dragShown = true;
+        this._emitShapes();
+      },
     });
 
-    // Create render driver with rendering quality config
-    this._renderDriver = new RenderDriver(
-      canvas,
-      {
-        getShapes: () => this._shapes,
-        getSelectedIds: () => this._selectedIds,
-        getPreviewShape: () => this._previewShape,
-        getEditState: () => this._getEditState(),
-        getPingEffects: () => this._getActivePingEffects(),
-        isReadOnly: () => this._readOnly,
-      },
-      {
-        backgroundColor: options.backgroundColor ?? "transparent",
-        view: this._view,
-        useDirtyRects: perfConfig.useDirtyRects,
-        rendering: perfConfig.rendering,
-      }
-    );
-
-    // Create mouse driver (always enabled — readOnly gates mutations, not select)
-    this._mouseDriver = new MouseDriver(
-      canvas,
-      {
-        onPress: options.onBeforePress,
-        onStart: this._handleMouseStart.bind(this),
-        onMove: this._handleMouseMove.bind(this),
-        onEnd: this._handleMouseEnd.bind(this),
-        onDblClick: this._handleDblClick.bind(this),
-        onHover: this._handleMouseHover.bind(this),
-        // The browser took a touch or pen gesture (or the system did)
-        onCancel: this._cancelCurrentOperation.bind(this),
-      },
-      {
-        // The size the render driver recorded in the view, not canvas.width /
-        // dpr: the buffer is Math.round(logical * dpr), inexact at fractional
-        // ratios.
-        view: this._view,
-        disabled: false,
-        clamp: options.clampInput ?? true,
-        ownsTouch: this._touch ? this._ownsTouch.bind(this) : undefined,
-      }
-    );
-    this._updateTouchAction();
-
-    // Create keyboard driver (Escape still useful in readOnly; mutations gated)
-    // (`keyboard: false` attaches nothing.) It acts only on keys aimed at the
-    // canvas, the page itself or the canvas's container, never on the host
-    // page's own focused elements.
-    this._keyboardDriver =
-      options.keyboard === false
-        ? null
-        : new KeyboardDriver(
-            {
-              onCommand: this._handleKeyboardCommand.bind(this),
-              onModifiersChange: (modifiers) => {
-                this._modifiers = modifiers;
-              },
-            },
-            {
-              disabled: false,
-              surface: canvas,
-              // Escape cancels a gesture under way wherever focus is (a
-              // toolbar button the user just clicked keeps it)
-              isBusy: () => this._gestureInProgress(),
-            }
-          );
-
-    // Create history driver
-    this._historyDriver = new HistoryDriver<DrawShape[]>();
-    this._historyDriver.setOnChange((state) => {
-      this._emit("historyChange", {
-        canUndo: state.canUndo,
-        canRedo: state.canRedo,
-      });
-    });
-
-    // Create spatial index for O(log n) hit testing
-    // A stroke reaches half its drawn width past the geometry, so the indexed
-    // bounds grow by that. The drawn width depends on the scale (screen-space
-    // strokes, the `minStrokePx` floor), so `setScale` rebuilds the index.
-    this._spatialIndex = new SpatialIndex<DrawShape>(
-      (shape) => {
-        const bounds = getShapeBounds(
-          shape,
-          this._renderDriver.getMeasureContext()
-        );
-        const stroked =
-          shape.style.stroke !== undefined && shape.style.stroke !== "none";
-        if (!stroked) return bounds;
-        const half = drawnStrokeWidth(shape, this._view) / 2;
-        if (!(half > 0)) return bounds;
-        return {
-          x: bounds.x - half,
-          y: bounds.y - half,
-          width: bounds.width + half * 2,
-          height: bounds.height + half * 2,
-        };
-      },
-      { cellSize: 100 }
-    );
-    // Initialize with any initial shapes
-    if (this._shapes.length > 0) {
-      this._spatialIndex.rebuild(this._shapes);
+    // Opening a saved state validates and migrates it but never applies the bounds
+    // policy; the option stays lenient (a missing `shapes` is an empty canvas). Only a
+    // state from a newer doodl throws StateError.
+    if (options.initialState) {
+      const { state, dropped } = readState(options.initialState, { lenient: true });
+      warnDroppedShapes(dropped);
+      this._load(state.shapes);
     }
 
-    // Store text layer and create selection driver if provided
-    if (options.textLayer) {
-      this._textLayer = options.textLayer;
-      this._createSelectionDriver(options.textLayer);
-    }
+    this._off.push(
+      doc.on("shapesChange", () => this._emitShapes()),
+      doc.on("change", () => this._emitStateChange()),
+      doc.on("selectionChange", (e) => this._emit("selectionChange", [...e.ids])),
+      doc.on("historyChange", (h) =>
+        this._emit("historyChange", { canUndo: h.canUndo, canRedo: h.canRedo })
+      ),
+      doc.on("toolChange", (tool) => this._emit("toolChange", tool)),
+      doc.on("styleChange", (style) => this._emit("styleChange", style)),
+      doc.on("textStyleChange", () => this._emit("textStyleChange", this.getTextStyle())),
+      doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason))
+    );
+
+    // Keys: the surface rule on this canvas, with the key arbiter (a press on the canvas
+    // marks it). `keyboard: false` binds nothing at all.
+    this._unbindKeys = options.keyboard === false ? null : bindSurfaceKeys(doc, canvas);
   }
 
-  // ===========================================================================
-  // SELECTION DRIVER (for text-highlight tool)
-  // ===========================================================================
-
-  private _createSelectionDriver(textLayer: HTMLElement): void {
-    this._selectionDriver = new SelectionDriver(
-      this._canvas,
-      textLayer,
-      {
-        onSelectionStart: () => {
-          // Could emit event or update preview
-        },
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Parameter prefixed with _ is intentionally unused
-        onSelectionChange: (rects, _text) => {
-          // Update preview during selection
-          if (rects.length > 0) {
-            const isEraser = this._tool === "text-unhighlight";
-            this._previewShape = {
-              id: "preview-text-highlight",
-              type: "text-highlight",
-              rects,
-              text: "",
-              style: {
-                ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
-                fill: isEraser
-                  ? "#ff6b6b"
-                  : (DEFAULT_TEXT_HIGHLIGHT_STYLE.fill ?? "#FFEB3B"),
-                fillOpacity:
-                  (DEFAULT_TEXT_HIGHLIGHT_STYLE.fillOpacity ?? 0.4) * 0.7,
-              },
-            } as DrawShape;
-            this._requestRender();
-          }
-        },
-        onSelectionEnd: (rects, text) => {
-          if (rects.length === 0) {
-            this._previewShape = null;
-            this._requestRender();
-            return;
-          }
-
-          if (this._tool === "text-unhighlight") {
-            // Eraser mode: subtract from existing highlights
-            this._applyTextUnhighlight(rects);
-          } else {
-            // Highlight mode: add new highlight
-            const shape = createTextHighlightShape(
-              rects,
-              text,
-              DEFAULT_TEXT_HIGHLIGHT_STYLE
-            );
-            this._addShape(shape);
-          }
-
-          this._previewShape = null;
-          this._requestRender();
-        },
-        onSelectionCancel: () => {
-          this._previewShape = null;
-          this._requestRender();
-        },
-      },
-      {
-        scale: this._view.scale,
-        mergeHighlights: this._mergeHighlights,
-        ...this._selectionOptions,
-        touch: this._touch,
-      }
-    );
-  }
-
-  /**
-   * Apply text unhighlight (eraser) operation
-   */
-  private _applyTextUnhighlight(eraserRects: Bounds[]): void {
-    const existingHighlights = this._shapes.filter(
-      (s): s is TextHighlightShape => s.type === "text-highlight"
-    );
-
-    if (existingHighlights.length === 0) {
-      return; // Nothing to erase
+  /** A drag that showed its working copies and was cancelled: the shapes went back. */
+  private _onGestureChange(info: GestureInfo | null, reason?: GestureEndReason): void {
+    if (info) return;
+    const shown = this._dragShown;
+    this._dragShown = false;
+    if (shown && reason === "cancel") {
+      this._emitShapes();
+      this._emitStateChange();
     }
-
-    // Each piece left reads the whole words its rects still cover.
-    const layer = this._textLayer;
-    const result = subtractFromExistingHighlights(
-      eraserRects,
-      existingHighlights,
-      {
-        textOf: layer
-          ? (rects) =>
-              extractWordsFromBounds(
-                layer,
-                rects,
-                this._view.scale,
-                undefined,
-                true
-              )
-          : undefined,
-      }
-    );
-
-    // Check if any changes were made
-    if (
-      result.removedIds.length === 0 &&
-      result.modifiedShapes.length === 0 &&
-      result.splitShapes.length === 0
-    ) {
-      return; // No changes
-    }
-
-    // Push undo state
-    this._pushUndo();
-
-    // Remove fully erased shapes
-    if (result.removedIds.length > 0) {
-      this._shapes = this._shapes.filter(
-        (s) => !result.removedIds.includes(s.id)
-      );
-    }
-
-    // Update modified shapes
-    if (result.modifiedShapes.length > 0) {
-      const modifiedMap = new Map(result.modifiedShapes.map((s) => [s.id, s]));
-      this._shapes = this._shapes.map(
-        (s) => (modifiedMap.get(s.id) as DrawShape) ?? s
-      );
-    }
-
-    // Add split shapes
-    if (result.splitShapes.length > 0) {
-      this._shapes = [...this._shapes, ...result.splitShapes];
-    }
-
-    this._emit("shapesChange", this._shapes);
-    this._emitStateChange();
   }
 
   // ===========================================================================
   // LIFECYCLE
   // ===========================================================================
 
-  /**
-   * Destroy and cleanup resources
-   */
+  /** Destroy and clean up: listeners, keys, the view. */
   destroy(): void {
-    this._mouseDriver.destroy();
-    if (this._touch) this._canvas.style.touchAction = "";
-    this._keyboardDriver?.destroy();
-    this._renderDriver.destroy();
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
     this._listeners.clear();
+    for (const off of this._off) off();
+    this._off = [];
+    this._unbindKeys?.();
+    this._unbindKeys = null;
+    this._view.destroy();
   }
 
   // ===========================================================================
-  // RENDERING
+  // SHAPES IN AND OUT
   // ===========================================================================
 
-  private _requestRender(): void {
-    this._renderDriver.requestRender();
+  /**
+   * A host shape as the document stores it. The document tags every mark with its own
+   * page; the host's `pageId` (a facade has one page, and loads ignore the field) rides
+   * in the mark under `HOST_PAGE`, so it is saved, undone and redone with the mark, and
+   * what goes out is what came in. A `pageId` of `undefined` is no `pageId`.
+   */
+  private _in(shape: DrawShape): DrawShape {
+    if (!hasOwnPageId(shape)) return shape;
+    const { pageId, ...bare } = shape;
+    return (pageId === undefined ? bare : { ...bare, [HOST_PAGE]: pageId }) as DrawShape;
   }
 
   /**
-   * Mark a shape as dirty for partial re-rendering
+   * A document mark as the host sees it: the document's page tag out, the host's back.
+   * The document replaces a mark's object when the mark changes, so a mark that did not
+   * change goes out as the same object each time, whatever else changed: a host can
+   * compare shapes by identity (a memoized list), and a text's remembered width stays.
    */
-  private _markShapeDirty(shapeOrId: DrawShape | string): void {
-    const shape =
-      typeof shapeOrId === "string"
-        ? this._shapes.find((s) => s.id === shapeOrId)
-        : shapeOrId;
-
-    if (shape) {
-      this._renderDriver.markShapeDirty(shape);
+  private _toHost(shape: DocShape): DrawShape {
+    let host = this._hosts.get(shape);
+    if (!host) {
+      const { pageId: _page, [HOST_PAGE]: hostPage, ...bare } = shape as DocShape & HostPage;
+      host = (hostPage === undefined ? bare : { ...bare, pageId: hostPage }) as DrawShape;
+      this._hosts.set(shape, host);
     }
+    return host;
   }
 
-  /**
-   * Mark multiple shapes as dirty for partial re-rendering
-   */
-  private _markShapesDirty(shapes: DrawShape[]): void {
-    for (const shape of shapes) {
-      this._renderDriver.markShapeDirty(shape);
-    }
+  /** Canvas size in shape coordinates, for the bounds policy. */
+  private _bounds(): { width: number; height: number } {
+    return this._view.getPageSize();
   }
 
-  /**
-   * Force full canvas redraw
-   */
-  private _forceFullRedraw(): void {
-    this._renderDriver.forceFullRedraw();
-  }
-
-  // ===========================================================================
-  // MOUSE HANDLERS (called by MouseDriver) - Unified dispatch
-  // ===========================================================================
-
-  private _getControllerContext(): ControllerContext<DrawShape> {
-    // Filter to selectable shapes for hit testing
-    const selectableShapes = filterSelectableShapes(this._shapes);
-    // eslint-disable-next-line @typescript-eslint/no-this-alias -- `scale` below is a getter
-    const doodl = this;
-
-    return {
-      shapes: this._shapes,
-      selectedIds: Array.from(this._selectedIds),
-      getShape: (id) => this._shapes.find((s) => s.id === id),
-      // Use spatial index for faster hit testing when enabled
-      findShapeAtPoint: (p) => this._findShapeAtPointOptimized(p, selectableShapes),
-      // Text extent is measured on the canvas, so selection and resize agree
-      // with what is drawn.
-      ctx: this._renderDriver.getMeasureContext(),
-      // Read live: a controller keeps its context between pointer events, and
-      // the scale can change in between
-      get scale() {
-        return doodl._view.scale;
-      },
-    };
-  }
-
-  /**
-   * Find shape at point using spatial index for O(log n) performance
-   */
-  private _findShapeAtPointOptimized(
-    point: Point,
-    selectableShapes: DrawShape[]
-  ): DrawShape | null {
-    if (this._spatialIndex.size === 0) {
-      // Fallback to linear scan
-      return findTopmostShapeAtPoint(
-        point,
-        selectableShapes,
-        hitToleranceUnits(this._view),
-        this._renderDriver.getMeasureContext(),
-        this._view
-      );
-    }
-
-    // Get candidates from spatial index. The indexed bounds include the drawn
-    // stroke width; a click is also hit by the tolerance outside them, so the
-    // query reaches that far.
-    const candidates = this._spatialIndex.queryPoint(
-      point,
-      hitToleranceUnits(this._view)
-    );
-    if (candidates.length === 0) {
-      return null;
-    }
-
-    // Filter candidates to only selectable ones
-    const selectableIds = new Set(selectableShapes.map((s) => s.id));
-    const selectableCandidates = candidates.filter((c) =>
-      selectableIds.has(c.id)
-    );
-
-    if (selectableCandidates.length === 0) {
-      return null;
-    }
-
-    // Do precise hit testing on candidates (topmost first)
-    // Sort by shape order to get topmost (candidates might not preserve order)
-    const candidateIds = new Set(selectableCandidates.map((c) => c.id));
-    const orderedCandidates = selectableShapes.filter((s) =>
-      candidateIds.has(s.id)
-    );
-
-    // Find topmost shape at point (iterate from end)
-    for (let i = orderedCandidates.length - 1; i >= 0; i--) {
-      const shape = orderedCandidates[i]!;
-      if (
-        isPointInShape(
-          point,
-          shape,
-          hitToleranceUnits(this._view),
-          this._renderDriver.getMeasureContext(),
-          this._view
-        )
-      ) {
-        return shape;
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Get edit state from select controller (if in edit mode)
-   * Converts controller-specific state to generic ShapeEditState
-   */
-  private _getEditState(): import("./shapes").ShapeEditState | null {
-    const selectController = this._controllers["select"];
-    if (
-      selectController &&
-      "getVertexEditState" in selectController &&
-      typeof selectController.getVertexEditState === "function"
-    ) {
-      const vertexState = selectController.getVertexEditState();
-      if (vertexState) {
-        // Convert to generic ShapeEditState
-        return {
-          shapeId: vertexState.shapeId,
-          mode: "vertex",
-          data: vertexState,
-        };
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Canvas size in shape coordinates, for the bounds policy. Read from the
-   * size the render driver recorded (CSS pixels), not from canvas.width: the
-   * buffer is physical (Math.round(logical * dpr)), so it is DPR times too
-   * large, and at a fractional ratio dividing it back gives 400.8 for 401.
-   */
-  private _getLogicalBounds(): { width: number; height: number } {
-    const { width, height, scale } = this._view;
-    return { width: width / scale, height: height / scale };
-  }
-
-  /**
-   * The shape under the bounds policy, or null (with a warning) when rejected.
-   * Uses LOGICAL bounds (not pixel bounds): shapes are stored in logical
-   * coordinates, so the bounds must match.
-   */
+  /** The shape under the bounds policy, or null (with a warning) when rejected. */
   private _enforce(shape: DrawShape, rejected: string): DrawShape | null {
     const result = enforceShapeBounds(
       shape,
-      this._getLogicalBounds(),
-      this._boundsPolicy,
-      this._renderDriver.getMeasureContext()
+      this._bounds(),
+      this._view.getBoundsPolicy(),
+      this._view.getMeasureContext()
     );
     if (result.status === "rejected") {
       console.warn(`[Doodl] ${rejected}`, result.reason);
@@ -831,415 +396,21 @@ export class Doodl {
     return result.shape;
   }
 
-  private _applyAction(action: ControllerAction<DrawShape>): void {
-    // Selection-only: allow selection changes, ignore draw/transform mutations
-    if (this._readOnly) {
-      if (action.setSelection) {
-        this._setSelection(action.setSelection);
-      }
-      return;
-    }
-
-    if (action.addShape) {
-      const shape = this._enforce(action.addShape, "Shape rejected:");
-      if (shape) this._addShape(shape);
-    }
-    if (action.setSelection) {
-      this._setSelection(action.setSelection);
-    }
-    if (action.updateShapes) {
-      const enforcedShapes = action.updateShapes
-        .map((shape) => this._enforce(shape, "Shape update rejected:"))
-        .filter((s): s is DrawShape => s !== null);
-
-      if (enforcedShapes.length > 0) {
-        this._updateShapes(enforcedShapes);
-      }
-    }
-    if (action.preview !== undefined) {
-      this._previewShape = action.preview;
-    }
-    if (action.clearPreview) {
-      this._previewShape = null;
-    }
-  }
-
-  private _updateShapes(updates: DrawShape[]): void {
-    const current = new Map(this._shapes.map((s) => [s.id, s]));
-    // A shape that is no longer on the canvas (deleted mid-drag) is skipped
-    const shapes = updates.filter((s) => current.has(s.id));
-
-    // Mark old bounds as dirty before update
-    for (const shape of shapes) {
-      this._markShapeDirty(current.get(shape.id)!);
-    }
-
-    // Re-extract text for updated geometric shapes (position may have changed)
-    const processedShapes = shapes.map((shape) => {
-      if (this._textLayer && shapeWantsCapturedText(shape)) {
-        return this._extractAndStoreText(shape);
-      }
-      return shape;
-    });
-
-    // An update that changes no tracked shape is no undo step. A drag keeps
-    // its first pre-change snapshot and pushes it once, at the end.
-    const dragging = this._dragging;
-    if (dragging) {
-      for (const s of shapes) {
-        if (!this._dragOrig.has(s.id)) this._dragOrig.set(s.id, current.get(s.id)!);
-      }
-    }
-    if (
-      !this._dragBase &&
-      processedShapes.some((s) => {
-        const old = current.get(s.id)!;
-        return isTracked(old.behavior) && JSON.stringify(s) !== JSON.stringify(old);
-      })
-    ) {
-      if (dragging) this._dragBase = this._createSnapshot();
-      else this._pushUndo();
-    }
-
-    const updateMap = new Map(processedShapes.map((s) => [s.id, s]));
-    this._shapes = this._shapes.map((s) => updateMap.get(s.id) ?? s);
-
-    // Update spatial index for modified shapes
-    for (const shape of processedShapes) {
-      this._spatialIndex.upsert(shape);
-    }
-
-    // Mark new bounds as dirty after update
-    this._markShapesDirty(processedShapes);
-
-    this._emit("shapesChange", this._shapes);
-  }
-
-  private _handleMouseStart(point: Point, modifiers: DrawModifiers): void {
-    this._modifiers = modifiers;
-    // readOnly: only the select tool may handle pointer input
-    const tool = this._readOnly ? "select" : this._tool;
-    const config = TOOL_CONFIGS[tool];
-    const controller = this._controllers[tool];
-    if (!controller) return; // Tool not supported
-    const style = config?.styleOverride ?? this._style;
-    const context = this._getControllerContext();
-
-    // A mouseup that never came leaves its drag open: it ends here
-    this._endDrag(true);
-    this._dragging = true;
-    const action = controller.onStart(point, style, modifiers, context);
-    this._applyAction(action);
-    this._requestRender();
-  }
-
-  private _handleMouseMove(point: Point, modifiers: DrawModifiers): void {
-    this._modifiers = modifiers;
-    const controller = this._controllers[this._tool];
-    if (!controller) return;
-
-    const action = controller.onMove(point, modifiers);
-    this._applyAction(action);
-    this._requestRender();
-  }
-
-  private _handleMouseEnd(_point: Point, modifiers: DrawModifiers): void {
-    this._modifiers = modifiers;
-    const controller = this._controllers[this._tool];
-    if (!controller) return;
-
-    const action = controller.onEnd();
-    this._applyAction(action);
-    this._endDrag(true);
-    this._requestRender();
-  }
-
-  private _handleDblClick(point: Point, modifiers: DrawModifiers): void {
-    this._modifiers = modifiers;
-    const controller = this._controllers[this._tool];
-    if (!controller) return;
-
-    // Check for onDblClick handler
-    if (controller.onDblClick) {
-      // Pass point and context for advanced controllers (e.g., vertex editing)
-      const context = this._getControllerContext();
-      const action = controller.onDblClick(point, modifiers, context);
-      this._applyAction(action);
-      this._requestRender();
-    }
+  private _page(): readonly DocShape[] {
+    return this._doc.getPageShapes(MAIN);
   }
 
   /**
-   * Handle mouse hover (movement when not dragging)
-   * Used for multi-click tools like polygon that need cursor tracking between clicks
+   * Load a saved state's shapes: they replace the persisted shapes only, and the
+   * temporary ones stay (a loaded shape wins over a temporary one with its id). One
+   * host sync: no step, no bounds policy, the `pageId` a shape carries kept as given.
    */
-  private _handleMouseHover(point: Point, modifiers: DrawModifiers): void {
-    this._modifiers = modifiers;
-    const controller = this._controllers[this._tool];
-
-    // Track hover state for dirty rect optimization (if select tool)
-    if (this._tool === "select") {
-      const selectableShapes = filterSelectableShapes(this._shapes);
-      const hoveredShape = findTopmostShapeAtPoint(
-        point,
-        selectableShapes,
-        hitToleranceUnits(this._view),
-        this._renderDriver.getMeasureContext(),
-        this._view
-      );
-
-      // Mark old and new hover shapes as dirty
-      if (this._hoveredShapeId && this._hoveredShapeId !== hoveredShape?.id) {
-        this._markShapeDirty(this._hoveredShapeId);
-      }
-      if (hoveredShape && hoveredShape.id !== this._hoveredShapeId) {
-        this._markShapeDirty(hoveredShape);
-      }
-
-      this._hoveredShapeId = hoveredShape?.id ?? null;
-    }
-
-    // Forward hover to controller's onMove for preview updates
-    // This enables rubber-band preview for multi-click tools like polygon
-    const action = controller.onMove(point, modifiers);
-    this._applyAction(action);
-    this._requestRender();
+  private _load(loaded: DrawShape[]): void {
+    this._view.remeasureText();
+    const ids = new Set(loaded.map((s) => s.id));
+    const kept = this._page().filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
+    this._doc.setPageShapes(MAIN, [...loaded.map((s) => this._in(s)), ...kept]);
   }
-
-  // ===========================================================================
-  // KEYBOARD HANDLER (called by KeyboardDriver)
-  // ===========================================================================
-
-  /**
-   * Returns true when the command acted, so the KeyboardDriver cancels the
-   * browser's default for the key. False leaves the key to the page.
-   */
-  private _handleKeyboardCommand(command: KeyboardCommand): boolean {
-    switch (command) {
-      case "undo":
-        // undo() is false when readOnly or there is nothing to undo
-        return this.undo();
-      case "redo":
-        return this.redo();
-      case "delete":
-        if (this._readOnly) return false;
-        // First try controller's onKeyDown (e.g., vertex deletion)
-        if (this._delegateKeyToController("Delete")) {
-          return true;
-        }
-        // Fallback: delete selected shapes
-        if (this._selectedIds.size > 0) {
-          this.deleteSelected();
-          return true;
-        }
-        return false;
-      case "escape": {
-        // First try controller's onKeyDown
-        if (this._delegateKeyToController("Escape")) {
-          return true;
-        }
-        // Fallback: cancel current operation (also in readOnly). Escape is
-        // ours only when it cancelled a gesture (a pointer press, a drag) or
-        // a preview (a polygon under way). Otherwise it belongs to the page
-        // (a dialog, a menu, the studio's own panels), so we report false and
-        // the driver leaves the event alone. A selection is never cleared by
-        // Escape: every mounted instance gets the key.
-        const gesture = this._gestureInProgress();
-        this._cancelCurrentOperation();
-        return gesture;
-      }
-    }
-  }
-
-  /** A pointer press or drag, or a preview (a polygon under way), is running */
-  private _gestureInProgress(): boolean {
-    return (
-      this._mouseDriver.isActive() ||
-      this._dragging ||
-      this._previewShape !== null
-    );
-  }
-
-  /**
-   * Delegate key press to current controller
-   * Returns true if controller handled the key
-   */
-  private _delegateKeyToController(key: string): boolean {
-    const controller = this._controllers[this._tool];
-    if (!controller?.onKeyDown) {
-      return false;
-    }
-
-    const context = this._getControllerContext();
-    const action = controller.onKeyDown(key, this._modifiers, context);
-
-    // Check if action has any meaningful response
-    const hasAction =
-      action.addShape !== undefined ||
-      action.setSelection !== undefined ||
-      action.updateShapes !== undefined ||
-      action.preview !== undefined ||
-      action.clearPreview !== undefined;
-
-    if (hasAction) {
-      this._applyAction(action);
-      this._requestRender();
-      return true;
-    }
-
-    return false;
-  }
-
-  private _cancelCurrentOperation(): void {
-    // Cancel all controllers
-    for (const tool of Object.keys(this._controllers) as DrawTool[]) {
-      this._controllers[tool]?.onCancel();
-    }
-    this._previewShape = null;
-    this._mouseDriver.cancel();
-    // A cancelled drag puts each shape it touched back and leaves no step
-    const orig = this._dragOrig;
-    if (orig.size) {
-      this._shapes = this._shapes.map((s) => orig.get(s.id) ?? s);
-      this._spatialIndex.rebuild(this._shapes);
-      this._forceFullRedraw();
-      this._emit("shapesChange", this._shapes);
-      this._emitStateChange();
-    }
-    this._endDrag(false);
-    this._requestRender();
-  }
-
-  /** End the drag; its changes become one undo step when `commit` */
-  private _endDrag(commit: boolean): void {
-    if (commit) this._flushDrag();
-    this._dragging = false;
-    this._dragBase = null;
-    this._dragOrig.clear();
-  }
-
-  /** Settle the changes a drag made so far as an undo step */
-  private _flushDrag(): void {
-    if (this._dragBase) {
-      this._historyDriver.push(this._dragBase);
-      this._dragBase = null;
-      this._dragOrig.clear();
-    }
-  }
-
-  // ===========================================================================
-  // HISTORY OPERATIONS
-  // ===========================================================================
-
-  private _pushUndo(): void {
-    // A drag's step comes first: its snapshot is older than this one
-    this._flushDrag();
-    this._historyDriver.push(this._createSnapshot());
-  }
-
-  private _createSnapshot(): DrawShape[] {
-    // Only include tracked shapes in snapshot
-    const trackedShapes = filterTrackedShapes(this._shapes);
-    return trackedShapes.map((s) => ({ ...s }));
-  }
-
-  // ===========================================================================
-  // SHAPE OPERATIONS
-  // ===========================================================================
-
-  private _addShape(shape: DrawShape, pushHistory = true): void {
-    let finalShape = shape;
-    let shapesToRemove: string[] = [];
-
-    // Extract and store text for geometric shapes (like text-highlight does)
-    // This provides fallback text when DOM extraction fails (e.g., during zoom)
-    if (this._textLayer && shapeWantsCapturedText(shape)) {
-      finalShape =this._extractAndStoreText(finalShape);
-    }
-
-    // Inter-shape merge for text-highlight when enabled
-    if (this._mergeHighlights && finalShape.type === "text-highlight") {
-      const existingHighlights = this._shapes.filter(
-        (s): s is TextHighlightShape => s.type === "text-highlight"
-      );
-
-      if (existingHighlights.length > 0) {
-        const result = mergeWithExistingHighlights(
-          finalShape as TextHighlightShape,
-          existingHighlights
-        );
-        finalShape = result.shape;
-        shapesToRemove = result.mergedIds;
-      }
-    }
-
-    if (pushHistory) this._pushUndo();
-
-    // Mark merged shapes as dirty before removal (they need to be redrawn as empty)
-    if (shapesToRemove.length > 0) {
-      for (const id of shapesToRemove) {
-        this._markShapeDirty(id);
-        this._spatialIndex.remove(id);
-      }
-      this._shapes = this._shapes.filter((s) => !shapesToRemove.includes(s.id));
-    }
-
-    this._shapes = [...this._shapes, finalShape];
-
-    // Update spatial index
-    this._spatialIndex.upsert(finalShape);
-
-    // Mark new shape as dirty
-    this._markShapeDirty(finalShape);
-
-    this._emit("shapesChange", this._shapes);
-    this._emitStateChange();
-  }
-
-  /**
-   * Extract text from shape bounds and store in shape.text property
-   *
-   * Always updates text when DOM extraction is attempted, even if result is empty.
-   * Empty text is a valid signal (shape is over a blank zone).
-   */
-  private _extractAndStoreText(shape: DrawShape): DrawShape {
-    if (!this._textLayer) return shape;
-
-    const extracted = extractShapeText(shape, {
-      textLayer: this._textLayer,
-      scale: this._view.scale,
-    });
-
-    // Always update text when extraction was attempted via DOM
-    // Empty string is valid (shape over blank zone)
-    if (extracted.source === "dom-intersection") {
-      return { ...shape, text: extracted.content };
-    }
-
-    return shape;
-  }
-
-  private _setSelection(ids: string[]): void {
-    // Mark old selection as dirty
-    for (const id of this._selectedIds) {
-      this._markShapeDirty(id);
-    }
-
-    // Update selection
-    this._selectedIds = new Set(ids);
-
-    // Mark new selection as dirty
-    for (const id of ids) {
-      this._markShapeDirty(id);
-    }
-
-    this._emit("selectionChange", ids);
-    this._requestRender();
-  }
-
-  // ===========================================================================
-  // PUBLIC API - SHAPES
-  // ===========================================================================
 
   /**
    * Get persisted shapes (default behavior for save/export)
@@ -1248,69 +419,32 @@ export class Doodl {
    * Use getAllShapes() to get all shapes including ephemeral ones.
    */
   getShapes(): DrawShape[] {
-    return filterPersistedShapes(this._shapes);
+    return filterPersistedShapes(this.getAllShapes());
   }
 
   /**
    * Get all shapes including ephemeral (backdrop, transient, etc.)
    *
    * Use this for full state access. For save/export, use getShapes().
+   * During a drag, the shapes as the drag shows them.
    */
   getAllShapes(): DrawShape[] {
-    return [...this._shapes];
+    // a draw's new marks are a preview; only the marks a gesture changes show
+    const working = new Map(this._doc.gesture?.shapes.map((s) => [s.id, s] as const));
+    return this._page().map((s) => this._toHost(working.get(s.id) ?? s));
   }
 
   /**
-   * Set all shapes. Text widths are measured afresh, so a shape edited in
-   * place and passed back is re-measured; replacing a shape (`updateShape`,
-   * or a new object) is the normal path.
+   * Set all shapes. Text widths are measured afresh. The selection of the shapes
+   * that are still there stays; a list equal to what is there changes nothing.
    */
   setShapes(shapes: DrawShape[]): void {
     // Forget remembered text widths before the bounds policy measures them
-    this._renderDriver.clearMeasureCache();
-    const enforcedShapes = shapes
+    this._view.remeasureText();
+    const held = shapes
       .map((shape) => this._enforce(shape, "setShapes - shape rejected:"))
       .filter((s): s is DrawShape => s !== null);
-
-    this._replaceShapes(enforcedShapes);
-  }
-
-  /**
-   * Load a saved state's shapes: they replace the persisted shapes only, and
-   * the temporary ones (search matches, backdrops: `persisted: false`) stay,
-   * so `importJSON(exportJSON())` changes nothing on the canvas. A loaded shape
-   * wins over a temporary one with the same id. No bounds policy.
-   */
-  private _loadShapes(loaded: DrawShape[]): void {
-    // A load starts a fresh width map (see `setShapes`)
-    this._renderDriver.clearMeasureCache();
-    const ids = new Set(loaded.map((s) => s.id));
-    const kept = this._shapes.filter(
-      (s) => !isPersisted(s.behavior) && !ids.has(s.id)
-    );
-    this._replaceShapes([...loaded, ...kept]);
-  }
-
-  /**
-   * Replace all shapes as they are (no bounds policy) and tell everyone.
-   * `setShapes` enforces the policy first; loading a saved state does not.
-   */
-  private _replaceShapes(shapes: DrawShape[]): void {
-    // A host (doodl-react-pdf on zoom or a find update) keeps the core in step
-    // mid-gesture: the gesture goes on, the changes so far settle as a step.
-    this._flushDrag();
-    this._dragOrig.clear();
-    this._shapes = shapes;
-    this._selectedIds.clear();
-
-    // Rebuild spatial index
-    this._spatialIndex.rebuild(this._shapes);
-
-    this._forceFullRedraw(); // Bulk change - force full redraw
-    this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", []);
-    this._emitStateChange();
-    this._requestRender();
+    this._doc.setPageShapes(MAIN, held.map((s) => this._in(s)));
   }
 
   /**
@@ -1321,36 +455,15 @@ export class Doodl {
    * @param behaviorPreset - The behavior preset to match (e.g., "backdrop")
    * @param shapes - Shapes to set (will have behavior applied if not already set)
    */
-  setShapesByBehavior(
-    behaviorPreset: import("./types").ShapeBehaviorPreset,
-    shapes: DrawShape[]
-  ): void {
-    // Remove existing shapes with this behavior
-    const otherShapes = this._shapes.filter((s) => {
-      const shapeBehavior = s.behavior;
-      // Keep if behavior doesn't match
-      if (typeof shapeBehavior === "string") {
-        return shapeBehavior !== behaviorPreset;
-      }
-      // Keep if no behavior (defaults to interactive)
-      if (!shapeBehavior) {
-        return behaviorPreset !== "interactive";
-      }
-      // Keep if custom object (can't match preset name)
+  setShapesByBehavior(behaviorPreset: ShapeBehaviorPreset, shapes: DrawShape[]): void {
+    const others = this._page().filter((s) => {
+      const b = s.behavior;
+      if (typeof b === "string") return b !== behaviorPreset;
+      if (!b) return behaviorPreset !== "interactive";
       return true;
     });
-
-    // Add new shapes with behavior preset
-    const newShapes = shapes.map((s) => ({
-      ...s,
-      behavior: s.behavior ?? behaviorPreset,
-    }));
-
-    this._shapes = [...otherShapes, ...newShapes];
-    this._forceFullRedraw(); // Bulk change - force full redraw
-    this._emit("shapesChange", this._shapes);
-    this._emitStateChange();
-    this._requestRender();
+    const added = shapes.map((s) => this._in({ ...s, behavior: s.behavior ?? behaviorPreset }));
+    this._doc.setPageShapes(MAIN, [...others, ...added]);
   }
 
   /**
@@ -1358,20 +471,39 @@ export class Doodl {
    *
    * @param behaviorPreset - The behavior preset to clear (e.g., "backdrop")
    */
-  clearShapesByBehavior(
-    behaviorPreset: import("./types").ShapeBehaviorPreset
-  ): void {
+  clearShapesByBehavior(behaviorPreset: ShapeBehaviorPreset): void {
     this.setShapesByBehavior(behaviorPreset, []);
   }
 
-  /** Add a shape */
+  /**
+   * Add a shape (one undo step; a shape that is not tracked makes none). With a text
+   * layer, a non-empty text the shape carries is kept and an empty or missing one is
+   * read from the layer.
+   */
   addShape(shape: DrawShape): void {
-    const newShape = { ...shape, id: shape.id || generateShapeId() };
-    const result = this._enforce(newShape, "addShape rejected:");
-    if (!result) return;
-
-    this._addShape(result);
-    this._requestRender();
+    const held = this._enforce({ ...shape, id: shape.id || generateShapeId() }, "addShape rejected:");
+    if (!held) return;
+    let final = this._view.readShapeText(this._in(held));
+    let merged: string[] = [];
+    if (this._mergeHighlights && final.type === "text-highlight") {
+      const existing = this._page().filter(
+        (s): s is DocShape & TextHighlightShape => s.type === "text-highlight"
+      );
+      if (existing.length > 0) {
+        const result = mergeWithExistingHighlights(final as TextHighlightShape, existing);
+        final = result.shape as DrawShape;
+        merged = result.mergedIds;
+      }
+    }
+    const add = final;
+    this._doc.transact(
+      "Add",
+      (tx) => {
+        for (const id of merged) tx.remove(id, MAIN);
+        tx.add(MAIN, add);
+      },
+      { origin: "host", bypassReadOnly: true }
+    );
   }
 
   /**
@@ -1393,161 +525,139 @@ export class Doodl {
    * of one id apply in order, and an update cannot change the id or the type.
    */
   updateShapes(updates: ShapeUpdate[]): void {
-    const original = new Map(this._shapes.map((s) => [s.id, s]));
+    const original = new Map<string, DrawShape>(this._page().map((s) => [s.id, s]));
     const next = new Map<string, DrawShape>();
-    const ctx = this._renderDriver.getMeasureContext();
+    const ctx = this._view.getMeasureContext();
     for (const { id, updates: patch } of updates) {
       const base = next.get(id) ?? original.get(id);
       if (!base) continue;
-      let shape = { ...base, ...patch, id, type: base.type } as DrawShape;
+      // a `pageId` in an update is the host's own field: it goes to HOST_PAGE, as on the
+      // way in (`undefined` there is no `pageId`), and a new one is a change of the mark (a
+      // step, shapesChange, stateChange)
+      const { pageId, ...fields } = patch;
+      const hostPage = hasOwnPageId(patch) ? { [HOST_PAGE]: pageId } : {};
+      let shape = { ...base, ...fields, ...hostPage, id, type: base.type } as DrawShape;
       if (
-        JSON.stringify(getShapeBounds(shape, ctx)) !==
-        JSON.stringify(getShapeBounds(base, ctx))
+        JSON.stringify(getShapeBounds(shape, ctx)) !== JSON.stringify(getShapeBounds(base, ctx))
       ) {
         const held = this._enforce(shape, "updateShapes rejected:");
         if (!held) continue;
         shape = held;
       }
       // Last, as drawing does: the text a geometric shape covers follows where it ended up
-      if (this._textLayer && shapeWantsCapturedText(shape)) {
-        shape =this._extractAndStoreText(shape);
-      }
+      shape = this._view.readShapeText(shape, base);
       next.set(id, shape);
     }
-    const changed = [...next.values()].filter(
-      (s) => JSON.stringify(s) !== JSON.stringify(original.get(s.id))
+    // (a transaction that changes nothing is no step and fires nothing)
+    this._doc.transact(
+      "Update",
+      (tx) => {
+        for (const [id, s] of next) {
+          if (JSON.stringify(s) !== JSON.stringify(original.get(id))) tx.update(s, MAIN);
+        }
+      },
+      { origin: "host", bypassReadOnly: true }
     );
-    if (!changed.length) return;
-
-    // Only a tracked shape makes a step; the snapshot is of the shapes as they are now
-    if (changed.some((s) => isTracked(original.get(s.id)!.behavior))) {
-      this._pushUndo();
-    }
-    for (const s of changed) this._markShapeDirty(original.get(s.id)!);
-    const done = new Map(changed.map((s) => [s.id, s]));
-    this._shapes = this._shapes.map((s) => done.get(s.id) ?? s);
-    for (const s of changed) this._spatialIndex.upsert(s);
-    this._markShapesDirty(changed);
-    this._emit("shapesChange", this._shapes);
-    this._emitStateChange();
-    this._requestRender();
   }
 
   /** Remove a shape */
   removeShape(id: string): void {
-    this._removeShapes([id]);
-  }
-
-  /** Remove shapes as one undo step: what `removeShape` and `deleteSelected` share */
-  private _removeShapes(ids: string[]): void {
-    // Mark the shapes as dirty before removal and take them out of the spatial index
-    for (const id of ids) {
-      this._markShapeDirty(id);
-      this._spatialIndex.remove(id);
-    }
-
-    this._pushUndo();
-    const removed = new Set(ids);
-    this._shapes = this._shapes.filter((s) => !removed.has(s.id));
-    for (const id of removed) this._selectedIds.delete(id);
-    this._emit("shapesChange", this._shapes);
-    this._emit("selectionChange", Array.from(this._selectedIds));
-    this._emitStateChange();
-    this._requestRender();
+    this._doc.transact("Delete", (tx) => void tx.remove(id, MAIN), {
+      origin: "host",
+      bypassReadOnly: true,
+    });
   }
 
   /** Clear all shapes */
   clearAll(): void {
-    if (this._shapes.length > 0) {
-      this._pushUndo();
-    }
-    this._shapes = [];
-    this._selectedIds.clear();
-    this._spatialIndex.clear();
-    this._forceFullRedraw(); // Clear requires full redraw
-    this._emit("shapesChange", []);
-    this._emit("selectionChange", []);
-    this._emitStateChange();
-    this._requestRender();
+    const ids = this._page().map((s) => s.id);
+    this._doc.transact(
+      "Clear",
+      (tx) => {
+        for (const id of ids) tx.remove(id, MAIN);
+      },
+      { origin: "host", bypassReadOnly: true }
+    );
   }
 
   /** Delete selected shapes */
   deleteSelected(): void {
-    if (this._readOnly) return;
-    if (this._selectedIds.size === 0) return;
-    this._removeShapes([...this._selectedIds]);
+    if (this._doc.readOnly) return;
+    this._doc.deleteSelected();
   }
 
   // ===========================================================================
-  // PUBLIC API - UNDO/REDO
+  // UNDO / REDO
   // ===========================================================================
 
-  /** Check if undo is available */
+  /**
+   * The button or finger is down: undo and redo wait for it, `canUndo()`/`canRedo()` say
+   * so and `undo()`/`redo()` do nothing. That is a select press before it drags (no
+   * gesture yet), and also a click on an open polygon: the document's gesture says an
+   * open polygon can take back its last point, but the view refuses it while the click
+   * is being placed (it would take back the very click under the press), so the answers
+   * would disagree.
+   */
+  private _pressed(): boolean {
+    return this._view.isPressed();
+  }
+
+  /** Check if undo is available (while a polygon is open: yes, its last point) */
   canUndo(): boolean {
-    return !this._dragging && this._historyDriver.canUndo();
+    return !this._pressed() && this._doc.canUndo();
   }
 
-  /** Check if redo is available */
+  /** Check if redo is available (never while a press or a gesture runs) */
   canRedo(): boolean {
-    return !this._dragging && this._historyDriver.canRedo();
+    return !this._pressed() && this._doc.canRedo();
   }
 
-  /** Undo last action */
+  /**
+   * Undo the last action: its own changes go back and the selection from before it comes
+   * back; changes the host made outside the history since then stay. While a polygon is
+   * open, undo takes back its last point instead (on its first point the polygon is
+   * dropped): no step, and redo is left alone.
+   */
   undo(): boolean {
-    if (this._readOnly || this._dragging) return false;
-    const previous = this._historyDriver.undo(this._createSnapshot());
-    return previous !== null && this._restore(previous);
+    return !this._pressed() && this._doc.undo();
   }
 
   /** Redo last undone action */
   redo(): boolean {
-    if (this._readOnly || this._dragging) return false;
-    const next = this._historyDriver.redo(this._createSnapshot());
-    return next !== null && this._restore(next);
-  }
-
-  /** Put a history snapshot back as the tracked shapes (undo and redo) */
-  private _restore(snapshot: DrawShape[]): true {
-    // Preserve non-tracked shapes (e.g., backdrop shapes like search highlights)
-    const nonTrackedShapes = this._shapes.filter(
-      (s) => !filterTrackedShapes([s]).length
-    );
-    // Same steps as any bulk replace: selection cleared, index rebuilt, full redraw
-    this._replaceShapes([...nonTrackedShapes, ...snapshot]);
-    return true;
+    return !this._pressed() && this._doc.redo();
   }
 
   /** Clear history */
   clearHistory(): void {
-    this._historyDriver.clear();
+    this._doc.clearHistory();
   }
 
   // ===========================================================================
-  // PUBLIC API - SELECTION
+  // SELECTION
   // ===========================================================================
 
   /** Get selected shape IDs */
   getSelectedIds(): string[] {
-    return Array.from(this._selectedIds);
+    return [...this._doc.getSelection().ids];
   }
 
   /** Select shapes by ID */
   select(ids: string[]): void {
-    this._setSelection(ids);
+    this._doc.select(ids, { origin: "host" });
   }
 
   /** Select all shapes */
   selectAll(): void {
-    this._setSelection(this._shapes.map((s) => s.id));
+    this._doc.selectAll({ pageId: MAIN, origin: "host" });
   }
 
   /** Deselect all shapes */
   deselectAll(): void {
-    this._setSelection([]);
+    this._doc.clearSelection("host");
   }
 
   // ===========================================================================
-  // PUBLIC API - PING (ephemeral visual effects)
+  // PING
   // ===========================================================================
 
   /**
@@ -1559,121 +669,73 @@ export class Doodl {
    * No-op when `enablePing` is false.
    */
   ping(shapeId: string, options?: PingOptions): void {
-    if (!this._enablePing) return;
-
-    const shape = this._shapes.find((s) => s.id === shapeId);
-    if (!shape) return;
-
-    const type =
-      options?.type ?? this._defaultActivationAnimation;
-    this._pingEffects.set(shapeId, {
-      shapeId,
-      startTime: performance.now(),
-      duration: options?.duration ?? defaultDurationForAnimation(type),
-      color: options?.color ?? defaultColorForAnimation(type),
-      type,
-    });
-
-    this._forceFullRedraw();
-    this._requestRender();
+    this._view.ping(shapeId, options);
   }
 
   /** Whether activation-frame `ping()` animation is enabled */
   isPingEnabled(): boolean {
-    return this._enablePing;
+    return this._view.isPingEnabled();
   }
 
   /** Enable/disable activation-frame `ping()` animation */
   setEnablePing(enablePing: boolean): void {
-    this._enablePing = enablePing;
-    if (!enablePing) {
-      this._pingEffects.clear();
-      this._forceFullRedraw();
-      this._requestRender();
-    }
+    this._view.setEnablePing(enablePing);
   }
 
   /** Default animation type used when `ping()` omits `type` */
   getDefaultActivationAnimation(): ActivationAnimationType {
-    return this._defaultActivationAnimation;
+    return this._view.getDefaultActivationAnimation();
   }
 
   setDefaultActivationAnimation(type: ActivationAnimationType): void {
-    this._defaultActivationAnimation = type;
-  }
-
-  /**
-   * Return active (non-expired) effects and prune expired ones.
-   */
-  private _getActivePingEffects(): PingEffect[] {
-    if (this._pingEffects.size === 0) return [];
-
-    const now = performance.now();
-    const active: PingEffect[] = [];
-
-    for (const [id, effect] of this._pingEffects) {
-      if (now - effect.startTime >= effect.duration) {
-        this._pingEffects.delete(id);
-      } else {
-        active.push(effect);
-      }
-    }
-
-    return active;
+    this._view.setDefaultActivationAnimation(type);
   }
 
   // ===========================================================================
-  // PUBLIC API - TOOL & STYLE
+  // TOOL AND STYLE
   // ===========================================================================
 
   /** Get current tool */
   getTool(): DrawTool {
-    return this._tool;
+    return this._doc.tool;
   }
 
-  /** Set current tool */
+  /** Set current tool (readOnly keeps Select). A polygon under way is dropped. */
   setTool(tool: DrawTool): void {
-    // readOnly locks the tool to select (selection-only)
-    const nextTool = this._readOnly ? "select" : tool;
-    if (nextTool === this._tool) return;
-    this._cancelCurrentOperation();
-    this._tool = nextTool;
-    this._hoveredShapeId = null;
-    this._forceFullRedraw();
-    this._emit("toolChange", nextTool);
-    this._updateCursor();
-    this._updateTouchAction();
-    this._updateSelectionDriver();
+    const next = this._doc.readOnly ? "select" : tool;
+    if (next === this._doc.tool) return;
+    // a tool change drops a polygon under way (the document would finish it)
+    this._view.cancel();
+    this._doc.setTool(next);
   }
 
-  private _updateSelectionDriver(): void {
-    if (!this._selectionDriver) return;
+  /** The drawing tools that adjust the selection (the `selectionAdjustingTools` option): a copy. */
+  getSelectionAdjustingTools(): readonly CanvasDrawTool[] {
+    return [...this._doc.selectionAdjustingTools];
+  }
 
-    // Enable for both highlight and unhighlight tools
-    const isTextSelectionTool =
-      this._tool === "text-highlight" || this._tool === "text-unhighlight";
-
-    if (isTextSelectionTool && !this._readOnly) {
-      this._selectionDriver.enable();
-    } else {
-      this._selectionDriver.disable();
-    }
+  /**
+   * Change which drawing tools adjust the selection, from the next press on; the handles
+   * follow at once. It changes neither the active tool nor the selection, and fires nothing.
+   * The list is copied, and anything in it but a `CanvasDrawTool` is left out.
+   */
+  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
+    this._doc.setSelectionAdjustingTools(tools);
   }
 
   /** Get current style */
   getStyle(): ShapeStyle {
-    return { ...this._style };
+    return { ...this._doc.style };
   }
 
   /** Set current style */
   setStyle(style: Partial<ShapeStyle>): void {
-    this._style = { ...this._style, ...style };
-    this._emit("styleChange", this._style);
+    this._doc.setStyle({ ...this._doc.style, ...style });
   }
 
   /** Get the text style used for new text */
   getTextStyle(): TextStyle {
-    return { ...this._textStyle };
+    return { ...this._doc.textStyle };
   }
 
   /**
@@ -1688,14 +750,7 @@ export class Doodl {
    * loads if text that uses it was already placed.
    */
   setTextStyle(style: Partial<TextStyle>): void {
-    const prev = this._textStyle;
-    const next = mergeTextStyle(prev, style);
-    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
-    const changed = [...keys].some(
-      (k) => prev[k as keyof TextStyle] !== next[k as keyof TextStyle]
-    );
-    this._textStyle = next;
-    if (changed) this._emit("textStyleChange", this.getTextStyle());
+    this._doc.setTextStyle(style);
   }
 
   /**
@@ -1705,47 +760,11 @@ export class Doodl {
    * and adds no undo entry.
    */
   remeasureText(): void {
-    this._renderDriver.clearMeasureCache();
-    this._spatialIndex.rebuild(this._shapes);
-    this._forceFullRedraw();
-    this._requestRender();
-  }
-
-  private _updateCursor(): void {
-    const config = TOOL_CONFIGS[this._tool];
-    this._canvas.style.cursor = config?.cursor ?? "default";
-  }
-
-  /**
-   * The canvas's `touch-action` by the tool (see `touchActionFor`): the page
-   * scrolls and zooms under a finger with Select and in readOnly; a touch that
-   * lands on something to drag is claimed at the finger-down instead
-   * (`_ownsTouch`).
-   */
-  private _updateTouchAction(): void {
-    if (!this._touch) return; // `touch: false`: the canvas's own value stays
-    this._canvas.style.touchAction = touchActionFor(
-      this._readOnly || this._tool === "select"
-    );
-  }
-
-  /**
-   * Whether a touch or pen press at `point` is ours (a draw, or a drag of
-   * what is selected) or the browser's (a scroll, a pinch): the driver asks
-   * at the finger-down.
-   */
-  private _ownsTouch(point: Point): boolean {
-    if (this._readOnly) return false; // nothing to drag: a tap still selects
-    if (this._tool !== "select") return true;
-    const select = this._controllers["select"];
-    return (
-      select instanceof SelectController &&
-      !!select.grabsPoint(point, this._getControllerContext())
-    );
+    this._view.remeasureText();
   }
 
   // ===========================================================================
-  // PUBLIC API - STATE
+  // STATE
   // ===========================================================================
 
   /**
@@ -1757,16 +776,7 @@ export class Doodl {
    */
   getState(): DrawingState {
     const now = new Date().toISOString();
-    return {
-      format: DRAWING_STATE_FORMAT,
-      version: DRAWING_STATE_VERSION,
-      shapeVersion: SHAPE_VERSION,
-      shapes: this.getShapes(),
-      metadata: {
-        createdAt: now,
-        modifiedAt: now,
-      },
-    };
+    return makeEnvelope(this.getShapes(), { createdAt: now, modifiedAt: now });
   }
 
   /**
@@ -1781,7 +791,7 @@ export class Doodl {
   setState(state: DrawingState): void {
     const { state: read, dropped } = readState(state);
     warnDroppedShapes(dropped);
-    this._loadShapes(read.shapes);
+    this._load(read.shapes);
   }
 
   /** Export state as JSON string (a `doodl.state` document, persisted shapes only) */
@@ -1809,20 +819,17 @@ export class Doodl {
   importJSON(json: string): { version: number; dropped: number } {
     const { state, version, dropped } = readStateJSON(json);
     warnDroppedShapes(dropped);
-    this._loadShapes(state.shapes);
+    this._load(state.shapes);
     return { version, dropped };
   }
 
   // ===========================================================================
-  // PUBLIC API - OPTIONS
+  // OPTIONS
   // ===========================================================================
 
   /** Set scale factor */
   setScale(scale: number): void {
-    this._renderDriver.setScale(scale); // Sets the shared view; also forces full redraw
-    // Drawn stroke widths (screen-space, floored) changed: so did the indexed bounds
-    this._spatialIndex.rebuild(this._shapes);
-    this._selectionDriver?.setScale(scale);
+    this._view.setScale(scale);
   }
 
   /**
@@ -1833,7 +840,7 @@ export class Doodl {
    * history are untouched, and so are the CSS size and pointer input.
    */
   setMaxDevicePixelRatio(ratio: number | undefined): void {
-    this._renderDriver.setMaxDevicePixelRatio(ratio);
+    this._view.setMaxDevicePixelRatio(ratio);
   }
 
   /**
@@ -1843,115 +850,83 @@ export class Doodl {
    * and hit tests use the new width.
    */
   setMinStrokePx(px: number | undefined): void {
-    this._renderDriver.setMinStrokePx(toMinStrokePx(px)); // Sets the shared view
-    // Drawn stroke widths changed: so did the indexed bounds (as in `setScale`)
-    this._spatialIndex.rebuild(this._shapes);
-    this._requestRender();
+    this._view.setMinStrokePx(px);
   }
 
   /**
-   * Set canvas dimensions (logical CSS pixels)
-   *
-   * This properly handles DPR for crisp Retina rendering.
-   * The canvas buffer will be sized at physical pixel resolution
-   * when high-DPI mode is enabled.
-   *
-   * @param width - Logical width in CSS pixels
-   * @param height - Logical height in CSS pixels
+   * Set canvas dimensions (logical CSS pixels). The canvas buffer is sized at
+   * the device's pixel ratio when high-DPI mode is enabled.
    */
   setDimensions(width: number, height: number): void {
-    this._renderDriver.setDimensions(width, height);
+    this._view.setDimensions(width, height);
   }
 
-  /**
-   * Get canvas dimensions (logical CSS pixels)
-   */
+  /** Get canvas dimensions (logical CSS pixels) */
   getDimensions(): { width: number; height: number } {
-    return this._renderDriver.getDimensions();
+    return this._view.getDimensions();
   }
 
   /** Set background color */
   setBackgroundColor(color: string): void {
-    this._renderDriver.setBackgroundColor(color);
+    this._view.setBackgroundColor(color);
   }
 
-  /**
-   * Selection-only mode: keep pointer selection, block draw/edit/drag/resize.
-   */
+  /** Selection-only mode: keep pointer selection, block draw/edit/drag/resize. */
   setReadOnly(readOnly: boolean): void {
-    if (this._readOnly === readOnly) return;
-    this._readOnly = readOnly;
-    // Keep drivers enabled so click-to-select still works
-    this._mouseDriver.setDisabled(false);
-    this._keyboardDriver?.setDisabled(false);
-    this._cancelCurrentOperation();
-    if (readOnly && this._tool !== "select") {
-      this.setTool("select");
-    }
-    this._updateTouchAction();
-    this._updateSelectionDriver();
-    this._forceFullRedraw();
-    this._requestRender();
+    const doc = this._doc;
+    if (doc.readOnly === readOnly) return;
+    this._view.cancel();
+    doc.setReadOnly(readOnly);
+    if (readOnly && doc.tool !== "select") doc.setTool("select");
   }
 
   /** Whether selection-only (readOnly) mode is active */
   isReadOnly(): boolean {
-    return this._readOnly;
+    return this._doc.readOnly;
   }
 
   /** Force re-render */
   render(): void {
-    this._requestRender();
+    this._view.render();
   }
 
   /** Enable/disable mouse input clamping to canvas bounds */
   setClampInput(clamp: boolean): void {
-    this._mouseDriver.setClamp(clamp);
+    this._view.setClampInput(clamp);
   }
 
   /** Set bounds policy for shapes */
   setBoundsPolicy(policy: BoundsPolicy): void {
-    this._boundsPolicy = policy;
+    this._view.setBoundsPolicy(policy);
   }
 
   /** Get current bounds policy */
   getBoundsPolicy(): BoundsPolicy {
-    return this._boundsPolicy;
+    return this._view.getBoundsPolicy();
   }
 
   // ===========================================================================
-  // PUBLIC API - TEXT LAYER (for text-highlight tool)
+  // TEXT LAYER
   // ===========================================================================
 
   /** Set text layer element for text-highlight tool and text extraction */
   setTextLayer(textLayer: HTMLElement): void {
-    // Store reference for text extraction
-    this._textLayer = textLayer;
-
-    // Destroy existing driver
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
-
-    // Create new driver
-    this._createSelectionDriver(textLayer);
-    this._updateSelectionDriver();
+    this._view.setTextLayer(textLayer);
   }
 
   /** Clear text layer (disables text-highlight functionality and text extraction) */
   clearTextLayer(): void {
-    this._textLayer = null;
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
+    this._view.setTextLayer(null);
   }
 
   /** Check if text layer is set */
   hasTextLayer(): boolean {
-    return this._textLayer !== null;
+    return this._view.getTextLayer() !== null;
   }
 
   /** Get current text layer element */
   getTextLayer(): HTMLElement | null {
-    return this._textLayer;
+    return this._view.getTextLayer();
   }
 
   // ===========================================================================
@@ -1960,31 +935,43 @@ export class Doodl {
 
   /** Subscribe to an event */
   on<T extends EventName>(event: T, callback: DoodlEvents[T]): void {
-    if (!this._listeners.has(event)) {
-      this._listeners.set(event, new Set());
+    let set = this._listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this._listeners.set(event, set);
     }
-    this._listeners.get(event)!.add(callback as EventCallback<EventName>);
+    set.add(callback as Listener);
   }
 
   /** Unsubscribe from an event */
   off<T extends EventName>(event: T, callback: DoodlEvents[T]): void {
-    this._listeners.get(event)?.delete(callback as EventCallback<EventName>);
+    this._listeners.get(event)?.delete(callback as Listener);
   }
 
-  private _emit<T extends EventName>(
-    event: T,
-    data: Parameters<DoodlEvents[T]>[0]
-  ): void {
-    const callbacks = this._listeners.get(event);
-    if (callbacks) {
-      for (const cb of callbacks) {
-        (cb as (arg: Parameters<DoodlEvents[T]>[0]) => void)(data);
+  /**
+   * Each listener on its own: one that throws stops no other listener and no later
+   * event, and its error is reported asynchronously (as the document's).
+   */
+  private _emit<T extends EventName>(event: T, data: Parameters<DoodlEvents[T]>[0]): void {
+    const set = this._listeners.get(event);
+    if (!set || set.size === 0) return;
+    for (const fn of [...set]) {
+      if (!set.has(fn)) continue;
+      try {
+        fn(data);
+      } catch (error) {
+        reportListenerError(error);
       }
     }
   }
 
   private _emitStateChange(): void {
-    this._emit("stateChange", this.getState());
+    if (this._listeners.get("stateChange")?.size) this._emit("stateChange", this.getState());
+  }
+
+  /** `shapesChange`, with the list built only when someone listens (it fires on every drag move). */
+  private _emitShapes(): void {
+    if (this._listeners.get("shapesChange")?.size) this._emit("shapesChange", this.getAllShapes());
   }
 }
 

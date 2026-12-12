@@ -223,28 +223,51 @@ describe("updateShapes", () => {
     expect(doodl.canUndo()).toBe(false);
   });
 
-  test("mid-drag: the drag so far settles as its own step first, so undo runs in order", () => {
+  // (n-uf/doodl#95, section 16 item 3: a host change settles the drag only when it touches a dragged mark)
+  test("mid-drag, an update of a dragged shape: the drag so far settles as its own step first, so undo runs in order", () => {
     const { doodl, canvas } = setup();
     canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 90, bubbles: true }));
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 130, clientY: 120 }));
     expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
 
-    doodl.updateShapes([{ id: "c", updates: { x: 300 } }]);
+    doodl.updateShapes([
+      { id: "a", updates: { height: 40 } },
+      { id: "c", updates: { x: 300 } },
+    ]);
 
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 140, clientY: 130 }));
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 140, clientY: 130 }));
+    expect(rect(doodl, "a")).toMatchObject({ x: 90, y: 90, height: 40 });
+    expect(rect(doodl, "c").x).toBe(300);
+
+    // newest first: the rest of the drag, the update, the first part of the drag
+    expect(doodl.undo()).toBe(true);
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80, height: 40 });
+    expect(rect(doodl, "c").x).toBe(300);
+    expect(doodl.undo()).toBe(true);
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80, height: 80 });
+    expect(rect(doodl, "c").x).toBe(200);
+    expect(doodl.undo()).toBe(true);
+    expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50, height: 80 });
+    expect(doodl.canUndo()).toBe(false);
+  });
+
+  test("mid-drag, an update of another shape leaves the drag one step, after the update's", () => {
+    const { doodl, canvas } = setup();
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 100, clientY: 90, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 130, clientY: 120 }));
+    doodl.updateShapes([{ id: "c", updates: { x: 300 } }]);
+    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 140, clientY: 130 }));
     window.dispatchEvent(new MouseEvent("mouseup", { clientX: 140, clientY: 130 }));
     expect(rect(doodl, "a")).toMatchObject({ x: 90, y: 90 });
     expect(rect(doodl, "c").x).toBe(300);
 
-    // newest first: the rest of the drag, the update, the first part of the drag
-    expect(doodl.undo()).toBe(true);
-    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
-    expect(rect(doodl, "c").x).toBe(300);
-    expect(doodl.undo()).toBe(true);
-    expect(rect(doodl, "a")).toMatchObject({ x: 80, y: 80 });
-    expect(rect(doodl, "c").x).toBe(200);
-    expect(doodl.undo()).toBe(true);
+    expect(doodl.undo()).toBe(true); // the whole drag
     expect(rect(doodl, "a")).toMatchObject({ x: 50, y: 50 });
+    expect(rect(doodl, "c").x).toBe(300);
+    expect(doodl.undo()).toBe(true); // the update
+    expect(rect(doodl, "c").x).toBe(200);
     expect(doodl.canUndo()).toBe(false);
   });
 

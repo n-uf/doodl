@@ -1,22 +1,17 @@
 // @vitest-environment jsdom
 /**
- * Facade parity, part 4: undo and redo, and the snapshot rule.
+ * Facade parity, part 4: undo and redo, and the patch rule.
  *
- * Today the history holds WHOLE-LIST SNAPSHOTS of the tracked shapes. Everything
- * odd about undo follows from that, and the ruling (n-uf/doodl#95, section 8.1
- * "Undo", and 8.2 item 1) changes it to patches on purpose:
+ * A step holds the PATCHES of the shapes it changed (n-uf/doodl#95, section 8.1
+ * "Undo", and 8.2 item 1), so:
  *
- *   - an undo or a redo CLEARS the selection;
- *   - an undo restores the tracked shapes exactly as they were in the snapshot,
- *     so it OVERWRITES what the host changed outside the history since (a
- *     `setShapes`, an `importJSON`): the host's edit is lost, and comes back
- *     with a redo;
- *   - shapes that are not tracked (backdrop, search highlights) are kept.
+ *   - an undo restores the selection from before the step, a redo the one after;
+ *   - an undo reverts only its own step: what the host changed outside the
+ *     history since (a `setShapes`, an `importJSON`) stays;
+ *   - shapes that are not tracked (backdrop, search highlights) make no step and
+ *     keep their place.
  *
- * Stage 0b (RULED.md) wrote the ruled rule next to each test marked `TODAY`
- * (`RULED`, as `test.fails` until stage 6 flips it; undo restores the selection
- * from before, keeps edits made outside history, an untracked add is no step);
- * the TODAY ones retire at stage 6, the rest of this file must stay green through the swap. Other undo
+ * Other undo
  * pins that already exist: one step per drag, none for a click, Escape/`setTool`
  * cancels, `canUndo` false while the pointer is down (`doodl-transform-undo`);
  * `updateShapes` as one step (`doodl-update-shapes`); one step per erase
@@ -26,12 +21,9 @@
 import { describe, expect, test } from "vitest";
 import {
   addTwoRects,
-  byEngine,
   dblclick,
   down,
-  flipsAt6,
   hover,
-  legacyOnly,
   make,
   press,
   shape,
@@ -146,35 +138,30 @@ describe("undo and redo", () => {
     expect(ids(doodl)).toEqual(["a", "c"]);
   });
 
-  // TODAY. Retires at stage 6 (the facade swap): the ruled event order is applied-and-recorded first, then
-  // shapesChange, stateChange, selectionChange (only if it changed), historyChange (only if it changed); see
-  // `event-order-ruled.test.ts` and RULED.md.
-  legacyOnly("TODAY (retires at stage 6): each undo fires historyChange first, then shapesChange, selectionChange and stateChange", () => {
+  test("what the events of an undo and a redo carry", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
     log.clear();
     doodl.undo();
     expect(log.events).toEqual([
-      { name: "historyChange", canUndo: false, canRedo: true },
       { name: "shapesChange", ids: [] },
-      { name: "selectionChange", ids: [] },
       { name: "stateChange", ids: [] },
+      { name: "historyChange", canUndo: false, canRedo: true },
     ]);
     log.clear();
     doodl.redo();
     expect(log.events).toEqual([
-      { name: "historyChange", canUndo: true, canRedo: false },
       { name: "shapesChange", ids: ["a"] },
-      { name: "selectionChange", ids: [] },
       { name: "stateChange", ids: ["a"] },
+      { name: "historyChange", canUndo: true, canRedo: false },
     ]);
   });
 
   test("a step fires historyChange; clearHistory fires it with both false", () => {
     const { doodl, log } = make();
     doodl.addShape(rect("a"));
-    // (ruled order: historyChange comes after shapesChange and stateChange)
-    expect(log.events[byEngine(0, 2)]).toEqual({ name: "historyChange", canUndo: true, canRedo: false });
+    // (historyChange comes after shapesChange and stateChange)
+    expect(log.events[2]).toEqual({ name: "historyChange", canUndo: true, canRedo: false });
     log.clear();
     doodl.clearHistory();
     expect(log.events).toEqual([{ name: "historyChange", canUndo: false, canRedo: false }]);
@@ -196,9 +183,8 @@ describe("undo and redo", () => {
 });
 
 /**
- * Undo while a polygon is open (owner, 2026-12-07, "Remove the last point"): the facade takes
- * back the polygon's last point, dropping it on the first, with no step and redo left alone;
- * the old class undid the step before the polygon and kept the polygon.
+ * Undo while a polygon is open (owner, 2026-12-07, "Remove the last point"): it takes back
+ * the polygon's last point, dropping it on the first, with no step and redo left alone.
  */
 describe("undo while a polygon is open", () => {
   const pointsOf = (doodl: ReturnType<typeof make>["doodl"], id: string): unknown =>
@@ -215,14 +201,9 @@ describe("undo while a polygon is open", () => {
     tap(canvas, 60, 100);
     dblclick(canvas, 60, 100);
     const polygon = doodl.getShapes().find((s) => s.type === "polygon")!;
-    expect(pointsOf(doodl, polygon.id)).toEqual(
-      byEngine(
-        [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 90 }, { x: 60, y: 100 }],
-        [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 60, y: 100 }]
-      )
-    );
-    // the facade's Ctrl+Z took a point, not the rect
-    expect(ids(doodl).includes("a")).toBe(byEngine(false, true));
+    expect(pointsOf(doodl, polygon.id)).toEqual([{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 60, y: 100 }]);
+    // Ctrl+Z took a point, not the rect
+    expect(ids(doodl).includes("a")).toBe(true);
   });
 
   test("Ctrl+Z on the first point drops the polygon and records no step; redo is left alone", () => {
@@ -232,9 +213,8 @@ describe("undo while a polygon is open", () => {
     doodl.undo(); // b can be redone
     doodl.setTool("polygon");
     tap(canvas, 20, 100);
-    expect(doodl.canRedo()).toBe(byEngine(true, false));
-    expect(doodl.redo()).toBe(byEngine(true, false));
-    if (byEngine(true, false)) return; // the old class redid b; the rest is the facade's
+    expect(doodl.canRedo()).toBe(false);
+    expect(doodl.redo()).toBe(false);
     expect(press(document.body, "z", { ctrlKey: true })).toBe(true);
     expect(ids(doodl)).toEqual(["a"]);
     expect(doodl.canUndo()).toBe(true);
@@ -259,23 +239,18 @@ describe("undo while a polygon is open", () => {
   test("canUndo() is true while the polygon has a point, and historyChange says when that changes", () => {
     const { doodl, canvas, log } = make({ initialTool: "polygon" });
     tap(canvas, 20, 20);
-    expect(doodl.canUndo()).toBe(byEngine(false, true));
-    expect(log.events).toEqual(byEngine([], [{ name: "historyChange", canUndo: true, canRedo: false }]));
+    expect(doodl.canUndo()).toBe(true);
+    expect(log.events).toEqual([{ name: "historyChange", canUndo: true, canRedo: false }]);
     tap(canvas, 120, 20);
-    expect(doodl.undo()).toBe(byEngine(false, true));
-    expect(doodl.canUndo()).toBe(byEngine(false, true));
-    expect(doodl.undo()).toBe(byEngine(false, true));
+    expect(doodl.undo()).toBe(true);
+    expect(doodl.canUndo()).toBe(true);
+    expect(doodl.undo()).toBe(true);
     // the first point taken back: the polygon is gone, nothing to undo, and historyChange says so
     expect(doodl.canUndo()).toBe(false);
-    expect(log.events).toEqual(
-      byEngine(
-        [],
-        [
-          { name: "historyChange", canUndo: true, canRedo: false },
-          { name: "historyChange", canUndo: false, canRedo: false },
-        ]
-      )
-    );
+    expect(log.events).toEqual([
+      { name: "historyChange", canUndo: true, canRedo: false },
+      { name: "historyChange", canUndo: false, canRedo: false },
+    ]);
     expect(doodl.getShapes()).toEqual([]);
   });
 
@@ -290,7 +265,7 @@ describe("undo while a polygon is open", () => {
     expect(doodl.canUndo()).toBe(false);
     expect(doodl.undo()).toBe(false);
     up(20, 20);
-    expect(doodl.canUndo()).toBe(byEngine(false, true));
+    expect(doodl.canUndo()).toBe(true);
     tap(canvas, 120, 20);
     // a later click
     hover(canvas, 120, 90);
@@ -299,44 +274,27 @@ describe("undo while a polygon is open", () => {
     expect(doodl.canRedo()).toBe(false);
     expect(doodl.undo()).toBe(false);
     up(120, 90);
-    expect(doodl.canUndo()).toBe(byEngine(false, true));
-    expect(doodl.undo()).toBe(byEngine(false, true));
+    expect(doodl.canUndo()).toBe(true);
+    expect(doodl.undo()).toBe(true);
   });
 
   test("a polygon opens: canUndo and one historyChange; it closes: its step, one more", () => {
     const { doodl, canvas, log } = make({ initialTool: "polygon" });
     tap(canvas, 20, 20);
-    expect(doodl.canUndo()).toBe(byEngine(false, true));
-    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(byEngine(0, 1));
+    expect(doodl.canUndo()).toBe(true);
+    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(1);
     tap(canvas, 120, 20);
     tap(canvas, 120, 90);
     dblclick(canvas, 120, 90);
     expect(doodl.getShapes()).toHaveLength(1);
     expect(doodl.canUndo()).toBe(true);
-    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(byEngine(1, 2));
+    expect(log.names().filter((n) => n === "historyChange")).toHaveLength(2);
   });
 });
 
-describe("the snapshot rule", () => {
-  // TODAY. Retires at stage 6 (the swap puts patches under the facade; the document already does this, see
-  // `document/__tests__/history.test.ts`). Ruled: the test after it.
-  legacyOnly("TODAY (retires at stage 6): undo and redo clear the selection", () => {
-    const { doodl, log } = make();
-    addTwoRects(doodl);
-    doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]);
-    doodl.select(["a", "b"]);
-    log.clear();
-    doodl.undo();
-    expect(doodl.getSelectedIds()).toEqual([]);
-    expect(log.events.filter((e) => e.name === "selectionChange")).toEqual([{ name: "selectionChange", ids: [] }]);
-    doodl.select(["b"]);
-    doodl.redo();
-    expect(doodl.getSelectedIds()).toEqual([]);
-  });
-
-  // RULED (flips at stage 6, section 8.1 "Undo", 13.1 Q6): undo restores the selection from before the step, redo
-  // the selection after it. Fails today on the first selection assertion (an undo clears it).
-  flipsAt6("RULED (flips at stage 6): undo restores the selection from before the step, redo the one after it; selectionChange only when it changed", () => {
+describe("the patch rule", () => {
+  // (section 8.1 "Undo", 13.1 Q6)
+  test("undo restores the selection from before the step, redo the one after it; selectionChange only when it changed", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -357,52 +315,8 @@ describe("the snapshot rule", () => {
     expect(log.count("selectionChange")).toBe(0);
   });
 
-  // TODAY. Retires at stage 6: the next four tests encode the snapshot rule.
-  legacyOnly("TODAY (retires at stage 6): undo puts the snapshot back and overwrites a host's setShapes; redo brings the host's shapes back", () => {
-    const { doodl } = make();
-    addTwoRects(doodl);
-    doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]); // step
-    // the host changes the drawing outside the history
-    doodl.setShapes([...doodl.getAllShapes(), rect("host", 300)]);
-    expect(ids(doodl)).toEqual(["a", "b", "host"]);
-    expect(doodl.canUndo()).toBe(true);
-
-    doodl.undo();
-    // the snapshot from before the step: a at 50, b, and no "host"
-    expect(ids(doodl)).toEqual(["a", "b"]);
-    expect(shape(doodl, "a").x).toBe(50);
-
-    doodl.redo();
-    // redo restores what was there when the undo ran: the step's result and the host's shape
-    expect(ids(doodl)).toEqual(["a", "b", "host"]);
-    expect(shape(doodl, "a").x).toBe(60);
-  });
-
-  legacyOnly("TODAY (retires at stage 6): an importJSON after a step is lost by the undo of that step", () => {
-    const { doodl } = make();
-    doodl.addShape(rect("a"));
-    doodl.importJSON(JSON.stringify({ shapes: [rect("loaded", 200)] }));
-    expect(ids(doodl)).toEqual(["loaded"]);
-    doodl.undo();
-    expect(ids(doodl)).toEqual([]); // the loaded drawing is gone, not just the step
-    doodl.redo();
-    expect(ids(doodl)).toEqual(["loaded"]);
-  });
-
-  legacyOnly("TODAY (retires at stage 6): a host edit of a shape's fields made after a step is reverted by an undo of the step", () => {
-    const { doodl } = make();
-    addTwoRects(doodl);
-    doodl.updateShapes([{ id: "b", updates: { x: 120 } as never }]); // step
-    doodl.setShapes(doodl.getAllShapes().map((s) => (s.id === "a" ? ({ ...s, x: 90 } as never) : s))); // host edit, no step
-    expect(shape(doodl, "a").x).toBe(90);
-    doodl.undo();
-    expect(shape(doodl, "a").x).toBe(50);
-    expect(shape(doodl, "b").x).toBe(200);
-  });
-
-  // RULED (flips at stage 6; section 8.1 "Undo: host edits made outside history stay", 13.1 Q6): undo reverts
-  // only the patches of its own step. These three fail today on the first id/x assertion after the undo.
-  flipsAt6("RULED (flips at stage 6): undo reverts only its own step: a host's setShapes made since stays; redo puts the step back and keeps it", () => {
+  // (section 8.1 "Undo: host edits made outside history stay", 13.1 Q6), three tests
+  test("undo reverts only its own step: a host's setShapes made since stays; redo puts the step back and keeps it", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "a", updates: { x: 60 } as never }]); // step
@@ -415,7 +329,7 @@ describe("the snapshot rule", () => {
     expect(shape(doodl, "a").x).toBe(60);
   });
 
-  flipsAt6("RULED (flips at stage 6): an importJSON after a step stays when that step is undone", () => {
+  test("an importJSON after a step stays when that step is undone", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.importJSON(JSON.stringify({ shapes: [rect("loaded", 200)] }));
@@ -424,7 +338,7 @@ describe("the snapshot rule", () => {
     expect(ids(doodl)).toEqual(["loaded"]);
   });
 
-  flipsAt6("RULED (flips at stage 6): a host edit of another shape's fields after a step survives the undo of the step", () => {
+  test("a host edit of another shape's fields after a step survives the undo of the step", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     doodl.updateShapes([{ id: "b", updates: { x: 120 } as never }]); // step
@@ -445,9 +359,8 @@ describe("the snapshot rule", () => {
     expect([doodl.canUndo(), doodl.canRedo()]).toEqual([true, true]);
   });
 
-  // RULED (flips at stage 6; section 14 item 6): an untracked add records no step, and undo never rebuilds the
-  // list, so the z-order is kept. Fails today: the add of the backdrop shape is a step of its own.
-  flipsAt6("RULED (flips at stage 6): adding an untracked shape makes no step, and undo keeps the order of the shapes", () => {
+  // (section 14 item 6): an untracked add records no step, and undo never rebuilds the list, so the z-order is kept
+  test("adding an untracked shape makes no step, and undo keeps the order of the shapes", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape({ id: "found", type: "rect", x: 200, y: 200, width: 10, height: 10, style: {}, behavior: "backdrop" } as never);
@@ -473,10 +386,8 @@ describe("the snapshot rule", () => {
     expect(doodl.redo()).toBe(false);
   });
 
-  // RULED (flips at stage 6; section 15 item 4): for tracked marks a redone add and an undone removal go back to the
-  // index their patch recorded, clamped to the length of the list. Fails today (an undo restores the old snapshot and
-  // drops the host's shape).
-  flipsAt6("RULED (flips at stage 6): a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length", () => {
+  // (section 15 item 4), for tracked marks
+  test("a redone add and an undone removal go back to the index their patch recorded, clamped to the list's length", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape(rect("b", 100)); // recorded at index 1
@@ -496,22 +407,6 @@ describe("the snapshot rule", () => {
     doodl.setShapes([rect("a"), rect("b", 100)]);
     doodl.undo(); // "late" goes to min(3, 2)
     expect(ids(doodl)).toEqual(["a", "b", "late"]);
-  });
-
-  // TODAY. Retires at stage 6.
-  legacyOnly("TODAY (retires at stage 6): shapes that are not tracked (backdrop) are kept through undo and redo, with an empty step and a changed order", () => {
-    const { doodl } = make();
-    doodl.addShape(rect("a"));
-    doodl.addShape({ id: "found", type: "rect", x: 200, y: 200, width: 10, height: 10, style: {}, behavior: "backdrop" } as never);
-    // addShape pushes a step for a backdrop shape too (unlike updateShapes): the first undo changes no shape, but
-    // it rebuilds the list with the untracked shapes FIRST, so the order (the z-order) is not the one before
-    expect(doodl.undo()).toBe(true);
-    expect(ids(doodl)).toEqual(["found", "a"]);
-    expect(doodl.undo()).toBe(true);
-    expect(doodl.canUndo()).toBe(false);
-    expect(ids(doodl)).toEqual(["found"]);
-    doodl.redo();
-    expect(ids(doodl)).toEqual(["found", "a"]);
   });
 
   test("the history is of tracked shapes only: a drawing's undo does not remove a backdrop shape added since", () => {

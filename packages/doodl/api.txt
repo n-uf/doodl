@@ -237,6 +237,7 @@ type BoundsOverflow
 type BoundsPolicy
 type BuiltinActivationAnimation
 type CanvasBounds
+type CanvasDrawTool
 type ControllerAction
 type ControllerContext
 type CreateInkBracketShapesOptions

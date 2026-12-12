@@ -8,15 +8,12 @@
  * `selectionChange`, one `shapesChange`, the bounds policy, and mid-drag
  * settling are pinned in full by `doodl-update-shapes.test.ts`; this file adds
  * only how it reads host text. `setShapes` and the bounds policy are in
- * `doodl-bounds.test.ts`.
- *
- * Tests marked `TODAY` encode a rule that the ruling (n-uf/doodl#95, section
- * 8.1) replaces; stage 0b wrote the ruled version next to each (`RULED`, a
- * `test.fails` until stage 6) and the TODAY one retires at stage 6. See RULED.md.
+ * `doodl-bounds.test.ts`. The rules the ruling changed (n-uf/doodl#95, section
+ * 8.1) are listed in RULED.md.
  */
 
 import { describe, expect, test, vi } from "vitest";
-import { addTwoRects, byEngine, flipsAt6, lastShape, legacyOnly, make, mountTextLayer, shape, useRig } from "./harness";
+import { addTwoRects, drag, lastShape, make, mountTextLayer, shape, useRig } from "./harness";
 
 useRig();
 
@@ -25,10 +22,10 @@ const rect = (id: string, x = 10, extra: Record<string, unknown> = {}): never =>
 const ids = (doodl: ReturnType<typeof make>["doodl"]): string[] => doodl.getAllShapes().map((s) => s.id);
 
 describe("setShapes", () => {
-  // RULED (flips at stage 6; section 8.1 "setShapes and the selection", 8.2 item 2): the selection of marks that
-  // still exist is kept, and selectionChange fires only if the ordered list of selected ids differs. A sync that is
-  // structurally equal to what is there fires nothing (section 15 item 2). Fails today on the selection.
-  flipsAt6("RULED (flips at stage 6): setShapes keeps the selection of marks that survive, and drops the rest", () => {
+  // (section 8.1 "setShapes and the selection", 8.2 item 2): the selection of marks that still exist is kept, and
+  // selectionChange fires only if the ordered list of selected ids differs. A sync that is structurally equal to
+  // what is there fires nothing (section 15 item 2).
+  test("setShapes keeps the selection of marks that survive, and drops the rest", () => {
     const { doodl, log } = make();
     addTwoRects(doodl);
     doodl.select(["a"]);
@@ -42,21 +39,6 @@ describe("setShapes", () => {
     doodl.setShapes([rect("c", 100)]);
     expect(doodl.getSelectedIds()).toEqual([]);
     expect(log.events.filter((e) => e.name === "selectionChange")).toEqual([{ name: "selectionChange", ids: [] }]);
-  });
-
-  // TODAY. Retires at stage 6.
-  legacyOnly("TODAY (retires at stage 6): setShapes replaces everything and clears the selection, even with the same shapes", () => {
-    const { doodl, log } = make();
-    addTwoRects(doodl);
-    doodl.select(["a"]);
-    log.clear();
-    doodl.setShapes(doodl.getAllShapes());
-    expect(doodl.getSelectedIds()).toEqual([]);
-    expect(log.events).toEqual([
-      { name: "shapesChange", ids: ["a", "b"] },
-      { name: "selectionChange", ids: [] },
-      { name: "stateChange", ids: ["a", "b"] },
-    ]);
   });
 
   test("it makes no undo step and leaves the history as it was", () => {
@@ -107,10 +89,7 @@ describe("addShape", () => {
     doodl.addShape(rect("a"));
     expect(ids(doodl)).toEqual(["a"]);
     expect(doodl.getSelectedIds()).toEqual([]);
-    // TODAY order, retires at stage 6 (ruled: shapesChange, stateChange, historyChange; event-order-ruled.test.ts)
-    expect(log.names()).toEqual(
-      byEngine(["historyChange", "shapesChange", "stateChange"], ["shapesChange", "stateChange", "historyChange"])
-    );
+    expect(log.names()).toEqual(["shapesChange", "stateChange", "historyChange"]);
     expect(doodl.undo()).toBe(true);
     expect(ids(doodl)).toEqual([]);
   });
@@ -139,13 +118,13 @@ describe("addShape", () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  // Stage 6a (not in RULED.md's rows; the hub to confirm): the document holds one mark per id on a page, so on
-  // the facade a second addShape of an id replaces that shape in place (one step) instead of adding a twin.
-  test("the same id twice adds two shapes with that id: there is no uniqueness check (facade: the second replaces the first)", () => {
+  // (RULED.md, stage 6a): one mark per id, so a second addShape of an id replaces that shape in place (one step).
+  test("the same id twice: the second shape replaces the first", () => {
     const { doodl } = make();
     doodl.addShape(rect("a"));
     doodl.addShape(rect("a", 100));
-    expect(ids(doodl)).toEqual(byEngine(["a", "a"], ["a"]));
+    expect(ids(doodl)).toEqual(["a"]);
+    expect(shape(doodl, "a").x).toBe(100);
   });
 });
 
@@ -164,9 +143,8 @@ describe("text a host gives, and text a layer gives", () => {
     expect(shape(doodl, "b").text).toBe("mine too");
   });
 
-  // RULED (flips at stage 6; the page view reads text with the union rule from stage 4; section 8.1 "Host text on
-  // addShape", 8.2 item 4): a non-empty text from the host is kept; an empty or missing one is read from the layer.
-  flipsAt6("RULED (flips at stage 6): with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one", () => {
+  // (the union rule, section 8.1 "Host text on addShape", 8.2 item 4)
+  test("with a text layer, addShape keeps a rect's non-empty host text, and reads the layer only for an empty or missing one", () => {
     const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
     doodl.addShape(wide("a", { text: "mine" }));
     expect(shape(doodl, "a").text).toBe("mine");
@@ -178,16 +156,6 @@ describe("text a host gives, and text a layer gives", () => {
     expect(shape(doodl, "empty").text).toBe(LAYER_TEXT);
     doodl.addShape(wide("none"));
     expect(shape(doodl, "none").text).toBe(LAYER_TEXT);
-  });
-
-  // TODAY. Retires at stage 6.
-  legacyOnly("TODAY (retires at stage 6): with a text layer, addShape replaces a rect's text with what the layer reads under it", () => {
-    const { doodl } = make({ textLayer: mountTextLayer(LAYER_TEXT) });
-    doodl.addShape(wide("a", { text: "mine" }));
-    expect(shape(doodl, "a").text).toBe(LAYER_TEXT);
-    // a blank zone reads as "": the host's text is lost, not kept
-    doodl.addShape({ id: "blank", type: "rect", x: 0, y: 100, width: 100, height: 20, text: "mine", style: {} } as never);
-    expect(shape(doodl, "blank").text).toBe("");
   });
 
   test("with a text layer, setShapes keeps a host's text as it is (it reads nothing); updateShapes reads it again", () => {
@@ -357,12 +325,31 @@ describe("a host's pageId", () => {
 });
 
 describe("what getAllShapes gives", () => {
-  test("while nothing changes, the same shape objects (as the old class gives its own)", () => {
+  test("while nothing changes, the same shape objects", () => {
     const { doodl } = make();
     addTwoRects(doodl);
     const first = doodl.getAllShapes();
     const second = doodl.getAllShapes();
     expect(second).not.toBe(first);
     second.forEach((s, i) => expect(s).toBe(first[i]));
+  });
+
+  test("a change of one shape leaves the others the same objects: after an update, on every move of a drag, after its undo", () => {
+    const { doodl, canvas } = make();
+    addTwoRects(doodl);
+    const [a, b] = doodl.getAllShapes();
+    doodl.updateShape("a", { x: 60 } as never);
+    expect(doodl.getAllShapes()[0]).not.toBe(a);
+    expect(doodl.getAllShapes()[1]).toBe(b);
+
+    const seen: Array<ReturnType<typeof doodl.getAllShapes>> = [];
+    doodl.on("shapesChange", (shapes) => seen.push(shapes));
+    doodl.select(["a"]);
+    drag(canvas, [61, 80], [71, 90]);
+    doodl.undo();
+    expect(seen.length).toBeGreaterThan(2);
+    for (const shapes of seen) expect(shapes[1]).toBe(b);
+    // each state of the dragged one is an object of its own
+    expect(new Set(seen.map((shapes) => shapes[0])).size).toBeGreaterThan(2);
   });
 });

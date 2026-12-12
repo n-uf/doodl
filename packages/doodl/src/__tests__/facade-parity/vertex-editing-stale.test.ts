@@ -7,19 +7,16 @@
  * changes the points without a move, so the next Delete took a vertex that is not under the pointer
  * (or an index that is not there: an empty "Edit" step), and the Delete after it removed the whole
  * polygon. The page view reads the hover again at the pointer's last position when the marks of its
- * page change, so Delete answers for what is under the pointer. The old class keeps the stale index
- * (`TODAY (retires at stage 6)`; it is deleted at stage 6b); the tests of the fix run on the facade.
+ * page change, so Delete answers for what is under the pointer.
  *
  * The second part is the hub's ruling on a held Delete in vertex editing (`event.repeat`): it takes
  * vertices and never falls back to deleting the whole polygon.
  */
 
 import { describe, expect, test } from "vitest";
-import { dblclick, down, hover, legacyOnly, make, NEXT, press, shape, up, useRig } from "./harness";
+import { dblclick, down, hover, make, press, shape, up, useRig } from "./harness";
 
 useRig();
-
-const nextOnly = NEXT ? test : test.skip;
 
 const SQUARE = [
   { x: 100, y: 100 },
@@ -51,7 +48,7 @@ const count = (rig: Rig): number => (shape(rig.doodl, "p").points as unknown[]).
 describe("vertex editing after an undo changed the points under the hover", () => {
   // The edge click at (100, 175) is on the last edge (vertex 3 to vertex 0): the new vertex is index 4,
   // and the polygon has four points again after the undo, so index 4 is not there.
-  nextOnly("an index that is out of range after the undo: Delete makes no empty step and takes no vertex", () => {
+  test("an index that is out of range after the undo: Delete makes no empty step and takes no vertex", () => {
     const rig = editAndAddVertex([100, 175]);
     const { doodl } = rig;
     expect(doodl.undo()).toBe(true);
@@ -71,7 +68,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
 
   // The edge click at (200, 100) is on the first edge: the new vertex is index 1, a real vertex of the
   // four-point polygon after the undo, but not the one under the pointer (it rests mid-edge).
-  nextOnly("an index that is in range after the undo: Delete does not take a vertex that is not under the pointer, nor the polygon", () => {
+  test("an index that is in range after the undo: Delete does not take a vertex that is not under the pointer, nor the polygon", () => {
     const rig = editAndAddVertex([200, 100]);
     const { doodl } = rig;
     expect(doodl.undo()).toBe(true);
@@ -85,7 +82,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
   });
 
   // The guard ends with a pointer move: after it a Delete with no target vertex is today's rule (the polygon).
-  nextOnly("after the pointer moves, a Delete with no vertex under it removes the polygon, in one step", () => {
+  test("after the pointer moves, a Delete with no vertex under it removes the polygon, in one step", () => {
     const rig = editAndAddVertex([100, 175]);
     const { doodl, canvas } = rig;
     doodl.undo();
@@ -99,7 +96,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect(doodl.undo()).toBe(false);
   });
 
-  nextOnly("a press ends the guard too", () => {
+  test("a press ends the guard too", () => {
     const rig = editAndAddVertex([100, 175]);
     const { doodl, canvas } = rig;
     doodl.undo();
@@ -109,7 +106,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect(doodl.getAllShapes()).toEqual([]);
   });
 
-  nextOnly("a redo and a host sync that change the points also raise the guard", () => {
+  test("a redo and a host sync that change the points also raise the guard", () => {
     const rig = editAndAddVertex([100, 175]);
     const { doodl } = rig;
     doodl.undo();
@@ -127,7 +124,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
 
   // Round 3: the guard goes up on every change of the polygon's points under a still pointer, the person's
   // own edits and deletes included (no exception for the view's own commits).
-  nextOnly("edge click, Delete (takes the vertex), Delete again: the second does nothing", () => {
+  test("edge click, Delete (takes the vertex), Delete again: the second does nothing", () => {
     const rig = editAndAddVertex([200, 100]);
     const { doodl, canvas } = rig;
     expect(press(document.body, "Delete")).toBe(true);
@@ -143,7 +140,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
   // (A nudge and Ctrl+A are root-scope keys: the facade binds none. Their tests are in
   // `document/__tests__/input-binder.test.ts`, "the guard of a still pointer".)
 
-  nextOnly("a polygon whose points never changed under the pointer keeps today's rule: a single Delete with no vertex removes it", () => {
+  test("a polygon whose points never changed under the pointer keeps today's rule: a single Delete with no vertex removes it", () => {
     const rig = make();
     const { doodl, canvas } = rig;
     doodl.setShapes([square()]);
@@ -153,7 +150,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect(doodl.getAllShapes()).toEqual([]);
   });
 
-  nextOnly("a host sync that leaves the polygon's points alone (another mark) raises no guard", () => {
+  test("a host sync that leaves the polygon's points alone (another mark) raises no guard", () => {
     const rig = make();
     const { doodl, canvas } = rig;
     doodl.setShapes([square()]);
@@ -165,7 +162,7 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["r"]);
   });
 
-  nextOnly("with the pointer on a vertex when the points change under it (a host sync), Delete takes that vertex: the hover is read again, not cleared", () => {
+  test("with the pointer on a vertex when the points change under it (a host sync), Delete takes that vertex: the hover is read again, not cleared", () => {
     const rig = editAndAddVertex([200, 100]);
     const { doodl, canvas } = rig;
     expect(doodl.undo()).toBe(true);
@@ -178,18 +175,11 @@ describe("vertex editing after an undo changed the points under the hover", () =
     expect((shape(doodl, "p").points as { x: number; y: number }[]).some((p) => p.x === 300 && p.y === 100)).toBe(false);
   });
 
-  nextOnly("after a vertex drag ends, the vertex under the pointer is still the one Delete takes", () => {
+  test("after a vertex drag ends, the vertex under the pointer is still the one Delete takes", () => {
     const rig = editAndAddVertex([200, 100]);
     // the edge press added vertex 1 under the pointer and the release committed it: it is still the hovered one
     expect(press(document.body, "Delete")).toBe(true);
     expect(count(rig)).toBe(4);
-  });
-
-  legacyOnly("TODAY (retires at stage 6): the hover index of the old points stays after an undo: Delete takes vertex 1 of the square, which is not under the pointer", () => {
-    const rig = editAndAddVertex([200, 100]);
-    rig.doodl.undo();
-    expect(press(document.body, "Delete")).toBe(true);
-    expect(count(rig)).toBe(3);
   });
 });
 
@@ -206,7 +196,7 @@ describe("a held Delete in vertex editing", () => {
   const held = (repeat: boolean): boolean => press(document.body, "Delete", { repeat });
 
   // The hub's ruling (stage 5 follow-ups): auto-repeat takes vertices and never the whole polygon.
-  nextOnly("takes the hovered vertex once and then the repeats do nothing: the polygon stays", () => {
+  test("takes the hovered vertex once and then the repeats do nothing: the polygon stays", () => {
     const rig = onFirstVertex();
     const { doodl } = rig;
     expect(held(false)).toBe(true);
@@ -220,25 +210,17 @@ describe("a held Delete in vertex editing", () => {
     expect(doodl.canUndo()).toBe(false);
   });
 
-  nextOnly("a single Delete with no vertex under the pointer still removes the polygon", () => {
+  test("a single Delete with no vertex under the pointer still removes the polygon", () => {
     const { doodl, canvas } = onFirstVertex();
     hover(canvas, 200, 175); // inside, away from every vertex and edge
     expect(held(false)).toBe(true);
     expect(doodl.getAllShapes()).toEqual([]);
   });
 
-  nextOnly("a repeat with no vertex under the pointer, in vertex editing, removes nothing", () => {
+  test("a repeat with no vertex under the pointer, in vertex editing, removes nothing", () => {
     const { doodl, canvas } = onFirstVertex();
     hover(canvas, 200, 175);
     expect(held(true)).toBe(true);
     expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["p"]);
-  });
-
-  legacyOnly("TODAY (retires at stage 6): the old class takes the vertex and then the whole polygon on the repeat", () => {
-    const rig = onFirstVertex();
-    expect(held(false)).toBe(true);
-    expect(count(rig)).toBe(3);
-    expect(held(true)).toBe(true);
-    expect(rig.doodl.getAllShapes()).toEqual([]);
   });
 });

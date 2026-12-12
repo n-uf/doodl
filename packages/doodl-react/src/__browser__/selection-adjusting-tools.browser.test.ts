@@ -6,17 +6,14 @@
  *
  * The rules themselves are unit-tested in the core (`packages/doodl/src/__tests__/
  * selection-adjusting-tools.test.ts`); here the browser's own events, cursor and pixels are the
- * point. The option is on the new engine only, which is not on the package entry yet, so the
- * facade is imported by its source path (as `multipage/core-internal.ts` does for the page view).
- * Stage 6b, which makes it `createDoodl`, changes that import.
+ * point.
  */
 
 /// <reference types="@vitest/browser/providers/playwright" />
 
 import { cdp } from "@vitest/browser/context";
-import { registerBuiltinShapes } from "@n-uf/doodl";
+import { createDoodl, type Doodl, registerBuiltinShapes } from "@n-uf/doodl";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createDoodlNext, type DoodlNext } from "../../../doodl/src/doodl-next";
 
 registerBuiltinShapes();
 
@@ -29,7 +26,7 @@ type At = [number, number];
 
 let box: HTMLDivElement;
 let canvas: HTMLCanvasElement;
-let doodl: DoodlNext;
+let doodl: Doodl;
 let session: ReturnType<typeof cdp>;
 
 beforeAll(() => {
@@ -43,7 +40,7 @@ beforeEach(async () => {
   canvas.style.cssText = `display:block;width:${W}px;height:${H}px`;
   box.appendChild(canvas);
   document.body.appendChild(box);
-  doodl = createDoodlNext(canvas, {
+  doodl = createDoodl(canvas, {
     initialTool: "rect",
     initialStyle: { fill: "#4f46e5", fillOpacity: 0.4, stroke: "#4f46e5", strokeWidth: 2 },
   });
