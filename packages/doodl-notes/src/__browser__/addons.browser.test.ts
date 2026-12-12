@@ -48,6 +48,16 @@ function start(options: MountOptions = {}) {
   return { overlay, host, heard, $, comments: () => Object.fromEntries(host.getNotes().map(({ id, comment }) => [id, comment])) };
 }
 
+/** The message on the screen now. (One that is gone still has its words and its button, so a test that reads those alone cannot fail.) */
+function told({ $ }: Pick<ReturnType<typeof start>, "$">): string {
+  expect($(".toast")!.hidden, "a message is on the screen").toBe(false);
+  return $(".toast .msg")!.textContent!;
+}
+/** Press the button of the message on the screen. */
+function act(at: Pick<ReturnType<typeof start>, "$">): void {
+  told(at);
+  at.$<HTMLButtonElement>(".toast .act")!.click();
+}
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const saved = () => wait(COMMENT_SAVE_DELAY_MS + 60);
 
@@ -87,13 +97,13 @@ describe("a comment that is being typed", () => {
     await saved();
     for (const color of ["#00aa00", "#0000aa"]) {
       at.host.applyNotes({ put: [note("a", "old", { color })] });
-      expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
+      expect(told(at)).toContain("Your text is kept");
       await saved();
       expect(at.comments()).toEqual({ a: "mine" });
       expect(at.host.getNotes()[0]!.color).toBe(color);
       expect(field.value).toBe("mine");
     }
-    at.$<HTMLButtonElement>(".toast .act")!.click();
+    act(at);
     expect(at.comments()).toEqual({ a: "old" });
     expect(field.value).toBe("old");
   });
@@ -106,7 +116,7 @@ describe("a comment that is being typed", () => {
     await saved();
     at.host.applyNotes({ put: [note("a", "theirs", { color: "#00aa00" })] });
     expect(field.value).toBe("theirs");
-    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    expect(told(at)).toContain("after you did");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs" });
   });
@@ -188,17 +198,17 @@ describe("a comment that is being typed", () => {
     at.host.notify("Cy joined.");
     at.host.notify("Bob joined.");
     expect(at.$(".toast .act")!.textContent).toBe("Put mine back");
-    at.$<HTMLButtonElement>(".toast .act")!.click();
+    act(at);
     expect(at.comments()).toEqual({ a: "mine" });
-    expect(at.$(".toast .msg")!.textContent).toBe("Bob joined.");
+    expect(told(at)).toBe("Bob joined.");
     at.host.notify("Bob left.");
-    expect(at.$(".toast .msg")!.textContent).toBe("Bob left.");
+    expect(told(at)).toBe("Bob left.");
     // (Of the ones that wait, an error is not lost to what is said after it.)
     at.host.applyNotes({ put: [note("a", "theirs again")] });
     at.host.notify("Connection lost.", "error");
     at.host.notify("Cy left.");
-    at.$<HTMLButtonElement>(".toast .act")!.click();
-    expect(at.$(".toast .msg")!.textContent).toBe("Connection lost.");
+    act(at);
+    expect(told(at)).toBe("Connection lost.");
   });
 
   it("in a composition is left alone until that ends, also one that starts before anything is typed", async () => {
@@ -221,7 +231,7 @@ describe("a comment that is being typed", () => {
     expect(at.comments()).toEqual({ a: "theirs again" });
     compose("compositionend");
     expect(field.value).toBe("theirs, 漢字");
-    expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
+    expect(told(at)).toContain("Your text is kept");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs, 漢字" });
     // Handed over before its end: the same.
@@ -270,9 +280,9 @@ describe("a comment that is being typed", () => {
     await wait(AUTOSAVE_DELAY_MS + 100);
     expect(at.heard).toEqual([]);
     expect(at.comments()).toEqual({ a: "mine, and theirs" });
-    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    expect(told(at)).toContain("after you did");
 
-    at.$<HTMLButtonElement>(".toast .act")!.click();
+    act(at);
     expect(at.$(".toast .act")?.textContent ?? "").not.toContain("theirs");
     expect(at.comments()).toEqual({ a: "mine" });
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
@@ -287,14 +297,13 @@ describe("a comment that is being typed", () => {
     type(field, "mine");
     at.host.applyNotes({ put: [note("a", "theirs")] });
     expect(field.value).toBe("mine");
-    expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
+    expect(told(at)).toContain("Your text is kept");
     await saved();
     expect(at.comments()).toEqual({ a: "mine" });
-    at.$<HTMLButtonElement>(".toast .act")!.click();
+    act(at);
     expect(at.comments()).toEqual({ a: "theirs" });
     // (Their own choice is not told back to them, as a change of someone else's.)
     expect(at.$(".toast")!.hidden).toBe(true);
-    expect(at.$(".toast .msg")!.textContent).not.toContain("after you did");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs" });
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "theirs" }] });
@@ -346,7 +355,7 @@ describe("a comment that is being typed", () => {
     expect(at.comments()).toEqual({ a: "not saved yet" });
     expect(field.isConnected).toBe(true);
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "not saved yet" }], remove: [] });
-    expect(at.$(".toast .msg")!.textContent).toContain("It stays");
+    expect(told(at)).toContain("It stays");
   });
 
   it("an open note nobody types in goes, and the person is told", async () => {
@@ -356,7 +365,7 @@ describe("a comment that is being typed", () => {
     at.host.applyNotes({ remove: ["a"] });
     expect(at.comments()).toEqual({});
     expect(at.$(".card")).toBeNull();
-    expect(at.$(".toast .msg")!.textContent).toContain("deleted elsewhere");
+    expect(told(at)).toContain("deleted elsewhere");
   });
 });
 
@@ -365,7 +374,8 @@ describe("a comment the person wrote before, with no field they type in", () => 
     for (const selector of [".card textarea", ".card .text"]) at.$(selector)?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
   };
   const undo = (at: ReturnType<typeof start>) => at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!;
-  const act = (at: ReturnType<typeof start>) => at.$<HTMLButtonElement>(".toast .act")!;
+  /** Close the message on the screen, so the next one that is read is a new one. */
+  const dismiss = (at: ReturnType<typeof start>): void => at.$<HTMLButtonElement>(".toast .x")!.click();
   /** The note "a" with "mine" typed over "old", and its box closed. */
   async function wrote() {
     const at = start();
@@ -377,11 +387,11 @@ describe("a comment the person wrote before, with no field they type in", () => 
   }
   /** The person is told that "mine" is gone, and both ways back work: the button, then (after they write again) Undo. */
   function expectWayBack(at: ReturnType<typeof start>): void {
-    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
-    act(at).click();
+    expect(told(at)).toContain("text of note 1 after you did");
+    act(at);
     expect(at.comments()).toEqual({ a: "mine" });
     at.host.applyNotes({ put: [note("a", "theirs, at last")] });
-    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    expect(told(at)).toContain("text of note 1 after you did");
     leave(at);
     expect(undo(at).getAttribute("aria-label")).toContain("replace your text of note 1");
     undo(at).click();
@@ -405,6 +415,7 @@ describe("a comment the person wrote before, with no field they type in", () => 
   it("is told of when they type on after Undo brought it back", async () => {
     const at = await wrote();
     at.host.applyNotes({ put: [note("a", "theirs")] });
+    dismiss(at);
     undo(at).click();
     expect(at.comments()).toEqual({ a: "mine" });
     at.host.applyNotes({ put: [note("a", "theirs, more")] });
@@ -420,7 +431,7 @@ describe("a comment the person wrote before, with no field they type in", () => 
     for (const text of ["theirs", "theirs, more"]) {
       at.host.applyNotes({ put: [note("a", text)] });
       expect(field.value).toBe(text);
-      act(at).click();
+      act(at);
       expect(field.value).toBe("mine");
     }
     at.host.applyNotes({ put: [note("a", "theirs, and more")] });
@@ -449,13 +460,50 @@ describe("a comment the person wrote before, with no field they type in", () => 
     const field = await edit(at, "a");
     type(field, "mine");
     at.host.applyNotes({ put: [note("a", "theirs")] });
-    act(at).click();
+    act(at);
     expect(at.comments()).toEqual({ a: "theirs" });
     leave(at);
     at.$<HTMLButtonElement>(".toast .x")!.click();
     at.host.applyNotes({ put: [note("a", "theirs, more")] });
     expect(at.comments()).toEqual({ a: "theirs, more" });
     expect(at.$(".toast")!.hidden).toBe(true);
+  });
+
+  it("stays the person's own when the other one goes back to it, and it is typed again", async () => {
+    const at = await wrote();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.host.applyNotes({ put: [note("a", "mine")] });
+    dismiss(at);
+    const field = await edit(at, "a");
+    for (const text of ["mine!", "mine"]) {
+      type(field, text);
+      await saved();
+    }
+    leave(at);
+    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    expectWayBack(at);
+  });
+
+  it("is not told of when only a space around it changed, and then still of another text", async () => {
+    const at = await wrote();
+    at.host.applyNotes({ put: [note("a", "mine ")] });
+    expect(at.$(".toast")!.hidden).toBe(true);
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(told(at)).toContain("after you did");
+    act(at);
+    expect(at.comments()).toEqual({ a: "mine " });
+  });
+
+  it("is told of by the note's number, when it is one of several", async () => {
+    const at = start();
+    at.host.applyNotes({ put: ["a", "b"].map((id, at) => note(id, "old", { createdAt: `2026-12-11T10:0${at}:00.000Z` })) });
+    type(await edit(at, "b"), "mine");
+    await saved();
+    leave(at);
+    at.host.applyNotes({ put: [note("b", "theirs", { createdAt: "2026-12-11T10:01:00.000Z" })] });
+    expect(told(at)).toContain("text of note 2 after you did");
+    act(at);
+    expect(at.comments()).toEqual({ a: "old", b: "mine" });
   });
 });
 
@@ -477,7 +525,7 @@ describe("a note's text that is edited on the page", () => {
     type(field, "mine");
     at.host.applyNotes({ remove: ["a"] });
     expect(field.isConnected).toBe(true);
-    expect(at.$(".toast .msg")!.textContent).toContain("It stays");
+    expect(told(at)).toContain("It stays");
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a" }], remove: [] });
     clickAway();
     expect(at.comments()).toEqual({ a: "mine" });
@@ -498,7 +546,7 @@ describe("a note's text that is edited on the page", () => {
     const { at, field, clickAway } = await editOnPage();
     type(field, "mine");
     at.host.applyNotes({ put: [note("a", "theirs")] });
-    expect(at.$(".toast .msg")!.textContent).toContain("press Esc to keep theirs");
+    expect(told(at)).toContain("press Esc to keep theirs");
     at.host.applyNotes({ put: [note("a", "")] });
     expect(field.value).toBe("mine");
     clickAway();
@@ -512,7 +560,7 @@ describe("a note's text that is edited on the page", () => {
     expect(at.comments()).toEqual({ a: "mine" });
     at.host.applyNotes({ put: [note("a", "theirs")] });
     expect(at.comments()).toEqual({ a: "theirs" });
-    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    expect(told(at)).toContain("after you did");
     at.$<HTMLButtonElement>(".toast .x")!.click();
     at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!.click();
     expect(at.comments()).toEqual({ a: "mine" });
@@ -523,7 +571,7 @@ describe("a note's text that is edited on the page", () => {
     at.host.applyNotes({ remove: ["a"] });
     expect(field.isConnected).toBe(false);
     expect(at.comments()).toEqual({});
-    expect(at.$(".toast .msg")!.textContent).toContain("deleted elsewhere");
+    expect(told(at)).toContain("deleted elsewhere");
   });
 });
 
@@ -598,7 +646,7 @@ describe("notes from elsewhere", () => {
     for (let i = 0; i < 40; i++) at.host.applyNotes({ put: [note(`n${i}`, long)] });
     expect(at.host.getNotes().length).toBeGreaterThan(15);
     expect(JSON.stringify(at.host.getNotes()).length).toBeLessThan(2_000_100);
-    expect(at.$(".toast .msg")!.textContent).toContain("full");
+    expect(told(at)).toContain("full");
     // (A note that is there can still be made shorter.)
     at.host.applyNotes({ put: [note("n0", "short")] });
     expect(at.comments().n0).toBe("short");
