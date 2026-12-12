@@ -253,6 +253,36 @@ describe("touch and pen come through pointer events, when touch is on", () => {
     ]);
   });
 
+  it("an undo of a touch polygon's tap leaves the preview ending at the last kept tap, not at the removed one", () => {
+    const { doc, view, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
+    const tap = (x: number, y: number): void => {
+      canvas.dispatchEvent(pointerEvent("pointerdown", x, y));
+      window.dispatchEvent(pointerEvent("pointerup", x, y));
+    };
+    const pts = (): Array<{ x: number; y: number }> =>
+      ((view as unknown as { _preview: { points: Array<{ x: number; y: number }> } | null })._preview?.points ?? []);
+    tap(20, 20);
+    tap(120, 20);
+    tap(120, 90);
+    expect(pts().some((p) => p.x === 120 && p.y === 90)).toBe(true);
+    expect(doc.undo()).toBe(true); // takes back the third tap
+    expect(pts().some((p) => p.x === 120 && p.y === 90)).toBe(false);
+    expect(pts().at(-1)).toEqual({ x: 120, y: 20 });
+  });
+
+  it("an undo of a mouse polygon's click keeps the preview going to the resting pointer", () => {
+    const { doc, view, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
+    const pts = (): Array<{ x: number; y: number }> =>
+      ((view as unknown as { _preview: { points: Array<{ x: number; y: number }> } | null })._preview?.points ?? []);
+    for (const [x, y] of [[20, 20], [120, 20], [120, 90]] as const) {
+      canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+      canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: x, clientY: y, bubbles: true, button: 0 }));
+      window.dispatchEvent(new MouseEvent("mouseup", { clientX: x, clientY: y, bubbles: true, button: 0 }));
+    }
+    expect(doc.undo()).toBe(true);
+    expect(pts().at(-1)).toEqual({ x: 120, y: 90 });
+  });
+
   it("a touch polygon does not close on its third tap; a tap near its first vertex closes it", () => {
     const { doc, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
     const tap = (x: number, y: number): void => {
