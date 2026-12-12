@@ -244,10 +244,10 @@ describe("the note's everyday use", () => {
     await page.locator(".badge").click();
     await waitState(page, "viewing");
     const card = page.locator(".card");
-    expect(await card.locator(".head").textContent()).toBe("Note 1");
+    expect(await card.locator(".head").textContent()).toBe("Note 1Delete");
     expect(await card.locator(".text").textContent()).toBe("Make this stand out");
     // Delete is the only button: no Done, no Adjust mark, no Edit and no Cancel (Esc or a click outside closes the box).
-    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([["quiet danger", "Delete"]]);
+    expect(await card.locator("button:not(.text):not(.swatch)").evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([["quiet danger head-action", "Delete"]]);
     // The text is the way to edit: it says so, and has the focus.
     expect(await card.locator("button.text").getAttribute("title")).toBe("Click to edit");
     expect(await focused(page)).toBe("button.text");
@@ -280,7 +280,7 @@ describe("the note's everyday use", () => {
     expect(Math.abs(at.width - before.width)).toBeLessThan(2);
     expect(Math.abs(at.y - before.y)).toBeLessThan(2);
     expect(await page.locator(".card form button, .card textarea ~ button").count()).toBe(0);
-    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete"]);
+    expect(await page.locator(".card button:not(.text):not(.swatch)").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete"]);
     // Its keys are its description for a screen reader.
     const described = await field.evaluate((area) => (area.getRootNode() as ShadowRoot).querySelector(`#${area.getAttribute("aria-describedby")}`)?.textContent);
     expect(described).toMatch(/Escape stops editing.*(Control|Command)\+Enter.*saved as you type/);
@@ -427,7 +427,7 @@ describe("the note's everyday use", () => {
     await rows.nth(0).click();
     // (The page slides to the note, and the box opens when it has arrived.)
     await page.locator(".card").waitFor();
-    expect(await page.locator(".card .head").textContent()).toBe("Note 1");
+    expect(await page.locator(".card .head").textContent()).toBe("Note 1Delete");
     // Scrolled to it: the button is inside the window.
     const at = (await cta(page).boundingBox())!;
     expect(at.y).toBeGreaterThan(0);
@@ -451,7 +451,7 @@ describe("the note's everyday use", () => {
     expect(await page.locator(".list .pick .muted").textContent()).toBe("not found");
     await page.locator(".list .pick").click();
     await page.locator(".card").waitFor();
-    expect(await page.locator(".card .head").textContent()).toBe("Note 1not found");
+    expect(await page.locator(".card .head").textContent()).toBe("Note 1not foundDelete");
     expect(errors).toEqual([]);
   });
 
@@ -492,7 +492,10 @@ describe("the note's everyday use", () => {
     await card.locator("p.text").click();
     expect(await card.locator("textarea").count()).toBe(0);
     expect(await card.locator(".head").textContent()).toContain("shared, read-only");
-    expect(await card.locator(".actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["CloseEsc"]);
+    // Close is in the place of Delete: at the right end of the header.
+    expect(await card.locator("button:not(.text)").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Close"]);
+    expect(await card.locator(".head > button").count()).toBe(1);
+    expect(await card.locator(".head > button").getAttribute("title")).toBe("Close (Esc)");
     expect(await card.locator(".swatch").count()).toBe(0);
     expect(await reader.page.locator(".card textarea").count()).toBe(0);
     await reader.page.keyboard.press("Escape");
@@ -525,6 +528,79 @@ describe("the note's everyday use", () => {
     await waitState(page, "idle");
     expect(await page.locator(".card").count()).toBe(0);
     expect((await notes(page))[0]!.comment).toBe("half typed");
+    expect(errors).toEqual([]);
+  });
+
+  it("puts Delete at the right end of the header, on the line of the grip, dot and name; the box ends with the colours", async () => {
+    const { page, errors } = await open();
+    await addNote(page, cta(page), "Header");
+    await page.locator(".badge").click();
+    const card = page.locator(".card");
+    await card.waitFor();
+    const remove = card.locator(".head > button.danger");
+    expect(await remove.textContent()).toBe("Delete");
+    // The focus opened on the comment, not on Delete; Delete keeps its name.
+    expect(await focused(page)).toBe("button.text");
+    expect(await remove.getAttribute("aria-label")).toBeNull();
+    expect(await page.getByRole("button", { name: "Delete", exact: true }).count()).toBe(1);
+    // Same line as the grip and the name, at the right end of the header, in red; a comfortable click area.
+    const at = async (selector: string) => (await card.locator(selector).first().boundingBox())!;
+    const [head, grip, name, del, colours] = [await at(".head"), await at(".head .grip"), await at(".head .name"), await at(".head > button.danger"), await at(".swatches")];
+    const cardBox = (await card.boundingBox())!;
+    expect(Math.abs(del.y + del.height / 2 - (grip.y + grip.height / 2))).toBeLessThan(6);
+    expect(del.x).toBeGreaterThan(name.x + name.width);
+    expect(head.x + head.width - (del.x + del.width)).toBeLessThan(4);
+    expect(del.height).toBeGreaterThanOrEqual(28);
+    expect(await remove.evaluate((button) => getComputedStyle(button).color)).not.toBe(await card.locator(".head .name").evaluate((span) => getComputedStyle(span).color));
+    // No row of buttons below: the box ends with the colours.
+    expect(await card.locator(".actions").count()).toBe(0);
+    expect(cardBox.y + cardBox.height - (colours.y + colours.height)).toBeLessThan(14);
+
+    // A press on Delete that wanders off does not move the box (the note is not deleted: the release is elsewhere). The
+    // rest of the header drags it.
+    const before = cardBox;
+    await page.mouse.move(del.x + del.width / 2, del.y + del.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(del.x - 120, del.y + 90, { steps: 6 });
+    await page.mouse.up();
+    expect((await card.boundingBox())!.x).toBeCloseTo(before.x, 0);
+    expect((await card.boundingBox())!.y).toBeCloseTo(before.y, 0);
+    expect(await notes(page)).toHaveLength(1);
+    await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(name.x + name.width / 2 + 60, name.y + name.height / 2 + 40, { steps: 6 });
+    await page.mouse.up();
+    expect((await card.boundingBox())!.x).toBeGreaterThan(before.x + 40);
+
+    // A long status shortens with an ellipsis, in one line, with its full text as the title, and Delete stays in the box.
+    await card.locator(".head").evaluate((header) => {
+      const status = document.createElement("span");
+      status.className = "muted";
+      status.textContent = "page changed here, so this note was looked for again and not found anywhere near it";
+      status.title = status.textContent;
+      header.querySelector("button")!.before(status);
+    });
+    const [h2, d2, c2] = [await at(".head"), await at(".head > button.danger"), (await card.boundingBox())!];
+    expect(h2.height).toBeLessThan(head.height + 4);
+    expect(d2.x + d2.width).toBeLessThanOrEqual(c2.x + c2.width);
+    const status = card.locator(".head .muted");
+    expect(await status.evaluate((span) => span.scrollWidth > span.clientWidth && getComputedStyle(span).textOverflow === "ellipsis")).toBe(true);
+    expect(await status.getAttribute("title")).toContain("not found anywhere");
+
+    // Delete works from the header.
+    await remove.click();
+    expect(await notes(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("gives a new note's box no Delete", async () => {
+    const { page, errors } = await open();
+    await cta(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await startDrawing(page);
+    await loop(page, cta(page));
+    await waitState(page, "commenting");
+    expect(await page.locator(".comment button").count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Delete", exact: true }).count()).toBe(0);
     expect(errors).toEqual([]);
   });
 

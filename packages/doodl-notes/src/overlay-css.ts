@@ -181,10 +181,11 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .list .head{position:sticky;top:0;z-index:1;flex:none;padding:6px 10px;background:var(--doodl-notes-bg)}
 .list .head .close-list{flex:none;justify-content:center;width:26px;height:26px;padding:0;margin-right:-6px;cursor:pointer}
 .muted{opacity:.75}
-.head .muted{margin-left:auto;font-weight:400}
+.head .name{flex:none;white-space:nowrap}
+.head .muted{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-weight:400}
+.head .head-action{flex:none;margin-left:auto;min-height:28px;padding:4px 10px;font-weight:400;cursor:pointer}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}
 .actions{display:flex;gap:6px;justify-content:flex-end}
-.actions .danger{margin-right:auto}
 .swatches{display:flex;gap:6px;align-items:center}
 .swatch{width:18px;height:18px;padding:0;border-radius:50%;border:2px solid var(--doodl-notes-bg);background:var(--c)}
 .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--doodl-notes-fg)}
