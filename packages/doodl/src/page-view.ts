@@ -420,6 +420,8 @@ export class PageView {
   private _cursor = TOOL_CONFIGS.select.cursor;
   /** The canvas's own cursor, from before the view gave it one (null: it never did). */
   private _hostCursor: string | null = null;
+  /** The view's last cursor as the canvas reads it back (a browser rewrites a `url()`). */
+  private _shownCursor = "";
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -612,7 +614,10 @@ export class PageView {
     this._destroyed = true;
     this._mouse.destroy();
     if (this._touch) this.canvas.style.touchAction = "";
-    if (this._hostCursor !== null) this.canvas.style.cursor = this._hostCursor;
+    // Only the view's own cursor is taken back: one the host set since then stays
+    if (this._hostCursor !== null && this.canvas.style.cursor === this._shownCursor) {
+      this.canvas.style.cursor = this._hostCursor;
+    }
     for (const off of this._unsubscribe) off();
     this._unsubscribe = [];
     this._selectionDriver?.destroy();
@@ -1206,6 +1211,7 @@ export class PageView {
   private _setCursor(cursor: string): void {
     this._hostCursor ??= this.canvas.style.cursor;
     this.canvas.style.cursor = this._cursor = cursor;
+    this._shownCursor = this.canvas.style.cursor;
   }
 
   /**
