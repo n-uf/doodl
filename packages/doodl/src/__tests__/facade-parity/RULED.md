@@ -683,19 +683,26 @@ S2, handles and cursor:
 10. **The hover cursor lives in the page view** (facts addendum 1), under Select too: a handle's resize cursor
     (`getHandleCursor`), which stays for the whole of a resize; `move` over a selected, editable mark and `grabbing`
     from the press to the release of a move (the hub's ruling of round 2, as doodl-notes does it, in place of the
-    addendum's "during an adjust"); else the tool's cursor. While a drawing is under way, in vertex editing and in
-    read-only it is the tool's (as before). The test runs only with a selection on the page and a tool that adjusts; it
+    addendum's "during an adjust"); else the tool's cursor (under Select before any tool change: the host's own, so an
+    element around the canvas shows its cursor again when the pointer leaves the mark). While a drawing is under way,
+    in vertex editing and in read-only it is the tool's (as before). The test runs only with a selection on the page and a tool that adjusts; it
     goes through the spatial index, and `hitTest` no longer filters the page's marks before it knows the point is near
     one.
-11. The cursor is written only when it changes, so a cursor a host set under Select stays until the view has another
-    one to show. A tool change still writes the tool's own cursor at once, whatever is under the pointer (doodl-notes
+11. The view writes over its own cursor only (next-cursor-fix). It remembers the last one it gave the canvas; when the
+    canvas shows another, the host wrote it, and it stays until a tool change, until the host clears it (`""`), or until
+    the canvas shows the view's last one again. The canvas's own cursor is the one it had when the view was made (no
+    later one: a host's `grabbing` during a press would be taken for it), or the host's that a tool change wrote over.
+    (A host's cursor used to be written over as soon as the view had another one to show: a host that writes its own
+    at every move, as doodl-notes does, lost it each time the view's answer changed.) One case cannot be told apart: a
+    host that writes the very value the view wrote last, where the view would show another; the view's shows until the
+    host's next write. A tool change still writes the tool's own cursor at once, whatever is under the pointer (doodl-notes
     reads the canvas cursor right after `setTool`); the next move refines it. It is updated at a press, a release, a
     hover and with every redraw the page asks for, so it follows a still pointer too: a host's change or an undo that
     moves, locks or removes the mark (during its drag as well), a selection or read-only change, the setter, a new
     scale or size. A new scale takes the pointer to be where it was on the canvas. A pointer that was never on the
-    canvas is over nothing. `destroy()` gives the canvas back the cursor it had before the view first wrote one,
-    unless the host set another since the view's last write (compared as the canvas reads it back: Chromium rewrites
-    Pen's `url()`).
+    canvas is over nothing. `destroy()` gives the canvas back its own cursor, unless the host set another since the
+    view's last write (compared as the canvas reads it back: Chromium rewrites Pen's `url()`). Size, createDoodl as if
+    flipped: +46 B; the old class unchanged.
 12. `SelectController.grabsPoint` returns the handle it lands on (`HandlePosition`), `true` for a body, `false`: one test
     for the press, the cursor and touch. The old class reads it as a boolean (`!!`, +2 B).
     `SelectController` is exported, so its published type widens from `boolean` (changelog line below).
@@ -727,7 +734,9 @@ Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
   of eight on each mark. There are none when a selected mark can't be edited.
 - The cursor shows what a press would do, with Select too: a handle's resize cursor over a handle and while it is
   dragged, `move` over a selected mark that can be moved, `grabbing` while it is moved. `destroy()` gives the canvas
-  its own cursor back, unless the host set another meanwhile.
+  its own cursor back, unless the host set another meanwhile. A cursor the host sets on the canvas over doodl's stays until
+  the next tool change or until the host clears it. The canvas's cursor is therefore not always the active tool's: read
+  it right after `setTool()`, not later.
 - `SelectController.grabsPoint()` returns the resize handle at the point (a `HandlePosition`), `true` on a selected
   mark that can be moved, else `false`; it returned a boolean. Test it for truth, not with `=== true`.
 - While a polygon is being drawn, the selection shows no handles (every press adds a point).
