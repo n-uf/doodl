@@ -18,6 +18,7 @@ import type { IconName } from "./icons";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
 import type { Note } from "./notes";
 import { marksExtent } from "./shape-geometry";
+import { takeFragment } from "./share";
 
 /** Notes that are new or changed, and the ids of notes that are gone. */
 export interface NotesChange {
@@ -62,8 +63,8 @@ export interface AddonPanel {
 
 export interface AddonHost {
   /**
-   * The payload of a link made for this add-on, `<page>#doodl-<name>=<payload>`, if the page was opened with one. The
-   * overlay has taken it off the address already.
+   * The payload of a link made for this add-on, `<page>#doodl-<name>=<payload>`, if the page was opened with one. It is
+   * off the address already.
    */
   readonly linkPayload: string | undefined;
   /** The path whose notes are shown (a single-page app has many). */
@@ -270,7 +271,10 @@ export function createAddons(deps: AddonsDeps): Addons {
       const on = (): boolean => entries.get(entry.name) === entry;
       // (The link is for the visit it opened, once: an add-on taken off and put on again does not open it a second time.)
       const payload = fragment?.name === addon.name ? fragment.payload : undefined;
-      if (payload !== undefined) fragment = undefined;
+      if (payload !== undefined) {
+        fragment = undefined;
+        takeFragment(win, `#doodl-${addon.name}=`);
+      }
       const host: AddonHost = {
         linkPayload: payload,
         path: deps.path,

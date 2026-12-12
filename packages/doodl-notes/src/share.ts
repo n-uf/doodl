@@ -15,6 +15,7 @@
 import { simplifyPath } from "@n-uf/doodl";
 import type { DrawShape, Point } from "@n-uf/doodl";
 import type { NoteLabel, NotesDocument } from "./notes";
+import { ADDON_FRAGMENT } from "./storage";
 
 export const LINK_KEY = "#doodl=";
 
@@ -127,9 +128,11 @@ export function takeFragment(win: Window, key = LINK_KEY): string | undefined {
   return hash.slice(at + key.length);
 }
 
-/** The same for a link made by an add-on, `#doodl-<name>=<payload>` (see `addons.ts`): the add-on's name and its payload. */
-export function takeAddonFragment(win: Window): { name: string; payload: string } | undefined {
-  const name = /#doodl-([a-z][a-z0-9-]*)=/.exec(win.location.hash)?.[1];
-  const payload = name && takeFragment(win, `#doodl-${name}=`);
+/**
+ * A link made by an add-on: its name and its payload, read and left where they are. A site may have a fragment of its own
+ * that looks like this, so only the add-on it names takes it off the address, when it is put on.
+ */
+export function readAddonFragment(win: Window): { name: string; payload: string } | undefined {
+  const [, name, payload] = ADDON_FRAGMENT.exec(win.location.hash) ?? [];
   return name && payload ? { name, payload } : undefined;
 }

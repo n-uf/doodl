@@ -86,7 +86,7 @@ import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
 import { asCorner, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
-import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeAddonFragment, takeFragment } from "./share";
+import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, readAddonFragment, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, storedText, withoutStatus } from "./storage";
 import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
@@ -342,8 +342,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
   const fragment = takeFragment(win);
-  // (And a link an add-on made: its payload is kept for the add-on.)
-  const addonFragment = takeAddonFragment(win);
+  // (And a link an add-on made: read now, before a router changes the address, and taken off it by the add-on.)
+  const addonFragment = readAddonFragment(win);
 
   // ── The notes of the current path, restored from storage ──
   let path = pagePath(win.location);
