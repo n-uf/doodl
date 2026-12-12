@@ -31,9 +31,10 @@ Dependencies point one way: an add-on knows the base's types, and the base never
 | | |
 | --- | --- |
 | Notes | `getNotes`, `onNotes` (what changed), `applyNotes((notes) => ({ put, remove }))` (put in, take out: see below), `path`, `onPath` |
-| Place in the dock | `setButton` (one button: an icon, a text or both), `setMenu` (items in the menu) |
+| Place in the dock | `setButton` (one button: an icon, a text or both, or small discs for people), `setMenu` (items in the menu) |
 | A panel | `openPanel({ title, content, styles })` (one at a time, above the dock; the base draws the frame, moves it, and handles Esc and the focus) |
 | Over the page | `showOverPage(content, styles)`: a layer as large as the window, below the overlay's own boxes and bars. Presses go through it, and neither the focus nor a screen reader gets in, so it is for what helps and is not needed: a pointer, a guide line, a "look here" ring |
+| Pointers | `onPointer` (where the person points; nothing listens before it is asked for), `showPointers([{ id, at, label, color, presses }])` (the base draws, at most 50, once a frame), `findPlace` |
 | Talking | `notify` (the message line), `copy` |
 | Links | `linkPayload`: the payload of `#doodl-<name>=…`. The base reads it when it mounts and takes it off the address when that add-on is put on. With no such add-on the fragment stays: it may be the site's own |
 
@@ -73,6 +74,12 @@ holds when no box is open: the base remembers the last text the person wrote in 
 the page, undone or put back to). What they wrote before a reload is not told apart from other people's. One exception: in an open box, a text typed over here that comes back together with another change of the note (someone picked a colour before
 they had the new text) is an old one that came along, and is written over. Coming back alone, it was meant: someone took
 their words back.
+
+**A place on the page** (for the pointers) is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
+counted from `body`. It holds no text and no id of the page, because pointers go to other people many times a second, and
+an id can say whose record is open. What does show is how the page is built. It comes back from other people, so it is read
+by one strict pattern and never becomes a selector. It counts elements, so two people who see different things on one page
+see each other's pointers somewhat off. (Counting from the nearest element with an id was steadier, and told its id.)
 
 ## Rules the base keeps
 

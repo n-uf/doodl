@@ -640,16 +640,33 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     setButtons(shown) {
       // (A button already there stays, so a press or the focus on it is not lost when what it says changes.)
       const made = [...addons.children] as HTMLButtonElement[];
-      const next = shown.map(({ name, label, run, icon: drawn, text, on = false }) => {
+      const next = shown.map(({ name, label, run, icon: drawn, text, discs = [], on = false }) => {
         const each = made.find((child) => child.dataset.addon === name) ?? button("quiet addon", "", [], run);
         each.dataset.addon = name;
         each.onclick = run;
         each.title = label;
         each.setAttribute("aria-label", label);
         each.classList.toggle("on", on);
-        each.classList.toggle("bare", text === undefined);
-        // (Its text is a `span`: a bar that stands up leaves it out beside an icon.)
-        each.replaceChildren(...(drawn ? [icon(doc, drawn)] : []), ...(text === undefined ? [] : [el(doc, "span", { textContent: text })]));
+        each.classList.toggle("bare", text === undefined && discs.length === 0);
+        each.replaceChildren(
+          ...(discs.length === 0 && drawn ? [icon(doc, drawn)] : []),
+          ...(discs.length
+            ? [
+                el(
+                  doc,
+                  "span",
+                  { className: "discs" },
+                  ...discs.map(({ text: letters, color }) => {
+                    const disc = el(doc, "i", { className: "disc", textContent: letters });
+                    disc.style.background = color;
+                    return disc;
+                  }),
+                ),
+              ]
+            : []),
+          // (Its text is a `span`: a bar that stands up leaves it out beside an icon or the discs.)
+          ...(text === undefined ? [] : [el(doc, "span", { textContent: text })]),
+        );
         return each;
       });
       if (next.length !== made.length || next.some((each, at) => each !== made[at])) addons.replaceChildren(...next);
