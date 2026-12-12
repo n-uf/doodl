@@ -25,7 +25,7 @@ export interface DoodlNotesProps extends MountOptions {
   enabled?: boolean;
 }
 
-/** Puts the notes overlay on the page while it is mounted. Renders nothing. The options are `mount()`'s (changing one mounts again). */
+/** Puts the notes overlay on the page while it is mounted. Renders nothing. The options are `mount()`'s (changing one mounts again; `onChange` and `addons` are the exceptions, and add-ons are read once). */
 export function DoodlNotes({ enabled = true, onChange, toggleKey, keys, launcher, position, theme, document, addons }: DoodlNotesProps): null {
   // `onChange` is read when a note is added, so a new function every render does not mount the overlay again.
   const changed = useRef(onChange);
