@@ -6,8 +6,8 @@
  */
 
 import type { AddonHost, AddonPanel, Note, NotesChange, PagePlace } from "@n-uf/doodl-notes";
-import { forgetTab, madeRoom, makeRoom, random, readInvite, recall, remember, saveName, savedName, writeInvite } from "./memory";
-import type { Remembered } from "./memory";
+import { forgetTab, makeRoom, random, readInvite, recall, remember, saidByHost, saveName, savedName, signAs, writeInvite } from "./memory";
+import type { Remembered, Signed } from "./memory";
 import { joinCard, sessionPanel, startCard } from "./panels";
 import type { PersonRow, SessionPanel, SessionView } from "./panels";
 import { PEOPLE_COLORS, cleanName, inOrderOfJoining, initials, isGuest, namesOf, pickColor, pickName, readPerson } from "./people";
@@ -41,10 +41,10 @@ interface Message {
   pressed?: boolean;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
-  /** The host has removed someone (`without`, a person's id): the session goes on in this room. `secret` shows that it is the host who says so. */
-  move?: RoomKey & { secret: string; without: string };
-  /** To the one who was removed. */
-  removed?: true;
+  /** The host has removed someone (`without`, a person's id): the session goes on in this room. */
+  move?: RoomKey & Signed & { without: string };
+  /** To the one who was removed: the host's word that it is them. */
+  removed?: Signed;
 }
 
 interface Other extends Person {
@@ -363,27 +363,35 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     const { secret } = of;
     if (!secret) return;
     const next = await makeRoom();
+    const move = { ...next.key, without: person.id, ...(await signAs(secret, of.key, ["move", next.key.id, next.key.key, person.id])) };
+    const removed = await signAs(secret, of.key, ["removed", person.id]);
     if (session !== of || of.secret !== secret) return;
     const name = nameOf(of, [...of.people.values()].find(({ id }) => id === person.id) ?? person) ?? person.name;
     flush(of);
     for (const peer of of.peers) {
       const other = of.people.get(peer);
-      if (other?.id === person.id) send(of, { removed: true }, peer);
-      else if (other) send(of, { move: { ...next.key, secret, without: person.id } }, peer);
+      if (other?.id === person.id) send(of, { removed }, peer);
+      else if (other) send(of, { move }, peer);
     }
     moveTo(of, next.key, person.id, next.secret);
     host.notify(`${name} was removed. The old link no longer works: copy the new one to invite someone.`);
   }
   async function follow(of: Session, raw: unknown): Promise<void> {
-    const { id, key, secret, without } = (raw ?? {}) as Record<string, unknown>;
+    const { id, key, without } = (raw ?? {}) as Record<string, unknown>;
     const from = of.key;
     const to = readInvite(`${String(id)}.${String(key)}`)?.key;
-    if (!to || !(await madeRoom(secret, from)) || session !== of || of.key !== from) return;
+    if (!to || !(await saidByHost(raw, from, ["move", to.id, to.key, String(without)])) || session !== of || of.key !== from) return;
     const gone = [...of.people.values()].find((person) => person.id === without);
     const name = gone && nameOf(of, gone);
     flush(of);
     moveTo(of, to, String(without));
     if (name) host.notify(`The host removed ${name}. The session has a new link.`);
+  }
+  async function goAway(of: Session, raw: unknown): Promise<void> {
+    const from = of.key;
+    if (!(await saidByHost(raw, from, ["removed", of.me.id])) || session !== of || of.key !== from) return;
+    close("removed");
+    host.notify("The host removed you from the live session. The notes stay on this page.");
   }
   function moveTo(of: Session, key: RoomKey, without: string, secret?: string): void {
     const { room } = of;
@@ -413,12 +421,8 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
 
   function receive(of: Session, data: unknown, peer: string): void {
     const { entries, me, at, pressed, bye, move, removed } = (data ?? {}) as Record<keyof Message, unknown>;
-    if (move !== undefined) return void follow(of, move).catch(() => undefined);
-    if (removed === true) {
-      if (!of.people.get(peer)?.host || of.me.host) return;
-      close("removed");
-      return host.notify("The host removed you from the live session. The notes stay on this page.");
-    }
+    if (move !== undefined) return void follow(of, move);
+    if (removed !== undefined) return void goAway(of, removed);
     if (me !== undefined) {
       const person = readPerson(me);
       if (person) meet(of, peer, person);
