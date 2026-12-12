@@ -472,7 +472,8 @@ for (const dpr of [1, 2]) {
       // The note exists already, with no comment; the box is a header and the field, with no button (not Discard, not Add note).
       expect(await notes(page)).toHaveLength(1);
       expect((await notes(page))[0]!.comment).toBe("");
-      expect(await page.locator(".comment button").count()).toBe(0);
+      // (The only buttons are the colour dots.)
+      expect(await page.locator(".comment button:not(.swatch)").count()).toBe(0);
       expect(await page.locator(".comment .head").textContent()).toBe("Note 1");
       // Esc in the comment box closes it: the note stays, and the session goes on, ready for the next mark.
       await page.keyboard.press("Escape");
