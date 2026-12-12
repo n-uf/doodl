@@ -79,6 +79,10 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  *   drawn tight (offset 0) so it stays clear of its caption. The captions are never inside a filled or tinted
  *   button, so nothing has to be legible on those. A long toggle key (`.long`) starts at the button's left edge
  *   and runs on under the next ones, which have no caption in the idle bar.
+ * - a site with `keys: false` has no tips to make room for: its bar is 44 px high (`.no-keys`), and its upright column
+ *   has nothing beside the icons; the person's own switch keeps the 56 px, so flipping it moves nothing;
+ * - standing at a side edge (`.up`, see `UPRIGHT`) the captions of the adding column are beside the icons, those of the
+ *   idle column under their buttons (so the column stays narrow), and a long toggle key widens the column (`.wide-key`);
  * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
  *   even when it was moved) and wraps; with a pointer its rows are the same with the tips on or off (30 px buttons,
  *   room for a caption under each row), so flipping the switch moves nothing.
