@@ -23,8 +23,10 @@ The versions are the pair the published 26.11.1 supports (`pdfjs-dist` 5.4.296 i
 does not support: `npm` says nothing and `pnpm` prints a peer warning. The next release also takes `react-pdf` 11 with
 `pdfjs-dist` 6, so then `react-pdf pdfjs-dist` with no versions is right.
 
-Two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with `pdfjs-dist` 5, and
-`react-pdf` 11 with `pdfjs-dist` 6. Install the same `pdfjs-dist` that your `react-pdf` pins (with
+From the next release two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with
+`pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6; the published 26.11.1 takes only the first.
+The peer ranges also accept versions inside the advisory, so use `pdfjs-dist` 6.2.108 or newer, or
+5.4.296. Install the same `pdfjs-dist` that your `react-pdf` pins (with
 pnpm, an `overrides` entry keeps one copy), as the worker version has to match the API version.
 
 Import browser-only components via dynamic import to avoid SSR issues.
@@ -141,11 +143,12 @@ must allow `worker-src blob:`. To keep current browsers on the plain CDN worker,
 build the blob only when a built-in is missing (`typeof Promise.try !==
 "function"` and so on).
 
-The doodl studio runs this setup (`apps/web/lib/pdf-polyfills.ts`). It was
-tried on an iOS 17.5 Safari with `pdfjs-dist` 5.7.284. With 6.5.438 it was
-tried in Chrome, with the missing built-ins deleted by hand in the page and in
-the worker, and in Safari on an iOS 17.5 simulator (an iPhone 15 Pro, not a
-device), running the production studio with its polyfills: a PDF opens and
+The doodl studio runs this setup (`apps/web/lib/pdf-polyfills.ts`). An
+earlier run with `pdfjs-dist` 5.7.284 was in Safari on iOS 17.5 (this README does
+not record whether on a simulator or a device). With 6.5.438 it was tried in
+Chrome, with the missing built-ins deleted by hand in the page and in the
+worker, and in Safari on an iPhone 15 Pro simulator with iOS 17.5, not a
+device, running the production studio with its polyfills: a PDF opens and
 draws, a finger drag with Rectangle makes a mark, and the text under it is read.
 Not tried there: marking text by finger, find, desktop Safari and a real phone.
 Older versions have not been checked.
