@@ -29,10 +29,11 @@
  * and the CSS font rule used where the font API is not) and `ReadableStream` `values` / async iterator (6.5.438:
  * the signature editor only; 5.7.284 read page text with `for await`).
  *
- * Tried: with these gaps made by hand in Chrome (page and worker) the four samples and the demo open, read text, find
- * and highlight (apps/web: see the try in the change that added the `Iterator` polyfill), and the same run fails
- * without these polyfills. Not tried on a Safari: iOS 17.5 was a real device for 5.7.284 only; 17.0-17.3 also lack
- * `Promise.withResolvers`, which is covered.
+ * Tried (2026-12-12, headless Chrome 158, the production build): with all of these deleted by hand in the page and
+ * in the worker, before any script, the four samples and the site demo open, render, read text, find and highlight,
+ * and a broken file shows the studio's error. The same run on a build whose `installPdfPolyfills` does nothing stops
+ * at "ReferenceError: Iterator is not defined" as the page loads. Not tried on a Safari: iOS 17.5 was a real device
+ * for 5.7.284 only; 17.0-17.3 also lack `Promise.withResolvers`, which is covered.
  * (`Float16Array` and `ImageDecoder` are checked by pdf.js itself.)
  *
  * Each one is installed only where the browser has no function of that name, so a native implementation is never

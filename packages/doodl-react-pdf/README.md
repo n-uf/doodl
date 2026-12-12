@@ -96,8 +96,12 @@ An app that must run on an older Safari needs two things:
 
 1. Polyfill these built-ins on the page, each only where it is missing, before
    pdf.js loads. Never replace a native one. Safari before 18.4 has no global
-   `Iterator`, so that one has to be defined too (an object with a `prototype`;
-   pdf.js adds `join` itself). The doodl studio's polyfills do not cover it yet.
+   `Iterator`, so that one has to be defined too, with the real iterator
+   prototype as its `prototype` (pdf.js adds `join` there itself, and calls the
+   helpers `some`, `find`, `filter` and `toArray` on a few paths: forms, XFA,
+   some colour spaces). pdf.js 6 throws while its file is evaluated, not at
+   first use, so this must run before pdf.js is imported, on the page and in the
+   worker.
 2. Do the same in the pdf.js worker. A worker is a separate global, so the
    page's polyfills do not reach it. Point `GlobalWorkerOptions.workerSrc` at a
    small blob module that installs the polyfills and then imports the real
@@ -131,8 +135,10 @@ must allow `worker-src blob:`. To keep current browsers on the plain CDN worker,
 build the blob only when a built-in is missing (`typeof Promise.try !==
 "function"` and so on).
 
-The doodl studio runs this setup on iOS 17.5 Safari. Older versions have not
-been checked.
+The doodl studio runs this setup (`apps/web/lib/pdf-polyfills.ts`). It was
+tried on an iOS 17.5 Safari with `pdfjs-dist` 5.7.284. With 6.5.438 it was
+tried only in Chrome, with the missing built-ins deleted by hand in the page and
+in the worker; not yet on a Safari. Older versions have not been checked.
 
 ### The legacy build
 
