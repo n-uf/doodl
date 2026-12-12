@@ -8,6 +8,10 @@
  *
  * A deleted note keeps its clock (`note: null`), so an older version that arrives late does not bring it back.
  *
+ * What comes in is another browser's word. So one message can neither count so far ahead that nobody could win over it,
+ * nor fill the session with deletions of notes that never were; and two versions with the same clock, which should not
+ * happen but can (a tab that lost its last save), still end as one.
+ *
  * Pure data: no DOM, no network.
  */
 
@@ -22,17 +26,32 @@ export interface Entry {
   note: Note | null;
 }
 
-/** The most entries a session holds (deleted ones too), and takes from one message. */
+/** The most notes a session holds, and the most deleted ones. */
 export const MAX_ENTRIES = 5000;
 /** A counter over this is not one that was counted to: it would leave no room for anyone to win over it. */
 const MAX_COUNT = 2 ** 40;
+/** How far over one's own counter another's may be. (A session of people gets to a few thousand.) */
+export const MAX_AHEAD = 1_000_000;
 
-const later = (a: Clock, b: Clock): boolean => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+/** A note as text, the same in every browser whatever the order of its fields. */
+export const textOf = (note: Note | null): string =>
+  JSON.stringify(note, (_key, value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+
+/** Does `a` win over `b`? The later clock; with the same one, an arbitrary pick by what they say. */
+function wins(a: Entry, b: Entry): boolean {
+  if (a.clock[0] !== b.clock[0]) return a.clock[0] > b.clock[0];
+  if (a.clock[1] !== b.clock[1]) return a.clock[1] > b.clock[1];
+  return textOf(a.note) > textOf(b.note);
+}
 
 /** The entries in a message from another browser. Anything that is not one is left out. */
 export function readEntries(raw: unknown): Entry[] {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, MAX_ENTRIES).flatMap((item: unknown) => {
+  return raw.slice(0, MAX_ENTRIES * 2).flatMap((item: unknown) => {
     const { id, clock, note } = (item ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || id === "" || id.length > 200 || !Array.isArray(clock)) return [];
     const [count, by] = clock as unknown[];
@@ -46,14 +65,26 @@ export function readEntries(raw: unknown): Entry[] {
 export interface Sync {
   /** The person changed these notes. Returns what to send. */
   local(change: NotesChange): Entry[];
-  /** Entries came from another browser. Returns the ones that won: what to put in the notes. */
+  /** Entries came from another browser. Returns what that changes in the notes: each id once, as it is in the end. */
   remote(entries: readonly Entry[]): { put: Note[]; remove: string[] };
+  /** Does the session know this note (or that it was deleted)? */
+  has(id: string): boolean;
   all(): Entry[];
 }
 
 export function createSync(self: string, known: readonly Entry[] = []): Sync {
   const entries = new Map<string, Entry>(known.map((entry) => [entry.id, entry]));
   let count = known.reduce((most, { clock }) => Math.max(most, clock[0]), 0);
+  /** How many of the entries are notes, and how many deleted ones. */
+  const held = { notes: 0, gone: 0 };
+  const kind = ({ note }: Entry): "notes" | "gone" => (note ? "notes" : "gone");
+  for (const entry of entries.values()) held[kind(entry)]++;
+  const set = (entry: Entry): void => {
+    const old = entries.get(entry.id);
+    if (old) held[kind(old)]--;
+    held[kind(entry)]++;
+    entries.set(entry.id, entry);
+  };
   return {
     local({ put, remove }) {
       const clock = (): Clock => [++count, self];
@@ -62,23 +93,31 @@ export function createSync(self: string, known: readonly Entry[] = []): Sync {
         // (A note that was never shared is nobody's business when it goes.)
         ...remove.filter((id) => entries.has(id)).map((id): Entry => ({ id, clock: clock(), note: null })),
       ];
-      for (const entry of made) entries.set(entry.id, entry);
+      made.forEach(set);
       return made;
     },
     remote(incoming) {
-      const put: Note[] = [];
-      const remove: string[] = [];
+      const most = count + MAX_AHEAD;
+      /** What each changed id was before this message. */
+      const before = new Map<string, Entry | undefined>();
       for (const entry of incoming) {
         const mine = entries.get(entry.id);
-        if (mine ? !later(entry.clock, mine.clock) : entries.size >= MAX_ENTRIES) continue;
+        if (entry.clock[0] > most || (mine ? !wins(entry, mine) : held[kind(entry)] >= MAX_ENTRIES)) continue;
+        if (!before.has(entry.id)) before.set(entry.id, mine);
         count = Math.max(count, entry.clock[0]);
-        entries.set(entry.id, entry);
-        if (entry.note) put.push(entry.note);
+        set(entry);
+      }
+      const put: Note[] = [];
+      const remove: string[] = [];
+      for (const [id, was] of before) {
+        const { note } = entries.get(id)!;
+        if (note) put.push(note);
         // (Only a note that was shared can be taken away: not one of the person's own that has the same id.)
-        else if (mine?.note) remove.push(entry.id);
+        else if (was?.note) remove.push(id);
       }
       return { put, remove };
     },
+    has: (id) => entries.has(id),
     all: () => [...entries.values()],
   };
 }
