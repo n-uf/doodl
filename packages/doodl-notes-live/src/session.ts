@@ -6,7 +6,7 @@
  */
 
 import type { AddonHost, AddonPanel, Note, NotesChange, PagePlace } from "@n-uf/doodl-notes";
-import { forgetKeys, keepInvitation, keptInvitation, makeRoom, random, readInvite, recall, remember, saidByHost, saveName, savedName, signAs, writeInvite } from "./memory";
+import { forgetKeys, keepInvitation, keptInvitation, makeRoom, random, readInvite, recall, remember, rememberMove, saidByHost, saveName, savedName, signAs, writeInvite } from "./memory";
 import type { Invitation, Remembered, Signed } from "./memory";
 import { joinCard, sessionPanel, startCard } from "./panels";
 import type { PersonRow, SessionPanel, SessionView } from "./panels";
@@ -45,9 +45,9 @@ interface Message {
   pressed?: boolean;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
-  /** The host has removed someone (`without`, a person's id): the session goes on in this room. */
-  move?: RoomKey & Signed & { without: string };
-  /** To the one who was removed: the host's word that it is them. */
+  /** The host has removed someone (`without`, these connections): the session goes on in this room. */
+  move?: RoomKey & Signed & { without: readonly string[] };
+  /** To the one who was removed: the host's word that it is this connection. */
   removed?: Signed;
   /**
    * To someone who comes to a room that the others were moved out of. It does not say where they are: this may be the one
@@ -69,8 +69,19 @@ interface Session {
   proof?: Signed;
   /** The connections that showed it. */
   hosts: Set<string>;
-  /** The host's: the rooms they moved the others out of. They stay there, to tell who comes late. */
-  before: Map<RoomKey, { room: Room; ended: Signed }>;
+  /**
+   * The host's: the rooms they moved the others out of. Their browser stays there, to tell who comes late where to go:
+   * their connection was gone, or they were still on their way to it from the room before.
+   */
+  before: Map<RoomKey, { room: Room; tell(peer: string): void }>;
+  /** The host's: the connections that are to go, and their names. */
+  removing: Map<string, string>;
+  /** The host's: the connections that go along to the next room. */
+  stay: Set<string>;
+  /** The host's: those who were moved here and have not come yet. */
+  coming: Set<string>;
+  /** The host's: a move is being made. */
+  busy: boolean;
   path: string;
   /** The address of the page the session is for (the person may be on another path when they copy the link). */
   page: string;
@@ -104,7 +115,8 @@ interface Session {
   unwatch: () => void;
 }
 
-export function setupLive(host: AddonHost, connect: Connect): () => void {
+/** `privacy`: what the cards say, before anything connects, of who sees the notes and the IP address. */
+export function setupLive(host: AddonHost, connect: Connect, privacy: string): () => void {
   let session: Session | undefined;
   /** The address of the page now, without a doodl link's part. */
   const address = (): string => location.href.split("#doodl")[0]!;
@@ -119,7 +131,8 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
 
   const here = (of: Pick<Session, "path">): boolean => host.path() === of.path;
   const save = (of: Session): void => {
-    // (On another path the notes of this one are not at hand, so what is remembered stays as it was when they were.)
+    // (On another path the notes of this one are not at hand, so what is remembered stays as it was when they were. But
+    // see `rememberMove`.)
     if (here(of)) remember({ key: of.key, path: of.path, page: of.page, me: of.me, secret: of.secret, copies: of.copies, entries: of.sync.all() }, host.getNotes());
   };
 
@@ -143,20 +156,21 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
 
   function viewOf(of: Session): SessionView {
     const names = namesIn(of);
+    const removal = (peer: string): Pick<PersonRow, "remove"> => (of.secret && !of.removing.has(peer) ? { remove: () => removePerson(of, peer) } : {});
     const rows = othersOf(of).map(([peer, person]): PersonRow => {
       const off = person.gone !== undefined;
       return {
         key: peer,
         name: names.get(person)!,
         color: person.color,
-        notes: [...(person.host ? ["Host"] : []), ...(off ? ["Reconnecting"] : person.away ? ["Away"] : [])],
+        notes: [...(person.host ? ["Host"] : []), ...(of.removing.has(peer) ? ["Removing"] : off ? ["Reconnecting"] : person.away ? ["Away"] : [])],
         off: off || person.away,
         ...(!off && whereIs(of, peer) ? { go: () => goTo(of, peer) } : {}),
-        ...(of.secret ? { remove: () => void removePerson(of, person) } : {}),
+        ...removal(peer),
       };
     });
     for (const peer of of.peers) {
-      if (!of.people.has(peer)) rows.push({ ...UNNAMED, key: peer, notes: ["No name yet"], off: false, ...(of.secret ? { remove: () => void removePerson(of) } : {}) });
+      if (!of.people.has(peer)) rows.push({ ...UNNAMED, key: peer, notes: [of.removing.has(peer) ? "Removing" : "No name yet"], off: false, ...removal(peer) });
     }
     return { me: { ...of.me, name: names.get(of.me)! }, others: rows, status: rows.length ? "" : !of.room ? "Connecting…" : statusAlone(of) };
   }
@@ -233,7 +247,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     makeRoom().then((made) => (room = made), () => undefined);
     open(
       "Work together live",
-      startCard(savedName() || "Host", (name) => {
+      startCard(savedName() || "Host", privacy, (name) => {
         saveName(name);
         const of = join(room.key, name, { page: address(), host: true, secret: room.secret });
         openSession(of);
@@ -258,7 +272,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     };
     open(
       "Join live session",
-      joinCard(cleanName(from) || undefined, before()?.me.name || savedName() || "Guest", (name) => {
+      joinCard(cleanName(from) || undefined, before()?.me.name || savedName() || "Guest", privacy, (name) => {
         saveName(name);
         const was = before();
         answered();
@@ -317,6 +331,12 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     const stays = remove.filter((id) => of.strange.delete(id));
     for (const id of [...copies.map((copy) => copy.id), ...stays]) of.copies.add(id);
     host.applyNotes({ put: [...put, ...copies], remove: remove.filter((id) => !stays.includes(id)) });
+    // (What the page did not take in, as it cannot be drawn or the page is full, is not passed on either.)
+    const now = new Map(host.getNotes().map((note) => [note.id, note]));
+    for (const note of put) {
+      const shown = now.get(note.id);
+      if (!shown || (shown === own.get(note.id) && textOf(shown) !== textOf(note))) of.sync.refused(note.id, shown);
+    }
     save(of);
     if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
   }
@@ -344,13 +364,13 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
   /** Show the others that this is the host's connection. (It is signed for this one: someone who sends it on from another is not believed.) */
   async function prove(of: Session, room: Room): Promise<void> {
     const { key, secret } = of;
-    const self = secret && (await room.self?.());
-    if (!secret || !self) return;
-    const proof = await signAs(secret, key, ["host", self]);
+    if (!secret) return;
+    const proof = await proofOf(secret, key, room);
     if (session !== of || of.key !== key) return;
     of.proof = proof;
     send(of, { host: proof });
   }
+  const proofOf = async (secret: string, key: RoomKey, room: Room): Promise<Signed> => signAs(secret, key, ["host", await room.self()]);
   async function believe(of: Session, raw: unknown, peer: string): Promise<void> {
     const { key } = of;
     if (of.hosts.has(peer) || !(await saidByHost(raw, key, ["host", peer])) || session !== of || of.key !== key) return;
@@ -366,9 +386,12 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     for (const [old, other] of of.people) {
       // The same person over a new connection: they reloaded the page. (Under another name it is someone who says they are.)
       if (old === peer || other.id !== person.id || other.name !== person.name || other.gone === undefined) continue;
+      const name = of.removing.get(old);
+      if (name !== undefined) of.removing.set(peer, name);
       drop(of, old);
       back = true;
     }
+    of.coming.delete(peer);
     if (known?.gone !== undefined) window.clearTimeout(known.gone);
     of.people.set(peer, { ...person, host: of.hosts.has(peer) });
     of.met = true;
@@ -388,6 +411,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       }, JOINED_MS);
     }
     show();
+    removeNow(of);
   }
   const nameOf = (of: Session, person: Person): string => namesIn(of).get(person)!;
   function drop(of: Session, peer: string): Other | undefined {
@@ -396,6 +420,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     of.people.delete(peer);
     of.points.delete(peer);
     of.hosts.delete(peer);
+    of.coming.delete(peer);
     return person;
   }
   function partWith(of: Session, peer: string): void {
@@ -405,42 +430,80 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     drop(of, peer);
     host.notify(person.host && !of.me.host ? `${name}, who started the session, left. It goes on, and the link still works.` : `${name} left.`);
     show();
+    removeNow(of);
   }
 
   // ── Removing someone ──
   // The link is the key, and whoever has been in has it. So the others move to a room with another key, which the one who
-  // was removed is not told, and the old link leads nowhere.
-  // (Someone who did not say who they are is not told either, whoever is removed: without `person`, it is them.)
-  async function removePerson(of: Session, person?: Person): Promise<void> {
-    const { secret } = of;
-    if (!secret) return;
-    const without = person?.id ?? "";
+  // was removed is not told, and the old link leads nowhere. (Someone who did not say who they are is not told either.)
+  // It is a connection that is removed, not a person's id: anyone can say that they have that id. A browser keeps its
+  // connection's name over the rooms it goes to (see `Room.self`), and a page that is loaded again has another.
+  function removePerson(of: Session, peer: string): void {
+    // (Whoever comes after this press may be the same one in another window: they are not taken along.)
+    if (of.removing.size === 0) for (const other of of.people.keys()) of.stay.add(other);
+    const person = of.people.get(peer);
+    of.removing.set(peer, person ? nameOf(of, person) : UNNAMED.name);
+    show();
+    removeNow(of);
+  }
+  /**
+   * One move at a time. Until everyone is over from the one before (or their time is up, see `wait`), the next removals
+   * wait, and then go together: who is still on the way would not hear of it.
+   */
+  function removeNow(of: Session): void {
+    if (of.busy || of.removing.size === 0 || of.coming.size > 0 || !of.room || session !== of) return;
+    of.busy = true;
+    moveOthers(of)
+      .catch((error: unknown) => {
+        console.error("doodl-notes-live: could not remove anyone.", error);
+        of.removing.clear();
+        if (session === of) host.notify("Could not remove anyone. Try again.", "error");
+      })
+      .finally(() => {
+        of.busy = false;
+        removeNow(of);
+        if (session === of) show();
+      });
+  }
+  async function moveOthers(of: Session): Promise<void> {
+    const { secret, room, key } = of;
+    if (!secret || !room) return of.removing.clear();
+    const out = new Map(of.removing);
+    const without = [...out.keys()];
     const next = await makeRoom();
-    const move = { ...next.key, without, ...(await signAs(secret, of.key, ["move", next.key.id, next.key.key, without])) };
-    const removed = await signAs(secret, of.key, ["removed", without]);
-    const ended = await signAs(secret, of.key, ["ended"]);
-    if (session !== of || of.secret !== secret) return;
-    const now = [...of.people.values()].find(({ id }) => id === without);
-    const name = now ? nameOf(of, now) : (person?.name ?? UNNAMED.name);
+    const move = { ...next.key, without, ...(await signAs(secret, key, ["move", next.key.id, next.key.key, ...without])) };
+    const ended = await signAs(secret, key, ["ended"]);
+    const removed = new Map<string, Signed>();
+    for (const peer of without) removed.set(peer, await signAs(secret, key, ["removed", peer]));
+    if (session !== of || of.key !== key) return;
+    for (const peer of without) (of.stay.delete(peer), of.removing.delete(peer));
+    const stay = new Set(of.stay);
+    const tell = (peer: string): void => {
+      const word = removed.get(peer);
+      room.send({ v: 1, ...(word ? { removed: word } : stay.has(peer) ? { move } : { ended }) } satisfies Message, peer);
+    };
     flush(of);
-    for (const peer of of.peers) {
-      const other = of.people.get(peer);
-      send(of, !other ? { ended } : other.id === without ? { removed } : { move }, peer);
-    }
-    if (of.room) of.before.set(of.key, { room: of.room, ended });
-    moveTo(of, next.key, without, next.secret);
-    host.notify(`${name} was removed. The old link no longer works: copy the new one to invite someone.`);
+    of.peers.forEach(tell);
+    of.before.set(key, { room, tell });
+    moveTo(of, next.key, (peer) => stay.has(peer), next.secret);
+    of.coming = new Set(of.people.keys());
+    const names = [...new Set(out.values())];
+    host.notify(`${names.join(", ")} ${names.length > 1 ? "were" : "was"} removed. The old link no longer leads here: copy the new one to invite someone.`);
   }
   async function follow(of: Session, raw: unknown): Promise<void> {
     const { id, key, without } = (raw ?? {}) as Record<string, unknown>;
     const from = of.key;
     const to = readInvite(`${String(id)}.${String(key)}`)?.key;
-    if (!to || !(await saidByHost(raw, from, ["move", to.id, to.key, String(without)])) || session !== of || of.key !== from) return;
-    const gone = [...of.people.values()].find((person) => person.id === without);
-    const name = gone && nameOf(of, gone);
+    if (!to || !Array.isArray(without)) return;
+    const out = without.map(String);
+    if (!(await saidByHost(raw, from, ["move", to.id, to.key, ...out])) || session !== of || of.key !== from) return;
+    const names = out.flatMap((peer) => {
+      const person = of.people.get(peer);
+      return person ? [nameOf(of, person)] : [];
+    });
     flush(of);
-    moveTo(of, to, String(without));
-    if (name) host.notify(`The host removed ${name}. The session has a new link.`);
+    moveTo(of, to, (peer) => !out.includes(peer));
+    if (names.length > 0) host.notify(`The host removed ${names.join(", ")}. The session has a new link.`);
   }
   async function goAway(of: Session, raw: unknown, words: readonly string[], message: string): Promise<void> {
     const from = of.key;
@@ -448,10 +511,10 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     close("removed");
     host.notify(`${message} The notes stay on this page.`);
   }
-  function moveTo(of: Session, key: RoomKey, without: string, secret?: string): void {
-    const { room } = of;
+  function moveTo(of: Session, key: RoomKey, stays: (peer: string) => boolean, secret?: string): void {
+    const { room, key: from } = of;
     // (A moment for the last messages to go out.)
-    if (room && !of.before.has(of.key)) window.setTimeout(() => room.leave(), 1000);
+    if (room && !of.before.has(from)) window.setTimeout(() => room.leave(), 1000);
     window.clearTimeout(of.alone);
     of.key = key;
     of.secret = secret;
@@ -460,11 +523,12 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     of.hosts.clear();
     of.peers.clear();
     of.points.clear();
-    for (const [peer, person] of [...of.people]) {
-      if (person.id === without) drop(of, peer);
-      else wait(of, peer, MOVE_GRACE_MS);
+    for (const peer of [...of.people.keys()]) {
+      if (stays(peer)) wait(of, peer, MOVE_GRACE_MS);
+      else drop(of, peer);
     }
-    save(of);
+    if (here(of)) save(of);
+    else rememberMove(from, of);
     show();
     void connectTo(of);
   }
@@ -479,7 +543,10 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
   function receive(of: Session, data: unknown, peer: string): void {
     const { entries, me, host: proof, at, pressed, bye, move, removed, ended } = (data ?? {}) as Record<keyof Message, unknown>;
     if (move !== undefined) return void follow(of, move);
-    if (removed !== undefined) return void goAway(of, removed, ["removed", of.me.id], "The host removed you from the live session.");
+    if (removed !== undefined) {
+      const told = async (): Promise<void> => void (of.room && (await goAway(of, removed, ["removed", await of.room.self()], "The host removed you from the live session.")));
+      return void told().catch(() => undefined);
+    }
     if (ended !== undefined) return void goAway(of, ended, ["ended"], "This live session has a new link. Ask the host for it.");
     if (me !== undefined) {
       const person = readPerson(me);
@@ -532,6 +599,10 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       key,
       secret,
       before: new Map(),
+      removing: new Map(),
+      stay: new Set(),
+      coming: new Set(),
+      busy: false,
       path: host.path(),
       page,
       // (The host who left gave their key away: they come back like anyone else.)
@@ -588,8 +659,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       const room = await connect(key, {
         message: (data, peer) => void (on() && receive(of, data, peer)),
         joined(peer) {
-          const old = session === of ? of.before.get(key) : undefined;
-          old?.room.send({ v: 1, ended: old.ended } satisfies Message, peer);
+          if (session === of) of.before.get(key)?.tell(peer);
           if (!on()) return;
           of.peers.add(peer);
           greet(of, peer);
@@ -617,16 +687,20 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
         if (session === of) show();
       }, ALONE_MS);
       show();
+      removeNow(of);
     } catch (error) {
       console.error("doodl-notes-live: could not connect.", error);
       if (!on()) return;
-      close();
+      close("failed");
       host.notify("Could not start the live session: this page or network does not allow it. Copy share link still works.", "error");
     }
   }
 
-  /** The session ends here; the notes stay. `unload`: the page is going away, and may be back. `removed`: the host tells the others. */
-  function close(why: "leave" | "unload" | "removed" = "leave"): void {
+  /**
+   * The session ends here; the notes stay. `unload`: the page is going away, and may be back. `failed`: the connection did
+   * not load, and may the next time. `removed`: the host tells the others.
+   */
+  function close(why: "leave" | "unload" | "failed" | "removed" = "leave"): void {
     const of = session;
     if (!of) return;
     flush(of);
@@ -636,7 +710,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     of.unwatch();
     for (const { room } of of.before.values()) room.leave();
     const { room } = of;
-    if (why !== "unload") forgetKeys(of.key);
+    if (why === "leave" || why === "removed") forgetKeys(of.key, of.secret);
     if (room && why === "leave") {
       // (A moment for the goodbye to go out.)
       room.send({ v: 1, bye: true } satisfies Message);
