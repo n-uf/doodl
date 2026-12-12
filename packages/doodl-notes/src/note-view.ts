@@ -38,6 +38,8 @@ export interface NoteViewOptions {
   avoid?(): DOMRect | undefined;
   /** The comment as it is typed (a moment after the last key): not a step of the history, see `history.retext`. */
   onSave(comment: string, leaving: boolean): void;
+  /** The comment was changed elsewhere while it is edited here, and the person typed: see `CommentFormOptions.onElsewhere`. */
+  onElsewhere?(kept: boolean, other: string): void;
   onColor(color: string): void;
   onDelete(): void;
   /** The box is to close (Esc outside an edit, or "Close" of a read-only note). */
@@ -53,7 +55,7 @@ export interface NoteView {
   readonly editing: boolean;
   /** True while the comment is being edited and the person has typed in it. */
   readonly typed: boolean;
-  /** The note changed (a new comment or colour): show it. What is typed in an edit stays (see `CommentField.take`). */
+  /** The note changed (a new comment or colour): show it (in an edit, as `CommentField.take` says). */
   update(note: Note): void;
   /** Leave the edit and keep the text (Ctrl/⌘+Enter); nothing when the box is not editing. */
   submit(): void;
@@ -228,7 +230,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     stopWatching = undefined;
   }
   function startEdit(): void {
-    form = commentForm({ doc, value: note.comment, inline: { onGrow: place }, onChange: options.onSave });
+    form = commentForm({ doc, value: note.comment, inline: { onGrow: place }, onChange: options.onSave, onElsewhere: (kept, other) => options.onElsewhere?.(kept, other) });
     escTip.hidden = false;
     layout(form.form);
     form.focus();

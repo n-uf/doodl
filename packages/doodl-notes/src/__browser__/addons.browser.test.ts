@@ -78,19 +78,20 @@ describe("a comment that is being typed", () => {
     expect(at.heard.flatMap(({ put }) => put.map(({ comment }) => comment))).toEqual(["mine"]);
   });
 
-  it("is saved over it once, then when the box closes: two people in one field do not go on forever", async () => {
+  it("is saved over an old text that comes back once, then when the box closes: two people in one field do not go on forever", async () => {
     const at = start();
     at.host.applyNotes({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.host.applyNotes({ put: [note("a", "old")] });
     await saved();
     expect(at.comments()).toEqual({ a: "mine" });
-    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.host.applyNotes({ put: [note("a", "old")] });
     await saved();
-    expect(at.comments()).toEqual({ a: "theirs again" });
+    expect(at.comments()).toEqual({ a: "old" });
     expect(field.value).toBe("mine");
+    expect(at.$(".toast")!.hidden).toBe(true);
     at.$(".card")!.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     expect(at.comments()).toEqual({ a: "mine" });
   });
@@ -101,16 +102,70 @@ describe("a comment that is being typed", () => {
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.host.applyNotes({ put: [note("a", "old")] });
     await saved();
     at.heard.length = 0;
-    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.host.applyNotes({ put: [note("a", "old")] });
     at.overlay.getDocument();
     await wait(AUTOSAVE_DELAY_MS + 100);
     expect(at.heard).toEqual([]);
-    expect(at.comments()).toEqual({ a: "theirs again" });
-    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("theirs again");
+    expect(at.comments()).toEqual({ a: "old" });
+    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("old");
     expect(field.value).toBe("mine");
+    // (Handed over by the person, the notes hold what they see in the box.)
+    await at.overlay.copyForAgent();
+    expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("gives way to a new text once it is saved, however long the box stays open, and can be put back", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    at.heard.length = 0;
+    at.host.applyNotes({ put: [note("a", "mine, and theirs")] });
+    expect(field.value).toBe("mine, and theirs");
+    await wait(AUTOSAVE_DELAY_MS + 100);
+    expect(at.heard).toEqual([]);
+    expect(at.comments()).toEqual({ a: "mine, and theirs" });
+    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+
+    at.$<HTMLButtonElement>(".toast .act")!.click();
+    expect(at.$(".toast .act")?.textContent ?? "").not.toContain("theirs");
+    expect(at.comments()).toEqual({ a: "mine" });
+    expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
+    at.overlay.save();
+    expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("stays when it is not saved yet, and the other text can be taken", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(field.value).toBe("mine");
+    expect(at.$(".toast .msg")!.textContent).toContain("Yours is kept");
+    await saved();
+    expect(at.comments()).toEqual({ a: "mine" });
+    at.$<HTMLButtonElement>(".toast .act")!.click();
+    expect(at.comments()).toEqual({ a: "theirs" });
+    await saved();
+    expect(at.comments()).toEqual({ a: "theirs" });
+    expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "theirs" }] });
+  });
+
+  it("keeps the caret at the end of a text that changed under it", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    field.setSelectionRange(3, 3);
+    at.host.applyNotes({ put: [note("a", "their new text")] });
+    expect([field.selectionStart, field.selectionEnd]).toEqual([14, 14]);
+    field.setSelectionRange(2, 2);
+    at.host.applyNotes({ put: [note("a", "their newer text")] });
+    expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2]);
   });
 
   it("is told apart from what came from elsewhere, also on a site with its own onChange", async () => {
@@ -200,6 +255,7 @@ describe("a note's text that is edited on the page", () => {
     const { at, field, clickAway } = await editOnPage();
     type(field, "mine");
     at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(at.$(".toast .msg")!.textContent).toContain("press Esc to keep theirs");
     at.host.applyNotes({ put: [note("a", "")] });
     expect(field.value).toBe("mine");
     clickAway();
@@ -216,6 +272,15 @@ describe("a note's text that is edited on the page", () => {
 });
 
 describe("notes from elsewhere", () => {
+  it("are told to the site, when nobody types too", () => {
+    const told: string[][] = [];
+    const at = start({ onChange: (now) => void told.push(now.notes.map(({ id }) => id)) });
+    at.host.applyNotes({ put: [note("a")] });
+    at.host.applyNotes({ remove: ["a"] });
+    expect(told).toEqual([["a"], []]);
+    expect(at.heard).toEqual([]);
+  });
+
   it("one that cannot be drawn does not get in, and the overlay mounts again", () => {
     const at = start();
     const bad = [{ type: "freehand", style: {} }, { type: "freehand", style: {}, points: null }, { type: "star", style: {} }];

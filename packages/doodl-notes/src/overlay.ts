@@ -1011,9 +1011,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   /** What an open note's box does with its comment and its colour (the box of a mark selected with Select does the same). */
-  function noteViewActions(id: string): Pick<Parameters<typeof openNoteView>[0], "onSave" | "onColor"> {
+  function noteViewActions(id: string): Pick<Parameters<typeof openNoteView>[0], "onSave" | "onElsewhere" | "onColor"> {
     return {
       onSave: (comment, leaving) => setComment(id, comment, leaving),
+      onElsewhere: (kept, other) => changedElsewhere(id, kept, other),
       onColor: (color) => change(id, (item) => withColor(item, color), "change colour of note"),
     };
   }
@@ -1117,7 +1118,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (The site is told by `tellSite`, once the add-ons know what changed: reading the document saves what is typed, which
     // is a change of the person's, and must not be mixed up with this one.)
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
-    // stays, and is saved over the change: see `CommentField.take`).
+    // and not saved yet stays, and is saved over the change: see `CommentField.take`).
     if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
     else if ([writing, viewerId, selCardId, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
@@ -1136,8 +1137,32 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (selCardId !== undefined && gone.has(selCardId)) closeSelCard();
     showNotes();
     reloadMarks();
+    const onPage = edited?.typed ? fresh.get(edited.id) : undefined;
+    if (onPage && onPage.comment !== known.get(onPage.id)?.comment) notify("The text you are editing was changed elsewhere. Yours is saved when you finish; press Esc to keep theirs.");
     return notes.filter((note) => typedIn.has(note.id));
   }
+  /**
+   * One text of the note `id` took the place of another, and the person had typed one of them (`CommentFormOptions.onElsewhere`):
+   * they are told, with a way to the other text. It is an edit of theirs, so it can be undone too.
+   */
+  function changedElsewhere(id: string, kept: boolean, other: string): void {
+    if (choosing) return;
+    const put = (): void => {
+      choosing = true;
+      try {
+        change(id, (item) => ({ ...item, comment: other }), "edit comment of note", true);
+        if (writing === id) commentField?.take(other);
+      } finally {
+        choosing = false;
+      }
+    };
+    notify(kept ? "Someone else changed this text while you typed. Yours is kept." : "Someone else changed this text after you did.", {
+      act: { label: kept ? "Use theirs" : "Put mine back", run: put },
+      ms: UNDO_ALL_TOAST_MS,
+    });
+  }
+  /** The person is taking the other text: their own choice is not told back to them. */
+  let choosing = false;
   /** The person was told that the page takes no more notes from elsewhere: once is enough. */
   let toldFull = false;
   /** How long a note is as it is saved (kept for each: notes are never changed in place). */
@@ -1734,6 +1759,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       color: colorOf(note),
       title: `Note ${notes.length}`,
       onChange: (comment, leaving) => setComment(note.id, comment, leaving),
+      onElsewhere: (kept, other) => changedElsewhere(note.id, kept, other),
       onColor: (color) => setWritingColor(note.id, color),
       avoid: keepClear,
     });
@@ -2289,6 +2315,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         notify("There are no notes to copy yet.");
         return false;
       }
+      // (What the person sees in an open box is what is handed over, whoever wrote last: here, and in the files and the link.)
+      flushTyping(true);
       const copied = await copyText(win, doc, root, getBrief());
       // The button says "Copied" for a moment (and a screen reader is told); only a failure takes the message line.
       if (copied && !unmounted) {
@@ -2299,10 +2327,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
     downloadBrief() {
       if (unmounted || notes.length === 0) return;
+      flushTyping(true);
       downloadText(win, doc, root, `${fileStem(win)}.agent-brief.md`, getBrief(), "text/markdown;charset=utf-8");
     },
     downloadNotes() {
       if (unmounted || notes.length === 0) return;
+      flushTyping(true);
       const exported = withStatus(overlay.getDocument(), doc, host);
       downloadText(win, doc, root, `${fileStem(win)}.doodl-notes.json`, notesFileText(exported), "application/json;charset=utf-8");
     },
@@ -2315,6 +2345,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         notify("There are no notes to copy yet.");
         return false;
       }
+      flushTyping(true);
       const made = await makeLink();
       if (!made) return false;
       const copied = await copyText(win, doc, root, made.link);
