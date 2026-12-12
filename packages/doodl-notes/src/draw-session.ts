@@ -46,6 +46,7 @@ import {
 } from "@n-uf/doodl";
 import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
+import { DRAG_THRESHOLD } from "./drag";
 import { DEFAULT_COLOR } from "./palette";
 import { scrollersAt, scrolls } from "./scroll";
 
@@ -80,11 +81,13 @@ export interface DrawSessionOptions {
   /** The selection changed (the ids the marks were shown with). */
   onSelect?(ids: string[]): void;
   /**
-   * With `setOffMark("next")`: a press that is on none of the marks and none of their handles. The note being written is
-   * done with (the overlay saves it as it is: true), and the same press then draws the next mark with the drawing tool of
-   * the session. False: nothing was saved, and the press is as it would be without this.
+   * A press that is on none of the marks and none of their handles, while marks are shown for editing and the page does not
+   * take the press (`next` or `none`). The note's box is closed (the overlay does it, and the note stays: true). With
+   * `next` the same press then draws the next mark with the drawing tool of the session, and a press that is let go
+   * without a real drag (`DRAG_THRESHOLD`) makes no mark. False: nothing was closed, and the press is as it would be
+   * without this.
    */
-  onNext?(): boolean;
+  onOutside?(): boolean;
   /**
    * The marks as they are on the page now, asked after the page scrolled or the window was resized, so the marks shown
    * for editing stay over their content. Undefined leaves them where they are.
@@ -104,7 +107,8 @@ export const CURSOR_MOVING = "grabbing";
 /**
  * What a press that is on none of the shown marks and none of their handles does, while the marks are shown for editing:
  * - `none` (the default): nothing; the canvas takes it (a click on empty page changes nothing);
- * - `next` (a note being written, with a drawing tool): it starts the next mark, after `onNext`;
+ * - `next` (a note being written, with a drawing tool): it starts the next mark, after `onOutside` (a press that does not
+ *   drag makes no mark);
  * - `page` (a note being written, with Highlight): the canvas lets it through to the page.
  */
 export type OffMark = "none" | "next" | "page";
@@ -188,6 +192,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const editing = (): boolean => doodl.getTool() === "select";
   /** Marks are being loaded: the core's selection events that follow are not the person's. */
   let loading = false;
+  /** The stroke under way began on the page off the note's box: let go without a real drag, it is a click, and makes no mark. */
+  let clickOutside = false;
   /** A press on a mark is under way (a move or a resize): what the marks were when it began. */
   let gesture: { before: DrawShape[]; key: string; cursor: string } | null = null;
   const shapesKey = (): string => JSON.stringify(doodl.getAllShapes());
@@ -297,6 +303,8 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const finishStroke = (): void => {
     const started = stroke;
     stroke = null;
+    const click = clickOutside;
+    clickOutside = false;
     win.removeEventListener("mouseup", onMouseUp);
     if (!started) return;
     if (destroyed) return;
@@ -309,6 +317,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     strokeActive = false;
     syncToScroll();
     hold();
+    const size = (shape: DrawShape): number => Math.max(getShapeBounds(shape).width, getShapeBounds(shape).height);
+    if (click && doodl.getAllShapes().every((shape) => size(shape) < DRAG_THRESHOLD)) {
+      // A click off the note's box only closed it (a pen's dot, or a box or an oval of no size, is no mark).
+      doodl.setShapes([]);
+      return;
+    }
     // One note is one mark: the stroke that ended is it. This runs inside the mouse-up itself, after the core's own
     // listener (it is on the window too, registered before this one, in the same phase) has finished the stroke, so the
     // comment box is open, with the focus, before any key typed after the mouse-up is dispatched: none is lost. (`onMouseUp`
@@ -359,13 +373,14 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     // (The marks are where the page has them now, even if the page scrolled this very frame.)
     if (editing()) reproject();
     last = { x: event.clientX, y: event.clientY };
-    if (drawingOn() && (!editing() || !onMark(last))) {
-      // The next mark: this very press draws it. The note being written is saved (the overlay does it, or says it did
-      // not), the core goes back to the drawing tool before it reads the press (this is its press hook), and what
+    if ((drawingOn() || (offMark === "none" && editing())) && (!editing() || !onMark(last))) {
+      // The note's box closes (the overlay does it, or says it did not). With `next`, this very press draws the next
+      // mark: the core goes back to the drawing tool before it reads the press (this is its press hook), and what
       // follows is the start of any stroke. (A session with no marks shown has the drawing tool already.)
-      const saved = options.onNext?.() === true;
+      const saved = options.onOutside?.() === true;
       if (destroyed) return;
-      if (saved) {
+      if (saved && drawingOn()) {
+        clickOutside = true;
         offMark = "none";
         if (editing()) {
           held.clear();

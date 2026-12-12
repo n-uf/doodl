@@ -118,7 +118,7 @@ describe("the notes' text on the page", () => {
     await loop(page, target, pad);
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await endSession(page);
   }
   /** A note with the text switched on, the text placed (its box measured). */
@@ -530,7 +530,7 @@ describe("the notes' text on the page", () => {
     await page.locator(".comment textarea").fill("Being written");
     expect(await label(page).count()).toBe(1);
     expect(await label(page).textContent()).toBe("First comment");
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await label(page).nth(1).waitFor();
     expect(await label(page).count()).toBe(2);
     await endSession(page);

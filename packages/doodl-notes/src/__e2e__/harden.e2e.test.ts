@@ -145,7 +145,7 @@ for (const dpr of [1, 2]) {
       await drawAround(page, target, tool, grow);
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await endSession(page);
     }
 

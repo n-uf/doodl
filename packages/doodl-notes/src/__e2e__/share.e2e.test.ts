@@ -117,7 +117,7 @@ describe("share links", () => {
   async function saveNote(page: Page, comment: string): Promise<void> {
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
     await page.locator(".comment textarea").fill(comment);
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     // The session goes on after a note (back to drawing): Esc ends it.
     await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "drawing");
     await page.keyboard.press("Escape");
@@ -349,7 +349,7 @@ describe("share links", () => {
         await page.mouse.up();
         await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "commenting");
         await page.locator(".comment textarea").fill(`Note ${i + 1}: say this in fewer words, and link the source`);
-        await page.locator('.comment button[type="submit"]').click();
+        await page.keyboard.press("Control+Enter");
         // The session goes on (back to the Highlight tool): Esc ends it.
         await page.waitForFunction(() => (window as unknown as { overlay: LinkHandle }).overlay.state === "highlighting");
         await page.keyboard.press("Escape");

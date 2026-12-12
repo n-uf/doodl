@@ -1,9 +1,10 @@
 /**
  * An open note: the box that opens when a note's badge is clicked (or picked in the list). It shows the note's
- * number, colour dot and status, its comment, the colours, and Delete, Adjust mark and Done. The comment is edited in place:
- * clicking it (or Enter on it, with the keyboard) turns it into a field in the same spot, with a small Save button in
- * its corner; Ctrl/⌘+Enter saves, and Esc cancels. "Done" saves an edit in progress, then closes. A read-only note
- * (from a share link) shows the text as plain text, with no colours and only "Close": nothing there is saved.
+ * number, colour dot and status, its comment, the colours, and Delete. The comment is edited in place: clicking it (or
+ * Enter on it, with the keyboard) turns it into a field in the same spot, which saves as it is typed (see `comment.ts`);
+ * Esc, Ctrl/⌘+Enter or a press outside the field leaves the edit and keeps the text. The box itself is left with Esc (the
+ * next one, after the edit) or a press outside it, which the overlay reads. A read-only note (from a share link) shows
+ * the text as plain text, with no colours and only "Close": nothing there is saved.
  *
  * The box sits beside the note's badge and follows it while the page (or a panel) scrolls, staying inside the window.
  * It can be dragged by its header (the grip, the number and the status) or its frame, and keeps the person's move, on
@@ -19,7 +20,7 @@ import { el } from "./dom";
 import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, swatches } from "./palette";
-import { ESCAPE_KEY, action, placeNear } from "./ui";
+import { action, placeNear } from "./ui";
 
 export interface NoteViewOptions {
   doc: Document;
@@ -35,12 +36,12 @@ export interface NoteViewOptions {
   near(): { x: number; y: number; width: number; height: number } | undefined;
   /** Where the list of notes is, while it is open (viewport px): the box does not sit on it. */
   avoid?(): DOMRect | undefined;
-  onSave(comment: string): void;
+  /** The comment as it is typed (a moment after the last key): not a step of the history, see `history.retext`. */
+  onSave(comment: string, leaving: boolean): void;
   onColor(color: string): void;
   onDelete(): void;
+  /** The box is to close (Esc outside an edit, or "Close" of a read-only note). */
   onClose(): void;
-  /** "Adjust mark" (left of Done): select the note's mark to move or resize it. Without it the button is not there. */
-  onAdjust?(): void;
   /** Take the focus when the box opens (default true); a box that opens beside a selected mark leaves it where it is. */
   focus?: boolean;
 }
@@ -50,8 +51,10 @@ export interface NoteView {
   readonly editing: boolean;
   /** The note changed (a new comment or colour): show it. */
   update(note: Note): void;
-  /** Save the edit (the key for it); nothing when the box is not editing. */
+  /** Leave the edit and keep the text (Ctrl/⌘+Enter); nothing when the box is not editing. */
   submit(): void;
+  /** Save what is typed now, if it was not saved yet (the page is left). */
+  flush(): void;
   /** Esc: leave the edit, or close the note. */
   dismiss(): void;
   /** Place the box again (the list of notes opened, closed or changed). */
@@ -78,19 +81,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // A comment is shown in the direction of its own text (the overlay's chrome stays left to right).
   text.dir = "auto";
 
-  // Done keeps what was typed: it saves an edit in progress, then closes.
-  const done = action(doc, readOnly ? "Close" : "Done", {
-    kind: readOnly ? "quiet" : "primary",
-    hint: "Esc",
-    keys: ESCAPE_KEY,
-    onclick() {
-      form?.submit();
-      options.onClose();
-    },
-  });
+  // The box is left with Esc or a press outside it. A shared note, which is only read, keeps a Close button.
+  const close = action(doc, "Close", { kind: "quiet", hint: "Esc", keys: "Escape", onclick: () => options.onClose() });
   const remove = action(doc, "Delete", { kind: "quiet", name: "danger", onclick: options.onDelete });
-  const adjust = options.onAdjust && !readOnly ? action(doc, "Adjust mark", { name: "adjust", onclick: options.onAdjust }) : undefined;
-  const buttons = readOnly ? [done] : [remove, ...(adjust ? [adjust] : []), done];
+  const buttons = readOnly ? [close] : [remove];
   for (const button of buttons) guardKeys(button);
   const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
   // The colours are made once, and keep their own pressed mark.
@@ -178,14 +172,11 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
   function layout(comment: HTMLElement): void {
     card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]), actions);
-    // Esc leaves the box, but while the comment is edited it only cancels the edit: Done shows no key then.
-    const editing = form !== undefined;
-    done.querySelector("kbd")!.hidden = editing;
-    if (editing) done.removeAttribute("aria-keyshortcuts");
-    else done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
     place();
   }
+  /** Leave the edit (what was typed is saved first), and show the text. */
   function show(): void {
+    leaveOutside();
     form?.destroy();
     form = undefined;
     // (A comment of blanks only is none, as in the agent brief.)
@@ -194,30 +185,28 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     text.classList.toggle("muted", none);
     layout(text);
   }
+  /** A press outside the field while it is edited leaves the edit (the press itself goes on to what it was on). */
+  let stopWatching: (() => void) | undefined;
+  function leaveOutside(): void {
+    stopWatching?.();
+    stopWatching = undefined;
+  }
   function startEdit(): void {
-    const leave = (): void => {
-      show();
-      text.focus();
-    };
-    form = commentForm({
-      doc,
-      value: note.comment,
-      saveLabel: "Save",
-      inline: { onGrow: place },
-      onSave(comment) {
-        options.onSave(comment);
-        leave();
-      },
-      onCancel: leave,
-    });
+    form = commentForm({ doc, value: note.comment, inline: { onGrow: place }, onChange: options.onSave });
     layout(form.form);
     form.focus();
+    const field = form.form;
+    const onPress = (event: MouseEvent): void => {
+      if (event.button === 0 && !event.composedPath().includes(field)) show();
+    };
+    win.addEventListener("mousedown", onPress, true);
+    stopWatching = () => win.removeEventListener("mousedown", onPress, true);
   }
   const paint = (): void => card.style.setProperty("--c", colorOf(note));
   paint();
   root.append(card);
   show();
-  if (options.focus !== false) (readOnly ? done : text).focus({ preventScroll: true });
+  if (options.focus !== false) (readOnly ? close : text).focus({ preventScroll: true });
   let frame = 0;
   const onScroll = (): void => {
     if (!frame) frame = win.requestAnimationFrame(() => ((frame = 0), place()));
@@ -235,7 +224,12 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       paint();
       if (!form) show();
     },
-    submit: () => form?.submit(),
+    submit() {
+      if (!form) return;
+      show();
+      text.focus();
+    },
+    flush: () => form?.flush(),
     place,
     dismiss() {
       if (!form) return options.onClose();
@@ -243,6 +237,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       text.focus();
     },
     destroy() {
+      // What was typed is saved before the box goes.
+      leaveOutside();
+      form?.destroy();
+      form = undefined;
       if (frame) win.cancelAnimationFrame(frame);
       win.removeEventListener("scroll", onScroll, true);
       win.removeEventListener("resize", onScroll);

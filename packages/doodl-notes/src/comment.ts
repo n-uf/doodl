@@ -19,9 +19,10 @@
  * field is open, so that an idle overlay has just the one `keydown` listener).
  * No code can run ahead of a listener that was there earlier.
  *
- * The same form is the box of a new note ("Discard" on the left, "Add note" on the right) and, inside an open
- * note, the box of an edit ("Cancel", "Save"): the dismiss is on the left and quiet, the main action on the right
- * and filled, each with the shortcut it has.
+ * The same field is the box of a new note and, inside an open note, the box of an edit. It has no buttons: what is
+ * typed is saved as it is typed (`onChange`, a moment after the last key, and at once when the field closes or the page
+ * is left: `flush`), and the box is left with Escape, Ctrl/⌘+Enter or a click outside, which are the overlay's to read.
+ * Its keys are told to a screen reader as the field's description.
  *
  * The box of a new note has a header (a grip, the note's colour and its name) and moves by it, or by its frame (see
  * `drag.ts`); it sits beside the mark when it opens and the person's move is kept while it is open (not stored).
@@ -29,9 +30,12 @@
 
 import { gripFor, movable } from "./drag";
 import { el } from "./dom";
-import { ESCAPE_KEY, SEND_KEYS, action, isApple, placeNear, sendLabel } from "./ui";
+import { isApple, placeNear } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
+
+/** How long after the last key what is typed is saved. */
+export const COMMENT_SAVE_DELAY_MS = 300;
 
 /**
  * Stop an editable element's key events from reaching the page. Escape and Ctrl/⌘+Enter go on to the overlay's own
@@ -53,20 +57,19 @@ export interface CommentFormOptions {
   doc: Document;
   /** What the field starts with (an edit); empty for a new note. */
   value?: string;
-  /** The main action, on the right (default "Add note"); the dismiss, on the left, is "Discard". */
-  saveLabel?: string;
-  onSave(comment: string): void;
-  onCancel(): void;
   /**
-   * An edit in place (the open note): small Cancel (Esc) and Save buttons inside the field's bottom-right corner, and
-   * a field that grows with what is typed (`onGrow` tells the caller it did). Cancel does what Esc does (`onCancel`).
+   * What was typed, trimmed, a moment after the last key (and once more when the field closes or `flush` is called), only
+   * when it differs from what was saved last. Never while an IME composition is going on. The field itself is not touched.
+   * `leaving`: the page is being left (`pagehide`), so the caller writes it to storage at once.
    */
+  onChange(comment: string, leaving: boolean): void;
+  /** An edit in place (the open note): the field grows with what is typed (`onGrow` tells the caller it did). */
   inline?: { onGrow(): void };
 }
 
 export interface CommentField {
-  /** Save with what is typed (what the main button does). */
-  submit(): void;
+  /** Save what is typed now, if it was not saved yet (the box closes, or the page is left). */
+  flush(): void;
   /** What is typed, trimmed. */
   value(): string;
   /** Put the cursor in the field. */
@@ -78,10 +81,13 @@ export interface CommentField {
   destroy(): void;
 }
 
-/** A form: the field, then Cancel (quiet, left, Esc) and Save (filled, right, Ctrl/⌘+Enter). Not on the page yet. */
+let described = 0;
+
+/** A form with the field, saved as it is typed. Not on the page yet. */
 export function commentForm(options: CommentFormOptions): CommentField {
   const { doc } = options;
-  const apple = isApple(doc.defaultView as Window);
+  const win = doc.defaultView as Window;
+  const { inline } = options;
   const field = el<HTMLTextAreaElement>(doc, "textarea", {
     rows: options.inline ? 1 : 3,
     maxLength: MAX_COMMENT_CHARS,
@@ -93,45 +99,67 @@ export function commentForm(options: CommentFormOptions): CommentField {
   field.dir = "auto";
   // Ctrl/Cmd+Enter is read by the overlay's own window listener (see overlay.ts), which sees the key first.
   guardKeys(field);
+  // There is no button to say how to leave: the keys are the field's description, and what is typed is kept.
+  const control = isApple(win) ? "Command" : "Control";
+  const note = el<HTMLSpanElement>(doc, "span", {
+    className: "sr",
+    id: `doodl-notes-keys-${++described}`,
+    textContent: `${inline ? "Escape stops editing" : "Escape closes this box"}, and so does ${control}+Enter. What you type is saved as you type.`,
+  });
+  field.setAttribute("aria-describedby", note.id);
 
-  const save = action(doc, options.saveLabel ?? "Add note", { kind: "primary", hint: sendLabel(apple), keys: SEND_KEYS, type: "submit" });
   const value = (): string => field.value.trim();
-  const submit = (): void => options.onSave(value());
-  const { inline } = options;
-  guardKeys(save);
-  // ("Cancel" for an edit in place: it drops the edit; "Discard" for a new note: it drops the mark.)
-  const cancel = action(doc, inline ? "Cancel" : "Discard", { kind: "quiet", hint: "Esc", keys: ESCAPE_KEY, onclick: () => options.onCancel() });
-  guardKeys(cancel);
-  // Inline: the Save button sits in the field's corner, and the field is as tall as its text.
+  /** What was handed to `onChange` last (or the field began with): an unchanged field says nothing. */
+  let saved = value();
+  let timer: number | undefined;
+  let composing = false;
+  const flush = (leaving = false): void => {
+    if (timer !== undefined) win.clearTimeout(timer);
+    timer = undefined;
+    const now = value();
+    if (now === saved && !leaving) return;
+    // (A page that is left tells the caller even when nothing changed: the caller's own save may be waiting.)
+    saved = now;
+    options.onChange(now, leaving);
+  };
+  // The page is left: nothing typed is lost. (Capturing, so it runs before the overlay's own save for the same event.)
+  const onHide = (): void => flush(true);
+  win.addEventListener("pagehide", onHide, true);
+  const later = (): void => {
+    if (timer !== undefined) win.clearTimeout(timer);
+    // (An IME composition is saved when it ends.)
+    timer = composing ? undefined : win.setTimeout(flush, COMMENT_SAVE_DELAY_MS);
+  };
+  // The field is as tall as its text when it is an edit in place.
   const grow = (): void => {
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight + 2}px`;
     inline?.onGrow();
   };
-  if (inline) field.oninput = grow;
-  const form = el<HTMLFormElement>(
-    doc,
-    "form",
-    {
-      onsubmit: (event) => {
-        event.preventDefault();
-        submit();
-      },
-    },
-    // Inline: in the field's corner, Cancel (quiet, Esc) then Save (filled), left to right, which is the tab order too.
-    inline ? el(doc, "div", { className: "inline" }, field, el(doc, "div", { className: "corner" }, cancel, save)) : field,
-    ...(inline ? [] : [el(doc, "div", { className: "actions" }, cancel, save)]),
-  );
+  field.addEventListener("input", () => {
+    if (inline) grow();
+    later();
+  });
+  field.addEventListener("compositionstart", () => (composing = true));
+  field.addEventListener("compositionend", () => {
+    composing = false;
+    later();
+  });
+  const form = el<HTMLFormElement>(doc, "form", { onsubmit: (event) => event.preventDefault() }, field, note);
   return {
     form,
-    submit,
+    flush,
     value,
     focus() {
       field.focus({ preventScroll: true });
       if (inline) grow();
     },
     follow() {},
-    destroy: () => form.remove(),
+    destroy() {
+      flush();
+      win.removeEventListener("pagehide", onHide, true);
+      form.remove();
+    },
   };
 }
 
