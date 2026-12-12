@@ -416,12 +416,14 @@ export class PageView {
   /** The guard went up in this very flush (the selection change that follows is part of it). */
   private _pointsFlush = false;
   private _pointsOrigin = "";
-  /** The cursor the view last gave the canvas (Select's own until it gives one). */
-  private _cursor = TOOL_CONFIGS.select.cursor;
-  /** The canvas's own cursor, from before the view gave it one (null: it never did). */
-  private _hostCursor: string | null = null;
-  /** The view's last cursor as the canvas reads it back (a browser rewrites a `url()`). */
-  private _shownCursor = "";
+  /** The cursor over nothing: the tool's, once a tool gave one (null: the host's own). */
+  private _restCursor: string | null = null;
+  /** The canvas's own cursor, the one the view wrote over. */
+  private _hostCursor: string;
+  /** The cursor the view last gave the canvas (the canvas's own until it gives one). */
+  private _cursor: string;
+  /** The same as the canvas reads it back (a browser rewrites a `url()`). */
+  private _shownCursor: string;
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -475,6 +477,7 @@ export class PageView {
       "text-unhighlight": createTextHighlightController(),
     };
 
+    this._hostCursor = this._shownCursor = this._cursor = canvas.style.cursor;
     const perf = createPerformanceConfig(options.performanceConfig);
     this._view = createView({
       scale: options.scale,
@@ -592,7 +595,7 @@ export class PageView {
     if (options.textLayer) this.setTextLayer(options.textLayer);
     // A tool chosen before the view existed gets its cursor too (a tool change sets
     // it; Select is left to the host's own)
-    if (doc.tool !== "select") this._setCursor(this._toolCursor());
+    if (doc.tool !== "select") this._setToolCursor();
     this._invalidate(); // the first frame, with or without the handles
 
     let set = VIEWS.get(doc);
@@ -615,7 +618,7 @@ export class PageView {
     this._mouse.destroy();
     if (this._touch) this.canvas.style.touchAction = "";
     // Only the view's own cursor is taken back: one the host set since then stays
-    if (this._hostCursor !== null && this.canvas.style.cursor === this._shownCursor) {
+    if (this.canvas.style.cursor === this._shownCursor) {
       this.canvas.style.cursor = this._hostCursor;
     }
     for (const off of this._unsubscribe) off();
@@ -1075,7 +1078,7 @@ export class PageView {
   private _onToolChange(): void {
     this.cancel();
     // Always written, and the tool's own: the pointer's next move says what it is over
-    this._setCursor(this._toolCursor());
+    this._setToolCursor();
     this._updateTouchAction();
     this._updateSelectionDriver();
   }
@@ -1182,20 +1185,26 @@ export class PageView {
     this.cancel();
   }
 
-  private _toolCursor(): string {
-    return TOOL_CONFIGS[this.document.tool]?.cursor ?? "default";
+  private _setToolCursor(): void {
+    this._setCursor((this._restCursor = TOOL_CONFIGS[this.document.tool]?.cursor ?? "default"));
   }
 
   /**
    * The cursor says what a press would do where the pointer last was (Select and the
    * drawing tools alike): a handle's resize cursor, also while it is dragged; `move` over a
-   * selected, editable mark and `grabbing` while it is moved; else the tool's own. It is
-   * written only when it changes, so a cursor the host set on the canvas stays until then.
+   * selected, editable mark and `grabbing` while it is moved; else the tool's own (the
+   * host's, until a tool gave one). The view writes over its own cursor only: one the host
+   * set since the view's last stays, until a tool change or until the host clears it.
    */
   private _updateCursor(): void {
     if (this._destroyed) return;
+    const now = this.canvas.style.cursor;
+    if (now !== this._shownCursor) {
+      if (now) return;
+      this._hostCursor = this._shownCursor = this._cursor = now;
+    }
     const select = this._select();
-    let cursor = this._toolCursor();
+    let cursor = this._restCursor ?? this._hostCursor;
     if (!this.document.readOnly) {
       const held = select.isTransforming();
       const grab = held
@@ -1208,7 +1217,8 @@ export class PageView {
   }
 
   private _setCursor(cursor: string): void {
-    this._hostCursor ??= this.canvas.style.cursor;
+    // A tool change writes over the host's: that one is what `destroy` gives back
+    if (this.canvas.style.cursor !== this._shownCursor) this._hostCursor = this.canvas.style.cursor;
     this.canvas.style.cursor = this._cursor = cursor;
     this._shownCursor = this.canvas.style.cursor;
   }
