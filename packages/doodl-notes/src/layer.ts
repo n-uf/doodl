@@ -161,9 +161,11 @@ export interface NotesLayer {
   box(id: string): { x: number; y: number; width: number; height: number } | undefined;
   /**
    * The notes whose marks are not drawn here (a draw session shows them, in hand: frame and handles); the badges stay, above the
-   * session's canvas, and sit a little way out from the mark's corner, clear of its top-left handle.
+   * session's canvas, and sit a little way out from the mark's corner, clear of its top-left handle. `hand`: the notes whose
+   * pin sits out so (the ones with a frame and handles; all of `ids` by default): with ⌘ held the pins stay where they are
+   * until a mark is pressed.
    */
-  hideMarks(ids: ReadonlySet<string>): void;
+  hideMarks(ids: ReadonlySet<string>, hand?: ReadonlySet<string>): void;
   /**
    * What the pins are for now: `rest` (they open a note and, for the person's own, are dragged), `adding` (notes are being
    * added: a pin is not dragged, and shows the pointer), `select` (adding with Select: the pins are above the draw canvas,
@@ -904,14 +906,14 @@ export function createNotesLayer(
       const found = markBox(entry);
       return found && { x: found.left, y: found.top, width: found.right - found.left, height: found.bottom - found.top };
     },
-    hideMarks(ids) {
+    hideMarks(ids, hand = ids) {
       // A mark the session shows is in hand (frame and handles): its pin is above the session's canvas and sits out
       // from its top-left handle (`.hand`), and stays there whatever happens to the pin or the mark.
       for (const [id, entry] of entries) {
         entry.element.classList.toggle("bare", ids.has(id));
-        entry.element.classList.toggle("hand", ids.has(id));
+        entry.element.classList.toggle("hand", hand.has(id));
       }
-      container.classList.toggle("hand", ids.size > 0);
+      container.classList.toggle("hand", hand.size > 0);
     },
     setMode(mode) {
       container.classList.toggle("adding", mode !== "rest");
