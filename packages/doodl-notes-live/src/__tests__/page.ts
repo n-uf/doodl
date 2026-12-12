@@ -24,7 +24,11 @@ export class Network {
   asked = 0;
   /** How long this tab takes to be in a room, in ms. (A real one takes a second or two.) */
   slow = (_name: string): number => 0;
-  /** Is this message lost on the way? (With the real one: two who reach each other through a third, who leaves.) */
+  /** Does nobody hear that this tab came in? `times`: how often it asked for the others in this room before. (A relay stalls.) */
+  unheard = (_name: string, _times: number): boolean => false;
+  /** Who asked for the others once more, each time. */
+  again: string[] = [];
+  /** Is this message lost on the way?(With the real one: two who reach each other through a third, who leaves.) */
   loses = (_data: Record<string, unknown>, _to: string): boolean => false;
 
   private tabOf = (id: string): string => id.split("~")[0]!;
@@ -64,14 +68,17 @@ export class Network {
           events.joined(other);
         }
       };
+      let times = 0;
       const enter = (): [string, RoomEvents][] => {
+        if (this.unheard(tab.name, times++)) return [];
         const met = [...room].filter(([other]) => this.meets(name, other));
         room.set(name, events);
         return met;
       };
       let gone = false;
       const wait = this.slow(tab.name);
-      if (wait > 0) setTimeout(() => gone || meet(enter()), wait);
+      let coming = wait > 0;
+      if (wait > 0) setTimeout(() => ((coming = false), gone || meet(enter())), wait);
       else {
         const met = enter();
         queueMicrotask(() => meet(met));
@@ -82,6 +89,12 @@ export class Network {
           const text = JSON.stringify(data);
           if (room.get(name) !== events) return;
           for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other) && !this.loses(data as Record<string, unknown>, other)) theirs.message(JSON.parse(text), name);
+        },
+        again: () => {
+          this.again.push(tab.name);
+          if (coming) return;
+          const met = enter();
+          queueMicrotask(() => meet(met));
         },
         leave: () => {
           gone = true;

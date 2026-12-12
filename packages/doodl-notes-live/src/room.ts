@@ -25,6 +25,12 @@ export interface Room {
   send(data: unknown, to?: string): void;
   leave(): void;
   /**
+   * Nobody is here: ask for the others once more, as someone who comes in now. (Who comes in is announced for a few seconds
+   * and then once a minute. If the first goes unheard, two people in one room do not see each other for that long. Left
+   * out: this way to connect does not lose anyone.)
+   */
+  again?(): void;
+  /**
    * What the others get as `from` for this browser: one name per page load, the same in every room. Who the host is and who
    * was removed hangs on it: the host signs it. So no browser may be able to send as another, or to pick its own (here the
    * library makes it from a key, and checks that when two browsers connect).
@@ -54,37 +60,46 @@ const PUBLIC_RELAYS = 12;
 const MAX_RECEIVE_BYTES = 8_000_000;
 
 export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey, events: RoomEvents): Room {
-  const room = joinRoom(
-    {
-      appId: "doodl-notes-live",
-      password: key,
-      maxReceiveBytes: MAX_RECEIVE_BYTES,
-      // Two who have not found each other yet hear each other through the people who are connected to both.
-      use: [scale()],
-      relayConfig: relays ? { urls: relays } : { redundancy: PUBLIC_RELAYS },
-      ...(turn ? { turnConfig: turn } : {}),
-    },
-    id,
-  );
-  // (Text: a note has optional fields, which the library's own JSON type does not take.)
-  const notes = room.makeAction<string>("notes");
-  notes.onMessage((text, { peerId }) => {
-    try {
-      events.message(JSON.parse(text), peerId);
-    } catch {
-      // Not ours.
-    }
-  });
-  room.onPeerJoin(({ peerId }) => events.joined(peerId));
-  room.onPeerLeave(({ peerId }) => events.left(peerId));
-  room.onError(({ code }) => {
-    if (code === "peer-connect-failed") events.failed("peer");
-    if (code === "relay-failed") events.failed("relay");
-  });
+  const enter = () => {
+    const room = joinRoom(
+      {
+        appId: "doodl-notes-live",
+        password: key,
+        maxReceiveBytes: MAX_RECEIVE_BYTES,
+        // Two who have not found each other yet hear each other through the people who are connected to both.
+        use: [scale()],
+        relayConfig: relays ? { urls: relays } : { redundancy: PUBLIC_RELAYS },
+        ...(turn ? { turnConfig: turn } : {}),
+      },
+      id,
+    );
+    // (Text: a note has optional fields, which the library's own JSON type does not take.)
+    const notes = room.makeAction<string>("notes");
+    notes.onMessage((text, { peerId }) => {
+      try {
+        events.message(JSON.parse(text), peerId);
+      } catch {
+        // Not ours.
+      }
+    });
+    room.onPeerJoin(({ peerId }) => events.joined(peerId));
+    room.onPeerLeave(({ peerId }) => events.left(peerId));
+    room.onError(({ code }) => {
+      if (code === "peer-connect-failed") events.failed("peer");
+      if (code === "relay-failed") events.failed("relay");
+    });
+    return { room, notes };
+  };
+  let now = enter();
+  const leave = (): void => void now.room.leave().catch(() => undefined);
   return {
     // (A peer that left while it was sent to: it gets everything when it is back.)
-    send: (data, to) => void notes.send(JSON.stringify(data), to ? { target: to } : {}).catch(() => undefined),
-    leave: () => void room.leave().catch(() => undefined),
-    self: async () => (await room.getSelf()).peerId,
+    send: (data, to) => void now.notes.send(JSON.stringify(data), to ? { target: to } : {}).catch(() => undefined),
+    leave,
+    again() {
+      leave();
+      now = enter();
+    },
+    self: async () => (await now.room.getSelf()).peerId,
   };
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { live } from "../index";
 import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
 import type { RoomKey } from "../room";
+import { AGAIN_MS } from "../session";
 import { Network, Tab, note } from "./page";
 
 let net: Network;
@@ -218,6 +219,65 @@ describe("who is there", () => {
     await settle(600);
     expect(ann.said.at(-1)).toBe("Eve joined.");
     expect(people(ann)).toEqual(["ann", "bob", "Eve"]);
+  });
+});
+
+describe("someone nobody heard coming in", () => {
+  it("asks for the others once more, and then they are there", async () => {
+    const { ann, link } = await two();
+    const cat = tab("cat");
+    net.unheard = (name, times) => name === "cat" && times < 2;
+    await join(cat, link);
+    expect(people(cat)).toEqual(["cat"]);
+    await settle(AGAIN_MS[1]!);
+    expect(net.again).toEqual(["cat", "cat"]);
+    expect(people(cat)).toEqual(["cat", "ann", "bob"]);
+    expect(people(ann)).toEqual(["ann", "bob", "cat"]);
+    expect(cat.comments()).toEqual({ one: "1", two: "2" });
+    // (And no more, now that they are.)
+    await settle(AGAIN_MS.at(-1)!);
+    expect(net.again).toEqual(["cat", "cat"]);
+  });
+
+  it("also after the host moved everyone because someone was removed", async () => {
+    const { ann, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    net.unheard = (name, times) => name === "cat" && times < 1;
+    remove(ann, "bob");
+    await settle(2000);
+    expect(about(cat, "ann")).toBe("Host, Reconnecting");
+    await settle(AGAIN_MS[0]!);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    expect(about(cat, "ann")).toBe("Host");
+    cat.edit({ put: [note("one", "by cat")] });
+    await settle();
+    expect(ann.comments().one).toBe("by cat");
+  });
+
+  it("stops after a few times, and at once when they leave", async () => {
+    const { ann, bob, link } = await two();
+    for (const one of [ann, bob]) one.pick(one.panel ? "Leave" : (one.press(), "Leave"));
+    const [cat, dan] = [tab("cat"), tab("dan")];
+    net.unheard = () => true;
+    await join(cat, link);
+    await join(dan, link);
+    await settle(AGAIN_MS[0]!);
+    if (!dan.panel) dan.press();
+    dan.pick("Leave");
+    await settle(AGAIN_MS.at(-1)! * 2);
+    expect(net.again.filter((name) => name === "cat").length).toBe(AGAIN_MS.length);
+    expect(net.again.filter((name) => name === "dan").length).toBe(1);
+  });
+
+  it("is never the host who waits for the first guest: nobody is there to hear it", async () => {
+    const ann = tab("ann");
+    load(ann);
+    ann.press();
+    await settle();
+    ann.pick("Start and copy link", "ann");
+    await settle(AGAIN_MS.at(-1)! * 2);
+    expect(net.again).toEqual([]);
   });
 });
 

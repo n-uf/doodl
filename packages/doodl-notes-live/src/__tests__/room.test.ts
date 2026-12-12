@@ -26,6 +26,24 @@ it("twelve public relays, people who find each other through others, and a limit
   expect(joinRoom).toHaveBeenCalledWith({ appId: "doodl-notes-live", password: "secret", maxReceiveBytes: 8_000_000, use: ["scale"], relayConfig: { redundancy: 12 } }, "room");
 });
 
+it("asks for the others again by coming in again, and sends to the room it is in now", () => {
+  const rooms: { leave: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn> }[] = [];
+  const made = joinRoom() as object;
+  joinRoom.mockClear();
+  joinRoom.mockImplementation(() => {
+    const room = { leave: vi.fn(async () => undefined), send: vi.fn(async () => undefined) };
+    rooms.push(room);
+    return { ...made, leave: room.leave, makeAction: () => ({ send: room.send, onMessage: vi.fn() }) };
+  });
+  const room = connectPeers({}, key, events);
+  room.again!();
+  expect(joinRoom.mock.calls[1]).toEqual(joinRoom.mock.calls[0]);
+  room.send("hi");
+  expect(rooms.map(({ leave, send }) => [leave.mock.calls.length, send.mock.calls.length])).toEqual([[1, 0], [0, 1]]);
+  room.leave();
+  expect(rooms[1]!.leave).toHaveBeenCalledOnce();
+});
+
 it("only the relays and the TURN servers that are named", () => {
   const turn = [{ urls: "turn:turn.test" }];
   connectPeers({ relays: ["wss://relay.test"], turn }, key, events);
