@@ -1044,9 +1044,8 @@ describe("the note's everyday use", () => {
     expect(await page.locator(".card textarea").inputValue()).toBe("Edited while the route changes");
     await page.locator(".card textarea").focus();
     await page.keyboard.press("Control+Enter");
-    expect(await state(page)).toBe("viewing");
-    // Another badge of the old page: closing the view lets the route change through, and that note is gone with the page.
-    await page.locator(".badge").nth(1).click();
+    // Leaving the edit lets the route change through at once (the note is of the page it was written on, and is gone with it):
+    // no other badge of the old page can be opened, and a mark moved now is not anchored on the new page.
     await waitState(page, "idle");
     expect(await page.locator(".card").count()).toBe(0);
     expect(await notes(page)).toHaveLength(0);
