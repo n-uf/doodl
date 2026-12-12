@@ -38,6 +38,8 @@ export interface HoldHooks {
 export interface Hold {
   /** Listen (adding, with the shortcuts on) or not; not listening ends a hold that is on, without calling `end`. */
   enable(on: boolean): void;
+  /** A key went down (the overlay's key listener says so, first: see the listeners). Never stops or prevents it. */
+  keydown(event: KeyboardEvent): void;
   /** The overlay acts as Select now because of the modifier. */
   readonly acting: boolean;
   destroy(): void;
@@ -102,23 +104,38 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
     if (!modified(event)) {
-      // A press with no modifier on it: if Select is on because of one, its key up was lost.
-      if (acting && !hooks.busy()) release();
+      // A press with no modifier on it: if Select is on because of one, its key up was lost, and the press is the drawing tool's.
+      if (acting && !hooks.busy()) {
+        release();
+        if (!acting && hooks.can(event)) handOver(event);
+      }
       return;
     }
     down = true;
     disarm();
     if (acting || !hooks.can(event)) return;
-    if (!begin()) return;
-    // The press is Select's: it goes to the canvas that Select has now, which may be a new one (the page was what
-    // it was aimed at, or the canvas of the drawing tool). The mouse events that follow go to whatever is under the
-    // pointer then, which is the new canvas.
+    if (begin()) handOver(event);
+  };
+  /**
+   * The press goes to the canvas that the tool has now, which may be a new one (the page was what it was aimed at, or the
+   * canvas of the tool that went). The mouse events that follow go to whatever is under the pointer then: the new canvas.
+   */
+  const handOver = (event: PointerEvent): void => {
     const target = hooks.canvas();
-    const origin = event.composedPath()[0];
-    if (target && origin !== target) {
-      event.stopImmediatePropagation();
-      target.dispatchEvent(new PointerEvent(event.type, event));
-    }
+    if (!target || event.composedPath()[0] === target) return;
+    event.stopImmediatePropagation();
+    target.dispatchEvent(new PointerEvent(event.type, event));
+    // The mouse press that follows is aimed at what the pointer event was (a canvas that is gone, or the page): it goes to
+    // the new canvas too, for the engine that reads the mouse.
+    const mouse = (down: MouseEvent): void => {
+      win.removeEventListener("mousedown", mouse, true);
+      const now = hooks.canvas();
+      if (!now || down.composedPath()[0] === now) return;
+      down.stopImmediatePropagation();
+      now.dispatchEvent(new MouseEvent("mousedown", down));
+    };
+    win.addEventListener("mousedown", mouse, true);
+    win.setTimeout(() => win.removeEventListener("mousedown", mouse, true), 100);
   };
   /** A press ended: a hold that was let go during it ends now (after the gesture's own end has run). */
   const onPointerEnd = (): void => {
@@ -144,8 +161,9 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   };
 
   let on = false;
+  // (The key down is not listened to here: the overlay's own key listener, which is first and hides the keys typed in its
+  // fields from the rest, hands every key down to `keydown`. A key up is seen here: that listener is registered after.)
   const listeners: [EventTarget, string, EventListener][] = [
-    [win, "keydown", onKeyDown as EventListener],
     [win, "keyup", onKeyUp as EventListener],
     [win, "pointerdown", onPointerDown as EventListener],
     [win, "pointerup", onPointerEnd],
@@ -168,6 +186,9 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
 
   return {
     enable,
+    keydown: (event) => {
+      if (on) onKeyDown(event);
+    },
     get acting() {
       return acting;
     },
