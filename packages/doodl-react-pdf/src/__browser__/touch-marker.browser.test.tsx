@@ -19,7 +19,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { Document, pdfjs } from "react-pdf";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PdfAnnotationPage } from "../components/pdf-annotation-page";
 import { makePdf, pageText, until } from "./pdf-fixture";
@@ -268,6 +268,71 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
     expect(textOf(marks()[0]!).trim()).toBe("text layer");
     expect(changes[2]).toBe(0);
   });
+
+  /**
+   * What browsers answer for a point in the empty part of the text layer, whose spans are all
+   * positioned: Chromium up to 150 (the one Playwright 1.58 brings is 145) names the layer
+   * itself, offset 0; newer ones the nearest text, or `.endOfContent` further down.
+   */
+  const ANSWERS: [string, (layer: Element) => { offsetNode: Node; offset: number } | null][] = [
+    ["the layer itself (Chromium up to 150)", (layer) => ({ offsetNode: layer, offset: 0 })],
+    [".endOfContent", (layer) => ({ offsetNode: layer.querySelector(".endOfContent")!, offset: 0 })],
+    ["nothing", () => null],
+  ];
+
+  for (const [name, answer] of ANSWERS) {
+    describe(`the browser names ${name} where the finger is over no letter`, () => {
+      const doc = document as unknown as Record<"caretPositionFromPoint", (x: number, y: number, o?: unknown) => unknown>;
+      let missed = 0;
+      beforeEach(() => {
+        missed = 0;
+        const real = doc.caretPositionFromPoint.bind(document);
+        doc.caretPositionFromPoint = (x, y, o) => {
+          const layer = document.elementFromPoint(x, y);
+          if (!layer?.matches(".textLayer, .endOfContent")) return real(x, y, o);
+          missed++;
+          return answer(layer.closest(".textLayer")!);
+        };
+      });
+      afterEach(() => {
+        delete (document as Partial<Document>).caretPositionFromPoint;
+        expect(missed).toBeGreaterThan(0);
+      });
+      const made = (): string[] => marks().map((mark) => textOf(mark).trim());
+
+      it("a drag that runs on into page 2's text highlights to the end of page 1's", async () => {
+        await mount("text-highlight", 700);
+        const r2 = [...pageEl(2)!.querySelectorAll<HTMLElement>(".textLayer span")]
+          .find((s) => s.textContent?.includes(pageText(2)))!
+          .getBoundingClientRect();
+        const c1 = layerCanvas(1)!.getBoundingClientRect();
+        await swipe(FROM(), [r2.left - c1.left + 60, r2.top - c1.top + r2.height / 2], { steps: 20 });
+        expect(made()).toEqual(["text layer"]);
+        expect(changes[2]).toBe(0);
+      });
+
+      it("past the end of the line, and past its start: to that end of it", async () => {
+        await mount("text-highlight");
+        const [x, y] = TO();
+        await swipe(FROM(), [x + 60, y]);
+        expect(made()).toEqual(["text layer"]);
+        const [left] = pointAt(0);
+        await setTool("text-unhighlight");
+        await swipe(pointAt(0), [x + 60, y]);
+        expect(made()).toEqual([]);
+        await setTool("text-highlight");
+        await swipe(FROM(), [left - 30, y]);
+        expect(made()).toEqual(["Hello"]);
+      });
+
+      it("up over the line: to the start of the text", async () => {
+        await mount("text-highlight");
+        const [x, y] = FROM();
+        await swipe([x, y], [x + 40, y - 60]);
+        expect(made()).toEqual(["Hello"]);
+      });
+    });
+  }
 
   it("a touch the browser cancels mid-drag makes no highlight", async () => {
     await mount("text-highlight");
