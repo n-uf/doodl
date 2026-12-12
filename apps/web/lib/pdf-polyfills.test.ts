@@ -443,3 +443,46 @@ describe("a browser that has them", () => {
     expect(typeof pdfPolyfillsNeeded()).toBe("boolean");
   });
 });
+
+describe("pdfPolyfillsNeeded", () => {
+  // the check is run in a realm of its own, from its source text, as the polyfills are
+  const needed = (ctx: any): boolean => runInContext(`(${pdfPolyfillsNeeded.toString()})()`, ctx);
+  /** A realm that has every built-in (the polyfills installed on a stripped one), then without `remove` */
+  const without = (remove: string): any => {
+    const ctx = realm(true);
+    install(ctx);
+    runInContext(remove, ctx);
+    return ctx;
+  };
+  const IteratorPrototype = "Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))";
+
+  test("a realm that has every one needs nothing", () => {
+    const ctx = realm(true);
+    expect(needed(ctx)).toBe(true); // (stripped: the check sees what is missing)
+    install(ctx);
+    expect(needed(ctx)).toBe(false);
+  });
+
+  // one removed at a time: each check in the function must catch its own, so dropping one makes its case fail
+  test.each([
+    ["Promise.try", "delete Promise.try"],
+    ["Promise.withResolvers", "delete Promise.withResolvers"],
+    ["the global Iterator", "delete globalThis.Iterator"],
+    ["Iterator.prototype.toArray", `delete ${IteratorPrototype}.toArray`],
+    ["Blob.prototype.bytes", "Object.defineProperty(Blob.prototype, 'bytes', { value: undefined, configurable: true })"],
+    ["Response.prototype.bytes", "Object.defineProperty(Response.prototype, 'bytes', { value: undefined, configurable: true })"],
+    ["URL.parse", "Object.defineProperty(URL, 'parse', { value: undefined, configurable: true })"],
+    ["Map.prototype.getOrInsertComputed", "delete Map.prototype.getOrInsertComputed"],
+    ["WeakMap.prototype.getOrInsertComputed", "delete WeakMap.prototype.getOrInsertComputed"],
+    ["Math.sumPrecise", "delete Math.sumPrecise"],
+    ["Uint8Array.fromBase64", "delete Uint8Array.fromBase64"],
+    ["Uint8Array.prototype.toBase64", "delete Uint8Array.prototype.toBase64"],
+    ["Uint8Array.prototype.toHex", "delete Uint8Array.prototype.toHex"],
+    [
+      "ReadableStream async iteration",
+      "Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, { value: undefined, configurable: true })",
+    ],
+  ])("it is true when only %s is missing", (_name, remove) => {
+    expect(needed(without(remove))).toBe(true);
+  });
+});
