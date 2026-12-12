@@ -15,7 +15,7 @@ import { DEFAULT_MARKER_SETTINGS, type MarkerSettings } from "../shapes/text-hig
 import { isPersisted } from "../types/behavior";
 import type { Bounds } from "../types/geometry";
 import type { DrawingState, ShapeUpdate } from "../types/state";
-import { DocumentCore, documentKeepsHistory, reportListenerError } from "./document-core";
+import { DocumentCore, documentKeepsHistory, reportListenerError, type IdWarning } from "./document-core";
 import { runDocumentCommand } from "./document-commands";
 import { deepEqual, DocumentHistory } from "./document-history";
 import {
@@ -88,6 +88,8 @@ export class AnnotationDocument extends DocumentCore {
    * (it named no page itself) is written with that page, so a later load puts it back there.
    */
   private held: HeldMark[] = [];
+  private readonly warned = new Set<string>();
+  private readonly warnFn: (message: string) => void;
   private _markerSettings: OwnMarkerSettings | null;
   private readonly pendingPings = new Map<
     PageId,
@@ -96,6 +98,12 @@ export class AnnotationDocument extends DocumentCore {
 
   constructor(options: AnnotationDocumentOptions = {}) {
     super(options, new DocumentHistory(options.history));
+    this.warnFn =
+      options.warn ??
+      ((m) => {
+        if (typeof process !== "undefined" && process.env?.NODE_ENV === "production") return;
+        console.warn(`[doodl] ${m}`);
+      });
     this._markerSettings = options.markerSettings
       ? mergeOwnMarkerSettings(null, options.markerSettings)
       : null;
@@ -104,6 +112,36 @@ export class AnnotationDocument extends DocumentCore {
       for (const [pageId, shapes] of options.initialShapes) {
         this.setPageShapes(pageId, shapes, { origin: "init" });
       }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Warnings
+  // ---------------------------------------------------------------------------
+
+  /** Once per `key`. */
+  private warnOnce(key: string, message: string): void {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.warnFn(message);
+  }
+
+  protected override warn(about: IdWarning, id: string, page?: PageId, other?: PageId): void {
+    switch (about) {
+      case "add":
+        return this.warnOnce(
+          `add:${id}`,
+          `add(): selectable id "${id}" already exists on page ${other}; updating that mark instead of adding a duplicate on page ${page}`
+        );
+      case "duplicate":
+        return this.warnOnce(
+          `dup:${id}`,
+          `duplicate selectable shape id "${id}" on pages ${other} and ${page}; ids must be unique per document`
+        );
+      case "select":
+        return this.warnOnce(`sel:${id}`, `select(): "${id}" is not a selectable mark in this document; dropped`);
+      case "sync":
+        return this.warnOnce(`dupsync:${page}:${id}`, `setPageShapes(${page}): duplicate id "${id}" ignored`);
     }
   }
 
@@ -575,7 +613,7 @@ export class AnnotationDocument extends DocumentCore {
   ): boolean {
     const pid = this.pageOf(id);
     if (pid === undefined) {
-      this.warn(`loc:${id}`, `locate(): "${id}" is not in this document`);
+      this.warnOnce(`loc:${id}`,`locate(): "${id}" is not in this document`);
       return false;
     }
     if (options.select) this.select([id], { origin: "host" });

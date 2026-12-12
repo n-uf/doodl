@@ -124,8 +124,6 @@ export class DoodlNext implements DoodlApi {
       selectionAdjustingTools: options.selectionAdjustingTools,
       readOnly,
       history: options.history === false ? false : { maxEntries: 50 },
-      // the old class never warned about ids; it drops nothing silently either
-      warn: () => undefined,
     });
     this._doc = doc;
     this._view = new PageView(doc, MAIN, canvas, {

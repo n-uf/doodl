@@ -139,7 +139,7 @@ class Staging {
   constructor(
     private readonly read: (pageId: PageId) => readonly DocShape[],
     private readonly pageOfId: (id: string) => PageId | undefined,
-    private readonly warn: (key: string, message: string) => void
+    private readonly warn: (about: IdWarning, id: string, page: PageId, other: PageId) => void
   ) {}
 
   private view(pageId: PageId): readonly DocShape[] {
@@ -198,10 +198,7 @@ class Staging {
       const other = this.find(shape.id);
       const otherShape = other ? this.view(other.pageId)[other.index] : undefined;
       if (other && otherShape && isSelectable(otherShape.behavior)) {
-        this.warn(
-          `add:${shape.id}`,
-          `add(): selectable id "${shape.id}" already exists on page ${other.pageId}; updating that mark instead of adding a duplicate on page ${pageId}`
-        );
+        this.warn("add", shape.id, pageId, other.pageId);
         this.update(shape, other.pageId);
         return;
       }
@@ -481,8 +478,15 @@ export function documentKeepsHistory(doc: DocumentCore): boolean {
 /** What the core reads of `AnnotationDocumentOptions`; the rest is the full document's. */
 export type DocumentCoreOptions = Omit<
   AnnotationDocumentOptions,
-  "pages" | "initialShapes" | "markerSettings"
+  "pages" | "initialShapes" | "markerSettings" | "warn"
 >;
+
+/**
+ * What can be off with an id: a transaction adds a selectable id that lives on another
+ * page (`"add"`), a selectable id ends up on two pages (`"duplicate"`), a selected id is
+ * no selectable mark (`"select"`), or one sync lists an id twice (`"sync"`).
+ */
+export type IdWarning = "add" | "duplicate" | "select" | "sync";
 
 /**
  * The document as the views, the key binding and the one-page facade need it.
@@ -497,8 +501,6 @@ export class DocumentCore {
   private readonly lock = new GestureLock();
   protected readonly listeners = new Map<DocumentEventName, Set<Listener>>();
   protected readonly views = new Map<PageId, Set<DocumentPageView>>();
-  private readonly warned = new Set<string>();
-  protected readonly warnFn: (message: string) => void;
   protected readonly now: () => number;
 
   protected readonly history: HistoryStack;
@@ -536,12 +538,6 @@ export class DocumentCore {
     this._readOnly = options.readOnly ?? false;
     this.history = history;
     this.now = options.now ?? Date.now;
-    this.warnFn =
-      options.warn ??
-      ((m) => {
-        if (typeof process !== "undefined" && process.env?.NODE_ENV === "production") return;
-        console.warn(`[doodl] ${m}`);
-      });
   }
 
   // ---------------------------------------------------------------------------
@@ -598,11 +594,11 @@ export class DocumentCore {
     this.notify(() => this.fire(event, ...args));
   }
 
-  protected warn(key: string, message: string): void {
-    if (this.warned.has(key)) return;
-    this.warned.add(key);
-    this.warnFn(message);
-  }
+  /**
+   * Something is off with an id (see `IdWarning`). The core says nothing, as `createDoodl`
+   * never did; the full document words it for the host (its `warn` option).
+   */
+  protected warn(_about: IdWarning, _id: string, _page?: PageId, _other?: PageId): void {}
 
   // ---------------------------------------------------------------------------
   // Pages
@@ -668,10 +664,7 @@ export class DocumentCore {
       if (selectable) {
         for (const [other, otherSelectable] of pages) {
           if (other !== pageId && otherSelectable) {
-            this.warn(
-              `dup:${s.id}`,
-              `duplicate selectable shape id "${s.id}" on pages ${other} and ${pageId}; ids must be unique per document`
-            );
+            this.warn("duplicate", s.id, pageId, other);
           }
         }
       }
@@ -686,7 +679,7 @@ export class DocumentCore {
       if (e?.selectable) {
         if (!out.includes(id)) out.push(id);
       } else if (warnUnknown) {
-        this.warn(`sel:${id}`, `select(): "${id}" is not a selectable mark in this document; dropped`);
+        this.warn("select", id);
       }
     }
     return out;
@@ -1086,7 +1079,7 @@ export class DocumentCore {
     const seen = new Set<string>();
     for (const s of shapes) {
       if (seen.has(s.id)) {
-        this.warn(`dupsync:${pid}:${s.id}`, `setPageShapes(${pid}): duplicate id "${s.id}" ignored`);
+        this.warn("sync", s.id, pid);
         continue;
       }
       seen.add(s.id);
@@ -1127,7 +1120,7 @@ export class DocumentCore {
     return new Staging(
       (pid) => this.store.get(pid) ?? EMPTY_SHAPES,
       (id) => this.pageOf(id),
-      (key, message) => this.warn(key, message)
+      (about, id, page, other) => this.warn(about, id, page, other)
     );
   }
 
