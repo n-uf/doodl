@@ -1,6 +1,6 @@
 /**
  * The dock's menu: the ways to hand notes over (download the brief, copy a link, download the notes file), import,
- * delete all, and the switch for the keyboard shortcuts. A `menu` with `menuitem`s (and one `menuitemcheckbox`);
+ * delete all, and the switches for the keyboard shortcuts and dark mode. A `menu` with `menuitem`s (and `menuitemcheckbox`es);
  * ↑ ↓ Home End move through it, Enter and Space act, Esc (read by the overlay) closes it. The listener sits on the
  * menu itself, inside the overlay's shadow root, so it works with the shortcuts turned off.
  */
