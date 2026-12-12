@@ -13,7 +13,8 @@
  * - key tips: while the shortcuts are on (and the device has a pointer), the key of a control is written under its icon,
  *   always: the toggle key under `[+]` (as `comboLabel` writes it: ⌥⇧D on a Mac), the tool letters, the colour digits,
  *   "esc" under Done, and Undo and Redo's keys where they fit the button (⌘Z; elsewhere they are in the tooltip). The
- *   tooltips then keep the name only, and the line above the bar drops "Esc to finish". The bar is 56 px high whether
+ *   tooltips then keep the name only, and the line above the bar drops "Esc to finish" and says "hold ⌘ to select" (or
+ *   "hold Ctrl"; Select's tooltip says "Select (hold ⌘)": see `hold.ts`). The bar is 56 px high whether
  *   they show or not (see `KEY_TIPS` in `overlay-css.ts`);
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
@@ -258,7 +259,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const showTip = (): void => {
     const touchOnly = win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
     // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
-    const tail = shortcuts ? (touchOnly || tipKind === "select" ? "" : ` · hold ${holdKey} to move a mark`) : touchOnly ? "" : ESC_TAIL;
+    const tail = shortcuts ? (touchOnly || tipKind === "select" ? "" : ` · hold ${holdKey} to select`) : touchOnly ? "" : ESC_TAIL;
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
