@@ -174,9 +174,59 @@ describe("textPress, over no letter", () => {
     ]);
     expect(at(container, 400, 140)).toEqual(["words", 5]);
     expect(at(container, 135, 140)).toEqual(["two", 3]);
-    // (below it: the end of the word over the finger)
-    expect(at(container, 110, 160)).toEqual(["two", 3]);
+    // below it: the end of the line, whichever word is over the finger
+    expect(at(container, 110, 160)).toEqual(["words", 5]);
     expect(at(container, 170, 160)).toEqual(["words", 5]);
+    expect(at(container, 300, 160)).toEqual(["words", 5]);
+  });
+
+  test("a first line of a span for each word: above it the start of the line", () => {
+    const { container } = layer([["two", 100, 100], ["words", 140, 100], ["then a long line", 100, 130]]);
+    expect(at(container, 170, 80)).toEqual(["two", 0]);
+    expect(at(container, 110, 80)).toEqual(["two", 0]);
+  });
+
+  test("two columns, their lines in pieces: the end of the line of that column", () => {
+    const column = (name: string, left: number, rows: number) =>
+      Array.from({ length: rows }, (_, i): [string, number, number][] => [
+        [`${name}${i}a`, left, 100 + i * 30],
+        [`${name}${i}b`, left + 60, 100 + i * 30],
+      ]).flat();
+    const { container } = layer([...column("l", 100, 3), ...column("r", 260, 3)]);
+    expect(at(container, 110, 230)).toEqual(["l2b", 3]);
+    expect(at(container, 170, 230)).toEqual(["l2b", 3]);
+    expect(at(container, 265, 230)).toEqual(["r2b", 3]);
+    expect(at(container, 170, 80)).toEqual(["l0a", 0]);
+    expect(at(container, 325, 80)).toEqual(["r0a", 0]);
+    // beside a line its near end still, in the gap between its pieces too
+    expect(at(container, 200, 140)).toEqual(["l1b", 3]);
+    expect(at(container, 255, 140)).toEqual(["r1a", 0]);
+    expect(at(container, 132, 140)).toEqual(["l1a", 3]);
+    // and under a shorter column
+    const short = layer([...column("l", 100, 2), ...column("r", 260, 4)]).container;
+    layout = new Map([...layout].filter(([node]) => short.contains(node)));
+    expect(at(short, 110, 200)).toEqual(["l1b", 3]);
+  });
+
+  test("the last word of a line under a longer one: below the rest of that one, the last word", () => {
+    const { container } = layer([["a long", 100, 100], ["line", 200, 100], ["end", 100, 130]]);
+    expect(at(container, 230, 160)).toEqual(["end", 3]);
+    expect(at(container, 300, 140)).toEqual(["end", 3]);
+  });
+
+  test("a large number is no piece of the heading level with its foot", () => {
+    const number: [string, number, number] = ["01", 100, 100];
+    const heading: [string, number, number] = ["The heading of a chapter", 100, 150];
+    for (const spans of [[number, heading], [heading, number]]) {
+      const { container } = layer(spans);
+      const number = [...container.querySelectorAll("span")].find((s) => s.textContent === "01")!.firstChild!;
+      layout.delete(number);
+      slanted.set(number, new DOMRect(100, 20, 200, 145));
+      miss = (x) => (x <= 300 ? { offsetNode: number, offset: 2 } : { offsetNode: container, offset: 0 });
+      expect(at(container, 400, 60)).toEqual(["01", 2]);
+      document.body.innerHTML = "";
+      layout.clear();
+    }
   });
 
   test("two columns: under one its end, never the text of the other", () => {
@@ -279,7 +329,8 @@ describe("textPress, over no letter", () => {
     line!.style.transform = "matrix(0.999, 0.035, -0.035, 0.999, 0, 0)";
     layout.delete(heading!.firstChild!);
     slanted.set(heading!.firstChild!, new DOMRect(100, 10, 300, 110));
-    expect(at(container, 120, 170)).toEqual(["first line", 10]);
+    // (the full stop is the last piece of that line)
+    expect(at(container, 120, 170)).toEqual([".", 1]);
     expect(at(container, 120, 5)).toEqual(["Heading", 0]);
   });
 
