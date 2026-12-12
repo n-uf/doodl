@@ -599,3 +599,79 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
 Changelog lines of this slice, for stage 10's "behaviour changes first" (visible at 6b unless noted): the Delete-after-undo
 line (item 2), the held Delete line (item 4), the touch polygon line (item 5) and the history-state label line (item 6b),
 all above. Items 1 and 3 are internal until the page-aware layer ships (the binder and the view are not on the entry).
+
+## Selection-adjusting tools (council round 7, stages S1 and S2)
+
+The design is the council's round 7 (`libs-r7-draw-and-adjust-design.md`: round 2, the owner's decisions of 2026-12-07
+and the facts addendum). The new engine only: the old class is unchanged, apart from one `!!` (below).
+
+API, on the facade (`DoodlNextOptions`, `DoodlNext`) and the page view (`PageViewOptions`, `PageView`), joining the
+public `DoodlOptions` and `Doodl` at 6b (`api.txt` unchanged: 311 names; `CanvasDrawTool` is in `src/tools.ts`, off the
+entry until then):
+
+- `selectionAdjustingTools?: readonly CanvasDrawTool[]`, default `["rect", "ellipse", "polygon", "text"]`;
+  `getSelectionAdjustingTools()`, `setSelectionAdjustingTools(tools)`. The list is copied in; the setter applies from
+  the next press (a press under way stays with what took it), fires nothing and redraws the handles at once.
+- `CanvasDrawTool = "rect" | "ellipse" | "polygon" | "freehand" | "highlight" | "text"`.
+
+S1, routing (`PageView._onStart`):
+
+1. With a listed tool, a press that the select controller's own test (`grabsPoint`) says lands on a handle of an editable
+   selection or on a selected, editable mark of this page runs the Select press (`_selectDown`), and the press's
+   controller is fixed at the press (`_pressTool` is `"select"`): its moves, release and cancel go there, whatever the
+   tool does meanwhile. One undo step per adjustment, as under Select; a click that does not move makes none. The tool
+   does not change (`toolChange` does not fire) and the selection does not change (`selectionChange` does not fire).
+2. Shift never toggles the selection under a drawing tool: the adjusting press is read without it, and the moves get it
+   (a corner keeps its proportions).
+3. Everything else draws: bare paper, a mark that is not selected (it is not selected by the press either), a selected
+   mark that is not editable, a selected mark under one that is not selected (the topmost hit decides), any press with a
+   tool not in the list or with `[]`, the text-selection tools, and every press while a polygon is open, on any page
+   (the polygon takes its clicks on the handles too).
+4. An adjusting press with Text never asks `getText`.
+5. Touch: ownership is unchanged (a drawing tool takes every touch); the routing above then decides. A `pointercancel`
+   during an adjustment puts the mark back.
+6. Several pages: each view tests its own page's part of the selection. A press on page 2's handle resizes page 2's
+   marks only; on a page with no selected mark the same point draws and the new mark replaces the selection.
+7. Read-only: no effect (the tool is Select). The Select tool's own rules (two presses, Shift toggles) are untouched.
+8. Vertex editing ends on a tool change, as before, so `grabsPoint`'s "vertex editing takes every press" never applies
+   under a drawing tool; it was not factored out (round 1's `grabsSelection`): not needed.
+
+S2, handles and cursor:
+
+9. **Handles only where a press on them resizes** (owner decision 3): under Select, and under a listed tool while no
+   polygon is open, the selection shows its frame with handles; otherwise the frame alone. The page view sets
+   `View.hideHandles` (`_invalidate` reads `_adjusts()`), the render driver passes the view into the shape render
+   context (`...this._view`, which also carries `scale` and `minStrokePx`), and the default selection painter skips the
+   handles on it. The painter draws them at `getHandlePositions` (the positions `hitTestHandle` tests; the same
+   arithmetic as its own copy, which is gone). A polygon that opens or ends redraws every page with a selection.
+10. **The hover cursor lives in the page view** (facts addendum 1), under Select too: a handle's resize cursor
+    (`getHandleCursor`), `move` over a selected, editable mark, `grabbing` from the press to the release of an
+    adjustment (a move or a resize: the addendum's "during an adjust"), else the tool's cursor. While a drawing is under
+    way, in vertex editing and in read-only it is the tool's (as before). The test runs only with a selection on the
+    page and a tool that adjusts; it goes through the spatial index, and `hitTest` no longer filters the page's marks
+    before it knows the point is near one.
+11. The cursor is written only when it changes, so a cursor a host set under Select stays until the view has another
+    one to show. A tool change still writes the tool's own cursor at once, whatever is under the pointer (doodl-notes
+    reads the canvas cursor right after `setTool`); the next move refines it. It is updated at a press, a release, a
+    hover, a `cancel()`, a selection change, a read-only change and the setter.
+12. `SelectController.grabsPoint` returns the handle it lands on (`HandlePosition`), `true` for a body, `false`: one test
+    for the press, the cursor and touch. The old class reads it as a boolean (`!!`, +2 B).
+
+Sizes (pako level 9, as `api-report.mjs`): createDoodl (old class) 33,485 → 33,488 B (budget 33,500; the handle flag is
+paid for by the painter's use of `getHandlePositions` and the context spread). Measured as if flipped (the facade as
+`createDoodl`): 47,077 → 47,347 B, +270 B (S1 +175, S2 +95; the brief's limit +350, report line 300). render-only
+unchanged (10,241 B).
+
+Not done here: doodl-notes (stage S4: its own `cursorAt` writes the same canvas; note 10's `grabbing` during a resize
+differs from notes' "a resize keeps the cursor of its handle", which S4 must reconcile), the studio try (S5).
+
+Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
+
+- With Rect, Oval, Polygon or Text active, a press on the selection's handles or a selected mark now resizes or moves it,
+  as the Select tool would, and the tool stays active. Pen and Highlight keep drawing, and the selection shows no
+  handles while they're active. Set `selectionAdjustingTools` to choose which tools adjust; `[]` restores the previous
+  behaviour.
+- The cursor shows what a press would do, with Select too: a handle's resize cursor over a handle, `move` over a
+  selected mark that can be moved, `grabbing` while it is moved or resized.
+- While a polygon is being drawn, the selection shows no handles (every press adds a point).
+- New: `selectionAdjustingTools`, `getSelectionAdjustingTools()`, `setSelectionAdjustingTools()`, type `CanvasDrawTool`.
