@@ -362,10 +362,12 @@ describe("share links", () => {
         await target.scrollIntoViewIfNeeded();
         const box = (await target.boundingBox())!;
         await startDrawing(page, kind === 1 ? "ellipse" : "rect");
-        await page.mouse.move(box.x - 6, box.y - 6);
+        // (A number is pressed before the page is drawn on: a block marked a second time starts its mark further out, clear of the first one's number.)
+        const pad = 6 + 20 * Math.floor(i / 12);
+        await page.mouse.move(box.x - pad, box.y - pad);
         await page.mouse.down();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
-        await page.mouse.move(box.x + box.width + 6, box.y + box.height + 6, { steps: 5 });
+        await page.mouse.move(box.x + box.width + pad, box.y + box.height + pad, { steps: 5 });
         await page.mouse.up();
         await page.waitForTimeout(40);
         await saveNote(page, `Note ${i + 1}: this block needs another look, the copy is long and the spacing is tight`);
