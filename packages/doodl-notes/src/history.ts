@@ -21,8 +21,8 @@ export interface Step {
   /** The person's own notes before the step, and after it. */
   before: readonly Note[];
   after: readonly Note[];
-  /** The step edited a note's text on the page (not typed in a comment box): it keeps its own text through `retext`. */
-  edit?: true;
+  /** The id of the note whose text the step edited on the page (not typed in a comment box): the step keeps its own earlier text through `retext`. */
+  edit?: string;
 }
 
 /** The most steps kept: the oldest go first. */
@@ -64,9 +64,8 @@ function retexted(list: readonly Note[], id: string, from: string, to: string): 
   return { list: next, stop: false };
 }
 
-const commentOf = (list: readonly Note[], id: string): string | undefined => list.find((note) => note.id === id)?.comment;
 /** Did this step edit the text of the note `id` on the page? */
-const editsText = (step: Step, id: string): boolean => step.edit === true && commentOf(step.before, id) !== commentOf(step.after, id);
+const editsText = (step: Step, id: string): boolean => step.edit === id;
 
 export function createHistory(limit = HISTORY_LIMIT): History {
   const past: Step[] = [];
@@ -103,8 +102,8 @@ export function createHistory(limit = HISTORY_LIMIT): History {
       for (let at = past.length - 1; at >= 0; at--) {
         const step = past[at]!;
         if (editsText(step, id)) {
-          // The edit keeps its own text before it; its later text follows what was typed, unless that would make it no change.
-          if (commentOf(step.before, id) !== to) step.after = retexted(step.after, id, from, to).list;
+          // The edit keeps its own text before it; its later text follows what was typed (so redoing it brings back the last text).
+          step.after = retexted(step.after, id, from, to).list;
           break;
         }
         const after = retexted(step.after, id, from, to);
@@ -118,7 +117,7 @@ export function createHistory(limit = HISTORY_LIMIT): History {
       for (let at = future.length - 1; at >= 0; at--) {
         const step = future[at]!;
         if (editsText(step, id)) {
-          if (commentOf(step.after, id) !== to) step.before = retexted(step.before, id, from, to).list;
+          step.before = retexted(step.before, id, from, to).list;
           break;
         }
         const before = retexted(step.before, id, from, to);
