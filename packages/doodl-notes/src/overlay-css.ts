@@ -1,7 +1,8 @@
 /**
  * The overlay's own CSS, inside its shadow root: page styles cannot reach it
- * and it cannot reach the page. Light and dark follow `prefers-color-scheme`
- * unless the host has `data-doodl-theme`.
+ * and it cannot reach the page. Light is the base; the host's `data-doodl-theme="dark"` (set by overlay.ts to what is in
+ * effect: the person's choice, else the site's `theme`, else the system's `prefers-color-scheme`, which it also watches)
+ * puts the dark tokens, written once, and the dark `color-scheme` (scrollbars, the textarea) over them.
  *
  * Written compactly on purpose (the string is shipped as it is, comments and
  * spaces included), so the notes live here:
@@ -102,10 +103,8 @@ const KEY_TIPS = `.dock .key{display:none}
 }`;
 
 export const OVERLAY_CSS = `
-:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light dark!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
-@media (prefers-color-scheme:dark){:host(:not([data-doodl-theme="light"])){${DARK}}}
+:host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
-:host([data-doodl-theme="light"]){color-scheme:light!important}
 @media print{:host{display:none!important}}
 [hidden]{display:none!important}
 *{box-sizing:border-box}
