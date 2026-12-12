@@ -208,7 +208,7 @@ describe("the cursor says what a press would do", () => {
     expect(cursorAt(fixed.canvas, HANDLE)).toBe("crosshair");
   });
 
-  it("grabbing from the press to the release of an adjustment", () => {
+  it("grabbing from the press to the release of a move", () => {
     for (const tool of ["select", "rect"] as const) {
       const { canvas } = mount(tool);
       hover(canvas, ...BODY);
@@ -219,6 +219,104 @@ describe("the cursor says what a press would do", () => {
       up(80, 55);
       expect(canvas.style.cursor).toBe("move");
     }
+  });
+
+  it("the handle's own for the whole of a resize, wherever the pointer goes", () => {
+    for (const tool of ["select", "rect"] as const) {
+      const { canvas } = mount(tool);
+      down(canvas, 100, 50);
+      expect(canvas.style.cursor).toBe("ew-resize");
+      move(120, 20);
+      expect(canvas.style.cursor).toBe("ew-resize");
+      up(120, 20);
+      expect(canvas.style.cursor).toBe(TOOL_CONFIGS[tool].cursor);
+    }
+  });
+
+  describe("with the pointer at rest, it follows what the host changes", () => {
+    const resting = (at: At = BODY): ReturnType<typeof mount> => {
+      const page = mount("rect");
+      expect(cursorAt(page.canvas, at)).toBe(at === BODY ? "move" : "nwse-resize");
+      return page;
+    };
+
+    it("the mark moved away, and back by an undo", () => {
+      const { doc, canvas } = resting();
+      doc.transact("Move", (tx) => tx.update({ ...markA(), x: 130 } as DrawShape, "p"));
+      expect(canvas.style.cursor).toBe("crosshair");
+      doc.undo();
+      expect(canvas.style.cursor).toBe("move");
+    });
+
+    it("the mark can no longer be edited", () => {
+      const { doc, canvas } = resting();
+      doc.setPageShapes("p", [markA({ behavior: FIXED })]);
+      expect(canvas.style.cursor).toBe("crosshair");
+    });
+
+    it("the mark is gone", () => {
+      const { doc, canvas } = resting();
+      doc.setPageShapes("p", []);
+      expect(canvas.style.cursor).toBe("crosshair");
+    });
+
+    it("a new scale: the pointer stays where it is on the canvas", () => {
+      const { view, canvas } = resting(HANDLE);
+      view.setScale(0.5); // the mark now ends at (50, 35)
+      expect(canvas.style.cursor).toBe("crosshair");
+      view.setScale(1);
+      expect(canvas.style.cursor).toBe("nwse-resize");
+      view.setScale(1.2); // (100, 70) is (83, 58) on the page: in the mark
+      expect(canvas.style.cursor).toBe("move");
+    });
+
+    it("a new size", () => {
+      const { view, canvas } = resting();
+      view.setDimensions(300, 150);
+      expect(canvas.style.cursor).toBe("move");
+    });
+
+    it("the host removes the mark during its drag: the next move drops it", () => {
+      const { doc, canvas } = resting();
+      down(canvas, ...BODY);
+      move(80, 55);
+      expect(canvas.style.cursor).toBe("grabbing");
+      doc.setPageShapes("p", []);
+      move(90, 60);
+      expect(canvas.style.cursor).toBe("crosshair");
+    });
+  });
+
+  it("a pointer that was never here is over nothing", () => {
+    const doc = createAnnotationDocument({ tool: "rect" });
+    doc.setPageShapes("p", [rect("a", 0, 0, 60, 40)]);
+    const { canvas } = addPage(doc, "p");
+    doc.select(["a"]);
+    expect(canvas.style.cursor).toBe("crosshair");
+  });
+
+  it("destroy gives the canvas its own cursor back", () => {
+    for (const own of ["", "help"]) {
+      const doc = createAnnotationDocument();
+      doc.setPageShapes("p", [markA()]);
+      doc.select(["a"]);
+      const { view, canvas } = addPage(doc, "p");
+      canvas.style.cursor = own;
+      expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
+      expect(cursorAt(canvas, PAPER)).toBe("default");
+      cursorAt(canvas, HANDLE);
+      view.destroy();
+      expect(canvas.style.cursor).toBe(own);
+      view.setScale(2);
+      expect(canvas.style.cursor).toBe(own);
+    }
+  });
+
+  it("destroy leaves a cursor alone that the view never wrote", () => {
+    const { view, canvas } = mount("select");
+    canvas.style.cursor = "grab";
+    view.destroy();
+    expect(canvas.style.cursor).toBe("grab");
   });
 
   it("a cancelled adjustment lets it go", () => {
