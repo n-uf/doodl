@@ -1,0 +1,52 @@
+{
+  "name": "@n-uf/doodl-notes-live",
+  "version": "26.11.1",
+  "private": true,
+  "description": "Add-on for @n-uf/doodl-notes: several people work on one page's notes at the same time, browser to browser (not yet published).",
+  "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n-uf/doodl.git",
+    "directory": "packages/doodl-notes-live"
+  },
+  "type": "module",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@n-uf/source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      }
+    },
+    "./live.js": "./dist/live.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "./dist/live.js"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsup",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run",
+    "try": "node scripts/try.mjs"
+  },
+  "dependencies": {
+    "@trystero-p2p/nostr": "0.27.0"
+  },
+  "peerDependencies": {
+    "@n-uf/doodl-notes": "workspace:*"
+  },
+  "devDependencies": {
+    "@n-uf/doodl-notes": "workspace:*",
+    "@types/node": "^22.15.0",
+    "pako": "^3.0.3",
+    "playwright": "^1.58.2",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
