@@ -294,6 +294,8 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   nothing animates, and the turn is instant otherwise too. On a right-to-left page left and right are the window's own.
   A site with `keys: false` keeps no room for key tips: its flat bar is 44 px high and its standing column is narrow
   (a person's own "Keyboard shortcuts" switch keeps the bar's height, so flipping it moves nothing).
+  A note's box (a new note's field, an open note) stays clear of the standing bar, as it does of the list: it opens on
+  the side of the bar with room, and follows when the bar moves.
   The column of panels is never taller than the room the bar leaves (flat: the window less the bar and the margins;
   standing: the window less the margins): in a low window (320 px and up) the menu scrolls, its first row stays
   reachable, and a row focused with the arrow keys, Home or End scrolls into view.

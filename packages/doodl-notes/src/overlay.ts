@@ -508,6 +508,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
   );
   const { launcher, list: notesButton } = dock;
+  /** What a note's box keeps clear of: the list of notes while it is open, and the bar while it stands (it covers a column of the window's edge). */
+  const keepClear = (): DOMRect | undefined => {
+    const rects = [listPanel?.rect(), dock.bar.classList.contains("up") && !dock.bar.hidden ? dock.bar.getBoundingClientRect() : undefined].filter((rect): rect is DOMRect => rect !== undefined);
+    if (rects.length < 2) return rects[0];
+    const [left, top] = [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top))];
+    return new win.DOMRect(left, top, Math.max(...rects.map((r) => r.right)) - left, Math.max(...rects.map((r) => r.bottom)) - top);
+  };
   const toggleLabel = combo ? { label: comboLabel(toggleKey as string, isApple(win)), aria: ariaKeys(toggleKey as string) } : undefined;
   /** Tooltips and `aria-keyshortcuts` name a key only while the shortcuts are on. */
   const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel, !siteKeysOff);
@@ -729,8 +736,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   clampPanels = () => {
     listPanel?.clamp();
     importPanel?.clamp();
-    // The list moved with the dock: an open note keeps clear of it.
+    // The list moved with the dock: an open note keeps clear of it, and of the bar.
     viewer?.place();
+    selCard?.place();
+    commentField?.place();
   };
   function closeImport(): void {
     importPanel?.destroy();
@@ -848,7 +857,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // the mark when that moves, and a place the person dragged the box to is kept.
       near: () => layer.box(id),
       // The open list keeps its place, and the box is put beside the mark, not on the list.
-      avoid: () => listPanel?.rect(),
+      avoid: keepClear,
       ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
       ...noteViewActions(id),
       onDelete: () => remove(id),
@@ -1512,6 +1521,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       title: `Note ${notes.length}`,
       onChange: (comment, leaving) => setComment(note.id, comment, leaving),
       onColor: (color) => setWritingColor(note.id, color),
+      avoid: keepClear,
     });
     scheduleSave();
     options.onChange?.(overlay.getDocument());
@@ -1685,7 +1695,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       readOnly: false,
       // Beside the whole mark (below it, or above), so the box never covers what is being moved or its handles.
       near: () => layer.box(id),
-      avoid: () => listPanel?.rect(),
+      avoid: keepClear,
       ...(stateText(id, true) ? { status: stateText(id, true)! } : {}),
       ...noteViewActions(id),
       onDelete: () => remove(id),
