@@ -253,9 +253,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let messageTimer: number | undefined;
   let copiedTimer: number | undefined;
   let tipKind: keyof typeof TIPS | undefined;
+  /** The key that makes any tool Select while it is held (`hold.ts`): ⌘ on a Mac, Ctrl elsewhere. */
+  const holdKey = isApple(win) ? "⌘" : "Ctrl";
   const showTip = (): void => {
     const touchOnly = win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
-    tip.textContent = said ?? (tipKind ? TIPS[tipKind] + (shortcuts || touchOnly ? "" : ESC_TAIL) : "");
+    // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
+    const tail = shortcuts ? (touchOnly || tipKind === "select" ? "" : ` · hold ${holdKey} to move a mark`) : touchOnly ? "" : ESC_TAIL;
+    tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
 
@@ -490,9 +494,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       launcherKey.classList.toggle("long", launcherKey.textContent.length > 11);
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
-      ADD_TOOLS.forEach(({ label, key }, at) => {
+      ADD_TOOLS.forEach(({ tool, label, key }, at) => {
         const made = tools[at] as HTMLButtonElement;
-        made.title = label;
+        // Select is also what any tool becomes while ⌘ (Ctrl) is held: the tooltip says so (the key under the icon is V).
+        made.title = on && tool === "select" ? `${label} (hold ${holdKey})` : label;
         showKey(toolKeys[at] as HTMLSpanElement, on ? key.toUpperCase() : "");
         made.setAttribute("aria-label", label);
         if (on) made.setAttribute("aria-keyshortcuts", key.toUpperCase());

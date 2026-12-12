@@ -1,0 +1,176 @@
+/**
+ * Hold ⌘ (Ctrl off the Mac) for Select: while the modifier is held with a drawing tool (or Highlight) on, the overlay
+ * acts as Select, and the tool is back when it is let go. A spring-loaded Select; the tool chosen is not changed.
+ *
+ * What starts it, and when:
+ * - the modifier's own key, held for `HOLD_DELAY_MS` with no other key pressed meanwhile (Cmd+Z, Cmd+C and the rest
+ *   are shortcuts, not a Select, and nothing flickers for them);
+ * - a press with the modifier on it (`metaKey`, or `ctrlKey` off the Mac), at once: it is read from the press itself, so
+ *   it works when the key went down somewhere the overlay did not see (and with the focus in a comment field). The press
+ *   is the Select's: it is handed to the canvas that Select has now.
+ * A press with the modifier that is the overlay's own (the bar, a box) starts nothing. A drawing under way (a stroke, a
+ * pen's line) is never switched, and a press that went down under the modifier is a Select gesture to its end, also when
+ * the key is let go first (`busy`).
+ *
+ * What ends it: the modifier's key up, a press without the modifier (the key up was lost), the window losing focus or
+ * the page hiding (the key up goes to another app on Cmd+Tab). Nothing here stops, prevents or changes a key event:
+ * the site's and the browser's shortcuts keep working.
+ *
+ * This module only watches; what "acting as Select" is, is the overlay's (`start`, `end`).
+ */
+
+/** How long the modifier is held alone before the overlay starts acting as Select. */
+export const HOLD_DELAY_MS = 120;
+
+export interface HoldHooks {
+  /** A hold may start now: adding, a tool other than Select, no stroke under way, and (for a press) the press is the page's or the canvas's. */
+  can(press?: Event): boolean;
+  /** Act as Select (the tool changes to it, with the marks of the notes shown). */
+  start(): void;
+  /** The drawing tool is back. */
+  end(): void;
+  /** A press on a mark (a move or a resize) is under way: a hold that ends waits for it to end. */
+  busy(): boolean;
+  /** The canvas that takes the presses now, to hand a press to. */
+  canvas(): HTMLElement | undefined;
+}
+
+export interface Hold {
+  /** Listen (adding, with the shortcuts on) or not; not listening ends a hold that is on, without calling `end`. */
+  enable(on: boolean): void;
+  /** The overlay acts as Select now because of the modifier. */
+  readonly acting: boolean;
+  destroy(): void;
+}
+
+export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldHooks): Hold {
+  /** The modifier is down (as far as we know). */
+  let down = false;
+  /** Select is on because of it. */
+  let acting = false;
+  /** Let go while a gesture under way: the tool comes back when it is over. */
+  let pending = false;
+  let timer: number | undefined;
+
+  const isModifier = (event: KeyboardEvent): boolean => (mac ? event.key === "Meta" : event.key === "Control");
+  const modified = (event: KeyboardEvent | MouseEvent): boolean => (mac ? event.metaKey : event.ctrlKey);
+
+  const disarm = (): void => {
+    if (timer !== undefined) win.clearTimeout(timer);
+    timer = undefined;
+  };
+  const begin = (): boolean => {
+    if (acting || !hooks.can()) return false;
+    acting = true;
+    hooks.start();
+    return true;
+  };
+  /** The modifier is up (or gone): Select ends now, or when the gesture under way does. */
+  const release = (): void => {
+    down = false;
+    disarm();
+    if (!acting) return;
+    if (hooks.busy()) {
+      pending = true;
+      return;
+    }
+    acting = false;
+    pending = false;
+    hooks.end();
+  };
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (isModifier(event)) {
+      if (event.repeat || down) return;
+      down = true;
+      if (acting || !hooks.can()) return;
+      disarm();
+      timer = win.setTimeout(() => {
+        timer = undefined;
+        if (down) begin();
+      }, HOLD_DELAY_MS);
+      return;
+    }
+    // Another key with it is a shortcut (Cmd+Z, Cmd+C, the browser's own): not a Select. A key that comes with no
+    // modifier on it while one is down means the modifier's key up was lost.
+    disarm();
+    if ((acting || down) && !modified(event)) release();
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (isModifier(event) || (down && !modified(event))) release();
+  };
+  const onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    if (!modified(event)) {
+      // A press with no modifier on it: if Select is on because of one, its key up was lost.
+      if (acting && !hooks.busy()) release();
+      return;
+    }
+    down = true;
+    disarm();
+    if (acting || !hooks.can(event)) return;
+    if (!begin()) return;
+    // The press is Select's: it goes to the canvas that Select has now, which may be a new one (the page was what
+    // it was aimed at, or the canvas of the drawing tool). The mouse events that follow go to whatever is under the
+    // pointer then, which is the new canvas.
+    const target = hooks.canvas();
+    const origin = event.composedPath()[0];
+    if (target && origin !== target) {
+      event.stopImmediatePropagation();
+      target.dispatchEvent(new PointerEvent(event.type, event));
+    }
+  };
+  /** A press ended: a hold that was let go during it ends now (after the gesture's own end has run). */
+  const onPointerEnd = (): void => {
+    if (!pending) return;
+    win.setTimeout(() => {
+      if (pending && !hooks.busy()) {
+        pending = false;
+        acting = false;
+        hooks.end();
+      }
+    }, 0);
+  };
+  /** The key up goes elsewhere (another app, another tab): the modifier is up. */
+  const onLost = (event?: Event): void => {
+    // (A capturing listener on the window sees every element's blur too: only the window's own counts.)
+    if (event?.type === "blur" && event.target !== win) return;
+    release();
+    // A gesture that cannot end any more (its release went elsewhere) does not hold the tool.
+    if (pending && !hooks.busy()) onPointerEnd();
+  };
+  const onHidden = (): void => {
+    if (doc.hidden) onLost();
+  };
+
+  let on = false;
+  const listeners: [EventTarget, string, EventListener][] = [
+    [win, "keydown", onKeyDown as EventListener],
+    [win, "keyup", onKeyUp as EventListener],
+    [win, "pointerdown", onPointerDown as EventListener],
+    [win, "pointerup", onPointerEnd],
+    [win, "pointercancel", onPointerEnd],
+    [win, "mouseup", onPointerEnd],
+    [win, "blur", onLost as EventListener],
+    [doc, "visibilitychange", onHidden],
+  ];
+  const enable = (want: boolean): void => {
+    if (want === on) return;
+    on = want;
+    for (const [target, type, handler] of listeners) target[want ? "addEventListener" : "removeEventListener"](type, handler, true);
+    if (!want) {
+      disarm();
+      down = false;
+      acting = false;
+      pending = false;
+    }
+  };
+
+  return {
+    enable,
+    get acting() {
+      return acting;
+    },
+    destroy: () => enable(false),
+  };
+}

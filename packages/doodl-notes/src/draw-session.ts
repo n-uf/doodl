@@ -146,6 +146,8 @@ export interface DrawSession {
   cancelGesture(): boolean;
   /** A press on a mark is under way (a move or a resize). */
   gesturing(): boolean;
+  /** A mark is being drawn (a stroke is under way, the pointer is down). */
+  drawing(): boolean;
   /** The ids selected. */
   selection(): string[];
   /** Nothing selected. */
@@ -585,6 +587,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (notify) options.onSelect?.(ids);
     },
     gesturing: () => gesture !== null && !destroyed,
+    drawing: () => strokeActive && !destroyed,
     cancelGesture() {
       if (!gesture || destroyed) return false;
       gesture = null;

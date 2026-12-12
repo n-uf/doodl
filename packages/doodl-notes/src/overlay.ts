@@ -57,6 +57,7 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { escapeDrag, nudgeKey } from "./drag";
+import { watchHold } from "./hold";
 import { createHistory } from "./history";
 import type { Step } from "./history";
 import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./keys";
@@ -1224,6 +1225,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   function pickTool(next: AddTool): void {
     if (!adding) return;
+    // A tool the person picks while ⌘ is held stays: the hold has nothing to give back.
+    if (!switching) holdFrom = undefined;
     if (state === "commenting") return pickWhileWriting(next);
     const was = tool;
     if (next === was && next === "select") return dock.focusTool(next);
@@ -1948,6 +1951,31 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const origin = event.composedPath()[0];
     if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true)) event.stopImmediatePropagation();
   };
+  // ── Hold ⌘ (Ctrl off the Mac) for Select: see `hold.ts`. The tool the person chose is `holdFrom` meanwhile, and comes back. ──
+  let holdFrom: AddTool | undefined;
+  let switching = false;
+  const hold = watchHold(win, doc, isApple(win), {
+    can(press) {
+      if (unmounted || !keysOn || !adding || tool === "select" || session?.drawing()) return false;
+      if (state !== "drawing" && state !== "highlighting" && state !== "commenting") return false;
+      // A press on the bar or a box of the overlay is theirs; on the canvas or the page it is Select's.
+      const origin = press?.composedPath()[0];
+      return !(origin instanceof Node && origin.getRootNode() === root && origin !== session?.canvas);
+    },
+    start() {
+      holdFrom = tool;
+      switching = true;
+      pickTool("select");
+      switching = false;
+    },
+    end() {
+      const back = holdFrom;
+      holdFrom = undefined;
+      if (back && adding && tool === "select") pickTool(back);
+    },
+    busy: () => session?.gesturing() === true,
+    canvas: () => session?.canvas,
+  });
   /** The window listeners that are on now, by event type. */
   const listening = new Set<string>();
   syncKeys = (): void => {
@@ -1955,6 +1983,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const field = fieldState() || listPanel !== undefined || selCard !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
+    hold.enable(keys && adding);
     const wanted: [string, (event: never) => void, boolean][] = [
       ["keydown", onKey, keys && (field || combo !== undefined || state !== "idle" || menu !== undefined || history.peekUndo() !== undefined || history.peekRedo() !== undefined)],
       // (Also while a highlight's box is open: a new selection is the next highlight.)
