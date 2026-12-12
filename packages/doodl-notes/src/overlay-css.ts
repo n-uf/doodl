@@ -88,7 +88,9 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
  *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
  *   bar's own buttons keep the room); with a pointer its rows are the same with the tips on or off (30 px buttons,
- *   room for a caption under each row), so flipping the switch moves nothing.
+ *   room for a caption under each row), so flipping the switch moves nothing;
+ * - wider than that the add-ons' buttons (`.with-addons`) go to a second row, under the captions, only when the window
+ *   has no room for them beside the rest.
  */
 const KEY_TIPS = `.dock .key{display:none}
 @media not all and (hover:none) and (pointer:coarse){
@@ -108,6 +110,11 @@ const KEY_TIPS = `.dock .key{display:none}
 .dock .addons,.dock.keys .addons{flex:none}
 .dock .addon svg+span,.dock .rule{display:none}
 @media not all and (hover:none) and (pointer:coarse){.dock .group,.dock.keys .group{row-gap:18px;padding-bottom:16px}.dock .group button:not(.swatch){height:30px}}
+}
+@media (min-width:601px){
+.dock.with-addons:not(.up){flex-wrap:wrap;height:auto;min-height:44px}
+.dock.with-addons .addons{margin-left:auto}
+@media not all and (hover:none) and (pointer:coarse){.dock.with-addons:not(.up,.no-keys){min-height:56px;row-gap:18px}}
 }`;
 
 /**
