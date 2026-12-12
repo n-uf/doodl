@@ -5,18 +5,16 @@
  * every browser has all the notes and is connected to every other, so anyone can leave, the host too, and the rest go on.
  */
 
-import type { AddonHost, AddonPanel, NotesChange, PagePoint } from "@n-uf/doodl-notes";
+import type { AddonHost, AddonPanel, Note, NotesChange, PagePlace } from "@n-uf/doodl-notes";
 import { forgetTab, random, readInvite, recall, remember, saveName, savedName, writeInvite } from "./memory";
 import type { Remembered } from "./memory";
 import { joinCard, sessionPanel, startCard } from "./panels";
 import type { PersonRow, SessionPanel, SessionView } from "./panels";
 import { PEOPLE_COLORS, cleanName, inOrderOfJoining, initials, namesOf, pickColor, readPerson } from "./people";
 import type { Person } from "./people";
-import { createPointers, watchPointer } from "./pointers";
-import type { Pointers } from "./pointers";
 import type { Connect, Room, RoomKey } from "./room";
 import { LIVE_CSS } from "./styles";
-import { createSync, readEntries } from "./sync";
+import { createSync, readEntries, textOf } from "./sync";
 import type { Entry, Sync } from "./sync";
 
 /** Changes are sent this long after the first of them, together: typing is one message for a few letters. */
@@ -27,13 +25,15 @@ export const ALONE_MS = 12_000;
 export const GRACE_MS = 8000;
 /** The most people shown as discs on the button. */
 const MAX_DISCS = 4;
+/** A place from another browser is dropped over this length. (What it says, the overlay checks.) */
+const MAX_PLACE_CHARS = 2000;
 
 /** What goes between the browsers. Each message has one of these. */
 interface Message {
   v: 1;
   entries?: readonly Entry[];
   me?: Person;
-  at?: PagePoint | null;
+  at?: PagePlace | null;
   pressed?: boolean;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
@@ -47,8 +47,16 @@ interface Other extends Person {
 interface Session {
   key: RoomKey;
   path: string;
+  /** The address of the page the session is for (the person may be on another path when they copy the link). */
+  page: string;
   me: Person;
   sync: Sync;
+  /** What came in and is not on the page yet, by id (null: deleted): the person is on another path. */
+  later: Map<string, Note | null>;
+  /** Notes of the session that this page has not been given yet. One of the person's own may have the same id. */
+  strange: Set<string>;
+  /** Notes the person has for someone who comes back to a session: they go out once it is known that nobody there has another version. */
+  unsent: Set<string>;
   room?: Room;
   /** Connected browsers, also one that has not said who it is yet. */
   peers: Set<string>;
@@ -62,28 +70,34 @@ interface Session {
   /** Was anybody else ever here? */
   met: boolean;
   told: Set<string>;
-  pointers: Pointers;
+  /** Where the others point, by their connection, and how often they pressed there. */
+  points: Map<string, { at: PagePlace; presses: number }>;
   unwatch: () => void;
 }
 
 export function setupLive(host: AddonHost, connect: Connect): () => void {
   let session: Session | undefined;
-  /** An invitation that was not answered yet, or with "Not now": the button opens it again. */
-  let invite = readInvite(host.fragment);
+  /** The address of the page now, without a doodl link's part. */
+  const address = (): string => location.href.split("#doodl")[0]!;
+  /** An invitation that was not answered yet, or with "Not now": the button opens it again. It is for the page it came with. */
+  const read = readInvite(host.fragment);
+  let invitation = read && { ...read, path: host.path(), page: address() };
+  const invited = (): typeof invitation => (invitation?.path === host.path() ? invitation : undefined);
   let panel: AddonPanel | undefined;
   let list: SessionPanel | undefined;
 
-  const here = (of: Session): boolean => host.path() === of.path;
+  const here = (of: Pick<Session, "path">): boolean => host.path() === of.path;
   const save = (of: Session): void => {
     // (On another path the notes of this one are not at hand, so what is remembered stays as it was when they were.)
-    if (here(of)) remember({ key: of.key, path: of.path, me: of.me, entries: of.sync.all() }, host.getNotes());
+    if (here(of)) remember({ key: of.key, path: of.path, page: of.page, me: of.me, entries: of.sync.all() }, host.getNotes());
   };
 
   // ── What the person sees ──
-  function open(title: string, body: HTMLElement, onClose?: () => void): void {
+  function open(title: string, content: HTMLElement, onClose?: () => void): void {
     const opened = host.openPanel({
       title,
-      body,
+      content,
+      styles: LIVE_CSS,
       onClose() {
         if (panel === opened) panel = undefined;
         onClose?.();
@@ -105,7 +119,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
         color: person.color,
         notes: [...(person.host ? ["Host"] : []), ...(off ? ["Reconnecting"] : person.away ? ["Away"] : [])],
         off: off || person.away,
-        ...(!off && here(of) && of.pointers.find(peer) ? { go: () => goTo(of, peer) } : {}),
+        ...(!off && whereIs(of, peer) ? { go: () => goTo(of, peer) } : {}),
       };
     });
     const unnamed = [...of.peers].some((peer) => !of.people.has(peer));
@@ -117,8 +131,23 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     return of.nobody ? "Nobody else is here right now. They appear as soon as they open the link." : "Looking for the others…";
   }
 
+  /** Where in the window this person points now. */
+  const whereIs = (of: Session, peer: string): { x: number; y: number } | undefined => (here(of) ? host.findPlace(of.points.get(peer)?.at) : undefined);
+
+  function draw(of: Session): void {
+    const names = namesOf([of.me, ...of.people.values()]);
+    host.showPointers(
+      [...of.points].flatMap(([id, { at, presses }]) => {
+        const person = of.people.get(id);
+        return person && here(of) ? [{ id, at, presses, label: names.get(person)!, color: PEOPLE_COLORS[person.color]! }] : [];
+      }),
+    );
+  }
+
   function show(): void {
     if (!session) {
+      const invite = invited();
+      host.showPointers([]);
       host.setButton({
         icon: "people",
         text: invite ? "Join live" : "Live",
@@ -140,10 +169,11 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       run: () => (panel ? panel.close() : openSession(of)),
     });
     list?.update(view);
+    draw(of);
   }
 
   function goTo(of: Session, peer: string): void {
-    const at = of.pointers.find(peer);
+    const at = whereIs(of, peer);
     if (at) window.scrollBy({ top: at.y - window.innerHeight / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
@@ -156,7 +186,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
   }
 
   async function copyLink(of: Session): Promise<void> {
-    const link = `${location.href.split("#doodl")[0]}#doodl-live=${writeInvite(of.key, of.me.name === "Host" || of.me.name === "Guest" ? "" : of.me.name)}`;
+    const link = `${of.page}#doodl-live=${writeInvite(of.key, of.me.name === "Host" || of.me.name === "Guest" ? "" : of.me.name)}`;
     if (await host.copy(link)) list?.copied();
     else host.notify("Could not copy the link. Press Copy link to try again.", "error");
   }
@@ -167,7 +197,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       "Work together live",
       startCard(savedName() || "Host", (name) => {
         saveName(name);
-        const of = join({ id: random(16), key: random(32) }, name, { share: true });
+        const of = join({ id: random(16), key: random(32) }, name, { page: address(), host: true });
         openSession(of);
         // (While the press still allows the clipboard.)
         void copyLink(of);
@@ -176,25 +206,38 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
   }
 
   function askToJoin(): void {
+    const invite = invited();
     if (!invite) return;
-    const { key, from } = invite;
+    const { key, from, page } = invite;
     open(
       "Join live session",
       joinCard(cleanName(from) || undefined, savedName() || "Guest", (name) => {
         saveName(name);
         // Someone who was in it before is the same person, and has what they shared then.
         const was = recall("site", host.getNotes());
-        invite = undefined;
-        openSession(was?.key.id === key.id ? join(key, name, { was, share: was.me.host }) : join(key, name, {}));
+        invitation = undefined;
+        openSession(join(key, name, { page, ...(was?.key.id === key.id && here(was) ? { was } : {}) }));
       }, () => panel?.close()),
     );
+  }
+  /** Back into the session this tab was in, if it was on this page: the notes its clocks belong to are not here on another one. */
+  function resume(): boolean {
+    const was = recall("tab", host.getNotes());
+    const invite = invited();
+    if (!was || !here(was) || (invite && invite.key.id !== was.key.id)) return false;
+    if (invite) invitation = undefined;
+    join(was.key, savedName() || (was.me.host ? "Host" : "Guest"), { page: was.page, was });
+    return true;
   }
 
   // ── The session ──
   const send = (of: Session, message: Omit<Message, "v">, to?: string): void => of.room?.send({ v: 1, ...message } satisfies Message, to);
 
   function queue(of: Session, change: NotesChange): void {
-    for (const entry of of.sync.local(change)) of.outbox.set(entry.id, entry);
+    for (const entry of of.sync.local(change)) {
+      of.outbox.set(entry.id, entry);
+      of.unsent.delete(entry.id);
+    }
     save(of);
     of.timer ??= window.setTimeout(() => flush(of), SEND_DELAY_MS);
   }
@@ -205,10 +248,32 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     of.outbox.clear();
     if (entries.length) send(of, { entries });
   }
-  /** Bring the page in line with the session: after a time on another path. */
+  /**
+   * Put what came in on the page, or keep it until the person is back on the session's path. (The clocks are saved only
+   * with the notes they belong to: a reload meanwhile asks the others again.)
+   */
+  function apply(of: Session, { put, remove }: NotesChange): void {
+    if (!here(of)) {
+      for (const note of put) of.later.set(note.id, note);
+      for (const id of remove) of.later.set(id, null);
+      return;
+    }
+    // One of the person's own, changed since they left this session (or never shared in it), is not replaced: they get a
+    // copy of it, which is theirs alone.
+    const own = new Map(host.getNotes().map((note) => [note.id, note]));
+    const copies = put.flatMap((note) => {
+      const mine = of.strange.delete(note.id) ? own.get(note.id) : undefined;
+      return mine && textOf(mine) !== textOf(note) ? [{ ...mine, id: `n_${random(9)}` }] : [];
+    });
+    // (A note that came and went while the person was on another path was never here: one of their own with its id stays.)
+    host.applyNotes({ put: [...put, ...copies], remove: remove.filter((id) => !of.strange.delete(id)) });
+    save(of);
+    if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
+  }
   function catchUp(of: Session): void {
-    const entries = of.sync.all();
-    host.applyNotes({ put: entries.flatMap(({ note }) => (note ? [note] : [])), remove: entries.flatMap(({ id, note }) => (note ? [] : [id])) });
+    const waiting = [...of.later];
+    of.later.clear();
+    if (waiting.length > 0) apply(of, { put: waiting.flatMap(([, note]) => note ?? []), remove: waiting.flatMap(([id, note]) => (note ? [] : [id])) });
   }
 
   function rename(of: Session, name: string): void {
@@ -220,10 +285,9 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
   }
 
   function greet(of: Session, peer: string): void {
-    send(of, { me: of.me }, peer);
-    // Everything, also to someone who comes back: what they have already changes nothing.
-    const entries = of.sync.all();
-    if (entries.length) send(of, { entries }, peer);
+    // Everything, also to someone who comes back: what they have already changes nothing. (In one message: who gets it
+    // knows then what this browser has, and what it does not have.)
+    send(of, { me: of.me, entries: of.sync.all() }, peer);
   }
 
   function meet(of: Session, peer: string, person: Person): void {
@@ -245,17 +309,15 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       send(of, { me: of.me });
       save(of);
     }
-    const names = namesOf([of.me, ...of.people.values()]);
-    for (const [each, other] of of.people) of.pointers.rename(each, names.get(other)!, PEOPLE_COLORS[other.color]!);
     // (The open list shows it.)
-    if (!back && !list) host.notify(`${names.get(person)} joined.`);
+    if (!back && !list) host.notify(`${namesOf([of.me, ...of.people.values()]).get(person)} joined.`);
     show();
   }
   function drop(of: Session, peer: string): Other | undefined {
     const person = of.people.get(peer);
     window.clearTimeout(person?.gone);
     of.people.delete(peer);
-    of.pointers.hide(peer);
+    of.points.delete(peer);
     return person;
   }
   function partWith(of: Session, peer: string): void {
@@ -277,52 +339,62 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
       return partWith(of, peer);
     }
     if (at !== undefined) point(of, peer, at, pressed === true);
+    if (!Array.isArray(entries)) return;
     const read = readEntries(entries);
-    if (read.length === 0) return;
     // (In one go with the notes: a mark being dragged here is let go first, and then this still loses or wins by its clock.)
     host.whenQuiet(() => {
       if (session !== of) return;
+      for (const { id } of read) {
+        if (!of.sync.has(id)) of.strange.add(id);
+        of.unsent.delete(id);
+      }
       const won = of.sync.remote(read);
-      if (won.put.length === 0 && won.remove.length === 0) return;
-      if (here(of)) host.applyNotes(won);
-      save(of);
+      if (won.put.length > 0 || won.remove.length > 0) apply(of, won);
+      // (A greeting has all that its sender has.)
+      if (me !== undefined && here(of) && of.unsent.size > 0) {
+        const put = host.getNotes().filter(({ id }) => of.unsent.has(id));
+        of.unsent.clear();
+        queue(of, { put, remove: [] });
+      }
     });
   }
   function point(of: Session, peer: string, at: unknown, pressed: boolean): void {
-    const person = of.people.get(peer);
-    if (!person) return;
-    const was = of.pointers.find(peer) !== undefined;
-    if (at && typeof at === "object" && here(of)) {
-      of.pointers.show(peer, namesOf([of.me, ...of.people.values()]).get(person)!, PEOPLE_COLORS[person.color]!, at as PagePoint, pressed);
-    } else of.pointers.hide(peer);
+    if (!of.people.has(peer)) return;
+    const was = whereIs(of, peer) !== undefined;
+    if (typeof at === "string" && at.length <= MAX_PLACE_CHARS && here(of)) of.points.set(peer, { at, presses: (of.points.get(peer)?.presses ?? 0) + (pressed ? 1 : 0) });
+    else of.points.delete(peer);
     // (The list says who can be gone to.)
-    if (was !== (of.pointers.find(peer) !== undefined)) show();
+    if (was !== (whereIs(of, peer) !== undefined)) show();
+    else draw(of);
   }
 
-  function join(key: RoomKey, name: string, { was, share = false }: { was?: Remembered; share?: boolean }): Session {
-    const fresh = { id: random(9), color: Math.floor(Math.random() * PEOPLE_COLORS.length), host: share, since: Date.now() };
+  /** `host`: the person starts it. `was`: they were in it before. */
+  function join(key: RoomKey, name: string, { page, was, host: starts = false }: { page: string; was?: Remembered; host?: boolean }): Session {
+    const fresh = { id: random(9), color: Math.floor(Math.random() * PEOPLE_COLORS.length), host: starts, since: Date.now() };
     const of: Session = {
       key,
-      path: was?.path ?? host.path(),
+      path: host.path(),
+      page,
       me: { ...(was?.me ?? fresh), name, away: document.hidden },
       sync: createSync(random(6), was?.entries),
+      later: new Map(),
+      strange: new Set(),
+      unsent: new Set(was?.changed.map(({ id }) => id)),
       peers: new Set(),
       people: new Map(),
       outbox: new Map(),
       nobody: false,
       met: false,
       told: new Set(),
-      pointers: createPointers(host),
+      points: new Map(),
       unwatch: () => undefined,
     };
     session = of;
-    if (was?.changed.length) of.sync.local({ put: was.changed, remove: [] });
-    if (share && here(of)) {
-      const known = new Set(of.sync.all().map(({ id }) => id));
-      of.sync.local({ put: host.getNotes().filter((note) => !known.has(note.id)), remove: [] });
-    }
+    if (starts) of.sync.local({ put: host.getNotes(), remove: [] });
+    // (All that is on the host's page belongs to the session, also what they added while they were out of it.)
+    else if (was?.me.host) for (const { id } of host.getNotes()) if (!of.sync.has(id)) of.unsent.add(id);
     save(of);
-    const unwatchPointer = watchPointer(host, (at, pressed) => {
+    const unwatchPointer = host.onPointer((at, pressed) => {
       if (of.people.size && here(of)) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });
     });
     const turn = (): void => {
@@ -357,7 +429,7 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
         left(peer) {
           if (session !== of) return;
           of.peers.delete(peer);
-          of.pointers.hide(peer);
+          of.points.delete(peer);
           const person = of.people.get(peer);
           if (person) person.gone = window.setTimeout(() => session === of && partWith(of, peer), GRACE_MS);
           show();
@@ -392,7 +464,6 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     session = undefined;
     window.clearTimeout(of.alone);
     for (const peer of [...of.people.keys()]) drop(of, peer);
-    of.pointers.destroy();
     of.unwatch();
     const { room } = of;
     if (keep) room?.leave();
@@ -412,24 +483,24 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     host.notify("You left the live session. The notes stay on this page.");
   }
 
-  host.addStyles(LIVE_CSS);
   host.onNotes((change) => {
     if (session && here(session)) queue(session, change);
   });
   host.onPath(() => {
-    if (!session) return;
-    if (here(session)) catchUp(session);
-    else for (const peer of session.people.keys()) session.pointers.hide(peer);
+    if (session) {
+      if (here(session)) catchUp(session);
+      else session.points.clear();
+    } else {
+      // (A card that is open is for the page it was opened on.)
+      panel?.close();
+      if (resume()) return;
+    }
     show();
   });
 
-  const before = recall("tab", host.getNotes());
-  if (before && (!invite || invite.key.id === before.key.id)) {
-    invite = undefined;
-    join(before.key, savedName() || (before.me.host ? "Host" : "Guest"), { was: before });
-  } else {
+  if (!resume()) {
     show();
-    if (invite) askToJoin();
+    if (invitation) askToJoin();
     else if (host.fragment !== undefined) host.notify("This live link is not complete. Ask for it again.", "error");
   }
 

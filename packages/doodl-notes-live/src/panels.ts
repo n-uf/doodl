@@ -44,7 +44,7 @@ function card({ lead, fine, name, yes, no, onYes, onNo }: CardOptions): HTMLElem
   return form;
 }
 
-const DIRECT = "No account, and the notes are on no server. The browsers connect directly, so people in the session can find out each other's IP address.";
+const DIRECT = "No account, and the notes are on no server. The people in the session, and the public servers that connect you to them, see your IP address.";
 
 export const startCard = (name: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
