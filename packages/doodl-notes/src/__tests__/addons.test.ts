@@ -85,7 +85,7 @@ describe("createAddons", () => {
   it("a change from one add-on is told to the others, not back to it", () => {
     const { use } = setup();
     const [one, two] = [use("one"), use("two")];
-    one.host.applyNotes({ put: [note("c", "new")], remove: ["a", "unknown"] });
+    one.host.applyNotes(() => ({ put: [note("c", "new")], remove: ["a", "unknown"] }));
     expect(one.heard).toEqual([]);
     expect(two.heard).toHaveLength(1);
     expect(two.heard[0]).toMatchObject({ put: [{ id: "c", comment: "new" }], remove: ["a"] });
@@ -93,7 +93,7 @@ describe("createAddons", () => {
 
   it("leaves out notes that do not read, and does not merge nothing", () => {
     const { merged, use } = setup();
-    use("one").host.applyNotes({ put: [null, "x", { id: "c" }, { ...note("d"), comment: 5 }], remove: ["unknown"] });
+    use("one").host.applyNotes(() => ({ put: [null, "x", { id: "c" }, { ...note("d"), comment: 5 }], remove: ["unknown"] }));
     expect(merged).toEqual([]);
     expect(readNote({ ...note("d"), status: "lost" })).not.toHaveProperty("status");
   });
@@ -156,7 +156,7 @@ describe("createAddons", () => {
 
   it("puts in one note for an id that comes twice, the last one", () => {
     const { merged, use } = setup();
-    use("one").host.applyNotes({ put: [note("c", "first"), note("c", "last")] });
+    use("one").host.applyNotes(() => ({ put: [note("c", "first"), note("c", "last")] }));
     expect(merged[0]!.put.map(({ comment }) => comment)).toEqual(["last"]);
   });
 
@@ -164,7 +164,7 @@ describe("createAddons", () => {
     const { typing, use } = setup();
     const { host, heard } = use("one");
     typing.add("a");
-    host.applyNotes({ remove: ["a", "b"] });
+    host.applyNotes(() => ({ remove: ["a", "b"] }));
     expect(heard).toHaveLength(1);
     expect(heard[0]).toMatchObject({ put: [{ id: "a" }], remove: [] });
   });
@@ -180,39 +180,66 @@ describe("createAddons", () => {
   it("a press of another button does not hold anything back", () => {
     const { listeners, use } = setup();
     const { host } = use("one");
-    const work = vi.fn();
+    const change = vi.fn(() => ({}));
     listeners.get("pointerdown")!({ button: 2 });
-    host.whenQuiet(work);
-    expect(work).toHaveBeenCalledOnce();
+    host.applyNotes(change);
+    expect(change).toHaveBeenCalledOnce();
   });
 
-  it("waits for the press under way, and an add-on that is off does nothing", () => {
+  it("waits for the press under way, and then starts from the notes as the person left them", () => {
+    const { listeners, merged, use, set } = setup();
+    const { host } = use("one");
+    listeners.get("pointerdown")!({ button: 0 });
+    host.applyNotes(([first]) => ({ put: [{ ...first!, color: "#00aa00" }] }));
+    expect(merged).toEqual([]);
+    set([note("a", "typed meanwhile"), note("b")]);
+    listeners.get("pointerup")!();
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.put).toMatchObject([{ id: "a", comment: "typed meanwhile", color: "#00aa00" }]);
+  });
+
+  it("makes the changes in order, each once and from what the one before put in, also when one of them fails", () => {
+    const { listeners, use } = setup();
+    const { host } = use("one");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const seen: string[][] = [];
+    const see = (notes: Note[]): void => void seen.push(notes.map(({ id }) => id));
+    listeners.get("pointerdown")!({ button: 0 });
+    host.applyNotes((notes) => (see(notes), { put: [note("c")] }));
+    host.applyNotes(() => {
+      throw new Error("no");
+    });
+    host.applyNotes((notes) => (see(notes), {}));
+    listeners.get("pointerup")!();
+    expect(seen).toEqual([["a", "b"], ["a", "b", "c"]]);
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+  });
+
+  it("does nothing for an add-on that is off, also with what waited", () => {
     const { listeners, merged, use } = setup();
     const { host, off } = use("one");
-    const work = vi.fn();
+    const change = vi.fn(() => ({ put: [note("c")] }));
     listeners.get("pointerdown")!({ button: 0 });
-    host.whenQuiet(work);
-    expect(work).not.toHaveBeenCalled();
-    listeners.get("pointerup")!();
-    expect(work).toHaveBeenCalledOnce();
+    host.applyNotes(change);
     off();
-    host.applyNotes({ put: [note("c")] });
-    host.whenQuiet(work);
+    listeners.get("pointerup")?.();
+    host.applyNotes(change);
+    expect(change).not.toHaveBeenCalled();
     expect(merged).toEqual([]);
-    expect(work).toHaveBeenCalledOnce();
   });
 
   it("goes on when a release was never told: the pointer moves with no button down", () => {
     const { listeners, use } = setup();
     const { host } = use("one");
-    const work = vi.fn();
+    const change = vi.fn(() => ({}));
     expect(listeners.has("pointermove")).toBe(false);
     listeners.get("pointerdown")!({ button: 0 });
-    host.whenQuiet(work);
+    host.applyNotes(change);
     listeners.get("pointermove")!({ buttons: 1 });
-    expect(work).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
     listeners.get("pointermove")!({ buttons: 0 });
-    expect(work).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenCalledOnce();
     expect(listeners.has("pointermove")).toBe(false);
   });
 });
@@ -222,7 +249,7 @@ it("the site is told of an add-on's change after the add-ons are", () => {
   const one = use("one");
   const two = use("two");
   const tellSite = vi.mocked(deps.tellSite).mockImplementation(() => expect(two.heard).toHaveLength(1));
-  one.host.applyNotes({ put: [note("c")] });
+  one.host.applyNotes(() => ({ put: [note("c")] }));
   expect(tellSite).toHaveBeenCalledOnce();
 });
 
