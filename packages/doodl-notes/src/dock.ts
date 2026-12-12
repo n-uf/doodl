@@ -645,7 +645,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         each.setAttribute("aria-label", label);
         each.classList.toggle("on", on);
         each.classList.toggle("bare", text === undefined);
-        each.replaceChildren(...(drawn ? [icon(doc, drawn)] : []), ...(text === undefined ? [] : [doc.createTextNode(text)]));
+        // (Its text is a `span`: a bar that stands up leaves it out beside an icon.)
+        each.replaceChildren(...(drawn ? [icon(doc, drawn)] : []), ...(text === undefined ? [] : [el(doc, "span", { textContent: text })]));
         return each;
       });
       if (next.length !== made.length || next.some((each, at) => each !== made[at])) addons.replaceChildren(...next);
