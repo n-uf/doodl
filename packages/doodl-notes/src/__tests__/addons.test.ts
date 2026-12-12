@@ -39,6 +39,7 @@ function setup() {
       notes = [...notes.filter(({ id }) => typing.has(id) || (!change.remove.includes(id) && !change.put.some((item) => item.id === id))), ...change.put];
       return notes.filter(({ id }) => typing.has(id) && change.remove.includes(id));
     },
+    tellSite: vi.fn(),
     setButtons: vi.fn(),
     openPanel: (options) => {
       const close = vi.fn(() => options.onClose?.());
