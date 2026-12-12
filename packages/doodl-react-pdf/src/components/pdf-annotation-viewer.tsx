@@ -35,6 +35,16 @@ import { PdfAnnotationPage } from "./pdf-annotation-page";
 /** Default gap between pages in scroll mode */
 const DEFAULT_PAGE_GAP = 24;
 
+/**
+ * react-pdf 11 suspends while a PDF loads and sends a failure to the nearest
+ * Error Boundary, and then ignores `loading` / `error`. This viewer has its own
+ * `loadingComponent`, `errorComponent` and `onPdfError`, so it asks for the
+ * component's own loading and error behaviour (the only one react-pdf 10 has;
+ * it ignores the prop). The pages below inherit it. Spread, as react-pdf 10's
+ * `Document` props have no `suspense`.
+ */
+const DOCUMENT_OWN_LOADING = { suspense: false };
+
 // =============================================================================
 // TYPES
 // =============================================================================
@@ -416,6 +426,7 @@ export const PdfAnnotationViewer = React.forwardRef<
           onLoadError={handleDocumentLoadError}
           loading={defaultLoading}
           error={defaultError}
+          {...DOCUMENT_OWN_LOADING}
         >
           {viewMode === "scroll" ? (
             // Scroll mode: all pages
