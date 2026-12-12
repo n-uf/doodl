@@ -9,7 +9,7 @@
 import type { DrawShape } from "../shapes/common/types/shape";
 import type { MarkerSettings } from "../shapes/text-highlight/render";
 import type { TextStyle } from "../shapes/text/types";
-import type { DrawTool } from "../tools";
+import type { CanvasDrawTool, DrawTool } from "../tools";
 import type { DrawingState } from "../types/state";
 import type { Bounds, Point } from "../types/geometry";
 import type { ShapeStyle } from "../types/style";
@@ -507,6 +507,16 @@ export interface AnnotationDocumentOptions {
    * default (`setMarkerSettings` of the package) as it is when drawing.
    */
   markerSettings?: MarkerSettingsInput;
+  /**
+   * The drawing tools that adjust the selection: with one of these active, a press on
+   * the selection's handles or on a selected, editable mark resizes or moves it, exactly
+   * as the Select tool would, and the tool stays active. With any other drawing tool, a
+   * press always draws, and the selection shows no handles. It holds for every page, as
+   * the tool does. The list is copied, and anything in it but a `CanvasDrawTool` is left out.
+   *
+   * @default ["rect", "ellipse", "polygon", "text"]
+   */
+  selectionAdjustingTools?: readonly CanvasDrawTool[];
   readOnly?: boolean;
   /**
    * The undo history: its options, or `false` for a host that keeps its own undo.
