@@ -310,6 +310,30 @@ describe("history.rebase", () => {
     expect(history.peekUndo()).toBeUndefined();
   });
 
+  it("undoing someone else's text brings one's own back, with what else they changed since, and the steps before it have it too", () => {
+    const [a, b] = [note("a", "mine"), note("b")];
+    const history = createHistory();
+    const texts = (list: readonly Note[]) => list.map(({ id, comment }) => `${id}:${comment}`).join(" ");
+    const elsewhere = (next: Note): void => history.rebase([next], [], new Set(["a", "b"]));
+    history.record({ label: "delete note 2", before: [a, b], after: [a] });
+    const theirs = { ...a, comment: "theirs" };
+    elsewhere(theirs);
+    history.record({ label: "replace your text of note 1", before: [a], after: [theirs], edit: "a", theirs: true });
+    elsewhere({ ...theirs, comment: "theirs, more" });
+    elsewhere({ ...theirs, comment: "theirs, more", color: "#00aa00" });
+    // (Typed over, and put back: the step is the same one.)
+    history.retext("a", "theirs, more", "both");
+    const step = history.undo()!;
+    expect(texts(step.before)).toBe("a:mine");
+    expect(step.before[0]!.color).toBe("#00aa00");
+    expect(texts(step.after)).toBe("a:both");
+    expect(texts(history.undo()!.before)).toBe("a:mine b:");
+    expect(texts(history.redo()!.after)).toBe("a:mine");
+    // Theirs comes again: there is nothing left to redo.
+    elsewhere(theirs);
+    expect(history.peekRedo()).toBeUndefined();
+  });
+
   it("puts notes in by the time they were made", () => {
     const at = (id: string, minute: number) => note(id, "", `2026-12-11T10:0${minute}:00.000Z`);
     expect(ids(inOrder([at("a", 1), at("c", 3)], [at("d", 4), at("b", 2), at("z", 3)]))).toBe("abczd");

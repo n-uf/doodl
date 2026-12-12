@@ -23,6 +23,11 @@ export interface Step {
   after: readonly Note[];
   /** The id of the note whose text the step edited on the page (not typed in a comment box): the step keeps its own earlier text through `retext`. */
   edit?: string;
+  /**
+   * The edit was someone else's: their text took the place of the person's own in the note `edit`, and `before` has the
+   * person's. What they change in the note after that is taken in, and undoing still brings the person's text back.
+   */
+  theirs?: true;
 }
 
 /** The most steps kept: the oldest go first. */
@@ -72,6 +77,17 @@ function retexted(list: readonly Note[], id: string, from: string, to: string): 
 /** Did this step edit the text of the note `id` on the page? */
 const editsText = (step: Step, id: string): boolean => step.edit === id;
 
+/** The comment of the note a step edited, in `list`. */
+const textOf = (step: Step, list: readonly Note[]): string | undefined => list.find(({ id }) => id === step.edit)?.comment;
+
+/** Change both lists of a step. Of one that brings the person's own text back, that text stays. */
+function changeStep(step: Step, changed: (list: readonly Note[]) => readonly Note[]): void {
+  const own = step.theirs && textOf(step, step.before);
+  step.before = changed(step.before);
+  step.after = changed(step.after);
+  if (own !== undefined) step.before = step.before.map((note) => (note.id === step.edit && note.comment !== own ? { ...note, comment: own } : note));
+}
+
 /** `list` with `added` put in by the time each note was made, so everyone in a session numbers the notes the same way. */
 export function inOrder(list: readonly Note[], added: readonly Note[]): Note[] {
   const before = (a: Note, b: Note): boolean => a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id);
@@ -89,6 +105,25 @@ export function inOrder(list: readonly Note[], added: readonly Note[]): Note[] {
 export function createHistory(limit = HISTORY_LIMIT): History {
   const past: Step[] = [];
   const future: Step[] = [];
+  /** `retext` on the steps that were done: backwards from now, each step's later state, then its earlier one. */
+  function retextPast(id: string, from: string, to: string): void {
+    for (let at = past.length - 1; at >= 0; at--) {
+      const step = past[at]!;
+      if (editsText(step, id)) {
+        // The edit keeps its own text before it; its later text follows what was typed (so redoing it brings back the last text).
+        step.after = retexted(step.after, id, from, to).list;
+        // (The steps before someone else's edit hold their text too: see `undo`.)
+        if (step.theirs) continue;
+        break;
+      }
+      const after = retexted(step.after, id, from, to);
+      if (after.stop) break;
+      step.after = after.list;
+      const before = retexted(step.before, id, from, to);
+      if (before.stop) break;
+      step.before = before.list;
+    }
+  }
   return {
     record(step) {
       past.push(step);
@@ -101,6 +136,8 @@ export function createHistory(limit = HISTORY_LIMIT): History {
     undo() {
       const step = past.pop();
       if (step) future.push(step);
+      // (The steps before it hold the note as it came from elsewhere: undoing one of them is not to bring their text again.)
+      if (step?.theirs) retextPast(step.edit!, textOf(step, step.after)!, textOf(step, step.before)!);
       return step;
     },
     redo() {
@@ -110,28 +147,11 @@ export function createHistory(limit = HISTORY_LIMIT): History {
     },
     amend(id, note) {
       const swap = (list: readonly Note[]): readonly Note[] => (list.some((item) => item.id === id) ? list.map((item) => (item.id === id ? note : item)) : list);
-      for (const step of [...past, ...future]) {
-        step.before = swap(step.before);
-        step.after = swap(step.after);
-      }
+      for (const step of [...past, ...future]) changeStep(step, swap);
     },
     retext(id, from, to) {
       if (from === to) return;
-      // Backwards from now: each step's later state, then its earlier one.
-      for (let at = past.length - 1; at >= 0; at--) {
-        const step = past[at]!;
-        if (editsText(step, id)) {
-          // The edit keeps its own text before it; its later text follows what was typed (so redoing it brings back the last text).
-          step.after = retexted(step.after, id, from, to).list;
-          break;
-        }
-        const after = retexted(step.after, id, from, to);
-        if (after.stop) break;
-        step.after = after.list;
-        const before = retexted(step.before, id, from, to);
-        if (before.stop) break;
-        step.before = before.list;
-      }
+      retextPast(id, from, to);
       // Forwards from now: the steps that could be redone, the next one first.
       for (let at = future.length - 1; at >= 0; at--) {
         const step = future[at]!;
@@ -158,7 +178,11 @@ export function createHistory(limit = HISTORY_LIMIT): History {
         return inOrder(kept, added.filter((note) => !ids.has(note.id)));
       };
       for (const steps of [past, future]) {
-        for (const step of steps) [step.before, step.after] = [moved(step.before), moved(step.after)];
+        for (const step of steps) {
+          // (Undone already, and their text has come again over the person's: there is nothing to redo.)
+          if (steps === future && step.edit !== undefined && fresh.has(step.edit)) delete step.theirs;
+          changeStep(step, moved);
+        }
         // A step that does nothing any more (its note was changed over, or is gone) is none.
         const left = steps.filter(({ before, after }) => before.length !== after.length || before.some((note, at) => note !== after[at]));
         steps.splice(0, steps.length, ...left);

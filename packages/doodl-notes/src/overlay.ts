@@ -50,7 +50,7 @@
 import { transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import { createTarget, findAnchorElement, nearestElement } from "./anchor";
-import { openCommentField } from "./comment";
+import { changedBesideComment, openCommentField } from "./comment";
 import type { CommentBox } from "./comment";
 import { ADD_TOOLS, createDock } from "./dock";
 import type { AddTool } from "./dock";
@@ -592,13 +592,23 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** A short message in the overlay (a restore problem, "storage is full", the result of a copy). */
   // (Every message goes away on its own, see toast.ts. A message that is gone has no claim on the last step.)
-  const toast = createToast(doc, () => (toastStep = undefined));
+  const toast = createToast(doc, () => {
+    toastStep = undefined;
+    toastActs = false;
+    const next = addonMessage;
+    addonMessage = undefined;
+    if (next) notify(next.message, { kind: next.kind });
+  });
   stack.append(toast.element);
+  /** The message on screen has a button, so one of an add-on's waits until it is gone (the last one, if there are more). */
+  let toastActs = false;
+  let addonMessage: { message: string; kind: "info" | "error" } | undefined;
   /** Say something in the status line: it goes by itself after a time that suits it (`ms` names one), with a button that does `act.run` if there is one. */
   function notify(message: string, options: ToastOptions = {}): void {
     if (unmounted) return;
     // (A message of another kind than "Note 2 deleted. Undo" is not about the last step.)
     toastStep = undefined;
+    toastActs = options.act !== undefined;
     toast.show(message, options);
   }
 
@@ -637,7 +647,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     findPlace: places.find,
     watchPointer: (tell) => watchPointer(win, places, tell),
     makePointers: () => createPointers(win, root, places),
-    notify: (message, kind) => notify(message, { kind }),
+    notify: (message, kind) => void (toastActs ? (addonMessage = { message, kind }) : notify(message, { kind })),
     copy: (text) => copyText(win, doc, root, text),
   });
   /** The panel an add-on has open. */
@@ -1134,7 +1144,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (writing !== undefined && gone.has(writing)) closeWriting();
     const changed = writing === undefined ? undefined : fresh.get(writing);
     if (changed) {
-      commentField?.take(changed.comment);
+      const was = known.get(changed.id);
+      commentField?.take(changed.comment, was !== undefined && changedBesideComment(was, changed));
       commentField?.recolor(colorOf(changed));
     }
     if (viewerId !== undefined && gone.has(viewerId)) {
@@ -1153,10 +1164,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   /**
    * One text of the note `id` took the place of another, and the person had typed one of them (`CommentFormOptions.onElsewhere`):
-   * they are told, with a way to the other text. It is an edit of theirs, so it can be undone too.
+   * they are told, with a way to the other text. When it is theirs that went, that is a step too: the message goes by
+   * itself, and Undo still brings their text back.
    */
   function changedElsewhere(id: string, kept: boolean, other: string): void {
     if (choosing) return;
+    const index = notes.findIndex((note) => note.id === id);
+    if (!kept && index >= 0) {
+      const before = notes.map((note) => (note.id === id ? { ...note, comment: other } : note));
+      record(`replace your text of note ${index + 1}`, before, id).theirs = true;
+      syncDock();
+    }
     const put = (): void => {
       choosing = true;
       try {
@@ -1166,7 +1184,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         choosing = false;
       }
     };
-    notify(kept ? "Someone else changed this text while you typed. Yours is kept." : "Someone else changed this text after you did.", {
+    notify(kept ? "Someone else changed this note while you typed. Your text is kept." : "Someone else changed this text after you did.", {
       act: { label: kept ? "Use theirs" : "Put mine back", run: put },
       ms: UNDO_ALL_TOAST_MS,
     });
