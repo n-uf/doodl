@@ -160,13 +160,41 @@ export class Tab {
   close(): void {
     const { off } = this;
     this.off = this.tell = this.tellPath = undefined;
+    this.waiting = [];
+    this.pressing = false;
     if (off) this.run(off);
     this.panel?.close();
   }
   /** The site goes to another path without a load. */
   route(path: string): void {
     this.path = path;
-    this.run(() => this.tellPath?.());
+    this.inTurn(() => this.run(() => this.tellPath?.()));
+  }
+  /** The person presses something on the page: what the add-on puts in waits until `release`, as with the real overlay. */
+  hold(): void {
+    this.pressing = true;
+  }
+  /** They let go, and this is what they changed with it. */
+  release(change: Partial<NotesChange> = {}): void {
+    if (change.put || change.remove) this.edit(change);
+    this.pressing = false;
+    this.takeWaiting();
+  }
+  /** How many changes of the add-on wait. */
+  get held(): number {
+    return this.waiting.length;
+  }
+  private waiting: (() => void)[] = [];
+  private pressing = false;
+  private busy = false;
+  private inTurn(work: () => void): void {
+    this.busy = true;
+    work();
+    this.busy = false;
+    this.takeWaiting();
+  }
+  private takeWaiting(): void {
+    if (!this.busy && !this.pressing && this.waiting.length > 0) this.inTurn(this.waiting.shift()!);
   }
   /** The person changes the notes of this page. */
   edit(change: Partial<NotesChange>): void {
@@ -201,11 +229,18 @@ export class Tab {
     return {
       linkPayload: fragment,
       path: () => this.path,
-      getNotes: () => [...this.here()],
-      applyNotes: ({ put = [], remove = [] }) => this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)), remove }),
+      getNotes: () => structuredClone(this.here()),
+      applyNotes: (change) => {
+        const { path } = this;
+        this.waiting.push(() => {
+          if (this.path !== path) return;
+          const { put = [], remove = [] } = this.run(() => change(structuredClone(this.here()))) ?? {};
+          this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)), remove });
+        });
+        this.takeWaiting();
+      },
       onNotes: (listener) => void (this.tell = listener),
       onPath: (listener) => void (this.tellPath = listener),
-      whenQuiet: (work) => this.run(work),
       setMenu: () => undefined,
       setButton: (button) => void (this.button = button),
       openPanel: ({ title, content, onClose }) => {
