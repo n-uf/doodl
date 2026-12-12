@@ -101,7 +101,11 @@ describe("createAddons", () => {
 
   it("gives a link's payload to the add-on it is for, and takes one add-on per name", () => {
     const { addons, use } = setup();
-    expect(use("one").host.fragment).toBe("xyz");
+    const first = use("one");
+    expect(first.host.fragment).toBe("xyz");
+    // (Once: not again when it is taken off and put on again.)
+    first.off();
+    expect(use("one").host.fragment).toBeUndefined();
     expect(use("two").host.fragment).toBeUndefined();
     const again = vi.fn();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
