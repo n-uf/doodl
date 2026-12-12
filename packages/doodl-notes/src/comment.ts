@@ -76,6 +76,14 @@ export interface CommentField {
   flush(force?: boolean): void;
   /** What is typed, trimmed. */
   value(): string;
+  /** True once the person has typed in the field. */
+  typed(): boolean;
+  /**
+   * The note's comment was changed elsewhere (an add-on). A field nobody typed in shows the new one. What the person typed
+   * is never replaced: it stays in the field and is saved over the new one, a moment later if they typed since the last
+   * such change, else when the field closes. (Not every time: two people with the same field open would go on forever.)
+   */
+  take(comment: string): void;
   /** Put the cursor in the field. */
   focus(): void;
   /** The mark moved or was resized: the box goes beside its new place (a box that is not beside a mark does nothing). */
@@ -117,6 +125,9 @@ export function commentForm(options: CommentFormOptions): CommentField {
   let saved = value();
   let timer: number | undefined;
   let composing = false;
+  let typed = false;
+  /** Typed in since the comment was last changed elsewhere. */
+  let typedSince = false;
   const flush = (leaving = false): void => {
     if (timer !== undefined) win.clearTimeout(timer);
     timer = undefined;
@@ -141,6 +152,7 @@ export function commentForm(options: CommentFormOptions): CommentField {
     inline?.onGrow();
   };
   field.addEventListener("input", () => {
+    typed = typedSince = true;
     if (inline) grow();
     later();
   });
@@ -155,6 +167,22 @@ export function commentForm(options: CommentFormOptions): CommentField {
     // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.)
     flush: (force = false) => (composing && !force ? undefined : flush()),
     value,
+    typed: () => typed,
+    take(comment) {
+      const theirs = comment.trim();
+      if (theirs === saved) return;
+      // (From here on, what is in the field differs from what is saved: the next `flush` saves it.)
+      saved = theirs;
+      if (!typed) {
+        const { selectionStart, selectionEnd } = field;
+        field.value = comment;
+        field.setSelectionRange(selectionStart, selectionEnd);
+        if (inline) grow();
+      } else if (typedSince) {
+        typedSince = false;
+        later();
+      }
+    },
     focus() {
       field.focus({ preventScroll: true });
       if (inline) grow();

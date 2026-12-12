@@ -74,12 +74,16 @@ const editsText = (step: Step, id: string): boolean => step.edit === id;
 
 /** `list` with `added` put in by the time each note was made, so everyone in a session numbers the notes the same way. */
 export function inOrder(list: readonly Note[], added: readonly Note[]): Note[] {
-  const next = [...list];
-  for (const note of added) {
-    const at = next.findIndex((other) => other.createdAt > note.createdAt || (other.createdAt === note.createdAt && other.id > note.id));
-    next.splice(at < 0 ? next.length : at, 0, note);
+  const before = (a: Note, b: Note): boolean => a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id);
+  // (One walk over both: an add-on can bring a page full of notes at once, and every step of the history takes them in.)
+  const waiting = [...added].sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
+  const next: Note[] = [];
+  let at = 0;
+  for (const note of list) {
+    while (at < waiting.length && before(waiting[at]!, note)) next.push(waiting[at++]!);
+    next.push(note);
   }
-  return next;
+  return [...next, ...waiting.slice(at)];
 }
 
 export function createHistory(limit = HISTORY_LIMIT): History {
@@ -148,11 +152,10 @@ export function createHistory(limit = HISTORY_LIMIT): History {
       const fresh = new Map(put.map((note) => [note.id, note]));
       const added = put.filter((note) => !known.has(note.id));
       const moved = (list: readonly Note[]): readonly Note[] => {
+        const kept = list.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note);
+        if (added.length === 0) return kept;
         const ids = new Set(list.map((note) => note.id));
-        return inOrder(
-          list.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
-          added.filter((note) => !ids.has(note.id)),
-        );
+        return inOrder(kept, added.filter((note) => !ids.has(note.id)));
       };
       for (const steps of [past, future]) {
         for (const step of steps) [step.before, step.after] = [moved(step.before), moved(step.after)];
