@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Bounds } from "../../types";
 import { SelectionDriver, type SelectionDriverOptions } from "../selection-driver";
+import { FakeMatrix, FakeQuad } from "./dom-geometry";
 
 const CHAR_W = 8;
 const LINE_H = 20;
@@ -40,6 +41,8 @@ beforeEach(() => {
     cb(0);
     return 0;
   });
+  vi.stubGlobal("DOMMatrix", FakeMatrix);
+  vi.stubGlobal("DOMQuad", FakeQuad);
   Range.prototype.getClientRects = function (this: Range) {
     if (this.endOffset <= this.startOffset) return [] as unknown as DOMRectList;
     return [
