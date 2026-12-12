@@ -359,12 +359,18 @@ export class Doodl {
    * A host shape as the document stores it. The document tags every mark with its own
    * page; the host's `pageId` (a facade has one page, and loads ignore the field) rides
    * in the mark under `HOST_PAGE`, so it is saved, undone and redone with the mark, and
-   * what goes out is what came in. A `pageId` of `undefined` is no `pageId`.
+   * what goes out is what came in. A `pageId` of `undefined` is no `pageId`. Tagged here,
+   * the mark is stored as this very object, so until it changes the host gets its own
+   * object back (a host can tell the marks it stored from the ones a user changed).
    */
   private _in(shape: DrawShape): DrawShape {
-    if (!hasOwnPageId(shape)) return shape;
     const { pageId, ...bare } = shape;
-    return pageId === undefined ? (bare as DrawShape) : renameKey(shape, "pageId", HOST_PAGE);
+    const mark = {
+      ...(pageId === undefined ? bare : renameKey(shape, "pageId", HOST_PAGE)),
+      pageId: MAIN,
+    } as DocShape;
+    this._hosts.set(mark, shape);
+    return mark;
   }
 
   /**
