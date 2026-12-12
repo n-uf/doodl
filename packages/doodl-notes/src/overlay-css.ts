@@ -113,7 +113,7 @@ const KEY_TIPS = `.dock .key{display:none}
 }
 @media (min-width:601px){
 .dock.with-addons:not(.up){flex-wrap:wrap;height:auto;min-height:44px}
-.dock.with-addons .addons{margin-left:auto}
+.dock.with-addons:not(.up) .addons{margin-left:auto}
 @media not all and (hover:none) and (pointer:coarse){.dock.with-addons:not(.up,.no-keys){min-height:56px;row-gap:18px}}
 }`;
 
