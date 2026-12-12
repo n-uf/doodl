@@ -180,6 +180,12 @@ describe("a comment that is being typed", () => {
     expect(at.$(".toast .msg")!.textContent).toBe("Bob joined.");
     at.host.notify("Bob left.");
     expect(at.$(".toast .msg")!.textContent).toBe("Bob left.");
+    // (Of the ones that wait, an error is not lost to what is said after it.)
+    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.host.notify("Connection lost.", "error");
+    at.host.notify("Cy left.");
+    at.$<HTMLButtonElement>(".toast .act")!.click();
+    expect(at.$(".toast .msg")!.textContent).toBe("Connection lost.");
   });
 
   it("in a composition is left alone until that ends, also one that starts before anything is typed", async () => {
