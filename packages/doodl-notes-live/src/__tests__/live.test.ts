@@ -494,7 +494,8 @@ describe("removing someone", () => {
 
   /** Someone who says they are bob, by bob's id. */
   const idOf = (of: Tab): string => (JSON.parse(of.session.get(SESSION_KEY)!) as { me: { id: string } }).me.id;
-  const words = (heard: Record<string, unknown>[]): string[] => heard.flatMap((message) => Object.keys(message)).filter((key) => ["move", "removed", "ended"].includes(key));
+  /** What the host signed that this one was told. (It is said until they leave the room.) */
+  const words = (heard: Record<string, unknown>[]): string[] => [...new Set(heard.flatMap((message) => Object.keys(message)))].filter((key) => ["move", "removed", "ended"].includes(key));
 
   it("is of a connection: someone who says they are another does not take them along", async () => {
     const { ann, bob, link } = await two();
@@ -562,6 +563,21 @@ describe("removing someone", () => {
     expect(people(cat)).toEqual(["cat", "ann"]);
     expect(people(ann)).toEqual(["ann", "cat"]);
     expect(bob.button!.text).toBe("Live");
+  });
+
+  it("is said again to who did not hear it", async () => {
+    const { ann, bob, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    let lost = 0;
+    net.loses = (data, to) => (to === "cat" && "move" in data) || (to === "bob" && "removed" in data) ? lost++ < 4 : false;
+    remove(ann, "bob");
+    await settle(1000);
+    expect([bob, cat].map((one) => one.said.length)).toEqual([0, 0]);
+    await settle(3500);
+    expect(bob.said.at(-1)).toContain("removed you");
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    expect([about(ann, "cat"), about(cat, "ann")]).toEqual(["", "Host"]);
   });
 
   it("while the host's own connection is gone: the others follow when it is back", async () => {
@@ -719,6 +735,24 @@ it("a change missed while the connection was gone arrives by itself when it is b
   await settle();
   expect(bob.comments()).toEqual({ one: "missed by bob", three: "missed by ann" });
   expect(ann.comments()).toEqual(bob.comments());
+});
+
+it("a change that was lost on the way when someone left arrives after all, and nothing is copied or told twice", async () => {
+  const { ann, bob, link } = await two();
+  const cat = tab("cat");
+  await join(cat, link);
+  await settle(1000);
+  const told = cat.said.length;
+  net.loses = (data, to) => to === "cat" && "entries" in data;
+  ann.edit({ put: [note("one", "typed while bob left")] });
+  await settle(100);
+  net.loses = () => false;
+  expect(cat.comments().one).toBe("1");
+  bob.close();
+  await settle(1500);
+  expect(cat.comments()).toEqual({ one: "typed while bob left", two: "2" });
+  expect(ann.comments()).toEqual(cat.comments());
+  expect(cat.said).toHaveLength(told);
 });
 
 it("leaving forgets the session: a reload does not go back in", async () => {
