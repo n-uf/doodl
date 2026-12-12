@@ -151,6 +151,10 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    | the **mark** | the whole note: mark, pin, text and box; it is anchored again where it lands | an open note, a mark just drawn, any mark with Select |
    | the **pin** (the number) | the number alone, to uncover what is under it; the mark and its anchor stay | at rest and while adding, with any tool |
 
+   A mark in hand is grabbed **anywhere inside its frame**, not only on its line (a box or an oval has no fill, a pen
+   mark has no inside): at rest, with Select, and with Box or Oval. With **Pen** (or Highlight) a press inside the frame, off
+   the line and the handles, draws; to draw inside a mark that is in hand, press outside it first, or press Esc. A closed mark takes no press at rest.
+
    A click on a pin (under 4 px) still opens the note (with Select, its box). Dropped within 8 px of its default corner
    the pin snaps back there (no offset is stored). Esc during a drag puts it back. Each drag is one step of the history
    ("move mark of note N", "move pin of note N"). Hovering or focusing a pin strengthens its mark's outline. Click the comment (or press Enter on it) to edit it in place: it
