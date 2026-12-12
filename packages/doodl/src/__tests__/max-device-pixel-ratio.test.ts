@@ -53,14 +53,22 @@ function make(
     performanceConfig: max === undefined ? undefined : { rendering: { maxDevicePixelRatio: max } },
   });
   instances.push(doodl);
-  const driver = (doodl as unknown as { _renderDriver: { renderNow(): void } })._renderDriver;
-  doodl.render = () => driver.renderNow();
+  // `render()` asks for a frame and paints it at once
+  const render = doodl.render.bind(doodl);
+  doodl.render = () => {
+    render();
+    for (const frame of frames.splice(0)) frame(0);
+  };
   return { doodl, canvas, transforms };
 }
 
+/** The animation frames asked for, run by hand */
+let frames: FrameRequestCallback[] = [];
+
 beforeEach(() => {
   registerBuiltinShapes();
-  vi.stubGlobal("requestAnimationFrame", () => 1);
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
 });
 

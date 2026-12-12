@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Doodl } from "../doodl";
 import { registerBuiltinShapes } from "../shapes/register-builtins";
+import { mountTextLayer } from "./facade-parity/harness";
 
 const W = 400;
 const H = 300;
@@ -268,13 +269,12 @@ describe("updateShapes", () => {
 
   test("the text a shape covers is read after the bounds policy has placed it", () => {
     const { doodl } = setup();
-    doodl.setTextLayer(document.createElement("div"));
-    const extract = vi
-      .spyOn(doodl as unknown as { _extractAndStoreText: (s: unknown) => unknown }, "_extractAndStoreText")
-      .mockImplementation((s) => s);
-    doodl.updateShapes([{ id: "a", updates: { x: 900 } }]); // held to x = 300
-    expect(extract).toHaveBeenCalledTimes(1);
-    expect((extract.mock.calls[0]![0] as { x: number }).x).toBe(W - 100);
+    // 10 px a character: "left" at x 0 to 40, "held" at x 300 to 340, nothing between
+    const layer = mountTextLayer(`left${" ".repeat(26)}held`);
+    doodl.setTextLayer(layer);
+    doodl.updateShapes([{ id: "a", updates: { x: 900, y: 0 } }]); // held to x = 300
+    expect(rect(doodl, "a").x).toBe(W - 100);
+    expect((rect(doodl, "a") as unknown as { text: string }).text).toBe("held");
   });
 });
 
