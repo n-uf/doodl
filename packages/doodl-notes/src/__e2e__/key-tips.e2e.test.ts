@@ -1,0 +1,375 @@
+/**
+ * The key tips of the dock, in real Chromium: the key of a control written under its icon, always, in the adding bar and
+ * the idle bar (V H B O P, the colours' digits, "esc" under Done, the toggle key as the options write it); from the real
+ * key settings, never from the markup; quiet, 11 px, in the accent for the active tool and colour; at least 4.5:1 in
+ * light and dark; aria-hidden, with `aria-keyshortcuts` kept and the tooltips naming the control only; none (and the
+ * icons centred again, at the same bar height) with the shortcuts off or on a touch-only device; and the bar fitting
+ * at a phone width, with a long toggle key, in every corner. With `DOODL_SHOTS_DIR` set it also saves screenshots.
+ * See `vitest.e2e.config.ts` for how to run it.
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+type W = Window & { overlay?: { state: string }; doodlNotesApi?: { mount(options?: object): unknown; unmount(): void } };
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  // (Ports 5332 and up, one that is free: the fixture's own range holds the owner's demo on 5325, which is left alone.)
+  for (let port = 5332, bound = false; !bound; port++) {
+    try {
+      tryout = await mod.startTry({ port });
+      bound = true;
+    } catch (error) {
+      if (port > 5350) throw error;
+    }
+  }
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await tryout?.close();
+});
+
+interface Options {
+  scheme?: "light" | "dark";
+  /** What `navigator.platform` says: a Mac (the default here, so the labels do not depend on the machine) or not. */
+  platform?: "MacIntel" | "Win32";
+  width?: number;
+  height?: number;
+  touch?: boolean;
+  /** The person's own switch for the shortcuts. */
+  keysOff?: boolean;
+  /** Mount by hand with these options (on `/?nomount`) instead of the script tag. */
+  mount?: object;
+  path?: string;
+}
+
+/** The relative luminance of an `rgb(...)` colour, and the contrast of two (WCAG 2). */
+const luminance = (rgb: string): number => {
+  const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => {
+    const v = Number(part) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string): number => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe("key tips", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  async function open(options: Options = {}) {
+    const context = await browser.newContext({
+      viewport: { width: options.width ?? 1200, height: options.height ?? 800 },
+      colorScheme: options.scheme ?? "light",
+      ...(options.touch ? { isMobile: true, hasTouch: true } : {}),
+    });
+    contexts.push(context);
+    await context.addInitScript(
+      ([platform, keysOff]) => {
+        localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...(keysOff ? { keys: false } : {}) }));
+        Object.defineProperty(navigator, "platform", { get: () => platform });
+      },
+      [options.platform ?? "MacIntel", options.keysOff ?? false] as const,
+    );
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(tryout.url + (options.mount ? "?nomount" : options.path ?? ""));
+    if (options.mount) {
+      await page.addScriptTag({ url: "/overlay.js" });
+      await page.evaluate((mount) => (window as unknown as W).doodlNotesApi!.mount(mount), options.mount);
+      await page.waitForSelector("doodl-notes");
+    } else {
+      await page.waitForFunction(() => (window as unknown as W).overlay !== undefined);
+    }
+    return { page, errors };
+  }
+
+  const startAdding = async (page: Page) => {
+    await page.locator(".launcher").click();
+    await page.waitForSelector(".dock .group:not([hidden]) .tool");
+  };
+  /** The key tips that show (not hidden, not display: none), as `selector=text`, in bar order. */
+  const shown = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const rows: string[] = [];
+      for (const key of Array.from(root.querySelectorAll<HTMLElement>(".dock .key"))) {
+        if (key.closest("[hidden]") || key.hidden || getComputedStyle(key).display === "none") continue;
+        const button = key.closest("button") as HTMLElement;
+        rows.push(`${button.dataset.tool ?? (button.dataset.color ? "colour" : button.classList[button.classList.length - 1])}=${key.textContent}`);
+      }
+      return rows;
+    });
+  const dockBox = (page: Page) =>
+    page.evaluate(() => {
+      const r = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom, right: r.right };
+    });
+  const save = async (page: Page, name: string) => {
+    const dir = process.env.DOODL_SHOTS_DIR;
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    const box = await dockBox(page);
+    const [vw, vh] = [page.viewportSize()!.width, page.viewportSize()!.height];
+    const [x, y] = [Math.max(0, box.x - 12), Math.max(0, box.y - 50)];
+    await page.screenshot({ path: join(dir, `${name}.png`), clip: { x, y, width: Math.min(vw - x, box.width + 24), height: Math.min(vh - y, box.height + 62) } });
+  };
+
+  it("writes the keys under the icons: the toggle key in the idle bar, the tools, digits and esc in the adding bar", async () => {
+    const { page, errors } = await open();
+    expect(await shown(page)).toEqual(["launcher=⌥⇧D"]);
+    await save(page, "idle-light");
+    await startAdding(page);
+    expect(await shown(page)).toEqual([
+      "select=V", "highlight=H", "rect=B", "ellipse=O", "freehand=P",
+      "colour=1", "colour=2", "colour=3", "colour=4", "colour=5", "colour=6",
+      "undo=⌘Z", "redo=⇧⌘Z", "done=esc",
+    ]);
+    await save(page, "adding-light");
+    // Each tip is under its icon (the icon's bottom is above the tip's top), centred on the button, 11 px.
+    const geometry = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      return Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) .tool")).map((tool) => {
+        const [icon, key] = [tool.querySelector("svg")!.getBoundingClientRect(), tool.querySelector(".key")!.getBoundingClientRect()];
+        const box = tool.getBoundingClientRect();
+        return { below: key.top >= icon.bottom, centred: Math.abs(key.left + key.width / 2 - (box.left + box.width / 2)), size: getComputedStyle(tool.querySelector(".key")!).fontSize, frame: getComputedStyle(tool.querySelector(".key")!).borderTopWidth };
+      });
+    });
+    for (const row of geometry) expect(row).toMatchObject({ below: true, size: "11px", frame: "0px" });
+    for (const row of geometry) expect(row.centred).toBeLessThan(1.5);
+    expect(errors).toEqual([]);
+  });
+
+  it("takes the keys from the settings: the toggle key a site sets, and the tool keys of ADD_TOOLS", async () => {
+    const { page } = await open({ mount: { toggleKey: "Ctrl+." }, platform: "MacIntel" });
+    expect(await shown(page)).toEqual(["launcher=⌃."]);
+    const win = await open({ mount: { toggleKey: "Ctrl+." }, platform: "Win32" });
+    expect(await shown(win.page)).toEqual(["launcher=Ctrl+."]);
+    // No toggle key: no tip under the +.
+    const none = await open({ mount: { toggleKey: false } });
+    expect(await shown(none.page)).toEqual([]);
+    await startAdding(none.page);
+    expect(await shown(none.page)).toContain("select=V");
+    // The tool letters are the ones `aria-keyshortcuts` says.
+    const pairs = await none.page.evaluate(() =>
+      Array.from(document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock .tool, .dock .swatch")).map((button) => [button.querySelector(".key")!.textContent, button.getAttribute("aria-keyshortcuts")]),
+    );
+    for (const [text, keys] of pairs) expect(text!.toUpperCase()).toBe(keys);
+  });
+
+  it("hides the tips from a screen reader, keeps aria-keyshortcuts, and names the control only in the tooltip", async () => {
+    const { page } = await open();
+    await startAdding(page);
+    const rows = await page.evaluate(() =>
+      Array.from(document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).map((button) => ({
+        hidden: Array.from(button.querySelectorAll(".key")).every((key) => key.getAttribute("aria-hidden") === "true"),
+        title: button.title,
+        name: button.getAttribute("aria-label") ?? button.textContent,
+        keys: button.getAttribute("aria-keyshortcuts"),
+      })),
+    );
+    for (const row of rows) {
+      expect(row.hidden).toBe(true);
+      expect(row.keys, row.name!).not.toBeNull();
+      // The tooltip names the control, and repeats no key that is written under it.
+      expect(row.title).not.toMatch(/\((?:[A-Z0-9]|Esc|⌘Z|⇧⌘Z)\)$/);
+    }
+    // The accessible name of Done is "Done", not "Doneesc".
+    expect(await page.getByRole("button", { name: "Done", exact: true }).count()).toBe(1);
+    expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("title")).toBe("Pen");
+  });
+
+  it("puts undo and redo keys under the icons only where they fit; elsewhere they stay in the tooltip", async () => {
+    const mac = await open({ platform: "MacIntel" });
+    expect(await mac.page.locator(".dock .undo").first().getAttribute("title")).toBe("Undo");
+    const win = await open({ platform: "Win32" });
+    await startAdding(win.page);
+    expect((await shown(win.page)).filter((row) => /^(undo|redo)=/.test(row))).toEqual([]);
+    expect(await win.page.locator(".dock .group:not([hidden]) .undo").getAttribute("title")).toBe("Undo (Ctrl+Z)");
+    expect(await win.page.locator(".dock .group:not([hidden]) .redo").getAttribute("title")).toBe("Redo (Ctrl+Shift+Z)");
+    // The button keeps its width either way.
+    const widths = await win.page.evaluate(() => Array.from(document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) .undo, .dock .group:not([hidden]) .tool")).map((button) => button.getBoundingClientRect().width));
+    expect(new Set(widths).size).toBe(1);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`has at least 4.5:1 contrast for every letter, the active one's included, in ${scheme}`, async () => {
+      const { page } = await open({ scheme });
+      await startAdding(page);
+      await save(page, `adding-${scheme}`);
+      const colours = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const background = getComputedStyle(root.querySelector(".dock")!).backgroundColor;
+        const keys = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) .key")).filter((key) => !key.hidden);
+        return {
+          background,
+          rows: keys.map((key) => ({ text: key.textContent, color: getComputedStyle(key).color, pressed: key.closest("button")!.getAttribute("aria-pressed") === "true", font: getComputedStyle(key).fontWeight })),
+        };
+      });
+      expect(colours.rows.length).toBe(14);
+      for (const row of colours.rows) expect(contrast(row.color, colours.background), `${row.text} in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      // The active tool's and colour's are in the accent, and the others are quieter than the text.
+      const accent = colours.rows.filter((row) => row.pressed).map((row) => row.text);
+      expect(accent).toEqual(["P", "1"]);
+      const quiet = colours.rows.find((row) => row.text === "V")!;
+      expect(colours.rows.find((row) => row.text === "P")!.color).not.toBe(quiet.color);
+      // The digits are lighter than the letters.
+      expect(Number(colours.rows.find((row) => row.text === "3")!.font)).toBeLessThan(Number(quiet.font));
+      // The idle bar's letter too.
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".dock .launcher .key:not([hidden])");
+      const idle = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        return [getComputedStyle(root.querySelector(".launcher .key")!).color, getComputedStyle(root.querySelector(".dock")!).backgroundColor];
+      });
+      expect(contrast(idle[0]!, idle[1]!)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it("shows no tips and centres the icons again with the shortcuts off, at the same bar height; the line above names Esc then", async () => {
+    const on = await open();
+    const onIdle = await dockBox(on.page);
+    await startAdding(on.page);
+    const onAdding = await dockBox(on.page);
+    expect(await on.page.locator(".tip").textContent()).toBe("Draw around what should change");
+
+    // The person's own switch (in the menu while idle).
+    const off = await open({ keysOff: true });
+    expect(await shown(off.page)).toEqual([]);
+    const offIdle = await dockBox(off.page);
+    expect(offIdle.height).toBe(onIdle.height);
+    await startAdding(off.page);
+    expect(await shown(off.page)).toEqual([]);
+    const offAdding = await dockBox(off.page);
+    expect(offAdding.height).toBe(onAdding.height);
+    expect(await off.page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
+    await save(off.page, "adding-keys-off");
+    // The icons are centred in the bar again (a 36 px button, centred), and nothing has a key attribute.
+    const centre = await off.page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const [dock, tool] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".tool")!.getBoundingClientRect()];
+      return { offset: Math.abs(tool.top + tool.height / 2 - (dock.top + dock.height / 2)), height: tool.height, keys: root.querySelectorAll("[aria-keyshortcuts]").length };
+    });
+    expect(centre.offset).toBeLessThan(1);
+    expect(centre.height).toBe(36);
+    expect(centre.keys).toBe(0);
+
+    // The site's own `keys: false`.
+    const site = await open({ mount: { keys: false } });
+    expect(await shown(site.page)).toEqual([]);
+    expect((await dockBox(site.page)).height).toBe(onIdle.height);
+
+    // Flipping the person's switch in the menu moves nothing, and the tips come and go.
+    await on.page.keyboard.press("Escape");
+    await on.page.waitForSelector(".dock .more, .dock .handoff");
+    const before = await dockBox(on.page);
+    await on.page.locator(".dock .more").click();
+    await on.page.locator(".menu .keys-switch").click();
+    expect(await shown(on.page)).toEqual([]);
+    expect((await dockBox(on.page)).height).toBe(before.height);
+    await on.page.locator(".menu .keys-switch").click();
+    expect(await shown(on.page)).toEqual(["launcher=⌥⇧D"]);
+    expect((await dockBox(on.page)).height).toBe(before.height);
+  });
+
+  it("shows no tips on a touch-only device, and the line above does not name Esc", async () => {
+    const { page } = await open({ touch: true, width: 390, height: 800 });
+    expect(await shown(page)).toEqual([]);
+    expect((await dockBox(page)).height).toBe(44);
+    await startAdding(page);
+    expect(await shown(page)).toEqual([]);
+    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
+    await save(page, "adding-touch-390");
+  });
+
+  it("fits at 375 px: the idle bar with a long toggle key, and the adding bar with Done reachable", async () => {
+    const { page, errors } = await open({ width: 375, height: 700, platform: "Win32", mount: { toggleKey: "Ctrl+Alt+Shift+D" } });
+    const idle = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const [dock, key] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".launcher .key")!.getBoundingClientRect()];
+      return { dock: { left: dock.left, right: dock.right, top: dock.top, bottom: dock.bottom }, key: { left: key.left, right: key.right, bottom: key.bottom }, text: root.querySelector(".launcher .key")!.textContent };
+    });
+    expect(idle.text).toBe("Ctrl+Alt+Shift+D");
+    expect(idle.dock.left).toBeGreaterThanOrEqual(8);
+    expect(idle.dock.right).toBeLessThanOrEqual(375 - 8);
+    // The long tip runs on under the bar's next buttons and stays inside the bar.
+    expect(idle.key.left).toBeGreaterThanOrEqual(idle.dock.left);
+    expect(idle.key.right).toBeLessThanOrEqual(idle.dock.right);
+    expect(idle.key.bottom).toBeLessThanOrEqual(idle.dock.bottom);
+    await save(page, "idle-long-key-375");
+
+    await startAdding(page);
+    const adding = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const dock = root.querySelector(".dock")!.getBoundingClientRect();
+      const inside = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).map((button) => {
+        const r = button.getBoundingClientRect();
+        return r.left >= dock.left && r.right <= dock.right && r.top >= dock.top && r.bottom <= dock.bottom;
+      });
+      const keys = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) .key")).filter((key) => !key.hidden).map((key) => key.getBoundingClientRect().bottom <= dock.bottom);
+      return { dock: { left: dock.left, right: dock.right, bottom: dock.bottom }, inside: inside.every(Boolean), keys: keys.every(Boolean), scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    expect(adding.dock.left).toBeGreaterThanOrEqual(8);
+    expect(adding.dock.right).toBeLessThanOrEqual(375 - 8);
+    expect(adding.dock.bottom).toBeLessThanOrEqual(700 - 8);
+    expect(adding.inside).toBe(true);
+    expect(adding.keys).toBe(true);
+    expect(adding.scroll).toBe(0);
+    // Done can be pressed.
+    await page.locator(".dock .done").click();
+    await page.waitForSelector(".dock .launcher");
+    await save(page, "adding-375");
+    expect(errors).toEqual([]);
+  });
+
+  it("stays on screen in every corner, at rest and after a drag, with the tips on", async () => {
+    for (const position of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
+      const { page } = await open({ width: 700, height: 500, mount: { position } });
+      await startAdding(page);
+      const box = await dockBox(page);
+      expect(box.x, position).toBeGreaterThanOrEqual(8);
+      expect(box.y, position).toBeGreaterThanOrEqual(8);
+      expect(box.right, position).toBeLessThanOrEqual(700 - 8);
+      expect(box.bottom, position).toBeLessThanOrEqual(500 - 8);
+      // The line above (or below, from the top) the bar does not cover it.
+      const overlap = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const [dock, tip] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".tip")!.getBoundingClientRect()];
+        return tip.bottom > dock.top && tip.top < dock.bottom && tip.right > dock.left && tip.left < dock.right;
+      });
+      expect(overlap, position).toBe(false);
+    }
+    // A drag to the very bottom right corner (past the edge): clamped, the bottom tips still on screen.
+    const { page } = await open({ width: 700, height: 500 });
+    await startAdding(page);
+    const grip = (await page.locator(".dock .grip").boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(690, 495, { steps: 8 });
+    await page.mouse.move(2000, 2000, { steps: 3 });
+    await page.mouse.up();
+    const box = await dockBox(page);
+    expect(box.right).toBeLessThanOrEqual(700);
+    expect(box.bottom).toBeLessThanOrEqual(500);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(await shown(page)).toContain("done=esc");
+  });
+});
