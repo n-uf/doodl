@@ -25,6 +25,10 @@ export const ALONE_MS = 12_000;
 export const GRACE_MS = 8000;
 /** The same after a move to another room, where everyone has to find everyone again. */
 export const MOVE_GRACE_MS = 30_000;
+/** Who is still in a room that was left is told again after this long. */
+const TELL_AGAIN_MS = 1500;
+/** After someone's connection is gone, the others get everything once more after this long. */
+const SAY_AGAIN_MS = 1000;
 /** "Ann joined" waits this long: someone who gave no name gets their number first. */
 const JOINED_MS = 500;
 /** Someone connected whose browser has not said who they are: they get the notes like everyone, so they are shown like everyone. */
@@ -73,7 +77,7 @@ interface Session {
    * The host's: the rooms they moved the others out of. Their browser stays there, to tell who comes late where to go:
    * their connection was gone, or they were still on their way to it from the room before.
    */
-  before: Map<RoomKey, { room: Room; tell(peer: string): void }>;
+  before: Map<RoomKey, { room: Room; here: Set<string>; tell(peer: string): void; again: number }>;
   /** The host's: the connections that are to go, and their names. */
   removing: Map<string, string>;
   /** The host's: the connections that go along to the next room. */
@@ -104,6 +108,8 @@ interface Session {
   /** Waiting to be sent, the last version of each. */
   outbox: Map<string, Entry>;
   timer?: number;
+  /** The timer of `sayAgain`. */
+  again?: number;
   alone?: number;
   /** Looked for others for a while, and nobody is there. */
   nobody: boolean;
@@ -361,6 +367,20 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     // knows then what this browser has, and what it does not have.)
     send(of, { me: of.me, entries: of.sync.all(), ...(of.proof ? { host: of.proof } : {}) }, peer);
   }
+  /**
+   * Someone's connection is gone. Two others who had just met may still have reached each other through that one, and what
+   * was under way is lost without a word. So everyone gets everything again, a moment later: what they have already changes
+   * nothing. (Not as one message, as `greet` does: that one says what this browser had before it met them.)
+   */
+  function sayAgain(of: Session): void {
+    window.clearTimeout(of.again);
+    of.again = window.setTimeout(() => {
+      if (session !== of || of.peers.size === 0) return;
+      flush(of);
+      send(of, { me: of.me, ...(of.proof ? { host: of.proof } : {}) });
+      send(of, { entries: of.sync.all() });
+    }, SAY_AGAIN_MS);
+  }
   /** Show the others that this is the host's connection. (It is signed for this one: someone who sends it on from another is not believed.) */
   async function prove(of: Session, room: Room): Promise<void> {
     const { key, secret } = of;
@@ -483,8 +503,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       room.send({ v: 1, ...(word ? { removed: word } : stay.has(peer) ? { move } : { ended }) } satisfies Message, peer);
     };
     flush(of);
-    of.peers.forEach(tell);
-    of.before.set(key, { room, tell });
+    const here = new Set(of.peers);
+    here.forEach(tell);
+    // (Two browsers that just met may still reach each other through a third, and that one may be who goes now: then what
+    // is said to them is lost. So they are told until they are gone from here.)
+    of.before.set(key, { room, here, tell, again: window.setInterval(() => here.forEach(tell), TELL_AGAIN_MS) });
     moveTo(of, next.key, (peer) => stay.has(peer), next.secret);
     of.coming = new Set(of.people.keys());
     const names = [...new Set(out.values())];
@@ -659,16 +682,20 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       const room = await connect(key, {
         message: (data, peer) => void (on() && receive(of, data, peer)),
         joined(peer) {
-          if (session === of) of.before.get(key)?.tell(peer);
+          const old = session === of ? of.before.get(key) : undefined;
+          old?.here.add(peer);
+          old?.tell(peer);
           if (!on()) return;
           of.peers.add(peer);
           greet(of, peer);
           show();
         },
         left(peer) {
+          of.before.get(key)?.here.delete(peer);
           if (!on()) return;
           of.peers.delete(peer);
           of.points.delete(peer);
+          sayAgain(of);
           wait(of, peer, GRACE_MS);
           show();
         },
@@ -708,7 +735,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     window.clearTimeout(of.alone);
     for (const peer of [...of.people.keys()]) drop(of, peer);
     of.unwatch();
-    for (const { room } of of.before.values()) room.leave();
+    for (const { room, again } of of.before.values()) (window.clearInterval(again), room.leave());
     const { room } = of;
     if (why === "leave" || why === "removed") forgetKeys(of.key, of.secret);
     if (room && why === "leave") {

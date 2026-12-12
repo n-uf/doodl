@@ -24,6 +24,8 @@ export class Network {
   asked = 0;
   /** How long this tab takes to be in a room, in ms. (A real one takes a second or two.) */
   slow = (_name: string): number => 0;
+  /** Is this message lost on the way? (With the real one: two who reach each other through a third, who leaves.) */
+  loses = (_data: Record<string, unknown>, _to: string): boolean => false;
 
   private tabOf = (id: string): string => id.split("~")[0]!;
   private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b));
@@ -79,7 +81,7 @@ export class Network {
         send: (data, to) => {
           const text = JSON.stringify(data);
           if (room.get(name) !== events) return;
-          for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other)) theirs.message(JSON.parse(text), name);
+          for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other) && !this.loses(data as Record<string, unknown>, other)) theirs.message(JSON.parse(text), name);
         },
         leave: () => {
           gone = true;
