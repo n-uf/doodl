@@ -19,7 +19,7 @@ import type { CommentField } from "./comment";
 import { el } from "./dom";
 import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
 import type { Note } from "./notes";
-import { colorOf, swatches } from "./palette";
+import { colorOf, pressSwatch, swatches } from "./palette";
 import { action, placeNear } from "./ui";
 
 export interface NoteViewOptions {
@@ -246,7 +246,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     win.addEventListener("mousedown", onPress, true);
     stopWatching = () => win.removeEventListener("mousedown", onPress, true);
   }
-  const paint = (): void => card.style.setProperty("--c", colorOf(note));
+  const paint = (): void => {
+    card.style.setProperty("--c", colorOf(note));
+    pressSwatch(colors, colorOf(note));
+  };
   paint();
   root.append(card);
   show();
