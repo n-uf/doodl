@@ -703,6 +703,39 @@ describe("the dock stands upright at a side edge", () => {
     });
   }
 
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
+  for (const [side, spot] of [["right", { corner: "top-right", dx: 16, dy: 40, up: true }], ["left", { corner: "top-left", dx: 16, dy: 40, up: true }]] as const) {
+    it(`a note's box stays clear of the standing bar (${side} edge): the new note's field, and an open note`, async () => {
+      const { page, errors } = await open({ stored: { dock: spot } });
+      // A mark next to the bar: the page's button put where the box would open on the bar.
+      await cta(page).evaluate((element, at) => {
+        Object.assign((element as HTMLElement).style, { position: "fixed", top: "300px", [at]: "130px", zIndex: "1" });
+      }, side);
+      await startAdding(page);
+      await loop(page);
+      await waitState(page, "commenting");
+      const field = page.locator(".comment");
+      await field.waitFor();
+      expect(overlaps(await box(page, ".comment"), await bar(page)), "the new note's field on the bar").toBe(false);
+      await page.locator(".comment textarea").fill("Next to the bar");
+      await page.keyboard.press("Control+Enter");
+      await page.waitForFunction(() => ["drawing", "highlighting"].includes((window as W).overlay!.state));
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await settled(page);
+      // An open note (its badge pressed, from the list).
+      await page.locator(".dock .notes-list").click();
+      await page.locator(".list .row").first().click();
+      await page.locator(".card").waitFor();
+      expect(overlaps(await box(page, ".card"), await bar(page)), "the open note's box on the bar").toBe(false);
+      const vp = await viewport(page);
+      const card = await box(page, ".card");
+      expect(card.x).toBeGreaterThanOrEqual(0);
+      expect(card.right).toBeLessThanOrEqual(vp.width);
+      expect(errors).toEqual([]);
+    });
+  }
+
   // ── A wide tip and a wide font (CI's fonts are not the Mac's) ──
   /** The overlay's text in a wide font, and the tip as long and as wide as the hold-to-select tip is (cap about 440 px). */
   async function widen(page: Page, tip: string): Promise<void> {
