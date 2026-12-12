@@ -808,6 +808,18 @@ the rule and the test that replace it. Decided or found here:
 - **A host's `pageId` keeps its place among the fields** (`host-api.test.ts`, "a host's pageId"), so a file loaded and
   saved again is the same text.
 - **A held Delete** (stage 5 follow-ups, item 4) is the rule of `createDoodl` now: `vertex-editing-stale.test.ts`.
+- **A list with the same id twice keeps every shape** (`host-api.test.ts`, "a list with the same id twice"). The hub's
+  decision after the review: nothing the person drew disappears. 26.11.1 could save such a file (its `addShape` with a
+  taken id added a second shape), and the document keeps one mark per id, so the second was lost silently. `setShapes`,
+  `setState`, `importJSON` (and `setShapesByBehavior`, which syncs the same way) leave the first its id and give each
+  later one `<id>-2`, `<id>-3`, ..., never an id of the list. The same list gives the same ids, so a second sync is no
+  change. `dropped` stays 0; one console warning per load that changed something. `addShape` still replaces (above).
+- **A change of many marks is linear** (`bulk-linear.test.ts`, which counts work, not time). The review found `setShapes`
+  of 8,000 marks taking seconds: `Staging.find` searched the page for every mark. The staged lists keep an index, and the
+  searches behind it went too (the page view's `getShape`, the selectable ids, the text of moved marks, the registration
+  of a page's ids at every commit). A sync costs 1 to 3.5 µs a mark, up to seven times the old class at 8,000
+  marks (where half of them go), some ms in all: the old class put the list in place without reading it, and here each
+  mark is compared, which is what makes an equal sync silent. The table is below.
 - **The whole canvas is repainted at every change** (`PageView._invalidate`); the old class marked the changed shapes, so
   `performanceConfig.useDirtyRects` has no effect on `createDoodl` in this version (its doc comment and the changelog
   say so). The hub ruled it for 6b; partial repaint is its own slug, before the next npm release (council round 6 keeps
@@ -828,6 +840,23 @@ Headless Chromium, M-series laptop under load, medians in ms, "script of one mov
 | update one shape | 0.3 + 0.2 | 0.4 + 2.4 | 1.2 + 0.9 | 1.5 + 9.0 | 1.2 + 0.9 | 1.5 + 16.0 | 4.7 + 3.3 | 6.0 + 73.0 |
 | undo | 1.0 + 2.2 | 0.3 + 2.4 | 4.3 + 10.5 | 1.2 + 10.0 | 4.5 + 16.1 | 1.2 + 16.3 | 18.9 + 70.8 | 4.8 + 74.7 |
 
+Many marks at once, in ms for the call (rectangles, medians of 3, the same laptop; "before" is this branch with the
+search, at 9808b8d, from an earlier run):
+
+| | 8,000: 26.11.1 | old class | before | now | 20,000: old class | now |
+|---|---|---|---|---|---|---|
+| setShapes, empty canvas | 3.4 | 7.0 | 854 | 8.6 | 7.4 | 31 |
+| setShapes, the same list | 2.8 | 3.6 | 629 | 12 | 12 | 28 |
+| setShapes, all moved | 3.2 | 3.7 | 948 | 16 | 8.7 | 44 |
+| setShapes, all replaced | 4.3 | 5.4 | 2,868 | 20 | 11 | 71 |
+| importJSON | 6.1 | 9.6 | 675 | 16 | 21 | 46 |
+| setState | 2.4 | 4.6 | 610 | 9.8 | 10 | 29 |
+| updateShapes of all | - | 19 | 595 | 27 | 40 | 72 |
+| its undo | - | 4.0 | 487 | 17 | 13 | 43 |
+| selectAll | 72 | 69 | 157 | 12 | 797 | 41 |
+| deleteSelected of all | 74 | 74 | 8.5 | 14 | 786 | 45 |
+| its undo | 2.5 | 3.1 | 539 | 18 | 8.0 | 67 |
+
 Saved drawings, checked in Chromium with the published `@n-uf/doodl@26.11.1`, the old class and this one: a drawing made
 with every tool by the same mouse input gives the same file on the old class and here (ids and times apart); each of the
 three reads the others' files and the fixtures of `__fixtures__/` with the same shapes and the same picture. 26.11.1 also
@@ -837,7 +866,7 @@ Tried in Chromium by one script each, on the old class and here: the studio (app
 move, resize, vertex editing, erase, undo and redo, marks on two PDF pages, import and export) and the notes demo. They
 differ only where a press on the selection adjusts it.
 
-Sizes (pako level 9): createDoodl 33,497 → 43,539 B, budget 44,500 (the owner, 2026-12-07); render-only 10,241 B, as
+Sizes (pako level 9): createDoodl 33,497 → 43,927 B, budget 44,500 (the owner, 2026-12-07); render-only 10,241 B, as
 before. From the 43,488 B above, as measured at each step:
 
 | step | createDoodl | change |
@@ -846,3 +875,5 @@ before. From the 43,488 B above, as measured at each step:
 | a `pageId` keeps its place | 43,499 | +44 |
 | on next-cursor-fix | 43,532 | +33 |
 | the host's own objects come back | 43,539 | +7 |
+| many marks at once, linear | 43,791 | +252 |
+| a list with the same id twice | 43,927 | +136 |
