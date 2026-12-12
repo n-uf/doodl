@@ -112,7 +112,7 @@ function layer(spans: [text: string, left: number, top: number][], into: Node = 
 }
 
 /** Where a press on this point begins, as [the text, the offset in it] */
-const at = (container: Node, x: number, y: number): [string, number] | undefined => {
+const at = (container: Element, x: number, y: number): [string, number] | undefined => {
   const found = textPress(container)(x, y);
   return found && [(found[0] as Text).data, found[1]];
 };
@@ -264,11 +264,11 @@ describe("textPress, over no letter", () => {
       ]).container;
     };
     /** `at` for a point of the upright page */
-    const on = (container: Node, x: number, y: number): [string, number] | undefined => {
+    const on = (container: Element, x: number, y: number): [string, number] | undefined => {
       const p = turned.transformPoint({ x, y });
       return at(container, p.x, p.y);
     };
-    const same = (container: Node): void => {
+    const same = (container: Element): void => {
       expect(on(container, 120, 230)).toEqual(["the last line", 13]);
       expect(on(container, 120, 500)).toEqual(["the last line", 13]);
       expect(on(container, 180, 90)).toEqual(["first line", 0]);
@@ -374,6 +374,22 @@ describe("textPress, over no letter", () => {
     for (let y = 0; y < 300; y += 10) press(300, y);
     expect(rectsRead).toBe(2);
     textPress(container)(300, 110);
+    expect(rectsRead).toBe(4);
+  });
+
+  test("the page scrolls during a press: the lines are read again, where they are now", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140]]);
+    const [first, second] = [...container.querySelectorAll("span")].map((s) => s.firstChild!);
+    let top = 0;
+    container.getBoundingClientRect = () => new DOMRect(0, top, 600, 400);
+    const press = textPress(container);
+    press(131, 110);
+    expect(press(300, 110)).toEqual([first, 3, first, 10]);
+    top = -40;
+    layout.set(first!, [[0, 100, 60]]).set(second!, [[0, 100, 100]]);
+    expect(press(300, 110)).toEqual([first, 3, second, 6]);
+    expect(rectsRead).toBe(4);
+    press(300, 120);
     expect(rectsRead).toBe(4);
   });
 
