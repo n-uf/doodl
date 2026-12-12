@@ -1,15 +1,14 @@
 /**
  * Pointers on the page for an add-on (see `addons.ts`): where the person's own one is, and others drawn over the page.
  *
- * A place on the page goes as a short text that says nothing of the page: which child of which child it is, counted from
- * `body` or from the nearest element with an id of its own, and how far into it (0 to 1, across and down). So it is the
- * same place in a window of another size, and someone who is sent it learns no word of the page. It comes from another
- * person's browser, so it is read with care, and it never becomes a selector.
+ * A place on the page goes as a short text of numbers: which child of which child it is, counted from `body`, and how far
+ * into it (0 to 1, across and down). So it is the same place in a window of another size, and it holds no word of the page
+ * and no name or id from its code (an id can say whose record is open). How the page is built does show in it. It comes
+ * from another person's browser, so it is read with care, and it never becomes a selector.
  */
 
 import type { AddonPointer, PagePlace } from "./addons";
 import { el } from "./dom";
-import { looksGenerated } from "./generated";
 
 /** The most pointers of one add-on, and the most characters of a name. */
 const MAX_POINTERS = 50;
@@ -19,7 +18,13 @@ const REST_MS = 3000;
 /** How often the add-on hears of the person's own pointer, at most. */
 const TELL_MS = 50;
 
-const PLACE = /^([01](?:\.\d{1,6})?)\/([01](?:\.\d{1,6})?)\/([^/]{0,600})\/((?:\d{1,6}(?:\.\d{1,6}){0,99})?)$/;
+/** What a path leads to is looked up again after this long, and at most this many are kept. */
+const FOUND_MS = 1000;
+const MAX_FOUND = 100;
+
+const PLACE = /^([01](?:\.\d{1,6})?)\/([01](?:\.\d{1,6})?)\/((?:\d{1,6}(?:\.\d{1,6}){0,99})?)$/;
+/** Not counted: what is never seen can be there in one window and not in another (as the overlay can). */
+const UNSEEN = new Set(["script", "style", "link", "template", "noscript"]);
 
 export interface Places {
   at(x: number, y: number): PagePlace | undefined;
@@ -27,19 +32,38 @@ export interface Places {
 }
 
 export function createPlaces(doc: Document, host: Element): Places {
-  /** The children that count: the overlay and what is never seen can be there in one window and not in another. */
-  const kids = (of: Element): Element[] => [...of.children].filter((each) => each !== host && !/^(?:script|style|link|template|noscript)$/.test(each.localName));
+  const counts = (each: Element): boolean => each !== host && !UNSEEN.has(each.localName);
   /** The pointer stays on one element for many moves. */
   let last: { element: Element; path: string } | undefined;
 
   function pathOf(element: Element): string | undefined {
     const steps: number[] = [];
     for (let at: Element | null = element; at; at = at.parentElement) {
-      if (at === doc.body) return `/${steps.join(".")}`;
-      if (at.id && !looksGenerated(at.id) && doc.getElementById(at.id) === at) return `${encodeURIComponent(at.id)}/${steps.join(".")}`;
-      if (at.parentElement) steps.unshift(kids(at.parentElement).indexOf(at));
+      if (at === doc.body) return steps.join(".");
+      let step = 0;
+      for (let before = at.previousElementSibling; before; before = before.previousElementSibling) if (counts(before)) step++;
+      steps.unshift(step);
     }
     return undefined;
+  }
+
+  // (A list can have thousands of rows, and one place is asked for many times: for each message, and each frame of a scroll.)
+  const found = new Map<string, { element: Element | undefined; until: number }>();
+  function elementAt(path: string): Element | undefined {
+    const now = Date.now();
+    const known = found.get(path);
+    if (known && known.until > now && known.element?.isConnected !== false) return known.element;
+    let element: Element | undefined = doc.body;
+    for (const step of path === "" ? [] : path.split(".")) {
+      let left = Number(step);
+      let at: Element | null = element.firstElementChild;
+      while (at && (!counts(at) || left-- > 0)) at = at.nextElementSibling;
+      element = at ?? undefined;
+      if (!element) break;
+    }
+    if (found.size >= MAX_FOUND) found.clear();
+    found.set(path, { element, until: now + FOUND_MS });
+    return element;
   }
   return {
     at(x, y) {
@@ -60,18 +84,12 @@ export function createPlaces(doc: Document, host: Element): Places {
       }
     },
     find(place) {
-      const found = typeof place === "string" ? PLACE.exec(place) : null;
-      if (!found) return undefined;
-      const [x, y] = [Number(found[1]), Number(found[2])];
+      const read = typeof place === "string" ? PLACE.exec(place) : null;
+      if (!read) return undefined;
+      const [x, y] = [Number(read[1]), Number(read[2])];
       if (x > 1 || y > 1) return undefined;
-      try {
-        let element: Element | null | undefined = found[3] ? doc.getElementById(decodeURIComponent(found[3])) : doc.body;
-        if (found[4]) for (const step of found[4].split(".")) element = element && kids(element)[Number(step)];
-        const box = element?.getBoundingClientRect();
-        return box && (box.width || box.height) ? { x: box.left + x * box.width, y: box.top + y * box.height } : undefined;
-      } catch {
-        return undefined;
-      }
+      const box = elementAt(read[3]!)?.getBoundingClientRect();
+      return box && (box.width || box.height) ? { x: box.left + x * box.width, y: box.top + y * box.height } : undefined;
     },
   };
 }
