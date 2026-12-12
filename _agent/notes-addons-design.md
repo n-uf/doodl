@@ -50,8 +50,10 @@ A need that this does not cover is a reason to widen the host by one named thing
 **Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment
 from elsewhere is shown in an open box, also over what was typed and saved there before. Only what is typed and not saved
 yet stays, and is saved over it. Either way the person is told, with one press to take the other text ("Put mine back",
-"Use theirs"). One exception: a text the box had before is an old one coming back (someone moved the note before they had
-the new text), and is written over, once.
+"Use theirs"), and a text of theirs that was replaced is a step of undo, so it is not lost when the message goes. One
+exception: a text typed over here that comes back together with another change of the note (someone picked a colour before
+they had the new text) is an old one that came along, and is written over. Coming back alone, it was meant: someone took
+their words back.
 
 **A place on the page** is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
 counted from `body`. It holds no text and no id of the page, because pointers go to other people many times a second, and

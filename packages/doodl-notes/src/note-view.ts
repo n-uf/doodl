@@ -14,7 +14,7 @@
  * overlay's own key listener, which sees Escape first).
  */
 
-import { commentForm, guardKeys } from "./comment";
+import { changedBesideComment, commentForm, guardKeys } from "./comment";
 import type { CommentField } from "./comment";
 import { el } from "./dom";
 import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
@@ -268,9 +268,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       return form?.typed() ?? false;
     },
     update(next) {
+      const was = note;
       note = next;
       paint();
-      if (form) form.take(next.comment);
+      if (form) form.take(next.comment, changedBesideComment(was, next));
       else show();
     },
     submit() {

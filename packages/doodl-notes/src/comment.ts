@@ -30,6 +30,7 @@
 
 import { gripFor, movable } from "./drag";
 import { el } from "./dom";
+import type { Note } from "./notes";
 import { swatches } from "./palette";
 import { clearOf, isApple, placeNear } from "./ui";
 
@@ -77,8 +78,7 @@ export interface CommentFormOptions {
 export interface CommentField {
   /**
    * Save what is typed now, if it was not saved yet (the box closes, or the page is left). An IME composition that is
-   * not ended is not text yet, so it is not saved, unless `force` (the note or the overlay goes). The same goes for text
-   * that was saved over a change from elsewhere once, and was changed there again (see `take`).
+   * not ended is not text yet, so it is not saved, unless `force` (the note or the overlay goes).
    */
   flush(force?: boolean): void;
   /** What is typed, trimmed. */
@@ -89,11 +89,13 @@ export interface CommentField {
    * The note's comment was changed elsewhere (an add-on). The last one to write wins:
    * - What the person typed and is not saved yet stays in the field, and is saved over the new comment.
    * - What was saved already gives way to it, however long the box stays open: the field shows the new comment.
-   * - Except for a comment this field had before: that is an older text on its way back (someone changed the note's colour
-   *   before they had this one), so what was typed is saved over it. Once: two people with the same field open would go
-   *   on forever. After that it waits for the next key, or for the field to close.
+   * - Except for a text typed over here that comes with another change of the note (`more`): someone changed the note's
+   *   colour before they had the new text, and the old one came along. So what was typed is saved over it. When such a
+   *   text comes back alone, someone meant it (they took their own words back), and it is shown like any other.
+   *
+   * During an IME composition the field is left alone: all this is settled when the composition ends.
    */
-  take(comment: string): void;
+  take(comment: string, more?: boolean): void;
   /** Put the cursor in the field. */
   focus(): void;
   /** The mark moved or was resized: the box goes beside its new place (a box that is not beside a mark does nothing). */
@@ -110,6 +112,15 @@ export function swapText(field: HTMLTextAreaElement, text: string): void {
   field.value = text;
   if (atEnd) field.setSelectionRange(text.length, text.length);
   else field.setSelectionRange(selectionStart, selectionEnd);
+}
+
+/** Is anything else than the comment different between these two states of a note? (The order of the fields says nothing.) */
+export function changedBesideComment(was: Note, now: Note): boolean {
+  const rest = (note: Note): string =>
+    JSON.stringify({ ...note, comment: "" }, (_key, value: unknown) =>
+      typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
+    );
+  return was !== now && rest(was) !== rest(now);
 }
 
 /** How many of the texts a field had are remembered (see `CommentField.take`). */
@@ -143,25 +154,24 @@ export function commentForm(options: CommentFormOptions): CommentField {
   field.setAttribute("aria-describedby", note.id);
 
   const value = (): string => field.value.trim();
-  /** What was handed to `onChange` last (or the field began with): an unchanged field says nothing. */
+  /** The comment the note has, as far as this field knows: what was handed to `onChange` last, or came from elsewhere since. */
   let saved = value();
   let timer: number | undefined;
   let composing = false;
   let typed = false;
-  /** Typed in since the comment was last changed elsewhere. */
-  let typedSince = false;
-  /** The comments the person typed over here. Not one that came from elsewhere while they typed: that one can come again, meant. */
+  /** The comments the person typed over here. */
   const past = new Set<string>();
-  let crossed = false;
+  /** What came from elsewhere during a composition (see `take`). */
+  let held: { comment: string; more: boolean } | undefined;
   const flush = (leaving = false): void => {
     if (timer !== undefined) win.clearTimeout(timer);
     timer = undefined;
     const now = value();
     if (now === saved && !leaving) return;
     if (now !== saved) {
-      if (!crossed) past.add(saved);
-      crossed = false;
-      past.delete(now);
+      // (A composition is saved before its end: what came during it is written over, and the person is told.)
+      settle();
+      past.add(saved);
       if (past.size > PAST_TEXTS) past.delete(past.values().next().value!);
     }
     // (A page that is left tells the caller even when nothing changed: the caller's own save may be waiting.)
@@ -182,48 +192,52 @@ export function commentForm(options: CommentFormOptions): CommentField {
     field.style.height = `${field.scrollHeight + 2}px`;
     inline?.onGrow();
   };
+  /** The comment is `comment` now, changed elsewhere: which text the field has, see `CommentField.take`. */
+  function took(comment: string, more: boolean): void {
+    const theirs = comment.trim();
+    const was = saved;
+    if (theirs === was) return;
+    const mine = value();
+    saved = theirs;
+    if (theirs === mine) return;
+    if (mine !== was || (typed && more && past.has(theirs))) {
+      // (What is in the field differs from what is saved now, so it is saved.)
+      later();
+      options.onElsewhere?.(true, comment);
+      return;
+    }
+    swapText(field, comment);
+    if (inline) grow();
+    if (!typed) return;
+    typed = false;
+    options.onElsewhere?.(false, mine);
+  }
+  function settle(): void {
+    const came = held;
+    held = undefined;
+    if (came) took(came.comment, came.more);
+  }
   field.addEventListener("input", () => {
-    typed = typedSince = true;
+    typed = true;
     if (inline) grow();
     later();
   });
   field.addEventListener("compositionstart", () => (composing = true));
   field.addEventListener("compositionend", () => {
     composing = false;
+    settle();
     later();
   });
   const form = el<HTMLFormElement>(doc, "form", { onsubmit: (event) => event.preventDefault() }, field, note);
   return {
     form,
-    // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.
-    // And with nothing typed since a change from elsewhere, reading the document, as each save does, is no reason to
-    // write over that change: the other person's browser would answer the same way, and so on.)
-    flush: (force = false) => (!force && (composing || (!typedSince && timer === undefined)) ? undefined : flush()),
+    // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.)
+    flush: (force = false) => (!force && composing ? undefined : flush()),
     value,
     typed: () => typed,
-    take(comment) {
-      const theirs = comment.trim();
-      if (theirs === saved) return;
-      const mine = value();
-      const waiting = composing || timer !== undefined;
-      const old = past.has(theirs);
-      saved = theirs;
-      if (theirs === mine) return;
-      if (typed && (waiting || old)) {
-        // (What is in the field differs from what is saved now: the next `flush` saves it.)
-        crossed = !old;
-        if (typedSince) {
-          typedSince = false;
-          later();
-        }
-        if (!old) options.onElsewhere?.(true, comment);
-        return;
-      }
-      swapText(field, comment);
-      if (inline) grow();
-      if (!typed) return;
-      typed = typedSince = false;
-      options.onElsewhere?.(false, mine);
+    take(comment, more = false) {
+      if (composing) held = { comment, more: more || held?.more === true };
+      else took(comment, more);
     },
     focus() {
       field.focus({ preventScroll: true });
