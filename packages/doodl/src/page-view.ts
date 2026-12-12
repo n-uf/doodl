@@ -330,19 +330,32 @@ class PagePolygonController extends PolygonController {
     modifiers: DrawModifiers,
     context: ControllerContext<DrawShape>
   ): ControllerAction<DrawShape> {
+    // A tap with no move before it (a touch) puts the cursor on the click itself; a mouse press
+    // comes after its own moves, so the cursor was already there.
+    const c = this._currentPoint;
+    this._tapCursor = !c || c.x !== point.x || c.y !== point.y;
     this._currentPoint = { ...point };
     return super.onStart(point, style, modifiers, context);
+  }
+
+  /** The cursor is a tap's own click, not a pointer's resting place (until the pointer moves). */
+  private _tapCursor = false;
+
+  override onMove(point: Point, modifiers: DrawModifiers): ControllerAction<DrawShape> {
+    this._tapCursor = false;
+    return super.onMove(point, modifiers);
   }
 
   /**
    * Keep only the first `count` clicks (at least one) and return the preview of
    * what is left. The cursor stays where it was (the pointer's own, for an undo with
-   * the mouse resting), unless `cursorAtLast`: a cancelled touch's cursor is its own
-   * dropped click, so it goes back to the last click that is kept.
+   * the mouse resting), unless `cursorAtLast` or the cursor is a tap's own click: a
+   * cancelled or undone touch's cursor is its own dropped click, so it goes back to the
+   * last click that is kept.
    */
   keepClicks(count: number, cursorAtLast = false): ControllerAction<DrawShape> {
     this._points.length = Math.min(Math.max(count, 1), this._points.length);
-    if (cursorAtLast) this._currentPoint = null;
+    if (cursorAtLast || this._tapCursor) this._currentPoint = null;
     const cursor = this._currentPoint ?? this._points[this._points.length - 1]!;
     return this.onMove(cursor, { shift: false, ctrl: false, alt: false });
   }
