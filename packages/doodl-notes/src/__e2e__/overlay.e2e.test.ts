@@ -460,10 +460,11 @@ for (const dpr of [1, 2]) {
 
     it("adds the note as soon as the mark is drawn, in a box with no buttons: Esc closes it and keeps the note (empty too), the next Esc and Done leave the session", async () => {
       const { page, errors } = await open();
-      const stroke = async () => {
-        await page.mouse.move(300, 300);
+      // (`by`: the next mark does not begin where the last one did: its number is there, and a press on a number is the number's.)
+      const stroke = async (by = 0) => {
+        await page.mouse.move(300 + by, 300 + by);
         await page.mouse.down();
-        await page.mouse.move(420, 360, { steps: 8 });
+        await page.mouse.move(420 + by, 360 + by, { steps: 8 });
         await page.mouse.up();
       };
       await startDrawing(page);
@@ -483,7 +484,7 @@ for (const dpr of [1, 2]) {
       expect(await notes(page)).toHaveLength(1);
 
       // Ctrl+Enter closes the box too.
-      await stroke();
+      await stroke(60);
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       expect(await notes(page)).toHaveLength(2);
       await page.keyboard.press("Control+Enter");
@@ -505,7 +506,7 @@ for (const dpr of [1, 2]) {
 
       // Done with the box open keeps the note, and what was typed in it.
       await startDrawing(page);
-      await stroke();
+      await stroke(200);
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.keyboard.type("Typed, then Done");
       await page.locator('.dock button[data-action="done"]').click();

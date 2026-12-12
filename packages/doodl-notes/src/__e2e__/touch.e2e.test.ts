@@ -151,9 +151,10 @@ describe("a finger during an adding session", () => {
       expect(await page.locator(".comment").count()).toBe(0);
 
       // drawing goes on: the next mark opens its own box, and Esc closes it, keeping that note too
-      await page.mouse.move(40, 90);
+      // (Not from where the first mark began: its number is there, and a press on a number is the number's.)
+      await page.mouse.move(260, 120);
       await page.mouse.down();
-      await page.mouse.move(180, 170, { steps: 8 });
+      await page.mouse.move(400, 200, { steps: 8 });
       await page.mouse.up();
       await waitState(page, "commenting");
       await page.keyboard.press("Escape");
