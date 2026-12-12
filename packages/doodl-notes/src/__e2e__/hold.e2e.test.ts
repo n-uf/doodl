@@ -53,7 +53,7 @@ describe("hold the modifier for Select", () => {
   });
 
   /** `platform`: what the page is told it runs on (the modifier is Meta on a Mac, Control elsewhere). `keys: false` turns the shortcuts off. */
-  async function open(options: { platform?: "Mac" | "Win"; keys?: boolean } = {}) {
+  async function open(options: { platform?: "Mac" | "Win"; keys?: boolean; path?: string } = {}) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
     contexts.push(context);
     await context.addInitScript(
@@ -68,7 +68,7 @@ describe("hold the modifier for Select", () => {
     page.on("pageerror", (error) => errors.push(String(error)));
     // (The fixture has no favicon: that 404 is not the overlay's.)
     page.on("console", (message) => message.type() === "error" && !message.text().includes("404") && errors.push(message.text()));
-    await page.goto(new URL("", tryout.url).href);
+    await page.goto(new URL(options.path ?? "", tryout.url).href);
     await page.waitForFunction(() => (window as W).overlay !== undefined);
     const platform = await page.evaluate(() => navigator.platform);
     const mac = /Mac|iPhone|iPad/.test(platform);
@@ -457,6 +457,169 @@ describe("hold the modifier for Select", () => {
     await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card") === null);
     expect((await notes(page))[0]!.comment).toBe("edited under the hold");
     expect(await state(page)).toBe("drawing");
+    // The box had the focus and has closed: the focus is on the page, and the tool keys work from there.
+    await page.keyboard.press("o");
+    await waitPressed(page, "ellipse");
+  });
+
+  it("the focus stays where it is: a field of the page keeps its caret, and an edit of the page goes on, while the key is held and after", async () => {
+    const { page, mod, errors } = await open({ path: "/inputs.html" });
+    await startAdding(page, "rect");
+    const active = () => page.evaluate(() => document.activeElement?.id);
+    await page.locator("#text").focus();
+    await page.keyboard.type("ab");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.waitForTimeout(250);
+    expect(await active()).toBe("text");
+    await page.keyboard.up(mod);
+    await waitPressed(page, "rect");
+    expect(await active()).toBe("text");
+    await page.keyboard.type("cd");
+    expect(await page.locator("#text").inputValue()).toBe("abcd");
+    // An edit in the page (a contenteditable) is not closed by the key.
+    await page.locator("#editable").focus();
+    await page.keyboard.type("x");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.waitForTimeout(250);
+    await page.keyboard.up(mod);
+    await waitPressed(page, "rect");
+    expect(await active()).toBe("editable");
+    await page.keyboard.type("y");
+    expect(await page.locator("#editable").textContent()).toBe("xy");
+    expect(errors).toEqual([]);
+  });
+
+  it("with the list of notes open and the focus in it, the key up is seen: the tool is back", async () => {
+    const { page, mod } = await open();
+    await addBoxNote(page, "Make it louder");
+    await page.locator('.dock [data-action="done"]').click();
+    await waitState(page, "idle");
+    await page.locator(".dock .notes-list").click();
+    await page.locator(".list").waitFor();
+    await startAdding(page, "rect");
+    expect(await page.locator(".list").count()).toBe(1);
+    await page.locator(".list .pick").first().focus();
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.keyboard.up(mod);
+    await waitPressed(page, "rect");
+  });
+
+  it("a key up that is lost is noticed when the pointer moves with no modifier on it", async () => {
+    const { page, mod } = await open();
+    // (A listener ahead of the overlay's hides every key up of the modifier from it.)
+    await page.evaluate((key) => window.addEventListener("keyup", (event) => event.key === key && event.stopImmediatePropagation(), true), mod);
+    await startAdding(page, "ellipse");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.keyboard.up(mod);
+    await page.waitForTimeout(200);
+    expect(await pressed(page)).toBe("select");
+    await page.mouse.move(600, 300);
+    await page.mouse.move(640, 320);
+    await waitPressed(page, "ellipse");
+  });
+
+  it("a press with the modifier on a number, within the 120 ms, starts the hold and opens its note, as with Select", async () => {
+    const { page, mod } = await open();
+    await addBoxNote(page, "Make it louder");
+    const pin = centre((await pinOf(page).boundingBox())!);
+    await page.keyboard.down(mod);
+    // (No wait: the key alone has not started the hold yet.)
+    await page.mouse.click(pin.x, pin.y);
+    await page.locator(".card").waitFor();
+    expect(await pressed(page)).toBe("select");
+    await page.keyboard.up(mod);
+    await waitPressed(page, "rect");
+  });
+
+  it("Highlight: the key pressed while a text is being selected with the mouse does not drop the selection", async () => {
+    const { page, mod } = await open();
+    await startAdding(page, "highlight");
+    const r = (await page.locator("article p").first().boundingBox())!;
+    await page.mouse.move(r.x + 4, r.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(r.x + 220, r.y + 8, { steps: 6 });
+    await page.keyboard.down(mod);
+    await page.waitForTimeout(350);
+    expect(await pressed(page)).toBe("highlight");
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    expect((await notes(page))[0]!.kind).toBe("highlight");
+    await page.keyboard.up(mod);
+  });
+
+  it("the key let go and pressed again in the middle of a gesture: the hold goes on after it", async () => {
+    const { page, mod } = await open();
+    const c = await addBoxNote(page, "Make it louder");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    const at = topEdge(c);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 40, at.y + 20, { steps: 4 });
+    await page.keyboard.up(mod);
+    await page.keyboard.down(mod);
+    await page.mouse.move(at.x + 80, at.y + 40, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    expect(await pressed(page)).toBe("select");
+    await page.keyboard.up(mod);
+    await waitPressed(page, "rect");
+  });
+
+  it("a press with the modifier that the page would take does not leave it the focus (Highlight: the press is Select's)", async () => {
+    const { page, mac } = await open({ path: "/inputs.html" });
+    await startAdding(page, "highlight");
+    const target = (await page.locator("#role-box").boundingBox())!;
+    const at = centre(target);
+    await cdpDrag(page, at, at, mac ? 4 : 2);
+    await page.waitForTimeout(100);
+    expect(await pressed(page)).toBe("select");
+    expect(await page.evaluate(() => document.activeElement?.id)).not.toBe("role-box");
+  });
+
+  // What the code relies on, each of which can be taken out of it without any other test noticing:
+  it("a key pressed with the modifier is a shortcut, not a Select, even when the modifier is held past the 120 ms", async () => {
+    const { page, mod } = await open();
+    await startAdding(page, "rect");
+    await page.keyboard.down(mod);
+    await page.keyboard.press("c");
+    await page.waitForTimeout(400);
+    expect(await pressed(page)).toBe("rect");
+    await page.keyboard.up(mod);
+  });
+
+  it("a key that comes with no modifier on it ends the hold (the key up was lost)", async () => {
+    const { page, mod } = await open();
+    await startAdding(page, "rect");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, composed: true })));
+    await waitPressed(page, "rect");
+    await page.keyboard.up(mod);
+  });
+
+  it("a press with the modifier on the bar starts no hold", async () => {
+    const { page, mac } = await open();
+    await startAdding(page, "rect");
+    const dot = centre((await page.locator(".dock [data-color]").nth(2).boundingBox())!);
+    await cdpDrag(page, dot, dot, mac ? 4 : 2);
+    await page.waitForTimeout(250);
+    expect(await pressed(page)).toBe("rect");
+  });
+
+  it("picking Select itself while the key is held keeps it after the key is let go", async () => {
+    const { page, mod } = await open();
+    await startAdding(page, "rect");
+    await page.keyboard.down(mod);
+    await waitPressed(page, "select");
+    await page.locator('.dock [data-tool="select"]').click();
+    await page.keyboard.up(mod);
+    await page.waitForTimeout(250);
+    expect(await pressed(page)).toBe("select");
   });
 
   it("a tool picked while the key is held stays: the hold has nothing to give back", async () => {
