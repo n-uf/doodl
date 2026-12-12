@@ -1,0 +1,236 @@
+/**
+ * Add-ons: the one way something that is not in this package works with the notes (`overlay.use(addon)`). An add-on
+ * gets an `AddonHost`: read the notes, hear what the person changed, put in changes from elsewhere, a few menu items,
+ * one chip in the dock and the message line. Nothing else of the overlay is reachable, so the overlay can change
+ * without breaking an add-on, and it knows nothing of what an add-on does.
+ *
+ * The rules:
+ * - **No add-on, no cost.** Without one, no listener is added, no notes are compared and nothing is kept.
+ * - **An add-on is not trusted with the notes' shape.** What it puts in may come from another person's browser, so
+ *   every note goes through `parseNotes`, like a file does; a note that does not read is left out.
+ * - **A change from an add-on is not the person's.** It is saved, but it is no step of their undo history, and the
+ *   add-on that made it does not hear of it again (the other add-ons do).
+ * - **An add-on that throws does not break the notes.** The error goes to the console and the notes go on.
+ */
+
+import type { IconName } from "./icons";
+import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
+import type { Note } from "./notes";
+
+/** Notes that are new or changed, and the ids of notes that are gone. */
+export interface NotesChange {
+  put: readonly Note[];
+  remove: readonly string[];
+}
+
+export interface AddonMenuItem {
+  label: string;
+  run(): void;
+  icon?: IconName;
+  /** A tooltip. */
+  title?: string;
+}
+
+/** A small button in the dock, there for as long as the add-on is doing something the person should know of ("Live 2"). */
+export interface AddonChip {
+  text: string;
+  /** Its name for a screen reader, and its tooltip. */
+  label: string;
+  run(): void;
+}
+
+export interface AddonHost {
+  /**
+   * The payload of a link made for this add-on, `<page>#doodl-<name>=<payload>`, if the page was opened with one. The
+   * overlay has taken it off the address already.
+   */
+  readonly fragment: string | undefined;
+  /** The path whose notes are shown (a single-page app has many). */
+  path(): string;
+  /** The person's own notes of that path, in order. */
+  getNotes(): Note[];
+  /** Put in notes from elsewhere: a known id is replaced, a new one is added in the order of `createdAt`. */
+  applyNotes(change: { put?: readonly unknown[]; remove?: readonly string[] }): void;
+  /** The notes changed, by the person or by another add-on. */
+  onNotes(listener: (change: NotesChange) => void): void;
+  /** The page went to another path, whose notes are shown now. */
+  onPath(listener: () => void): void;
+  /** Run `work` now, or right after the press under way ends: a mark being dragged is not replaced under the pointer. */
+  whenQuiet(work: () => void): void;
+  /** The add-on's items in the dock's menu (an empty list takes them away). */
+  setMenu(items: readonly AddonMenuItem[]): void;
+  /** The add-on's chip in the dock, or none. */
+  setChip(chip: AddonChip | undefined): void;
+  /** Say something in the message line. */
+  notify(message: string, kind?: "info" | "error"): void;
+  /** Copy text to the clipboard. Resolves to whether it was copied. */
+  copy(text: string): Promise<boolean>;
+}
+
+export interface NotesAddon {
+  /** Lower-case letters, digits and dashes: it names the add-on's links (`#doodl-<name>=`). One add-on per name. */
+  name: string;
+  /** Called once. Returns what takes it off again (also run when the overlay is unmounted). */
+  setup(host: AddonHost): (() => void) | void;
+}
+
+/** What the overlay gives the add-ons to work with. */
+export interface AddonsDeps {
+  win: Window;
+  /** The link the page was opened with, if it was one for an add-on. */
+  fragment?: { name: string; payload: string };
+  notes(): readonly Note[];
+  path(): string;
+  merge(change: NotesChange): void;
+  setChips(chips: readonly (AddonChip & { name: string })[]): void;
+  notify(message: string, kind: "info" | "error"): void;
+  copy(text: string): Promise<boolean>;
+}
+
+export interface Addons {
+  use(addon: NotesAddon): () => void;
+  /** The notes may have changed: tell the add-ons what did. */
+  changed(): void;
+  /** The notes of another path are shown now. */
+  pathChanged(): void;
+  menu(): AddonMenuItem[];
+  destroy(): void;
+}
+
+/** A note is refused over this many characters of JSON (a long pen stroke is a few thousand). */
+export const MAX_ADDON_NOTE_CHARS = 200_000;
+
+/** A note from elsewhere, read the way a file's notes are. Undefined when it is not one this version can show. */
+export function readNote(raw: unknown): Note | undefined {
+  try {
+    const text = JSON.stringify(raw);
+    if (text === undefined || text.length > MAX_ADDON_NOTE_CHARS) return undefined;
+    const page = { url: "https://example.invalid/", exportedAt: "1970-01-01T00:00:00.000Z" };
+    const [note] = parseNotes({ format: NOTES_FORMAT, version: NOTES_VERSION, page, notes: [JSON.parse(text)] }).notes;
+    if (!note) return undefined;
+    const { status: _status, ...rest } = note;
+    return rest;
+  } catch {
+    return undefined;
+  }
+}
+
+interface Entry {
+  name: string;
+  notes: ((change: NotesChange) => void)[];
+  paths: (() => void)[];
+  menu: readonly AddonMenuItem[];
+  chip: AddonChip | undefined;
+  off: (() => void) | undefined;
+}
+
+export function createAddons(deps: AddonsDeps): Addons {
+  const { win } = deps;
+  const entries = new Map<string, Entry>();
+  /** The notes as the add-ons know them (notes are never changed in place, so the same object is the same note). */
+  let known = new Map<string, Note>();
+  const look = (): void => {
+    known = new Map(deps.notes().map((note) => [note.id, note]));
+  };
+  const safely = (name: string, run: () => void): void => {
+    try {
+      run();
+    } catch (error) {
+      console.error(`doodl-notes: the add-on "${name}" failed.`, error);
+    }
+  };
+
+  function changed(from?: Entry): void {
+    if (entries.size === 0) return;
+    const was = known;
+    look();
+    const put = [...known.values()].filter((note) => was.get(note.id) !== note);
+    const remove = [...was.keys()].filter((id) => !known.has(id));
+    if (put.length === 0 && remove.length === 0) return;
+    for (const entry of [...entries.values()]) {
+      if (entry !== from) for (const tell of entry.notes) safely(entry.name, () => tell({ put, remove }));
+    }
+  }
+
+  // ── Work that waits for the pointer to be up ──
+  let pressed = false;
+  const waiting: (() => void)[] = [];
+  const press = (): void => void (pressed = true);
+  const release = (): void => {
+    pressed = false;
+    // (After the release is handled: what the press changed is told to the add-ons first.)
+    if (waiting.length) win.setTimeout(() => pressed || waiting.splice(0).forEach((work) => work()), 0);
+  };
+  const watchPointer = (on: boolean): void => {
+    const set = on ? "addEventListener" : "removeEventListener";
+    win[set]("pointerdown", press, true);
+    for (const type of ["pointerup", "pointercancel", "blur"]) win[set](type, release, true);
+  };
+
+  const syncChips = (): void => deps.setChips([...entries.values()].flatMap(({ name, chip }) => (chip ? [{ ...chip, name }] : [])));
+
+  function drop(entry: Entry): void {
+    if (entries.get(entry.name) !== entry) return;
+    entries.delete(entry.name);
+    if (entry.off) safely(entry.name, entry.off);
+    syncChips();
+    if (entries.size === 0) watchPointer(false);
+  }
+
+  return {
+    use(addon) {
+      if (!/^[a-z][a-z0-9-]{0,30}$/.test(addon.name)) throw new Error(`doodl-notes: "${addon.name}" is not an add-on name (lower-case letters, digits and dashes).`);
+      const there = entries.get(addon.name);
+      if (there) return () => drop(there);
+      if (entries.size === 0) {
+        look();
+        watchPointer(true);
+      }
+      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], chip: undefined, off: undefined };
+      entries.set(entry.name, entry);
+      /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
+      const on = (): boolean => entries.get(entry.name) === entry;
+      const host: AddonHost = {
+        fragment: deps.fragment?.name === addon.name ? deps.fragment.payload : undefined,
+        path: deps.path,
+        getNotes: () => [...deps.notes()],
+        applyNotes({ put = [], remove = [] }) {
+          if (!on()) return;
+          const read = put.map(readNote).filter((note): note is Note => note !== undefined);
+          const ids = remove.filter((id) => known.has(id));
+          if (read.length === 0 && ids.length === 0) return;
+          deps.merge({ put: read, remove: ids });
+          changed(entry);
+        },
+        onNotes: (listener) => void entry.notes.push(listener),
+        onPath: (listener) => void entry.paths.push(listener),
+        whenQuiet(work) {
+          const run = (): void => void (on() && safely(entry.name, work));
+          if (pressed) waiting.push(run);
+          else run();
+        },
+        setMenu: (items) => void (entry.menu = items),
+        setChip(chip) {
+          if (!on()) return;
+          entry.chip = chip;
+          syncChips();
+        },
+        notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
+        copy: deps.copy,
+      };
+      safely(entry.name, () => void (entry.off = addon.setup(host) ?? undefined));
+      return () => drop(entry);
+    },
+    changed: () => changed(),
+    pathChanged() {
+      if (entries.size === 0) return;
+      look();
+      for (const entry of [...entries.values()]) for (const tell of entry.paths) safely(entry.name, tell);
+    },
+    menu: () =>
+      [...entries.values()].flatMap((entry) => entry.menu.map((item) => ({ ...item, run: () => safely(entry.name, item.run) }))),
+    destroy() {
+      for (const entry of [...entries.values()]) drop(entry);
+    },
+  };
+}

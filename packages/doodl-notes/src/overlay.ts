@@ -57,8 +57,10 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { dragOn, escapeDrag, nudgeKey } from "./drag";
+import { createAddons } from "./addons";
+import type { NotesAddon, NotesChange } from "./addons";
+import { createHistory, inOrder } from "./history";
 import { watchHold } from "./hold";
-import { createHistory } from "./history";
 import type { Step } from "./history";
 import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./keys";
 import { createNotesLayer } from "./layer";
@@ -82,7 +84,7 @@ import { watchPath } from "./path-watch";
 import { pinOf } from "./scroll";
 import { asCorner, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
-import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
+import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeAddonFragment, takeFragment } from "./share";
 import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, storedText, withoutStatus } from "./storage";
 import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
@@ -138,6 +140,8 @@ export interface MountOptions {
    * typing of a comment (a moment after the last key), with the document as it is then.
    */
   onChange?(doc: NotesDocument): void;
+  /** Add-ons to start with (the same as `overlay.use` for each). */
+  addons?: readonly NotesAddon[];
 }
 
 /**
@@ -193,6 +197,8 @@ export interface NotesOverlay {
    * is kept). The result's `message` is also shown in the overlay. A text that is not a notes file changes nothing.
    */
   importNotes(text: string): ImportResult;
+  /** Add an add-on (see `NotesAddon`). Returns what takes it off again. */
+  use(addon: NotesAddon): () => void;
   /** Write the notes to storage now (autosave does this 500 ms after a change). */
   save(): void;
   unmount(): void;
@@ -325,6 +331,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
   const fragment = takeFragment(win);
+  // (And a link an add-on made: its payload is kept for the add-on.)
+  const addonFragment = takeAddonFragment(win);
 
   // ── The notes of the current path, restored from storage ──
   let path = pagePath(win.location);
@@ -582,6 +590,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     toast.show(message, options);
   }
 
+  // ── Add-ons: what they may do with the notes and the dock (see `addons.ts`; nothing runs until one is used) ──
+  const addons = createAddons({
+    win,
+    ...(addonFragment ? { fragment: addonFragment } : {}),
+    notes: () => notes,
+    path: () => path,
+    merge: (change) => mergeFromAddon(change),
+    setChips: (chips) => !unmounted && dock.setChips(chips),
+    notify: (message, kind) => notify(message, { kind }),
+    copy: (text) => copyText(win, doc, root, text),
+  });
+
   // ── The notes: "Notes (N)" in the dock, and the list it opens (the one place lost notes are told) ──
   /** The notes of a newer kind come from a file: their `comment` can be anything, and only a string is shown. */
   const unsupportedTexts = (): string[] =>
@@ -686,7 +706,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       notes.splice(0, notes.length, ...done.show.filter((note) => !kinds.has(note.id)));
       if (other.length) document_.unsupported = other as unknown as NotesDocument["unsupported"];
       showNotes();
-      options.onChange?.(overlay.getDocument());
+      // (The add-ons too: what another tab of this page changed goes on from here, as this tab's own changes do.)
+      tellChanged();
       reloadMarks();
     }
     lastText = storedText(win, path);
@@ -741,6 +762,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     showNotes();
     if (restoreProblem) notify(restoreProblem, { kind: "error" });
     restoreProblem = undefined;
+    addons.pathChanged();
   }
   /** A path change seen while the comment field was open. */
   let deferredPath: string | undefined;
@@ -810,7 +832,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       record(`import ${merged.added} ${merged.added === 1 ? "note" : "notes"}`, before);
       showNotes();
       scheduleSave();
-      options.onChange?.(overlay.getDocument());
+      tellChanged();
     }
     return { ok: merged.ok, added: merged.added, message: merged.message };
   }
@@ -967,7 +989,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       history.retext(id, old.comment, comment);
       showNotes();
       scheduleSave();
-      options.onChange?.(overlay.getDocument());
+      tellChanged();
       if (viewerId === id) viewer?.update(next);
       if (selCardId === id) selCard?.update(next);
     }
@@ -994,9 +1016,51 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (label) record(`${label} ${index + 1}`, before, edit ? id : undefined);
     showNotes();
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     if (viewerId === id) viewer?.update(next);
     // With Select on, the marks shown are made again from the layer (the colour or the place may have changed).
+    reloadMarks();
+  }
+
+  /** The notes changed: the site (`onChange`) and the add-ons are told. */
+  function tellChanged(): void {
+    options.onChange?.(overlay.getDocument());
+    addons.changed();
+  }
+
+  // ── Add-ons (see `addons.ts`) ──
+  /**
+   * Put in notes an add-on brought from elsewhere. Saved like any change, but not a step: the steps there are take it in
+   * (`history.rebase`), so undoing one's own step does not undo what someone else did meanwhile.
+   */
+  function mergeFromAddon({ put, remove: ids }: NotesChange): void {
+    if (unmounted) return;
+    const known = new Set(notes.map((note) => note.id));
+    const gone = new Set(ids);
+    // (The limit of an import: a page never holds more notes than this, whoever adds them.)
+    let room = MAX_NOTES - notes.length - (document_.unsupported?.length ?? 0);
+    const taken = put.filter((note) => !gone.has(note.id) && (known.has(note.id) || room-- > 0));
+    const fresh = new Map(taken.map((note) => [note.id, note]));
+    const next = inOrder(
+      notes.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
+      taken.filter((note) => !known.has(note.id)),
+    );
+    history.rebase(taken, ids, known);
+    notes.splice(0, notes.length, ...next);
+    scheduleSave();
+    options.onChange?.(overlay.getDocument());
+    // A box that is open on a note that is gone closes; one that is open on a changed note shows it (a comment being
+    // typed stays in its field, and is the last word once it is typed on).
+    if (writing !== undefined && gone.has(writing)) closeWriting();
+    if (viewerId !== undefined && gone.has(viewerId)) {
+      if (state === "viewing") stop();
+      else closeView();
+    } else {
+      const open = viewerId === undefined ? undefined : fresh.get(viewerId);
+      if (open) viewer?.update(open);
+    }
+    if (selCardId !== undefined && gone.has(selCardId)) closeSelCard();
+    showNotes();
     reloadMarks();
   }
 
@@ -1034,7 +1098,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     }
     showNotes();
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     reloadMarks();
   }
   /** `expect`: only if that is still the step to undo (the message's button, after something else was done, does nothing). */
@@ -1081,7 +1145,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const step = record(`delete note ${index + 1}`, before);
     // Saved before the view closes: closing may carry out a route change that waited, and that swaps the notes.
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     if (adding) {
       // (The note was selected with Select: the session goes on without it.)
       closeSelCard();
@@ -1100,7 +1164,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     notes.splice(0);
     const step = record("delete all notes", before);
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     if (adding) {
       // (From the list, while notes are added: the session goes on without them.)
       closeSelCard();
@@ -1389,6 +1453,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       );
     }
     items.push({ label: "Import notes…", icon: "import", name: "import-notes", run: () => openImport() });
+    items.push(...addons.menu().map((item) => ({ icon: "people" as const, ...item, name: "addon" })));
     if (notes.length) items.push({ label: "Delete all notes…", icon: "trash", name: "delete-all", run: () => removeAll() });
     items.push({
       label: "Keyboard shortcuts",
@@ -1587,7 +1652,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       avoid: keepClear,
     });
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     announce(`Note ${notes.length} added`);
   }
 
@@ -1823,7 +1888,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         history.amend(id, fresh);
         showNotes();
         scheduleSave();
-        options.onChange?.(overlay.getDocument());
+        tellChanged();
         reloadMarks();
         commentField?.follow(to);
       } else {
@@ -2171,6 +2236,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return copied;
     },
     importNotes,
+    use: (addon) => (unmounted ? () => {} : addons.use(addon)),
     save() {
       if (unmounted) return;
       flushTyping();
@@ -2181,6 +2247,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (unmounted) return;
       // What is typed in an open box is kept (a composition not ended too).
       flushTyping(true);
+      addons.destroy();
       flushSave();
       unmounted = true;
       win.removeEventListener("storage", onStorage);
@@ -2209,6 +2276,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
   setCurrent(overlay);
   if (fragment !== undefined) void openShared(fragment);
+  for (const addon of options.addons ?? []) addons.use(addon);
   return overlay;
 }
 
