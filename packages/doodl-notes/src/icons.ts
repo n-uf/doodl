@@ -46,6 +46,11 @@ const PARTS = {
   moon: [path("M15.5 11.8A6.3 6.3 0 1 1 8.2 4.5a5 5 0 0 0 7.3 7.3z")],
   // A globe: another site.
   globe: [{ tag: "circle", cx: "10", cy: "10", r: "7" }, path("M3 10h14M10 3c2.4 2 3.5 4.3 3.5 7s-1.1 5-3.5 7c-2.4-2-3.5-4.3-3.5-7s1.1-5 3.5-7z")],
+  // Two people: an add-on's shared session.
+  people: [
+    { tag: "circle", cx: "7.5", cy: "7", r: "2.75" },
+    path("M2.5 16a5 5 0 0 1 10 0M13 4.5a2.75 2.75 0 0 1 0 5M14.5 11.7a5 5 0 0 1 3 4.3"),
+  ],
   // The grip is a half-width icon (10 x 20): 2 x 3 dots.
   grip: [dot(2.5, 4, 1.4), dot(7.5, 4, 1.4), dot(2.5, 10, 1.4), dot(7.5, 10, 1.4), dot(2.5, 16, 1.4), dot(7.5, 16, 1.4)],
 } satisfies Record<string, Part[]>;
