@@ -144,21 +144,22 @@ describe("Doodl keyboard: preventDefault only when acted", () => {
       { id: "a", type: "rect", x: 10, y: 10, width: 50, height: 50, style: doodl.getStyle() } as never,
     ]);
     doodl.select(["a"]);
-    const cancel = vi.spyOn(
-      doodl as unknown as { _cancelCurrentOperation: () => void },
-      "_cancelCurrentOperation"
-    );
+    const shapes = JSON.stringify(doodl.getAllShapes());
+    const fired: string[] = [];
+    for (const event of ["shapesChange", "stateChange", "selectionChange", "historyChange", "toolChange"] as const) {
+      doodl.on(event, () => fired.push(event));
+    }
 
     expect(press(document.body, "Backspace")).toBe(false);
     expect(press(document.body, "Delete")).toBe(false);
     expect(press(document.body, "z", { ctrlKey: true })).toBe(false);
     expect(press(document.body, "y", { ctrlKey: true })).toBe(false);
-    expect(cancel).not.toHaveBeenCalled();
-
-    // Escape still resets the controllers (also in readOnly) but, with no
-    // gesture to cancel, is left to the page and does not touch the selection
+    // Escape, with no gesture to cancel, is left to the page too and does not
+    // touch the selection
     expect(press(document.body, "Escape")).toBe(false);
-    expect(cancel).toHaveBeenCalledTimes(1);
+
+    expect(fired).toEqual([]);
+    expect(JSON.stringify(doodl.getAllShapes())).toBe(shapes);
     expect(doodl.getSelectedIds()).toEqual(["a"]);
   });
 
