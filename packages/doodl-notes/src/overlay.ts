@@ -51,7 +51,7 @@ import { transformShape } from "@n-uf/doodl";
 import type { DrawShape, DrawTool } from "@n-uf/doodl";
 import { createTarget, findAnchorElement, nearestElement } from "./anchor";
 import { openCommentField } from "./comment";
-import type { CommentField } from "./comment";
+import type { CommentBox } from "./comment";
 import { ADD_TOOLS, createDock } from "./dock";
 import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
@@ -354,7 +354,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** What had the focus before adding started: it gets it back when the session ends. */
   let returnFocus: HTMLElement | undefined;
   let menu: Menu | undefined;
-  let commentField: CommentField | undefined;
+  let commentField: CommentBox | undefined;
   /** What `viewing` shows: an open note, or the list of notes. The element to give the focus back to when it closes. */
   let viewer: NoteView | undefined;
   let listPanel: NoteList | undefined;
@@ -1411,10 +1411,31 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       color: colorOf(note),
       title: `Note ${notes.length}`,
       onChange: (comment, leaving) => setComment(note.id, comment, leaving),
+      onColor: (color) => setWritingColor(note.id, color),
     });
     scheduleSave();
     options.onChange?.(overlay.getDocument());
     announce(`Note ${notes.length} added`);
+  }
+
+  /**
+   * A colour picked in the box of the note being written: this note takes it (the mark, the pin, the box's frame, the note's
+   * text), as part of the step that added it (`history.amend`: one Undo takes the note back, one Redo brings it with this
+   * colour and its text), and it is saved. The colour the dock draws the next notes with is not changed.
+   */
+  function setWritingColor(id: string, color: string): void {
+    const index = notes.findIndex((item) => item.id === id);
+    const old = notes[index];
+    if (unmounted || !old || colorOf(old) === color) return;
+    const next = withColor(old, color);
+    notes[index] = next;
+    history.amend(id, next);
+    showNotes();
+    scheduleSave();
+    options.onChange?.(overlay.getDocument());
+    // (The marks on the canvas are made again from the layer, the mark still selected.)
+    reloadMarks();
+    commentField?.recolor(color);
   }
 
   /**

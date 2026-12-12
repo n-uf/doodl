@@ -97,7 +97,12 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    go into the comment, with no tool switching. **The box has no buttons**: what you type is saved as you type (a moment
    after the last key, and at once when the box closes or the page is left), and the field's own Ctrl/Cmd+Z undoes the
    text, which is saved too. Typing is not a step of the history: one Undo takes the note back, with its mark and what
-   was typed in it, and Redo brings both back. The box closes, and the note stays (an empty comment too: it shows as
+   was typed in it, and Redo brings both back. Under the field is **the same row of six colour dots as an open note's
+   box** (Tab reaches them after the field): a press on a dot recolours this note at once (its mark, pin, the box's frame
+   and header dot, and its text when shown) and saves it like the text, without moving the caret or changing what was
+   typed, and without changing the colour the dock draws the next notes with. It is part of the note's add, not a step of
+   its own: one Undo takes the note back and Redo brings it with its last colour (it also works for a highlight and for
+   an empty note); on a closed note a colour change is a step of its own. The box closes, and the note stays (an empty comment too: it shows as
    "(no comment)" in the list, the note's box and the agent brief), with **Escape**, **Ctrl/Cmd+Enter**, or **a click
    outside it** (a click in the dock, in the box, on the mark or on its handles is not outside). Closing puts you back to
    drawing the next one, with the same tool and colour: no need to touch the dock between notes. With a drawing tool, a
