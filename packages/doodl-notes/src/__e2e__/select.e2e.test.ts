@@ -142,7 +142,7 @@ describe("Select, reshaping marks, undo and redo", () => {
   it("lists the tools Select, Highlight, Box, Oval, Pen, then the colours, undo, redo and Done; V picks Select", async () => {
     const { page, errors } = await open();
     await startAdding(page);
-    const names = await page.locator(".dock .group:not([hidden]) > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent));
+    const names = await page.locator(".dock .group:not([hidden]) > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.firstChild?.textContent));
     expect(names.slice(0, 5)).toEqual(["Select", "Highlight", "Box", "Oval", "Pen"]);
     expect(names.slice(-3)).toEqual(["Undo", "Redo", "Done"]);
     expect(await page.locator(".dock .swatches button").count()).toBe(6);
@@ -151,7 +151,9 @@ describe("Select, reshaping marks, undo and redo", () => {
     ]);
 
     const select = page.locator('.dock [data-tool="select"]');
-    expect(await select.getAttribute("title")).toBe("Select (V)");
+    // (The key is written under the icon, so the tooltip is the name.)
+    expect(await select.getAttribute("title")).toBe("Select");
+    expect(await select.locator(".key").textContent()).toBe("V");
     expect(await select.getAttribute("aria-keyshortcuts")).toBe("V");
     expect(await select.getAttribute("aria-label")).toBe("Select");
     // (A new session starts with the pen, as before.)
@@ -631,7 +633,8 @@ describe("Select, reshaping marks, undo and redo", () => {
     await waitState(page, "idle");
     expect((await notes(page)).length).toBe(2);
     expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 2");
-    expect(await undo(page).getAttribute("title")).toBe("Undo: add note 2");
+    // (The idle bar's tooltip carries the key: at rest it is not written under the icon.)
+    expect(await undo(page).getAttribute("title")).toMatch(/^Undo: add note 2 \((⌘Z|Ctrl\+Z)\)$/);
     expect(await disabled(redo(page))).toBe(true);
 
     await undo(page).click();
