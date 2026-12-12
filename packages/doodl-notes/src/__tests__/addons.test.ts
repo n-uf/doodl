@@ -114,11 +114,11 @@ describe("createAddons", () => {
   it("gives a link's payload to the add-on it is for, and takes one add-on per name", () => {
     const { addons, use } = setup();
     const first = use("one");
-    expect(first.host.fragment).toBe("xyz");
+    expect(first.host.linkPayload).toBe("xyz");
     // (Once: not again when it is taken off and put on again.)
     first.off();
-    expect(use("one").host.fragment).toBeUndefined();
-    expect(use("two").host.fragment).toBeUndefined();
+    expect(use("one").host.linkPayload).toBeUndefined();
+    expect(use("two").host.linkPayload).toBeUndefined();
     const again = vi.fn();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const off = addons.use({ name: "one", setup: again });
@@ -197,6 +197,38 @@ describe("createAddons", () => {
     host.whenQuiet(work);
     expect(merged).toEqual([]);
     expect(work).toHaveBeenCalledOnce();
+  });
+
+  it("goes on when a release was never told: the pointer moves with no button down", () => {
+    const { listeners, use } = setup();
+    const { host } = use("one");
+    const work = vi.fn();
+    expect(listeners.has("pointermove")).toBe(false);
+    listeners.get("pointerdown")!({ button: 0 });
+    host.whenQuiet(work);
+    listeners.get("pointermove")!({ buttons: 1 });
+    expect(work).not.toHaveBeenCalled();
+    listeners.get("pointermove")!({ buttons: 0 });
+    expect(work).toHaveBeenCalledOnce();
+    expect(listeners.has("pointermove")).toBe(false);
+  });
+});
+
+describe("the site", () => {
+  it("is told of an add-on's change after the add-ons are, and an error of its own stays its own", () => {
+    const { deps, use } = setup();
+    const one = use("one");
+    const two = use("two");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const tellSite = vi.mocked(deps.tellSite).mockImplementation(() => {
+      expect(two.heard).toHaveLength(1);
+      throw new Error("the site's");
+    });
+    expect(() => one.host.applyNotes({ put: [note("c")] })).not.toThrow();
+    expect(tellSite).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledOnce();
+    expect(error.mock.calls[0]!.join(" ")).toContain("the site's");
+    error.mockRestore();
   });
 });
 
