@@ -165,12 +165,12 @@ describe("the dock and the adding session", () => {
     await waitState(page, "commenting");
     await page.keyboard.type("A draft");
 
-    // First Esc: the mark is dropped and the session goes on, ready for the next mark.
+    // First Esc: the box closes, the note stays with what was typed, and the session goes on, ready for the next mark.
     await page.keyboard.press("Escape");
     await waitState(page, "drawing");
     expect(await adding(page)).toBe(true);
     expect(await page.locator(".comment").count()).toBe(0);
-    expect(await notes(page)).toEqual([]);
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["A draft"]);
     expect(await pressed(page, "freehand")).toBe("true");
 
     // Second Esc: the session ends, and the dock is the idle bar again.
@@ -180,11 +180,12 @@ describe("the dock and the adding session", () => {
     expect(await page.locator(".dock .launcher").isVisible()).toBe(true);
 
     // The menu is a level of its own: Esc closes it and nothing else.
-    await page.locator(".dock .more").click();
+    // (There is a note now, so the menu opens from the hand-off button.)
+    await page.locator(".dock .handoff").click();
     expect(await page.locator(".menu").isVisible()).toBe(true);
     await page.keyboard.press("Escape");
     expect(await page.locator(".menu").count()).toBe(0);
-    expect(await dockFocus(page)).toBe("button.quiet more");
+    expect(await dockFocus(page)).toBe("button.quiet handoff");
     expect(errors).toEqual([]);
   });
 
@@ -490,7 +491,7 @@ describe("the dock and the adding session", () => {
     expect(await count.getAttribute("aria-label")).toBe("1 note, 1 not found");
   });
 
-  it("ends the session the same way with Done and with the toggle key: a typed comment is kept as a note, an empty one is dropped", async () => {
+  it("ends the session the same way with Done and with the toggle key: the note is kept with what was typed, an empty one too", async () => {
     const { page, errors } = await open();
     const comment = async (text: string) => {
       await page.keyboard.press("Alt+Shift+D");
@@ -516,16 +517,16 @@ describe("the dock and the adding session", () => {
     await comment("");
     await page.locator(".dock .done").click();
     await waitState(page, "idle");
-    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done"]);
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", ""]);
 
     await comment("Kept by the key");
     await toggleFromPage();
-    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "Kept by the key"]);
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "", "Kept by the key"]);
     expect(await adding(page)).toBe(false);
 
     await comment("");
     await toggleFromPage();
-    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "Kept by the key"]);
+    expect((await notes(page)).map((note) => note.comment)).toEqual(["Kept by Done", "", "Kept by the key", ""]);
     expect(await page.locator(".comment").count()).toBe(0);
     expect(errors).toEqual([]);
   });

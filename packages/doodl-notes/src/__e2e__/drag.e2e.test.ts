@@ -780,7 +780,7 @@ describe("dragging", () => {
       expect(await pinOf(page)).toBeUndefined();
       near((await pinAt(page)).x, 0, 1);
       // An ordinary click opens it too.
-      await page.locator(".card .primary").click();
+      await page.keyboard.press("Escape");
       await badge(page).click();
       await page.locator(".card").waitFor();
       expect(errors).toEqual([]);
@@ -957,7 +957,7 @@ describe("dragging", () => {
       expect(errors).toEqual([]);
     });
 
-    it("never starts a drag from the comment text, a field or a button: a press in the field selects text, and Discard is a click", async () => {
+    it("never starts a drag from the comment text or a field: a press in the field selects text", async () => {
       const { page, errors } = await open();
       await page.locator(".dock .launcher").click();
       await waitState(page, "drawing");
@@ -970,9 +970,6 @@ describe("dragging", () => {
       await dragTo(page, { x: field.x + 10, y: field.y + 10, width: 0, height: 0 }, { x: field.x + 150, y: field.y + 10 });
       expect(await box(comment)).toEqual(before);
       expect(await comment.locator("textarea").evaluate((t: HTMLTextAreaElement) => t.selectionEnd - t.selectionStart)).toBeGreaterThan(3);
-      const discard = await box(comment.locator(".quiet"));
-      await dragTo(page, discard, { x: discard.x - 200, y: discard.y - 100 });
-      expect(await box(comment)).toEqual(before);
       expect(errors).toEqual([]);
     });
 
@@ -1025,7 +1022,7 @@ describe("dragging", () => {
       await page.mouse.up();
       expect(await card.count()).toBe(1);
       // Close and reopen: beside the pin again (the move is not stored).
-      await card.locator(".primary").click();
+      await page.keyboard.press("Escape");
       await page.locator('.badge[aria-label="Open note 1"]').click();
       const reopened = await box(page.locator(".card"));
       near(reopened.x, before.x, 2);
