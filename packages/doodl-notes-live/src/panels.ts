@@ -44,12 +44,15 @@ function card({ lead, fine, name, yes, no, onYes, onNo }: CardOptions): HTMLElem
   return form;
 }
 
-const DIRECT = "No account, and the notes are on no server. The people in the session, and the public servers that connect you to them, see your IP address.";
+/** For the connection of `room.ts`, with the public relays or a site's own. */
+export const DIRECT = "No account, and the notes are on no server. The people in the session, and the servers that connect you to them, see your IP address.";
+/** For another one, of which this package knows nothing. */
+export const OTHER_WAY = "This site connects you to the others in its own way, so it may see the notes and your IP address.";
 
-export const startCard = (name: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
+export const startCard = (name: string, fine: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
     lead: "Send a link, and whoever opens it joins you here. You can all add and change the notes on this page, and see each other's pointers and clicks, and who has the page in front of them.",
-    fine: DIRECT,
+    fine,
     name,
     yes: "Start and copy link",
     no: "Cancel",
@@ -57,10 +60,10 @@ export const startCard = (name: string, onYes: (name: string) => void, onNo: () 
     onNo,
   });
 
-export const joinCard = (from: string | undefined, name: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
+export const joinCard = (from: string | undefined, name: string, fine: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
     lead: `${from ? `${from} invites you` : "You are invited"} to work on this page together. You can all add and change notes, and will see each other's pointers and clicks, and who has the page in front of them. Notes you already have here stay with you.`,
-    fine: DIRECT,
+    fine,
     name,
     yes: "Join",
     no: "Not now",

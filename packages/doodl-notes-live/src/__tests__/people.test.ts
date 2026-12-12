@@ -111,7 +111,11 @@ describe("what is remembered", () => {
     expect(recall([], other)).toBeUndefined();
     forgetKeys(other);
     expect(recall([], room)?.secret).toBe("s");
+    // (Another tab, which does not have the host's key, leaves it to the one that has.)
+    remember({ key: room, path: "/", page, me, copies: [], entries: [] }, []);
     forgetKeys(room);
+    expect(recall([], room)?.secret).toBe("s");
+    forgetKeys(room, "s");
     expect(recall([])).toBeUndefined();
     expect(recall([], room)).toMatchObject({ key: room, me: { id: "me" } });
     expect(recall([], room)?.secret).toBeUndefined();

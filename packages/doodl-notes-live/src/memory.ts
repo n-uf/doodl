@@ -145,15 +145,49 @@ export function remember({ key, path, page, me, secret, copies, entries }: ToRem
     const here = shown.get(id);
     return here ? [[id, clock, print(here)]] : [];
   });
-  const { id, name, color, host, since } = me;
-  const site: Saved = { at: Date.now(), room: key.id, path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), copies: [...copies].filter((copy) => shown.has(copy)), clocks };
-  stores().forEach((store, at) => {
+  write(key, { at: Date.now(), room: key.id, path, page, me: pick(me), copies: [...copies].filter((copy) => shown.has(copy)), clocks }, secret);
+}
+const pick = ({ id, name, color, host, since }: Saved["me"]): Saved["me"] => ({ id, name, color, host, since });
+
+/** What the store has, as it is. Undefined when that is nothing, or not readable. */
+function savedIn(store: Storage | undefined): Partial<Saved> | undefined {
+  try {
+    return (JSON.parse(store?.getItem(SESSION_KEY) ?? "null") as Partial<Saved> | null) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** The host's key of this room, if the site has it: another tab may have made the room. */
+export function secretOf({ id }: RoomKey): string | undefined {
+  const site = savedIn(stores()[1]);
+  return site?.room === id && typeof site.secret === "string" ? site.secret : undefined;
+}
+
+function write(key: RoomKey, saved: Saved, secret: string | undefined, only: readonly Storage[] = stores()): void {
+  const [tab] = stores();
+  // (A tab without the host's key does not take it away from one that has it.)
+  const held = secret ?? secretOf(key);
+  for (const store of only) {
+    const kept = store === tab ? secret : held;
     try {
-      store.setItem(SESSION_KEY, JSON.stringify(at === 0 ? ({ ...site, key: key.key } satisfies Saved) : site));
+      store.setItem(SESSION_KEY, JSON.stringify({ ...saved, ...(kept ? { secret: kept } : {}), ...(store === tab ? { key: key.key } : {}) } satisfies Saved));
     } catch {
       // Full: a reload leaves the session.
     }
-  });
+  }
+}
+
+/**
+ * The session went on in another room while the person is on another path: the notes are not at hand, so the clocks stay
+ * as they were, and the rest is written now. Without it a reload would go back to the room that was left.
+ */
+export function rememberMove(from: RoomKey, { key, me, secret }: Pick<ToRemember, "key" | "me" | "secret">): void {
+  for (const store of stores()) {
+    const was = savedIn(store);
+    if (was?.room !== from.id) continue;
+    const { secret: _old, key: _key, ...rest } = was as Saved;
+    write(key, { ...rest, at: Date.now(), room: key.id, me: pick(me) }, secret, [store]);
+  }
 }
 
 /** A session nothing happened in for this long is forgotten, with its keys. */
@@ -195,12 +229,14 @@ export function recall(notes: readonly Note[], link?: RoomKey): Remembered | und
 
 /**
  * The person left: a reload does not go back in, and the keys are gone. The site still knows who they were and what they
- * shared, for someone who opens the link again. (Only if it is this session: another tab may be in another one.)
+ * shared, for someone who opens the link again. (Only if it is this session: another tab may be in another one. And the
+ * host's key goes only from the tab that has it, `own`: another tab may be the host's still.)
  */
-export function forgetKeys({ id }: RoomKey): void {
+export function forgetKeys({ id }: RoomKey, own?: string): void {
   const [tab, site] = stores();
   try {
     tab?.removeItem(SESSION_KEY);
+    if (own === undefined) return;
     const { secret, ...rest } = JSON.parse(site?.getItem(SESSION_KEY) ?? "{}") as Partial<Saved>;
     if (secret !== undefined && rest.room === id) site!.setItem(SESSION_KEY, JSON.stringify(rest));
   } catch {

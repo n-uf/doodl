@@ -29,10 +29,13 @@ for (const name of ["digest", "generateKey", "exportKey", "importKey", "sign", "
 const quiet = async (): Promise<void> => {
   for (let still = 0; still < 5; still = busy ? 0 : still + 1) await new Promise((done) => tick(done, 0));
 };
+/** (In steps: what is signed in the middle takes no made-up time.) */
 const settle = async (ms = 300): Promise<void> => {
   await quiet();
-  await vi.advanceTimersByTimeAsync(ms);
-  await quiet();
+  for (let left = ms; left > 0; left -= 500) {
+    await vi.advanceTimersByTimeAsync(Math.min(left, 500));
+    await quiet();
+  }
 };
 const tab = (name: string): Tab => {
   const made = new Tab(name);
@@ -81,7 +84,7 @@ describe("before a session", () => {
     const cat = tab("cat");
     load(cat, "/a", link);
     expect(cat.panel!.content.textContent).toContain("ann invites you");
-    expect(cat.panel!.content.textContent).toMatch(/people in the session, and the public servers .* see your IP address/);
+    expect(cat.panel!.content.textContent).toContain("your IP address");
     cat.pick("Not now");
     await settle();
     expect(net.asked).toBe(asked);
@@ -101,9 +104,23 @@ describe("before a session", () => {
     const ann = tab("ann");
     load(ann);
     ann.press();
-    expect(ann.panel!.content.textContent).toContain("see your IP address");
+    expect(ann.panel!.content.textContent).toContain("IP address");
     expect(ann.panel!.content.textContent).toContain("pointers and clicks, and who has the page in front of them");
     expect(net.asked).toBe(0);
+  });
+
+  it("it says that the notes are on no server only where this package connects the browsers itself", () => {
+    const connect = net.connect({ name: "x", run: (work) => work() });
+    const says = (options: Parameters<typeof live>[0]): string => {
+      const ann = tab("ann");
+      ann.load(live(options));
+      ann.press();
+      return ann.panel!.content.textContent!;
+    };
+    expect(says({})).toContain("the notes are on no server");
+    expect(says({ relays: ["wss://relay.test"] })).not.toContain("public");
+    expect(says({ connect })).not.toContain("on no server");
+    expect(says({ connect, privacy: "Our server keeps them for a day." })).toContain("Our server keeps them for a day.");
   });
 
   it("an invitation that was not answered is still there after a reload, until Join or Not now", async () => {
@@ -375,11 +392,12 @@ describe("guests", () => {
   });
 });
 
+const remove = (of: Tab, name: string): void => {
+  people(of);
+  of.run(() => of.panel!.content.querySelector<HTMLElement>(`[aria-label="Remove ${name}"]`)!.click());
+};
+
 describe("removing someone", () => {
-  const remove = (of: Tab, name: string): void => {
-    people(of);
-    of.run(() => of.panel!.content.querySelector<HTMLElement>(`[aria-label="Remove ${name}"]`)!.click());
-  };
   const canRemove = (of: Tab): boolean => (people(of), of.panel!.content.querySelector(".live-remove") !== null);
 
   it("is the host's: the others go on without the one who was removed, who gets nothing more and cannot come back", async () => {
@@ -436,6 +454,8 @@ describe("removing someone", () => {
     ann.pick("Copy link");
     await settle();
     await join(cat, ann.copied.at(-1)!);
+    // (The connection they had before is waited for, as after any move.)
+    await settle(30_000);
     expect(people(ann)).toEqual(["ann", "cat"]);
     expect(cat.comments()).toEqual({ one: "1", two: "2" });
     expect(ann.comments()).toEqual({ one: "1", two: "2" });
@@ -459,18 +479,125 @@ describe("removing someone", () => {
     const { ann, bob, link } = await two();
     net.inject({ v: 1, me: { id: "s", name: "S", color: 1, host: true, since: 1, away: false } });
     const asked = net.asked;
-    const to = { id: "A".repeat(22), key: "b".repeat(43), without: "ann" };
+    const to = { id: "A".repeat(22), key: "b".repeat(43), without: ["ann"] };
     // (A key pair of one's own signs well, but it is not the one of this room.)
     const { secret } = await makeRoom();
     const room = readInvite(link.split("#doodl-live=")[1])!.key;
-    const me = (JSON.parse(bob.session.get(SESSION_KEY)!) as { me: { id: string } }).me.id;
-    for (const signed of [{}, { by: "", sign: "" }, { by: 1, sign: {} }, await signAs(secret, room, ["move", to.id, to.key, to.without])]) net.inject({ v: 1, move: { ...to, ...signed } });
-    for (const removed of [true, {}, await signAs(secret, room, ["removed", me])]) net.inject({ v: 1, removed });
+    for (const signed of [{}, { by: "", sign: "" }, { by: 1, sign: {} }, await signAs(secret, room, ["move", to.id, to.key, ...to.without])]) net.inject({ v: 1, move: { ...to, ...signed } });
+    for (const removed of [true, {}, await signAs(secret, room, ["removed", "bob"])]) net.inject({ v: 1, removed });
     for (const ended of [true, {}, await signAs(secret, room, ["ended"])]) net.inject({ v: 1, ended });
     await settle();
     expect(net.asked).toBe(asked);
     expect(people(bob)).toContain("ann");
     expect(people(ann)).toContain("bob");
+  });
+
+  /** Someone who says they are bob, by bob's id. */
+  const idOf = (of: Tab): string => (JSON.parse(of.session.get(SESSION_KEY)!) as { me: { id: string } }).me.id;
+  const words = (heard: Record<string, unknown>[]): string[] => heard.flatMap((message) => Object.keys(message)).filter((key) => ["move", "removed", "ended"].includes(key));
+
+  it("is of a connection: someone who says they are another does not take them along", async () => {
+    const { ann, bob, link } = await two();
+    const mal = net.stranger("mal", keyOf(link), { v: 1, me: said(idOf(bob), { name: "mal" }) });
+    await settle();
+    remove(ann, "mal");
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "bob"]);
+    expect(people(bob)).toEqual(["bob", "ann"]);
+    expect(words(mal.heard)).toEqual(["removed"]);
+  });
+
+  it("holds for someone who takes another id and name right after the press, or opens a second window", async () => {
+    const { ann, link } = await two();
+    const mal = net.stranger("mal", keyOf(link), { v: 1, me: said("mal") });
+    await settle();
+    remove(ann, "mal");
+    mal.say({ v: 1, me: said("other") });
+    const second = net.stranger("mal-2", keyOf(link), { v: 1, me: said("second") });
+    await settle(1500);
+    expect(words(mal.heard)).toEqual(["removed"]);
+    expect(words(second.heard)).toEqual(["ended"]);
+    expect(people(ann)).toEqual(["ann", "bob"]);
+  });
+
+  it("of two, one right after the other: everyone else is over, however slow the network", async () => {
+    const { ann, bob, link } = await two();
+    const [cat, dan] = [tab("cat"), tab("dan")];
+    for (const one of [cat, dan]) await join(one, link);
+    net.slow = (name) => ({ ann: 400, cat: 4000, dan: 2000 })[name] ?? 0;
+    remove(ann, "bob");
+    await settle(700);
+    remove(ann, "dan");
+    await settle();
+    // (They wait for cat.)
+    expect(about(ann, "dan")).toBe("Removing");
+    await settle(12_000);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    for (const one of [bob, dan]) {
+      expect(one.said.at(-1)).toContain("removed you");
+      expect(one.button!.text).toBe("Live");
+    }
+    cat.edit({ put: [note("one", "after both")] });
+    await settle();
+    expect([ann, bob, dan].map((one) => one.comments().one)).toEqual(["after both", "1", "1"]);
+  });
+
+  it("does not wait forever for someone who does not come, and they are still told where to go when they do", async () => {
+    const { ann, bob, link } = await two();
+    const [cat, dan] = [tab("cat"), tab("dan")];
+    for (const one of [cat, dan]) await join(one, link);
+    net.slow = (name) => (name === "cat" ? 45_000 : 0);
+    remove(ann, "bob");
+    await settle(1000);
+    remove(ann, "dan");
+    await settle(28_000);
+    expect(about(ann, "dan")).toBe("Removing");
+    await settle(3000);
+    expect(dan.said.at(-1)).toContain("removed you");
+    expect(people(ann)).toEqual(["ann"]);
+    // Cat comes to the second room when everyone has gone on to the third.
+    net.slow = () => 0;
+    await settle(20_000);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(bob.button!.text).toBe("Live");
+  });
+
+  it("while the host's own connection is gone: the others follow when it is back", async () => {
+    const { ann, bob, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    net.cut("ann");
+    await settle(1000);
+    remove(ann, "bob");
+    await settle(1000);
+    net.heal("ann");
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    expect(bob.said.at(-1)).toContain("removed you");
+  });
+
+  it("from another path: a reload goes to the new room, not to the one that was left", async () => {
+    const { ann, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    ann.route("/b");
+    cat.route("/b");
+    await settle();
+    remove(ann, "bob");
+    await settle(1500);
+    const bob = net.stranger("bob-again", keyOf(link), { v: 1, me: said("bob") });
+    for (const one of [ann, cat]) load(one, "/a");
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    ann.edit({ put: [note("one", "after the removal")] });
+    await settle();
+    expect(cat.comments().one).toBe("after the removal");
+    expect(JSON.stringify(bob.heard)).not.toContain("after the removal");
+    // (And ann is the host there.)
+    expect([ann, cat].map(canRemove)).toEqual([true, false]);
   });
 
   it("what the host signed holds for its room, its words and nothing else", async () => {
@@ -482,6 +609,75 @@ describe("removing someone", () => {
     expect(await saidByHost({ ...signed, by: other.secret.split(".")[0] }, mine.key, ["removed", "bob"])).toBe(false);
     expect(await saidByHost({ ...signed, sign: "%%" }, mine.key, ["removed", "bob"])).toBe(false);
   });
+});
+
+describe("the host", () => {
+  const isHost = (of: Tab, name: string): boolean => about(of, name)!.includes("Host");
+
+  it("is the one connection that can prove it, and stays the host under another name", async () => {
+    const { ann, bob, link } = await two();
+    const eve = net.stranger("eve", keyOf(link), { v: 1, me: said("eve"), entries: [] });
+    await settle();
+    const proof = eve.heard.find((message) => message.host)!.host;
+    eve.say({ v: 1, host: proof });
+    await settle();
+    expect([isHost(bob, "ann"), isHost(bob, "eve")]).toEqual([true, false]);
+    people(ann);
+    ann.run(() => {
+      const field = ann.panel!.content.querySelector("input")!;
+      field.value = "Anna";
+      field.dispatchEvent(new Event("input"));
+    });
+    await settle();
+    expect(isHost(bob, "Anna")).toBe(true);
+  });
+
+  it("keeps their key when the connection does not load, and when another tab of theirs is in the session or leaves it", async () => {
+    const { ann, link } = await two();
+    const secret = (of: Tab): unknown => (JSON.parse(of.local.get(SESSION_KEY)!) as { secret?: string }).secret;
+    const had = secret(ann);
+    vi.spyOn(console, "error").mockImplementationOnce(() => undefined);
+    ann.load(live({ connect: () => Promise.reject(new Error("offline")) }));
+    await settle();
+    expect(ann.said.at(-1)).toContain("Could not start");
+    expect(secret(ann)).toBe(had);
+    load(ann);
+    await settle();
+    // The second tab has the site's storage in common, and came by the new link: it is not the one who made that room.
+    remove(ann, "bob");
+    await settle(1500);
+    people(ann);
+    ann.pick("Copy link");
+    await settle();
+    const other = tab("other");
+    other.local = ann.local;
+    await join(other, ann.copied.at(-1)!);
+    const now = secret(ann);
+    expect(now).toBeDefined();
+    remove(ann, "other");
+    await settle(1500);
+    expect(secret(ann)).toBeDefined();
+    load(ann);
+    await settle();
+    expect(people(ann)[0]).toBe("ann");
+    expect(link).not.toBe(ann.copied.at(-1));
+  });
+});
+
+it("a note the page cannot show is not passed on", async () => {
+  const { ann, bob } = await two();
+  bob.cannotShow = ({ comment }) => comment === "odd";
+  ann.edit({ put: [note("one", "odd"), note("new", "odd")] });
+  await settle();
+  expect(bob.comments()).toEqual({ one: "1", two: "2" });
+  ann.close();
+  await settle(9000);
+  const cat = tab("cat");
+  people(bob);
+  bob.pick("Copy link");
+  await settle();
+  await join(cat, bob.copied.at(-1)!);
+  expect(cat.comments()).toEqual({ one: "1", two: "2" });
 });
 
 describe("pointers", () => {

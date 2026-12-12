@@ -18,6 +18,7 @@
  */
 
 import type { NotesAddon } from "@n-uf/doodl-notes";
+import { DIRECT, OTHER_WAY } from "./panels";
 import type { Connect, PeerOptions } from "./room";
 import { setupLive } from "./session";
 
@@ -26,9 +27,15 @@ export type { Connect, PeerOptions, Room, RoomEvents, RoomKey } from "./room";
 export interface LiveOptions extends PeerOptions {
   /** Another way to connect the browsers (a relay server of your own). Default: peer to peer, see `room.ts`. */
   connect?: Connect;
+  /**
+   * What the cards tell people, before anything connects, of who sees the notes and their IP address. Default: what holds
+   * for the connection peer to peer, and with `connect` that the site may see both.
+   */
+  privacy?: string;
 }
 
 export function live(options: LiveOptions = {}): NotesAddon {
   const connect: Connect = options.connect ?? (async (key, events) => (await import("./room")).connectPeers(options, key, events));
-  return { name: "live", setup: (host) => setupLive(host, connect) };
+  const privacy = options.privacy ?? (options.connect ? OTHER_WAY : DIRECT);
+  return { name: "live", setup: (host) => setupLive(host, connect, privacy) };
 }
