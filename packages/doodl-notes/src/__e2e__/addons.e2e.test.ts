@@ -23,8 +23,8 @@ afterAll(async () => {
   await tryout?.close();
 });
 
-/** A page with an add-on on it, and a note just drawn around a button: its box is open. */
-async function drawn() {
+/** A page with an add-on on it, and a note just drawn around a button with this tool: its box is open. */
+async function drawn(tool = "rect") {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -46,11 +46,13 @@ async function drawn() {
   await target.scrollIntoViewIfNeeded();
   await page.keyboard.press("Alt+Shift+D");
   await page.waitForFunction(() => (window as any).overlay.state === "drawing");
-  await page.locator('.dock [data-tool="rect"]').click();
+  await page.locator(`.dock [data-tool="${tool}"]`).click();
   const at = (await target.boundingBox())!;
+  const corners = [[-12, -12], [at.width + 12, -12], [at.width + 12, at.height + 12]] as const;
   await page.mouse.move(at.x - 12, at.y - 12);
   await page.mouse.down();
-  await page.mouse.move(at.x + at.width + 12, at.y + at.height + 12, { steps: 8 });
+  // (A pen goes along the top and the right side, so it has a line to take hold of.)
+  for (const [x, y] of tool === "freehand" ? corners : corners.slice(2)) await page.mouse.move(at.x + x, at.y + y, { steps: 8 });
   await page.mouse.up();
   await page.waitForFunction(() => (window as any).overlay.state === "commenting");
   return { page, errors, last };
@@ -171,6 +173,67 @@ it("hold the modifier for Select, and a change from elsewhere: a mark in the han
   expect(errors).toEqual([]);
   await page.close();
 });
+
+for (const tool of ["freehand", "rect", "ellipse"]) {
+  it(`with ${tool} on, the mark in the hand stays there when its note changes elsewhere, also in the middle of a drag`, async () => {
+    const { page, errors } = await drawn(tool);
+    /** The notes' colours, and where the first one's pin is. */
+    const colors = () => page.evaluate(() => (window as any).host.getNotes().map((note: any) => note.color) as string[]);
+    const pin = async () => (await page.locator(".badge").first().boundingBox())!;
+    const recolor = (color: string) =>
+      page.evaluate((color) => {
+        const { host } = window as any;
+        host.whenQuiet(() => host.applyNotes({ put: [{ ...JSON.parse(JSON.stringify(host.getNotes()[0])), color }] }));
+      }, color);
+    /** The mark is in the hand, the box is open, and the tool is still the one that drew it. */
+    const inHand = async (): Promise<void> => {
+      expect(await page.evaluate(() => (window as any).overlay.state)).toBe("commenting");
+      expect(await page.locator(".note.hand").count()).toBe(1);
+      expect(await page.locator(`.dock [data-tool="${tool}"][aria-pressed="true"]`).count()).toBe(1);
+    };
+    /** A drag by (40, 20); `halfway` happens with the button down. */
+    const target = (await page.locator('[data-testid="free-cta"]').boundingBox())!;
+    const drag = async (from: { x: number; y: number }, halfway?: () => Promise<void>): Promise<void> => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
+      await halfway?.();
+      await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
+      await page.mouse.up();
+    };
+    // (On the line at the top, a quarter of the way: in the middle is a handle, which resizes. An oval has no line there,
+    // and is taken from inside its frame.)
+    const line = { x: target.x + target.width / 4, y: tool === "ellipse" ? target.y + target.height / 2 : target.y - 12 };
+
+    // At rest, and then in the middle of a drag: the change waits for the release, and both are kept.
+    await recolor("#0000aa");
+    await expect.poll(async () => (await colors())[0]).toBe("#0000aa");
+    await inHand();
+    const was = await pin();
+    await drag(line, async () => {
+      await recolor("#00aa00");
+      expect((await colors())[0]).toBe("#0000aa");
+    });
+    await expect.poll(async () => (await colors())[0]).toBe("#00aa00");
+    await inHand();
+    await expect.poll(async () => Math.abs((await pin()).x - was.x - 40)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await pin()).y - was.y - 20)).toBeLessThanOrEqual(2);
+    expect((await colors()).length).toBe(1);
+
+    // It can be moved again, and a press away from it draws the next mark with the same tool.
+    await drag({ x: line.x + 40, y: line.y + 20 });
+    await expect.poll(async () => Math.abs((await pin()).x - was.x - 80)).toBeLessThanOrEqual(2);
+    expect((await colors()).length).toBe(1);
+    await page.mouse.move(target.x - 60, target.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 10, target.y + 170, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await colors()).length).toBe(2);
+    await inHand();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+}
 
 /** Where the bar, the buttons in it and the panel are, on a page opened with this bar and two add-ons: one with an icon and a text, one with a text only. */
 async function withButtons({ width, height, dock, dark = false }: { width: number; height: number; dock?: object; dark?: boolean }) {
