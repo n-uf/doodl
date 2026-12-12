@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { type ApiProblem, diffApi, lastRun, PACKAGE_ROOT } from "./api-diff";
 
 const OLD = path.join(PACKAGE_ROOT, "__fixtures__/api/doodl-26.11.1.d.ts");
@@ -82,9 +82,12 @@ describe("today's entry against @n-uf/doodl 26.11.1", () => {
 // ---------------------------------------------------------------------------
 // The diff itself: it must see what it is for, and let additions through.
 
-// (each self-test builds a TypeScript program: 0.5 to 2 s on a busy machine)
-describe("diffApi sees a loss and lets an addition pass", { timeout: 30_000 }, () => {
+// (each self-test builds a TypeScript program: 0.5 to 2 s, several times that on a loaded machine)
+describe("diffApi sees a loss and lets an addition pass", { timeout: 60_000 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "doodl-api-diff-"));
+  // Nothing here waits, so the event loop would stand still from the first test to the last and the
+  // runner would miss its own reports' answers ("Timeout calling onTaskUpdate" after 60 s): a turn between
+  afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   function run(before: string, after: string): ApiProblem[] {

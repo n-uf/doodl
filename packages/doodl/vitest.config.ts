@@ -25,7 +25,8 @@ export default defineConfig({
           name: "doodl-next",
           globals: true,
           include: ["src/__tests__/facade-parity/**/*.test.ts"],
-          exclude,
+          // reads the declarations only, the same under either facade: once is enough
+          exclude: [...exclude, "src/__tests__/facade-parity/api-diff.test.ts"],
           env: { DOODL_FACADE: "next" },
         },
       },
