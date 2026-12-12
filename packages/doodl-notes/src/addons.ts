@@ -151,6 +151,7 @@ interface Entry {
 
 export function createAddons(deps: AddonsDeps): Addons {
   const { win } = deps;
+  let { fragment } = deps;
   const entries = new Map<string, Entry>();
   /** The notes as the add-ons know them (notes are never changed in place, so the same object is the same note). */
   let known = new Map<string, Note>();
@@ -230,8 +231,11 @@ export function createAddons(deps: AddonsDeps): Addons {
       entries.set(entry.name, entry);
       /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
       const on = (): boolean => entries.get(entry.name) === entry;
+      // (The link is for the visit it opened, once: an add-on taken off and put on again does not open it a second time.)
+      const payload = fragment?.name === addon.name ? fragment.payload : undefined;
+      if (payload !== undefined) fragment = undefined;
       const host: AddonHost = {
-        fragment: deps.fragment?.name === addon.name ? deps.fragment.payload : undefined,
+        fragment: payload,
         path: deps.path,
         getNotes: () => [...deps.notes()],
         applyNotes({ put = [], remove = [] }) {
