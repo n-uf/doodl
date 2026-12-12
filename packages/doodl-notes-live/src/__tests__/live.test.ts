@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { live } from "../index";
+import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
 import { Network, Tab, note } from "./page";
 
 let net: Network;
@@ -259,14 +260,30 @@ describe("removing someone", () => {
   });
 
   it("cannot be done by someone who only says that they are the host", async () => {
-    const { ann, bob } = await two();
+    const { ann, bob, link } = await two();
     net.inject({ v: 1, me: { id: "s", name: "S", color: 1, host: true, since: 1, away: false } });
     const asked = net.asked;
-    for (const secret of [undefined, "", "x".repeat(43), {}]) net.inject({ v: 1, move: { id: "A".repeat(22), key: "b".repeat(43), secret, without: "ann" } });
+    const to = { id: "A".repeat(22), key: "b".repeat(43), without: "ann" };
+    // (A key pair of one's own signs well, but it is not the one of this room.)
+    const { secret } = await makeRoom();
+    const room = readInvite(link.split("#doodl-live=")[1])!.key;
+    const me = (JSON.parse(bob.session.get(SESSION_KEY)!) as { me: { id: string } }).me.id;
+    for (const signed of [{}, { by: "", sign: "" }, { by: 1, sign: {} }, await signAs(secret, room, ["move", to.id, to.key, to.without])]) net.inject({ v: 1, move: { ...to, ...signed } });
+    for (const removed of [true, {}, await signAs(secret, room, ["removed", me])]) net.inject({ v: 1, removed });
     await settle();
     expect(net.asked).toBe(asked);
     expect(people(bob)).toContain("ann");
     expect(people(ann)).toContain("bob");
+  });
+
+  it("what the host signed holds for its room, its words and nothing else", async () => {
+    const [mine, other] = [await makeRoom(), await makeRoom()];
+    const signed = await signAs(mine.secret, mine.key, ["removed", "bob"]);
+    expect(await saidByHost(signed, mine.key, ["removed", "bob"])).toBe(true);
+    expect(await saidByHost(signed, mine.key, ["removed", "ann"])).toBe(false);
+    expect(await saidByHost(signed, other.key, ["removed", "bob"])).toBe(false);
+    expect(await saidByHost({ ...signed, by: other.secret.split(".")[0] }, mine.key, ["removed", "bob"])).toBe(false);
+    expect(await saidByHost({ ...signed, sign: "%%" }, mine.key, ["removed", "bob"])).toBe(false);
   });
 });
 
