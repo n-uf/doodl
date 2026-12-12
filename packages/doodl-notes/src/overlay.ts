@@ -683,10 +683,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     writing = undefined;
   }
   /** Save what is typed in a comment box now, if it was not saved yet (the path changes, the page is left). */
-  function flushTyping(): void {
-    commentField?.flush();
-    viewer?.flush();
-    selCard?.flush();
+  function flushTyping(force = false): void {
+    commentField?.flush(force);
+    viewer?.flush(force);
+    selCard?.flush(force);
   }
 
   // ── Import: a panel with a file picker and a field for pasted JSON ──
@@ -704,6 +704,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   function importNotes(text: string): ImportResult {
     if (unmounted) return { ok: false, added: 0, message: "Unmounted." };
+    // What is typed in a box is in its note first: the step holds it, and Undo does not blank the note being written.
+    flushTyping();
     const before = [...notes];
     const merged = mergeNotes(overlay.getDocument(), text);
     if (merged.ok && merged.added > 0) {
@@ -859,13 +861,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function change(id: string, update: (note: Note) => Note, label?: string, edit = false): void {
     // (After unmount nothing is written: a pin dropped as the overlay went is not a change.)
     if (unmounted) return;
+    // What was typed in the last moment is in the note first: the change is made on it, and the box is not given the old text back.
+    flushTyping();
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
     const before = [...notes];
     const next = update(notes[index]!);
     if (JSON.stringify(next) === JSON.stringify(notes[index])) return;
     notes[index] = next;
-    if (label) record(`${label} ${index + 1}`, before, edit);
+    if (label) record(`${label} ${index + 1}`, before, edit ? id : undefined);
     showNotes();
     scheduleSave();
     options.onChange?.(overlay.getDocument());
@@ -876,10 +880,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── The history: one step for each thing done to the notes, undone and redone from the dock or by key ──
   /** A step is done: it is the one to undo, and nothing is left to redo. */
-  function record(label: string, before: Note[], edit = false): Step {
+  function record(label: string, before: Note[], edit?: string): Step {
     // The message that offered to undo the last deletion is about a step that is no longer the last one.
     if (toastStep) toast.hide();
-    return history.record({ label, before, after: [...notes], ...(edit ? { edit: true as const } : {}) });
+    return history.record({ label, before, after: [...notes], ...(edit ? { edit } : {}) });
   }
   /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
   function stepAllowed(): boolean {
@@ -945,8 +949,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Delete a note at once, as a step of the history; the status line offers "Undo" (that step) for a few seconds. */
   function remove(id: string): void {
-    // What was typed in the last moment is in the note first: the step then holds it, and Undo brings the note back with it.
-    flushTyping();
+    // What was typed in the last moment is in the note first: the step then holds it, and Undo brings the note back with it
+    // (a composition not ended too: the note goes).
+    flushTyping(true);
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
     const before = [...notes];
@@ -969,7 +974,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** "Delete all notes…" in the menu, or "Delete all" in the list (`fromList`): at once, with "Undo" for 8 s. */
   function removeAll(fromList = false): void {
     if (notes.length === 0) return;
-    flushTyping();
+    flushTyping(true);
     const before = [...notes];
     for (const { id } of notes.splice(0)) removed.add(id);
     const step = record("delete all notes", before);
@@ -1819,10 +1824,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const root = doc.documentElement;
       return event.clientX >= root.clientWidth || event.clientY >= root.clientHeight;
     }
-    // (An inline element has no client box: it has no scrollbar.)
-    if (target.clientWidth === 0 || target.clientHeight === 0) return false;
-    const rect = target.getBoundingClientRect();
-    return event.clientX - rect.left - target.clientLeft >= target.clientWidth || event.clientY - rect.top - target.clientTop >= target.clientHeight;
+    // The press in the element's own px (a scaled or rotated element too), from its padding edge. A bar is there when the
+    // element's size, less its borders, is more than its client box (an inline element has no client box: no bar; a press
+    // on a border is not on a bar).
+    const box = target as HTMLElement;
+    const vertical = box.offsetWidth - 2 * box.clientLeft - box.clientWidth > 0;
+    const horizontal = box.offsetHeight - 2 * box.clientTop - box.clientHeight > 0;
+    return (vertical && event.offsetX >= box.clientWidth) || (horizontal && event.offsetY >= box.clientHeight);
   }
   /** A press on the page while a note, the comment box, the list or the menu is open closes it. The overlay's own parts are the host, to the window. */
   const onOutside = (event: MouseEvent): void => {
@@ -1942,8 +1950,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
     unmount() {
       if (unmounted) return;
-      // What is typed in an open box is kept.
-      flushTyping();
+      // What is typed in an open box is kept (a composition not ended too).
+      flushTyping(true);
       flushSave();
       unmounted = true;
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);

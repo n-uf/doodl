@@ -53,8 +53,8 @@ export interface NoteView {
   update(note: Note): void;
   /** Leave the edit and keep the text (Ctrl/⌘+Enter); nothing when the box is not editing. */
   submit(): void;
-  /** Save what is typed now, if it was not saved yet (the page is left). */
-  flush(): void;
+  /** Save what is typed now, if it was not saved yet (the page is left); `force`: also a composition not ended (the note goes). */
+  flush(force?: boolean): void;
   /** Esc: leave the edit, or close the note. */
   dismiss(): void;
   /** Place the box again (the list of notes opened, closed or changed). */
@@ -246,7 +246,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       show();
       text.focus();
     },
-    flush: () => form?.flush(),
+    flush: (force) => form?.flush(force),
     place,
     dismiss() {
       if (!form) return options.onClose();
