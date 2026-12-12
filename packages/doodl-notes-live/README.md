@@ -24,9 +24,8 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 **Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
 session with a new link, which takes a second or two, and the one who was removed is not told that link. The old one
 leads nowhere, so send the new one to people who had not come yet, or who were just reloading the page. What the one who
-was removed has already seen stays with them, and their notes stay in the session. Only the host can move the others on,
-but someone in the session who means harm can pretend to be the host and make another person leave; that person can come
-back by the link.
+was removed has already seen stays with them, and their notes stay in the session. Nobody else can do it in the host's name: the host's
+browser signs it, and the others check that against the link.
 
 **When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
 The session does not need its host. Everyone has all the notes, so when the host closes the tab the rest

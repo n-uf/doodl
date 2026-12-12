@@ -3,6 +3,7 @@
  * reloads, other paths and lost connections. One `Tab` is one browser tab: its storage and its notes outlive a load.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { AddonButton, AddonHost, AddonPointer, Note, NotesAddon, NotesChange, PagePlace } from "@n-uf/doodl-notes";
 import { vi } from "vitest";
 import type { Connect, RoomEvents } from "../room";
@@ -72,12 +73,12 @@ export class Network {
   }
 }
 
-/** The storage of the tab whose code runs now (`sessionStorage` is per tab, and these tabs share one test). */
-let current: Tab | undefined;
+/** The tab whose code runs now, also after an `await` (storage is per tab, and these tabs share one test). */
+const current = new AsyncLocalStorage<Tab>();
 const storageOf = (which: "session" | "local") => ({
-  getItem: (key: string) => current?.[which].get(key) ?? null,
-  setItem: (key: string, value: string) => void current?.[which].set(key, value),
-  removeItem: (key: string) => void current?.[which].delete(key),
+  getItem: (key: string) => current.getStore()?.[which].get(key) ?? null,
+  setItem: (key: string, value: string) => void current.getStore()?.[which].set(key, value),
+  removeItem: (key: string) => void current.getStore()?.[which].delete(key),
 });
 
 export class Tab {
@@ -100,17 +101,14 @@ export class Tab {
 
   /** Run this tab's code, with its own storage and address. */
   run<T>(work: () => T): T {
-    const before = current;
-    current = this;
     vi.stubGlobal("sessionStorage", storageOf("session"));
     vi.stubGlobal("localStorage", storageOf("local"));
-    vi.stubGlobal("location", { href: `https://site.test${this.path}` });
-    try {
-      return work();
-    } finally {
-      current = before;
-      if (before) vi.stubGlobal("location", { href: `https://site.test${before.path}` });
-    }
+    vi.stubGlobal("location", {
+      get href() {
+        return `https://site.test${current.getStore()?.path ?? "/"}`;
+      },
+    });
+    return current.run(this, work);
   }
   here = (): Note[] => this.notes.get(this.path) ?? [];
   comments = (): Record<string, string> => Object.fromEntries(this.here().map(({ id, comment }) => [id, comment]));

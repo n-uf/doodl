@@ -2,8 +2,8 @@
  * Who is in a session: what each browser says of its person, and how they are told apart. Pure data.
  *
  * "Host" is who started it. The session does not depend on them: everyone holds all the notes, so it goes on when the
- * host leaves, for as long as somebody is there. What only they can do is remove someone, and for that they need more
- * than this word, which anyone can send: see `makeRoom` in `memory.ts`.
+ * host leaves, for as long as somebody is there. What only they can do is remove someone, and for that this word, which
+ * anyone can send, is not enough: they sign it, see `makeRoom` in `memory.ts`.
  */
 
 export interface Person {
