@@ -4,7 +4,7 @@
  *
  * It is kept twice. For this tab (`sessionStorage`): a reload goes back in by itself. And for this site
  * (`localStorage`): someone who closed the tab and opens the link again is the same person, and still has what they
- * shared, also when everybody else is gone.
+ * shared, also when everybody else is gone. The site's one does not have the room's key, so nobody gets in with it alone.
  */
 
 import type { Note } from "@n-uf/doodl-notes";
@@ -97,13 +97,18 @@ function print(note: Note): string {
 interface Saved {
   /** When. */
   at: number;
+  /** The room's id. */
   room: string;
+  /** The room's key. Only for the tab: the site's storage outlives the session, and the link brings the key back. */
+  key?: string;
   path: string;
   /** The address of the page, for the link. */
   page: string;
   me: Pick<Person, "id" | "name" | "color" | "host" | "since">;
-  /** The host's, for this room. */
+  /** The host's, for this room. The site has it until they leave. */
   secret?: string;
+  /** The notes that are the person's own copies (see `Session.copies`). */
+  copies: string[];
   clocks: [id: string, clock: Clock, print: string | null][];
 }
 
@@ -113,6 +118,7 @@ export interface Remembered {
   page: string;
   me: Saved["me"];
   secret?: string;
+  copies: string[];
   entries: Entry[];
   /** Notes that were shared and that the person changed since, outside the session. They are not among the entries. */
   changed: Note[];
@@ -127,7 +133,12 @@ const stores = (): Storage[] => {
   }
 };
 
-export function remember({ key, path, page, me, secret, entries }: { key: RoomKey; path: string; page: string; me: Saved["me"]; secret?: string | undefined; entries: readonly Entry[] }, notes: readonly Note[]): void {
+interface ToRemember extends Pick<Remembered, "key" | "path" | "page" | "me"> {
+  secret?: string | undefined;
+  copies: Iterable<string>;
+  entries: readonly Entry[];
+}
+export function remember({ key, path, page, me, secret, copies, entries }: ToRemember, notes: readonly Note[]): void {
   const shown = new Map(notes.map((note) => [note.id, note]));
   const clocks = entries.flatMap(({ id, clock, note }): Saved["clocks"] => {
     if (!note) return [[id, clock, null]];
@@ -135,14 +146,14 @@ export function remember({ key, path, page, me, secret, entries }: { key: RoomKe
     return here ? [[id, clock, print(here)]] : [];
   });
   const { id, name, color, host, since } = me;
-  const text = JSON.stringify({ at: Date.now(), room: writeInvite(key, ""), path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), clocks } satisfies Saved);
-  for (const store of stores()) {
+  const site: Saved = { at: Date.now(), room: key.id, path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), copies: [...copies].filter((copy) => shown.has(copy)), clocks };
+  stores().forEach((store, at) => {
     try {
-      store.setItem(SESSION_KEY, text);
+      store.setItem(SESSION_KEY, JSON.stringify(at === 0 ? ({ ...site, key: key.key } satisfies Saved) : site));
     } catch {
       // Full: a reload leaves the session.
     }
-  }
+  });
 }
 
 /** A session nothing happened in for this long is forgotten, with its keys. */
@@ -161,13 +172,13 @@ function forgetOld(): void {
   }
 }
 
-/** `tab`: the session this tab was in. `site`: the last one on this site. */
-export function recall(where: "tab" | "site", notes: readonly Note[]): Remembered | undefined {
+/** The session this tab was in. Or with `link`, the key in a link: what this site remembers of that session. */
+export function recall(notes: readonly Note[], link?: RoomKey): Remembered | undefined {
   try {
     forgetOld();
-    const { room, path, page, me, secret, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
-    const key = readInvite(room)?.key;
-    if (!key || typeof path !== "string" || typeof page !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;
+    const { room, key: own, path, page, me, secret, copies, clocks } = JSON.parse(stores()[link ? 1 : 0]?.getItem(SESSION_KEY) ?? "null") as Saved;
+    const key = link ?? readInvite(`${room}.${own}`)?.key;
+    if (!key || key.id !== room || typeof path !== "string" || typeof page !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;
     const shown = new Map(notes.map((note) => [note.id, note]));
     const changed = clocks.flatMap(([id, , was]) => {
       const note = shown.get(id);
@@ -176,18 +187,51 @@ export function recall(where: "tab" | "site", notes: readonly Note[]): Remembere
     // (A clock goes with the version it was saved with. And a note that should be here and is not was lost, not deleted:
     // the others have it, so its clock is dropped.)
     const entries = readEntries(clocks.map(([id, clock, was]) => ({ id, clock, note: was === null ? null : shown.get(id) }))).filter(({ note }) => !note || !changed.includes(note));
-    return { key, path, page, me: { id: me.id, name: cleanName(me.name), color: Number(me.color) || 0, host: me.host === true, since: me.since }, ...(typeof secret === "string" ? { secret } : {}), entries, changed };
+    return { key, path, page, me: { id: me.id, name: cleanName(me.name), color: Number(me.color) || 0, host: me.host === true, since: me.since }, ...(typeof secret === "string" ? { secret } : {}), copies: Array.isArray(copies) ? copies : [], entries, changed };
   } catch {
     return undefined;
   }
 }
 
-/** The tab is out of the session: a reload does not go back in. (The site still knows it, for the link.) */
-export function forgetTab(): void {
+/**
+ * The person left: a reload does not go back in, and the keys are gone. The site still knows who they were and what they
+ * shared, for someone who opens the link again. (Only if it is this session: another tab may be in another one.)
+ */
+export function forgetKeys({ id }: RoomKey): void {
+  const [tab, site] = stores();
   try {
-    stores()[0]?.removeItem(SESSION_KEY);
+    tab?.removeItem(SESSION_KEY);
+    const { secret, ...rest } = JSON.parse(site?.getItem(SESSION_KEY) ?? "{}") as Partial<Saved>;
+    if (secret !== undefined && rest.room === id) site!.setItem(SESSION_KEY, JSON.stringify(rest));
   } catch {
     // Nothing was kept.
+  }
+}
+
+// ── An invitation that was not answered yet ──
+// The overlay takes the link off the address, so a reload would lose it.
+const INVITE_KEY = "doodl-notes:live-invite";
+export interface Invitation {
+  key: RoomKey;
+  from: string;
+  path: string;
+  page: string;
+}
+export function keepInvitation(invite: Invitation | undefined): void {
+  try {
+    if (invite) sessionStorage.setItem(INVITE_KEY, JSON.stringify({ link: writeInvite(invite.key, invite.from), path: invite.path, page: invite.page }));
+    else sessionStorage.removeItem(INVITE_KEY);
+  } catch {
+    // A reload loses it.
+  }
+}
+export function keptInvitation(): Invitation | undefined {
+  try {
+    const { link, path, page } = JSON.parse(sessionStorage.getItem(INVITE_KEY) ?? "null") as Record<string, unknown>;
+    const read = readInvite(String(link));
+    return read && typeof path === "string" && typeof page === "string" ? { ...read, path, page } : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -48,7 +48,7 @@ const DIRECT = "No account, and the notes are on no server. The people in the se
 
 export const startCard = (name: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
-    lead: "Send a link, and whoever opens it joins you here. You see each other's pointers, and can all add and change the notes on this page.",
+    lead: "Send a link, and whoever opens it joins you here. You can all add and change the notes on this page, and see each other's pointers and clicks, and who has the page in front of them.",
     fine: DIRECT,
     name,
     yes: "Start and copy link",
@@ -59,7 +59,7 @@ export const startCard = (name: string, onYes: (name: string) => void, onNo: () 
 
 export const joinCard = (from: string | undefined, name: string, onYes: (name: string) => void, onNo: () => void): HTMLElement =>
   card({
-    lead: `${from ? `${from} invites you` : "You are invited"} to work on this page together. You will see each other's pointers, and can all add and change notes. Notes you already have here stay with you.`,
+    lead: `${from ? `${from} invites you` : "You are invited"} to work on this page together. You can all add and change notes, and will see each other's pointers and clicks, and who has the page in front of them. Notes you already have here stay with you.`,
     fine: DIRECT,
     name,
     yes: "Join",

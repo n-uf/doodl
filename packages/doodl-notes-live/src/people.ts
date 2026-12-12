@@ -2,8 +2,8 @@
  * Who is in a session: what each browser says of its person, and how they are told apart. Pure data.
  *
  * "Host" is who started it. The session does not depend on them: everyone holds all the notes, so it goes on when the
- * host leaves, for as long as somebody is there. What only they can do is remove someone, and for that this word, which
- * anyone can send, is not enough: they sign it, see `makeRoom` in `memory.ts`.
+ * host leaves, for as long as somebody is there. What only they can do is remove someone. Their browser proves that it is
+ * the host's (see `makeRoom` in `memory.ts`); all else here is what someone typed, or what their browser says.
  */
 
 export interface Person {
@@ -12,8 +12,9 @@ export interface Person {
   name: string;
   /** An index in `PEOPLE_COLORS`. */
   color: number;
+  /** Never taken from a message: only a proof makes it true for someone else. */
   host: boolean;
-  /** When they joined, by their own clock: it only decides who keeps a colour or a name that two people have. */
+  /** When they joined, by their own clock: it only decides who keeps a colour or a guest's number that two people have. */
   since: number;
   /** The page is not in front of them. */
   away: boolean;
@@ -24,24 +25,23 @@ export const MAX_NAME_CHARS = 40;
 /** Each carries white letters at 4.5:1 or more. */
 export const PEOPLE_COLORS = ["#2f5bea", "#c2410c", "#15803d", "#9333ea", "#be185d", "#0e7490", "#a16207", "#4b5563"] as const;
 
-/** A name as it is shown: one line, no control or direction characters, not too long. */
+/** A name as it is shown: one line, nothing that cannot be seen or turns the text, no towers of accents, not too long. */
 export function cleanName(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  const line = raw.slice(0, 400).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  // (U+2800 is the empty Braille pattern: a sign by its class, and nothing to see.)
+  const line = raw.slice(0, 400).replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}⠀\s]+/gu, " ").replace(/(\p{M}{3})\p{M}+/gu, "$1").trim();
   return [...line].slice(0, MAX_NAME_CHARS).join("").trim();
 }
 
 /** A person in a message from another browser. Undefined when it is not one. */
 export function readPerson(raw: unknown): Person | undefined {
-  const { id, name, color, host, since, away } = (raw ?? {}) as Record<string, unknown>;
+  const { id, name, color, since, away } = (raw ?? {}) as Record<string, unknown>;
   if (typeof id !== "string" || id === "" || id.length > 100 || typeof since !== "number" || !Number.isFinite(since)) return undefined;
   const known = Number.isInteger(color) && (color as number) >= 0 && (color as number) < PEOPLE_COLORS.length;
-  return { id, name: cleanName(name) || "Guest", color: known ? (color as number) : 0, host: host === true, since, away: away === true };
+  return { id, name: cleanName(name) || "Guest", color: known ? (color as number) : 0, host: false, since, away: away === true };
 }
 
 const before = (a: Person, b: Person): number => a.since - b.since || (a.id < b.id ? -1 : 1);
-
-export const inOrderOfJoining = <T extends Person>(people: readonly T[]): T[] => [...people].sort(before);
 
 /** The colour `me` should have: their own, unless someone who was there before has it and another one is free. */
 export function pickColor(me: Person, others: readonly Person[]): number {
@@ -67,14 +67,19 @@ export function pickName(me: Person, others: readonly Person[]): string {
   return `Guest ${number}`;
 }
 
-/** What to call each of them: two people called Ann are "Ann" and "Ann 2". */
+/**
+ * What to call each of them, in the order this browser met them: two people called Ann are "Ann" and "Ann 2". (Not in the
+ * order they say they joined: whoever takes another's name would say they were first. And "Host" is for the host.)
+ */
 export function namesOf(people: readonly Person[]): Map<Person, string> {
   const seen = new Map<string, number>();
   return new Map(
-    inOrderOfJoining(people).map((person) => {
-      const count = (seen.get(person.name) ?? 0) + 1;
-      seen.set(person.name, count);
-      return [person, count > 1 ? `${person.name} ${count}` : person.name];
+    people.map((person) => {
+      const name = !person.host && /^host$/i.test(person.name) ? "Guest" : person.name;
+      const same = name.normalize("NFKC").toLowerCase();
+      const count = (seen.get(same) ?? 0) + 1;
+      seen.set(same, count);
+      return [person, count > 1 ? `${name} ${count}` : name];
     }),
   );
 }
