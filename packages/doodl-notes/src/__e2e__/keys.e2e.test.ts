@@ -588,7 +588,7 @@ describe("the overlay's keys and the site's inputs", () => {
       expect(await listeners(page), "turned on again").toBe(base + 1);
       await page.keyboard.press("Alt+Shift+D");
       await waitState(page, "drawing");
-      expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
+      expect(await page.locator('.dock [data-tool="freehand"] .key').textContent()).toBe("P");
       expect(errors).toEqual([]);
 
       // Another origin has its own switch (localhost is not 127.0.0.1): there the keys are on.

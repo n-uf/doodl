@@ -255,7 +255,7 @@ describe("the dock and the adding session", () => {
     await page.locator(".launcher").click();
     await page.locator('.dock [data-tool="highlight"]').click();
     await waitState(page, "highlighting");
-    expect(await page.locator(".tip").textContent()).toBe("Select text to highlight · Esc to finish");
+    expect(await page.locator(".tip").textContent()).toBe("Select text to highlight");
     await page.evaluate(() => {
       const text = document.querySelector("article p")!.firstChild!;
       const range = document.createRange();
@@ -275,7 +275,7 @@ describe("the dock and the adding session", () => {
     expect(await adding(page)).toBe(true);
     // The pen's own tip comes back with the pen.
     await page.keyboard.press("p");
-    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
+    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
     expect(errors).toEqual([]);
   });
 
@@ -433,7 +433,8 @@ describe("the dock and the adding session", () => {
     // The idle dock is icons only: every control has its name as the accessible name (and the tooltip).
     expect(await page.locator(".launcher").textContent()).toBe("");
     expect(await dock.getByRole("button", { name: "Add note", exact: true }).count()).toBe(1);
-    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    // (The key is written under the icon, so the tooltip keeps the name only: see key-tips.e2e.test.ts.)
+    expect(await page.locator(".launcher").getAttribute("title")).toBe("Add note");
     expect(await dock.getByRole("button", { name: "Move the notes bar" }).count()).toBe(1);
     expect(await dock.getByRole("button", { name: "More", exact: true }).count()).toBe(1);
     expect(await page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
@@ -444,20 +445,20 @@ describe("the dock and the adding session", () => {
     expect(await bar.count()).toBe(1);
     for (const [name, key] of [["Pen", "P"], ["Oval", "O"], ["Box", "B"], ["Highlight", "H"]] as const) {
       const tool = bar.getByRole("button", { name, exact: true });
-      expect(await tool.getAttribute("title"), name).toBe(`${name} (${key})`);
+      expect(await tool.getAttribute("title"), name).toBe(name);
       expect(await tool.getAttribute("aria-keyshortcuts"), name).toBe(key);
       expect(await tool.getAttribute("aria-pressed"), name).toBe(name === "Pen" ? "true" : "false");
     }
     const colours = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"];
     for (const [at, name] of colours.entries()) {
       const dot = bar.getByRole("group", { name: "Colour" }).getByRole("button", { name, exact: true });
-      expect(await dot.getAttribute("title"), name).toBe(`${name} (${at + 1})`);
+      expect(await dot.getAttribute("title"), name).toBe(name);
       expect(await dot.getAttribute("aria-keyshortcuts"), name).toBe(String(at + 1));
     }
     const done = bar.getByRole("button", { name: "Done", exact: true });
-    expect(await done.getAttribute("title")).toBe("Done (Esc)");
-    // The hint above the bar says what to do.
-    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change · Esc to finish");
+    expect(await done.getAttribute("title")).toBe("Done");
+    // The hint above the bar says what to do (the Esc is under Done).
+    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
     // The colours wait while a comment is open; the tools do not (the tool is the next mark's).
     await loop(page, testid(page, "pricing-cta"));
     await waitState(page, "commenting");

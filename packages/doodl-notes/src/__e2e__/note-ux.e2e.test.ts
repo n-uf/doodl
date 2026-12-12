@@ -177,22 +177,27 @@ describe("the note's everyday use", () => {
 
   it("writes the shortcuts on the buttons and in the tooltips", async () => {
     const { page } = await open();
-    expect(await page.locator(".launcher").getAttribute("title")).toMatch(/^Add note \((Alt\+Shift\+D|⌥⇧D)\)$/);
+    // The keys are written under the icons (see key-tips.e2e.test.ts); the tooltips keep the names.
+    const keyOf = (selector: string) => page.locator(`${selector} .key`).textContent();
+    expect(await page.locator(".launcher").getAttribute("title")).toBe("Add note");
+    expect(await keyOf(".launcher")).toMatch(/^(Alt\+Shift\+D|⌥⇧D)$/);
     await startDrawing(page);
-    expect(await page.locator('[data-tool="freehand"]').getAttribute("title")).toBe("Pen (P)");
-    expect(await page.locator('[data-tool="ellipse"]').getAttribute("title")).toBe("Oval (O)");
-    expect(await page.locator('[data-tool="rect"]').getAttribute("title")).toBe("Box (B)");
-    expect(await page.locator('[data-tool="highlight"]').getAttribute("title")).toBe("Highlight (H)");
-    expect(await page.locator(".dock .done").getAttribute("title")).toBe("Done (Esc)");
+    expect(await page.locator('[data-tool="freehand"]').getAttribute("title")).toBe("Pen");
+    expect(await keyOf('[data-tool="freehand"]')).toBe("P");
+    expect(await keyOf('[data-tool="ellipse"]')).toBe("O");
+    expect(await keyOf('[data-tool="rect"]')).toBe("B");
+    expect(await keyOf('[data-tool="highlight"]')).toBe("H");
+    expect(await page.locator(".dock .done").getAttribute("title")).toBe("Done");
+    expect(await keyOf(".dock .done")).toBe("esc");
     await page.keyboard.press("Escape");
     // The key named in the options is the one written.
     await page.addScriptTag({ url: "/overlay.js" });
     const label = await page.evaluate(() => {
       (window as any).doodlNotesApi.unmount();
       (window as any).doodlNotesApi.mount({ toggleKey: "Ctrl+." });
-      return document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".launcher")!.getAttribute("title");
+      return document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".launcher .key")!.textContent;
     });
-    expect(label).toMatch(/^Add note \((Ctrl\+\.|⌃\.)\)$/);
+    expect(label).toMatch(/^(Ctrl\+\.|⌃\.)$/);
   });
 
   it("names everything a person using a screen reader or the keyboard meets", async () => {
