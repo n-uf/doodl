@@ -39,7 +39,7 @@
  * state to show, so the bar never drifts from it.
  */
 
-import type { AddonChip } from "./addons";
+import type { AddonButton } from "./addons";
 import { clampTo, draggable, gripFor, SCREEN_MARGIN, viewportSize } from "./drag";
 import { el } from "./dom";
 import { icon } from "./icons";
@@ -136,8 +136,8 @@ export interface Dock {
   readonly handoff: HTMLButtonElement;
   readonly more: HTMLButtonElement;
   update(view: DockView): void;
-  /** The add-ons' chips (see `addons.ts`). */
-  setChips(chips: readonly (AddonChip & { name: string })[]): void;
+  /** The add-ons' buttons (see `addons.ts`). */
+  setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
   /** Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and as `aria-keyshortcuts` writes it. */
   setKeys(on: boolean, toggle?: { label: string; aria: string }, switchable?: boolean): void;
   /** The pressed tool button takes the focus (the keys work from there). */
@@ -255,11 +255,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
-  // The add-ons' chips, in both forms of the bar.
-  const chips = el<HTMLDivElement>(doc, "div", { className: "group chips", hidden: true });
+  // The add-ons' buttons, in both forms of the bar.
+  const addons = el<HTMLDivElement>(doc, "div", { className: "group addons", hidden: true });
 
   const grip = gripFor(doc, "Move the notes bar", true);
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, chips);
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, addons);
   bar.setAttribute("role", "toolbar");
 
   const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
@@ -634,21 +634,39 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // The bar changed size, so a bar that was put near an edge may stick out now.
       if (!growing) reclamp();
     },
-    setChips(shown) {
-      // (A chip already there keeps its button, so a press or the focus on it is not lost when its number changes.)
-      const made = new Map([...chips.children].map((child) => [(child as HTMLElement).dataset.addon, child as HTMLButtonElement]));
-      chips.replaceChildren(
-        ...shown.map(({ name, text, label, run }) => {
-          const chip = made.get(name) ?? button("quiet chip", "", [], run);
-          chip.dataset.addon = name;
-          chip.onclick = run;
-          chip.textContent = text;
-          chip.title = label;
-          chip.setAttribute("aria-label", label);
-          return chip;
-        }),
-      );
-      chips.hidden = shown.length === 0;
+    setButtons(shown) {
+      // (A button already there stays, so a press or the focus on it is not lost when what it says changes.)
+      const made = [...addons.children] as HTMLButtonElement[];
+      const next = shown.map(({ name, label, run, icon: drawn, text, discs = [], on = false }) => {
+        const each = made.find((child) => child.dataset.addon === name) ?? button("quiet addon", "", [], run);
+        each.dataset.addon = name;
+        each.onclick = run;
+        each.title = label;
+        each.setAttribute("aria-label", label);
+        each.classList.toggle("on", on);
+        each.classList.toggle("bare", text === undefined && discs.length === 0);
+        each.replaceChildren(
+          ...(discs.length === 0 && drawn ? [icon(doc, drawn)] : []),
+          ...(discs.length
+            ? [
+                el(
+                  doc,
+                  "span",
+                  { className: "discs" },
+                  ...discs.map(({ text: letters, color }) => {
+                    const disc = el(doc, "i", { className: "disc", textContent: letters });
+                    disc.style.background = color;
+                    return disc;
+                  }),
+                ),
+              ]
+            : []),
+          ...(text === undefined ? [] : [doc.createTextNode(text)]),
+        );
+        return each;
+      });
+      if (next.length !== made.length || next.some((each, at) => each !== made[at])) addons.replaceChildren(...next);
+      addons.hidden = shown.length === 0;
       if (!growing) reclamp();
     },
     setKeys(on, toggle, switchable = true) {

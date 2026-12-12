@@ -1,8 +1,9 @@
 /**
  * Add-ons: the one way something that is not in this package works with the notes (`overlay.use(addon)`). An add-on
  * gets an `AddonHost`: read the notes, hear what the person changed, put in changes from elsewhere, a few menu items,
- * one chip in the dock and the message line. Nothing else of the overlay is reachable, so the overlay can change
- * without breaking an add-on, and it knows nothing of what an add-on does.
+ * one button in the dock, one panel above it, a layer to draw on over the page and the message line. Nothing else of
+ * the overlay is reachable, so the overlay can change without breaking an add-on, and it knows nothing of what an
+ * add-on does.
  *
  * The rules:
  * - **No add-on, no cost.** Without one, no listener is added, no notes are compared and nothing is kept.
@@ -13,6 +14,7 @@
  * - **An add-on that throws does not break the notes.** The error goes to the console and the notes go on.
  */
 
+import type { PagePoints } from "./addon-ui";
 import type { IconName } from "./icons";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
 import type { Note } from "./notes";
@@ -32,12 +34,37 @@ export interface AddonMenuItem {
   title?: string;
 }
 
-/** A small button in the dock, there for as long as the add-on is doing something the person should know of ("Live 2"). */
-export interface AddonChip {
-  text: string;
+/** The add-on's button in the dock. */
+export interface AddonButton {
   /** Its name for a screen reader, and its tooltip. */
   label: string;
   run(): void;
+  icon?: IconName;
+  text?: string;
+  /** Small discs in place of the icon: a letter or two on a colour (the people in a session). */
+  discs?: readonly { text: string; color: string }[];
+  /** The add-on is doing something the person should know of: the button is tinted. */
+  on?: boolean;
+}
+
+/** A panel above the dock. The overlay draws its frame and header; what is in it is the add-on's. */
+export interface AddonPanelOptions {
+  title: string;
+  /** An element with `data-focus` in it takes the focus. A form is the way to act on Enter. */
+  body: HTMLElement;
+  /** It was closed, by the person or because something else took its place. */
+  onClose?(): void;
+}
+
+export interface AddonPanel {
+  close(): void;
+}
+
+/** A place on the page: an element, and how far into it (0 to 1, across and down). */
+export interface PagePoint {
+  selector: string;
+  x: number;
+  y: number;
 }
 
 export interface AddonHost {
@@ -64,8 +91,17 @@ export interface AddonHost {
   whenQuiet(work: () => void): void;
   /** The add-on's items in the dock's menu (an empty list takes them away). */
   setMenu(items: readonly AddonMenuItem[]): void;
-  /** The add-on's chip in the dock, or none. */
-  setChip(chip: AddonChip | undefined): void;
+  /** The add-on's button in the dock, or none. */
+  setButton(button: AddonButton | undefined): void;
+  /** Open a panel above the dock. There is one at a time: it takes the place of another, and of the list of notes. */
+  openPanel(options: AddonPanelOptions): AddonPanel;
+  /** Styles for the add-on's panel and layer. They apply to the whole overlay: begin each selector with the add-on's own class. */
+  addStyles(css: string): void;
+  /** A layer over the whole window that takes no presses, above the notes and below the panels. Made when first asked for. */
+  layer(): HTMLElement;
+  /** The place on the page under a point of the window, and where in the window a place is now (undefined: not on this page). */
+  pagePointAt(x: number, y: number): PagePoint | undefined;
+  findPagePoint(point: PagePoint): { x: number; y: number } | undefined;
   /** Say something in the message line. */
   notify(message: string, kind?: "info" | "error"): void;
   /** Copy text to the clipboard. Resolves to whether it was copied. */
@@ -88,7 +124,12 @@ export interface AddonsDeps {
   path(): string;
   /** Returns the notes that were to go and stayed, because the person is typing in them. */
   merge(change: NotesChange): readonly Note[];
-  setChips(chips: readonly (AddonChip & { name: string })[]): void;
+  setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
+  openPanel(options: AddonPanelOptions): AddonPanel;
+  /** Returns what takes them away. */
+  addStyles(css: string): () => void;
+  makeLayer(): HTMLElement;
+  points: PagePoints;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
 }
@@ -145,7 +186,10 @@ interface Entry {
   notes: ((change: NotesChange) => void)[];
   paths: (() => void)[];
   menu: readonly AddonMenuItem[];
-  chip: AddonChip | undefined;
+  button: AddonButton | undefined;
+  layer: HTMLElement | undefined;
+  /** What to undo when it is taken off: its styles, its open panel. */
+  made: Set<() => void>;
   off: (() => void) | undefined;
 }
 
@@ -205,13 +249,16 @@ export function createAddons(deps: AddonsDeps): Addons {
     for (const type of ["pointerup", "pointercancel", "blur"]) win[set](type, release, true);
   };
 
-  const syncChips = (): void => deps.setChips([...entries.values()].flatMap(({ name, chip }) => (chip ? [{ ...chip, name }] : [])));
+  const syncButtons = (): void =>
+    deps.setButtons([...entries.values()].flatMap(({ name, button }) => (button ? [{ ...button, name, run: () => safely(name, button.run) }] : [])));
 
   function drop(entry: Entry): void {
     if (entries.get(entry.name) !== entry) return;
     entries.delete(entry.name);
     if (entry.off) safely(entry.name, entry.off);
-    syncChips();
+    for (const undo of [...entry.made]) safely(entry.name, undo);
+    entry.layer?.remove();
+    syncButtons();
     if (entries.size === 0) watchPointer(false);
   }
 
@@ -227,7 +274,7 @@ export function createAddons(deps: AddonsDeps): Addons {
         look();
         watchPointer(true);
       }
-      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], chip: undefined, off: undefined };
+      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, layer: undefined, made: new Set(), off: undefined };
       entries.set(entry.name, entry);
       /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
       const on = (): boolean => entries.get(entry.name) === entry;
@@ -256,11 +303,27 @@ export function createAddons(deps: AddonsDeps): Addons {
           else run();
         },
         setMenu: (items) => void (entry.menu = items),
-        setChip(chip) {
+        setButton(button) {
           if (!on()) return;
-          entry.chip = chip;
-          syncChips();
+          entry.button = button;
+          syncButtons();
         },
+        openPanel(options) {
+          if (!on()) return { close() {} };
+          const panel = deps.openPanel({
+            ...options,
+            onClose() {
+              entry.made.delete(panel.close);
+              if (options.onClose) safely(entry.name, options.onClose);
+            },
+          });
+          entry.made.add(panel.close);
+          return panel;
+        },
+        addStyles: (css) => void (on() && entry.made.add(deps.addStyles(css))),
+        layer: () => (entry.layer ??= deps.makeLayer()),
+        pagePointAt: deps.points.at,
+        findPagePoint: deps.points.find,
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,
       };
