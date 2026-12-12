@@ -548,10 +548,11 @@ An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what c
 items to the dock's menu, one button to the dock and one panel above it, and say something in the message line; nothing
 else of the overlay is reachable. An add-on gives
 data and the overlay draws it. Notes it puts in are checked like an imported file, and are not steps of the person's
-undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in: the function is called when no mouse button is down, with
-the notes as they are then, so make a changed note from the one it is given. A note that is put in replaces the whole note
-with its `id`, not only what differs. Without an add-on none of this runs. The types are `NotesAddon` and `AddonHost`. This part of the API is new and may
-still change.
+undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in. While the person is pressing something (they may be
+dragging a mark) it waits for the release; then the function is called with the notes as they are, so make a changed note
+from the one it is given. A note that is put in replaces the whole note with its `id`, not only what differs. Calls go in
+one after the other, and one that still waits when the page goes to another path is dropped. Without an add-on none of
+this runs. The types are `NotesAddon` and `AddonHost`. This part of the API is new and may still change.
 
 When a comment someone wrote is changed elsewhere, the last one to write wins: the new comment is shown, the message line
 offers to put their own back, and so does Undo. What they are typing at that moment stays.
