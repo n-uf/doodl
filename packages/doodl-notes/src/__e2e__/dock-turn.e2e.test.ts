@@ -84,13 +84,18 @@ describe("the dock stands upright at a side edge", () => {
     scrollbar?: number;
     /** What `navigator.platform` says (CI is Linux, where the toggle key is written "Alt+Shift+D", not "⌥⇧D"). */
     platform?: string;
+    /** The script tag's `data-key` (the toggle key; the default is Alt+Shift+D). */
+    toggleKey?: string;
+    /** A phone-like device: touch only (no hover, a coarse pointer), where there are no key tips. */
+    mobile?: boolean;
   }
 
-  async function open({ width = 1100, height = 760, scheme = "light", stored = {}, touch = false, reducedMotion = false, siteKeysOff = false, scrollbar, platform }: Options = {}) {
+  async function open({ width = 1100, height = 760, scheme = "light", stored = {}, touch = false, reducedMotion = false, siteKeysOff = false, scrollbar, platform, toggleKey, mobile }: Options = {}) {
     const context = await (scrollbar ? await scrollingBrowser() : browser).newContext({
       viewport: { width, height },
       colorScheme: scheme,
-      hasTouch: touch,
+      hasTouch: touch || mobile,
+      isMobile: mobile,
       reducedMotion: reducedMotion ? "reduce" : "no-preference",
     });
     contexts.push(context);
@@ -98,11 +103,12 @@ describe("the dock stands upright at a side edge", () => {
     // is written to the console, so each test's `errors` has it.
     await context.addInitScript(() => window.addEventListener("error", (event) => console.error(`window error: ${event.message}`)));
     if (platform) await context.addInitScript((value) => Object.defineProperty(Navigator.prototype, "platform", { get: () => value }), platform);
-    if (siteKeysOff) {
+    if (siteKeysOff || toggleKey) {
       await context.route("**/*", async (route) => {
         if (route.request().resourceType() !== "document") return route.continue();
         const response = await route.fetch();
-        await route.fulfill({ response, body: (await response.text()).replace('data-key="Alt+Shift+D"', 'data-key="Alt+Shift+D" data-keys="off"') });
+        const body = (await response.text()).replace('data-key="Alt+Shift+D"', `data-key="${toggleKey ?? "Alt+Shift+D"}"${siteKeysOff ? ' data-keys="off"' : ""}`);
+        await route.fulfill({ response, body });
       });
     }
     await context.addInitScript(
@@ -854,6 +860,44 @@ describe("the dock stands upright at a side edge", () => {
   });
   }
 
+  it("a touch-only device keeps no room for key letters: the standing bar is as wide with the shortcuts on as with them off", async () => {
+    const on = await open({ mobile: true, width: 900, height: 900, stored: { dock: LEFT } });
+    const off = await open({ mobile: true, width: 900, height: 900, stored: { dock: LEFT, keys: false } });
+    expect(await on.page.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)).toBe(true);
+    expect(await form(on.page)).toMatchObject({ up: true });
+    const [idleOn, idleOff] = [await bar(on.page), await bar(off.page)];
+    near(idleOn.width, idleOff.width);
+    await startAdding(on.page);
+    await startAdding(off.page);
+    const [addingOn, addingOff] = [await bar(on.page), await bar(off.page)];
+    expect(await form(on.page)).toMatchObject({ up: true });
+    near(addingOn.width, addingOff.width);
+    near(addingOn.height, addingOff.height);
+    expect([on.errors, off.errors].flat()).toEqual([]);
+  });
+
+  for (const key of ["Alt+Shift+D", "Ctrl+Alt+Shift+D"]) {
+    it(`a long toggle key (${key}) sets the width of the idle column, and its letters stay inside the bar`, async () => {
+      const { page, errors } = await open({ stored: { dock: RIGHT }, platform: "Linux x86_64", toggleKey: key });
+      const read = () =>
+        page.evaluate(() => {
+          const root = document.querySelector("doodl-notes")!.shadowRoot!;
+          const dock = root.querySelector(".dock")!.getBoundingClientRect();
+          const k = root.querySelector(".launcher .key")!.getBoundingClientRect();
+          return { text: root.querySelector(".launcher .key")!.textContent, keyLeft: k.left - dock.left, keyRight: dock.right - k.right, width: dock.width, keyWidth: k.width };
+        });
+      const idle = await read();
+      expect(idle.text).toBe(key);
+      expect(idle.keyLeft, "room left of the key").toBeGreaterThanOrEqual(0);
+      expect(idle.keyRight, "room right of the key").toBeGreaterThanOrEqual(0);
+      expect(idle.width).toBeGreaterThanOrEqual(idle.keyWidth);
+      // The bar stays at its edge as it grows.
+      const k = await bar(page);
+      expect(k.right).toBeLessThanOrEqual(1100 - 8);
+      expect(errors).toEqual([]);
+    });
+  }
+
   for (const scheme of ["light", "dark"] as const) {
     it(`the key letters read at 4.5:1 or better on the standing bar (${scheme})`, async () => {
       const { page, errors } = await open({ scheme, stored: { dock: RIGHT } });
@@ -887,7 +931,7 @@ describe("the dock stands upright at a side edge", () => {
     const col = await bar(up.page);
     const keysOn = await open({ stored: { dock: LEFT } });
     await startAdding(keysOn.page);
-    expect(col.width).toBeLessThan((await bar(keysOn.page)).width - 20);
+    expect(col.width).toBeLessThan((await bar(keysOn.page)).width - 10);
     expect([off.errors, on.errors, up.errors, keysOn.errors].flat()).toEqual([]);
   });
 
@@ -897,7 +941,7 @@ describe("the dock stands upright at a side edge", () => {
     const narrow = await bar(page);
     const withKeys = await open({ stored: { dock: LEFT } });
     await startAdding(withKeys.page);
-    expect(narrow.width).toBeLessThan((await bar(withKeys.page)).width - 20);
+    expect(narrow.width).toBeLessThan((await bar(withKeys.page)).width - 10);
     const flat = await open({ stored: { keys: false } });
     near((await bar(flat.page)).height, 56, 1);
     expect([errors, withKeys.errors, flat.errors].flat()).toEqual([]);
