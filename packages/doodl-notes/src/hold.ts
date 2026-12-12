@@ -151,15 +151,16 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   /**
    * The press goes to the canvas that the tool has now, which may be a new one (the page was what it was aimed at, or the
    * canvas of the tool that went). The mouse events that follow go to whatever is under the pointer then: the new canvas.
-   * Only the mouse press is handed on: the core reads the mouse's events (`mousedown` on the canvas), and no pointer event
-   * (the session gives it no finger or pen), so the pointer press is stopped and not sent again.
    */
   const handOver = (event: PointerEvent): void => {
     const target = hooks.canvas();
     if (!target || event.composedPath()[0] === target) return;
     event.stopImmediatePropagation();
+    // (The core reads no pointer event, but the overlay's own listeners on the window do: the note text being edited on the
+    // page is saved by the press that goes away from it, `pressAway` in `note-label.ts`, which this stop hid from it.)
+    target.dispatchEvent(new PointerEvent(event.type, event));
     // The mouse press that follows is aimed at what the pointer event was (a canvas that is gone, or the page): it goes to
-    // the new canvas, which the core reads it from.
+    // the new canvas too, which the core reads it from.
     const mouse = (down: MouseEvent): void => {
       win.removeEventListener("mousedown", mouse, true);
       const now = hooks.canvas();

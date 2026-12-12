@@ -674,6 +674,42 @@ describe("the notes' text on the page", () => {
     expect(errors).toEqual([]);
   });
 
+  for (const how of ["a drag of the mark", "a click on empty page"] as const) {
+    it(`a press made with the Select key held saves the text being edited on the page, as any press away does: ${how}`, async () => {
+      const { page, errors } = await open();
+      await cta(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await startDrawing(page);
+      await page.locator('.dock [data-tool="rect"]').click();
+      const r = await box(cta(page));
+      const c = { x1: r.x - 14, y1: r.y - 14, x2: r.x + r.width + 14, y2: r.y + r.height + 14 };
+      await drag(page, { x: c.x1, y: c.y1 }, { x: c.x2, y: c.y2 });
+      await waitState(page, "commenting");
+      await page.locator(".comment textarea").fill("hello");
+      await page.keyboard.press("Control+Enter");
+      await endSession(page);
+      await toggle(page).click();
+      await label(page).waitFor();
+      await settled(page);
+      // (Adding again, with the text on the page: the person edits it there while the session goes on.)
+      await startDrawing(page);
+      const t = await box(label(page));
+      await page.mouse.dblclick(mid(t).x, mid(t).y);
+      await page.locator(".label-edit").waitFor();
+      await page.keyboard.type("!!");
+      // The select key of the platform (a Mac's is Command), and the press at once, within the 120 ms: the press is what starts
+      // the hold, and it is handed on to the canvas that Select has (a press on the canvas that is there already is its own).
+      const key = (await page.evaluate(() => navigator.platform)).match(/Mac|iPhone|iPad/) ? "Meta" : "Control";
+      await page.keyboard.down(key);
+      if (how === "a drag of the mark") await drag(page, { x: c.x1, y: c.y1 + (c.y2 - c.y1) * 0.25 }, { x: c.x1 + 30, y: c.y1 + (c.y2 - c.y1) * 0.25 + 20 });
+      else await page.mouse.click(700, 60);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(150);
+      expect(await page.locator(".label-edit").count(), "the field is closed").toBe(0);
+      expect((await notes(page))[0]!.comment).toBe("hello!!");
+      expect(errors).toEqual([]);
+    });
+  }
+
   it("edits in place on a double click: a click away saves as one undo step, Esc cancels, and the doodl keys stay quiet", async () => {
     const { page, errors } = await withText("Make this clearer");
     const t = await box(label(page));
