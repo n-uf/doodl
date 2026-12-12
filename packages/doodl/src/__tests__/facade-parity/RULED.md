@@ -707,8 +707,9 @@ Sizes (pako level 9, as `api-report.mjs`): createDoodl (old class) 33,485 → 33
 paid for by the painter's use of `getHandlePositions` and the context spread, the hook for the common frame by the
 driver's selection loop, which goes over the marks it already chose to draw). Measured as if flipped (the facade as
 `createDoodl`): 47,077 → 47,585 B, +508 B: S1 +175, S2 +95, then round 2: the cursor fixes +112, the list on the
-document with its filter, copies and freeze +29, the common frame +97. That is 158 B over the brief's limit of +350,
-reported to the hub. render-only unchanged (10,241 B).
+document with its filter, copies and freeze +29, the common frame +97. That is 158 B over the brief's limit of +350;
+the owner accepted it. Rebased onto the stage 5 follow-ups (a627598, 47,398 B) it is +496 B: 47,894 B. render-only
+unchanged (10,241 B).
 
 Real input (mouse, finger, the painted handle) is tested in Chromium by
 `packages/doodl-react/src/__browser__/selection-adjusting-tools.browser.test.ts`.
