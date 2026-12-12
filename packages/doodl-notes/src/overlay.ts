@@ -121,7 +121,7 @@ export interface MountOptions {
    * `"top-right"` or `"top-left"`. Where the person drops it is remembered per site and wins over this.
    */
   position?: Corner;
-  /** `"light"` or `"dark"` forces the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. */
+  /** `"light"` or `"dark"` sets the overlay's colours; `"auto"` (the default) follows the page's colour scheme preference. The person's own "Dark mode" switch in the menu wins over it. */
   theme?: "light" | "dark" | "auto";
   /**
    * The page's document (default: the global `document`). It must belong to
@@ -296,8 +296,30 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     root.append(style);
   }
 
-  // A namespaced attribute: a page's own [data-theme] rules and scripts must not meet the overlay's.
-  if (options.theme === "light" || options.theme === "dark") host.setAttribute("data-doodl-theme", options.theme);
+  // The overlay's own look, light or dark, always on the host (a namespaced attribute: a page's own [data-theme] rules and
+  // scripts must not meet the overlay's). It is the person's choice (the menu's "Dark mode"), else the site's `theme`, else the
+  // system's; only the overlay's interface follows it. The page, the marks' colours and the texts' halos (read from the page)
+  // follow the page, never this.
+  const systemDark = win.matchMedia?.("(prefers-color-scheme: dark)");
+  const siteDark = options.theme === "dark" ? true : options.theme === "light" ? false : undefined;
+  /** What the notes look like without a choice. */
+  const defaultDark = (): boolean => siteDark ?? systemDark?.matches === true;
+  /** The person's choice: absent while the notes follow the default. A choice that says what the default says is no choice. */
+  let darkChoice: boolean | undefined = settings.dark === defaultDark() ? undefined : settings.dark;
+  if (settings.dark !== undefined && darkChoice === undefined) saveSettings(win, { dark: undefined });
+  const darkOn = (): boolean => darkChoice ?? defaultDark();
+  const syncTheme = (): void => host.setAttribute("data-doodl-theme", darkOn() ? "dark" : "light");
+  syncTheme();
+  /** The system changed its mind: a choice that now says what the system says is dropped, the notes follow the system again. */
+  const onSystemTheme = (): void => {
+    if (darkChoice !== undefined && darkChoice === defaultDark()) {
+      darkChoice = undefined;
+      saveSettings(win, { dark: undefined });
+    }
+    syncTheme();
+    menu?.setChecked("dark-switch", darkOn());
+  };
+  systemDark?.addEventListener("change", onSystemTheme);
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
   const fragment = takeFragment(win);
@@ -1295,6 +1317,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...(siteKeysOff ? { note: "Turned off by this site" } : {}),
       run: () => setKeys(!keysOn),
     });
+    items.push({ label: "Dark mode", icon: "moon", name: "dark-switch", checked: darkOn(), run: () => setDark(!darkOn()) });
     // Each item closes the menu first (the focus goes back to its opener), then does its work. The switch stays open.
     menu = openMenu({
       doc,
@@ -1330,6 +1353,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncKeys();
     menu?.setChecked("keys-switch", on);
     announce(on ? "Keyboard shortcuts on" : "Keyboard shortcuts off");
+  }
+
+  /** The person's switch for the overlay's look: pressing what is already in effect does nothing; choosing what the default says clears the choice. */
+  function setDark(on: boolean): void {
+    if (on === darkOn()) return;
+    darkChoice = on === defaultDark() ? undefined : on;
+    saveSettings(win, { dark: darkChoice });
+    syncTheme();
+    menu?.setChecked("dark-switch", on);
+    announce(on ? "Dark mode on" : "Dark mode off");
   }
 
   /** The first-contact hint is dismissed ("Got it", or the person started adding): never shown again on this site. */
@@ -2017,6 +2050,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       flushTyping(true);
       flushSave();
       unmounted = true;
+      systemDark?.removeEventListener("change", onSystemTheme);
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
       toast.destroy();
