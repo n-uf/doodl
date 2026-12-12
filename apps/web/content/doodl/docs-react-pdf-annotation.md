@@ -27,7 +27,7 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
-26.11.1 works with `react-pdf` 10 and `pdfjs-dist` 5. Version 11 of `react-pdf` is out, but this release does not support it yet.
+doodl 26.11.1 works with `react-pdf` 10, which uses `pdfjs-dist` 5.4.296. Install that exact version. `react-pdf` 11 is out, but doodl 26.11.1 does not support it.
 
 Call `configureDefaultPdfWorker()` once before the first render. It sets PDF.js's worker to a version-pinned file on jsDelivr, unless you already set one. Import the components with a dynamic import in a server-rendered app, since they run only in the browser.
 
@@ -124,7 +124,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 ## FAQ
 
 **Q: How do I add annotations to a PDF in React?**
-A (54 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` and `pdfjs-dist`, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
+A (56 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5.4.296, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
 
 **Q: Which annotation shapes does doodl support?**
 A (51 words): Rectangle, ellipse, polygon, freehand lines and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.11.1, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
