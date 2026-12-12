@@ -106,6 +106,7 @@ export function PdfDoc({ api, internal }: { api: StudioApi; internal: StudioInte
             key={internal.pdfFileKey}
             file={internal.pdfSource}
             onLoadSuccess={({ numPages }: { numPages: number }) => internal.onPdfLoad(numPages)}
+            suspense={false}
             loading={<Note>Loading PDF…</Note>}
             error={<Note>Could not open this PDF.</Note>}
           >
