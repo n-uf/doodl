@@ -599,7 +599,9 @@ describe("the note's everyday use", () => {
     await startDrawing(page);
     await loop(page, cta(page));
     await waitState(page, "commenting");
-    expect(await page.locator(".comment button").count()).toBe(0);
+    // The only buttons are the six colour dots.
+    expect(await page.locator(".comment button:not(.swatch)").count()).toBe(0);
+    expect(await page.locator(".comment button.swatch").count()).toBe(6);
     expect(await page.getByRole("button", { name: "Delete", exact: true }).count()).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -966,8 +968,8 @@ describe("the note's everyday use", () => {
     expect(await field.getAttribute("aria-label")).toBe("Comment");
     const described = await field.evaluate((area) => (area.getRootNode() as ShadowRoot).querySelector(`#${area.getAttribute("aria-describedby")}`)?.textContent);
     expect(described).toMatch(/Escape closes this box.*(Control|Command)\+Enter.*saved as you type/);
-    // No button at all: the header and the field only.
-    expect(await page.locator(".comment button").count()).toBe(0);
+    // No button but the colour dots: the header, the field and the dots.
+    expect(await page.locator(".comment button:not(.swatch)").count()).toBe(0);
     // A screen reader is told once that the note was added (when the mark ended), and not again when the box closes.
     expect(await page.locator('.sr[role="status"]').textContent()).toBe("Note 2 added");
     await page.keyboard.press("Escape");
