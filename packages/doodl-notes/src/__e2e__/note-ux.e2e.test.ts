@@ -611,18 +611,27 @@ describe("the note's everyday use", () => {
     expect(errors).toEqual([]);
   });
 
-  /** The box of the open note is beside the badge (below it, or above), whole inside the window, and not at the corner. */
+  /** The box of the open note is beside its mark and badge (below them, or above), whole inside the window, and not at the corner. */
   async function cardBesideBadge(page: Page): Promise<{ gap: number }> {
     const card = (await page.locator(".card").boundingBox())!;
     const number = (await page.locator(".card .head").textContent())!.match(/\d+/)![0];
-    const badge = (await page.locator(".badge", { hasText: new RegExp(`^${number}$`) }).boundingBox())!;
+    const pin = page.locator(".badge", { hasText: new RegExp(`^${number}$`) });
+    const own = (await pin.boundingBox())!;
+    // The mark and the badge together: the box sits beside both.
+    const mark = (await page.locator(".note", { has: pin }).locator("canvas").boundingBox())!;
+    const badge = {
+      x: Math.min(own.x, mark.x),
+      y: Math.min(own.y, mark.y),
+      width: Math.max(own.x + own.width, mark.x + mark.width) - Math.min(own.x, mark.x),
+      height: Math.max(own.y + own.height, mark.y + mark.height) - Math.min(own.y, mark.y),
+    };
     const size = page.viewportSize()!;
     expect(card.x).toBeGreaterThanOrEqual(0);
     expect(card.y).toBeGreaterThanOrEqual(0);
     expect(card.x + card.width).toBeLessThanOrEqual(size.width);
     expect(card.y + card.height).toBeLessThanOrEqual(size.height);
-    expect(badge.y).toBeGreaterThanOrEqual(0);
-    expect(badge.y + badge.height).toBeLessThanOrEqual(size.height);
+    expect(own.y).toBeGreaterThanOrEqual(0);
+    expect(own.y + own.height).toBeLessThanOrEqual(size.height);
     const below = card.y - (badge.y + badge.height);
     const above = badge.y - (card.y + card.height);
     expect(Math.max(below, above)).toBeGreaterThanOrEqual(0);
