@@ -161,8 +161,8 @@ try {
   await eve.goto(old);
   await ready(eve);
   await inside(eve, ".live-yes").click();
-  await eve.waitForTimeout(6000);
-  await step("the old link leads to nobody", async () => (!(await people(eve)).includes(",") && !(await people(ann)).includes("Eve")) || `${await people(eve)} / ${await people(ann)}`);
+  await step("the old link only says that there is a new one", async () => (await toast(eve)).includes("has a new link") || toast(eve), 20000);
+  await step("and Eve is not back", async () => !(await people(ann)).includes("Eve") || people(ann));
   await eve.close();
 
   // ── Notes ──

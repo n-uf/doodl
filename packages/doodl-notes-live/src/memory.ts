@@ -95,6 +95,8 @@ function print(note: Note): string {
 }
 
 interface Saved {
+  /** When. */
+  at: number;
   room: string;
   path: string;
   /** The address of the page, for the link. */
@@ -133,7 +135,7 @@ export function remember({ key, path, page, me, secret, entries }: { key: RoomKe
     return here ? [[id, clock, print(here)]] : [];
   });
   const { id, name, color, host, since } = me;
-  const text = JSON.stringify({ room: writeInvite(key, ""), path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), clocks } satisfies Saved);
+  const text = JSON.stringify({ at: Date.now(), room: writeInvite(key, ""), path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), clocks } satisfies Saved);
   for (const store of stores()) {
     try {
       store.setItem(SESSION_KEY, text);
@@ -143,9 +145,26 @@ export function remember({ key, path, page, me, secret, entries }: { key: RoomKe
   }
 }
 
+/** A session nothing happened in for this long is forgotten, with its keys. */
+const KEEP_MS = 7 * 24 * 3_600_000;
+function forgetOld(): void {
+  for (const store of stores()) {
+    const text = store.getItem(SESSION_KEY);
+    if (text === null) continue;
+    let at: unknown;
+    try {
+      ({ at } = JSON.parse(text) as Partial<Saved>);
+    } catch {
+      // Not ours to read: it goes too.
+    }
+    if (typeof at !== "number" || Date.now() - at > KEEP_MS) store.removeItem(SESSION_KEY);
+  }
+}
+
 /** `tab`: the session this tab was in. `site`: the last one on this site. */
 export function recall(where: "tab" | "site", notes: readonly Note[]): Remembered | undefined {
   try {
+    forgetOld();
     const { room, path, page, me, secret, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
     const key = readInvite(room)?.key;
     if (!key || typeof path !== "string" || typeof page !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;

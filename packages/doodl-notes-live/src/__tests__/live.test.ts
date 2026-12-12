@@ -239,9 +239,12 @@ describe("removing someone", () => {
     await settle();
     expect(ann.comments().one).toBe("after bob");
     expect(bob.comments()).toEqual({ one: "1", two: "2" });
-    // By the link they have: nobody is there.
-    await join(bob, link);
-    expect(people(bob)).toEqual(["bob"]);
+    // By the link they have they only hear that there is a new one.
+    load(bob, "/a", link);
+    bob.pick("Join");
+    await settle();
+    expect(bob.said.at(-1)).toContain("has a new link");
+    expect(bob.button!.text).toBe("Live");
     expect(people(ann)).toEqual(["ann", "cat"]);
     // The new link works, and the host can do it again, also after a reload.
     people(ann);
@@ -259,6 +262,40 @@ describe("removing someone", () => {
     expect(people(cat)).toEqual(["cat", "ann"]);
   });
 
+  it("someone who was reloading meanwhile is told that there is a new link, and goes on by it", async () => {
+    const { ann, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    cat.close();
+    remove(ann, "bob");
+    await settle(1500);
+    load(cat);
+    await settle();
+    expect(cat.said.at(-1)).toContain("has a new link");
+    expect(cat.button!.text).toBe("Live");
+    people(ann);
+    ann.pick("Copy link");
+    await settle();
+    await join(cat, ann.copied.at(-1)!);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(cat.comments()).toEqual({ one: "1", two: "2" });
+    expect(ann.comments()).toEqual({ one: "1", two: "2" });
+  });
+
+  it("a session is forgotten with its keys a week after the last change", async () => {
+    const { ann } = await two();
+    ann.close();
+    for (const store of [ann.session, ann.local]) {
+      const saved = JSON.parse(store.get(SESSION_KEY)!) as { at: number };
+      store.set(SESSION_KEY, JSON.stringify({ ...saved, at: saved.at - 8 * 24 * 3_600_000 }));
+    }
+    const asked = net.asked;
+    load(ann);
+    await settle();
+    expect(net.asked).toBe(asked);
+    expect([ann.session, ann.local].map((store) => store.has(SESSION_KEY))).toEqual([false, false]);
+  });
+
   it("cannot be done by someone who only says that they are the host", async () => {
     const { ann, bob, link } = await two();
     net.inject({ v: 1, me: { id: "s", name: "S", color: 1, host: true, since: 1, away: false } });
@@ -270,6 +307,7 @@ describe("removing someone", () => {
     const me = (JSON.parse(bob.session.get(SESSION_KEY)!) as { me: { id: string } }).me.id;
     for (const signed of [{}, { by: "", sign: "" }, { by: 1, sign: {} }, await signAs(secret, room, ["move", to.id, to.key, to.without])]) net.inject({ v: 1, move: { ...to, ...signed } });
     for (const removed of [true, {}, await signAs(secret, room, ["removed", me])]) net.inject({ v: 1, removed });
+    for (const ended of [true, {}, await signAs(secret, room, ["ended"])]) net.inject({ v: 1, ended });
     await settle();
     expect(net.asked).toBe(asked);
     expect(people(bob)).toContain("ann");
