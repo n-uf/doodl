@@ -257,7 +257,7 @@ describe("key tips", () => {
     const onIdle = await dockBox(on.page);
     await startAdding(on.page);
     const onAdding = await dockBox(on.page);
-    expect(await on.page.locator(".tip").textContent()).toBe("Draw around what should change");
+    expect(await on.page.locator(".tip").textContent()).toMatch(/^Draw around what should change · hold (⌘|Ctrl) to select$/);
 
     // The person's own switch (in the menu while idle).
     const off = await open({ keysOff: true });
