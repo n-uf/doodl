@@ -810,6 +810,8 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
         const c = await around(cta(page));
         await drag(page, { x: c.x1, y: c.y1 }, { x: c.x2, y: c.y2 });
         await waitState(page, "commenting");
+        // (A new note's element is hidden until a later frame gives it its box: measure after it.)
+        await frames(page);
         const inside = { x: c.x1 + (c.x2 - c.x1) * 0.25, y: (c.y1 + c.y2) / 2 };
         const from = await noteCanvas(page);
         await drag(page, inside, { x: inside.x + 50, y: inside.y + 30 });
