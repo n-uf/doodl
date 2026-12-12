@@ -3,8 +3,8 @@
  *
  * It is `DocumentCore` (marks, selection, tool, gestures, history, events: see there)
  * plus what only such a host calls: saving and loading, the shape queries, `updateShapes`,
- * `amendTransaction`, removing a page, the marker fields, and locate and ping with their
- * queue. The one-page `createDoodl` facade runs on the core alone, so nothing in this
+ * `amendTransaction`, removing a page, the marker fields, locate and ping with their
+ * queue, and the commands of the extended keys (select all, nudge). The one-page `createDoodl` facade runs on the core alone, so nothing in this
  * file is in its bundle.
  */
 
@@ -16,10 +16,12 @@ import { isPersisted } from "../types/behavior";
 import type { Bounds } from "../types/geometry";
 import type { DrawingState, ShapeUpdate } from "../types/state";
 import { DocumentCore, documentKeepsHistory, reportListenerError, type HeldMark } from "./document-core";
+import { runDocumentCommand } from "./document-commands";
 import { deepEqual } from "./document-history";
 import {
   type AnnotationDocumentOptions,
   type DocShape,
+  type DocumentCommand,
   type DocumentPageView,
   type DocumentPingOptions,
   type DocumentTransaction,
@@ -505,6 +507,19 @@ export class AnnotationDocument extends DocumentCore {
   /** Pings waiting for a view (for tests and diagnostics). */
   pendingPingIds(pageId: PageIdInput): string[] {
     return (this.pendingPings.get(toPageId(pageId)) ?? []).flatMap((p) => p.ids);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Commands
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Run a command: `"delete"`, `"undo"`, `"redo"`, `"escape"`, `"selectAll"`,
+   * `{ nudge: [dx, dy] }`. Returns true when the command did something (so a key
+   * binder knows to swallow the key); false leaves it to the host.
+   */
+  override command(command: DocumentCommand): boolean {
+    return runDocumentCommand(this, command);
   }
 }
 
