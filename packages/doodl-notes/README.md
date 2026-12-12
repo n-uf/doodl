@@ -35,7 +35,12 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   be drawn. A person can turn the shortcuts off for themselves too, with the "Keyboard shortcuts" switch in the dock's
   menu (remembered per site; with `data-keys="off"` it shows as off and disabled, "Turned off by this site"). The switch
   is in the menu, which is not shown while notes are added, so a change applies from the next session.
-- `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference).
+- `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference). A person can switch
+  doodl's own interface between dark and light for themselves, with the "Dark mode" switch in the dock's menu (it shows
+  what is in effect; remembered per site; a press that lands on what the system, or `data-theme`, says at that moment
+  clears the choice, so the notes follow it again; a system that changes by the time of day never changes a choice).
+  It changes only doodl's bar, boxes, list, menu and tips: never the page, the marks'
+  colours or the outline of a note's text, which follow the page.
 - `data-position`: the corner the dock starts in: `bottom-right` (default), `bottom-left`, `top-right` or `top-left`
   (`position` in `mount()` and on `<DoodlNotes />`). It is only the default: where a person drops the dock is
   remembered per site and wins over it.
@@ -195,7 +200,7 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
    "Download notes file (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
-   "Keyboard shortcuts" switch.
+   "Keyboard shortcuts" and "Dark mode" switches (the latter says "Dark mode on" or "Dark mode off" to a screen reader).
 5. "Import notes…" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or

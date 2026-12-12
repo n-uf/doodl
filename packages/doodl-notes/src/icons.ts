@@ -42,6 +42,8 @@ const PARTS = {
     path("M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1"),
   ],
   keyboard: [{ tag: "rect", x: "2.5", y: "5.5", width: "15", height: "9", rx: "2" }, path("M6 9h.01M10 9h.01M14 9h.01M6.5 12h7")],
+  // A crescent moon: the dark-mode switch.
+  moon: [path("M15.5 11.8A6.3 6.3 0 1 1 8.2 4.5a5 5 0 0 0 7.3 7.3z")],
   // The grip is a half-width icon (10 x 20): 2 x 3 dots.
   grip: [dot(2.5, 4, 1.4), dot(7.5, 4, 1.4), dot(2.5, 10, 1.4), dot(7.5, 10, 1.4), dot(2.5, 16, 1.4), dot(7.5, 16, 1.4)],
 } satisfies Record<string, Part[]>;

@@ -1,7 +1,7 @@
 /**
  * The overlay's own settings, kept per origin (`localStorage` already is) under one key: `keys` (the person's switch
  * for the keyboard shortcuts, on unless it was turned off), `hint` (the first-contact hint was seen), `dock` (where
- * the person put the dock) and `text` (the dock's "Show note text", off unless it was turned on). Every access is in a try/catch: storage can be blocked, and the overlay works without it.
+ * the person put the dock) and `text` (the dock's "Show note text", off unless it was turned on) and `dark` (the person's choice of dark or light, absent while the notes follow the system). Every access is in a try/catch: storage can be blocked, and the overlay works without it.
  * Each value is checked on reading, and one that is not what it should be is left out.
  */
 
@@ -30,6 +30,8 @@ export interface Settings {
   dock?: DockSpot;
   /** True when the person turned "Show note text" on (the notes' comments shown on the page); off unless it was. */
   text?: boolean;
+  /** The person's choice of the overlay's look: true dark, false light; absent while the notes follow the system (or the site's `theme`). */
+  dark?: boolean;
 }
 
 function readSpot(value: unknown): DockSpot | undefined {
@@ -44,13 +46,14 @@ export function loadSettings(win: Window): Settings {
   try {
     const parsed: unknown = JSON.parse(win.localStorage.getItem(SETTINGS_KEY) ?? "{}");
     if (typeof parsed !== "object" || parsed === null) return {};
-    const { keys, hint, dock, text } = parsed as Record<string, unknown>;
+    const { keys, hint, dock, text, dark } = parsed as Record<string, unknown>;
     const spot = readSpot(dock);
     return {
       ...(typeof keys === "boolean" ? { keys } : {}),
       ...(typeof hint === "boolean" ? { hint } : {}),
       ...(spot ? { dock: spot } : {}),
       ...(typeof text === "boolean" ? { text } : {}),
+      ...(typeof dark === "boolean" ? { dark } : {}),
     };
   } catch {
     return {};
