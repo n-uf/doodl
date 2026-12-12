@@ -98,6 +98,7 @@ describe("PdfAnnotationViewer loading and errors", () => {
         <Boundary onCatch={onCatch}>
           <PdfAnnotationViewer
             source={brokenFile()}
+            scale={1}
             viewMode={viewMode}
             loadingComponent={<b>MYLOAD</b>}
             errorComponent={<b>MYERR</b>}
@@ -128,6 +129,7 @@ describe("PdfAnnotationViewer loading and errors", () => {
         <PdfAnnotationViewer
           ref={ref}
           source={goodFile(3)}
+          scale={1}
           viewMode="single"
           loadingComponent={<b>MYLOAD</b>}
           errorComponent={<b>MYERR</b>}
