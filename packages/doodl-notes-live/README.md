@@ -70,8 +70,9 @@ browser is the same person, with what they shared.
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
   `live({ turn: [...] })` adds a TURN server for those.
 - **About ten people.** Tried with eight on one machine (2026-12-11): all connected within 5 seconds.
-- **The public relays are other people's.** A session uses twelve of them, because some are always down. For a product of
-  your own, name relays you can count on (`relays`).
+- **The public relays are other people's.** A session uses twelve of them, because some are always down. Someone who comes
+  in and finds nobody asks for the others again after 10 seconds, and three more times in the first minute and a half. For
+  a product of your own, name relays you can count on (`relays`).
 - **The page's own rules hold.** A Content-Security-Policy whose `connect-src` leaves out the relays stops a session. Name
   the relays with `relays` (or `data-relays` on the script tag) and allow those.
 - **The whole note is last-write-wins.** When two people change the same note at the same moment, one of the two versions
