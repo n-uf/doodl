@@ -563,9 +563,9 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    **Round 2 (confirmed in Chromium):** a focus move between two nodes of one shadow tree (a button beside the root, then
    Tab into the root) is retargeted to the same host on both sides, so it never reaches the document's `focusin`
    listener and the last place stayed "outside": Delete did nothing (light DOM worked). The binder also listens for
-   `focusin` on the root's own shadow tree (read at bind time) and removes it on unbind. Pinned in a real browser by
-   doodl-notes `src/__browser__/binder-shadow-focus.browser.test.ts` (light DOM and shadow tree), and by the listener
-   count in `input-binder.test.ts`.
+   `focusin` on the root's own shadow tree (read at bind time) and removes it on unbind. Pinned in
+   `document/__tests__/input-binder.test.ts` ("a root inside an open shadow tree": a button beside the root, Tab into it,
+   Delete; and the listener count after unbind). Both fail with the listener taken out.
    Changelog (internal until 6b): none; `createDoodl` binds no root.
 4. **A held Delete in vertex editing never deletes the whole polygon** (the hub's ruling, 2026-12-07; stage 5 item 5,
    moved here from the 6b brief). In vertex editing the view's `handleKey("Delete", modifiers, repeat)` takes the vertex
