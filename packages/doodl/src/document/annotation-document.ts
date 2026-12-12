@@ -17,7 +17,7 @@ import type { Bounds } from "../types/geometry";
 import type { DrawingState, ShapeUpdate } from "../types/state";
 import { DocumentCore, documentKeepsHistory, reportListenerError } from "./document-core";
 import { runDocumentCommand } from "./document-commands";
-import { deepEqual } from "./document-history";
+import { deepEqual, DocumentHistory } from "./document-history";
 import {
   type AnnotationDocumentOptions,
   type DocShape,
@@ -76,6 +76,8 @@ interface HeldMark {
 }
 
 export class AnnotationDocument extends DocumentCore {
+  /** The core's own field, as the kind this class gives it. */
+  declare protected readonly history: DocumentHistory;
   /**
    * Marks of a loaded `doodl.state` that have no page to be on, with the page they are
    * held for: the page they name, or `options.pageId` of the load for a mark that names
@@ -93,7 +95,7 @@ export class AnnotationDocument extends DocumentCore {
   >();
 
   constructor(options: AnnotationDocumentOptions = {}) {
-    super(options);
+    super(options, new DocumentHistory(options.history));
     this._markerSettings = options.markerSettings
       ? mergeOwnMarkerSettings(null, options.markerSettings)
       : null;
@@ -517,6 +519,14 @@ export class AnnotationDocument extends DocumentCore {
   // ---------------------------------------------------------------------------
   // History
   // ---------------------------------------------------------------------------
+
+  /** In per-page mode the next undo and redo depend on the active page. */
+  protected override emitActiveChange(): void {
+    super.emitActiveChange();
+    if (this.history.mode === "per-page") {
+      this.emit("historyChange", this.toldHistory(this.historyState()));
+    }
+  }
 
   /** Entries that can be undone (the whole stack, whatever the mode). */
   get undoCount(): number {

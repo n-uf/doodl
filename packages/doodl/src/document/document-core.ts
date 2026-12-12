@@ -21,11 +21,7 @@ import { isDeletable, isSelectable, isTracked } from "../types/behavior";
 import type { Point } from "../types/geometry";
 import type { DrawingState } from "../types/state";
 import { DEFAULT_SHAPE_STYLE, type ShapeStyle } from "../types/style";
-import {
-  DocumentHistory,
-  deepEqual,
-  patchPageIds,
-} from "./document-history";
+import { deepEqual, HistoryStack, patchPageIds } from "./document-history";
 import {
   applyClick,
   makeSelection,
@@ -473,16 +469,13 @@ export class GestureSession implements DocumentGesture {
 
 type Listener = (...args: never[]) => void;
 
-/** Documents made with `history: false` (read by the key binder; not part of the public API). */
-const HOST_OWNS_UNDO = new WeakSet<DocumentCore>();
-
 /**
  * Whether the document keeps an undo history (false when it was made with
  * `history: false`). The key binder reads it to leave the undo and redo keys to
- * the host. Internal: not exported from the package.
+ * the host. Internal: a function, not a member, so it is not part of the document's API.
  */
 export function documentKeepsHistory(doc: DocumentCore): boolean {
-  return !HOST_OWNS_UNDO.has(doc);
+  return doc["history"].keeps;
 }
 
 /** What the core reads of `AnnotationDocumentOptions`; the rest is the full document's. */
@@ -508,7 +501,7 @@ export class DocumentCore {
   protected readonly warnFn: (message: string) => void;
   protected readonly now: () => number;
 
-  protected readonly history: DocumentHistory;
+  protected readonly history: HistoryStack;
 
   private _tool: DrawTool;
   private _style: ShapeStyle;
@@ -532,7 +525,8 @@ export class DocumentCore {
   private notifying = false;
   private readonly notifyQueue: Array<() => void> = [];
 
-  constructor(options: DocumentCoreOptions = {}) {
+  /** `history`: the full document brings its own kind (per-page undo, merged entries). */
+  constructor(options: DocumentCoreOptions = {}, history = new HistoryStack(options.history)) {
     this._tool = options.tool ?? "select";
     this._style = options.style ?? DEFAULT_SHAPE_STYLE;
     this._textStyle = mergeTextStyle(DEFAULT_TEXT_TOOL_STYLE, options.textStyle);
@@ -540,8 +534,7 @@ export class DocumentCore {
       this.setSelectionAdjustingTools(options.selectionAdjustingTools);
     }
     this._readOnly = options.readOnly ?? false;
-    this.history = new DocumentHistory(options.history);
-    if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
+    this.history = history;
     this.now = options.now ?? Date.now;
     this.warnFn =
       options.warn ??
@@ -794,12 +787,8 @@ export class DocumentCore {
     return true;
   }
 
-  private emitActiveChange(): void {
+  protected emitActiveChange(): void {
     this.emit("activePageChange", this._active);
-    // In per-page mode the next undo/redo depends on the active page.
-    if (this.history.mode === "per-page") {
-      this.emit("historyChange", this.toldHistory(this.historyState()));
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1298,9 +1287,7 @@ export class DocumentCore {
    * something in it changes, so it works as a `useSyncExternalStore` snapshot.
    */
   historyState(): DocumentHistoryState {
-    let fresh = this.history.state(
-      this.history.mode === "per-page" ? (this._active ?? undefined) : undefined
-    );
+    let fresh = this.history.state(this._active);
     // While a gesture runs undo and redo are refused, except that an open polygon can
     // take back its last click: `canUndo`/`canRedo` say so. The label and pages of the
     // last step are not what undo does now (it takes back a click, or is refused), so
@@ -1317,7 +1304,7 @@ export class DocumentCore {
         redoPageIds: [],
       };
     }
-    if (this.historySnapshot && DocumentHistory.sameState(this.historySnapshot, fresh)) {
+    if (this.historySnapshot && HistoryStack.sameState(this.historySnapshot, fresh)) {
       return this.historySnapshot;
     }
     this.historySnapshot = fresh;
@@ -1328,16 +1315,16 @@ export class DocumentCore {
    * Whether `undo()` does something: while a gesture runs, only for an open polygon
    * (it takes back the last click); else, whether the history has an entry.
    */
-  canUndo(pageId?: PageIdInput): boolean {
+  canUndo(pageId: PageIdInput | null = this._active): boolean {
     const s = this.session;
     if (s) return s.canTakeBack;
-    return this.history.canUndo(this.historyPage(pageId));
+    return this.history.canUndo(pageId);
   }
 
   /** Whether `redo()` does something: never while a gesture runs. */
-  canRedo(pageId?: PageIdInput): boolean {
+  canRedo(pageId: PageIdInput | null = this._active): boolean {
     if (this.session) return false;
-    return this.history.canRedo(this.historyPage(pageId));
+    return this.history.canRedo(pageId);
   }
 
   /**
@@ -1382,15 +1369,9 @@ export class DocumentCore {
     if (changed) this.emit("historyChange", this.toldHistory(now));
   }
 
-  private historyPage(pageId?: PageIdInput): PageId | undefined {
-    if (this.history.mode !== "per-page") return undefined;
-    return pageId !== undefined ? toPageId(pageId) : (this._active ?? undefined);
-  }
-
-  private applyHistory(kind: "undo" | "redo", pageId?: PageIdInput): boolean {
+  private applyHistory(kind: "undo" | "redo", pageId: PageIdInput | null = this._active): boolean {
     if (this._readOnly || this.session) return false;
-    const pid = this.historyPage(pageId);
-    const tx = kind === "undo" ? this.history.takeUndo(pid) : this.history.takeRedo(pid);
+    const tx = kind === "undo" ? this.history.takeUndo(pageId) : this.history.takeRedo(pageId);
     if (!tx) return false;
 
     const staging = this.newStaging();
