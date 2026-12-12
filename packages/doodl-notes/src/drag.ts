@@ -42,8 +42,8 @@ export const clampTo = (n: number, lo: number, hi: number): number => Math.max(l
 export interface DragHooks {
   /** A drag (or one keyboard move) starts: take note of where the piece is. */
   begin?(): void;
-  /** The piece is dragged this far from where it was at `begin` (px). */
-  move(dx: number, dy: number): void;
+  /** The piece is dragged this far from where it was at `begin` (px). `pointer` is where the pointer is (viewport px); a key's step has none. */
+  move(dx: number, dy: number, pointer?: { x: number; y: number }): void;
   /** The drag ended where it is (`"pointer"`), or one keyboard move did (`"keys"`: a piece that snaps does not, for these small steps). */
   end?(by: "pointer" | "keys"): void;
   /** Esc: put the piece back. Default: `move(0, 0)`. */
@@ -174,7 +174,7 @@ export function draggable(piece: HTMLElement, options: DraggableOptions): { dest
         const root = piece.getRootNode() as ShadowRoot;
         if (!root.activeElement) (options.keys ?? piece).focus({ preventScroll: true });
       }
-      if (dragging) options.move(dx, dy);
+      if (dragging) options.move(dx, dy, { x: e.clientX, y: e.clientY });
     }
     function onUp(e: PointerEvent): void {
       if (e.pointerId !== id) return;
