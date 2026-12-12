@@ -66,6 +66,7 @@ try {
     const took = Date.now() - from;
     // And they are in the same room: a note of one is on the other two, and not on those who were removed.
     const had = await Promise.all(wanted.map(([page]) => notes(page)));
+    await inside(others.Cy, ".launcher").click();
     await inside(others.Cy, '.dock [data-tool="rect"]').click();
     await others.Cy.mouse.move(80, 420);
     await others.Cy.mouse.down();
