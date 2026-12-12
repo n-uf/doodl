@@ -8,6 +8,8 @@ const SAMPLE_PDF_FILES = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Since Next.js 16.3, `next dev` writes an AGENTS.md into the app when an AI coding agent runs it: keep the repo clean.
+  agentRules: false,
   transpilePackages: [
     "@n-uf/doodl",
     "@n-uf/doodl-react",
