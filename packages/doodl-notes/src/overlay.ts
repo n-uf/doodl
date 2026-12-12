@@ -57,7 +57,8 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { dragOn, escapeDrag, nudgeKey } from "./drag";
-import { createPagePoints, openAddonPanel } from "./addon-ui";
+import { createPlaces, createPointers, watchPointer } from "./addon-pointers";
+import { openAddonPanel } from "./addon-ui";
 import type { OpenPanel } from "./addon-ui";
 import { createAddons } from "./addons";
 import type { NotesAddon, NotesChange } from "./addons";
@@ -602,6 +603,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
 
   // ── Add-ons: what they may do with the notes and the dock (see `addons.ts`; nothing runs until one is used) ──
+  const places = createPlaces(doc, host);
   const addons = createAddons({
     win,
     ...(addonFragment ? { fragment: addonFragment } : {}),
@@ -613,11 +615,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       closeMenu();
       closeList();
       closeAddonPanel();
+      const unstyle = options.styles ? addSheet(options.styles) : undefined;
       const closing = (): void => {
         if (addonPanel?.panel !== panel) return;
         const focused = panel.contains(root.activeElement);
         addonPanel = undefined;
         panel.destroy();
+        unstyle?.();
         syncKeys();
         options.onClose?.();
         // (Back to the add-on's button, unless closing it opened something else that took the focus.)
@@ -629,14 +633,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncKeys();
       return { close: closing };
     },
-    addStyles: addSheet,
-    makeLayer() {
-      const over = el<HTMLDivElement>(doc, "div", { className: "over" });
-      over.setAttribute("aria-hidden", "true");
-      root.append(over);
-      return over;
-    },
-    points: createPagePoints(doc, host),
+    findPlace: places.find,
+    watchPointer: (tell) => watchPointer(win, places, tell),
+    makePointers: () => createPointers(win, root, places),
     notify: (message, kind) => notify(message, { kind }),
     copy: (text) => copyText(win, doc, root, text),
   });
