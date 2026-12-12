@@ -79,6 +79,8 @@ export interface PersonRow {
   off: boolean;
   /** Scroll to where they point. */
   go?: () => void;
+  /** Take them out of the session (the host can). */
+  remove?: () => void;
 }
 
 export interface SessionView {
@@ -141,7 +143,7 @@ export function sessionPanel(view: SessionView, on: { rename(name: string): void
     if (!ownRow.isConnected || list.firstElementChild !== ownRow) list.prepend(ownRow);
     // (Only a row out of its place is moved: moving one takes the focus from it.)
     let above: Element = ownRow;
-    for (const { key, name, color, notes, off, go } of next.others) {
+    for (const { key, name, color, notes, off, go, remove } of next.others) {
       let row = others.get(key);
       const tag = go ? "button" : "div";
       if (!row || row.firstElementChild?.localName !== tag) {
@@ -156,6 +158,14 @@ export function sessionPanel(view: SessionView, on: { rename(name: string): void
       line.title = go ? `Go to where ${name} points` : "";
       line.onclick = go ?? null;
       line.replaceChildren(disc(name, color), make("span", { className: "live-name", textContent: name }), make("span", { className: "live-note", textContent: notes.join(", ") }));
+      let out = row.querySelector<HTMLButtonElement>(".live-remove");
+      if (!remove) out?.remove();
+      else {
+        if (!out) row.append((out = button("Remove", "quiet live-remove", remove)));
+        out.onclick = remove;
+        out.title = `Take ${name} out of the session. Their notes stay, and the link changes.`;
+        out.setAttribute("aria-label", `Remove ${name}`);
+      }
     }
     status.textContent = next.status;
     status.hidden = next.status === "";

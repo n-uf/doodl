@@ -8,6 +8,7 @@
  */
 
 import type { Note } from "@n-uf/doodl-notes";
+import { cleanName, isGuest } from "./people";
 import type { Person } from "./people";
 import type { RoomKey } from "./room";
 import { readEntries, textOf } from "./sync";
@@ -21,6 +22,20 @@ const KEY = /^([\w-]{22})\.([\w-]{43})(?:\.([\w-]{1,240}))?$/;
 const toText = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 export const random = (bytes: number): string => toText(crypto.getRandomValues(new Uint8Array(bytes)));
+
+/**
+ * A new room, and the secret of who made it. The room's name is a hash of the secret, so whoever shows the secret has
+ * made the room: it proves, once, that the host asks the others to move to another one (how someone is removed).
+ */
+export async function makeRoom(): Promise<{ key: RoomKey; secret: string }> {
+  const secret = random(32);
+  return { key: { id: await roomOf(secret), key: random(32) }, secret };
+}
+async function roomOf(secret: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return toText(new Uint8Array(hash).slice(0, 16));
+}
+export const madeRoom = async (secret: unknown, { id }: RoomKey): Promise<boolean> => typeof secret === "string" && secret.length < 100 && (await roomOf(secret)) === id;
 
 /** A link's payload: the room, its key, and who sends it (so the invitation can say so before anything connects). */
 export function writeInvite({ id, key }: RoomKey, from: string): string {
@@ -58,7 +73,9 @@ interface Saved {
   path: string;
   /** The address of the page, for the link. */
   page: string;
-  me: Pick<Person, "id" | "color" | "host" | "since">;
+  me: Pick<Person, "id" | "name" | "color" | "host" | "since">;
+  /** The host's, for this room. */
+  secret?: string;
   clocks: [id: string, clock: Clock, print: string | null][];
 }
 
@@ -67,6 +84,7 @@ export interface Remembered {
   path: string;
   page: string;
   me: Saved["me"];
+  secret?: string;
   entries: Entry[];
   /** Notes that were shared and that the person changed since, outside the session. They are not among the entries. */
   changed: Note[];
@@ -81,15 +99,15 @@ const stores = (): Storage[] => {
   }
 };
 
-export function remember({ key, path, page, me, entries }: { key: RoomKey; path: string; page: string; me: Saved["me"]; entries: readonly Entry[] }, notes: readonly Note[]): void {
+export function remember({ key, path, page, me, secret, entries }: { key: RoomKey; path: string; page: string; me: Saved["me"]; secret?: string | undefined; entries: readonly Entry[] }, notes: readonly Note[]): void {
   const shown = new Map(notes.map((note) => [note.id, note]));
   const clocks = entries.flatMap(({ id, clock, note }): Saved["clocks"] => {
     if (!note) return [[id, clock, null]];
     const here = shown.get(id);
     return here ? [[id, clock, print(here)]] : [];
   });
-  const { id, color, host, since } = me;
-  const text = JSON.stringify({ room: writeInvite(key, ""), path, page, me: { id, color, host, since }, clocks } satisfies Saved);
+  const { id, name, color, host, since } = me;
+  const text = JSON.stringify({ room: writeInvite(key, ""), path, page, me: { id, name, color, host, since }, ...(secret ? { secret } : {}), clocks } satisfies Saved);
   for (const store of stores()) {
     try {
       store.setItem(SESSION_KEY, text);
@@ -102,7 +120,7 @@ export function remember({ key, path, page, me, entries }: { key: RoomKey; path:
 /** `tab`: the session this tab was in. `site`: the last one on this site. */
 export function recall(where: "tab" | "site", notes: readonly Note[]): Remembered | undefined {
   try {
-    const { room, path, page, me, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
+    const { room, path, page, me, secret, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
     const key = readInvite(room)?.key;
     if (!key || typeof path !== "string" || typeof page !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;
     const shown = new Map(notes.map((note) => [note.id, note]));
@@ -113,7 +131,7 @@ export function recall(where: "tab" | "site", notes: readonly Note[]): Remembere
     // (A clock goes with the version it was saved with. And a note that should be here and is not was lost, not deleted:
     // the others have it, so its clock is dropped.)
     const entries = readEntries(clocks.map(([id, clock, was]) => ({ id, clock, note: was === null ? null : shown.get(id) }))).filter(({ note }) => !note || !changed.includes(note));
-    return { key, path, page, me: { id: me.id, color: Number(me.color) || 0, host: me.host === true, since: me.since }, entries, changed };
+    return { key, path, page, me: { id: me.id, name: cleanName(me.name), color: Number(me.color) || 0, host: me.host === true, since: me.since }, ...(typeof secret === "string" ? { secret } : {}), entries, changed };
   } catch {
     return undefined;
   }
@@ -137,6 +155,8 @@ export function savedName(): string {
 }
 
 export function saveName(name: string): void {
+  // (Not a suggested one: it is for one session, and the next may be one they host, or not.)
+  if (name === "Host" || isGuest(name)) return;
   try {
     localStorage.setItem(NAME_KEY, name);
   } catch {
