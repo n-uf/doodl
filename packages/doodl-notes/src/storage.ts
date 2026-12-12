@@ -30,13 +30,17 @@ export function storageKey(path: string): string {
   return `${STORAGE_PREFIX}${path}`;
 }
 
+/** The end of the address that may be an add-on's link, `#doodl-<name>=<payload>` (see `readAddonFragment`). */
+export const ADDON_FRAGMENT = /#doodl-([a-z][a-z0-9-]*)=([^#]+)$/;
+
 /**
  * The path notes are kept under: the pathname, plus the hash when it is a
- * route of a hash router (`#/pricing`, `#!/pricing`), without its query. A
- * plain in-page anchor (`#pricing`) is not a route and is left out.
+ * route of a hash router (`#/pricing`, `#!/pricing`), without its query and
+ * without an add-on's link. A plain in-page anchor (`#pricing`) is not a route
+ * and is left out.
  */
 export function pagePath(location: Pick<Location, "pathname" | "hash">): string {
-  const hash = location.hash;
+  const hash = location.hash.replace(ADDON_FRAGMENT, "");
   if (/^#!?\//.test(hash)) {
     const cut = hash.indexOf("?");
     return location.pathname + (cut === -1 ? hash : hash.slice(0, cut));
