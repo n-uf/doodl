@@ -131,10 +131,26 @@ interface StagedFirst {
   index: number;
 }
 
+/**
+ * Where each id stood in a page's list when it was read. Adds and removals since then
+ * move a mark by at most `drift`, and by `shift` when they were all before it.
+ */
+interface Places {
+  list: readonly DocShape[];
+  at: Map<string, number>;
+  shift: number;
+  drift: number;
+}
+
+/** Past this many moves a place that is not where expected is worth reading the list again. */
+const MAX_DRIFT = 500;
+
 /** Edits applied to copies of page lists; `finish()` yields the patches and changed pages. */
 class Staging {
   private working = new Map<PageId, DocShape[]>();
   private first = new Map<string, StagedFirst>();
+  private places = new Map<PageId, Places>();
+  private asked = 0;
 
   constructor(
     private readonly read: (pageId: PageId) => readonly DocShape[],
@@ -149,10 +165,53 @@ class Staging {
   private arr(pageId: PageId): DocShape[] {
     let a = this.working.get(pageId);
     if (!a) {
-      a = [...this.read(pageId)];
+      const source = this.read(pageId);
+      a = [...source];
       this.working.set(pageId, a);
+      const p = this.places.get(pageId);
+      if (p?.list === source) p.list = a; // the same marks in the same places
     }
     return a;
+  }
+
+  /**
+   * The index of an id in a page's list, or -1. A bulk change asks this for every mark,
+   * so it must not search the list: in list order (a sync, a delete of many, its undo)
+   * the place is known, in any other order it is at most `drift` away. The first few
+   * asks do search: an edit of one mark is not worth a map of the page.
+   */
+  private at(pageId: PageId, id: string): number {
+    const list = this.view(pageId);
+    let p = this.places.get(pageId);
+    if (p?.list !== list) {
+      if (++this.asked < 8) return list.findIndex((s) => s.id === id);
+      p = { list, at: new Map(list.map((s, i) => [s.id, i])), shift: 0, drift: 0 };
+      this.places.set(pageId, p);
+    }
+    const i = p.at.get(id);
+    if (i === undefined) return -1;
+    if (list[i + p.shift]?.id === id) return i + p.shift;
+    if (p.drift > MAX_DRIFT) {
+      this.places.delete(pageId);
+      return this.at(pageId, id);
+    }
+    let k = Math.max(0, i - p.drift);
+    while (list[k]!.id !== id) k++;
+    return k;
+  }
+
+  /** Put a mark in a page's list (its id is not there: `at` has said so). */
+  private insert(pageId: PageId, index: number, shape: DocShape): void {
+    const a = this.arr(pageId);
+    const p = this.places.get(pageId);
+    if (p) {
+      if (index < a.length) {
+        p.shift++;
+        p.drift++;
+      }
+      p.at.set(shape.id, index - p.shift);
+    }
+    a.splice(index, 0, shape);
   }
 
   private note(pageId: PageId, id: string, before: DocShape | null, index: number): void {
@@ -161,18 +220,10 @@ class Staging {
   }
 
   find(id: string, hint?: PageId): { pageId: PageId; index: number } | null {
-    if (hint !== undefined) {
-      const i = this.view(hint).findIndex((s) => s.id === id);
-      return i >= 0 ? { pageId: hint, index: i } : null;
-    }
-    for (const pid of this.working.keys()) {
-      const i = this.view(pid).findIndex((s) => s.id === id);
-      if (i >= 0) return { pageId: pid, index: i };
-    }
-    const pid = this.pageOfId(id);
-    if (pid !== undefined && !this.working.has(pid)) {
-      const i = this.view(pid).findIndex((s) => s.id === id);
-      if (i >= 0) return { pageId: pid, index: i };
+    const pages = hint !== undefined ? [hint] : [...this.working.keys(), this.pageOfId(id)];
+    for (const pageId of pages) {
+      const index = pageId === undefined ? -1 : this.at(pageId, id);
+      if (index >= 0) return { pageId: pageId!, index };
     }
     return null;
   }
@@ -203,9 +254,9 @@ class Staging {
         return;
       }
     }
-    const a = this.arr(pageId);
-    this.note(pageId, shape.id, null, a.length);
-    a.push(tag(shape, pageId));
+    const end = this.view(pageId).length;
+    this.note(pageId, shape.id, null, end);
+    this.insert(pageId, end, tag(shape, pageId));
   }
 
   update(shape: DrawShape, pageId?: PageId): boolean {
@@ -228,6 +279,12 @@ class Staging {
     const existing = this.view(found.pageId)[found.index] as DocShape;
     this.note(found.pageId, id, existing, found.index);
     this.arr(found.pageId).splice(found.index, 1);
+    const p = this.places.get(found.pageId);
+    if (p) {
+      p.at.delete(id);
+      p.shift--;
+      p.drift++;
+    }
     return true;
   }
 
@@ -257,10 +314,9 @@ class Staging {
       if (found && from !== null) this.remove(patch.id, patch.pageId);
     } else if (from === null) {
       if (!found) {
-        const a = this.arr(patch.pageId);
-        const i = Math.min(Math.max(patch.index, 0), a.length);
+        const i = Math.min(Math.max(patch.index, 0), this.view(patch.pageId).length);
         this.note(patch.pageId, patch.id, null, i);
-        a.splice(i, 0, to);
+        this.insert(patch.pageId, i, to);
       }
     } else if (found) {
       const existing = this.view(found.pageId)[found.index] as DocShape;
@@ -274,9 +330,8 @@ class Staging {
   finish(): { patches: ShapePatch[]; pages: Map<PageId, DocShape[]> } {
     const patches: ShapePatch[] = [];
     for (const e of this.first.values()) {
-      const list = this.working.get(e.pageId) ?? this.read(e.pageId);
-      const idx = list.findIndex((s) => s.id === e.id);
-      const after = idx >= 0 ? (list[idx] as DocShape) : null;
+      const idx = this.at(e.pageId, e.id);
+      const after = idx >= 0 ? (this.view(e.pageId)[idx] as DocShape) : null;
       if (e.before === null && after === null) continue;
       if (e.before && after && (e.before === after || deepEqual(e.before, after))) continue;
       patches.push({
@@ -649,6 +704,10 @@ export class DocumentCore {
 
   /** Re-register the ids of one changed page (cost: that page's marks, not the document's). */
   private reindexPage(pageId: PageId, oldList: readonly DocShape[], newList: readonly DocShape[]): void {
+    // Most changes add and remove nothing: then every claim stands
+    const claimsAs = (s: DocShape, o: DocShape | undefined): boolean =>
+      s === o || (s.id === o?.id && isSelectable(s.behavior) === isSelectable(o.behavior));
+    if (oldList.length === newList.length && newList.every((s, i) => claimsAs(s, oldList[i]))) return;
     for (const s of oldList) {
       const pages = this.claims.get(s.id);
       if (!pages) continue;
@@ -674,16 +733,12 @@ export class DocumentCore {
   }
 
   protected filterSelectable(ids: readonly string[], warnUnknown = false): string[] {
-    const out: string[] = [];
+    const out = new Set<string>();
     for (const id of ids) {
-      const e = this.claim(id);
-      if (e?.selectable) {
-        if (!out.includes(id)) out.push(id);
-      } else if (warnUnknown) {
-        this.warn("select", id);
-      }
+      if (this.claim(id)?.selectable) out.add(id);
+      else if (warnUnknown) this.warn("select", id);
     }
-    return out;
+    return [...out];
   }
 
   // ---------------------------------------------------------------------------
@@ -1076,22 +1131,17 @@ export class DocumentCore {
 
   /** The edits that make a page hold `shapes`, in their order, added to a staging. */
   private stageSync(staging: Staging, pid: PageId, shapes: readonly DrawShape[]): void {
-    const order: string[] = [];
-    const seen = new Set<string>();
+    const byId = new Map<string, DrawShape>();
     for (const s of shapes) {
-      if (seen.has(s.id)) {
-        this.warn("sync", s.id, pid);
-        continue;
-      }
-      seen.add(s.id);
-      order.push(s.id);
-      if (staging.find(s.id, pid)) staging.update(s, pid);
-      else staging.add(pid, s, false);
+      if (byId.has(s.id)) this.warn("sync", s.id, pid);
+      else byId.set(s.id, s);
     }
+    // What goes first, so a list that is replaced is never twice as long
     for (const existing of this.getPageShapes(pid)) {
-      if (!seen.has(existing.id)) staging.remove(existing.id, pid);
+      if (!byId.has(existing.id)) staging.remove(existing.id, pid);
     }
-    staging.setOrder(pid, order);
+    for (const s of byId.values()) staging.add(pid, s, false); // (updates one that is there)
+    staging.setOrder(pid, [...byId.keys()]);
   }
 
   /**

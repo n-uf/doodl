@@ -67,9 +67,9 @@ function nudgeSelection(doc: DocumentCore,dx: number, dy: number): boolean {
   const moves: { shape: DocShape; dx: number; dy: number }[] = [];
   let anyEditable = false;
   for (const [pageId, ids] of byPage) {
-    const onPage = doc.getPageShapes(pageId);
+    const onPage = new Map(doc.getPageShapes(pageId).map((s) => [s.id, s]));
     const shapes = ids
-      .map((id) => onPage.find((s) => s.id === id))
+      .map((id) => onPage.get(id))
       .filter((s): s is DocShape => !!s && isEditable(s.behavior));
     if (shapes.length === 0) continue;
     anyEditable = true;
