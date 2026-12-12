@@ -275,6 +275,44 @@ describe("the adjusting press keeps its gesture", () => {
     expect(doc.gesture).toBeNull();
   });
 
+  it("read-only turned on during it puts the mark back; turned off, the tool adjusts again", () => {
+    const { doc, canvas } = mount("rect");
+    doc.clearHistory();
+    down(canvas, ...HANDLE);
+    move(120, 90);
+    doc.setReadOnly(true);
+    expect(doc.gesture).toBeNull();
+    expect(mark(doc)).toMatchObject(A);
+    expect(canvas.style.cursor).toBe("crosshair");
+    move(130, 95);
+    doc.setReadOnly(false); // the same press goes on, and does nothing
+    move(140, 95);
+    up(140, 95);
+    expect(doc.getPageShapes("p")).toHaveLength(1);
+    expect(mark(doc)).toMatchObject(A);
+    expect(doc.canUndo()).toBe(false);
+    drag(canvas, HANDLE, [120, 90]);
+    expect(mark(doc)).toMatchObject({ ...A, width: 80, height: 60 });
+  });
+
+  it("destroying the view during it puts the mark back and frees the document", () => {
+    const { doc, view, canvas } = mount("rect");
+    doc.clearHistory();
+    down(canvas, ...HANDLE);
+    move(120, 90);
+    view.destroy();
+    expect(doc.gesture).toBeNull();
+    expect(canvas.style.cursor).toBe("");
+    move(130, 95);
+    up(130, 95);
+    expect(mark(doc)).toMatchObject(A);
+    expect(doc.getPageShapes("p")).toHaveLength(1);
+    expect(doc.canUndo()).toBe(false);
+    const next = addView(doc, "p");
+    drag(next.canvas, HANDLE, [120, 90]);
+    expect(mark(doc)).toMatchObject({ ...A, width: 80, height: 60 });
+  });
+
   it("a new list during it leaves it alone; the next press follows the new list", () => {
     const { doc, canvas } = mount("rect");
     down(canvas, ...HANDLE);
@@ -398,6 +436,23 @@ describe("several pages", () => {
     drag(canvas, HANDLE, [120, 90]);
     expect(doc.getPageShapes("4")).toHaveLength(2);
     expect(mark(doc, "d", "4")).toMatchObject(A);
+  });
+
+  it("while page 1's gesture runs, a press on page 2's handle or mark starts nothing at all", () => {
+    const { doc, canvases } = threePages();
+    doc.setActivePage("1");
+    const held = doc.beginGesture("1", { kind: "move" })!;
+    for (const at of [HANDLE, BODY]) {
+      drag(canvases[1]!, at, [120, 90]);
+      expect(held.active).toBe(true);
+      expect(doc.activePageId).toBe("1");
+      expect(doc.getSelection().ids).toEqual(["a", "b"]);
+      expect(mark(doc, "b", "2")).toMatchObject(A);
+      expect(doc.getPageShapes("2")).toHaveLength(1);
+    }
+    held.cancel();
+    drag(canvases[1]!, HANDLE, [120, 90]);
+    expect(mark(doc, "b", "2")).toMatchObject({ ...A, width: 80, height: 60 });
   });
 
   it("with a polygon open on page 1, a press on page 2's handle is the polygon tool's", () => {
