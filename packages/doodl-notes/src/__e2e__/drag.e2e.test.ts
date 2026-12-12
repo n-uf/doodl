@@ -778,7 +778,8 @@ describe("dragging", () => {
       await page.mouse.up();
       await page.locator(".card").waitFor();
       expect(await pinOf(page)).toBeUndefined();
-      near((await pinAt(page)).x, 0, 1);
+      // (The note is open, its mark in hand: the number sits 12 px out from the mark's corner, clear of the handle.)
+      near((await pinAt(page)).x, -12, 1);
       // An ordinary click opens it too.
       await page.keyboard.press("Escape");
       await badge(page).click();
