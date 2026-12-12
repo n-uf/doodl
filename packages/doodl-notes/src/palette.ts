@@ -41,6 +41,11 @@ export function inkOn(color: string): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 
+/** Show this colour as the one picked, in a row of swatches. */
+export function pressSwatch(row: ParentNode, color: string): void {
+  for (const swatch of row.querySelectorAll<HTMLElement>(".swatch")) swatch.ariaPressed = String(swatch.style.getPropertyValue("--c") === color.toLowerCase());
+}
+
 /**
  * A row of round swatches, one pressed (`current`). `onPick` gets the chosen `#rrggbb`. `tip`: a quiet word of the keys
  * at the right end of the row ("esc to close"), for a screen reader nothing (the field's description says it), hidden
@@ -56,16 +61,16 @@ export function swatches(doc: Document, current: string, onPick: (color: string)
       className: "swatch",
       title: name,
       onclick: () => {
-        for (const other of buttons) other.ariaPressed = String(other === swatch);
+        pressSwatch(row, value);
         onPick(value);
       },
     });
     swatch.style.setProperty("--c", value);
     swatch.setAttribute("aria-label", name);
-    swatch.ariaPressed = String(value.toLowerCase() === current.toLowerCase());
     return swatch;
   });
   row.append(...buttons);
+  pressSwatch(row, current);
   if (tip) {
     const quiet = el<HTMLSpanElement>(doc, "span", { className: "esc-tip", textContent: tip });
     quiet.setAttribute("aria-hidden", "true");

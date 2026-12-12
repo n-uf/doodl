@@ -31,7 +31,7 @@
 import { gripFor, movable } from "./drag";
 import { el } from "./dom";
 import type { Note } from "./notes";
-import { swatches } from "./palette";
+import { pressSwatch, swatches } from "./palette";
 import { clearOf, isApple, placeNear } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
@@ -323,7 +323,10 @@ export function openCommentField(options: CommentOptions): CommentBox {
   made.focus();
   return {
     ...made,
-    recolor: (color) => form.style.setProperty("--c", color),
+    recolor(color) {
+      form.style.setProperty("--c", color);
+      pressSwatch(colors, color);
+    },
     place,
     follow(next) {
       box = next;
