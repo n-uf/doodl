@@ -1,7 +1,7 @@
 import type { Note } from "@n-uf/doodl-notes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetTab, readInvite, recall, remember, writeInvite } from "../memory";
-import { MAX_NAME_CHARS, PEOPLE_COLORS, cleanName, initials, namesOf, pickColor, readPerson } from "../people";
+import { MAX_NAME_CHARS, PEOPLE_COLORS, cleanName, initials, namesOf, pickColor, pickName, readPerson } from "../people";
 import type { Person } from "../people";
 
 const person = (id: string, over: Partial<Person> = {}): Person => ({ id, name: id, color: 0, host: false, since: 1, away: false, ...over });
@@ -28,6 +28,22 @@ describe("readPerson", () => {
   it("takes a person from a message, and nothing else", () => {
     expect(readPerson({ ...person("a"), color: 99, name: " ", extra: 1 })).toEqual({ ...person("a"), name: "Guest" });
     for (const bad of [null, 1, {}, { ...person("a"), id: "" }, { ...person("a"), since: "1" }]) expect(readPerson(bad)).toBeUndefined();
+  });
+});
+
+describe("pickName", () => {
+  const named = (name: string, since = 1) => person(name, { name, since });
+  it("a guest without a name gets the lowest free number", () => {
+    expect(pickName(named("Guest", 9), [named("Ann")])).toBe("Guest 1");
+    expect(pickName(named("Guest", 9), [named("Guest 1"), named("Guest 3")])).toBe("Guest 2");
+  });
+  it("keeps it when others leave, and gives way to who was there before", () => {
+    expect(pickName(named("Guest 2", 5), [])).toBe("Guest 2");
+    expect(pickName(named("Guest 1", 5), [{ ...named("Guest 1", 4), id: "x" }])).toBe("Guest 2");
+    expect(pickName(named("Guest 1", 5), [{ ...named("Guest 1", 6), id: "x" }])).toBe("Guest 1");
+  });
+  it("leaves a name of one's own alone", () => {
+    for (const name of ["Ann", "Host", "Guest of honour"]) expect(pickName(named(name, 5), [{ ...named(name), id: "x" }])).toBe(name);
   });
 });
 
@@ -66,7 +82,7 @@ describe("what is remembered", () => {
     vi.stubGlobal("localStorage", store());
   });
   afterEach(() => void vi.unstubAllGlobals());
-  const me = { id: "me", color: 3, host: true, since: 7 };
+  const me = { id: "me", name: "Me", color: 3, host: true, since: 7 };
   const page = "https://site.test/";
 
   it("finds the same notes unchanged, whatever the order of their fields", () => {
