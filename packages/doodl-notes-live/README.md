@@ -17,11 +17,17 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 2. Whoever opens the link sees who invites them and what happens, gives a name, and presses **Join** or **Not now**.
    Nothing connects before Join.
 3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer and their presses.
+   Someone who gives no name is "Guest 1", "Guest 2" and so on.
 4. The dock shows who is there. A click on it opens the list: change your name, go to where someone points, copy the link
    again, or **Leave**. The notes stay on the page.
 
+**Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
+session with a new link, which takes a second or two, and the one who was removed is not told that link. The old one
+leads nowhere, so send the new one to people who had not come yet, or who were just reloading the page. What the one who
+was removed has already seen stays with them, and their notes stay in the session.
+
 **When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
-Nobody is in charge: "host" is only who started it. Everyone has all the notes, so when the host closes the tab the rest
+The session does not need its host. Everyone has all the notes, so when the host closes the tab the rest
 go on, and the link still lets people in for as long as anyone is there. Someone who opens the link again on the same
 browser is the same person, with what they shared.
 
@@ -64,7 +70,7 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (7.6 kB gzip as `live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (8.6 kB gzip as `live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
