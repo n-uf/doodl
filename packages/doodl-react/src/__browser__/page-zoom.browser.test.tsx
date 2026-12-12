@@ -293,7 +293,9 @@ describe("PageAnnotationLayer: a zoom keeps the undo history", () => {
 
     h.rerender({ scales: [2] });
     await nextFrames();
-    // a second mark, drawn at 2x: (80..240, 60..200) on screen is (40..120, 30..100) in page units
+    // a second mark, drawn at 2x: (80..240, 60..200) on screen is (40..120, 30..100) in page units. It starts on
+    // the first mark: while that is selected a press there moves it (`selectionAdjustingTools`)
+    controller.select([]);
     await drag(h.canvas(0), { x: 80, y: 60 }, { x: 240, y: 200 });
     expect(controller.getShapes()).toHaveLength(2);
     const second = controller.getShapes()[1] as unknown as {

@@ -484,11 +484,30 @@ describe(`ImageAnnotation: marks stay on the image, space ${label}`, () => {
     );
     expect(JSON.stringify(h.log.at(-1))).toBe(first);
 
-    // and now draw on the larger image: screen point (250, 150) is image (200, 120)
+    // and now draw on the larger image: screen point (250, 150) is image (200, 120), the first mark's corner.
+    // (selected, the mark would take that press: the next test)
+    h.controllerRef.current!.select([]);
     await drag(h, { x: 250, y: 150 }, { x: 375, y: 225 });
     const second = h.log.at(-1)!;
     expect(second).toHaveLength(2);
     expectRect(second[1], 200, 120, 100, 60);
+  });
+
+  // The core's `selectionAdjustingTools` (n-uf/doodl, council round 7): with a shape tool a press on the selection
+  // adjusts it, and a press anywhere else draws
+  it("with a shape tool, a press on the selected mark's corner resizes it and adds no mark, also after a resize of the container", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect" });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    expectRect(h.log.at(-1)![0], 40, 20, 160, 100);
+    h.setWidth(500);
+    await until(() => canvasOf(h)!.getBoundingClientRect().width === 500);
+    await nextFrames();
+
+    await drag(h, { x: 250, y: 150 }, { x: 375, y: 225 });
+    const adjusted = h.log.at(-1)!;
+    expect(adjusted).toHaveLength(1);
+    expectRect(adjusted[0], 40, 20, 260, 160);
   });
 
   it("zoom 2 makes the image twice as wide, the marks follow, the data is unchanged", async () => {

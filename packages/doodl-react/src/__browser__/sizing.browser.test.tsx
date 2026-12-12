@@ -308,7 +308,7 @@ describe("initial shapes", () => {
           if (shapes.length > 0) {
             calls.push({
               css: this.getDimensions(),
-              buffer: (this as unknown as { _canvas: HTMLCanvasElement })._canvas.width,
+              buffer: canvasOf().width,
             });
           }
           return original.call(this, shapes);
