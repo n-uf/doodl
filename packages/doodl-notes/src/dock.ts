@@ -25,9 +25,15 @@
  *   dividers), never by a button. On release it snaps to a corner: a bar within 48 px of that corner's default margin
  *   (16 px) on BOTH sides goes to the margin, and otherwise stays where it was dropped, remembered as the nearest corner
  *   plus an offset, so a window resize keeps it in the same relative spot. The place is the person's (`DockPlace.onPlace`
- *   stores it); the site's default is one of the four corners. Double-clicking the grip, or Home or Enter on it, puts it back. The column of
+ *   stores it); the site's default is one of the four corners. Double-clicking the grip, or Home or Enter on it, puts it back
+ *   (flat, in the default corner). The column of
  *   panels (`stack`: the tip, hint, menu, list, import panel and toast) is anchored to the bar in whatever corner it is
  *   in and opens away from the screen's edge.
+ * - turning: dragged to a side edge (the pointer within `TURN_IN` of it, after `TURN_TRAVEL` of travel) the bar stands up
+ *   in one column (class `up`, `aria-orientation="vertical"`), and lies flat again beyond `TURN_OUT`; the arrow keys follow
+ *   the same rule. The spot is the person's intent (`up` is stored with it); `upright` is the form it has now, which also
+ *   needs the window to fit it (`standsUp`: at least `UP_MIN_WIDTH` wide, and the column's height within the window), each
+ *   of the idle and the adding bar checking its own. An upright bar's panels open beside it, towards the middle.
  *
  * This module is the look and the buttons; what they do is the overlay's (`DockHandlers`). `update` takes the whole
  * state to show, so the bar never drifts from it.
@@ -399,6 +405,15 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   // A resize can leave the screen (a bar that was put near an edge), wrap the bar into two rows (a narrow window: it gets
   // taller, and the panels beside it must follow) and take or give the room a standing bar needs.
   win.addEventListener("resize", reclamp, { passive: true });
+  // The bar's own size (it has none until it is on the page: a standing bar is measured then; fonts, a wrapped row, the
+  // keys' captions change it too): what sits by it is put again. (Not while it grows: its size is then the animation's.)
+  const Observer = (win as Window & typeof globalThis).ResizeObserver;
+  const sized = Observer
+    ? new Observer(() => {
+        if (!growing) reclamp();
+      })
+    : undefined;
+  sized?.observe(bar);
   /** Slide from where the bar was to where it is now (a snap), unless the person asks for less motion. */
   const glide = (from: DOMRect): void => {
     const to = bar.getBoundingClientRect();
@@ -453,12 +468,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         }
         [left, top] = [pointer.x - held.x, pointer.y - held.y];
       } else {
-        // An arrow key: a step towards a side edge, ending within TURN_IN of it, stands the bar up; a step away from it, ending beyond TURN_OUT, lays it flat. The bar keeps its near edge and its anchored end.
+        // An arrow key: a step that takes the bar to a side edge (it would go past the edge's margin) stands it up; a step
+        // away from the edge that ends beyond TURN_OUT lays it flat (the same distance as a pointer's). The bar keeps its
+        // near edge and its anchored end.
         const onLeft = origin.left + origin.width / 2 < width / 2;
         const onTop = origin.top + origin.height / 2 < height / 2;
         const towards = dx !== 0 && (onLeft ? dx < 0 : dx > 0);
-        const near = Math.max(SCREEN_MARGIN, onLeft ? origin.left + dx : width - (origin.left + origin.width + dx));
-        if (spot.up ? dx !== 0 && !towards && near > TURN_OUT : towards && near < TURN_IN) turn(!spot.up);
+        const reach = onLeft ? origin.left + dx : width - (origin.left + origin.width + dx);
+        if (spot.up ? dx !== 0 && !towards && reach > TURN_OUT : towards && reach < SCREEN_MARGIN) turn(!spot.up);
         left = onLeft ? origin.left + dx : origin.left + origin.width + dx - size.width;
         top = onTop ? origin.top + dy : origin.top + origin.height + dy - size.height;
       }
@@ -656,6 +673,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (messageTimer !== undefined) win.clearTimeout(messageTimer);
       drag.destroy();
       win.removeEventListener("resize", reclamp);
+      sized?.disconnect();
       bar.remove();
       tip.remove();
       hint.remove();
