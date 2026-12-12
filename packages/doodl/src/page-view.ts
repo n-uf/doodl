@@ -330,32 +330,27 @@ class PagePolygonController extends PolygonController {
     modifiers: DrawModifiers,
     context: ControllerContext<DrawShape>
   ): ControllerAction<DrawShape> {
-    // A tap with no move before it (a touch) puts the cursor on the click itself; a mouse press
-    // comes after its own moves, so the cursor was already there.
-    const c = this._currentPoint;
-    this._tapCursor = !c || c.x !== point.x || c.y !== point.y;
     this._currentPoint = { ...point };
     return super.onStart(point, style, modifiers, context);
   }
 
-  /** The cursor is a tap's own click, not a pointer's resting place (until the pointer moves). */
-  private _tapCursor = false;
-
-  override onMove(point: Point, modifiers: DrawModifiers): ControllerAction<DrawShape> {
-    this._tapCursor = false;
-    return super.onMove(point, modifiers);
-  }
+  /**
+   * The latest press was a finger's or pen's (set by the view at each press, and cleared by a
+   * hover): the cursor is then the tap's own click, not a pointer resting there, however far
+   * the finger slid during the tap or however many undos follow. Moves do not change it.
+   */
+  tapCursor = false;
 
   /**
    * Keep only the first `count` clicks (at least one) and return the preview of
    * what is left. The cursor stays where it was (the pointer's own, for an undo with
-   * the mouse resting), unless `cursorAtLast` or the cursor is a tap's own click: a
+   * the mouse resting), unless `cursorAtLast` or the latest press was a touch: a
    * cancelled or undone touch's cursor is its own dropped click, so it goes back to the
    * last click that is kept.
    */
   keepClicks(count: number, cursorAtLast = false): ControllerAction<DrawShape> {
     this._points.length = Math.min(Math.max(count, 1), this._points.length);
-    if (cursorAtLast || this._tapCursor) this._currentPoint = null;
+    if (cursorAtLast || this.tapCursor) this._currentPoint = null;
     const cursor = this._currentPoint ?? this._points[this._points.length - 1]!;
     return this.onMove(cursor, { shift: false, ctrl: false, alt: false });
   }
@@ -401,6 +396,8 @@ export class PageView {
   private _pressTool: DrawTool | null = null;
   /** The polygon's clicks before the press under way (a cancelled touch goes back to them). */
   private _clicksBefore = 0;
+  /** The latest press came from a finger or pen (see `PagePolygonController.tapCursor`). */
+  private _pressTouch = false;
   private _onDragPreview: (() => void) | undefined;
   /** Where the pointer was at the latest press, move or hover (page units). */
   private _lastPoint: Point = { x: 0, y: 0 };
@@ -412,6 +409,9 @@ export class PageView {
    * change of selection.
    */
   private _hoverStale = false;
+  /** The guard went up in this very flush (the selection change that follows is part of it). */
+  private _pointsFlush = false;
+  private _pointsOrigin = "";
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -494,7 +494,12 @@ export class PageView {
     this._mouse = new MouseDriver(
       canvas,
       {
-        onPress: options.onBeforePress,
+        onPress: (event, point) => {
+          // what kind of pointer this press is (a MouseEvent has no pointerType: the mouse)
+          const kind = (event as { pointerType?: string }).pointerType;
+          this._pressTouch = kind === "touch" || kind === "pen";
+          options.onBeforePress?.(event, point);
+        },
         onStart: (point, mods) => this._onStart(point, mods),
         onMove: (point, mods) => this._onMove(point, mods),
         onEnd: () => this._onEnd(),
@@ -544,8 +549,12 @@ export class PageView {
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),
       // vertex editing is for one selected polygon of this page, while this is the active
       // page: it ends with any of the three
-      doc.on("selectionChange", () => {
-        this._hoverStale = false;
+      doc.on("selectionChange", (e) => {
+        // a selection change that comes with the points' own change (an undo, a redo, a sync
+        // restores the selection too) leaves the guard; the person's or the host's own ends it
+        const withPoints = this._pointsFlush && e.origin === this._pointsOrigin;
+        this._pointsFlush = false;
+        if (!withPoints) this._hoverStale = false;
         this._leaveStaleVertexEditing();
       }),
       doc.on("shapesChange", (_pid, _shapes, meta) => {
@@ -1058,17 +1067,25 @@ export class PageView {
   }
 
   /**
-   * The marks of the page changed: when the edited polygon's points changed by something
-   * other than the person's own commit (an undo, a redo, a host sync, a settled drag), they
-   * changed under a pointer that has not moved, so the next Delete with no vertex under it
-   * is used up (`handleKey`), until the pointer moves, a press or the selection changes.
-   * The person's own commits (a vertex drag, a vertex delete) leave the pointer on what they
-   * made, so they raise no guard.
+   * The marks of the page changed: when the edited polygon's points changed, whatever the
+   * origin (an undo, a redo, a host sync, a nudge, a vertex drag or delete of the person's
+   * own), they changed under a pointer that has not moved, so the next Delete with no vertex
+   * under it is used up (`handleKey`), until the pointer moves, a press, or the selection
+   * changes by the person or the host (a selection change that comes with the points, as
+   * an undo's does, leaves it).
    */
   private _noteVertexPoints(origin: string): void {
     const before = this._polyKey;
     const now = (this._polyKey = this._vertexPointsKey());
-    if (before !== null && now !== null && before !== now && origin !== "user") this._hoverStale = true;
+    if (before !== null && now !== null && before !== now) {
+      this._hoverStale = true;
+      this._pointsFlush = true;
+      this._pointsOrigin = origin;
+      // the selection change of the same flush is synchronous: after this it is another one
+      queueMicrotask(() => {
+        this._pointsFlush = false;
+      });
+    }
   }
 
   /**
@@ -1365,6 +1382,7 @@ export class PageView {
       this._polygonId = tool === "polygon" ? generateShapeId() : null;
     }
     this._clicksBefore = controller instanceof PagePolygonController ? controller.clicks : 0;
+    if (controller instanceof PagePolygonController) controller.tapCursor = this._pressTouch;
     this._applyDraw(controller.onStart(point, style, mods, this._context()), true);
     if (this._gesture) this._beginPress(tool);
   }
@@ -1665,6 +1683,8 @@ export class PageView {
     const tool = this._toolNow();
     const controller = this._controllers[tool];
     if (!controller) return;
+    // a pointer that hovers (a mouse, a pen in the air) is where the cursor is, not the last tap
+    if (controller instanceof PagePolygonController) controller.tapCursor = false;
     const action = controller.onMove(point, mods);
     if (tool === "select") {
       if (this._select().isVertexEditing()) this._invalidate();

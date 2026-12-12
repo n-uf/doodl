@@ -532,16 +532,23 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    is still the one Delete takes.) The drag index needs no reset: no commit happens during a vertex drag; a drag a host
    sync settled is rebuilt by `resumeDrag`, and when its release commits nothing (or the settled drag is dropped) the view
    reads the hover again at the end of the press (`_onEnd`, `_dropPress`).
-   **Round 2 (the deep review's ruling):** when the selected polygon's points changed under the pointer (an undo, a redo,
-   a host sync; not the person's own commit) and the pointer has not moved since, there is no vertex under it that the
-   person chose, so a Delete or Backspace with no target vertex is **used up**: prevented, nothing removed, no step. The
-   guard ends with a pointer move, a press or a change of selection; after that a Delete with no target vertex is item
-   4's rule (a single press is the document's and removes the polygon), and so it is for a polygon whose points never
-   changed under the pointer. So edge click, undo, Delete, Delete removes nothing (before: the first Delete removed the
-   whole polygon). Pinned in `facade-parity/vertex-editing-stale.test.ts` and `__tests__/page-view-keys.test.ts` (the old
-   class keeps its stale index: one `TODAY` test).
+   **Rounds 2 and 3 (the deep review's ruling):** whenever the selected polygon's points change while the pointer is
+   still, whatever the origin (an undo, a redo, a host sync, a nudge, and the person's own vertex drag, edge click or
+   vertex delete: no exception for this view's own commits), there is no vertex under it that the person chose, so a
+   Delete or Backspace with no target vertex is **used up**: prevented, nothing removed, no step. The guard ends with a
+   pointer move, a press, or a change of the selection made by the person or the host; a selection change that comes
+   with the points in the same flush (an undo, a redo or a sync restores the selection too) leaves it up. After it ends a
+   Delete with no target vertex is item 4's rule (a single press is the document's and removes the polygon), and so it is
+   for a polygon whose points never changed under the pointer. So edge click, undo, Delete, Delete removes nothing
+   (before: the first Delete removed the whole polygon); so does edge click, Delete (takes the new vertex), Delete; a
+   nudge under a pointer that was on a vertex, then Delete; and edge click, Ctrl+A, undo, Delete. The "same flush" test
+   is the origin of the selection change against the origin of the points change, within the same task. Pinned in
+   `facade-parity/vertex-editing-stale.test.ts`, `__tests__/page-view-keys.test.ts` and `document/__tests__/input-binder.test.ts`
+   ("the guard of a still pointer": a nudge and Ctrl+A are root-scope keys, the facade binds neither). The old class
+   keeps its stale index: one `TODAY` test.
    Changelog: "In polygon vertex editing, Delete after an undo or a host change takes the vertex under the pointer, not
-   one left over from before; when none is under the pointer, it does nothing until the pointer moves."
+   one left over from before; when none is under the pointer after a change of the points, it does nothing until the
+   pointer moves."
 3. **A root inside a shadow tree.** The binder's document-level listeners see an event from inside a shadow tree
    retargeted to its host, so a root in a component's template looked "outside" and never got keys. Membership of a press,
    a focus move and a key is now read from the event's composed path (the root is on it); `outside` and `gapArea` match
@@ -582,9 +589,12 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    a click keeps the pointer's cursor, as before. Tests rewritten to place a fourth vertex and close on the first, with
    exact points: `page-view-input.test.ts` (the cancelled touch, and a plain third-tap case) and
    `facade-parity/press-hook-and-options.test.ts` (both engines).
-   Round 2: an undo of a touch polygon's tap also puts the cursor back on the last kept tap (a cursor that is a tap's own
-   click, not a pointer's resting place, goes with it), so the preview no longer draws to the removed point; a mouse's
-   resting pointer stays. Pinned in `page-view-input.test.ts`.
+   Rounds 2 and 3: an undo of a touch polygon's tap also puts the cursor back on the last kept tap, so the preview no
+   longer draws to the removed point, on every undo in a row and however far the finger slid during its taps. The view
+   remembers that the latest press came from a finger or pen (from the press event's `pointerType`, read in the
+   `onPress` step of the mouse driver, which now always has a view-side wrapper around the host's `onBeforePress`) and
+   tells the polygon controller (`tapCursor`); moves during the press and `keepClicks` leave it, a hover clears it, and a
+   mouse press sets it false. A mouse's resting pointer stays the cursor. Pinned in `page-view-input.test.ts`.
    Changelog: "A touch polygon no longer closes on its third tap; tap near its first point to close it (as the mouse
    does)."
 6. **The 6a reviewer's nits.**
