@@ -45,7 +45,9 @@ function start(options: MountOptions = {}) {
   const overlay = mount({ ...options, addons: [{ name: "far", setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) }] });
   const root = overlay.host.shadowRoot!;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
-  return { overlay, host, heard, $, comments: () => Object.fromEntries(host.getNotes().map(({ id, comment }) => [id, comment])) };
+  /** This change comes from someone else, whatever the notes are here now. */
+  const sent = (change: { put?: readonly unknown[]; remove?: readonly string[] }): void => host.applyNotes(() => change);
+  return { overlay, host, heard, $, sent, comments: () => Object.fromEntries(host.getNotes().map(({ id, comment }) => [id, comment])) };
 }
 
 /** The message on the screen now. (One that is gone still has its words and its button, so a test that reads those alone cannot fail.) */
@@ -76,12 +78,12 @@ function type(field: HTMLTextAreaElement, text: string): void {
 describe("a comment that is being typed", () => {
   it("is not lost when a change from elsewhere wins: it is saved over it, and the add-on is told", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
     at.heard.length = 0;
-    at.host.applyNotes({ put: [note("a", "old", { color: "#00aa00" })] });
+    at.sent({ put: [note("a", "old", { color: "#00aa00" })] });
     expect(field.value).toBe("mine");
     await saved();
     expect(at.comments()).toEqual({ a: "mine" });
@@ -91,12 +93,12 @@ describe("a comment that is being typed", () => {
 
   it("is saved over an old text that comes along with another change, each time, and the person is told", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
     for (const color of ["#00aa00", "#0000aa"]) {
-      at.host.applyNotes({ put: [note("a", "old", { color })] });
+      at.sent({ put: [note("a", "old", { color })] });
       expect(told(at)).toContain("Your text is kept");
       await saved();
       expect(at.comments()).toEqual({ a: "mine" });
@@ -110,11 +112,11 @@ describe("a comment that is being typed", () => {
 
   it("gives way to a new text that comes along with another change: only an old one is taken for left over", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "theirs", { color: "#00aa00" })] });
+    at.sent({ put: [note("a", "theirs", { color: "#00aa00" })] });
     expect(field.value).toBe("theirs");
     expect(told(at)).toContain("after you did");
     await saved();
@@ -123,7 +125,7 @@ describe("a comment that is being typed", () => {
 
   it("gives way to an old text that comes back alone: someone meant it", async () => {
     const at = start({ onChange: (now) => void now.notes.length });
-    at.host.applyNotes({ put: [note("a", "")] });
+    at.sent({ put: [note("a", "")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
@@ -132,7 +134,7 @@ describe("a comment that is being typed", () => {
     at.heard.length = 0;
     // They take the last words away, clear it, bring the words back, and clear it again.
     for (const text of ["mine", "", "mine and more", ""]) {
-      at.host.applyNotes({ put: [note("a", text)] });
+      at.sent({ put: [note("a", text)] });
       expect(field.value).toBe(text);
       await saved();
       expect(at.comments()).toEqual({ a: text });
@@ -144,24 +146,24 @@ describe("a comment that is being typed", () => {
 
   it("an old text is known also when the other change came in another order of fields, and is none when only the order differs", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old", { color: "#00aa00", pin: { dx: 1, dy: 2 } })] });
+    at.sent({ put: [note("a", "old", { color: "#00aa00", pin: { dx: 1, dy: 2 } })] });
     const field = await edit(at, "a");
     // (A colour picked here puts the colour at the end of the note.)
     at.$<HTMLButtonElement>('.card .swatch[title="Green"]')!.click();
     type(field, "mine");
     await saved();
     const back = { ...at.host.getNotes()[0]!, comment: "old" };
-    at.host.applyNotes({ put: [Object.fromEntries(Object.entries(back).reverse())] });
+    at.sent({ put: [Object.fromEntries(Object.entries(back).reverse())] });
     expect(field.value).toBe("old");
   });
 
   it("counts as saved when it was typed and taken back at once", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "old!");
     type(field, "old");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("theirs");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs" });
@@ -169,14 +171,14 @@ describe("a comment that is being typed", () => {
 
   it("is brought back by Undo when another text took its place, whatever is said or changed after that", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old"), note("b", "other")] });
+    at.sent({ put: [note("a", "old"), note("b", "other")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "their")] });
+    at.sent({ put: [note("a", "their")] });
     // (They go on typing, and pick a colour.)
-    at.host.applyNotes({ put: [note("a", "their text")] });
-    at.host.applyNotes({ put: [note("a", "their text", { color: "#00aa00" })] });
+    at.sent({ put: [note("a", "their text")] });
+    at.sent({ put: [note("a", "their text", { color: "#00aa00" })] });
     expect(field.value).toBe("their text");
     at.$(".card textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     at.$(".card")!.querySelector(".text")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
@@ -190,11 +192,11 @@ describe("a comment that is being typed", () => {
 
   it("the way back to it is not taken by an add-on's message, which comes after it", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     at.host.notify("Cy joined.");
     at.host.notify("Bob joined.");
     expect(at.$(".toast .act")!.textContent).toBe("Put mine back");
@@ -204,7 +206,7 @@ describe("a comment that is being typed", () => {
     at.host.notify("Bob left.");
     expect(told(at)).toBe("Bob left.");
     // (Of the ones that wait, an error is not lost to what is said after it.)
-    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.sent({ put: [note("a", "theirs again")] });
     at.host.notify("Connection lost.", "error");
     at.host.notify("Cy left.");
     act(at);
@@ -213,12 +215,12 @@ describe("a comment that is being typed", () => {
 
   it("in a composition is left alone until that ends, also one that starts before anything is typed", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     const compose = (name: string): boolean => field.dispatchEvent(new CompositionEvent(name));
     // Begun and given up: the field then shows their text.
     compose("compositionstart");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("old");
     compose("compositionend");
     expect(field.value).toBe("theirs");
@@ -226,7 +228,7 @@ describe("a comment that is being typed", () => {
     expect(at.comments()).toEqual({ a: "theirs" });
     // Begun and finished: what was composed is saved over theirs, and the person is told.
     compose("compositionstart");
-    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.sent({ put: [note("a", "theirs again")] });
     type(field, "theirs, 漢字");
     expect(at.comments()).toEqual({ a: "theirs again" });
     compose("compositionend");
@@ -237,7 +239,7 @@ describe("a comment that is being typed", () => {
     // Handed over before its end: the same.
     compose("compositionstart");
     type(field, "字");
-    at.host.applyNotes({ put: [note("a", "late")] });
+    at.sent({ put: [note("a", "late")] });
     await at.overlay.copyForAgent();
     expect(at.comments()).toEqual({ a: "字" });
     compose("compositionend");
@@ -246,7 +248,7 @@ describe("a comment that is being typed", () => {
 
   it("is in what the person hands over, though it was not saved yet: the brief, the link", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     // (A composition under way is what a plain read leaves out.)
     field.dispatchEvent(new CompositionEvent("compositionstart"));
@@ -270,12 +272,12 @@ describe("a comment that is being typed", () => {
 
   it("gives way to a new text once it is saved, however long the box stays open, and can be put back", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
     at.heard.length = 0;
-    at.host.applyNotes({ put: [note("a", "mine, and theirs")] });
+    at.sent({ put: [note("a", "mine, and theirs")] });
     expect(field.value).toBe("mine, and theirs");
     await wait(AUTOSAVE_DELAY_MS + 100);
     expect(at.heard).toEqual([]);
@@ -292,10 +294,10 @@ describe("a comment that is being typed", () => {
 
   it("stays when it is not saved yet, and the other text can be taken", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("mine");
     expect(told(at)).toContain("Your text is kept");
     await saved();
@@ -311,24 +313,24 @@ describe("a comment that is being typed", () => {
 
   it("keeps the caret at the end of a text that changed under it", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     field.setSelectionRange(3, 3);
-    at.host.applyNotes({ put: [note("a", "their new text")] });
+    at.sent({ put: [note("a", "their new text")] });
     expect([field.selectionStart, field.selectionEnd]).toEqual([14, 14]);
     field.setSelectionRange(2, 2);
-    at.host.applyNotes({ put: [note("a", "their newer text")] });
+    at.sent({ put: [note("a", "their newer text")] });
     expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2]);
   });
 
   it("is told apart from what came from elsewhere, also on a site with its own onChange", async () => {
     const told: string[][] = [];
     const at = start({ onChange: (now) => void told.push(now.notes.map(({ comment }) => comment)) });
-    at.host.applyNotes({ put: [note("a", "old"), note("b", "other")] });
+    at.sent({ put: [note("a", "old"), note("b", "other")] });
     const field = await edit(at, "a");
     type(field, "mine");
     at.heard.length = 0;
-    at.host.applyNotes({ put: [note("a", "theirs"), note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["b"] });
+    at.sent({ put: [note("a", "theirs"), note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["b"] });
     await saved();
     // (Only the typed note is the person's: neither the new one nor the deletion goes back to where it came from.)
     expect(at.heard).toMatchObject([{ put: [{ id: "a", comment: "mine" }], remove: [] }]);
@@ -337,9 +339,9 @@ describe("a comment that is being typed", () => {
 
   it("an open field nobody typed in shows the new comment", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("theirs");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs" });
@@ -347,11 +349,11 @@ describe("a comment that is being typed", () => {
 
   it("keeps its note when that is deleted elsewhere, and the add-on is told that it stays", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old"), note("b", "other")] });
+    at.sent({ put: [note("a", "old"), note("b", "other")] });
     const field = await edit(at, "a");
     type(field, "not saved yet");
     at.heard.length = 0;
-    at.host.applyNotes({ remove: ["a", "b"] });
+    at.sent({ remove: ["a", "b"] });
     expect(at.comments()).toEqual({ a: "not saved yet" });
     expect(field.isConnected).toBe(true);
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "not saved yet" }], remove: [] });
@@ -360,9 +362,9 @@ describe("a comment that is being typed", () => {
 
   it("an open note nobody types in goes, and the person is told", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     await edit(at, "a");
-    at.host.applyNotes({ remove: ["a"] });
+    at.sent({ remove: ["a"] });
     expect(at.comments()).toEqual({});
     expect(at.$(".card")).toBeNull();
     expect(told(at)).toContain("deleted elsewhere");
@@ -379,7 +381,7 @@ describe("a comment the person wrote before, with no field they type in", () => 
   /** The note "a" with "mine" typed over "old", and its box closed. */
   async function wrote() {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     type(await edit(at, "a"), "mine");
     await saved();
     leave(at);
@@ -390,7 +392,7 @@ describe("a comment the person wrote before, with no field they type in", () => 
     expect(told(at)).toContain("text of note 1 after you did");
     act(at);
     expect(at.comments()).toEqual({ a: "mine" });
-    at.host.applyNotes({ put: [note("a", "theirs, at last")] });
+    at.sent({ put: [note("a", "theirs, at last")] });
     expect(told(at)).toContain("text of note 1 after you did");
     leave(at);
     expect(undo(at).getAttribute("aria-label")).toContain("replace your text of note 1");
@@ -400,7 +402,7 @@ describe("a comment the person wrote before, with no field they type in", () => 
 
   it("is told of when another text takes its place after its box was closed", async () => {
     const at = await wrote();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expectWayBack(at);
     // (Put back twice: one press of Undo was enough, and no step is left that does nothing.)
     expect(undo(at).getAttribute("aria-disabled")).toBe("true");
@@ -408,44 +410,44 @@ describe("a comment the person wrote before, with no field they type in", () => 
 
   it("is told of when an old text comes along with a colour after its box was closed", async () => {
     const at = await wrote();
-    at.host.applyNotes({ put: [note("a", "old", { color: "#00aa00" })] });
+    at.sent({ put: [note("a", "old", { color: "#00aa00" })] });
     expectWayBack(at);
   });
 
   it("is told of when they type on after Undo brought it back", async () => {
     const at = await wrote();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     dismiss(at);
     undo(at).click();
     expect(at.comments()).toEqual({ a: "mine" });
-    at.host.applyNotes({ put: [note("a", "theirs, more")] });
+    at.sent({ put: [note("a", "theirs, more")] });
     expectWayBack(at);
   });
 
   it("is told of when they type on after Put mine back, with the box still open", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
     for (const text of ["theirs", "theirs, more"]) {
-      at.host.applyNotes({ put: [note("a", text)] });
+      at.sent({ put: [note("a", text)] });
       expect(field.value).toBe(text);
       act(at);
       expect(field.value).toBe("mine");
     }
-    at.host.applyNotes({ put: [note("a", "theirs, and more")] });
+    at.sent({ put: [note("a", "theirs, and more")] });
     expectWayBack(at);
   });
 
   it("is told of when its box was closed in a composition that changed nothing", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
     field.dispatchEvent(new CompositionEvent("compositionstart"));
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("mine");
     at.overlay.host.shadowRoot!.querySelector<HTMLButtonElement>(".card .close")?.click();
     if (at.$(".card")) document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true }));
@@ -456,23 +458,23 @@ describe("a comment the person wrote before, with no field they type in", () => 
 
   it("is not called theirs: a text taken from them, or undone back to, gives way without a word", async () => {
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     act(at);
     expect(at.comments()).toEqual({ a: "theirs" });
     leave(at);
     at.$<HTMLButtonElement>(".toast .x")!.click();
-    at.host.applyNotes({ put: [note("a", "theirs, more")] });
+    at.sent({ put: [note("a", "theirs, more")] });
     expect(at.comments()).toEqual({ a: "theirs, more" });
     expect(at.$(".toast")!.hidden).toBe(true);
   });
 
   it("stays the person's own when the other one goes back to it, and it is typed again", async () => {
     const at = await wrote();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
-    at.host.applyNotes({ put: [note("a", "mine")] });
+    at.sent({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "mine")] });
     dismiss(at);
     const field = await edit(at, "a");
     for (const text of ["mine!", "mine"]) {
@@ -480,15 +482,15 @@ describe("a comment the person wrote before, with no field they type in", () => 
       await saved();
     }
     leave(at);
-    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    at.sent({ put: [note("a", "theirs again")] });
     expectWayBack(at);
   });
 
   it("is not told of when only a space around it changed, and then still of another text", async () => {
     const at = await wrote();
-    at.host.applyNotes({ put: [note("a", "mine ")] });
+    at.sent({ put: [note("a", "mine ")] });
     expect(at.$(".toast")!.hidden).toBe(true);
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(told(at)).toContain("after you did");
     act(at);
     expect(at.comments()).toEqual({ a: "mine " });
@@ -496,11 +498,11 @@ describe("a comment the person wrote before, with no field they type in", () => 
 
   it("is told of by the note's number, when it is one of several", async () => {
     const at = start();
-    at.host.applyNotes({ put: ["a", "b"].map((id, at) => note(id, "old", { createdAt: `2026-12-11T10:0${at}:00.000Z` })) });
+    at.sent({ put: ["a", "b"].map((id, at) => note(id, "old", { createdAt: `2026-12-11T10:0${at}:00.000Z` })) });
     type(await edit(at, "b"), "mine");
     await saved();
     leave(at);
-    at.host.applyNotes({ put: [note("b", "theirs", { createdAt: "2026-12-11T10:01:00.000Z" })] });
+    at.sent({ put: [note("b", "theirs", { createdAt: "2026-12-11T10:01:00.000Z" })] });
     expect(told(at)).toContain("text of note 2 after you did");
     act(at);
     expect(at.comments()).toEqual({ a: "old", b: "mine" });
@@ -512,18 +514,20 @@ describe("a note's text that is edited on the page", () => {
   async function editOnPage() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ text: true }));
     const at = start();
-    at.host.applyNotes({ put: [note("a", "old")] });
+    at.sent({ put: [note("a", "old")] });
     await wait(50);
     at.$(".label")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true }));
     const field = at.$<HTMLTextAreaElement>(".label-edit")!;
     at.heard.length = 0;
-    return { at, field, clickAway: () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })) };
+    // (A whole click: a change from elsewhere waits for the release.)
+    const clickAway = (): void => void ["pointerdown", "pointerup"].forEach((type) => document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true })));
+    return { at, field, clickAway };
   }
 
   it("stays with its note when that is deleted elsewhere, and what was typed is saved", async () => {
     const { at, field, clickAway } = await editOnPage();
     type(field, "mine");
-    at.host.applyNotes({ remove: ["a"] });
+    at.sent({ remove: ["a"] });
     expect(field.isConnected).toBe(true);
     expect(told(at)).toContain("It stays");
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a" }], remove: [] });
@@ -534,7 +538,7 @@ describe("a note's text that is edited on the page", () => {
 
   it("shows a new comment from elsewhere when nobody typed in it, and saves nothing over that", async () => {
     const { at, field, clickAway } = await editOnPage();
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(field.value).toBe("theirs");
     clickAway();
     expect(field.isConnected).toBe(false);
@@ -545,12 +549,20 @@ describe("a note's text that is edited on the page", () => {
   it("is saved over a new comment from elsewhere when the person typed in it, also one that is empty", async () => {
     const { at, field, clickAway } = await editOnPage();
     type(field, "mine");
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(told(at)).toContain("press Esc to keep theirs");
-    at.host.applyNotes({ put: [note("a", "")] });
+    at.sent({ put: [note("a", "")] });
     expect(field.value).toBe("mine");
     clickAway();
     expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("is not warned about when only a space around the text changed elsewhere", async () => {
+    const { at, field } = await editOnPage();
+    type(field, "mine");
+    at.sent({ put: [note("a", "old ")] });
+    expect(at.$(".toast")!.hidden).toBe(true);
+    expect(field.value).toBe("mine");
   });
 
   it("is told of when another text takes its place later, and Undo has it", async () => {
@@ -558,7 +570,7 @@ describe("a note's text that is edited on the page", () => {
     type(field, "mine");
     clickAway();
     expect(at.comments()).toEqual({ a: "mine" });
-    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.sent({ put: [note("a", "theirs")] });
     expect(at.comments()).toEqual({ a: "theirs" });
     expect(told(at)).toContain("after you did");
     at.$<HTMLButtonElement>(".toast .x")!.click();
@@ -568,7 +580,7 @@ describe("a note's text that is edited on the page", () => {
 
   it("goes with its note when nobody typed in it, and the person is told", async () => {
     const { at, field } = await editOnPage();
-    at.host.applyNotes({ remove: ["a"] });
+    at.sent({ remove: ["a"] });
     expect(field.isConnected).toBe(false);
     expect(at.comments()).toEqual({});
     expect(told(at)).toContain("deleted elsewhere");
@@ -610,8 +622,8 @@ describe("notes from elsewhere", () => {
   it("are told to the site, when nobody types too", () => {
     const told: string[][] = [];
     const at = start({ onChange: (now) => void told.push(now.notes.map(({ id }) => id)) });
-    at.host.applyNotes({ put: [note("a")] });
-    at.host.applyNotes({ remove: ["a"] });
+    at.sent({ put: [note("a")] });
+    at.sent({ remove: ["a"] });
     expect(told).toEqual([["a"], []]);
     expect(at.heard).toEqual([]);
   });
@@ -619,12 +631,12 @@ describe("notes from elsewhere", () => {
   it("are in, whatever the site's own onChange does: its error is told in the console, and an unsaved text is told on too", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const at = start({ onChange: () => { throw new Error("the site's"); } });
-    at.host.applyNotes({ put: [note("a", "old"), note("b")] });
+    at.sent({ put: [note("a", "old"), note("b")] });
     const field = await edit(at, "a");
     type(field, "mine");
     at.heard.length = 0;
     // (The note is typed in, so what is typed is saved first: the site is told of that in the middle of the merge.)
-    expect(() => at.host.applyNotes({ put: [note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["a", "b"] })).not.toThrow();
+    expect(() => at.sent({ put: [note("c", "new", { createdAt: "2026-12-11T11:00:00.000Z" })], remove: ["a", "b"] })).not.toThrow();
     expect(at.comments()).toEqual({ a: "mine", c: "new" });
     expect(at.heard[0]).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
     expect(error.mock.calls.every((call) => call.join(" ").includes("the site's"))).toBe(true);
@@ -634,7 +646,7 @@ describe("notes from elsewhere", () => {
   it("one that cannot be drawn does not get in, and the overlay mounts again", () => {
     const at = start();
     const bad = [{ type: "freehand", style: {} }, { type: "freehand", style: {}, points: null }, { type: "star", style: {} }];
-    at.host.applyNotes({ put: [...bad.map((shape, i) => ({ ...note(`bad${i}`), kind: "drawing", shapes: [{ id: "s", ...shape }] })), note("good")] });
+    at.sent({ put: [...bad.map((shape, i) => ({ ...note(`bad${i}`), kind: "drawing", shapes: [{ id: "s", ...shape }] })), note("good")] });
     expect(Object.keys(at.comments())).toEqual(["good"]);
     unmount();
     expect(Object.keys(start().comments())).toEqual(["good"]);
@@ -643,12 +655,12 @@ describe("notes from elsewhere", () => {
   it("stop at what the page can save, and the person's own notes are still saved", async () => {
     const at = start();
     const long = "x".repeat(90_000);
-    for (let i = 0; i < 40; i++) at.host.applyNotes({ put: [note(`n${i}`, long)] });
+    for (let i = 0; i < 40; i++) at.sent({ put: [note(`n${i}`, long)] });
     expect(at.host.getNotes().length).toBeGreaterThan(15);
     expect(JSON.stringify(at.host.getNotes()).length).toBeLessThan(2_000_100);
     expect(told(at)).toContain("full");
     // (A note that is there can still be made shorter.)
-    at.host.applyNotes({ put: [note("n0", "short")] });
+    at.sent({ put: [note("n0", "short")] });
     expect(at.comments().n0).toBe("short");
     unmount();
     expect(localStorage.getItem(KEY)).toContain("short");
@@ -657,7 +669,7 @@ describe("notes from elsewhere", () => {
   it("a thousand notes come in over a full history without holding the page", () => {
     const at = start();
     const many = Array.from({ length: 900 }, (_, i) => note(`n${i}`, "", { createdAt: new Date(1.7e12 + i).toISOString() }));
-    at.host.applyNotes({ put: [...many].reverse() });
+    at.sent({ put: [...many].reverse() });
     expect(at.host.getNotes().map(({ id }) => id)).toEqual(many.map(({ id }) => id));
   });
 });

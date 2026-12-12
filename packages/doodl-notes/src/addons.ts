@@ -72,17 +72,23 @@ export interface AddonHost {
   /** The person's own notes of that path, in order. */
   getNotes(): Note[];
   /**
-   * Put in notes from elsewhere: a known id is replaced, a new one is added in the order of `createdAt`. What the person is
-   * typing wins: a note they type in is not taken away, and what they typed and is not saved yet is saved over a new
-   * comment. `onNotes` then tells the add-on of that note, as a change of the person's.
+   * Put in notes from elsewhere, and take out those that are gone. `change` is given the notes as they are and returns what
+   * to put in (`put`) and which ids to take out (`remove`). It is called once: now, or right after the press under way ends,
+   * so a mark being dragged is not replaced under the pointer. So make a changed note from the one it is given, not from a
+   * copy kept from before: that would undo what the person did meanwhile. Calls run in order, so a second one is given what
+   * the first one put in (a note that cannot be drawn, or that the page has no room for, is not there).
+   *
+   * **A note that is put in replaces the whole note with its id**, not only what differs: when two people change one note
+   * at the same time, one its text and the other its place, the last one put in wins with both. A new id is added in the
+   * order of `createdAt`. Only what the person is typing wins over it: a note they type in is not taken away, and what they
+   * typed and is not saved yet is saved over a new comment. `onNotes` then tells the add-on of that note, as a change of the
+   * person's.
    */
-  applyNotes(change: { put?: readonly unknown[]; remove?: readonly string[] }): void;
+  applyNotes(change: (notes: Note[]) => { put?: readonly unknown[]; remove?: readonly string[] }): void;
   /** The notes changed, by the person or by another add-on. */
   onNotes(listener: (change: NotesChange) => void): void;
   /** The page went to another path, whose notes are shown now. */
   onPath(listener: () => void): void;
-  /** Run `work` now, or right after the press under way ends: a mark being dragged is not replaced under the pointer. */
-  whenQuiet(work: () => void): void;
   /** The add-on's items in the dock's menu (an empty list takes them away). */
   setMenu(items: readonly AddonMenuItem[]): void;
   /** The add-on's button in the dock, or none. */
@@ -215,7 +221,7 @@ export function createAddons(deps: AddonsDeps): Addons {
     }
   }
 
-  // ── Work that waits for the pointer to be up ──
+  // ── Changes that wait for the pointer to be up ──
   let pressed = false;
   const waiting: (() => void)[] = [];
   // (The main button only: it is what drags a mark, and after a context menu the browser may never tell of a release.)
@@ -279,24 +285,25 @@ export function createAddons(deps: AddonsDeps): Addons {
         linkPayload: payload,
         path: deps.path,
         getNotes: () => [...deps.notes()],
-        applyNotes({ put = [], remove = [] }) {
-          if (!on()) return;
-          // (One note per id, the last one.)
-          const read = new Map(put.flatMap((raw) => readNote(raw) ?? []).map((note) => [note.id, note]));
-          const ids = remove.filter((id) => known.has(id));
-          if (read.size === 0 && ids.length === 0) return;
-          const stayed = deps.merge({ put: [...read.values()], remove: ids });
-          changed(entry);
-          if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
-          deps.tellSite();
-        },
-        onNotes: (listener) => void entry.notes.push(listener),
-        onPath: (listener) => void entry.paths.push(listener),
-        whenQuiet(work) {
-          const run = (): void => void (on() && safely(entry.name, work));
+        applyNotes(change) {
+          const apply = (): void => {
+            if (!on()) return;
+            const { put = [], remove = [] } = change([...deps.notes()]);
+            // (One note per id, the last one.)
+            const read = new Map(put.flatMap((raw) => readNote(raw) ?? []).map((note) => [note.id, note]));
+            const ids = remove.filter((id) => known.has(id));
+            if (read.size === 0 && ids.length === 0) return;
+            const stayed = deps.merge({ put: [...read.values()], remove: ids });
+            changed(entry);
+            if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
+            deps.tellSite();
+          };
+          const run = (): void => void safely(entry.name, apply);
           if (pressed) waiting.push(run);
           else run();
         },
+        onNotes: (listener) => void entry.notes.push(listener),
+        onPath: (listener) => void entry.paths.push(listener),
         setMenu: (items) => void (entry.menu = items),
         setButton(button) {
           if (!on()) return;
