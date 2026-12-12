@@ -23,7 +23,7 @@
  *   layer calls it when the page's theme changes).
  */
 
-import { guardKeys, MAX_COMMENT_CHARS } from "./comment";
+import { guardKeys, MAX_COMMENT_CHARS, swapText } from "./comment";
 import { el } from "./dom";
 import { draggable } from "./drag";
 import { haloFor } from "./label-halo";
@@ -366,9 +366,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       typed: false,
       closed: false,
       show(comment: string) {
-        const { selectionStart, selectionEnd } = area;
-        area.value = comment;
-        area.setSelectionRange(selectionStart, selectionEnd);
+        swapText(area, comment);
         grow();
       },
     };
