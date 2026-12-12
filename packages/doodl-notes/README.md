@@ -139,20 +139,25 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    own cursors (nothing of the overlay is over the page: the text cursor over text).
    **Hold ⌘ (Ctrl off the Mac) to act as Select** with Highlight, Box, Oval or Pen on, and let go to have the tool back (its
    colour too; the tool is not changed or stored, so the next session starts with it, not with Select). The bar shows Select
-   while the key is held, and the cursor, handles and pins are Select's; everything Select does works as it does with the
-   tool picked (a mark moves the whole note, a number moves alone, a slip under 4 px is a click), and a mark's frame and
-   handles and its number's step out come with the press on the mark, not with the key: **nothing on the page moves because
-   the key is down**. The line above the bar and the tooltip say it ("hold ⌘ to select", "Select (hold ⌘)"). The key alone
-   for about 120 ms makes the switch, so ⌘Z, ⌘C and other shortcuts do not flicker the bar; a **press with the key on it
-   acts at once**, also when the key went down where the page did not see it, and when the focus is in the comment
-   field (the comment's text is kept). A gesture begun that way stays a Select gesture to its end, also if the key is
-   let go first, and a drawing under way is never switched. With a note's box open, a press with the key on another mark
+   while the key is held, and the cursor, handles and pins are Select's; the presses work as they do with the tool picked
+   (a mark moves the whole note, a number moves alone, a slip under 4 px is a click, a click on a number opens its note;
+   a press on a mark that is not in hand moves it anywhere on its line, and its handles work from the next press on), and a
+   mark's frame and handles and its number's step out come with the press on the mark, not with the key: **nothing on the
+   page moves because the key is down**. The keys of Select are not part of it: Esc does not cancel a drag while ⌘ is held,
+   and Delete deletes nothing (a key with ⌘ on it is a shortcut, which the overlay leaves alone). The focus is not moved
+   either: a field of the page keeps its caret (⌘A, ⌘C and ⌘V work in it), and an edit on the page goes on. The line above
+   the bar and the tooltip say it ("hold ⌘ to select", "Select (hold ⌘)"). The key alone for about 120 ms makes the switch, so
+   ⌘Z, ⌘C and other shortcuts do not flicker the bar (nor is it made while a text is being selected on the page with
+   Highlight); a **press with the key on it acts at once**, also when the key went down where the page did not see it,
+   and when the focus is in the comment field (the comment's text is kept). A gesture begun that way stays a Select gesture
+   to its end, also if the key is let go first (and, pressed again in the middle of it, the hold goes on after it), and a
+   drawing under way is never switched. With a note's box open, a press with the key on another mark
    closes the box (the note kept, as with any press outside it) and selects that mark. **After the release** the drawing
    tool is back and the mark is not in hand any more (its frame and handles are gone, and a press on it draws, as it does
    after drawing a mark); a note's box opened during the hold (a click on its number) closes with the text kept. The key's own events are
    never stopped or prevented, so the site's and the browser's ⌘ shortcuts keep working; the tool also comes back when the
-   window loses the focus or the page is hidden (a key up that never arrives, as with ⌘Tab), or on a press with no key on
-   it. Ctrl is the key off the Mac only (on a Mac Ctrl+press is a right click, and does nothing here). It is part of the
+   window loses the focus or the page is hidden (a key up that never arrives, as with ⌘Tab), or when a key, a pointer move
+   or a press comes with no ⌘ on it. Ctrl is the key off the Mac only (on a Mac Ctrl+press is a right click, and does nothing here). It is part of the
    keyboard shortcuts: off with them (the person's switch, or `data-keys="off"`). At rest the page's own cursors are
    untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
    the pointer. While a note is being written the drawing tool's cursor is over empty page (a press there starts the next mark), `move` over the mark.
