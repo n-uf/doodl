@@ -76,7 +76,7 @@ import {
   type KeyboardCommand,
 } from "../drivers/keyboard-driver";
 import { getPageViews, type PageView } from "../page-view";
-import { documentKeepsHistory, type AnnotationDocument } from "./annotation-document";
+import { documentKeepsHistory, type DocumentCore } from "./document-core";
 
 export interface DocumentInputOptions {
   /**
@@ -145,7 +145,7 @@ function isShadowRoot(node: unknown): node is ShadowRoot {
  * @internal
  */
 export function bindDocumentInput(
-  doc: AnnotationDocument,
+  doc: DocumentCore,
   root: HTMLElement | null,
   options: DocumentInputOptions = {}
 ): () => void {
