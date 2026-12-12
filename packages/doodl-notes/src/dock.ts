@@ -616,7 +616,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (view.adding !== lastAdding && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
         // The panels beside the bar are put by the size it will have, not by the one it passes through.
         reclamp();
+        // (And the add-ons' buttons go to a second row, if they do, only at that size.)
         bar.style.overflow = "hidden";
+        bar.style.flexWrap = "nowrap";
         growing = true;
         const px = (size: { width?: number; height?: number }) => ({ ...(size.width === undefined ? {} : { width: `${size.width}px` }), ...(size.height === undefined ? {} : { height: `${size.height}px` }) });
         const animation = bar.animate([px(from), px(to)], { duration: 200, easing: "ease-out" });
@@ -624,6 +626,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         // that was put near an edge is brought back on screen.
         const grown = (): void => {
           bar.style.overflow = "";
+          bar.style.flexWrap = "";
           growing = false;
           reclamp();
         };
@@ -651,6 +654,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       });
       if (next.length !== made.length || next.some((each, at) => each !== made[at])) addons.replaceChildren(...next);
       addons.hidden = shown.length === 0;
+      bar.classList.toggle("with-addons", shown.length > 0);
       if (!growing) reclamp();
     },
     setKeys(on, toggle, switchable = true) {
