@@ -1,10 +1,10 @@
 /**
  * An open note: the box that opens when a note's badge is clicked (or picked in the list). It shows the note's
- * number, colour dot and status, its comment, the colours, and Delete. The comment is edited in place: clicking it (or
+ * number, colour dot and status and, at the right end of that header, Delete; then its comment and the colours. The comment is edited in place: clicking it (or
  * Enter on it, with the keyboard) turns it into a field in the same spot, which saves as it is typed (see `comment.ts`);
  * Esc, Ctrl/⌘+Enter or a press outside the field leaves the edit and keeps the text. The box itself is left with Esc (the
  * next one, after the edit) or a press outside it, which the overlay reads. A read-only note (from a share link) shows
- * the text as plain text, with no colours and only "Close": nothing there is saved.
+ * the text as plain text, with no colours and "Close" in the place of Delete: nothing there is saved.
  *
  * The box sits beside the note's badge and follows it while the page (or a panel) scrolls, staying inside the window.
  * It can be dragged by its header (the grip, the number and the status) or its frame, and keeps the person's move, on
@@ -72,8 +72,9 @@ export function openNoteView(options: NoteViewOptions): NoteView {
 
   const dot = el<HTMLElement>(doc, "i", { className: "dot" });
   const grip = gripFor(doc, "Move this box");
-  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, doc.createTextNode(`Note ${options.number}`));
-  if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status }));
+  const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, dot, el(doc, "span", { className: "name", textContent: `Note ${options.number}` }));
+  // A long status shortens with an ellipsis (its full text is the title), so it never pushes the button out of the row.
+  if (options.status) head.append(el(doc, "span", { className: "muted", textContent: options.status, title: options.status }));
   // The comment: a button that starts the edit (focusable, Enter works), or plain text when it can't be changed.
   const text = readOnly
     ? el<HTMLElement>(doc, "p", { className: "text" })
@@ -81,12 +82,14 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // A comment is shown in the direction of its own text (the overlay's chrome stays left to right).
   text.dir = "auto";
 
-  // The box is left with Esc or a press outside it. A shared note, which is only read, keeps a Close button.
-  const close = action(doc, "Close", { kind: "quiet", hint: "Esc", keys: "Escape", onclick: () => options.onClose() });
-  const remove = action(doc, "Delete", { kind: "quiet", name: "danger", onclick: options.onDelete });
-  const buttons = readOnly ? [close] : [remove];
-  for (const button of buttons) guardKeys(button);
-  const actions = el<HTMLDivElement>(doc, "div", { className: "actions" }, ...buttons);
+  // The box is left with Esc or a press outside it. Its one button is at the right end of the header: Delete, or, for a
+  // shared note, which is only read, Close. A press on it is a click (a button never starts a drag of the box).
+  const close = action(doc, "Close", { kind: "quiet", name: "head-action", keys: "Escape", onclick: () => options.onClose() });
+  close.title = "Close (Esc)";
+  const remove = action(doc, "Delete", { kind: "quiet", name: "danger head-action", onclick: options.onDelete });
+  const button = readOnly ? close : remove;
+  guardKeys(button);
+  head.append(button);
   // The colours are made once, and keep their own pressed mark.
   const colors = swatches(doc, colorOf(note), options.onColor);
 
@@ -169,9 +172,9 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     pushOffList();
   };
 
-  /** The box with the comment (as text, or as the field while it is edited), the colours and the buttons. */
+  /** The box with the header, the comment (as text, or as the field while it is edited) and the colours. */
   function layout(comment: HTMLElement): void {
-    card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]), actions);
+    card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]));
     place();
   }
   /** Leave the edit (what was typed is saved first), and show the text. */
@@ -206,6 +209,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   paint();
   root.append(card);
   show();
+  // (The focus goes to the comment, not to Delete; a read-only note has no comment to edit, so it goes to Close.)
   if (options.focus !== false) (readOnly ? close : text).focus({ preventScroll: true });
   let frame = 0;
   const onScroll = (): void => {
