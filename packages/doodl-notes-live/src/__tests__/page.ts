@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AddonButton, AddonHost, AddonPointer, Note, NotesAddon, NotesChange, PagePlace } from "@n-uf/doodl-notes";
 import { vi } from "vitest";
-import type { Connect, RoomEvents } from "../room";
+import type { Connect, Room, RoomEvents, RoomKey } from "../room";
 
 export const note = (id: string, comment = ""): Note => ({ id, comment, createdAt: "2026-12-11T00:00:00.000Z" }) as Note;
 
@@ -19,7 +19,19 @@ export class Network {
 
   private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(a) && !this.cuts.has(b);
 
-  connect(tab: Tab): Connect {
+  /** A browser with a client of its own in this room: it gets what everyone gets, and says only what it is made to say. */
+  stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void } {
+    const heard: Record<string, unknown>[] = [];
+    const room = this.connect({ name, run: (work) => work() })(key, {
+      message: (data) => void heard.push(data as Record<string, unknown>),
+      joined: (peer) => void (greeting !== undefined && room.send(greeting, peer)),
+      left: () => undefined,
+      failed: () => undefined,
+    }) as Room;
+    return { heard, say: (data) => room.send(data) };
+  }
+
+  connect(tab: Pick<Tab, "name" | "run">): Connect {
     const { name } = tab;
     return (key, { message, joined, left, failed }) => {
       this.asked++;
@@ -41,6 +53,7 @@ export class Network {
         }
       });
       return {
+        self: async () => name,
         send: (data, to) => {
           const text = JSON.stringify(data);
           for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other)) theirs.message(JSON.parse(text), name);
