@@ -25,8 +25,13 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 session with a new link, which takes a second or two, and the one who was removed is not told that link. Send the new one
 to people who had not come yet, or who were just reloading the page: whoever opens the old link is told that there is a
 new one. They are told by the host's page, so after the host reloads or closes it the old link leads to an empty session
-instead, where people who still use it can meet each other. What the one who was removed has already seen stays with
-them, and their notes stay in the session. Nobody else can do it in the host's name: the host's browser signs it, and the
+instead, where people who still use it can meet each other: someone who comes back there by the old link, with notes they
+changed meanwhile, gives those to whoever is there, also to the one who was removed. What that one has already seen stays
+with them, and their notes stay in the session.
+
+It is a connection that is removed, whatever name it gives, and nobody who joins after the press comes along. Remove two
+people one after the other and the second says "Removing" until everyone has arrived from the first move, at most half a
+minute. Nobody else can do it in the host's name: the host's browser signs it, and the
 others check that against the link.
 
 A host who presses **Leave** gives this up for good: opening the link again makes them one of the others. Closing the tab
@@ -50,7 +55,8 @@ browser is the same person, with what they shared.
 - **An add-on is trusted code,** like any script on your site: it can read the page and the notes. Only what the other
   people's browsers send is not trusted, and is checked.
 - **Pointers say where, not what.** A place goes as numbers that count elements from the top of the page, with no text and
-  no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key.
+  no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key. On a page that
+  is not the same for everyone (a banner only one of them has), a pointer can be off. Notes find their place another way.
 - **Notes carry some of the page.** A note holds the words it is on and some text near it, which can be private on a page
   behind a sign-in. Everyone in the session gets that.
 - **The people in a session see each other's IP addresses.** That is how a direct connection works.
@@ -82,7 +88,8 @@ browser is the same person, with what they shared.
 | --- | --- | --- |
 | `relays` | `data-relays="wss://a,wss://b"` | Nostr relays to use instead of the public ones |
 | `turn` | | TURN servers, for networks that block direct connections |
-| `connect` | | another way to connect the browsers, such as a relay server of your own (see `src/room.ts`). The cards still say that the notes are on no server, so this is only for one that does not keep them |
+| `connect` | | another way to connect the browsers, such as a relay server of your own (see `src/room.ts`). It has to make sure that no browser can send as another: who the host is and who was removed hangs on that |
+| `privacy` | | what the cards tell people, before anything connects, of who sees the notes and their IP address. With `connect` they say by default that the site may see both |
 
 ## How it is made
 
