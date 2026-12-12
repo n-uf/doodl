@@ -115,8 +115,14 @@ to everyone but the one who is removed.
   sends it on is not believed.
 - **No counter against replays.** What is signed names the room, and each removal ends a room for good: `move`, `removed`
   and `ended` can be said again only in a room that is over. Any new signed message that does not end the room needs one.
-- **Who was not there.** The host's page stays in the rooms it moved the others out of and tells whoever comes that the
-  session has a new link, not which: it could be the one who was removed. It does this until the page is reloaded or closed.
+- **A connection, not a person.** Anyone can say that they have someone's id, so what is removed is the connection. Its
+  name is made from a key and is the same in every room of a page load, so the host knows who may follow. Who joins after
+  the press may not: it could be the same one in another window.
+- **One move at a time.** The next removal waits until everyone is over from the one before, at most 30 seconds: who is
+  still on the way to a room would not hear that it was left.
+- **Who was not there.** The host's page stays in the rooms it moved the others out of. A connection that may follow gets
+  the new room. Whoever else comes hears that the session has a new link, not which: it could be the one who was removed.
+  It does this until the page is reloaded or closed.
 - **The host's key is in `localStorage`,** so that a host who closed the tab is still the host by the link. The room's key
   is not there, only in `sessionStorage`. The host's key goes with Leave, with the next removal, or after a week without a
   change. A key that cannot be exported, in IndexedDB, was considered: any script of the site could still sign with it, and
@@ -133,7 +139,7 @@ to everyone but the one who is removed.
 - **A link for an add-on the page does not have** stays in the address and nothing is said.
 - **A live link pasted into a tab that already shows the page** only changes the fragment, so nothing reads it until a
   reload. The share link has the same gap.
-- **What a guest who means harm can still do** (review 2026-12-12, A3 and B10): fill the session with empty notes nobody
-  sees, count so far ahead that a newcomer drops the others' notes until they are sent again, or fill the message line with
+- **What a guest who means harm can still do** (review 2026-12-12, A3 and B10): fill the session with notes up to its
+  limit (2.2 million characters), count so far ahead that a newcomer drops the others' notes until they are sent again, or fill the message line with
   "joined" and "left".
 - **A hosted relay,** for people whose networks block direct connections. `live({ connect })` is where it goes.
