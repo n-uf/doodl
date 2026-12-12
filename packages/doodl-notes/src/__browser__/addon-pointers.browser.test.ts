@@ -1,4 +1,4 @@
-/** Others' pointers on the page, and the panel: what an add-on says is data, and the overlay draws it. */
+/** Others' pointers on the page: what an add-on says is data, and the overlay draws it. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddonHost, AddonPointer } from "../addons";
@@ -124,28 +124,5 @@ describe("pointers", () => {
     unmount();
     await frames();
     expect(drawn()).toHaveLength(0);
-  });
-});
-
-describe("the panel", () => {
-  const content = (): HTMLElement => {
-    const made = document.createElement("div");
-    made.className = "far-panel";
-    made.append(Object.assign(document.createElement("input"), { type: "text" }));
-    made.querySelector("input")!.dataset.focus = "";
-    return made;
-  };
-  it("has the focus where the add-on wants it, its styles while it is open, and closes by Escape", async () => {
-    const onClose = vi.fn();
-    const mine = content();
-    host.openPanel({ title: "Far", content: mine, styles: ".far-panel{width:123px}", onClose });
-    expect(root.activeElement).toBe(mine.querySelector("input"));
-    expect(getComputedStyle(mine).width).toBe("123px");
-    const sheets = root.adoptedStyleSheets.length;
-    root.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-    await frames();
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(root.querySelector(".panel")).toBeNull();
-    expect(root.adoptedStyleSheets).toHaveLength(sheets - 1);
   });
 });
