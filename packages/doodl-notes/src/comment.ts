@@ -69,8 +69,11 @@ export interface CommentFormOptions {
 }
 
 export interface CommentField {
-  /** Save what is typed now, if it was not saved yet (the box closes, or the page is left). */
-  flush(): void;
+  /**
+   * Save what is typed now, if it was not saved yet (the box closes, or the page is left). An IME composition that is
+   * not ended is not text yet, so it is not saved, unless `force` (the note or the overlay goes).
+   */
+  flush(force?: boolean): void;
   /** What is typed, trimmed. */
   value(): string;
   /** Put the cursor in the field. */
@@ -149,7 +152,8 @@ export function commentForm(options: CommentFormOptions): CommentField {
   const form = el<HTMLFormElement>(doc, "form", { onsubmit: (event) => event.preventDefault() }, field, note);
   return {
     form,
-    flush,
+    // (Asked for from outside: the document is read, a note is deleted. An IME composition that is not ended is not text yet.)
+    flush: (force = false) => (composing && !force ? undefined : flush()),
     value,
     focus() {
       field.focus({ preventScroll: true });
