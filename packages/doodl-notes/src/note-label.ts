@@ -74,6 +74,8 @@ export interface NoteLabels {
   forget(id: string): void;
   /** Is a text being edited? */
   readonly editing: boolean;
+  /** The note whose text is being edited, and whether the person typed in it. What they typed is never lost to a change from elsewhere. */
+  readonly edited: { readonly id: string; readonly typed: boolean } | undefined;
   /** Save the edit (Ctrl/⌘+Enter, a click away). */
   commit(): void;
   /** Drop the edit (Esc). */
@@ -108,6 +110,17 @@ interface Label {
   drags: { destroy(): void }[];
 }
 
+/** The text that is being edited in place. */
+interface Editing {
+  label: Label;
+  area: HTMLTextAreaElement;
+  /** The person typed in it. */
+  typed: boolean;
+  closed: boolean;
+  /** Put in a comment that came from elsewhere. */
+  show(comment: string): void;
+}
+
 const CORNERS = [
   { name: "nw", x: 0, y: 0 },
   { name: "ne", x: 1, y: 0 },
@@ -122,7 +135,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   let on = false;
   let skip: ReadonlySet<string> = new Set();
   let selected: Label | undefined;
-  let editing: { label: Label; area: HTMLTextAreaElement; closed: boolean } | undefined;
+  let editing: Editing | undefined;
   let watcher: ResizeObserver | undefined;
   /** The texts whose halo is to be read (see `halos`). */
   const stale = new Set<Label>();
@@ -310,7 +323,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     if (editing && !event.composedPath().includes(editing.label.box)) finish(true, false);
   };
   /** Close the field and say nothing yet: the caller saves what was typed first, and then tells the overlay (`hooks.editing(false)`), which may swap the notes of a route change that waited. */
-  function endEdit(): { label: Label; area: HTMLTextAreaElement } | undefined {
+  function endEdit(): Editing | undefined {
     const open = editing;
     if (!open || open.closed) return undefined;
     open.closed = true;
@@ -325,10 +338,11 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   function finish(save: boolean, refocus: boolean): void {
     const open = endEdit();
     if (!open) return;
-    if (save) {
+    const comment = open.label.target.note().comment.trim();
+    if (save && open.typed) {
       const value = open.area.value.trim();
-      if (value !== open.label.target.note().comment.trim()) hooks?.edit(open.label.id, value);
-    }
+      if (value !== comment) hooks?.edit(open.label.id, value);
+    } else if (comment === "") remove(open.label);
     hooks?.editing(false);
     if (refocus && open.label.box.isConnected) open.label.box.focus({ preventScroll: true });
   }
@@ -344,10 +358,25 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       area.style.height = "auto";
       area.style.height = `${area.scrollHeight}px`;
     };
-    area.addEventListener("input", grow);
     // A click away (or the focus going anywhere else) saves.
     area.addEventListener("blur", () => finish(true, false));
-    editing = { label, area, closed: false };
+    const edit: Editing = {
+      label,
+      area,
+      typed: false,
+      closed: false,
+      show(comment: string) {
+        const { selectionStart, selectionEnd } = area;
+        area.value = comment;
+        area.setSelectionRange(selectionStart, selectionEnd);
+        grow();
+      },
+    };
+    editing = edit;
+    area.addEventListener("input", () => {
+      edit.typed = true;
+      grow();
+    });
     win.addEventListener("pointerdown", pressAway, true);
     label.box.classList.add("editing");
     label.text.hidden = true;
@@ -412,8 +441,10 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     },
     sync(target, number) {
       const note = target.note();
-      const wanted = on && !skip.has(note.id) && note.comment.trim() !== "";
       let label = labels.get(note.id);
+      const open = editing && editing.label === label ? editing : undefined;
+      // (Changed elsewhere while it is edited here: what was typed stays, and is saved over it. A text nobody typed in shows the new one.)
+      const wanted = on && !skip.has(note.id) && (note.comment.trim() !== "" || open?.typed === true);
       if (!wanted) {
         if (label) remove(label);
         return;
@@ -435,7 +466,10 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
         label.box.removeAttribute("aria-label");
         label.box.removeAttribute("aria-keyshortcuts");
       }
-      if (label.text.textContent !== note.comment) label.text.textContent = note.comment;
+      if (label.text.textContent !== note.comment) {
+        label.text.textContent = note.comment;
+        if (open && !open.typed) open.show(note.comment);
+      }
       if (!label.live) setScale(label, note.label?.scale ?? 1);
     },
     place(id, room) {
@@ -453,6 +487,9 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     },
     get editing() {
       return editing !== undefined && !editing.closed;
+    },
+    get edited() {
+      return editing && { id: editing.label.id, typed: editing.typed };
     },
     commit,
     cancel,
