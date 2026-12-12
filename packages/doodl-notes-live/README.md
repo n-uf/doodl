@@ -107,4 +107,5 @@ pnpm --filter @n-uf/doodl-notes-live test                                  # the
 pnpm --filter @n-uf/doodl-notes-live build
 pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
+pnpm --filter @n-uf/doodl-notes-live exec node scripts/quick-removals.mjs  # the same, two people removed quickly, ten times
 ```
