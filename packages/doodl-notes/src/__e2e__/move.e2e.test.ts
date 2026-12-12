@@ -595,6 +595,9 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
     await other.keyboard.press("Alt+Shift+D");
     await waitState(other, "drawing");
     expect(await events(other)).toBe("none");
+    // With Highlight the page has the presses, and the number still opens its note.
+    await other.locator('.dock [data-tool="highlight"]').click();
+    expect(await events(other)).toBe("auto");
     await startAdding(page);
     expect(await events(page)).toBe("auto");
   });
@@ -629,6 +632,31 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
     expect(await state(page)).toBe("viewing");
     near(markAt((await notes(page))[0]!).x, before.x, 0.5);
     // The mark is where the page has it now: a press there takes it.
+    const from = { x: at.x, y: at.y - dy };
+    await drag(page, from, { x: from.x + 50, y: from.y + 20 });
+    await frames(page);
+    const moved = markAt((await notes(page))[0]!);
+    near(moved.x - before.x, 50, 5);
+    near(moved.y - before.y, 20, 5);
+  });
+
+  it("a press on the open mark, a wheel scroll and a release with no drag: the mark is where the page shows it", async () => {
+    const { page } = await open();
+    const c = await addBoxNote(page, cta(page), "Make it louder");
+    await openNote(page);
+    const before = markAt((await notes(page))[0]!);
+    const at = topEdge(c);
+    const scroll0 = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.wheel(0, 200);
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await frames(page);
+    const dy = (await page.evaluate(() => window.scrollY)) - scroll0;
+    expect(dy).toBeGreaterThan(0);
+    expect(await state(page)).toBe("viewing");
+    // A press where the page shows the mark takes it.
     const from = { x: at.x, y: at.y - dy };
     await drag(page, from, { x: from.x + 50, y: from.y + 20 });
     await frames(page);
@@ -690,9 +718,14 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
       const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
       await page.evaluate(() => history.pushState({}, "", "/spa/about"));
       await page.waitForTimeout(1200);
+      const written = await box(page.locator(".comment"));
       const at = topEdge(c);
       await drag(page, at, { x: at.x + 70, y: at.y + 40 });
       await frames(page);
+      // The mark went back, and the box that followed it went back with it.
+      const again = await box(page.locator(".comment"));
+      near(again.x, written.x, 1);
+      near(again.y, written.y, 1);
       await page.locator(".comment textarea").fill("second");
       await page.keyboard.press("Control+Enter");
       await page.keyboard.press("Escape");

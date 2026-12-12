@@ -168,9 +168,9 @@ export interface NotesLayer {
    * What the pins are for now: `rest` (they open a note and, for the person's own, are dragged), `adding` (notes are being
    * added: a pin is not dragged, and shows the pointer), `select` (adding with Select: the pins are above the draw canvas,
    * so the press that opens a note's box is the pin's, and sit a little way out from the mark's corner, clear of its
-   * top-left handle).
+   * top-left handle), `highlight` (adding with Highlight: the page has the presses, and a pin opens its note).
    */
-  setMode(mode: "rest" | "adding" | "select"): void;
+  setMode(mode: "rest" | "adding" | "select" | "highlight"): void;
   /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
   shift(id: string, by: { x: number; y: number } | undefined): void;
   /**
@@ -916,6 +916,7 @@ export function createNotesLayer(
     setMode(mode) {
       container.classList.toggle("adding", mode !== "rest");
       container.classList.toggle("select", mode === "select");
+      container.classList.toggle("highlight", mode === "highlight");
     },
     shift(id, by) {
       const entry = entries.get(id);
