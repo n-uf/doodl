@@ -304,18 +304,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const siteDark = options.theme === "dark" ? true : options.theme === "light" ? false : undefined;
   /** What the notes look like without a choice. */
   const defaultDark = (): boolean => siteDark ?? systemDark?.matches === true;
-  /** The person's choice: absent while the notes follow the default. A choice that says what the default says is no choice. */
-  let darkChoice: boolean | undefined = settings.dark === defaultDark() ? undefined : settings.dark;
-  if (settings.dark !== undefined && darkChoice === undefined) saveSettings(win, { dark: undefined });
+  /**
+   * The person's choice: absent while the notes follow the default. Only the person's own press changes it (a press that
+   * lands on what the default says at that moment clears it): never a change of the system (it may switch with the time
+   * of day) and never loading it, so a choice stays as stored even while it equals the default.
+   */
+  let darkChoice: boolean | undefined = settings.dark;
   const darkOn = (): boolean => darkChoice ?? defaultDark();
   const syncTheme = (): void => host.setAttribute("data-doodl-theme", darkOn() ? "dark" : "light");
   syncTheme();
-  /** The system changed its mind: a choice that now says what the system says is dropped, the notes follow the system again. */
+  /** The system changed its mind: the notes without a choice follow it; one with a choice keeps it. The menu's row shows what is in effect. */
   const onSystemTheme = (): void => {
-    if (darkChoice !== undefined && darkChoice === defaultDark()) {
-      darkChoice = undefined;
-      saveSettings(win, { dark: undefined });
-    }
     syncTheme();
     menu?.setChecked("dark-switch", darkOn());
   };
