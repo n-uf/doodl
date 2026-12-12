@@ -36,7 +36,7 @@ Dependencies point one way: an add-on knows the base's types, and the base never
 | Pointers | `onPointer` (where the person points; nothing listens before it is asked for), `showPointers([{ id, at, label, color, presses }])` (the base draws, at most 50, once a frame), `findPlace` |
 | Talking | `notify` (the message line), `copy` |
 | Timing | `whenQuiet` (not under a mark being dragged) |
-| Links | `fragment`: the payload of `#doodl-<name>=…`, taken off the address by the base before a router sees it |
+| Links | `linkPayload`: the payload of `#doodl-<name>=…`, taken off the address by the base before a router sees it |
 
 Data goes in and the base draws: an add-on gets no element of the overlay. It does not get the shadow root, the draw
 session, the key listener or the settings. (A panel's content is the add-on's own element, and from inside the panel its
@@ -46,6 +46,12 @@ session, the key listener or the settings. (A panel's content is the add-on's ow
 panel's styles reach the whole overlay while it is open. Only what its peers send is not trusted.
 
 A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
+
+**Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment
+from elsewhere is shown in an open box, also over what was typed and saved there before. Only what is typed and not saved
+yet stays, and is saved over it. Either way the person is told, with one press to take the other text ("Put mine back",
+"Use theirs"). One exception: a text the box had before is an old one coming back (someone moved the note before they had
+the new text), and is written over, once.
 
 **A place on the page** is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
 counted from `body`. It holds no text and no id of the page, because pointers go to other people many times a second, and
