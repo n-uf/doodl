@@ -590,8 +590,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     },
     setColor: (color) => doodl.setStyle({ stroke: color }),
     show(shapes, selected = [], notify = true) {
-      // (The core sets the canvas's cursor when its tool changes: the drawing tool's is kept for the next mark.)
-      if (!editing()) drawCursor = canvas.style.cursor;
+      // (`drawCursor` is not read here: the canvas may already show what the mark just drawn has under the pointer.)
       held.clear();
       loading = true;
       doodl.setTool("select");
