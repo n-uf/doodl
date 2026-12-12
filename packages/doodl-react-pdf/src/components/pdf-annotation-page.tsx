@@ -40,7 +40,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Page } from "react-pdf";
 // Side-effect: transparent, page-sized text layer for find/selection.
 import "react-pdf/dist/Page/TextLayer.css";
-// Side-effect: pdfjs-5 font scaling for the text layer, scoped to [data-doodl-page].
+// Side-effect: font scaling for the text layer (pdfjs 5 and 6), scoped to [data-doodl-page].
 import "../styles/text-layer.css";
 import type { PageDimensions, PageRenderResult } from "../types";
 
