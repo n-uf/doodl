@@ -114,6 +114,10 @@ describe("a note's mark in hand under the tool that drew it", () => {
     if (release) await page.mouse.up();
   }
 
+  /** What the session's canvas shows (the marks, the frame and the handles): its pixels as a data URL. */
+  const canvasImage = (page: Page) =>
+    page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLCanvasElement>("canvas.draw")!.toDataURL());
+
   /** A point on the mark's line that is no handle: the left edge of a box a quarter down, a point of the oval's curve for the oval and the pen's loop. */
   const onLine = (tool: Tool, c: Corners) =>
     tool === "rect"
@@ -134,6 +138,8 @@ describe("a note's mark in hand under the tool that drew it", () => {
     );
   }
 
+  // (What these tests prove for the session's `selectionAdjustingTools` option is the Pen's: Box and Oval are in the core's default
+  // list, so they adjust with or without it, and with the option removed it is the three Pen tests that fail.)
   for (const tool of ["freehand", "rect", "ellipse"] as const) {
     it(`${tool}: its line moves the mark and a handle resizes it, the box stays open, the tool stays on, and no mark is added`, async () => {
       const { page, errors } = await open();
@@ -166,15 +172,28 @@ describe("a note's mark in hand under the tool that drew it", () => {
     it(`${tool}: Esc in the middle of a move or a resize puts the mark back, keeps it in hand and the box open`, async () => {
       const { page, errors } = await open();
       const c = await firstMark(page, tool);
+      await page.waitForTimeout(150);
+      // Where everything is before: the canvas (the mark, its frame and handles), the comment box and the number beside the mark.
+      const image = await canvasImage(page);
+      const [form, pin] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
       for (const [from, to] of [
         [onLine(tool, c), { x: onLine(tool, c).x + 80, y: onLine(tool, c).y + 60 }],
         [{ x: c.x2, y: c.y2 }, { x: c.x2 + 70, y: c.y2 + 50 }],
       ] as const) {
         await drag(page, from, to, false);
+        // (While the button is down the mark, the box and the number are on their way.)
+        await page.waitForTimeout(50);
+        expect(await canvasImage(page), "the drag shows").not.toBe(image);
         await page.keyboard.press("Escape");
         await page.mouse.up();
         await page.waitForTimeout(100);
         expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
+        expect(await canvasImage(page), "the canvas is as it was").toBe(image);
+        const [again, badge] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
+        near(again.x, form.x, 1.5);
+        near(again.y, form.y, 1.5);
+        near(badge.x, pin.x, 1.5);
+        near(badge.y, pin.y, 1.5);
       }
       await page.keyboard.press("Control+Enter");
       await waitState(page, "drawing");
@@ -199,4 +218,81 @@ describe("a note's mark in hand under the tool that drew it", () => {
       expect(errors).toEqual([]);
     });
   }
+  for (const tool of ["freehand", "rect", "ellipse"] as const) {
+    it(`${tool}: a Shift press on the mark in hand takes it out of the selection and draws nothing, and a second one brings it back`, async () => {
+      const { page, errors } = await open();
+      const c = await firstMark(page, tool);
+      await page.waitForTimeout(150);
+      const line = onLine(tool, c);
+      const framed = await canvasImage(page);
+      await page.keyboard.down("Shift");
+      await page.mouse.click(line.x, line.y);
+      await page.keyboard.up("Shift");
+      await page.waitForTimeout(150);
+      // The frame and the handles are gone, and the mark is still there, alone (a stroke would be more pixels, not fewer).
+      const bare = await canvasImage(page);
+      expect(bare, "the frame is gone").not.toBe(framed);
+      expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
+      await page.keyboard.down("Shift");
+      await page.mouse.click(line.x, line.y);
+      await page.keyboard.up("Shift");
+      await page.waitForTimeout(150);
+      expect(await canvasImage(page), "the frame is back, and nothing else was drawn").toBe(framed);
+      expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("a tool key in the middle of a drag of the mark does not throw the drag away", async () => {
+    const { page, errors } = await open();
+    const c = await firstMark(page, "rect");
+    await page.keyboard.type("kept");
+    // The focus goes from the field to a button of the bar, so a letter is a tool's.
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(100);
+    const [form, pin] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
+    const line = onLine("rect", c);
+    await page.mouse.move(line.x, line.y);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+    await page.keyboard.press("v");
+    await page.mouse.move(line.x + 150, line.y + 90, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    // The mark, the number and the box went with the pointer to its end.
+    const [formAfter, pinAfter] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
+    near(formAfter.x, form.x + 150, 4);
+    near(formAfter.y, form.y + 90, 4);
+    near(pinAfter.x, pin.x + 150, 4);
+    near(pinAfter.y, pin.y + 90, 4);
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    const saved = bounds((await notes(page))[0]!);
+    const scrollY = await page.evaluate(() => window.scrollY);
+    near(saved.x, c.x1 + 150, 6);
+    near(saved.y, c.y1 + scrollY + 90, 6);
+    expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  it("with Highlight picked after the Pen, a press the page scrolled off the mark draws nothing", async () => {
+    const { page, errors } = await open();
+    await firstMark(page, "freehand");
+    await page.locator('.dock [data-tool="highlight"]').click();
+    await page.waitForTimeout(150);
+    const image = await canvasImage(page);
+    // The canvas takes only the presses on the mark, but the page may move the mark away in the very frame of a press: the
+    // press that comes anyway is sent to the canvas by hand, off the mark.
+    await page.evaluate(() => {
+      const canvas = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLCanvasElement>("canvas.draw")!;
+      const at = (x: number, y: number, buttons: number) => ({ clientX: x, clientY: y, button: 0, buttons, bubbles: true, composed: true });
+      canvas.dispatchEvent(new MouseEvent("mousedown", at(1100, 600, 1)));
+      for (const [x, y] of [[1130, 620], [1170, 650], [1210, 640]] as const) window.dispatchEvent(new MouseEvent("mousemove", at(x, y, 1)));
+      window.dispatchEvent(new MouseEvent("mouseup", at(1210, 640, 0)));
+    });
+    await page.waitForTimeout(150);
+    expect(await canvasImage(page), "no line was drawn").toBe(image);
+    expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
+    expect(errors).toEqual([]);
+  });
 });
