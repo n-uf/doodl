@@ -1143,7 +1143,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     );
     history.rebase(taken, ids, new Set(known.keys()));
     notes.splice(0, notes.length, ...next);
-    scheduleSave();
+    // (A save that is waiting is not put off: changes from elsewhere may come one after the other for a long time.)
+    if (saveTimer === undefined) scheduleSave();
     // (The site is told by `tellSite`, once the add-ons know what changed: reading the document saves what is typed, which
     // is a change of the person's, and must not be mixed up with this one.)
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it

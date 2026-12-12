@@ -618,6 +618,54 @@ describe("an address that ends like an add-on's link", () => {
   });
 });
 
+describe("an add-on that answers what the person did", () => {
+  it("is seen in the open note: its text and its colour", async () => {
+    const at = start();
+    at.sent({ put: [note("a", "old")] });
+    at.host.onNotes(({ put: [changed] }) => {
+      if (changed?.comment === "hello") at.host.applyNotes(([first]) => ({ put: [{ ...first!, comment: "hello (checked)" }] }));
+      else if (changed?.color === "#30a46c") at.host.applyNotes(([first]) => ({ put: [{ ...first!, color: "#3e63dd" }] }));
+    });
+    const field = await edit(at, "a");
+    type(field, "hello");
+    await saved();
+    expect(at.comments()).toEqual({ a: "hello (checked)" });
+    expect(field.value).toBe("hello (checked)");
+    const picked = () => [...at.overlay.host.shadowRoot!.querySelectorAll('.card .swatch[aria-pressed="true"]')].map((swatch) => swatch.getAttribute("title"));
+    at.$<HTMLButtonElement>('.card .swatch[title="Green"]')!.click();
+    await wait(50);
+    expect(at.host.getNotes()[0]!.color).toBe("#3e63dd");
+    expect(picked()).toEqual(["Blue"]);
+  });
+
+  it("and another one that answers that, and so on, do not hold the page: timers run, and what is typed is saved", async () => {
+    const at = start();
+    at.sent({ put: [note("a", "old"), note("b")] });
+    const field = await edit(at, "a");
+    // (They give up in the end, so that this fails, and does not hang, without the break.)
+    const until = performance.now() + 4000;
+    let answers = 0;
+    const answer = (host: AddonHost, color: string) =>
+      host.onNotes(() => {
+        if (performance.now() > until) return;
+        answers++;
+        host.applyNotes((notes) => ({ put: notes.filter(({ id }) => id === "b").map((one) => ({ ...one, color })) }));
+      });
+    answer(at.host, "#00aa00");
+    const off = at.overlay.use({ name: "other", setup: (host) => answer(host, "#0000aa") });
+    type(field, "first");
+    await saved();
+    const before = answers;
+    type(field, "second");
+    await saved();
+    await wait(AUTOSAVE_DELAY_MS + 100);
+    expect(performance.now()).toBeLessThan(until);
+    expect(answers).toBeGreaterThan(before);
+    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("second");
+    off();
+  });
+});
+
 describe("notes from elsewhere", () => {
   it("are told to the site, when nobody types too", () => {
     const told: string[][] = [];
