@@ -157,7 +157,10 @@ export interface NotesLayer {
   marks(id: string): DrawShape[] | undefined;
   /** The box of a note's mark and its pin now, in viewport px (a box beside the note goes outside it, not on it); undefined when it has none. */
   box(id: string): { x: number; y: number; width: number; height: number } | undefined;
-  /** The notes whose marks are not drawn here (a draw session shows them); the badges stay. */
+  /**
+   * The notes whose marks are not drawn here (a draw session shows them, in hand: frame and handles); the badges stay, above the
+   * session's canvas, and sit a little way out from the mark's corner, clear of its top-left handle.
+   */
   hideMarks(ids: ReadonlySet<string>): void;
   /**
    * What the pins are for now: `rest` (they open a note and, for the person's own, are dragged), `adding` (notes are being
@@ -166,11 +169,6 @@ export interface NotesLayer {
    * top-left handle).
    */
   setMode(mode: "rest" | "adding" | "select"): void;
-  /**
-   * The note whose mark is in hand at rest (an opened note: its frame and handles are on the draw session's canvas), or none.
-   * Its pin is above that canvas and sits a little way out from the mark's corner, clear of the top-left handle.
-   */
-  setHand(id: string | undefined): void;
   /** Move a note's whole element by (dx, dy) screen px, for a mark being dragged (the pin goes with it); `undefined` puts it back. */
   shift(id: string, by: { x: number; y: number } | undefined): void;
   /**
@@ -892,15 +890,17 @@ export function createNotesLayer(
       return found && { x: found.left, y: found.top, width: found.right - found.left, height: found.bottom - found.top };
     },
     hideMarks(ids) {
-      for (const [id, entry] of entries) entry.element.classList.toggle("bare", ids.has(id));
+      // A mark the session shows is in hand (frame and handles): its pin is above the session's canvas and sits out
+      // from its top-left handle (`.hand`), and stays there whatever happens to the pin or the mark.
+      for (const [id, entry] of entries) {
+        entry.element.classList.toggle("bare", ids.has(id));
+        entry.element.classList.toggle("hand", ids.has(id));
+      }
+      container.classList.toggle("hand", ids.size > 0);
     },
     setMode(mode) {
       container.classList.toggle("adding", mode !== "rest");
       container.classList.toggle("select", mode === "select");
-    },
-    setHand(id) {
-      container.classList.toggle("hand", id !== undefined);
-      for (const [key, entry] of entries) entry.element.classList.toggle("hand", key === id);
     },
     shift(id, by) {
       const entry = entries.get(id);
