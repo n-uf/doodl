@@ -2,7 +2,7 @@
 
 - url: `/docs`
 - main keyword: doodl documentation
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-04), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: doodl documentation: React annotation and drawing guides [56]
 - description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate with shapes and save marks as JSON. For 26.11.1. [147]
 - h1: doodl documentation
@@ -62,7 +62,7 @@ const json = ref.current?.exportJSON();
 localStorage.setItem("drawing", json ?? "");
 ```
 
-For PDFs, add `@n-uf/doodl-react-pdf`, `react-pdf` and `pdfjs-dist`, and follow the PDF guides below.
+For PDFs, add `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5, and follow the PDF guides below.
 
 ## Guides
 
@@ -125,4 +125,4 @@ pnpm add @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react react-dom
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - Further reading: [Annotate a web page with JavaScript](/blog/annotate-a-web-page-with-javascript)
 
-updated: 2026-12-04
+updated: 2026-12-12
