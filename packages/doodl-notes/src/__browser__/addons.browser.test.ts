@@ -452,6 +452,23 @@ describe("notes from elsewhere", () => {
   });
 });
 
+it("an add-on's panel has the focus where the add-on wants it, its styles while it is open, and closes by Escape", () => {
+  const { host, overlay } = start();
+  const root = overlay.host.shadowRoot!;
+  const onClose = vi.fn();
+  const content = document.createElement("div");
+  content.className = "far-panel";
+  content.innerHTML = `<input type="text" data-focus>`;
+  host.openPanel({ title: "Far", content, styles: ".far-panel{width:123px}", onClose });
+  expect(root.activeElement).toBe(content.querySelector("input"));
+  expect(getComputedStyle(content).width).toBe("123px");
+  const sheets = root.adoptedStyleSheets.length;
+  root.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(root.querySelector(".panel")).toBeNull();
+  expect(root.adoptedStyleSheets).toHaveLength(sheets - 1);
+});
+
 it("mount() on a page that has the overlay puts the add-ons on it", () => {
   const { overlay } = start();
   let got: AddonHost | undefined;
