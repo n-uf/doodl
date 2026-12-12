@@ -1,5 +1,5 @@
 /**
- * Document commands: a pure handler over an AnnotationDocument, with no DOM.
+ * Document commands: a pure handler over a document, with no DOM.
  * A key binder maps keys to these; hosts wire their own buttons to
  * `doc.command(...)`; tests run them in node.
  */
@@ -7,7 +7,7 @@
 import { getShapeBounds, transformShape } from "../shapes/common/dispatch";
 import { isEditable } from "../types/behavior";
 import type { Bounds } from "../types/geometry";
-import type { AnnotationDocument } from "./annotation-document";
+import type { DocumentCore } from "./document-core";
 import type { DocShape, DocumentCommand, PageId } from "./types";
 
 /** Nudge distance in page units, and with Shift. */
@@ -20,7 +20,7 @@ export const NUDGE_STEP_SHIFT = 10;
  * when nothing is selected).
  */
 export function runDocumentCommand(
-  doc: AnnotationDocument,
+  doc: DocumentCore,
   command: DocumentCommand
 ): boolean {
   if (typeof command === "string") {
@@ -43,7 +43,7 @@ export function runDocumentCommand(
 }
 
 /** Escape cancels the gesture if one is running, else clears the selection. */
-function escapeCommand(doc: AnnotationDocument): boolean {
+function escapeCommand(doc: DocumentCore): boolean {
   const gesture = doc.gesture;
   if (gesture) {
     gesture.cancel();
@@ -59,7 +59,7 @@ function escapeCommand(doc: AnnotationDocument): boolean {
  * Each page's marks move together and are clamped so their union stays inside
  * that page (a union already outside is only allowed to move back in).
  */
-function nudgeSelection(doc: AnnotationDocument, dx: number, dy: number): boolean {
+function nudgeSelection(doc: DocumentCore,dx: number, dy: number): boolean {
   if (doc.readOnly || doc.gesture) return false;
   const { byPage } = doc.getSelection();
   if (byPage.size === 0 || (dx === 0 && dy === 0)) return false;
@@ -67,8 +67,9 @@ function nudgeSelection(doc: AnnotationDocument, dx: number, dy: number): boolea
   const moves: { shape: DocShape; dx: number; dy: number }[] = [];
   let anyEditable = false;
   for (const [pageId, ids] of byPage) {
+    const onPage = doc.getPageShapes(pageId);
     const shapes = ids
-      .map((id) => doc.getShape(id))
+      .map((id) => onPage.find((s) => s.id === id))
       .filter((s): s is DocShape => !!s && isEditable(s.behavior));
     if (shapes.length === 0) continue;
     anyEditable = true;
@@ -92,7 +93,7 @@ function nudgeSelection(doc: AnnotationDocument, dx: number, dy: number): boolea
 }
 
 function clampDelta(
-  doc: AnnotationDocument,
+  doc: DocumentCore,
   pageId: PageId,
   shapes: readonly DocShape[],
   dx: number,
