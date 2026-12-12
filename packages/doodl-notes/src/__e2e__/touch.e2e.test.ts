@@ -108,7 +108,7 @@ describe("a finger during an adding session", () => {
     const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
     const commentBox = (page: Page) => page.locator(".comment").boundingBox();
 
-    it("scrolls the page on a finger swipe, saves nothing and keeps the box open beside its mark", async () => {
+    it("scrolls the page on a finger swipe, adds nothing and keeps the box open beside its mark", async () => {
       const { page, cdp, errors } = await open();
       await openBox(page, "half typed");
       const before = await page.evaluate(() => scrollY);
@@ -121,9 +121,9 @@ describe("a finger during an adding session", () => {
       await swipe(page, cdp, start, [330, 250]);
 
       expect(await page.evaluate(() => scrollY)).toBeGreaterThan(before + 100);
-      // still writing the same note: nothing saved, nothing drawn
+      // still writing the same note: no second note, nothing drawn
       expect(await state(page)).toBe("commenting");
-      expect(await notes(page)).toEqual([]);
+      expect(await notes(page)).toHaveLength(1);
       expect(await page.locator(".comment textarea").inputValue()).toBe("half typed");
       // the box went up with its mark
       const formAfter = (await commentBox(page))!;
@@ -136,7 +136,7 @@ describe("a finger during an adding session", () => {
       expect((await notes(page)).map((note) => note.comment)).toEqual(["half typed"]);
     });
 
-    it("lets a finger tap save the note and start the next mark, with nothing stuck", async () => {
+    it("lets a finger tap close the box and keep the note, and the next mark starts, with nothing stuck", async () => {
       const { page, errors } = await open();
       await openBox(page, "first");
 
@@ -145,12 +145,12 @@ describe("a finger during an adding session", () => {
       const at = { x: 300, y: form.y > 400 ? 250 : 700 };
       await page.touchscreen.tap(at.x, at.y);
 
-      // the note was saved as Add would, and the session is ready for the next mark: no box left open, no mark held
+      // the box closed with the note as it is, and the session is ready for the next mark: no box left open, no mark held
       await waitState(page, "drawing");
       expect((await notes(page)).map((note) => note.comment)).toEqual(["first"]);
       expect(await page.locator(".comment").count()).toBe(0);
 
-      // drawing goes on: the next mark opens its own box, and Esc discards only that draft
+      // drawing goes on: the next mark opens its own box, and Esc closes it, keeping that note too
       await page.mouse.move(40, 90);
       await page.mouse.down();
       await page.mouse.move(180, 170, { steps: 8 });
@@ -158,7 +158,7 @@ describe("a finger during an adding session", () => {
       await waitState(page, "commenting");
       await page.keyboard.press("Escape");
       await waitState(page, "drawing");
-      expect((await notes(page)).map((note) => note.comment)).toEqual(["first"]);
+      expect((await notes(page)).map((note) => note.comment)).toEqual(["first", ""]);
 
       // and the page still scrolls under a finger afterwards
       const cdp = await page.context().newCDPSession(page);

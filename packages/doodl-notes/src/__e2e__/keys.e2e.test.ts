@@ -360,7 +360,7 @@ describe("the overlay's keys and the site's inputs", () => {
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+Shift+z");
     expect(await state(page)).toBe("commenting");
-    expect((await historyNow(page)).notes).toBe(1);
+    expect((await historyNow(page)).notes).toBe(2);
     // The page's capture and window listeners never see a key typed in the overlay's own field.
     expect(await page.evaluate(() => (window as unknown as W).__keyLog().filter((entry) => entry.key.toLowerCase() === "z").length)).toBe(0);
   });
@@ -499,7 +499,7 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.locator('.dock [data-tool="freehand"]').click();
       await waitState(page, "drawing");
 
-      // Comment open: Esc in the box drops the mark, Ctrl+Enter adds the note: both are read on the overlay's own elements.
+      // Comment open: Esc in the box and Ctrl+Enter close it, and the note stays: both are read on the overlay's own elements.
       await addNote(page, "First");
       expect(await listeners(page), "commenting").toBe(base);
       await page.keyboard.press("Escape");
@@ -507,7 +507,7 @@ describe("the overlay's keys and the site's inputs", () => {
       await addNote(page, "Second");
       await page.keyboard.press("Control+Enter");
       await waitState(page, "drawing");
-      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length)).toBe(1);
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length)).toBe(2);
       // Esc on the dock leaves the session.
       await page.keyboard.press("Escape");
       await waitState(page, "idle");
@@ -538,12 +538,12 @@ describe("the overlay's keys and the site's inputs", () => {
       await page.locator('.dock [data-tool="select"]').click();
       expect(await listeners(page), "select").toBe(base);
       await page.keyboard.press("Control+z");
-      expect(await marks()).toBe(1);
+      expect(await marks()).toBe(2);
       await page.locator(".dock .undo:visible").click();
-      expect(await marks()).toBe(0);
+      expect(await marks()).toBe(1);
       expect(await listeners(page), "after undo").toBe(base);
       await page.locator(".dock .redo:visible").click();
-      expect(await marks()).toBe(1);
+      expect(await marks()).toBe(2);
       await page.locator(".dock .done").click();
       await waitState(page, "idle");
       expect(await listeners(page), "idle after Select").toBe(base);

@@ -5,9 +5,9 @@
  *   typed right after the mouse-up are not lost;
  * - with Select, a click on a note's mark selects it: dragging moves it, a handle resizes it, the pin and the note's box
  *   follow, the saved note has the new geometry and survives a reload; Esc deselects; the page gets no click;
- * - "Adjust mark" in a note's box does the same for that note, and anchors a note that was not found again;
- * - undo and redo for every step (add, delete, delete all, edit the comment, colour, pin, move and resize a mark,
- *   re-anchor), from the buttons and from Ctrl/⌘+Z, Shift+Ctrl/⌘+Z and Ctrl+Y; per visit; named and announced.
+ * - moving or resizing the mark of a note that was not found with Select anchors it again (there is no "Adjust mark");
+ * - undo and redo for every step (add, delete, delete all, edit the text on the page, colour, pin, move and resize a
+ *   mark), from the buttons and from Ctrl/⌘+Z, Shift+Ctrl/⌘+Z and Ctrl+Y; per visit; named and announced.
  * With `DOODL_SHOTS_DIR` set it also saves screenshots (light and dark). See `vitest.e2e.config.ts` for how to run it.
  */
 import { mkdirSync } from "node:fs";
@@ -107,7 +107,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await drawBox(page, corners);
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     return corners;
   }
@@ -223,7 +223,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     const corner = { x: corners.x2 + 120, y: corners.y2 + 70 };
     await drag(page, corner, { x: corner.x + 60, y: corner.y + 40 });
     await page.waitForTimeout(100);
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     const [note] = await notes(page);
     expect(note!.comment).toBe("vhbop kept");
@@ -537,10 +537,10 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.keyboard.press("Delete");
     expect(await page.locator(".comment textarea").inputValue()).toBe("b");
     expect(await state(page)).toBe("commenting");
-    expect((await notes(page)).length).toBe(1);
+    expect((await notes(page)).length).toBe(2);
 
     // A selected mark's box, with its comment being edited.
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     await page.keyboard.press("v");
     expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
@@ -557,8 +557,8 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect((await notes(page)).length).toBe(2);
   });
 
-  // ── Adjust mark ──
-  it("adjusts a mark from the note's box: Done or Esc ends it, and a note that was not found is anchored again", async () => {
+  // ── A note that was not found ──
+  it("anchors a note that was not found again when its mark is moved with Select; the note's box has no Adjust mark", async () => {
     const { page, errors } = await open();
     const corners = await oneNote(page, "Lost soon");
     // The button goes: the note is not found, and drawn dashed where it was.
@@ -567,24 +567,29 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.locator(".badge").click();
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head .muted").textContent()).toBe("not found");
+    // No Adjust mark and no Done: Delete only. Escape closes the box.
+    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete"]);
+    expect(await page.locator(".card button.adjust").count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
     const old = (await notes(page))[0]!;
-    await page.locator(".card button.adjust").click();
-    // The adding bar is back, with Select pressed and the note's mark selected (no box: the pin opens it).
-    await waitState(page, "drawing");
+    // Select: the mark of the lost note is there (dashed), so it can be picked and moved.
+    await startAdding(page);
+    await page.keyboard.press("v");
     expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
-    expect(await page.locator(".card").count()).toBe(0);
     const mid = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
     await drag(page, mid, { x: mid.x + 30, y: mid.y + 20 });
     await page.waitForTimeout(150);
     // It anchors to what is under it now, and the status is gone.
-    await page.keyboard.press("Escape");
-    await waitState(page, "idle");
     await page.waitForFunction(() => !/not found/.test(document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".notes-list")?.getAttribute("aria-label") ?? "x not found"));
     const fresh = (await notes(page))[0]!;
     expect(fresh.id).toBe(old.id);
     expect(fresh.comment).toBe("Lost soon");
     expect(JSON.stringify(fresh.target.selectors)).not.toBe(JSON.stringify(old.target.selectors));
     expect(await page.locator(".note.lost").count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
     // One step: Undo puts the old anchor back.
     expect(await undo(page).getAttribute("aria-label")).toBe("Undo: move mark of note 1");
     await undo(page).click();
@@ -592,20 +597,27 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect(errors).toEqual([]);
   });
 
-  it("anchors a note that was not found again with Adjust mark and Done, even when the mark was not moved", async () => {
-    const { page } = await open();
-    await oneNote(page, "Lost soon");
+  it("anchors a note that was not found again when its mark is resized with Select", async () => {
+    const { page, errors } = await open();
+    const corners = await oneNote(page, "Lost soon");
     const old = (await notes(page))[0]!;
     await cta(page).evaluate((button) => button.remove());
     await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note.lost") !== null);
-    await page.locator(".badge").click();
-    await page.locator(".card button.adjust").click();
-    await waitState(page, "drawing");
-    await page.locator('.dock button[data-action="done"]').click();
-    await waitState(page, "idle");
+    await startAdding(page);
+    await page.keyboard.press("v");
+    // Pick the mark (a click on its stroke), then drag its bottom-right handle.
+    const edge = { x: corners.x1, y: corners.y1 + (corners.y2 - corners.y1) * 0.25 };
+    await page.mouse.click(edge.x, edge.y);
+    await page.waitForTimeout(100);
+    await drag(page, { x: corners.x2, y: corners.y2 }, { x: corners.x2 + 40, y: corners.y2 + 30 });
+    await page.waitForTimeout(150);
     await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".note.lost") === null);
     expect(JSON.stringify((await notes(page))[0]!.target.selectors)).not.toBe(JSON.stringify(old.target.selectors));
-    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: re-anchor note 1");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: resize mark of note 1");
+    expect(errors).toEqual([]);
   });
 
   // ── Undo and redo ──
@@ -640,11 +652,9 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
     expect((await notes(page))[0]!.comment).toBe("First, again");
-    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: edit comment of note 1");
-    await undo(page).click();
-    expect((await notes(page))[0]!.comment).toBe("First");
-    await redo(page).click();
-    expect((await notes(page))[0]!.comment).toBe("First, again");
+    // Typing is not a step (the field has its own undo): the last step is still the add.
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 2");
+    expect(await disabled(redo(page))).toBe(true);
 
     // Change the colour.
     await page.locator(".badge").first().click();
@@ -655,8 +665,11 @@ describe("Select, reshaping marks, undo and redo", () => {
     expect(await undo(page).getAttribute("aria-label")).toBe("Undo: change colour of note 1");
     await undo(page).click();
     expect("color" in (await notes(page))[0]!).toBe(false);
+    // (The text typed since is not taken back with the colour.)
+    expect((await notes(page))[0]!.comment).toBe("First, again");
     await redo(page).click();
     expect((await notes(page))[0]!.color).toBe("#3e63dd");
+    expect((await notes(page))[0]!.comment).toBe("First, again");
 
     // Move the pin.
     const pin = await box(page.locator(".badge").first());
@@ -800,7 +813,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.keyboard.press("Control+z");
     // The note count did not change, and the box is still open: the text's own undo took the key.
     expect(await state(page)).toBe("commenting");
-    expect((await notes(page)).length).toBe(1);
+    expect((await notes(page)).length).toBe(2);
     await page.keyboard.press("Escape");
     await waitState(page, "drawing");
     await page.keyboard.press("Escape");
@@ -809,9 +822,9 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.locator("#search").fill("typed");
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+Shift+z");
-    expect((await notes(page)).length).toBe(1);
+    expect((await notes(page)).length).toBe(2);
     expect(await disabled(redo(page))).toBe(true);
-    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 1");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 2");
   });
 
   it("starts every visit with no history: a reload and a route change to another path", async () => {
@@ -822,7 +835,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await drawBox(page, await around(page.locator("h1"), 10));
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill("Here");
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");

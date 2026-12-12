@@ -175,10 +175,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .text{display:block;width:100%;margin:0;padding:6px;border:1px solid transparent;border-radius:6px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:transparent}
 button.text{cursor:text}
 button.text:hover{background:rgba(128,128,128,.15)}
-.inline{position:relative}
-.inline textarea{padding-bottom:30px;resize:none;overflow:hidden}
-.corner{position:absolute;right:6px;bottom:6px;display:flex;gap:4px}
-.corner button{padding:2px 8px;font-size:12px}
+.card textarea{resize:none;overflow:hidden}
 .head{display:flex;gap:6px;align-items:center;font-weight:600;cursor:grab;touch-action:none;user-select:none}
 .head .grip{width:10px;height:20px}
 .list .head{position:sticky;top:0;z-index:1;flex:none;padding:6px 10px;background:var(--doodl-notes-bg)}

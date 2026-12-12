@@ -112,7 +112,7 @@ for (const dpr of [1, 2]) {
       // The stroke just drawn has opened the comment box.
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").fill(comment);
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       // The session goes on after a note (back to its tool): Esc ends it.
       await page.waitForFunction(() => window.overlay?.state === "drawing" || window.overlay?.state === "highlighting");
       await page.keyboard.press("Escape");
