@@ -283,7 +283,9 @@ describe("key tips", () => {
     // The site's own `keys: false`.
     const site = await open({ mount: { keys: false } });
     expect(await shown(site.page)).toEqual([]);
-    expect((await dockBox(site.page)).height).toBe(onIdle.height);
+    // (A site that has no shortcuts keeps no room for their tips: the bar is 44 px high, not the 56 of the tips' room.
+    // The person's own switch keeps the height, as it can be flipped live.)
+    expect((await dockBox(site.page)).height).toBe(44);
 
     // Flipping the person's switch in the menu moves nothing, and the tips come and go.
     await on.page.keyboard.press("Escape");
@@ -450,11 +452,10 @@ describe("key tips", () => {
       await startAdding(page);
       // (The bar grows into the adding one in 200 ms, and its width is the animation's until then.)
       await page.waitForTimeout(400);
-      const grip = (await page.locator(".dock .grip").boundingBox())!;
-      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(grip.x - 60, grip.y - 160, { steps: 8 });
-      await page.mouse.up();
+      // Moved up with the keys: a bar this wide has its grip near a side edge, where a drag would stand it up (that is
+      // dock-turn.e2e.test.ts's); this is the flat bar's width.
+      await page.locator(".dock .grip").focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowUp");
       const moved = await layout(page);
       expect(moved.rows, `rows at ${width}`).toBe(rows);
       expect(moved.x, `left margin at ${width}`).toBeGreaterThanOrEqual(8);
