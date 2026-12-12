@@ -17,7 +17,14 @@ Doodl (`@n-uf/doodl`) is a **vanilla-first** canvas drawing and annotation libra
 packages/doodl/
 ├── index.ts                    # Public exports
 ├── src/
-│   ├── doodl.ts                # Main Doodl class (controller)
+│   ├── doodl.ts                # The public Doodl class: a facade over the next three
+│   ├── page-view.ts            # One canvas: input, controllers, painting (internal)
+│   ├── document/               # The marks, selection, history and gestures (internal)
+│   │   ├── document-core.ts    # What one page needs; createDoodl runs on it
+│   │   ├── annotation-document.ts # A document of several pages
+│   │   ├── document-history.ts # Undo and redo as patches
+│   │   ├── key-binding.ts      # Keys to commands
+│   │   └── input-binder.ts     # Keys and focus of a page root
 │   ├── config.ts               # Global configuration constants
 │   ├── tools.ts                # Tool definitions + configs
 │   │
@@ -55,31 +62,23 @@ packages/doodl/
 
 ## Components Diagram
 
+```mermaid
+flowchart TD
+  doodl["Doodl (facade): setTool, getShapes, on/off, undo/redo"]
+  doodl --> doc["DocumentCore: marks, selection, history, gestures, events"]
+  doodl --> view["PageView: one canvas"]
+  doodl --> keys["key binding"]
+  view --> doc
+  keys --> doc
+  keys --> kd["KeyboardDriver"]
+  view --> input["MouseDriver, touch input, SelectionDriver"]
+  view --> render["RenderDriver"]
+  view --> controllers["drawing controllers"]
+  controllers --> shapes["shape modules: rect, ellipse, polygon, freehand, text, text-highlight, region"]
+  render --> shapes
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         Doodl (main API)                        │
-│  - setTool(), getShapes(), on()/off(), undo/redo               │
-└────────────────────────────┬────────────────────────────────────┘
-                             │
-         ┌───────────────────┼───────────────────┐
-         │                   │                   │
-         ▼                   ▼                   ▼
-┌─────────────────┐  ┌───────────────┐  ┌─────────────────┐
-│  Input Drivers  │  │ Shape System  │  │ Output Drivers  │
-│ - MouseDriver   │  │ - Registry    │  │ - RenderDriver  │
-│ - KeyboardDriver│  │ - Dispatch    │  │ - StateDriver   │
-│ - PointerDriver │  │ - Controllers │  │ - HistoryDriver │
-└─────────────────┘  └───────────────┘  └─────────────────┘
-                             │
-         ┌───────────────────┼───────────────────┐
-         │                   │                   │
-         ▼                   ▼                   ▼
-┌─────────────────┐  ┌───────────────┐  ┌─────────────────┐
-│  Shape Modules  │  │  Shape Modules│  │  Shape Modules  │
-│ - rect          │  │ - ellipse     │  │ - polygon       │
-│ - freehand      │  │ - text        │  │ - text-highlight│
-└─────────────────┘  └───────────────┘  └─────────────────┘
-```
+
+`HistoryDriver` and `PointerDriver` are exported for hosts; `createDoodl` does not use them.
 
 ## Shape Module Structure
 
@@ -204,14 +203,10 @@ Example: RenderDriver
 
 ## Data Flow
 
-```
-User Input → Driver → Doodl → Controller → Action → State Update → Render
-     │                  │          │            │           │          │
-     │                  │          │            │           │          │
- [pointer]        [dispatch]  [onStart]   [addShape]   [_shapes]  [RenderDriver]
- [keyboard]       [context]   [onMove]    [preview]    [events]   [requestRender]
-                              [onEnd]     [selection]
-```
+A pointer event goes through a driver to the `PageView`, which asks the tool's controller
+(`onStart`, `onMove`, `onEnd`) and shows its preview as a gesture of the document. The
+release commits the gesture as one transaction: the document applies and records it, then
+fires its events, and the view asks `RenderDriver` for a frame.
 
 ## Usage
 

@@ -35,6 +35,26 @@ import { createDoodl } from "@n-uf/doodl";
 const doodl = createDoodl(canvasElement);
 ```
 
+## Drawing tools and the selection
+
+A drawn shape is selected, and the drawing tool stays active. With Rectangle, Ellipse,
+Polygon or Text, a press on the selection's handles or on a selected shape then resizes
+or moves it, as the Select tool would; a press anywhere else draws. Freehand and
+Highlight always draw. `selectionAdjustingTools` (or `setSelectionAdjustingTools()`)
+says which tools adjust; `[]` makes every press draw.
+
+## Events and undo
+
+Every change fires `shapesChange`, `stateChange`, then `selectionChange` if the selection
+changed, then `historyChange` if the history changed. In each handler the instance already
+holds the new state. `shapesChange` also fires on every move of a drag; `stateChange` fires
+once, when the drag ends, so it is the one to save on. A call that changes nothing fires
+nothing, so a host can pass its shapes back with `setShapes` from a handler.
+
+Undo takes back one step and restores the selection from before it. Changes the host makes
+with `setShapes`, `setState` or `importJSON` are not steps, and an undo leaves them in
+place. `history: false` turns the history off for a host with its own.
+
 ## Touch and pen
 
 A finger or a pen draws like the mouse (the primary pointer only: a second finger is
@@ -51,7 +71,7 @@ With Select the browser needs the answer before the drag starts, so the instance
 at the finger-down and only a touch that lands on something it can drag is taken from
 the browser. A tap still selects the shape under it. When the browser cancels a touch
 (`pointercancel`) the gesture is cancelled like Escape: no shape, no undo step, the
-selection is kept. While a polygon's vertices are being edited every touch is the
+selection is kept (a polygon being drawn loses only that touch's point). While a polygon's vertices are being edited every touch is the
 drawing's, until a press off its vertices and edges ends the edit (that press does not
 scroll). The mouse is handled as before. `destroy()` clears the canvas's `touch-action`.
 
