@@ -1130,9 +1130,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (A field the person types in tells of its own text, see `CommentField.take`. Any other text they wrote is told of here.)
     const replaced = taken.flatMap(({ id, comment }) => {
       const was = known.get(id)?.comment;
-      if (was === comment) return [];
-      theirText.set(id, comment);
-      return was && was === ownText.get(id) && !typing(id) ? [{ id, was }] : [];
+      const [old, now, own] = [was?.trim(), comment.trim(), ownText.get(id)];
+      if (old === now) return [];
+      // (The person's own words that come back from elsewhere are still their own.)
+      if (now !== own) theirText.set(id, now);
+      return was && old && old === own && !typing(id) ? [{ id, was }] : [];
     });
     const next = inOrder(
       notes.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
@@ -1166,16 +1168,17 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     reloadMarks();
     for (const { id, was } of replaced) changedElsewhere(id, false, was);
     const onPage = edited?.typed ? fresh.get(edited.id) : undefined;
-    if (onPage && onPage.comment !== known.get(onPage.id)?.comment) notify("The text you are editing was changed elsewhere. Yours is saved when you finish; press Esc to keep theirs.");
+    if (onPage && onPage.comment.trim() !== known.get(onPage.id)?.comment.trim()) notify("The text you are editing was changed elsewhere. Yours is saved when you finish; press Esc to keep theirs.");
     return notes.filter((note) => typedIn.has(note.id));
   }
-  /** The text the person wrote last in each note during this visit, and the last one that came from elsewhere. */
+  /** The text the person wrote last in each note during this visit, and the last one that came from elsewhere (both without the space around them). */
   const ownText = new Map<string, string>();
   const theirText = new Map<string, string>();
   /** The note `id` has this comment by the person's doing. (Taking the other text, or undoing back to it, does not make it their own.) */
   function wrote(id: string, comment: string): void {
-    if (comment === theirText.get(id)) ownText.delete(id);
-    else ownText.set(id, comment);
+    const text = comment.trim();
+    if (text === theirText.get(id)) ownText.delete(id);
+    else ownText.set(id, text);
   }
   /**
    * One text of the note `id` took the place of another, and the person wrote one of them (in a field that is open, see
@@ -1199,7 +1202,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         choosing = false;
       }
     };
-    notify(kept ? "Someone else changed this note while you typed. Your text is kept." : "Someone else changed this text after you did.", {
+    notify(kept ? "Someone else changed this note while you typed. Your text is kept." : `Someone else changed the text of note ${index + 1} after you did.`, {
       act: { label: kept ? "Use theirs" : "Put mine back", run: put },
       ms: UNDO_ALL_TOAST_MS,
     });
