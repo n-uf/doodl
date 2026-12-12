@@ -2,7 +2,7 @@
 
 - url: `/compare/react-pdf-annotation-libraries`
 - main keyword: react pdf annotation library (second heading: javascript annotation library; third heading: react-pdf-highlighter alternative)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-04), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: React PDF annotation library comparison: 8 options [50]
 - description: A React PDF annotation library comparison: react-pdf-highlighter, EmbedPDF, Nutrient, Apryse and doodl by licence, PDF export, shapes and downloads. [148]
 - h1: React PDF annotation library comparison
@@ -88,7 +88,7 @@ A (53 words): EmbedPDF is a complete viewer with a long annotation list and far 
 If doodl fits, install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 ## Sources
@@ -101,4 +101,4 @@ All read on 2026-12-04: the npm pages and registry entries and the GitHub README
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
 - [doodl documentation](/docs)
 
-updated: 2026-12-04
+updated: 2026-12-12
