@@ -86,7 +86,7 @@ try {
   await ann.keyboard.press("Enter");
   await step("the list shows Ann, waiting", is(() => people(ann), "Ann (You, host)"));
   await shot(ann, "2-waiting");
-  const link = await ann.evaluate(() => navigator.clipboard.readText());
+  let link = await ann.evaluate(() => navigator.clipboard.readText());
   await step("the link was copied", async () => /#doodl-live=[\w-]{22}\.[\w-]{43}\.[\w-]+$/.test(link) || link);
 
   // ── Join ──
@@ -112,9 +112,9 @@ try {
   const cy = await open(browsers[2], link, { width: 800, height: 900 });
   await inside(cy, ".live-yes").click();
   for (const [page, own, others] of [
-    [ann, "Ann (You, host)", "Ben (), Guest ()"],
-    [ben, "Ben (You)", "Ann (Host), Guest ()"],
-    [cy, "Guest (You)", "Ann (Host), Ben ()"],
+    [ann, "Ann (You, host)", "Ben (), Guest 1 ()"],
+    [ben, "Ben (You)", "Ann (Host), Guest 1 ()"],
+    [cy, "Guest 1 (You)", "Ann (Host), Ben ()"],
   ]) await step(`${own} sees all three`, is(() => people(page), `${own}, ${others}`), 60000);
   await inside(cy, ".live input").fill("Cy");
   await step("a new name shows for the others", async () => (await people(ann)).endsWith("Cy ()") || people(ann));
@@ -143,6 +143,27 @@ try {
   await step("both can be gone to from the list", is(() => inside(ann, "button.live-person").count(), 2));
   await shot(ann, "4-three");
   await shot(cy, "5-three-narrow");
+
+  // ── The host removes someone ──
+  const eve = await open(browsers[0], link, { width: 900, height: 700 });
+  await inside(eve, ".live input").fill("Eve");
+  await inside(eve, ".live-yes").click();
+  await step("a fourth is in", async () => (await people(ann)).includes("Eve") && (await people(cy)).includes("Eve") && (await people(ben)).includes("Eve"), 60000);
+  await step("only the host can remove", async () => ((await inside(ann, ".live-remove").count()) === 3 && (await inside(ben, ".live-remove").count()) === 0) || "wrong buttons");
+  await inside(ann, '[aria-label="Remove Eve"]').click();
+  await step("Eve is told", async () => (await toast(eve)).startsWith("The host removed you") || toast(eve));
+  for (const [page, all] of [[ann, "Ann (You, host), Ben (), Cy ()"], [ben, "Ben (You), Ann (Host), Cy ()"], [cy, "Cy (You), Ann (Host), Ben ()"]]) await step("the others go on together", is(() => people(page), all), 25000);
+  await inside(ann, ".live .primary").click();
+  const old = link;
+  link = await ann.evaluate(() => navigator.clipboard.readText());
+  await step("the link is a new one", async () => link !== old || link);
+  await eve.goto("about:blank");
+  await eve.goto(old);
+  await ready(eve);
+  await inside(eve, ".live-yes").click();
+  await eve.waitForTimeout(6000);
+  await step("the old link leads to nobody", async () => (!(await people(eve)).includes(",") && !(await people(ann)).includes("Eve")) || `${await people(eve)} / ${await people(ann)}`);
+  await eve.close();
 
   // ── Notes ──
   await box(cy, [80, 420, 260, 500], "typed by Cy");
@@ -192,7 +213,7 @@ try {
 
   // ── Leaving ──
   await inside(dan, ".live .danger").click();
-  await step("someone who leaves is gone at once", async () => (/Guest left/.test(await toast(cy)) && !(await people(cy)).includes("Guest")) || `${await toast(cy)} / ${await people(cy)}`, 2000);
+  await step("someone who leaves is gone at once", async () => (/Guest 1 left/.test(await toast(cy)) && !(await people(cy)).includes("Guest")) || `${await toast(cy)} / ${await people(cy)}`, 2000);
   const was = await comments(cy);
   await box(dan, [520, 250, 650, 320], "after leaving");
   await dan.waitForTimeout(1500);

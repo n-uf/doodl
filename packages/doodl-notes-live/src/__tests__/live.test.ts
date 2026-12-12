@@ -17,7 +17,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const settle = () => vi.advanceTimersByTimeAsync(300);
+const tick = setTimeout;
+const settle = async (ms = 300): Promise<void> => {
+  // (A hash is made outside the made-up clock.)
+  await new Promise((done) => tick(done, 10));
+  await vi.advanceTimersByTimeAsync(ms);
+  await new Promise((done) => tick(done, 10));
+};
 const tab = (name: string): Tab => {
   const made = new Tab(name);
   tabs.push(made);
@@ -41,6 +47,7 @@ async function two(): Promise<{ ann: Tab; bob: Tab; link: string }> {
   ann.notes.set("/a", [note("one", "1"), note("two", "2")]);
   load(ann);
   ann.press();
+  await settle();
   ann.pick("Start and copy link", "ann");
   await settle();
   const link = ann.copied[0]!;
@@ -176,6 +183,84 @@ describe("the person's own notes", () => {
     ann.notes.set("/a", [...ann.notes.get("/a")!, note("mine2", "mine too")]);
     ann.route("/a");
     expect(ann.comments().mine2).toBe("mine too");
+  });
+});
+
+describe("guests", () => {
+  it("who give no name are numbered, the same for everyone and in their own list, and keep the number", async () => {
+    const { ann, bob, link } = await two();
+    const [one, other] = [tab("one"), tab("other")];
+    await join(one, link, "Guest");
+    await join(other, link, "");
+    for (const each of [ann, bob]) expect(people(each).slice(-2)).toEqual(["Guest 1", "Guest 2"]);
+    expect(people(other)).toEqual(["Guest 2", "ann", "bob", "Guest 1"]);
+    one.pick("Leave");
+    await settle();
+    load(other);
+    await settle();
+    expect(people(other)).toEqual(["Guest 2", "ann", "bob"]);
+    // The next one takes the free number, and an invitation from a guest does not name them.
+    other.pick("Copy link");
+    await settle();
+    expect(other.copied.at(-1)!.split(".")).toHaveLength(link.split(".").length - 1);
+    const third = tab("third");
+    await join(third, link, "Guest");
+    expect(people(third)[0]).toBe("Guest 1");
+  });
+});
+
+describe("removing someone", () => {
+  const remove = (of: Tab, name: string): void => {
+    people(of);
+    of.run(() => of.panel!.content.querySelector<HTMLElement>(`[aria-label="Remove ${name}"]`)!.click());
+  };
+  const canRemove = (of: Tab): boolean => (people(of), of.panel!.content.querySelector(".live-remove") !== null);
+
+  it("is the host's: the others go on without the one who was removed, who gets nothing more and cannot come back", async () => {
+    const { ann, bob, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    expect([ann, bob, cat].map(canRemove)).toEqual([true, false, false]);
+    remove(ann, "bob");
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+    expect(bob.said.at(-1)).toContain("removed you");
+    expect(bob.button!.text).toBe("Live");
+    expect(cat.said.at(-1)).toContain("removed bob");
+    cat.edit({ put: [note("one", "after bob")] });
+    await settle();
+    expect(ann.comments().one).toBe("after bob");
+    expect(bob.comments()).toEqual({ one: "1", two: "2" });
+    // By the link they have: nobody is there.
+    await join(bob, link);
+    expect(people(bob)).toEqual(["bob"]);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    // The new link works, and the host can do it again, also after a reload.
+    people(ann);
+    ann.pick("Copy link");
+    await settle();
+    expect(ann.copied.at(-1)).not.toBe(link);
+    const dan = tab("dan");
+    await join(dan, ann.copied.at(-1)!);
+    expect(dan.comments()).toEqual({ one: "after bob", two: "2" });
+    load(ann);
+    await settle();
+    remove(ann, "dan");
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "cat"]);
+    expect(people(cat)).toEqual(["cat", "ann"]);
+  });
+
+  it("cannot be done by someone who only says that they are the host", async () => {
+    const { ann, bob } = await two();
+    net.inject({ v: 1, me: { id: "s", name: "S", color: 1, host: true, since: 1, away: false } });
+    const asked = net.asked;
+    for (const secret of [undefined, "", "x".repeat(43), {}]) net.inject({ v: 1, move: { id: "A".repeat(22), key: "b".repeat(43), secret, without: "ann" } });
+    await settle();
+    expect(net.asked).toBe(asked);
+    expect(people(bob)).toContain("ann");
+    expect(people(ann)).toContain("bob");
   });
 });
 

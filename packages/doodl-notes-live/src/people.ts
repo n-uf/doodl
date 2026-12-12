@@ -1,8 +1,9 @@
 /**
  * Who is in a session: what each browser says of its person, and how they are told apart. Pure data.
  *
- * "Host" is only who started it. Nothing depends on them: everyone holds all the notes, so a session goes on when the
- * host leaves, for as long as somebody is there.
+ * "Host" is who started it. The session does not depend on them: everyone holds all the notes, so it goes on when the
+ * host leaves, for as long as somebody is there. What only they can do is remove someone, and for that they need more
+ * than this word, which anyone can send: see `makeRoom` in `memory.ts`.
  */
 
 export interface Person {
@@ -50,7 +51,23 @@ export function pickColor(me: Person, others: readonly Person[]): number {
   return free < 0 ? me.color : free;
 }
 
-/** What to call each of them: two people called Guest are "Guest" and "Guest 2". */
+/** Someone who gave no name of their own. */
+export const isGuest = (name: string): boolean => /^Guest(?: \d+)?$/.test(name);
+
+/**
+ * The name `me` should have. Someone who gave none is a guest with a number, the lowest that is free, and keeps it when
+ * others leave. Two who took the same one at the same moment: the one who was there before keeps it.
+ */
+export function pickName(me: Person, others: readonly Person[]): string {
+  if (!isGuest(me.name)) return me.name;
+  if (me.name !== "Guest" && !others.some((other) => other.name === me.name && before(other, me) < 0)) return me.name;
+  const taken = new Set(others.map((other) => other.name));
+  let number = 1;
+  while (taken.has(`Guest ${number}`)) number++;
+  return `Guest ${number}`;
+}
+
+/** What to call each of them: two people called Ann are "Ann" and "Ann 2". */
 export function namesOf(people: readonly Person[]): Map<Person, string> {
   const seen = new Map<string, number>();
   return new Map(

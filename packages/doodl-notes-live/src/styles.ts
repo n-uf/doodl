@@ -12,7 +12,10 @@ export const LIVE_CSS = `
 .live-actions button{height:36px;padding:0 14px}
 .live-actions .quiet{margin-left:-6px;padding:0 10px}
 .live-people{display:flex;flex-direction:column;gap:2px;margin:0 -6px;padding:0;list-style:none;max-height:40vh;overflow:auto}
-.live-person{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 6px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:default}
+.live-people li{display:flex;align-items:center}
+.live-people .live-remove{flex:none;height:28px;padding:0 8px;font-size:12px;color:var(--doodl-notes-quiet)}
+.live-people .live-remove:hover{color:var(--doodl-notes-fg)}
+.live-person{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:36px;padding:4px 6px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:default}
 button.live-person{cursor:pointer}
 button.live-person:hover{background:rgba(128,128,128,.14)}
 .live-person .disc{width:26px;height:26px;font-size:11px}
