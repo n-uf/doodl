@@ -74,7 +74,7 @@ import type {
   ControllerContext,
   DrawingController,
 } from "./shapes/common/controllers";
-import { drawnStrokeWidth, isShapeEditable } from "./shapes/common/dispatch";
+import { drawnStrokeWidth, isShapeEditable, renderSelectionFrame } from "./shapes/common/dispatch";
 import { generateShapeId } from "./shapes/common/registry";
 import { mergeBounds } from "./shapes/common/utils/geometry";
 import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
@@ -488,6 +488,7 @@ export class PageView {
         getEditState: () => this._editState(),
         getPingEffects: () => this._activePings(),
         isReadOnly: () => this.document.readOnly,
+        paintSelection: (ctx) => this._paintCommonFrame(ctx),
       },
       {
         backgroundColor: options.backgroundColor ?? "transparent",
@@ -944,8 +945,9 @@ export class PageView {
 
   private _invalidate(): void {
     if (this._destroyed) return;
-    // Handles show only where a press on them would resize
-    this._view.hideHandles = !this._adjusts();
+    // Handles show only where a press on them would resize: for several marks, on the
+    // frame around them all (`_paintCommonFrame`)
+    this._view.hideHandles = this._selectedOnPage().size > 1 || !this._adjusts();
     // What changes the picture (a host's move, an undo) may change what is under a still pointer
     this._updateCursor();
     this._render.forceFullRedraw();
@@ -977,6 +979,19 @@ export class PageView {
     const set = new Set(sel.byPage.get(this.pageId) ?? []);
     this._selectionCache = { sel, set };
     return set;
+  }
+
+  /**
+   * Several marks selected on this page are resized together, from the handles of the frame
+   * around them. It is painted only while those handles work: with a mark among them that
+   * cannot be edited, or a tool that does not adjust, each mark has just its own frame.
+   */
+  private _paintCommonFrame(ctx: CanvasRenderingContext2D): void {
+    const ids = this._selectedOnPage();
+    if (ids.size < 2 || !this._adjusts()) return;
+    const marks = this._shapesForRender().filter((s) => ids.has(s.id));
+    const bounds = mergeBounds(marks.map((s) => getShapeBounds(s, ctx)));
+    if (bounds && marks.every(isShapeEditable)) renderSelectionFrame(ctx, bounds, true);
   }
 
   private _editState(): ShapeEditState | null {

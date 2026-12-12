@@ -14,7 +14,10 @@ import { HANDLE_SIZE } from "../config";
 import { createAnnotationDocument, type AnnotationDocument } from "../document/annotation-document";
 import type { AnnotationDocumentOptions } from "../document/types";
 import { createPageView, type PageView } from "../page-view";
+import { createDoodl } from "../doodl";
 import { SelectController } from "../shapes/select/controller";
+import { getHandlePositions } from "../shapes/select/selection-ui";
+import { createTextHighlightShape } from "../shapes/text-highlight";
 import { TOOL_CONFIGS, type DrawShape, type DrawTool } from "../types";
 import { fakeContext } from "./facade-parity/harness";
 import { click, createCanvas, down, drag, hover, move, rect, up, useViewRig } from "./page-view-harness";
@@ -43,15 +46,20 @@ const paint = (): void => {
   for (const frame of frames.splice(0)) frame(0);
 };
 
-interface Page {
-  view: PageView;
+interface Paper {
   canvas: HTMLCanvasElement;
   /** Paint a frame when one is asked for; what the page then shows of its selection. */
   shown(): { handles: number; frames: number };
+  /** Where the handles `shown()` counted are. */
+  handlesAt(): At[];
+}
+interface Page extends Paper {
+  view: PageView;
 }
 
-function addPage(doc: AnnotationDocument, page: string): Page {
-  let handles = 0;
+/** A canvas of 200 x 100 that records the selection painted on it. */
+function createPaper(): Paper {
+  let handles: At[] = [];
   let outlines = 0;
   let dash: number[] = [];
   const base = fakeContext() as unknown as Record<string, unknown>;
@@ -59,12 +67,17 @@ function addPage(doc: AnnotationDocument, page: string): Page {
     {},
     {
       get(_t, prop: string) {
-        if (prop === "clearRect") return () => (handles = outlines = 0);
+        if (prop === "clearRect") {
+          return () => {
+            handles = [];
+            outlines = 0;
+          };
+        }
         if (prop === "setLineDash") return (d: number[]) => (dash = d);
         if (prop === "strokeRect") {
-          return (_x: number, _y: number, w: number, h: number) => {
+          return (x: number, y: number, w: number, h: number) => {
             if (dash.length > 0) outlines++;
-            else if (w === HANDLE_SIZE && h === HANDLE_SIZE) handles++;
+            else if (w === HANDLE_SIZE && h === HANDLE_SIZE) handles.push([x, y]);
           };
         }
         return base[prop];
@@ -72,18 +85,28 @@ function addPage(doc: AnnotationDocument, page: string): Page {
       set: () => true,
     }
   ) as unknown as CanvasRenderingContext2D;
-  const canvas = createCanvas(200, 100, document.body, context);
-  const view = createPageView(doc, page, canvas, { getText: () => null });
-  views.push(view);
   return {
-    view,
-    canvas,
+    canvas: createCanvas(200, 100, document.body, context),
     shown: () => {
       paint();
-      return { handles, frames: outlines };
+      return { handles: handles.length, frames: outlines };
     },
+    handlesAt: () => handles,
   };
 }
+
+function addPage(doc: AnnotationDocument, page: string): Page {
+  const paper = createPaper();
+  const view = createPageView(doc, page, paper.canvas, { getText: () => null });
+  views.push(view);
+  return { view, ...paper };
+}
+
+/** The cursor after the pointer moved to `at`. */
+const cursorAt = (canvas: HTMLCanvasElement, at: At): string => {
+  hover(canvas, ...at);
+  return canvas.style.cursor;
+};
 
 const markA = (extra: Record<string, unknown> = {}): DrawShape => rect("a", 40, 30, 60, 40, extra);
 
@@ -119,6 +142,18 @@ describe("handles show only where a press on them resizes", () => {
       expect(mount(tool).shown()).toEqual(handles ? FRAME_AND_HANDLES : FRAME_ONLY);
     });
   }
+
+  it("a selected text highlight: none under the text-selection tools, all under Select", () => {
+    // its painter builds a path, which jsdom has no class for
+    vi.stubGlobal("Path2D", function () {
+      return new Proxy({}, { get: () => () => undefined });
+    });
+    const highlight = createTextHighlightShape([{ x: 40, y: 30, width: 60, height: 12 }], "word");
+    for (const tool of ["text-highlight", "text-unhighlight", "select"] as const) {
+      const { shown } = mount(tool, {}, { ...highlight, id: "a" });
+      expect(shown(), tool).toEqual(tool === "select" ? FRAME_AND_HANDLES : FRAME_ONLY);
+    }
+  });
 
   it("a tool change updates them", () => {
     const { doc, shown } = mount("select");
@@ -176,6 +211,61 @@ describe("handles show only where a press on them resizes", () => {
     expect([one.shown(), two.shown()]).toEqual([FRAME_AND_HANDLES, FRAME_AND_HANDLES]);
   });
 
+  describe("several marks on a page: the frame around them has the handles", () => {
+    const B = rect("b", 130, 10, 40, 40); // with "a": (40, 10) to (170, 70)
+    const THREE_FRAMES = { handles: 8, frames: 3 };
+    const two = (tool: DrawTool, second: DrawShape = B): ReturnType<typeof mount> => {
+      const page = mount(tool);
+      page.doc.setPageShapes("p", [markA(), second]);
+      page.doc.select(["a", "b"]);
+      return page;
+    };
+    const handlesOf = (x: number, y: number, width: number, height: number): At[] =>
+      [...getHandlePositions({ x, y, width, height }, 1).values()].map((p): At => [p.x, p.y]);
+
+    for (const tool of ["select", "rect"] as const) {
+      it(`${tool}: its own handles only, and they follow a resize from one of them`, () => {
+        const { doc, canvas, shown, handlesAt } = two(tool);
+        expect(shown()).toEqual(THREE_FRAMES);
+        expect(handlesAt()).toEqual(handlesOf(40, 10, 130, 60));
+        expect(cursorAt(canvas, [170, 70])).toBe("nwse-resize");
+        expect(cursorAt(canvas, [100, 30])).toBe("move"); // a's own corner is just the mark now
+        down(canvas, 170, 70);
+        move(196, 82); // a fifth larger
+        expect(shown()).toEqual(THREE_FRAMES);
+        expect(handlesAt()).toEqual(handlesOf(40, 10, 156, 72));
+        up(196, 82);
+        expect(doc.getPageShapes("p")).toHaveLength(2);
+        expect(doc.getPageShapes("p")[0]).toMatchObject({ x: 40, width: 72, height: 48 });
+      });
+    }
+
+    it("none with a mark among them that cannot be edited, nor with Pen", () => {
+      expect(two("select", { ...B, behavior: FIXED } as DrawShape).shown()).toEqual({ handles: 0, frames: 2 });
+      expect(two("freehand").shown()).toEqual({ handles: 0, frames: 2 });
+    });
+
+    it("one mark left has its own again, and so has the only one on its page", () => {
+      const { doc, shown } = two("select");
+      expect(shown()).toEqual(THREE_FRAMES);
+      doc.select(["a"]);
+      expect(shown()).toEqual(FRAME_AND_HANDLES);
+      doc.setPageShapes("q", [rect("c", 40, 30, 60, 40)]);
+      const other = addPage(doc, "q");
+      doc.select(["a", "c"]);
+      expect([shown(), other.shown()]).toEqual([FRAME_AND_HANDLES, FRAME_AND_HANDLES]);
+    });
+
+    it("the old class is as it was: each mark has its own eight", () => {
+      const { canvas, shown } = createPaper();
+      const doodl = createDoodl(canvas);
+      doodl.setShapes([markA(), B]);
+      doodl.select(["a", "b"]);
+      expect(shown()).toEqual({ handles: 16, frames: 2 });
+      doodl.destroy();
+    });
+  });
+
   it("a mark that cannot be edited and a read-only document are as before", () => {
     expect(mount("rect", {}, markA({ behavior: FIXED })).shown()).toEqual(FRAME_ONLY);
     const { doc, shown } = mount("rect");
@@ -185,11 +275,6 @@ describe("handles show only where a press on them resizes", () => {
 });
 
 describe("the cursor says what a press would do", () => {
-  const cursorAt = (canvas: HTMLCanvasElement, at: At): string => {
-    hover(canvas, ...at);
-    return canvas.style.cursor;
-  };
-
   for (const tool of TOOLS) {
     const adjusts = tool === "select" || DEFAULT.includes(tool);
     it(`${tool}: ${adjusts ? "the handle's, move on the selected mark, else its own" : "its own everywhere"}`, () => {

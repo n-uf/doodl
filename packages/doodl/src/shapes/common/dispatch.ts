@@ -613,12 +613,26 @@ function renderDefaultSelection<T extends DrawShape>(
   ctx: CanvasRenderingContext2D,
   shape: T
 ): void {
-  const bounds = getShapeBounds(shape, ctx);
+  // Resize handles only when editable, and where a press on them resizes
+  renderSelectionFrame(
+    ctx,
+    getShapeBounds(shape, ctx),
+    !getShapeRenderContext().hideHandles && isEditable(shape.behavior)
+  );
+}
 
+/**
+ * The selection's frame around `bounds`, with or without its resize handles: one mark's,
+ * or the one around several marks that are resized together.
+ */
+export function renderSelectionFrame(
+  ctx: CanvasRenderingContext2D,
+  bounds: Bounds,
+  handles: boolean
+): void {
   // The context is scaled to the instance's render scale: the outline and the
   // handles are sized in CSS pixels, so they look the same at any zoom.
-  const view = getShapeRenderContext();
-  const scale = safeScale(view.scale);
+  const scale = safeScale(getShapeRenderContext().scale);
 
   ctx.save();
 
@@ -628,8 +642,7 @@ function renderDefaultSelection<T extends DrawShape>(
   ctx.setLineDash([4 / scale, 4 / scale]);
   ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
 
-  // Resize handles only when editable, and where a press on them resizes
-  if (!view.hideHandles && isEditable(shape.behavior)) {
+  if (handles) {
     // The border is the outline's line, without its dashes
     ctx.setLineDash([]);
     ctx.fillStyle = "#FFFFFF";
