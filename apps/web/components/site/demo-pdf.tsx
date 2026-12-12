@@ -86,6 +86,7 @@ export default function DemoPdf(): ReactElement {
           {box && (
             <PdfDocument
               file={FILE}
+              suspense={false}
               loading={<Msg>Loading PDF…</Msg>}
               error={<Msg>Could not open the sample PDF.</Msg>}
               noData={<Msg>Could not open the sample PDF.</Msg>}
