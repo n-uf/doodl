@@ -41,7 +41,13 @@ describe("a note's mark in hand under the tool that drew it", () => {
     await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
   });
 
-  async function open() {
+  /**
+   * The page as the notes try serves it, or with the Free plan's button (the element the first mark is drawn round) on
+   * fractions of a pixel, as a page with Linux fonts or a zoomed one has: `margin-left .37px`, a box of 211.43 x 41.7 px.
+   */
+  async function open(options: { fractional?: boolean } = {}) {
+    // (`DOODL_FRACTIONAL=1` runs the whole file on such a page.)
+    const fractional = options.fractional ?? process.env.DOODL_FRACTIONAL === "1";
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     contexts.push(context);
     await context.addInitScript(() => {
@@ -53,6 +59,9 @@ describe("a note's mark in hand under the tool that drew it", () => {
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     await page.goto(tryout.url);
     await page.waitForFunction(() => (window as W).overlay !== undefined);
+    if (fractional) {
+      await page.addStyleTag({ content: '[data-testid="free-cta"] { margin-left: 0.37px; margin-top: 0.41px; box-sizing: border-box; width: 211.43px; height: 41.7px; }' });
+    }
     await page.locator('[data-testid="pricing-cta"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     return { page, errors };
@@ -114,9 +123,48 @@ describe("a note's mark in hand under the tool that drew it", () => {
     if (release) await page.mouse.up();
   }
 
-  /** What the session's canvas shows (the marks, the frame and the handles): its pixels as a data URL. */
-  const canvasImage = (page: Page) =>
-    page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLCanvasElement>("canvas.draw")!.toDataURL());
+  /**
+   * What the person sees on the session's canvas (the marks, the frame and the handles), as a person would say it: where
+   * the painted pixels reach (their bounds) and how many there are. Not the exact pixels: a mark redrawn from its saved
+   * place can sit a hundredth of a pixel off where the pointer drew it (an element on fractions of a pixel, as with Linux
+   * fonts), which moves only the antialiasing, and the same happens on develop. `area` limits it to a part of the canvas.
+   */
+  type Ink = { count: number; x1: number; y1: number; x2: number; y2: number };
+  const ink = (page: Page, area?: Corners): Promise<Ink> =>
+    page.evaluate((limit) => {
+      const canvas = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLCanvasElement>("canvas.draw")!;
+      const scale = canvas.width / canvas.clientWidth;
+      const { width, height } = canvas;
+      const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+      const [ax1, ay1, ax2, ay2] = limit ? [limit.x1 * scale, limit.y1 * scale, limit.x2 * scale, limit.y2 * scale] : [0, 0, width, height];
+      const found = { count: 0, x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+      for (let y = Math.max(0, Math.floor(ay1)); y < Math.min(height, Math.ceil(ay2)); y++)
+        for (let x = Math.max(0, Math.floor(ax1)); x < Math.min(width, Math.ceil(ax2)); x++) {
+          if (data[(y * width + x) * 4 + 3]! < 128) continue;
+          found.count++;
+          found.x1 = Math.min(found.x1, x / scale);
+          found.y1 = Math.min(found.y1, y / scale);
+          found.x2 = Math.max(found.x2, (x + 1) / scale);
+          found.y2 = Math.max(found.y2, (y + 1) / scale);
+        }
+      return found;
+    }, area);
+  /** How far two pictures are apart: the most a bound of the painted pixels moved (px), and the share the number of pixels changed by. */
+  const spread = (a: Ink, b: Ink) => ({
+    edge: Math.max(Math.abs(a.x1 - b.x1), Math.abs(a.y1 - b.y1), Math.abs(a.x2 - b.x2), Math.abs(a.y2 - b.y2)),
+    count: Math.abs(a.count - b.count) / Math.max(a.count, b.count, 1),
+  });
+  /** The same picture to the eye: bounds within 1.5 px, and the number of painted pixels within 4 %. */
+  const expectSame = (actual: Ink, wanted: Ink, what: string) => {
+    const d = spread(actual, wanted);
+    expect(d.edge, `${what}: bounds ${JSON.stringify(actual)} vs ${JSON.stringify(wanted)}`).toBeLessThanOrEqual(1.5);
+    expect(d.count, `${what}: painted pixels ${actual.count} vs ${wanted.count}`).toBeLessThanOrEqual(0.04);
+  };
+  /** Clearly another picture: a bound moved by more than 1.5 px, or the painted pixels changed by more than 8 %. */
+  const expectApart = (actual: Ink, other: Ink, what: string) => {
+    const d = spread(actual, other);
+    expect(d.edge > 1.5 || d.count > 0.08, `${what}: ${JSON.stringify(actual)} vs ${JSON.stringify(other)}`).toBe(true);
+  };
 
   /** A point on the mark's line that is no handle: the left edge of a box a quarter down, a point of the oval's curve for the oval and the pen's loop. */
   const onLine = (tool: Tool, c: Corners) =>
@@ -138,8 +186,8 @@ describe("a note's mark in hand under the tool that drew it", () => {
     );
   }
 
-  // (What these tests prove for the session's `selectionAdjustingTools` option is the Pen's: Box and Oval are in the core's default
-  // list, so they adjust with or without it, and with the option removed it is the three Pen tests that fail.)
+  // (Of these tests, only the Pen's move-and-resize one fails when the session's `selectionAdjustingTools` option is taken out:
+  // Box and Oval are in the core's default list, so they adjust with or without it.)
   for (const tool of ["freehand", "rect", "ellipse"] as const) {
     it(`${tool}: its line moves the mark and a handle resizes it, the box stays open, the tool stays on, and no mark is added`, async () => {
       const { page, errors } = await open();
@@ -169,12 +217,12 @@ describe("a note's mark in hand under the tool that drew it", () => {
       expect(errors).toEqual([]);
     });
 
-    it(`${tool}: Esc in the middle of a move or a resize puts the mark back, keeps it in hand and the box open`, async () => {
-      const { page, errors } = await open();
+    for (const fractional of [false, true]) it(`${tool}: Esc in the middle of a move or a resize puts the mark back, keeps it in hand and the box open${fractional ? " (the button on fractions of a pixel)" : ""}`, async () => {
+      const { page, errors } = await open({ fractional });
       const c = await firstMark(page, tool);
       await page.waitForTimeout(150);
       // Where everything is before: the canvas (the mark, its frame and handles), the comment box and the number beside the mark.
-      const image = await canvasImage(page);
+      const image = await ink(page);
       const [form, pin] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
       for (const [from, to] of [
         [onLine(tool, c), { x: onLine(tool, c).x + 80, y: onLine(tool, c).y + 60 }],
@@ -183,12 +231,12 @@ describe("a note's mark in hand under the tool that drew it", () => {
         await drag(page, from, to, false);
         // (While the button is down the mark, the box and the number are on their way.)
         await page.waitForTimeout(50);
-        expect(await canvasImage(page), "the drag shows").not.toBe(image);
+        expectApart(await ink(page), image, "the drag shows");
         await page.keyboard.press("Escape");
         await page.mouse.up();
         await page.waitForTimeout(100);
         expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
-        expect(await canvasImage(page), "the canvas is as it was").toBe(image);
+        expectSame(await ink(page), image, "the canvas is as it was");
         const [again, badge] = [await box(page.locator(".comment")), await box(page.locator(".badge"))];
         near(again.x, form.x, 1.5);
         near(again.y, form.y, 1.5);
@@ -219,25 +267,25 @@ describe("a note's mark in hand under the tool that drew it", () => {
     });
   }
   for (const tool of ["freehand", "rect", "ellipse"] as const) {
-    it(`${tool}: a Shift press on the mark in hand takes it out of the selection and draws nothing, and a second one brings it back`, async () => {
-      const { page, errors } = await open();
+    for (const fractional of [false, true]) it(`${tool}: a Shift press on the mark in hand takes it out of the selection and draws nothing, and a second one brings it back${fractional ? " (the button on fractions of a pixel)" : ""}`, async () => {
+      const { page, errors } = await open({ fractional });
       const c = await firstMark(page, tool);
       await page.waitForTimeout(150);
       const line = onLine(tool, c);
-      const framed = await canvasImage(page);
+      const framed = await ink(page);
       await page.keyboard.down("Shift");
       await page.mouse.click(line.x, line.y);
       await page.keyboard.up("Shift");
       await page.waitForTimeout(150);
       // The frame and the handles are gone, and the mark is still there, alone (a stroke would be more pixels, not fewer).
-      const bare = await canvasImage(page);
-      expect(bare, "the frame is gone").not.toBe(framed);
+      const bare = await ink(page);
+      expectApart(bare, framed, "the frame is gone");
       expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
       await page.keyboard.down("Shift");
       await page.mouse.click(line.x, line.y);
       await page.keyboard.up("Shift");
       await page.waitForTimeout(150);
-      expect(await canvasImage(page), "the frame is back, and nothing else was drawn").toBe(framed);
+      expectSame(await ink(page), framed, "the frame is back, and nothing else was drawn");
       expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
       expect(errors).toEqual([]);
     });
@@ -275,6 +323,39 @@ describe("a note's mark in hand under the tool that drew it", () => {
     expect(errors).toEqual([]);
   });
 
+  for (const end of ["a release", "Esc"] as const) {
+    it(`a tool key in the middle of a drag of the mark is the tool when the drag ends in ${end}: the next press off the mark draws with it`, async () => {
+      const { page, errors } = await open();
+      const c = await firstMark(page, "rect");
+      await page.keyboard.press("Tab");
+      await page.waitForTimeout(100);
+      const line = onLine("rect", c);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+      await page.keyboard.press("o");
+      await page.mouse.move(line.x + 100, line.y + 50, { steps: 4 });
+      if (end === "Esc") await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await page.waitForTimeout(150);
+      expect(await page.locator('.dock [data-tool="ellipse"]').getAttribute("aria-pressed"), "the Oval is picked").toBe("true");
+      // A press off the mark closes the note and draws the next one, an oval now (and not a box).
+      await drag(page, { x: 150, y: 150 }, { x: 290, y: 240 });
+      await page.waitForTimeout(100);
+      await page.locator(".comment textarea").click();
+      await page.keyboard.press("Control+Enter");
+      await waitState(page, "drawing");
+      const saved = await notes(page);
+      expect(saved.map((note) => note.shapes[0].type)).toEqual(["rect", "ellipse"]);
+      // The first one is where the drag left it, or where Esc put it back.
+      const first = bounds(saved[0]!);
+      const scrollY = await page.evaluate(() => window.scrollY);
+      near(first.x, c.x1 + (end === "Esc" ? 0 : 100), 6);
+      near(first.y, c.y1 + scrollY + (end === "Esc" ? 0 : 50), 6);
+      expect(errors).toEqual([]);
+    });
+  }
+
   it("the Select key pressed in the middle of a drag of the mark changes nothing: the drag goes on and Box stays", async () => {
     const { page, errors } = await open();
     const c = await firstMark(page, "rect");
@@ -304,7 +385,9 @@ describe("a note's mark in hand under the tool that drew it", () => {
     await firstMark(page, "freehand");
     await page.locator('.dock [data-tool="highlight"]').click();
     await page.waitForTimeout(150);
-    const image = await canvasImage(page);
+    // The press and its drag are in this part of the canvas, where the mark is not: nothing is painted there.
+    const pressed = { x1: 1080, y1: 580, x2: 1240, y2: 670 };
+    expect((await ink(page, pressed)).count, "nothing painted there before").toBe(0);
     // The canvas takes only the presses on the mark, but the page may move the mark away in the very frame of a press: the
     // press that comes anyway is sent to the canvas by hand, off the mark.
     await page.evaluate(() => {
@@ -315,7 +398,7 @@ describe("a note's mark in hand under the tool that drew it", () => {
       window.dispatchEvent(new MouseEvent("mouseup", at(1210, 640, 0)));
     });
     await page.waitForTimeout(150);
-    expect(await canvasImage(page), "no line was drawn").toBe(image);
+    expect((await ink(page, pressed)).count, "no line was drawn").toBe(0);
     expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("commenting");
     expect(errors).toEqual([]);
   });
