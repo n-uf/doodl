@@ -63,20 +63,18 @@
  * 6. otherwise nothing; untouched.
  * `escapeClearsSelection` overrides the default of levels 4 and 5.
  *
- * Internal: not exported from the package (the `createDoodl` bundle does not
- * import it before the swap, stage 6).
+ * The commands and levels 2 and 3 are `bindDocumentKeys` (`key-binding.ts`), shared with
+ * the one-canvas binding of the `createDoodl` facade, which has none of this file.
+ *
+ * Internal: not exported from the package.
  *
  * @internal
  */
 
-import {
-  isKeyboardEventInScope,
-  KeyboardDriver,
-  type ExtendedKeyboardCommand,
-  type KeyboardCommand,
-} from "../drivers/keyboard-driver";
-import { getPageViews, type PageView } from "../page-view";
-import { documentKeepsHistory, type DocumentCore } from "./document-core";
+import { isKeyboardEventInScope, type ExtendedKeyboardCommand } from "../drivers/keyboard-driver";
+import { getPageViews } from "../page-view";
+import type { DocumentCore } from "./document-core";
+import { bindDocumentKeys } from "./key-binding";
 
 export interface DocumentInputOptions {
   /**
@@ -255,80 +253,25 @@ export function bindDocumentInput(
   // membership test here, so a key from an open shadow root within the root counts, and
   // so does a key inside a root that sits in a shadow tree.
   let keyInRoot = false;
-  // Whether it is an auto-repeat (the key is held): a held Delete never falls back to
-  // deleting the whole polygon out of vertex editing (the view's `handleKey`).
-  let keyRepeat = false;
-  const accept = (event: KeyboardEvent): boolean => {
-    keyInRoot = inDocumentPart(event);
-    keyRepeat = event.repeat;
-    return rootScope ? acceptInRoot(event) : acceptOnSurface(event);
-  };
-
-  /** True while a view or the document has a gesture or preview running (Escape level 2). */
-  const isBusy = (): boolean =>
-    doc.gesture !== null || getPageViews(doc).some((view) => view.isBusy());
-
-  /** The views a key is offered to: those of the active page (view-local work is on that page). */
-  const keyViews = (): PageView[] =>
-    getPageViews(doc).filter((view) => view.pageId === doc.activePageId);
-
-  const escape = (): boolean => {
-    const views = getPageViews(doc);
-    // Level 2: a gesture or preview runs. The shapes go back and no step is made.
-    if (doc.gesture !== null || views.some((view) => view.isBusy())) {
-      for (const view of views) if (view.isBusy()) view.cancel();
-      if (doc.gesture !== null) doc.command("escape");
-      return true;
-    }
-    // Level 3: a view-local mode is open (vertex editing): leave it.
-    const modifiers = keyboard.getModifiers();
-    for (const view of keyViews()) if (view.handleKey("Escape", modifiers)) return true;
-    // Levels 4 and 5: the selection. Under a root scope the key must aim at the
-    // root, not at the body fallback.
-    if (!escapeClears) return false;
-    if (rootScope && !keyInRoot) return false;
-    return doc.clearSelection("user");
-  };
-
-  /** Keys go to the views first (view-local work), then to the document. */
-  const onCommand = (command: KeyboardCommand): boolean => {
-    switch (command) {
-      case "undo":
-      case "redo":
-        // (an open polygon's undo takes back its last point: the document asks its view)
-        return doc.command(command);
-      case "delete": {
-        if (doc.readOnly) return false;
-        const modifiers = keyboard.getModifiers();
-        for (const view of keyViews()) {
-          if (view.handleKey("Delete", modifiers, keyRepeat)) return true;
-        }
-        return doc.command("delete");
-      }
-      case "escape":
-        return escape();
-    }
-  };
 
   const onExtendedCommand = (command: ExtendedKeyboardCommand): boolean =>
     command === "selectAll"
       ? doc.command("selectAll")
       : doc.command({ nudge: command.nudge });
 
-  const keyboard = new KeyboardDriver(
-    { onCommand, onExtendedCommand: extendedKeys ? onExtendedCommand : undefined },
-    {
-      // the root (else the `surface` option) is the surface for the editable-field
-      // rule (a focusable custom element that holds it is not a hidden field), and
-      // the press target for the arbiter
-      surface: root ?? options.surface,
-      pressTarget: root ?? options.surface,
-      accept,
-      isBusy,
-      // a document made with `history: false` leaves the undo and redo keys to the host
-      history: documentKeepsHistory(doc),
-    }
-  );
+  const unbindKeys = bindDocumentKeys(doc, {
+    // the root, else the `surface` option
+    surface: root ?? options.surface,
+    accept: (event) => {
+      keyInRoot = inDocumentPart(event);
+      return rootScope ? acceptInRoot(event) : acceptOnSurface(event);
+    },
+    // Levels 4 and 5: the selection. Under a root scope the key must aim at the
+    // root, not at the body fallback.
+    onIdleEscape: () =>
+      escapeClears && (!rootScope || keyInRoot) && doc.clearSelection("user"),
+    onExtendedCommand: extendedKeys ? onExtendedCommand : undefined,
+  });
 
   /** Tracks where the last press landed, whether or not it reached the root. */
   const onAnyPointerDown = (event: Event): void => {
@@ -377,7 +320,7 @@ export function bindDocumentInput(
   root?.addEventListener("pointerdown", onPointerDown, true);
 
   return () => {
-    keyboard.destroy();
+    unbindKeys();
     document.removeEventListener("pointerdown", onAnyPointerDown, true);
     document.removeEventListener("pointerup", onPressEnd, true);
     document.removeEventListener("pointercancel", onPressEnd, true);
