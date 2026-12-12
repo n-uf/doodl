@@ -11,6 +11,8 @@ two tests contradict each other.
   `test.fails` that starts passing is red on purpose.
 - "Flips at 6" for a facade test means the swap of `createDoodl` onto the document (stage 6b). The stage that
   builds the rule in the document or the binder comes first and is named in the third column.
+- **The rows that flip at 6 have flipped** (stage 6b, the last section): the RULED tests have plain titles, the old
+  ones are deleted. Rows 16 and 17 wait for stage 7.
 - Section numbers are the ruling's: 3 keys and Escape, 4 erased text (package B), 8.1 the smaller conflicts,
   13.1 confirmed answers, 14 the eight surprises.
 
@@ -63,7 +65,8 @@ notifies like setShapes": ruled twin added), `undo-redo.test.ts` ("each undo fir
 - Hit tolerance in CSS px, host sync during a gesture as its own step (`doodl-update-shapes`,
   `doodl-transform-undo`), `shapesChange` on every drag move, the `doodl.state` envelope, a drag clamped to its
   page (`document/__tests__/gestures.test.ts`), `setMarkerSettings` as the page-wide default: all already as
-  ruled.
+  ruled. (Corrected at 6b: the host sync was not. `doodl-update-shapes` had a host update of a shape the drag does not
+  hold cut the drag in two; section 16 item 3 leaves such a drag alone. See stage 6b.)
 - Item 8 (a tiny drag still makes a shape) stays pinned as it is (`draw-shapes.test.ts`).
 
 ## Tests on `origin/ref/page-aware` (9b2a578) that encode a rule this ruling changed
@@ -776,3 +779,57 @@ Sizes, `index.ts` as it will be after the swap (pako level 9, as `api-report.mjs
 
 Today's createDoodl (33,497 B) and render-only (10,241 B) did not move. The 47,894 B of the section above was measured
 with a scratch entry that is not quite `index.ts`; the same state is 47,675 B here.
+
+## Stage 6b: the swap (engine-s6b-switch)
+
+`createDoodl` gives the facade; `Doodl` is its class, in `src/doodl.ts`. The old class is deleted, and with it
+`createDoodlNext`, `src/doodl-next.ts`, `notes-core-entry.ts`, the switch of doodl-notes' `scripts/try.mjs`, vitest's
+second project and the suite's `NEXT`, `flipsAt6`, `legacyOnly` and `byEngine`. Nothing else in `src/` was only the old
+class's: what it alone called (`HistoryDriver`, `RenderDriver.renderNow()` and `markShapeDirty()`, ...) is exported, so it
+stays.
+
+Public API: `selectionAdjustingTools` (option, getter, setter), `history?: false`, and the type `CanvasDrawTool` on the
+entry (`api.txt` +1 line, 312 names). `RenderStateProvider.paintSelection` stays visible in the `.d.ts`, marked
+`@internal`, like the drivers' `view` option: hiding one means `stripInternal` for all.
+
+Tests: the rows "flips 6" are plain tests. The 19 old-rule tests are deleted, each named in the commit of the swap with
+the rule and the test that replace it. Decided or found here:
+
+- **A host change settles a drag only when it touches a shape the drag holds** (section 16 item 3). The section "Rules
+  that need no test change" had it wrong: `doodl-update-shapes.test.ts` updated another shape mid-drag and expected three
+  steps. It is two tests now: the dragged shape (three steps), another shape (the drag is one step).
+- **A shape that did not change goes out as the same object**, whatever else changed (`host-api.test.ts`, "what
+  getAllShapes gives"). 6a kept the objects only while nothing at all changed, so each move of a drag gave copies of every
+  shape: a memoized list redrew all, and every text was measured again. The old class gave the same objects. The facade
+  keeps a `WeakMap` from the document's mark to what it gave for it, in place of 6a's cache of the last list.
+- **A host's `pageId` keeps its place among the fields** (`host-api.test.ts`, "a host's pageId"), so a file loaded and
+  saved again is the same text.
+- **A held Delete** (stage 5 follow-ups, item 4) is the rule of `createDoodl` now: `vertex-editing-stale.test.ts`.
+- **The whole canvas is repainted at every change** (`PageView._invalidate`); the old class marked the changed shapes, so
+  `performanceConfig.useDirtyRects` has no effect on `createDoodl` in this version (its doc comment and the changelog
+  say so). The hub ruled it for 6b; partial repaint is its own slug, before the next npm release (council round 6 keeps
+  the option and wants partial repaint for previews too). For that slug:
+  - the numbers below are what it has to beat, by `packages/doodl/scripts/perf-engines.mjs` (old class at 36d21bd);
+  - read in `RenderDriver`, not reproduced: `_shapeIntersectsDirty` tests a neighbour's bounds without its stroke, so
+    a thick stroke that reaches into the repainted area is cleared there and not drawn again; and the areas are cleared
+    and clipped at fractional pixels, which can leave a seam.
+
+Headless Chromium, M-series laptop under load, medians in ms, "script of one move or call + paint of its frame":
+
+| | 1,000 shapes, old | new | CPU 4x slower, old | new | 5,000 shapes, old | new | CPU 4x slower, old | new |
+|---|---|---|---|---|---|---|---|---|
+| hover | 0.2 + 0.3 | 0.1 + 0 | 0.7 + 1.0 | 0.1 + 0 | 0.3 + 1.0 | 0.1 + 0 | 1.2 + 4.1 | 0.1 + 0 |
+| drag one shape | 0.2 + 0.2 | 0.1 + 2.4 | 0.7 + 1.0 | 0.5 + 10.4 | 0.5 + 0.8 | 0.1 + 16.9 | 2.1 + 3.3 | 0.5 + 73.0 |
+| drag all shapes | 1.9 + 6.6 | 0.8 + 4.7 | 8.7 + 29.1 | 3.2 + 19.8 | 9.6 + 113.4 | 3.4 + 23.9 | 44.3 + 483.2 | 16.8 + 104.8 |
+| full redraw | 0 + 2.3 | 0 + 2.4 | 0 + 10.4 | 0 + 9.9 | 0 + 16.3 | 0 + 15.8 | 0 + 72.3 | 0 + 73.1 |
+| update one shape | 0.3 + 0.2 | 0.4 + 2.4 | 1.2 + 0.9 | 1.5 + 9.0 | 1.2 + 0.9 | 1.5 + 16.0 | 4.7 + 3.3 | 6.0 + 73.0 |
+| undo | 1.0 + 2.2 | 0.3 + 2.4 | 4.3 + 10.5 | 1.2 + 10.0 | 4.5 + 16.1 | 1.2 + 16.3 | 18.9 + 70.8 | 4.8 + 74.7 |
+
+Saved drawings, checked in Chromium with the published `@n-uf/doodl@26.11.1`, the old class and this one: a drawing made
+with every tool by the same mouse input gives the same file on the old class and here (ids and times apart); each of the
+three reads the others' files and the fixtures of `__fixtures__/` with the same shapes and the same picture. 26.11.1 also
+saved `transient` shapes; develop leaves them out when it saves, before and after the swap.
+
+Sizes (pako level 9): createDoodl 33,497 → 43,532 B, budget 44,500 (the owner, 2026-12-07); render-only 10,241 B, as
+before. Since the 43,488 B above: next-cursor-fix +46, the shape objects -31, `pageId`'s place +44, the rest is the
+class's name and `createDoodlNext` gone.
