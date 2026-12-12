@@ -130,7 +130,10 @@ export interface MountOptions {
    * rejected with an error.
    */
   document?: Document;
-  /** Called after a note is added. */
+  /**
+   * Called after the notes changed: a note was added, deleted, moved, recoloured or imported, and at each pause in the
+   * typing of a comment (a moment after the last key), with the document as it is then.
+   */
   onChange?(doc: NotesDocument): void;
 }
 
@@ -397,7 +400,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
     // A pin opens its note's box: from rest or from Highlight (the session ends), or beside the mark selected with Select
     // (the session goes on). Selecting a mark never does.
-    (id) => (state === "drawing" && tool === "select" ? openMarkBox(id) : openNote(id, layer.badge(id))),
+    (id) => {
+      if (state === "drawing" && tool === "select") return openMarkBox(id);
+      // The box of a new note is open (with Highlight the pins stay live): it closes, the note stays, and this note opens, as at rest.
+      if (state === "commenting" && adding && commentField && writing !== id) closeBox(stop);
+      openNote(id, layer.badge(id));
+    },
     {
       // Only the person's own notes (not a share link's read-only ones), and only from rest.
       own: (id) => notes.some((item) => item.id === id),
@@ -427,7 +435,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
           `${what} text of note`,
         );
       },
-      edit: (id, comment) => change(id, (item) => ({ ...item, comment }), "edit comment of note"),
+      edit: (id, comment) => change(id, (item) => ({ ...item, comment }), "edit comment of note", true),
       editing() {
         // The edit is a field of the overlay now (or it ended): its keys, the history and a route change wait or go on.
         syncKeys();
@@ -845,9 +853,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /**
    * Replace a note of this page (the notes are kept as they are read, never changed in place). `label` names the step in
    * the history ("edit comment of note": the note's number follows it); without one the change is not a step.
-   * A change that leaves the note as it was is not one.
+   * A change that leaves the note as it was is not one. `edit`: the step edits the note's comment on the page (typing in a
+   * comment box then leaves its text alone: see `history.retext`).
    */
-  function change(id: string, update: (note: Note) => Note, label?: string): void {
+  function change(id: string, update: (note: Note) => Note, label?: string, edit = false): void {
     // (After unmount nothing is written: a pin dropped as the overlay went is not a change.)
     if (unmounted) return;
     const index = notes.findIndex((item) => item.id === id);
@@ -856,7 +865,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const next = update(notes[index]!);
     if (JSON.stringify(next) === JSON.stringify(notes[index])) return;
     notes[index] = next;
-    if (label) record(`${label} ${index + 1}`, before);
+    if (label) record(`${label} ${index + 1}`, before, edit);
     showNotes();
     scheduleSave();
     options.onChange?.(overlay.getDocument());
@@ -867,10 +876,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   // ── The history: one step for each thing done to the notes, undone and redone from the dock or by key ──
   /** A step is done: it is the one to undo, and nothing is left to redo. */
-  function record(label: string, before: Note[]): Step {
+  function record(label: string, before: Note[], edit = false): Step {
     // The message that offered to undo the last deletion is about a step that is no longer the last one.
     if (toastStep) toast.hide();
-    return history.record({ label, before, after: [...notes] });
+    return history.record({ label, before, after: [...notes], ...(edit ? { edit: true as const } : {}) });
   }
   /** Undo and redo act when the notes are at rest: not while a note is being written or edited, or the import panel is open. */
   function stepAllowed(): boolean {
@@ -936,6 +945,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Delete a note at once, as a step of the history; the status line offers "Undo" (that step) for a few seconds. */
   function remove(id: string): void {
+    // What was typed in the last moment is in the note first: the step then holds it, and Undo brings the note back with it.
+    flushTyping();
     const index = notes.findIndex((item) => item.id === id);
     if (index < 0) return;
     const before = [...notes];
@@ -958,6 +969,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** "Delete all notes…" in the menu, or "Delete all" in the list (`fromList`): at once, with "Undo" for 8 s. */
   function removeAll(fromList = false): void {
     if (notes.length === 0) return;
+    flushTyping();
     const before = [...notes];
     for (const { id } of notes.splice(0)) removed.add(id);
     const step = record("delete all notes", before);
@@ -1573,7 +1585,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...(stateText(id, true) ? { status: stateText(id, true)! } : {}),
       ...noteViewActions(id),
       onDelete: () => remove(id),
-      // Done: the box goes, and the mark is deselected.
+      // Escape, with no edit open: the box goes, and the mark is deselected.
       onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
     });
@@ -1686,13 +1698,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       stepBack();
       return true;
     }
-    if (inside && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && (state === "commenting" || state === "importing" || state === "viewing")) {
+    if (inside && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && (state === "commenting" || state === "importing" || state === "viewing" || selCard?.editing === true)) {
       handled.add(event);
       event.preventDefault();
       event.stopPropagation();
-      // (The comment box closes and the note stays; an open note's edit is left, with its text.)
+      // (The comment box closes and the note stays; an open note's edit, from the list or with Select, is left, with its text.)
       if (state === "commenting") closeWriting();
-      else viewer?.submit();
+      else (viewer ?? selCard)?.submit();
       return true;
     }
     return false;
@@ -1799,9 +1811,25 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   // With the shortcuts off this is all the keyboard the overlay reads: keys typed on its own elements.
   root.addEventListener("keydown", (event) => void ownKey(event as KeyboardEvent, true));
+  /** Is a press on the scrollbar of the element it is on (the page's, for the page itself)? Beyond its client box, on the side the bars are. */
+  function onScrollbar(event: MouseEvent): boolean {
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    if (target === doc.documentElement || target === doc.body) {
+      const root = doc.documentElement;
+      return event.clientX >= root.clientWidth || event.clientY >= root.clientHeight;
+    }
+    // (An inline element has no client box: it has no scrollbar.)
+    if (target.clientWidth === 0 || target.clientHeight === 0) return false;
+    const rect = target.getBoundingClientRect();
+    return event.clientX - rect.left - target.clientLeft >= target.clientWidth || event.clientY - rect.top - target.clientTop >= target.clientHeight;
+  }
   /** A press on the page while a note, the comment box, the list or the menu is open closes it. The overlay's own parts are the host, to the window. */
   const onOutside = (event: MouseEvent): void => {
     if (event.target === host) return;
+    // A press on a scrollbar (the page's, or a panel's of the page) is not a press on the page: it scrolls, and a box that
+    // is open stays open.
+    if (onScrollbar(event)) return;
     if (menu) closeMenu();
     // An open note closes (an edit of its comment ends first, with the text kept). The comment box of a new note closes
     // too, and the note stays; a press with another button than the main one (a context menu) does not.
@@ -1856,11 +1884,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     startDrawing: () => startAdding(drawTool === "highlight" ? "freehand" : drawTool),
     startHighlighting: () => startAdding("highlight"),
     stopDrawing: stop,
-    getDocument: () => ({
-      ...document_,
-      page: { ...pageInfo(), exportedAt: new Date().toISOString() },
-      notes: [...notes],
-    }),
+    getDocument() {
+      // What was typed in an open box in the last moment is in the document (the brief, the copy, the downloads, the
+      // share link and the saves all read it here).
+      flushTyping();
+      return {
+        ...document_,
+        page: { ...pageInfo(), exportedAt: new Date().toISOString() },
+        notes: [...notes],
+      };
+    },
     getBrief,
     async copyForAgent() {
       if (unmounted) return false;
@@ -1903,6 +1936,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     importNotes,
     save() {
       if (unmounted) return;
+      flushTyping();
       if (saveTimer !== undefined) flushSave();
       else writeNow();
     },
