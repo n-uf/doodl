@@ -1079,7 +1079,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function mergeFromAddon({ put, remove }: NotesChange): readonly Note[] {
     if (unmounted) return [];
-    const typedIn = new Set(remove.filter((id) => (id === writing && commentField?.typed()) || (id === viewerId && viewer?.typed) || (id === selCardId && selCard?.typed)));
+    const { edited } = layer.labels;
+    const typedIn = new Set(
+      remove.filter(
+        (id) => (id === writing && commentField?.typed()) || (id === viewerId && viewer?.typed) || (id === selCardId && selCard?.typed) || (id === edited?.id && edited.typed),
+      ),
+    );
     if (typedIn.size > 0) flushTyping();
     const ids = remove.filter((id) => !typedIn.has(id));
     const known = new Map(notes.map((note) => [note.id, note]));
@@ -1112,7 +1117,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
     // stays, and is saved over the change: see `CommentField.take`).
     if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
-    else if ([writing, viewerId, selCardId].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
+    else if ([writing, viewerId, selCardId, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
     const changed = writing === undefined ? undefined : fresh.get(writing);
     if (changed) commentField?.take(changed.comment);
