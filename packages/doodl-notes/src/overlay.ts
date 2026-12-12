@@ -599,7 +599,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (next) notify(next.message, { kind: next.kind });
   });
   stack.append(toast.element);
-  /** The message on screen has a button, so one of an add-on's waits until it is gone (the last one, if there are more). */
+  /** The message on screen has a button, so one of an add-on's waits until it is gone (the last one, if there are more; the last error, if there is one). */
   let toastActs = false;
   let addonMessage: { message: string; kind: "info" | "error" } | undefined;
   /** Say something in the status line: it goes by itself after a time that suits it (`ms` names one), with a button that does `act.run` if there is one. */
@@ -642,7 +642,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncKeys();
       return { close: closing };
     },
-    notify: (message, kind) => void (toastActs ? (addonMessage = { message, kind }) : notify(message, { kind })),
+    notify(message, kind) {
+      if (!toastActs) notify(message, { kind });
+      // (An error that waits is not lost to a later "Cy joined".)
+      else if (kind === "error" || addonMessage?.kind !== "error") addonMessage = { message, kind };
+    },
     copy: (text) => copyText(win, doc, root, text),
   });
   /** The panel an add-on has open. */
