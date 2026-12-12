@@ -59,7 +59,6 @@ import {
   enforceShapeBounds,
   extractShapeText,
   filterSelectableShapes,
-  findTopmostShapeAtPoint,
   FreehandController,
   getShapeBounds,
   isPointInShape,
@@ -79,6 +78,7 @@ import { drawnStrokeWidth, isShapeEditable } from "./shapes/common/dispatch";
 import { generateShapeId } from "./shapes/common/registry";
 import { mergeBounds } from "./shapes/common/utils/geometry";
 import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
+import { getHandleCursor, type HandlePosition } from "./shapes/select/selection-ui";
 import { isVertexEditable } from "./shapes/select/vertex-edit";
 import {
   createTextHighlightShape,
@@ -131,7 +131,8 @@ export interface PageViewOptions {
    * The drawing tools that adjust the selection: with one of these active, a press on
    * the selection's handles or on a selected, editable mark resizes or moves it, exactly
    * as the Select tool would, and the tool stays active. With any other drawing tool, a
-   * press always draws. A host with several pages gives every view the same list.
+   * press always draws, and the selection shows no handles. A host with several pages
+   * gives every view the same list.
    *
    * @default ["rect", "ellipse", "polygon", "text"]
    */
@@ -430,6 +431,8 @@ export class PageView {
   /** The guard went up in this very flush (the selection change that follows is part of it). */
   private _pointsFlush = false;
   private _pointsOrigin = "";
+  /** The cursor the view last gave the canvas (Select's own until it gives one). */
+  private _cursor = TOOL_CONFIGS.select.cursor;
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -519,11 +522,20 @@ export class PageView {
           this._pressTouch = kind === "touch" || kind === "pen";
           options.onBeforePress?.(event, point);
         },
-        onStart: (point, mods) => this._onStart(point, mods),
+        onStart: (point, mods) => {
+          this._onStart(point, mods);
+          this._updateCursor();
+        },
         onMove: (point, mods) => this._onMove(point, mods),
-        onEnd: () => this._onEnd(),
+        onEnd: () => {
+          this._onEnd();
+          this._updateCursor();
+        },
         onDblClick: (point, mods) => this._onDblClick(point, mods),
-        onHover: (point, mods) => this._onHover(point, mods),
+        onHover: (point, mods) => {
+          this._onHover(point, mods);
+          this._updateCursor();
+        },
         // The browser took a touch or pen gesture (or the system did)
         onCancel: () => this._cancelPress(),
       },
@@ -575,6 +587,7 @@ export class PageView {
         this._pointsFlush = false;
         if (!withPoints) this._hoverStale = false;
         this._leaveStaleVertexEditing();
+        this._updateCursor();
       }),
       doc.on("shapesChange", (_pid, _shapes, meta) => {
         this._leaveStaleVertexEditing();
@@ -591,7 +604,8 @@ export class PageView {
     if (options.textLayer) this.setTextLayer(options.textLayer);
     // A tool chosen before the view existed gets its cursor too (a tool change sets
     // it; Select is left to the host's own)
-    if (doc.tool !== "select") this._updateCursor();
+    if (doc.tool !== "select") canvas.style.cursor = this._cursor = this._toolCursor();
+    this._invalidate(); // the first frame, with or without the handles
 
     let set = VIEWS.get(doc);
     if (!set) {
@@ -704,6 +718,8 @@ export class PageView {
   /** Applies from the next press: a press under way stays with what took it. */
   setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
     this._adjustingTools = [...tools];
+    this._updateCursor();
+    this._invalidate();
   }
 
   /** Request a redraw. */
@@ -926,17 +942,14 @@ export class PageView {
    */
   hitTest(point: Point): DocShape | null {
     const shapes = this._ensureIndex();
-    const selectable = filterSelectableShapes(shapes as DocShape[]);
     const tolerance = hitToleranceUnits(this._view);
     const ctx = this._render.getMeasureContext();
-    if (this._index.size === 0) {
-      return findTopmostShapeAtPoint(point, selectable, tolerance, ctx, this._view);
-    }
     // The indexed bounds include the drawn stroke width; a click is also hit by
     // the tolerance outside them, so the query reaches that far.
     const candidates = this._index.queryPoint(point, tolerance);
     if (candidates.length === 0) return null;
     const ids = new Set(candidates.map((c) => c.id));
+    const selectable = filterSelectableShapes(shapes as DocShape[]);
     for (let i = selectable.length - 1; i >= 0; i--) {
       const shape = selectable[i]!;
       if (ids.has(shape.id) && isPointInShape(point, shape, tolerance, ctx, this._view)) {
@@ -952,6 +965,8 @@ export class PageView {
 
   private _invalidate(): void {
     if (this._destroyed) return;
+    // Handles show only where a press on them would resize
+    this._view.hideHandles = !this._adjusts();
     this._render.forceFullRedraw();
     this._render.requestRender();
   }
@@ -1059,7 +1074,8 @@ export class PageView {
 
   private _onToolChange(): void {
     this.cancel();
-    this._updateCursor();
+    // Always written, and the tool's own: the pointer's next move says what it is over
+    this.canvas.style.cursor = this._cursor = this._toolCursor();
     this._updateTouchAction();
     this._updateSelectionDriver();
   }
@@ -1148,6 +1164,8 @@ export class PageView {
    * Anything else drops this view's work.
    */
   private _onGestureChange(_info: GestureInfo | null, reason?: GestureEndReason): void {
+    // A polygon that opens or closes, on any page, hides or shows this page's handles
+    if (this._selectedOnPage().size > 0) this._invalidate();
     const g = this._gesture;
     if (!g || this._ending || g.active) return;
     this._gesture = null;
@@ -1164,9 +1182,27 @@ export class PageView {
     this.cancel();
   }
 
+  private _toolCursor(): string {
+    return TOOL_CONFIGS[this.document.tool]?.cursor ?? "default";
+  }
+
+  /**
+   * The cursor says what a press would do where the pointer last was (Select and the
+   * drawing tools alike): a handle's resize cursor, `move` over a selected, editable mark,
+   * `grabbing` during the adjustment, else the tool's own. It is written only when it
+   * changes, so a cursor the host set on the canvas stays until then.
+   */
   private _updateCursor(): void {
-    const config = TOOL_CONFIGS[this.document.tool];
-    this.canvas.style.cursor = config?.cursor ?? "default";
+    const select = this._select();
+    let cursor = this._toolCursor();
+    if (!this.document.readOnly) {
+      if (select.isTransforming()) cursor = "grabbing";
+      else if (!this._pressed && !select.isVertexEditing()) {
+        const grab = this._grabAt(this._lastPoint);
+        if (grab) cursor = grab === true ? "move" : getHandleCursor(grab);
+      }
+    }
+    if (cursor !== this._cursor) this.canvas.style.cursor = this._cursor = cursor;
   }
 
   /**
@@ -1189,7 +1225,7 @@ export class PageView {
   private _ownsTouch(point: Point): boolean {
     if (this.document.readOnly) return false; // nothing to drag: a tap still selects
     if (this.document.tool !== "select") return true;
-    return this._select().grabsPoint(point, this._context());
+    return !!this._select().grabsPoint(point, this._context());
   }
 
   // ===========================================================================
@@ -1211,6 +1247,7 @@ export class PageView {
     const g = this._gesture;
     this._gesture = null;
     if (g?.active) this._endOwnGesture(() => g.cancel());
+    this._updateCursor();
     this._invalidate();
   }
 
@@ -1376,10 +1413,11 @@ export class PageView {
   }
 
   /**
-   * Whether a press at `point` adjusts this page's selection: it lands on a handle or on
-   * a selected, editable mark, by the select controller's own test.
+   * What a press at `point` would adjust of this page's selection, by the select
+   * controller's own test: the handle it lands on, `true` on a selected, editable mark,
+   * `false` when it adjusts nothing. No test at all while nothing is selected here.
    */
-  private _adjustsAt(point: Point): boolean {
+  private _grabAt(point: Point): HandlePosition | boolean {
     return (
       this._selectedOnPage().size > 0 &&
       this._adjusts() &&
@@ -1409,7 +1447,7 @@ export class PageView {
       return;
     }
 
-    if (tool === "select" || this._adjustsAt(point)) {
+    if (tool === "select" || this._grabAt(point)) {
       // One gesture lock: while another page's gesture is under way, a press here
       // starts nothing, the selection included.
       const held = doc.gesture;
