@@ -104,6 +104,8 @@ interface Ptr {
   pointerType?: "touch" | "pen" | "mouse";
   isPrimary?: boolean;
   button?: number;
+  /** In the line unless given */
+  y?: number;
 }
 
 /** A PointerEvent as jsdom has none: a MouseEvent carrying the pointer fields */
@@ -118,7 +120,7 @@ function pointer(
     cancelable: true,
     button: init.button ?? 0,
     clientX: x(at),
-    clientY: 20,
+    clientY: init.y ?? 20,
   });
   Object.defineProperties(event, {
     pointerId: { value: init.pointerId ?? 1 },
@@ -610,6 +612,22 @@ describe("SelectionDriver: touch details", () => {
     pointer("pointerup", 15);
     expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
     expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("pla");
+  });
+
+  test("a drag that leaves the line runs on to the end of the text, where the browser names the container", () => {
+    // (Chromium up to 150, below a line of a PDF.js text layer: the layer, offset 0)
+    const h = setup({ touch: true });
+    const doc = document as unknown as { caretPositionFromPoint: (x: number, y: number) => unknown };
+    const real = doc.caretPositionFromPoint;
+    doc.caretPositionFromPoint = (x, y) =>
+      y > 10 + LINE_H ? { offsetNode: h.container, offset: 0 } : real(x, y);
+    pointer("pointerdown", 6);
+    pointer("pointermove", 6, { y: 60 });
+    expect(window.getSelection()!.toString()).toBe("plain world");
+    pointer("pointermove", 5, { y: 300 });
+    pointer("pointerup", 5, { y: 300 });
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(h.onSelectionEnd.mock.calls[0]![1]).toBe("plain world");
   });
 
   test("disabling during a press drops the selection the driver made", () => {
