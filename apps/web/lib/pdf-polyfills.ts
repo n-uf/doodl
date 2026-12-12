@@ -1,16 +1,39 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- these patch built-ins the TypeScript lib does not know yet */
 /**
- * Polyfills for the newer built-ins pdf.js 5.7 calls without a guard, so a PDF opens on older Safari (iOS 17.5 lacks
- * all but `Promise.withResolvers`). Safari versions that first have each, from MDN's browser-compat-data:
- * `Promise.withResolvers` 17.4, `URL.parse` 18.0, `Blob` / `Response` `bytes` 18.0, `Promise.try` 18.2,
- * `Uint8Array.fromBase64` / `toBase64` / `toHex` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and
- * `Math.sumPrecise` 26.2, and `ReadableStream` `values` / async iterator 27 (pdf.js reads page text and inflated data
- * with `for await`). So without these a PDF
- * needs Safari 27, and the polyfills matter on every Safari 26 too; with them the floor is as low as it has been
- * tried (iOS 17.5; iOS 17.0-17.3 also lack `Promise.withResolvers`, which is covered, but they were not tried).
- * Only the ones pdf.js uses on the paths the studio takes are covered. (`Float16Array` is checked by pdf.js itself and
- * falls back to Float32Array. Not covered: the iterator helpers (`.values().some`, `.keys().find`, Safari 18.4),
- * reached only by form fields (`AnnotationStorage.remove`), which the studio does not use.)
+ * Polyfills for the newer built-ins pdf.js 6.5.438 calls without a guard, so a PDF opens on older Safari (iOS 17.5
+ * lacks all but `Promise.withResolvers`). Safari versions that first have each, from MDN's browser-compat-data
+ * (8.1.13, 2026-12-12; the pdf.js 6.5.438 files `build/pdf.mjs` and `build/pdf.worker.mjs` read for the calls):
+ * `Promise.withResolvers` 17.4, the global `Iterator` 18.4, `URL.parse` 18.0, `Response.prototype.bytes` 18.0,
+ * `Promise.try` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and `Math.sumPrecise` 26.2. So without
+ * these a PDF needs Safari 26.2.
+ *
+ * `Iterator` is the one that cannot wait for first use: both files read `Iterator.prototype` (to add `join`) while
+ * they are EVALUATED, so without the global they throw a ReferenceError as they load, in the page and in the worker.
+ * The polyfills therefore have to run before the file is evaluated, in the page (pdf-polyfills-install.ts is the
+ * first import of every module that reaches pdf.js: pdf-doc.tsx and demo-pdf.tsx) and in the worker (its script
+ * starts with them, see pdf-runtime.ts). Here `Iterator.prototype` is the prototype every built-in iterator already
+ * inherits from, so what pdf.js adds to it lands on the real iterators.
+ *
+ * The iterator helpers pdf.js calls are `some`, `find`, `filter` and `toArray` on a Map's or Set's `values()` /
+ * `keys()` (form fields: `AnnotationStorage.remove`, `hasJSActions`, saving; the annotation editor's text layers;
+ * a custom range transport; XFA forms; `getHandler` of the ICC colour spaces) and `join` (pdf.js adds that itself).
+ * A run of the studio in Chrome with every helper wrapped (open the four samples, find, select, highlight, scroll
+ * the 120-page one, zoom, the site demo, a broken file) reached none of them, in the page or in the worker. They are
+ * defined all the same (all of ES2025's: map, filter, take, drop, flatMap, reduce, toArray, forEach, some, every,
+ * find, and `Iterator.from`), lazy and closing the source as the standard says, so a PDF with a form or an ICC
+ * profile cannot stop on an old Safari. Not defined: `Iterator.prototype.constructor` and `@@toStringTag` (the
+ * standard's accessors), the newer helpers (`concat`, `zip`, `chunks`, ...), which pdf.js does not call.
+ *
+ * Kept although 6.5.438 no longer needs them on these paths (5.7.284 called them, and nothing is lost by having
+ * them): `Blob.prototype.bytes`, `Uint8Array` `fromBase64` / `toBase64` / `toHex` (6.5.438: the signature editor
+ * and the CSS font rule used where the font API is not) and `ReadableStream` `values` / async iterator (6.5.438:
+ * the signature editor only; 5.7.284 read page text with `for await`).
+ *
+ * Tried: with these gaps made by hand in Chrome (page and worker) the four samples and the demo open, read text, find
+ * and highlight (apps/web: see the try in the change that added the `Iterator` polyfill), and the same run fails
+ * without these polyfills. Not tried on a Safari: iOS 17.5 was a real device for 5.7.284 only; 17.0-17.3 also lack
+ * `Promise.withResolvers`, which is covered.
+ * (`Float16Array` and `ImageDecoder` are checked by pdf.js itself.)
  *
  * Each one is installed only where the browser has no function of that name, so a native implementation is never
  * replaced. `installPdfPolyfills` uses nothing outside its own body: the worker (a separate global) gets it as source
@@ -23,6 +46,8 @@ export function pdfPolyfillsNeeded(): boolean {
   return (
     typeof g.Promise?.try !== "function" ||
     typeof g.Promise?.withResolvers !== "function" ||
+    typeof g.Iterator !== "function" ||
+    typeof g.Iterator.prototype?.toArray !== "function" ||
     (typeof g.Blob === "function" && typeof g.Blob.prototype.bytes !== "function") ||
     (typeof g.Response === "function" && typeof g.Response.prototype.bytes !== "function") ||
     typeof g.URL?.parse !== "function" ||
@@ -351,5 +376,355 @@ export function installPdfPolyfills(): void {
     }.values;
     define(g.ReadableStream.prototype, "values", values);
     define(g.ReadableStream.prototype, Symbol.asyncIterator, g.ReadableStream.prototype.values);
+  }
+
+  // ---- Iterator and its helpers (ES2025, Safari 18.4) -------------------------------------------------------------------
+  // pdf.js 6 reads `Iterator.prototype` while its file is evaluated (it adds `join` there), and calls the helpers
+  // `some`, `find`, `filter` and `toArray` on the iterators of a Map or Set. `Iterator.prototype` is the one every
+  // built-in iterator already inherits from (found through an array iterator), so what pdf.js adds to it and what is
+  // defined here reaches the real iterators. The helpers follow the proposal: lazy (map, filter, take, drop, flatMap),
+  // one `next` read when the helper is made, and the source closed (`return`) when a helper stops early or a callback throws.
+  {
+    const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+    const isObject = (v: unknown): boolean => (typeof v === "object" && v !== null) || typeof v === "function";
+    const thisObject = (v: unknown, name: string): any => {
+      if (!isObject(v)) throw new TypeError(`Iterator.prototype.${name} called on a non-object`);
+      return v;
+    };
+    const callable = (f: unknown, name: string): void => {
+      if (typeof f !== "function") throw new TypeError(`Iterator.prototype.${name}: the callback is not a function`);
+    };
+    /** `iterator.next()`, which must answer with an object. */
+    const stepOf = (rec: { iterator: any; next: any }): any => {
+      const r = Reflect.apply(rec.next, rec.iterator, []);
+      if (!isObject(r)) throw new TypeError("The iterator result is not an object");
+      return r;
+    };
+    /** Close the source on the way out of a normal completion: its `return` runs, and its error is ours. */
+    const closeIterator = (iterator: any): void => {
+      const ret = iterator.return;
+      if (ret === undefined || ret === null) return;
+      if (!isObject(Reflect.apply(ret, iterator, []))) throw new TypeError("The iterator result is not an object");
+    };
+    /** Close the source while an error is on its way: an error of `return` itself is dropped. */
+    const closeQuiet = (iterator: any): void => {
+      try {
+        closeIterator(iterator);
+      } catch {
+        /* the first error is the one that counts */
+      }
+    };
+    const flattenable = (value: unknown, allowString: boolean): { iterator: any; next: any } => {
+      if (!isObject(value) && !(allowString && typeof value === "string")) throw new TypeError("Not an iterable object");
+      const method = (value as any)[Symbol.iterator];
+      const iterator = method === undefined || method === null ? value : Reflect.apply(method, value, []);
+      if (!isObject(iterator)) throw new TypeError("The iterator is not an object");
+      return { iterator, next: (iterator as any).next };
+    };
+
+    // the objects the lazy helpers return
+    const helperState = new WeakMap<object, any>();
+    const HelperPrototype = Object.create(IteratorPrototype);
+    Object.defineProperty(HelperPrototype, Symbol.toStringTag, { value: "Iterator Helper", configurable: true });
+    const stateOf = (helper: unknown): any => {
+      const st = isObject(helper) ? helperState.get(helper as object) : undefined;
+      if (!st) throw new TypeError("Not an Iterator Helper");
+      return st;
+    };
+    define(HelperPrototype, "next", {
+      next(this: any) {
+        const st = stateOf(this);
+        if (st.running) throw new TypeError("The Iterator Helper is already running");
+        if (st.done) return { value: undefined, done: true };
+        st.running = true;
+        try {
+          const out = st.step(st);
+          if (out === undefined) {
+            st.done = true;
+            return { value: undefined, done: true };
+          }
+          return { value: out.value, done: false };
+        } catch (e) {
+          st.done = true;
+          throw e;
+        } finally {
+          st.running = false;
+        }
+      },
+    }.next);
+    define(HelperPrototype, "return", {
+      return(this: any) {
+        const st = stateOf(this);
+        if (st.running) throw new TypeError("The Iterator Helper is already running");
+        if (st.done) return { value: undefined, done: true };
+        st.done = true;
+        if (st.inner) {
+          try {
+            closeIterator(st.inner.iterator);
+          } catch (e) {
+            closeQuiet(st.rec.iterator);
+            throw e;
+          }
+        }
+        closeIterator(st.rec.iterator);
+        return { value: undefined, done: true };
+      },
+    }.return);
+    const makeHelper = (rec: { iterator: any; next: any }, step: (st: any) => { value: unknown } | undefined, init: any = {}): object => {
+      const helper = Object.create(HelperPrototype);
+      helperState.set(helper, { done: false, running: false, counter: 0, inner: null, rec, step, ...init });
+      return helper;
+    };
+    const limitOf = (limit: unknown, name: string): number => {
+      const n = Number(limit);
+      if (n !== n) throw new RangeError(`Iterator.prototype.${name}: the limit is not a number`);
+      const integer = Math.trunc(n);
+      if (integer < 0) throw new RangeError(`Iterator.prototype.${name}: the limit is negative`);
+      return integer;
+    };
+
+    define(IteratorPrototype, "map", {
+      map(this: any, mapper: any) {
+        const O = thisObject(this, "map");
+        callable(mapper, "map");
+        const rec = { iterator: O, next: O.next };
+        return makeHelper(rec, (st) => {
+          const r = stepOf(rec);
+          if (r.done) return undefined;
+          try {
+            return { value: mapper(r.value, st.counter++) };
+          } catch (e) {
+            closeQuiet(O);
+            throw e;
+          }
+        });
+      },
+    }.map);
+
+    define(IteratorPrototype, "filter", {
+      filter(this: any, predicate: any) {
+        const O = thisObject(this, "filter");
+        callable(predicate, "filter");
+        const rec = { iterator: O, next: O.next };
+        return makeHelper(rec, (st) => {
+          for (;;) {
+            const r = stepOf(rec);
+            if (r.done) return undefined;
+            const value = r.value;
+            let keep;
+            try {
+              keep = predicate(value, st.counter++);
+            } catch (e) {
+              closeQuiet(O);
+              throw e;
+            }
+            if (keep) return { value };
+          }
+        });
+      },
+    }.filter);
+
+    define(IteratorPrototype, "take", {
+      take(this: any, limit: any) {
+        const O = thisObject(this, "take");
+        const remaining = limitOf(limit, "take");
+        const rec = { iterator: O, next: O.next };
+        return makeHelper(
+          rec,
+          (st) => {
+            if (st.remaining === 0) {
+              closeIterator(O);
+              return undefined;
+            }
+            if (st.remaining !== Infinity) st.remaining--;
+            const r = stepOf(rec);
+            return r.done ? undefined : { value: r.value };
+          },
+          { remaining },
+        );
+      },
+    }.take);
+
+    define(IteratorPrototype, "drop", {
+      drop(this: any, limit: any) {
+        const O = thisObject(this, "drop");
+        const remaining = limitOf(limit, "drop");
+        const rec = { iterator: O, next: O.next };
+        return makeHelper(
+          rec,
+          (st) => {
+            while (st.remaining > 0) {
+              if (st.remaining !== Infinity) st.remaining--;
+              if (stepOf(rec).done) return undefined;
+            }
+            const r = stepOf(rec);
+            return r.done ? undefined : { value: r.value };
+          },
+          { remaining },
+        );
+      },
+    }.drop);
+
+    define(IteratorPrototype, "flatMap", {
+      flatMap(this: any, mapper: any) {
+        const O = thisObject(this, "flatMap");
+        callable(mapper, "flatMap");
+        const rec = { iterator: O, next: O.next };
+        return makeHelper(rec, (st) => {
+          for (;;) {
+            if (st.inner) {
+              let done: boolean;
+              let value: unknown;
+              try {
+                const r = stepOf(st.inner);
+                done = !!r.done;
+                if (!done) value = r.value;
+              } catch (e) {
+                closeQuiet(O);
+                throw e;
+              }
+              if (!done) return { value };
+              st.inner = null;
+              continue;
+            }
+            const r = stepOf(rec);
+            if (r.done) return undefined;
+            try {
+              st.inner = flattenable(mapper(r.value, st.counter++), false);
+            } catch (e) {
+              closeQuiet(O);
+              throw e;
+            }
+          }
+        });
+      },
+    }.flatMap);
+
+    define(IteratorPrototype, "reduce", {
+      reduce(this: any, reducer: any, ...rest: any[]) {
+        const O = thisObject(this, "reduce");
+        callable(reducer, "reduce");
+        const rec = { iterator: O, next: O.next };
+        let accumulator: unknown;
+        let counter = 0;
+        if (rest.length === 0) {
+          const first = stepOf(rec);
+          if (first.done) throw new TypeError("Reduce of an empty iterator with no initial value");
+          accumulator = first.value;
+          counter = 1;
+        } else {
+          accumulator = rest[0];
+        }
+        for (;;) {
+          const r = stepOf(rec);
+          if (r.done) return accumulator;
+          try {
+            accumulator = reducer(accumulator, r.value, counter++);
+          } catch (e) {
+            closeQuiet(O);
+            throw e;
+          }
+        }
+      },
+    }.reduce);
+
+    define(IteratorPrototype, "toArray", {
+      toArray(this: any) {
+        const O = thisObject(this, "toArray");
+        const rec = { iterator: O, next: O.next };
+        const items: unknown[] = [];
+        for (;;) {
+          const r = stepOf(rec);
+          if (r.done) return items;
+          items.push(r.value);
+        }
+      },
+    }.toArray);
+
+    define(IteratorPrototype, "forEach", {
+      forEach(this: any, fn: any) {
+        const O = thisObject(this, "forEach");
+        callable(fn, "forEach");
+        const rec = { iterator: O, next: O.next };
+        for (let counter = 0; ; counter++) {
+          const r = stepOf(rec);
+          if (r.done) return undefined;
+          try {
+            fn(r.value, counter);
+          } catch (e) {
+            closeQuiet(O);
+            throw e;
+          }
+        }
+      },
+    }.forEach);
+
+    // some, every and find stop early: they close the source, then answer
+    const early = (name: "some" | "every" | "find") =>
+      ({
+        [name](this: any, predicate: any) {
+          const O = thisObject(this, name);
+          callable(predicate, name);
+          const rec = { iterator: O, next: O.next };
+          for (let counter = 0; ; counter++) {
+            const r = stepOf(rec);
+            if (r.done) return name === "some" ? false : name === "every" ? true : undefined;
+            const value = r.value;
+            let result;
+            try {
+              result = predicate(value, counter);
+            } catch (e) {
+              closeQuiet(O);
+              throw e;
+            }
+            if (name === "every" ? !result : result) {
+              closeIterator(O);
+              return name === "some" ? true : name === "every" ? false : value;
+            }
+          }
+        },
+      })[name];
+    define(IteratorPrototype, "some", early("some"));
+    define(IteratorPrototype, "every", early("every"));
+    define(IteratorPrototype, "find", early("find"));
+
+    // the global itself (the abstract class: only a subclass can be constructed) and `Iterator.from`
+    if (typeof g.Iterator !== "function") {
+      const Iterator = function Iterator(this: unknown) {
+        if (new.target === undefined || new.target === Iterator) {
+          throw new TypeError("Abstract class Iterator not directly constructable");
+        }
+      } as any;
+      Object.defineProperty(Iterator, "prototype", { value: IteratorPrototype, writable: false, enumerable: false, configurable: false });
+
+      const wrapState = new WeakMap<object, { iterator: any; next: any }>();
+      const WrapPrototype = Object.create(IteratorPrototype);
+      define(WrapPrototype, "next", {
+        next(this: any) {
+          const rec = wrapState.get(this);
+          if (!rec) throw new TypeError("Not a wrapped iterator");
+          return Reflect.apply(rec.next, rec.iterator, []);
+        },
+      }.next);
+      define(WrapPrototype, "return", {
+        return(this: any) {
+          const rec = wrapState.get(this);
+          if (!rec) throw new TypeError("Not a wrapped iterator");
+          const ret = rec.iterator.return;
+          if (ret === undefined || ret === null) return { value: undefined, done: true };
+          return Reflect.apply(ret, rec.iterator, []);
+        },
+      }.return);
+      define(Iterator, "from", {
+        from(value: unknown) {
+          const rec = flattenable(value, true);
+          if (rec.iterator instanceof Iterator) return rec.iterator;
+          const wrapper = Object.create(WrapPrototype);
+          wrapState.set(wrapper, rec);
+          return wrapper;
+        },
+      }.from);
+      Object.defineProperty(g, "Iterator", { value: Iterator, writable: true, enumerable: false, configurable: true });
+    }
   }
 }
