@@ -312,15 +312,21 @@ describe("the dock stands upright at a side edge", () => {
   });
 
   it("a nudge near an edge (under 40 px of travel) does not turn it", async () => {
-    const { page, errors } = await open();
-    // The bar is at the default bottom right, 16 px from the right edge: a small drag along it is not a turn.
+    // A flat bar at the bottom left has its grip within 70 px of the left edge from the start.
+    const { page, errors } = await open({ stored: { dock: { corner: "bottom-left", dx: 16, dy: 16 } } });
     const g = await box(page, ".dock .grip");
-    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    const [gx, gy] = [g.x + g.width / 2, g.y + g.height / 2];
+    expect(gx).toBeLessThan(70);
+    await page.mouse.move(gx, gy);
     await page.mouse.down();
-    await page.mouse.move(g.x + g.width / 2 - 20, g.y + g.height / 2 - 12, { steps: 6 });
+    // 30 px of travel: a nudge, not a turn.
+    await page.mouse.move(gx + 10, gy - 28, { steps: 6 });
+    expect(await form(page)).toMatchObject({ up: false });
+    // 60 px: a drag, and the pointer is still at the edge.
+    await page.mouse.move(gx + 10, gy - 58, { steps: 6 });
+    expect(await form(page)).toMatchObject({ up: true });
     await page.mouse.up();
     await settled(page);
-    expect(await form(page)).toMatchObject({ up: false });
     expect(errors).toEqual([]);
   });
 
@@ -647,6 +653,52 @@ describe("the dock stands upright at a side edge", () => {
         return { inside: r.top >= panel.top - 1 && r.bottom <= panel.bottom + 1, inMenu: root.querySelector(".menu")!.contains(item) };
       });
       expect(last).toEqual({ inside: true, inMenu: true });
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("a window that is small for a while keeps the bar on screen, and leaves the stored place as the person put it", async () => {
+    const place = { corner: "top-left", dx: 600, dy: 600 };
+    const { page, errors } = await open({ stored: { dock: place } });
+    const before = await bar(page);
+    near(before.x, 600);
+    near(before.y, 600);
+    await page.setViewportSize({ width: 700, height: 500 });
+    await page.waitForTimeout(100);
+    const small = await bar(page);
+    expect(small.x).toBeGreaterThanOrEqual(8);
+    expect(small.right).toBeLessThanOrEqual(700 - 8 + 0.5);
+    expect(small.y).toBeGreaterThanOrEqual(8);
+    expect(small.bottom).toBeLessThanOrEqual(500 - 8 + 0.5);
+    // Adding and ending, while it is small, writes nothing over the place.
+    await startAdding(page);
+    await endAdding(page);
+    expect((await stored(page)).dock).toEqual(place);
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await page.waitForTimeout(100);
+    const back = await bar(page);
+    near(back.x, 600);
+    near(back.y, 600);
+    expect((await stored(page)).dock).toEqual(place);
+    expect(errors).toEqual([]);
+  });
+
+  for (const [side, spot] of [["left", LEFT], ["right", RIGHT]] as const) {
+    it(`the panels are put beside the bar's final size when adding starts (${side} edge), not beside the size it grows from`, async () => {
+      const { page, errors } = await open({ stored: { dock: spot } });
+      // In the same task as the press: the bar has begun to grow, and the tip is where it will stay.
+      const at = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        (root.querySelector(".dock .launcher") as HTMLElement).click();
+        const tip = root.querySelector(".tip")!.getBoundingClientRect();
+        return { x: tip.x, right: tip.right, grown: root.querySelector(".dock")!.getAnimations().length };
+      });
+      expect(at.grown, "the bar is growing").toBeGreaterThan(0);
+      await waitState(page, "drawing");
+      await settled(page);
+      const k = await bar(page);
+      if (side === "left") expect(at.x).toBeGreaterThanOrEqual(k.right);
+      else expect(at.right).toBeLessThanOrEqual(k.x);
       expect(errors).toEqual([]);
     });
   }
