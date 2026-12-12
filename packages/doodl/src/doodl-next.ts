@@ -75,7 +75,8 @@ export interface DoodlNextOptions extends DoodlOptions {
    * The drawing tools that adjust the selection: with one of these active, a press on the
    * selection's handles or on a selected, editable mark resizes or moves it, exactly as the
    * Select tool would, and the tool stays active. With any other drawing tool, a press
-   * always draws. `[]`: every tool always draws. Read-only: no effect.
+   * always draws, and the selection shows no handles. `[]`: every tool always draws.
+   * Read-only: no effect.
    *
    * @default ["rect", "ellipse", "polygon", "text"]
    */
@@ -594,8 +595,8 @@ export class DoodlNext implements DoodlApi {
   }
 
   /**
-   * Change which drawing tools adjust the selection, from the next press on. It changes
-   * neither the active tool nor the selection, and fires nothing.
+   * Change which drawing tools adjust the selection, from the next press on; the handles
+   * follow at once. It changes neither the active tool nor the selection, and fires nothing.
    */
   setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
     this._view.setSelectionAdjustingTools(tools);
