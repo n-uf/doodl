@@ -319,7 +319,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncTheme();
     menu?.setChecked("dark-switch", darkOn());
   };
-  systemDark?.addEventListener("change", onSystemTheme);
+  systemDark?.addEventListener?.("change", onSystemTheme);
 
   // ── A share link's notes: the fragment is taken off the address first, before anything reads the path ──
   const fragment = takeFragment(win);
@@ -2107,7 +2107,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       flushTyping(true);
       flushSave();
       unmounted = true;
-      systemDark?.removeEventListener("change", onSystemTheme);
+      systemDark?.removeEventListener?.("change", onSystemTheme);
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
       toast.destroy();
