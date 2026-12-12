@@ -30,6 +30,7 @@
 
 import { gripFor, movable } from "./drag";
 import { el } from "./dom";
+import { swatches } from "./palette";
 import { isApple, placeNear } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
@@ -171,12 +172,19 @@ export interface CommentOptions extends CommentFormOptions {
   color: string;
   /** The name in the header ("Note 4"). */
   title: string;
+  /** A colour was picked in the row of dots under the field (the same row an open note's box has): this note takes it. */
+  onColor(color: string): void;
+}
+
+export interface CommentBox extends CommentField {
+  /** The note took this colour: the frame, the header dot and the focus ring follow. */
+  recolor(color: string): void;
 }
 
 const WIDTH = 288;
 
 /** Open the field beside a box, as a floating form, with the cursor in it. */
-export function openCommentField(options: CommentOptions): CommentField {
+export function openCommentField(options: CommentOptions): CommentBox {
   const { doc } = options;
   const win = doc.defaultView as Window;
   const made = commentForm(options);
@@ -185,6 +193,15 @@ export function openCommentField(options: CommentOptions): CommentField {
   form.setAttribute("aria-label", "Comment on this note");
   form.style.cssText = `width:${WIDTH}px`;
   form.style.setProperty("--c", options.color);
+  // The colours: the row an open note's box has, under the field. A press on a dot keeps the caret in the field (the
+  // button takes no focus from a mouse press); Tab reaches the dots after the field.
+  const colors = swatches(doc, options.color, (color) => {
+    form.style.setProperty("--c", color);
+    options.onColor(color);
+  });
+  colors.addEventListener("mousedown", (event) => event.preventDefault());
+  for (const swatch of colors.querySelectorAll<HTMLElement>("button")) guardKeys(swatch);
+  form.append(colors);
   // The header is what the box is moved by (with the grip, and the frame).
   const grip = gripFor(doc, "Move this box");
   const head = el<HTMLDivElement>(doc, "div", { className: "head" }, grip, el(doc, "i", { className: "dot" }), doc.createTextNode(options.title));
@@ -202,6 +219,7 @@ export function openCommentField(options: CommentOptions): CommentField {
   made.focus();
   return {
     ...made,
+    recolor: (color) => form.style.setProperty("--c", color),
     follow(next) {
       box = next;
       place();

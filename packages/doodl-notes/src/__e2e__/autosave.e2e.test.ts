@@ -468,4 +468,186 @@ describe("the comment box of a new note saves as you type", () => {
     expect(Math.abs(back!.target.box.x + back!.shapes[0].x - x)).toBeLessThan(1);
     expect(errors).toEqual([]);
   });
+
+  // ── The colour of a new note ──
+  const BLUE = "#3e63dd";
+  const GREEN = "#30a46c";
+  const dot = (page: Page, name: string) => page.locator(`.comment .swatch[title="${name}"]`);
+  const borderOf = (page: Page) => page.locator(".comment").evaluate((form) => getComputedStyle(form).borderTopColor);
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+
+  it("has the open note's row of six colour dots under the field: same names, order and pressed ring", async () => {
+    const { page, errors } = await open();
+    await firstMark(page);
+    const names = await page.locator(".comment .swatch").evaluateAll((all) => all.map((b) => [b.getAttribute("title"), b.getAttribute("aria-label"), b.getAttribute("aria-pressed")]));
+    expect(names).toEqual([
+      ["Red", "Red", "true"],
+      ["Orange", "Orange", "false"],
+      ["Yellow", "Yellow", "false"],
+      ["Green", "Green", "false"],
+      ["Blue", "Blue", "false"],
+      ["Purple", "Purple", "false"],
+    ]);
+    expect(await page.locator(".comment .swatches").getAttribute("aria-label")).toBe("Colour");
+    // Under the field, in the same place as in an open note's box (the last row).
+    const [fieldBox, rowBox, formBox] = [await box(field(page)), await box(page.locator(".comment .swatches")), await box(page.locator(".comment"))];
+    expect(rowBox.y).toBeGreaterThan(fieldBox.y + fieldBox.height - 1);
+    expect(formBox.y + formBox.height - (rowBox.y + rowBox.height)).toBeLessThan(14);
+    // The open note's box has the same ones (same size too).
+    const own = await box(page.locator(".comment .swatch").first());
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await page.locator(".badge").click();
+    await page.locator(".card").waitFor();
+    const mine = await box(page.locator(".card .swatch").first());
+    const mineNames = await page.locator(".card .swatch").evaluateAll((all) => all.map((b) => b.getAttribute("title")));
+    expect(mineNames).toEqual(names.map((entry) => entry[0]));
+    expect(mine.width).toBeCloseTo(own.width, 0);
+    expect(mine.height).toBeCloseTo(own.height, 0);
+    expect(errors).toEqual([]);
+  });
+
+  it("recolours this note at once: the mark, the pin, the box and its header dot; the dock's colour for the next notes stays; the caret stays in the field", async () => {
+    const { page, errors } = await open();
+    await firstMark(page);
+    await page.keyboard.type("ab");
+    const before = await borderOf(page);
+    // A mouse press on a dot (not a script click): the field keeps the focus and the caret.
+    const target = await box(dot(page, "Blue"));
+    await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.localName)).toBe("textarea");
+    await page.keyboard.type("c");
+    expect(await field(page).inputValue()).toBe("abc");
+    // Digits typed in the field stay text (they are the dock's colour keys elsewhere).
+    await page.keyboard.type("5");
+    expect(await field(page).inputValue()).toBe("abc5");
+    const [note] = await notes(page);
+    expect(note!.color).toBe(BLUE);
+    expect(note!.shapes.every((shape: any) => shape.style.stroke === BLUE)).toBe(true);
+    expect(await borderOf(page)).toBe(rgb(BLUE));
+    expect(await borderOf(page)).not.toBe(before);
+    expect(await dot(page, "Blue").getAttribute("aria-pressed")).toBe("true");
+    expect(await dot(page, "Red").getAttribute("aria-pressed")).toBe("false");
+    expect(await page.locator(".comment .head .dot").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(rgb(BLUE));
+    // The pin (the badge) has the note's colour; the dock's colour for the next notes is still red.
+    expect(await page.locator(".badge").first().evaluate((badge) => getComputedStyle(badge).backgroundColor)).toBe(rgb(BLUE));
+    expect(await page.locator('.dock .swatch[aria-pressed="true"]').getAttribute("title")).toMatch(/^Red/);
+    // The mark on the canvas is the note's colour too: the next note is red again.
+    await waitComments(page, ["abc5"]);
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    await drawMark(page, "rect", await around(team(page)));
+    await waitState(page, "commenting");
+    expect((await notes(page))[1]!.color).toBeUndefined();
+    // Storage has the colour, like the text.
+    await page.waitForFunction(() => localStorage.getItem("doodl-notes:notes:/")?.includes("#3e63dd"));
+    expect(errors).toEqual([]);
+  });
+
+  it("reaches the dots with Tab after the field, with a focus ring, and Enter on one picks it", async () => {
+    const { page, errors } = await open();
+    await firstMark(page);
+    await page.keyboard.type("keys");
+    await page.keyboard.press("Tab");
+    const focus = () => page.evaluate(() => { const a = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement | null; return [a?.localName, a?.getAttribute("title")]; });
+    expect(await focus()).toEqual(["button", "Red"]);
+    expect(await dot(page, "Red").evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    expect(await focus()).toEqual(["button", "Green"]);
+    await page.keyboard.press("Enter");
+    expect((await notes(page))[0]!.color).toBe(GREEN);
+    // The key reached the dot, not the page or the session: the box is open, with its text.
+    expect(await state(page)).toBe("commenting");
+    expect(await field(page).inputValue()).toBe("keys");
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    expect(errors).toEqual([]);
+  });
+
+  it("is part of the note's add: one Undo takes the note back, Redo brings it with its last colour and text; a closed note's colour is its own step", async () => {
+    const { page, errors } = await open();
+    await firstMark(page);
+    await page.keyboard.type("coloured");
+    await dot(page, "Blue").click();
+    await dot(page, "Purple").click();
+    await waitComments(page, ["coloured"]);
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: add note 1");
+    await undo(page).click();
+    expect(await notes(page)).toEqual([]);
+    expect(await disabled(undo(page))).toBe(true);
+    await redo(page).click();
+    const [back] = await notes(page);
+    expect(back!.comment).toBe("coloured");
+    expect(back!.color).toBe("#8e4ec6");
+    expect(back!.shapes.every((shape: any) => shape.style.stroke === "#8e4ec6")).toBe(true);
+    // On the closed note a colour is a step of its own, as before.
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await page.locator(".badge").click();
+    await page.locator('.card .swatch[title="Green"]').click();
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await undo(page).getAttribute("aria-label")).toBe("Undo: change colour of note 1");
+    expect(errors).toEqual([]);
+  });
+
+  it("recolours a note that is still empty, and a highlight note", async () => {
+    const { page, errors } = await open();
+    await firstMark(page);
+    await dot(page, "Orange").click();
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    expect(await comments(page)).toEqual([""]);
+    expect((await notes(page))[0]!.color).toBe("#f76b15");
+    // A highlight note: yellow by default, the dot recolours it.
+    await page.locator('.dock [data-tool="highlight"]').click();
+    await waitState(page, "highlighting");
+    const paragraph = await box(page.locator("article p").first());
+    await page.mouse.move(paragraph.x + 2, paragraph.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(paragraph.x + 260, paragraph.y + 8, { steps: 6 });
+    await page.mouse.up();
+    await waitState(page, "commenting");
+    expect(await dot(page, "Yellow").getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.type("quote");
+    await dot(page, "Green").click();
+    expect(await field(page).inputValue()).toBe("quote");
+    const second = (await notes(page))[1]!;
+    expect(second.kind).toBe("highlight");
+    expect(second.color).toBe(GREEN);
+    expect(await borderOf(page)).toBe(rgb(GREEN));
+    await page.keyboard.press("Escape");
+    await waitState(page, "highlighting");
+    await undo(page).click();
+    expect((await notes(page)).map((note) => note.kind)).toEqual(["drawing"]);
+    await redo(page).click();
+    expect((await notes(page))[1]!.color).toBe(GREEN);
+    expect((await notes(page))[1]!.comment).toBe("quote");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the taller box clear of the mark and on screen near the bottom edge", async () => {
+    const { page, errors } = await open();
+    await page.setViewportSize({ width: 1440, height: 640 });
+    await free(page).evaluate((element) => element.scrollIntoView({ block: "end" }));
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const corners = await firstMark(page);
+    const form = await box(page.locator(".comment"));
+    expect(form.y).toBeGreaterThanOrEqual(0);
+    expect(form.y + form.height).toBeLessThanOrEqual(640);
+    expect(form.x + form.width).toBeLessThanOrEqual(1440);
+    // Not on the mark: above it when there is no room below.
+    const overlap = form.x < corners.x2 && form.x + form.width > corners.x1 && form.y < corners.y2 && form.y + form.height > corners.y1;
+    expect(overlap).toBe(false);
+    // The row is whole inside the window.
+    const row = await box(page.locator(".comment .swatches"));
+    expect(row.y + row.height).toBeLessThanOrEqual(640);
+    expect(errors).toEqual([]);
+  });
 });
