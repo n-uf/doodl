@@ -76,7 +76,7 @@ function setup(host: AddonHost, script: string | undefined): void {
       ),
       el(document, "p", {
         className: "fine",
-        textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site, and that site can read them. Only run scripts from a site you trust. Live sessions are not part of the script.",
+        textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site, and that site can read them. Only run scripts from a site you trust.",
       }),
     );
     const opened = host.openPanel({ title: "Use on another site", content, styles: CSS, onClose: () => void (panel === opened && (panel = undefined)) });
