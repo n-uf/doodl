@@ -922,6 +922,51 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
       expect(errors).toEqual([]);
     });
 
+    it("a second tool key after Esc in the middle of a drag is the tool: P, Esc, O, release ends on the Oval", async () => {
+      const { page, errors } = await open();
+      const { line } = await selected(page);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+      await page.keyboard.press("p");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("o");
+      await page.mouse.move(line.x + 90, line.y + 50, { steps: 4 });
+      await page.mouse.up();
+      await frames(page);
+      expect(await toolOn(page, "ellipse"), "the last key's tool").toBe(true);
+      expect(await toolOn(page, "freehand")).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    it("a tool key in a drag whose release never came is not carried into the next session: it ends, starts again, and Box draws a box", async () => {
+      const { page, errors } = await open();
+      const { line } = await selected(page);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+      await page.keyboard.press("p");
+      // The session ends in the middle (the toggle key) and starts again; the release of the first press comes only later.
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "idle");
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "drawing");
+      await page.keyboard.press("b");
+      await page.mouse.up();
+      await frames(page);
+      expect(await toolOn(page, "rect"), "Box stays on").toBe(true);
+      const c = await around(page.locator('[data-testid="free-cta"]'));
+      await drag(page, { x: c.x1, y: c.y1 }, { x: c.x2, y: c.y2 });
+      await waitState(page, "commenting");
+      await page.locator(".comment textarea").fill("a box");
+      await page.keyboard.press("Control+Enter");
+      await waitState(page, "drawing");
+      const saved = await notes(page);
+      expect(saved[saved.length - 1]!.shapes[0].type).toBe("rect");
+      expect(await toolOn(page, "rect")).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
     it("the key of the tool that is on (V with Select) in the middle of a drag changes nothing: the drag is made and Select stays", async () => {
       const { page, errors } = await open();
       const { line } = await selected(page);
