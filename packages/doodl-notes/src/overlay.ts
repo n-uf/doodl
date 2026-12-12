@@ -1828,6 +1828,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // element's size, less its borders, is more than its client box (an inline element has no client box: no bar; a press
     // on a border is not on a bar).
     const box = target as HTMLElement;
+    // (An inline element, a link or a span, has no client box but a real offset size: it has no bar.)
+    if (!box.clientWidth || !box.clientHeight) return false;
     const vertical = box.offsetWidth - 2 * box.clientLeft - box.clientWidth > 0;
     const horizontal = box.offsetHeight - 2 * box.clientTop - box.clientHeight > 0;
     return (vertical && event.offsetX >= box.clientWidth) || (horizontal && event.offsetY >= box.clientHeight);
