@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, test, vi } from "vitest";
+import type { DrawShape } from "../../shapes";
 import { addTwoRects, drag, lastShape, make, mountTextLayer, shape, useRig } from "./harness";
 
 useRig();
@@ -125,6 +126,86 @@ describe("addShape", () => {
     doodl.addShape(rect("a", 100));
     expect(ids(doodl)).toEqual(["a"]);
     expect(shape(doodl, "a").x).toBe(100);
+  });
+});
+
+// 26.11.1 could save two shapes with one id (`addShape` with a taken id added a second one). Nothing drawn is lost:
+// the first keeps the id, the later ones get a new one that the same list always gives.
+describe("a list with the same id twice", () => {
+  const twice = (): DrawShape[] => [rect("a", 10), rect("b", 50), rect("a", 90), rect("a", 130)];
+  const file = (shapes: DrawShape[]): string => JSON.stringify({ format: "doodl.state", version: 1, shapes });
+  const at = (doodl: ReturnType<typeof make>["doodl"]): unknown =>
+    doodl.getShapes().map((s) => [s.id, (s as unknown as { x: number }).x]);
+  const ALL = [["a", 10], ["b", 50], ["a-2", 90], ["a-3", 130]];
+
+  const loads: Record<string, (doodl: ReturnType<typeof make>["doodl"], shapes: DrawShape[]) => unknown> = {
+    setShapes: (doodl, shapes) => doodl.setShapes(shapes),
+    setState: (doodl, shapes) => doodl.setState({ shapes } as never),
+    importJSON: (doodl, shapes) => expect(doodl.importJSON(file(shapes)).dropped).toBe(0),
+  };
+
+  test.each(Object.entries(loads))("%s keeps every shape, warns once, and the same list again changes nothing", (_n, load) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { doodl, log } = make();
+    const list = twice();
+    load(doodl, list);
+    expect(at(doodl)).toEqual(ALL);
+    expect(list.map((s) => s.id)).toEqual(["a", "b", "a", "a"]); // the host's own shapes are left alone
+    expect(warn.mock.calls).toEqual([["[Doodl] new ids for 2 shape(s) that shared the id of another"]]);
+
+    doodl.select(["a-2"]);
+    expect(doodl.getSelectedIds()).toEqual(["a-2"]);
+    log.clear();
+    load(doodl, twice());
+    expect(at(doodl)).toEqual(ALL);
+    expect(doodl.getSelectedIds()).toEqual(["a-2"]);
+    expect(log.events).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a new id is never one the list has", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { doodl } = make();
+    doodl.setShapes([rect("a", 10), rect("a", 20), rect("a-2", 30), rect("a-2", 40), rect("a", 50)]);
+    expect(ids(doodl)).toEqual(["a", "a-3", "a-2", "a-2-2", "a-4"]);
+  });
+
+  test("saved and loaded again, the new ids are the shapes' own: the same drawing, no warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const first = make().doodl;
+    first.importJSON(file(twice()));
+    warn.mockClear();
+    const second = make().doodl;
+    expect(second.importJSON(first.exportJSON())).toMatchObject({ dropped: 0 });
+    expect(second.getShapes()).toEqual(first.getShapes());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("each is a shape of its own: moved, deleted and undone by its new id; a pageId stays the host's", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { doodl } = make();
+    doodl.setShapes([rect("a", 10, { pageId: "p1" }), rect("a", 90, { pageId: "p2" })]);
+    expect(doodl.getShapes().map((s) => s.pageId)).toEqual(["p1", "p2"]);
+    doodl.updateShape("a-2", { x: 100 } as never);
+    expect(at(doodl)).toEqual([["a", 10], ["a-2", 100]]);
+    doodl.select(["a-2"]);
+    doodl.deleteSelected();
+    expect(ids(doodl)).toEqual(["a"]);
+    doodl.undo();
+    doodl.undo();
+    expect(at(doodl)).toEqual([["a", 10], ["a-2", 90]]);
+  });
+
+  test("a temporary shape that stays through a load keeps its id, whatever the new ones are", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { doodl } = make();
+    doodl.setShapes([rect("a-2", 200, { behavior: "backdrop" })]);
+    doodl.importJSON(file([rect("a", 10), rect("a", 90)]));
+    expect(doodl.getAllShapes().map((s) => [s.id, s.behavior])).toEqual([
+      ["a", undefined],
+      ["a-3", undefined],
+      ["a-2", "backdrop"],
+    ]);
   });
 });
 

@@ -364,9 +364,8 @@ export class Doodl {
    * object back (a host can tell the marks it stored from the ones a user changed).
    */
   private _in(shape: DrawShape): DrawShape {
-    const { pageId, ...bare } = shape;
     const mark = {
-      ...(pageId === undefined ? bare : renameKey(shape, "pageId", HOST_PAGE)),
+      ...(shape.pageId === undefined ? shape : renameKey(shape, "pageId", HOST_PAGE)),
       pageId: MAIN,
     } as DocShape;
     this._hosts.set(mark, shape);
@@ -415,6 +414,29 @@ export class Doodl {
   }
 
   /**
+   * Replace all marks: one host sync, no step. Nothing is lost to a shared id (26.11.1
+   * could save two shapes with one): the first mark keeps it and each later one gets
+   * `<id>-2`, `<id>-3`, ..., past any id of the list. The same list gives the same ids,
+   * so syncing it again changes nothing, and says nothing.
+   */
+  private _sync(marks: DrawShape[]): void {
+    const taken = new Set(marks.map((s) => s.id));
+    const renamed = marks.length - taken.size;
+    const last = new Map<string, number>();
+    const list = !renamed
+      ? marks
+      : marks.map((s) => {
+          let n = (last.get(s.id) ?? 0) + 1;
+          while (n > 1 && taken.has(`${s.id}-${n}`)) n++;
+          last.set(s.id, n);
+          return n > 1 ? { ...s, id: `${s.id}-${n}` } : s;
+        });
+    if (this._doc.setPageShapes(MAIN, list) && renamed) {
+      console.warn(`[Doodl] new ids for ${renamed} shape(s) that shared the id of another`);
+    }
+  }
+
+  /**
    * Load a saved state's shapes: they replace the persisted shapes only, and the
    * temporary ones stay (a loaded shape wins over a temporary one with its id). One
    * host sync: no step, no bounds policy, the `pageId` a shape carries kept as given.
@@ -423,7 +445,7 @@ export class Doodl {
     this._view.remeasureText();
     const ids = new Set(loaded.map((s) => s.id));
     const kept = this._page().filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
-    this._doc.setPageShapes(MAIN, [...loaded.map((s) => this._in(s)), ...kept]);
+    this._sync([...loaded.map((s) => this._in(s)), ...kept]);
   }
 
   /**
@@ -458,7 +480,7 @@ export class Doodl {
     const held = shapes
       .map((shape) => this._enforce(shape, "setShapes - shape rejected:"))
       .filter((s): s is DrawShape => s !== null);
-    this._doc.setPageShapes(MAIN, held.map((s) => this._in(s)));
+    this._sync(held.map((s) => this._in(s)));
   }
 
   /**
@@ -477,7 +499,7 @@ export class Doodl {
       return true;
     });
     const added = shapes.map((s) => this._in({ ...s, behavior: s.behavior ?? behaviorPreset }));
-    this._doc.setPageShapes(MAIN, [...others, ...added]);
+    this._sync([...others, ...added]);
   }
 
   /**
