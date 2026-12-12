@@ -863,9 +863,9 @@ describe("dragging", () => {
       // (Its click still opens the read-only note.)
       await badge(shared.page).click();
       await shared.page.locator(".card").waitFor();
-      expect(await shared.page.locator(".card .actions .primary, .card .actions .quiet").first().textContent()).toMatch(/Close/);
+      expect(await shared.page.locator(".card .head .head-action").textContent()).toMatch(/Close/);
       // Import to edit: the pin comes with the note, and it can be moved there.
-      await shared.page.locator(".card .actions button").first().click();
+      await shared.page.locator(".card .head .head-action").click();
       await shared.page.locator(".import-shared").click();
       await shared.page.waitForTimeout(200);
       expect(await pinOf(shared.page)).toEqual({ dx: 33, dy: -17 });

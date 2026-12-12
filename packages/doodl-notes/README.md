@@ -127,8 +127,11 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    own cursors (nothing of the overlay is over the page: the text cursor over text). At rest the page's own cursors are
    untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
    the pointer. While a note is being written the drawing tool's cursor is over empty page (a press there starts the next mark), `move` over the mark.
-3. Click a note's numbered badge to open it: its comment and status, its colour and Delete (at once, with an "Undo" in
-   the status line for a few seconds). The box has no Done button: **Escape** or **a click outside it** closes it. To
+3. Click a note's numbered badge to open it: its header (grip, colour dot, "Note N", the status, and **Delete** at the
+   right end, in red: at once, with an "Undo" in the status line for a few seconds), its comment and its colours. A long
+   status shortens with an ellipsis (its full text is the tooltip), so it never pushes Delete out; a press on Delete is
+   a click and never moves the box, and the rest of the header drags it. The focus opens on the comment, not on Delete.
+   The box has no Done button: **Escape** or **a click outside it** closes it. To
    move or resize a note's mark use **Select** (pick the mark, then drag it or its handles): that anchors the note to
    what it encloses or touches now, so a note that was not found (or whose page had changed there) is found again once
    its mark is moved or resized, and its status clears. Click the comment (or press Enter on it) to edit it in place: it
@@ -136,7 +139,7 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    Ctrl/⌘+Enter or a click outside the field leaves the edit and keeps the text (while it is edited, the first Escape
    leaves the edit and the next closes the box); a click outside the box does both. Typing is not a step of Undo (the
    field has its own). Colour changes save at once. A note from a share link can be
-   opened and read (its button says Close), not changed. The notes button (the list icon with the count) lists every
+   opened and read (it has Close in the place of Delete), not changed. The notes button (the list icon with the count) lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there). Notes the page cannot find are in that list too. **The list stays open until you close it**: with
    its × button ("Close notes list"), the notes button again, or Esc while the focus is in it. A pick, a click on the
