@@ -28,8 +28,8 @@
  *
  * Adding notes is a session (`adding`): the dock turns into the drawing bar, and the person adds note after note with
  * the same tool and colour, until Done or Esc. Inside it: `drawing` (a draw session, with a core instance) ->
- * `commenting` (the comment field is open; the core instance stays, on its select tool, with the new mark selected, so
- * the mark can be moved and resized and the field follows it) -> back to `drawing` (or `highlighting`). One note is one
+ * `commenting` (the comment field is open; the core instance stays, on the tool that drew the mark, with the new mark
+ * selected, so the mark can be moved and resized and the field follows it) -> back to `drawing` (or `highlighting`). One note is one
  * mark: the stroke that ends (an oval, a box, a pen stroke) adds the note at once, as one step of the history, and opens
  * the comment field for it. The comment is saved as it is typed (not a step: the field has its own undo), and the box
  * has no buttons: Esc, Ctrl/⌘+Enter or a press outside it closes it and the note stays, with whatever comment it has (an
@@ -1491,7 +1491,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /**
    * The note is made, as soon as its mark ends: it is added, saved and recorded as one step of the history, and its
    * comment is asked for beside `box` (viewport px), in a box that saves what is typed as it is typed. A drawing keeps its
-   * mark on the draw session's canvas (`marks`, viewport px), selected with the select tool, so it can be moved or resized
+   * mark on the draw session's canvas (`marks`, viewport px), selected, so it can be moved or resized (by the core, with the drawing tool still on)
    * while the box is open (that is a step of its own), and the box follows it. The tool the person chose is not changed:
    * the next mark is drawn with it.
    */
