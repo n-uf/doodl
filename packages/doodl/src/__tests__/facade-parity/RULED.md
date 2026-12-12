@@ -588,3 +588,14 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
      drag, where undo is refused) now shows none. After the gesture the last step's label is back. Pinned in
      `document/__tests__/gesture-undo.test.ts` ("historyState() during a gesture").
    Changelog: "While a gesture runs (an open polygon, a drag), the history state has no undo or redo label."
+7. **Test gaps of the page-aware review (item 6), no behaviour change.** `facade-parity/doodl-and-root-binding.test.ts`
+   (both engines): `createDoodl` and a root binding on one page, the key arbiter both ways (a key at the root, at the
+   canvas, at the page after a press on each side) and Escape level 2 with each side busy, in either order of the last
+   press. `document/__tests__/input-binder-gaps.test.ts`: unmounting the active view while busy or in vertex editing, then
+   Delete, Ctrl+Z, Escape and a remount; a host sync that moves the edited polygon to another page; `activePageId ===
+   null`. No browser test: jsdom shows all of it (the vertex editing and Escape table across two pages in a real browser
+   is left to the stage 8 React browser suites, which mount two pages of one document).
+
+Changelog lines of this slice, for stage 10's "behaviour changes first" (visible at 6b unless noted): the Delete-after-undo
+line (item 2), the held Delete line (item 4), the touch polygon line (item 5) and the history-state label line (item 6b),
+all above. Items 1 and 3 are internal until the page-aware layer ships (the binder and the view are not on the entry).
