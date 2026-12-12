@@ -22,7 +22,7 @@ import { DocumentCore, reportListenerError } from "./document/document-core";
 import { bindSurfaceKeys } from "./document/key-binding";
 import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
 import type { Doodl, DoodlEvents, DoodlOptions, PingOptions } from "./doodl";
-import { readState, readStateJSON } from "./drivers/state-format";
+import { makeEnvelope, readState, readStateJSON } from "./drivers/state-format";
 import type { ActivationAnimationType } from "./effects/activation-animation";
 import { PageView } from "./page-view";
 import {
@@ -42,12 +42,7 @@ import type {
   ShapeStyle,
   ShapeUpdate,
 } from "./types";
-import {
-  DEFAULT_SHAPE_STYLE,
-  DRAWING_STATE_FORMAT,
-  DRAWING_STATE_VERSION,
-  SHAPE_VERSION,
-} from "./types";
+import { DEFAULT_SHAPE_STYLE } from "./types";
 import type { CanvasDrawTool } from "./tools";
 import type { BoundsPolicy } from "./types/bounds-policy";
 import { isPersisted } from "./types/behavior";
@@ -383,31 +378,18 @@ export class DoodlNext implements DoodlApi {
    * of one id apply in order, and an update cannot change the id or the type.
    */
   updateShapes(updates: ShapeUpdate[]): void {
-    // the marks without the document's page tag (the host's `pageId` stays in HOST_PAGE)
-    const original = new Map(
-      this._page().map((s) => {
-        const { pageId: _p, ...bare } = s;
-        return [s.id, bare as DrawShape] as const;
-      })
-    );
+    const original = new Map<string, DrawShape>(this._page().map((s) => [s.id, s]));
     const next = new Map<string, DrawShape>();
     const ctx = this._view.getMeasureContext();
     for (const { id, updates: patch } of updates) {
       const base = next.get(id) ?? original.get(id);
       if (!base) continue;
-      let shape = { ...base, ...patch, id, type: base.type } as DrawShape;
-      if (hasOwnPageId(patch)) {
-        // a `pageId` in an update is the host's own field: it goes to HOST_PAGE, as on the
-        // way in, and a new one is a change of the mark (a step, shapesChange, stateChange)
-        const pageId = (patch as { pageId?: unknown }).pageId;
-        const { pageId: _p, ...kept } = shape as DrawShape & HostPage;
-        if (!Object.is((base as HostPage)[HOST_PAGE], pageId)) {
-          const { [HOST_PAGE]: _was, ...rest } = kept;
-          shape = (pageId === undefined ? rest : { ...rest, [HOST_PAGE]: pageId }) as DrawShape;
-        } else {
-          shape = kept as DrawShape;
-        }
-      }
+      // a `pageId` in an update is the host's own field: it goes to HOST_PAGE, as on the
+      // way in (`undefined` there is no `pageId`), and a new one is a change of the mark (a
+      // step, shapesChange, stateChange)
+      const { pageId, ...fields } = patch;
+      const hostPage = hasOwnPageId(patch) ? { [HOST_PAGE]: pageId } : {};
+      let shape = { ...base, ...fields, ...hostPage, id, type: base.type } as DrawShape;
       if (
         JSON.stringify(getShapeBounds(shape, ctx)) !== JSON.stringify(getShapeBounds(base, ctx))
       ) {
@@ -419,14 +401,13 @@ export class DoodlNext implements DoodlApi {
       shape = this._view.readShapeText(shape, base);
       next.set(id, shape);
     }
-    const changed = [...next.values()].filter(
-      (s) => JSON.stringify(s) !== JSON.stringify(original.get(s.id))
-    );
-    if (changed.length === 0) return;
+    // (a transaction that changes nothing is no step and fires nothing)
     this._doc.transact(
       "Update",
       (tx) => {
-        for (const s of changed) tx.update(s, MAIN);
+        for (const [id, s] of next) {
+          if (JSON.stringify(s) !== JSON.stringify(original.get(id))) tx.update(s, MAIN);
+        }
       },
       { origin: "host", bypassReadOnly: true }
     );
@@ -635,13 +616,7 @@ export class DoodlNext implements DoodlApi {
   /** Get the drawing as a `doodl.state` document (persisted shapes only). */
   getState(): DrawingState {
     const now = new Date().toISOString();
-    return {
-      format: DRAWING_STATE_FORMAT,
-      version: DRAWING_STATE_VERSION,
-      shapeVersion: SHAPE_VERSION,
-      shapes: this.getShapes(),
-      metadata: { createdAt: now, modifiedAt: now },
-    };
+    return makeEnvelope(this.getShapes(), { createdAt: now, modifiedAt: now });
   }
 
   /**
