@@ -91,19 +91,23 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    focus moves to it. Draw one mark: a pen stroke, an oval or a box. A colour you pick carries across Pen, Oval and Box;
    Highlight keeps its own (yellow to begin with), and switching to it and back restores both. The next session starts
    with the tool and colours you left (the last tool that adds a note, when the last one was Select).
-2. The mark is the note: the comment box opens as soon as the stroke ends, and the mark is **selected at once**, with
-   its handles, so it can be moved (drag it) or resized (drag a handle) before you add the note; the comment box follows
-   it, and so does the pin. Keys typed right after the mouse-up go into the comment, with no tool switching. Type a comment and press "Add note" (the
-   main button, on the right; or Ctrl/Cmd+Enter), and you are back to drawing the next one, with the same tool and
-   colour: no need to touch the dock between notes. You can also go on without it: while a comment box is open, a press
-   on the page outside the mark and its handles starts the next mark at once (and, with Highlight, so does selecting
-   more text). That one gesture adds the note before it as it is, with what you typed so far (an empty comment too: it
-   shows as "(no comment)" in the list, the note's box and the agent brief), as one step of Undo, and draws the next
-   mark. A tool picked meanwhile (in the dock, or with V, H, B, O or P when the focus is not in the comment field) is the
-   tool of that next mark, and the box stays open: Select makes a press on empty page start nothing, and Highlight makes
-   the next selection of text the next note. Dragging the mark or its handles still moves or resizes it, and a click in the box edits. "Discard" (on the left; or Escape) drops the mark. **Done**, the
-   toggle key, or Escape while no comment box is open, ends the session (Done and the toggle key keep a comment that was
-   typed, and drop an empty one); Escape steps back one level at a time (the comment box, then the session). In
+2. The mark is the note: **the note is added as soon as the stroke ends** (one step of Undo, "add note N"), and its comment
+   box opens beside it. The mark is **selected at once**, with its handles, so it can be moved (drag it) or resized (drag
+   a handle) while the box is open; the comment box follows it, and so does the pin. Keys typed right after the mouse-up
+   go into the comment, with no tool switching. **The box has no buttons**: what you type is saved as you type (a moment
+   after the last key, and at once when the box closes or the page is left), and the field's own Ctrl/Cmd+Z undoes the
+   text, which is saved too. Typing is not a step of the history: one Undo takes the note back, with its mark and what
+   was typed in it, and Redo brings both back. The box closes, and the note stays (an empty comment too: it shows as
+   "(no comment)" in the list, the note's box and the agent brief), with **Escape**, **Ctrl/Cmd+Enter**, or **a click
+   outside it** (a click in the dock, in the box, on the mark or on its handles is not outside). Closing puts you back to
+   drawing the next one, with the same tool and colour: no need to touch the dock between notes. With a drawing tool, a
+   press on the page outside the mark and its handles that is let go without a drag (about 4 px) only closes the box and
+   draws nothing; a press that drags starts the next mark with that very gesture (and, with Highlight, selecting more
+   text starts the next note). A tool picked meanwhile (in the dock, or with V, H, B, O or P when the focus is not in the
+   comment field) is the tool of that next mark, and the box stays open: with Select a press on empty page closes the box
+   and starts nothing, and with Highlight the page gets the click, and the next selection of text is the next note.
+   **Done**, the toggle key, or Escape while no comment box is open, ends the session (the notes stay, with what was typed
+   in them); Escape steps back one level at a time (the comment box, then the session). In
    Highlight, the mouse-up that makes a note also takes the click that follows it, so a link or a card under the
    selection does not fire. One note is one mark; a notes file with several marks in a note still loads and is drawn.
    **Select** is for the notes already there: with it on, click a note's mark to select it (a click on empty page does
@@ -114,21 +118,24 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    is anchored where its mark is when you let go, so it is found there again, and a change survives a reload. Escape
    deselects (a second Escape ends the session). While nothing is being added the marks never take a click: the page
    gets it. While notes are being added (also with a comment box open) a press on the page is the overlay's: with a
-   drawing tool it draws (and adds the open note), with Select it does nothing; the page is usable between sessions.
-   With Highlight the page gets the presses, as text is selected on it.
+   drawing tool it draws (and closes the open note's box), with Select it does nothing (but close the box); the page is
+   usable between sessions. With Highlight the page gets the presses, as text is selected on it (a press there closes
+   the open note's box too).
    **The cursor** says what a press would do. With Select: the arrow over empty page (the canvas covers it), `move` over
    a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is
    moved (a resize keeps its handle's) and the pointer over a pin. Pen: a small ring (dark, with a white halo, its centre where the ink starts). Box and Oval: the crosshair. Highlight: the page's
    own cursors (nothing of the overlay is over the page: the text cursor over text). At rest the page's own cursors are
    untouched; a pin you can drag is `grab`, the dock's grips are `grab` (then `grabbing` while dragged) and its buttons
    the pointer. While a note is being written the drawing tool's cursor is over empty page (a press there starts the next mark), `move` over the mark.
-3. Click a note's numbered badge to open it: its comment and status, its colour, Delete (at once, with an "Undo" in
-   the status line for a few seconds), **Adjust mark** and Done (Escape). Adjust mark closes the box and starts Select
-   with that note's mark selected (its box opens from its pin, as with any selected mark); Done or Escape ends it. Moving or resizing the mark anchors the
-   note to what it encloses or touches now, and so does Done when the mark was left where it was, if the note was not
-   found (or the page had changed there): the status clears when that works, and the note is found again. Click the comment (or press Enter on it) to edit it in place:
-   it becomes a field that grows with the text, with small Cancel (Escape) and Save buttons in its corner; Ctrl/⌘+Enter
-   saves, Escape or Cancel drops the edit, and Done saves what you typed and closes. Colour changes save at once. A note from a share link can be
+3. Click a note's numbered badge to open it: its comment and status, its colour and Delete (at once, with an "Undo" in
+   the status line for a few seconds). The box has no Done button: **Escape** or **a click outside it** closes it. To
+   move or resize a note's mark use **Select** (pick the mark, then drag it or its handles): that anchors the note to
+   what it encloses or touches now, so a note that was not found (or whose page had changed there) is found again once
+   its mark is moved or resized, and its status clears. Click the comment (or press Enter on it) to edit it in place: it
+   becomes a field that grows with the text and, as in a new note's box, saves as you type, with no buttons. Escape,
+   Ctrl/⌘+Enter or a click outside the field leaves the edit and keeps the text (while it is edited, the first Escape
+   leaves the edit and the next closes the box); a click outside the box does both. Typing is not a step of Undo (the
+   field has its own). Colour changes save at once. A note from a share link can be
    opened and read (its button says Close), not changed. The notes button (the list icon with the count) lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there). Notes the page cannot find are in that list too. **The list stays open until you close it**: with
@@ -164,11 +171,14 @@ starting a note) hides it for good on that origin.
 adding bar (before Done). Each is greyed (`aria-disabled`) when there is nothing to undo or redo, and named for the step
 it acts on, as its tooltip and accessible name: "Undo: delete note 3", "Redo: add note 4". A screen reader is told what
 was done ("Undid: delete note 3", "Redid: add note 4"). One step each for: add a note, delete a note, delete all notes
-(the "Undo" in the message after a deletion is this same step), edit a comment, change a colour, move a pin, move or
-resize a mark, move text, resize text, anchor a note again (Adjust mark on a note that was not found), and import notes. Each step updates what
-is saved and what is open (the box, the list, the pins, the marks). The history is **per visit**: it is in memory, and
-starts empty on a reload and when a single-page app changes the path. Undo and redo work while the notes are at rest
-(not while a comment is being written or edited, or the import panel is open).
+(the "Undo" in the message after a deletion is this same step), edit a note's text on the page, change a colour, move a
+pin, move or resize a mark (which also anchors a note that was not found again), move text, resize text, and import
+notes. **Typing in a comment is not a step**: the field has its own undo (Ctrl/⌘+Z, saved as you type), the add of a note
+takes what was typed in it with it, and undoing or redoing another step (a colour, a move) never brings an old text
+back to a note that is still there; redoing an add or undoing a delete brings the note back with its latest text. Each
+step updates what is saved and what is open (the box, the list, the pins, the marks). The history is **per visit**: it
+is in memory, and starts empty on a reload and when a single-page app changes the path. Undo and redo work while the
+notes are at rest (not while a comment box is open or a text is edited, or the import panel is open).
 
 Keys: **Ctrl/⌘+Z** undoes, **Shift+Ctrl/⌘+Z** redoes, and **Ctrl+Y** redoes where that is not a Mac. They follow the
 same rule as every other key of the overlay: while an adding session is on they act when the focus is the overlay's or

@@ -131,7 +131,7 @@ for (const dpr of [1, 2]) {
     async function save(page: Page, comment: string): Promise<void> {
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await endSession(page);
     }
 
@@ -157,7 +157,7 @@ for (const dpr of [1, 2]) {
       await page.keyboard.type("!");
       await page.keyboard.press("Backspace");
       expect(await field.inputValue()).toBe("Make this blue");
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await endSession(page);
 
       const saved = await notes(page);
@@ -458,7 +458,7 @@ for (const dpr of [1, 2]) {
       await close();
     });
 
-    it("opens the comment box as soon as the mark is drawn, and Discard and Esc drop the mark (back to drawing), Done and Esc leave without a note", async () => {
+    it("adds the note as soon as the mark is drawn, in a box with no buttons: Esc closes it and keeps the note (empty too), the next Esc and Done leave the session", async () => {
       const { page, errors } = await open();
       const stroke = async () => {
         await page.mouse.move(300, 300);
@@ -469,36 +469,47 @@ for (const dpr of [1, 2]) {
       await startDrawing(page);
       await stroke();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
-      // Discard (on the left, quiet) in the comment box: the mark goes.
-      // The dismiss is the quiet button on the left, the main action the filled one on the right, each with its shortcut.
-      const buttons = page.locator(".comment .actions button");
-      expect(await buttons.evaluateAll((all) => all.map((b) => [b.className, b.textContent]))).toEqual([
-        ["quiet", "DiscardEsc"],
-        ["primary", expect.stringMatching(/^Add note(⌘↵|Ctrl\+Enter)$/)],
-      ]);
-      await buttons.first().click();
-      // The session goes on, ready for the next mark.
+      // The note exists already, with no comment; the box is a header and the field, with no button (not Discard, not Add note).
+      expect(await notes(page)).toHaveLength(1);
+      expect((await notes(page))[0]!.comment).toBe("");
+      expect(await page.locator(".comment button").count()).toBe(0);
+      expect(await page.locator(".comment .head").textContent()).toBe("Note 1");
+      // Esc in the comment box closes it: the note stays, and the session goes on, ready for the next mark.
+      await page.keyboard.press("Escape");
       expect(await state(page)).toBe("drawing");
       expect(await page.locator(".comment").count()).toBe(0);
-      expect(await page.locator(".note").count()).toBe(0);
+      expect(await page.locator(".note").count()).toBe(1);
+      expect(await notes(page)).toHaveLength(1);
 
-      // Esc in the comment box does the same.
+      // Ctrl+Enter closes the box too.
       await stroke();
       await page.waitForFunction(() => window.overlay?.state === "commenting");
-      await page.keyboard.press("Escape");
+      expect(await notes(page)).toHaveLength(2);
+      await page.keyboard.press("Control+Enter");
       expect(await state(page)).toBe("drawing");
-      expect(await page.locator(".note").count()).toBe(0);
+      expect(await page.locator(".comment").count()).toBe(0);
+      expect(await notes(page)).toHaveLength(2);
 
-      // Another Esc leaves the session.
+      // Another Esc leaves the session, and the notes stay.
       await page.keyboard.press("Escape");
       expect(await state(page)).toBe("idle");
+      expect(await notes(page)).toHaveLength(2);
 
-      // Done in the dock, before any mark.
+      // Done in the dock, before any mark, adds nothing.
       await startDrawing(page);
       await page.locator('.dock button[data-action="done"]').click();
       expect(await state(page)).toBe("idle");
       expect(await page.locator("canvas.draw").count()).toBe(0);
-      expect(await notes(page)).toHaveLength(0);
+      expect(await notes(page)).toHaveLength(2);
+
+      // Done with the box open keeps the note, and what was typed in it.
+      await startDrawing(page);
+      await stroke();
+      await page.waitForFunction(() => window.overlay?.state === "commenting");
+      await page.keyboard.type("Typed, then Done");
+      await page.locator('.dock button[data-action="done"]').click();
+      expect(await state(page)).toBe("idle");
+      expect((await notes(page)).map((note) => note.comment)).toEqual(["", "", "Typed, then Done"]);
       expect(errors).toEqual([]);
     });
 

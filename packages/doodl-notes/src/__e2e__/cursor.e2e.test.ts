@@ -115,7 +115,7 @@ describe("the cursor of every tool and state", () => {
     await drawBox(page, corners);
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill("A note");
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");

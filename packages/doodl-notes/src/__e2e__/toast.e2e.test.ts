@@ -83,7 +83,7 @@ describe("status messages go away on their own", () => {
     await page.mouse.up();
     await waitState(page, "commenting");
     await page.locator(".comment textarea").fill(comment);
-    await page.locator('.comment button[type="submit"]').click();
+    await page.keyboard.press("Control+Enter");
     await waitState(page, "drawing");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
