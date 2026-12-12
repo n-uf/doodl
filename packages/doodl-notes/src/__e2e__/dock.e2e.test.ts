@@ -431,7 +431,9 @@ describe("the dock and the adding session", () => {
     const dock = page.getByRole("toolbar", { name: "Notes" });
     expect(await dock.count()).toBe(1);
     // The idle dock is icons only: every control has its name as the accessible name (and the tooltip).
-    expect(await page.locator(".launcher").textContent()).toBe("");
+    // (Its only text is the key tip, which is hidden from a screen reader.)
+    expect(await page.locator(".launcher").textContent()).toMatch(/^(Alt\+Shift\+D|⌥⇧D)$/);
+    expect(await page.locator(".launcher .key").getAttribute("aria-hidden")).toBe("true");
     expect(await dock.getByRole("button", { name: "Add note", exact: true }).count()).toBe(1);
     // (The key is written under the icon, so the tooltip keeps the name only: see key-tips.e2e.test.ts.)
     expect(await page.locator(".launcher").getAttribute("title")).toBe("Add note");
@@ -755,7 +757,8 @@ describe("the dock and the adding session", () => {
         if (selector === ".copy") expect(width, "copy width").toBeGreaterThanOrEqual(50);
         expect(height, `${selector} height`).toBeLessThanOrEqual(36);
       }
-      expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(34);
+      // (30 px with the key tips, which shrink the row of controls to make room for them; 34 px without.)
+      expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(30);
       await page.locator(".dock .grip").focus();
       for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".show-text", ".share", ".copy", ".handoff"]) {
         const ring = await page.evaluate(() => {
