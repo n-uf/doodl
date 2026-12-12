@@ -30,11 +30,10 @@ Dependencies point one way: an add-on knows the base's types, and the base never
 
 | | |
 | --- | --- |
-| Notes | `getNotes`, `onNotes` (what changed), `applyNotes` (put in, take out), `path`, `onPath` |
+| Notes | `getNotes`, `onNotes` (what changed), `applyNotes((notes) => ({ put, remove }))` (put in, take out: see below), `path`, `onPath` |
 | Place in the dock | `setButton` (one button: an icon, a text or both), `setMenu` (items in the menu) |
 | A panel | `openPanel({ title, content, styles })` (one at a time, above the dock; the base draws the frame, moves it, and handles Esc and the focus) |
 | Talking | `notify` (the message line), `copy` |
-| Timing | `whenQuiet` (not under a mark being dragged) |
 | Links | `linkPayload`: the payload of `#doodl-<name>=…`. The base reads it when it mounts and takes it off the address when that add-on is put on. With no such add-on the fragment stays: it may be the site's own |
 
 Data goes in and the base draws: an add-on gets no element of the overlay. It does not get the shadow root, the draw
@@ -49,6 +48,14 @@ the base draws, at most 50, once a frame; `findPlace`), small discs for people o
 that add-on uses them, so until it lands the public types do not name them.
 
 A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
+
+**A change is made when it goes in.** `applyNotes` takes a function. The base calls it once, when no mouse button is down, with
+the notes as they are then, and puts in what it returns. So an add-on cannot replace a mark under the pointer, nor undo
+what the person just did by putting in a copy it made before. (There were two calls, the change and "when the button is
+up", and an add-on that forgot the second, or copied a note before it, did just that.) Calls run in order, so a second one sees
+what the first put in: that is how an add-on learns that a note did not fit or cannot be drawn. A note that is put in
+**replaces the whole note**: when two people change one note at the same time, one its text and the other its place, the
+last one put in wins with both.
 
 **Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment
 from elsewhere is shown in an open box, also over what was typed and saved there before. Only what is typed and not saved

@@ -62,7 +62,7 @@ it("the box of a new note takes what someone else writes in it, and nothing is l
   const { page, errors } = await drawn();
   /** The note comes from elsewhere with this changed, as another browser sends it. */
   const sent = (change: { comment: string; color?: string }) =>
-    page.evaluate((change) => (window as any).host.applyNotes({ put: [JSON.parse(JSON.stringify({ ...(window as any).host.getNotes()[0], ...change }))] }), change);
+    page.evaluate((change) => (window as any).host.applyNotes(([first]: any[]) => ({ put: [{ ...first, ...change }] })), change);
   const comment = () => page.evaluate(() => (window as any).host.getNotes()[0].comment as string);
   const field = page.locator(".comment textarea");
   const message = page.locator(".toast .msg");
@@ -141,10 +141,7 @@ it("hold the modifier for Select, and a change from elsewhere: a mark in the han
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + 20, at.y + 10, { steps: 4 });
-  await page.evaluate(() => {
-    const { host } = window as any;
-    host.whenQuiet(() => host.applyNotes({ put: [{ ...JSON.parse(JSON.stringify(host.getNotes()[0])), color: "#0000aa" }] }));
-  });
+  await page.evaluate(() => (window as any).host.applyNotes(([first]: any[]) => ({ put: [{ ...first, color: "#0000aa" }] })));
   expect((await note()).color).toBe(was.color);
   await page.mouse.move(at.x + 40, at.y + 20, { steps: 4 });
   await page.mouse.up();
@@ -162,10 +159,7 @@ it("hold the modifier for Select, and a change from elsewhere: a mark in the han
   await page.waitForFunction(() => (window as any).overlay.state === "commenting");
   await page.keyboard.down(mod);
   await pressed("select");
-  await page.evaluate(() => {
-    const { host } = window as any;
-    host.applyNotes({ remove: [host.getNotes().at(-1).id] });
-  });
+  await page.evaluate(() => (window as any).host.applyNotes((notes: any[]) => ({ remove: [notes.at(-1).id] })));
   await page.waitForFunction(() => (window as any).overlay.state === "drawing");
   await page.keyboard.up(mod);
   await pressed("rect");
@@ -181,10 +175,7 @@ for (const tool of ["freehand", "rect", "ellipse"]) {
     const colors = () => page.evaluate(() => (window as any).host.getNotes().map((note: any) => note.color) as string[]);
     const pin = async () => (await page.locator(".badge").first().boundingBox())!;
     const recolor = (color: string) =>
-      page.evaluate((color) => {
-        const { host } = window as any;
-        host.whenQuiet(() => host.applyNotes({ put: [{ ...JSON.parse(JSON.stringify(host.getNotes()[0])), color }] }));
-      }, color);
+      page.evaluate((color) => (window as any).host.applyNotes(([first]: any[]) => ({ put: [{ ...first, color }] })), color);
     /** The mark is in the hand, the box is open, and the tool is still the one that drew it. */
     const inHand = async (): Promise<void> => {
       expect(await page.evaluate(() => (window as any).overlay.state)).toBe("commenting");
@@ -230,6 +221,55 @@ for (const tool of ["freehand", "rect", "ellipse"]) {
     await page.mouse.up();
     await expect.poll(async () => (await colors()).length).toBe(2);
     await inHand();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+}
+
+for (const [how, where] of [
+  ["with its box open", "box"],
+  ["selected with Select, with no box", "select"],
+  ["selected, dragged by the inside of its frame, in a window that lost the focus", "blur"],
+] as const) {
+  it(`a note deleted elsewhere in the middle of a drag goes, mark and all, and the person is told (${how})`, async () => {
+    const { page, errors } = await drawn();
+    const target = (await page.locator('[data-testid="free-cta"]').boundingBox())!;
+    // (The line at the top, off its middle, where a handle is.)
+    const at = { x: target.x + target.width / 4, y: target.y - 12 };
+    if (where !== "box") {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+      await page.locator('.dock [data-tool="select"]').click();
+    }
+    if (where === "blur") {
+      await page.mouse.click(at.x, at.y);
+      at.y = target.y + target.height / 2;
+    }
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 20, at.y + 10, { steps: 4 });
+    // (Who looks at another window with the button down may never be told of its release, so a change waits no longer.)
+    if (where === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.evaluate(() => (window as any).host.applyNotes((notes: any[]) => ({ remove: [notes[0].id] })));
+    const count = () => page.evaluate(() => (window as any).host.getNotes().length as number);
+    expect(await count()).toBe(where === "blur" ? 0 : 1);
+    await page.mouse.move(at.x + 40, at.y + 20, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(count).toBe(0);
+    expect(await page.locator(".toast").isVisible()).toBe(true);
+    expect(await page.locator(".toast .msg").textContent()).toBe(`The note you had ${where === "box" ? "open" : "selected"} was deleted elsewhere.`);
+
+    // Nothing of the mark is left on any canvas, and the session goes on.
+    const painted = () =>
+      page.evaluate(() =>
+        [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll("canvas")].some((canvas) => {
+          const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+          return data.some((value, i) => i % 4 === 3 && value > 64);
+        }),
+      );
+    await expect.poll(painted).toBe(false);
+    expect(await page.locator(".badge").count()).toBe(0);
+    expect(await page.evaluate(() => (window as any).overlay.state)).toBe("drawing");
     expect(errors).toEqual([]);
     await page.close();
   });
