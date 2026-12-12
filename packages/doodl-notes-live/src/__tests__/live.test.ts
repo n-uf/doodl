@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { live } from "../index";
 import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
+import type { RoomKey } from "../room";
 import { Network, Tab, note } from "./page";
 
 let net: Network;
@@ -19,11 +20,19 @@ afterEach(() => {
 });
 
 const tick = setTimeout;
+/** Keys, hashes and signatures are made outside the made-up clock: this many are under way. */
+let busy = 0;
+for (const name of ["digest", "generateKey", "exportKey", "importKey", "sign", "verify"] as const) {
+  const made = (crypto.subtle[name] as (...args: unknown[]) => Promise<unknown>).bind(crypto.subtle);
+  Object.defineProperty(crypto.subtle, name, { configurable: true, value: (...args: unknown[]) => (busy++, made(...args).finally(() => busy--)) });
+}
+const quiet = async (): Promise<void> => {
+  for (let still = 0; still < 5; still = busy ? 0 : still + 1) await new Promise((done) => tick(done, 0));
+};
 const settle = async (ms = 300): Promise<void> => {
-  // (A hash is made outside the made-up clock.)
-  await new Promise((done) => tick(done, 10));
+  await quiet();
   await vi.advanceTimersByTimeAsync(ms);
-  await new Promise((done) => tick(done, 10));
+  await quiet();
 };
 const tab = (name: string): Tab => {
   const made = new Tab(name);
@@ -41,6 +50,14 @@ const people = (of: Tab): (string | null)[] => {
   if (!of.panel) of.press();
   return [...of.panel!.content.querySelectorAll("li")].map((row) => row.querySelector("input")?.value ?? row.querySelector(".live-name")!.textContent);
 };
+
+/** What the list says of someone. */
+const about = (of: Tab, name: string): string | null | undefined => {
+  people(of);
+  return [...of.panel!.content.querySelectorAll("li")].find((row) => row.querySelector(".live-name")!.textContent === name)?.querySelector(".live-note")!.textContent;
+};
+const keyOf = (link: string): RoomKey => readInvite(link.split("#doodl-live=")[1])!.key;
+const said = (id: string, over: object = {}) => ({ id, name: id, color: 1, host: false, since: 5, away: false, ...over });
 
 /** One person with two notes on /a starts a session, and another joins. */
 async function two(): Promise<{ ann: Tab; bob: Tab; link: string }> {
@@ -80,12 +97,110 @@ describe("before a session", () => {
     expect(net.asked).toBe(asked + 1);
   });
 
-  it("starting one says the same", () => {
+  it("starting one says the same, and what else the others see", () => {
     const ann = tab("ann");
     load(ann);
     ann.press();
     expect(ann.panel!.content.textContent).toContain("see your IP address");
+    expect(ann.panel!.content.textContent).toContain("pointers and clicks, and who has the page in front of them");
     expect(net.asked).toBe(0);
+  });
+
+  it("an invitation that was not answered is still there after a reload, until Join or Not now", async () => {
+    const { link } = await two();
+    const cat = tab("cat");
+    load(cat, "/a", link);
+    load(cat);
+    expect(cat.panel!.content.textContent).toContain("ann invites you");
+    cat.pick("Not now");
+    load(cat);
+    expect(cat.panel).toBeUndefined();
+    expect(cat.button!.text).toBe("Live");
+    await join(cat, link);
+    cat.pick("Leave");
+    load(cat);
+    expect(cat.panel).toBeUndefined();
+  });
+});
+
+describe("what stays in the browser", () => {
+  const kept = (of: Tab): string[] => [of.session, of.local].map((store) => JSON.stringify([...store]));
+
+  it("the link's key is only with the tab, and after Leave neither it nor the host's own key is anywhere", async () => {
+    const { ann, bob, link } = await two();
+    const { id, key } = keyOf(link);
+    const { secret } = JSON.parse(ann.session.get(SESSION_KEY)!) as { secret: string };
+    for (const each of [ann, bob]) {
+      expect(kept(each)[0]).toContain(key);
+      expect(kept(each)[1]).not.toContain(key);
+    }
+    expect(kept(ann)[1]).toContain(secret);
+    people(ann);
+    ann.pick("Leave");
+    await settle();
+    expect(kept(ann).join("")).not.toContain(key);
+    expect(kept(ann).join("")).not.toContain(secret);
+    expect(kept(ann)[1]).toContain(id);
+    // They come back by the link as who they were, and like anyone else: nobody can be removed without that key.
+    await join(ann, link);
+    expect(people(bob)).toEqual(["bob", "ann"]);
+    expect(about(bob, "ann")).toBe("");
+    expect(ann.panel!.content.querySelector(".live-remove")).toBeNull();
+  });
+});
+
+describe("who is there", () => {
+  it("someone whose browser does not say who they are is in the list and counted, and the host can leave them behind", async () => {
+    const { ann, bob, link } = await two();
+    const eve = net.stranger("eve", keyOf(link));
+    await settle();
+    expect(eve.heard.some(({ entries }) => Array.isArray(entries) && entries.length === 2)).toBe(true);
+    expect(people(ann)).toEqual(["ann", "bob", "Someone"]);
+    expect(people(bob)).toEqual(["bob", "ann", "Someone"]);
+    expect(ann.button!.label).toContain("3 people");
+    ann.run(() => ann.panel!.content.querySelector<HTMLElement>('[aria-label="Remove Someone"]')!.click());
+    await settle(1500);
+    expect(people(ann)).toEqual(["ann", "bob"]);
+    expect(people(bob)).toEqual(["bob", "ann"]);
+    expect(eve.heard.some((message) => "move" in message)).toBe(false);
+  });
+
+  it("alone with one person, that one too", async () => {
+    const { ann, bob, link } = await two();
+    bob.pick("Leave");
+    net.stranger("eve", keyOf(link));
+    await settle();
+    expect(people(ann)).toEqual(["ann", "Someone"]);
+    expect(ann.button!.label).toContain("2 people");
+  });
+
+  it("only the host is shown as the host, also when someone takes their name and sends on their proof", async () => {
+    const { ann, bob, link } = await two();
+    await settle();
+    expect(about(bob, "ann")).toBe("Host");
+    const eve = net.stranger("eve", keyOf(link), { v: 1, me: said("eve", { name: "Ann", host: true, since: 0 }), entries: [] });
+    await settle();
+    const proof = eve.heard.find(({ host }) => host !== undefined)!.host;
+    for (const host of [proof, true, {}]) eve.say({ v: 1, host });
+    await settle();
+    // (The real one was there first, whatever the other says.)
+    expect(people(bob)).toEqual(["bob", "ann", "Ann 2"]);
+    expect([about(bob, "ann"), about(bob, "Ann 2")]).toEqual(["Host", ""]);
+    expect(people(ann)).toEqual(["ann", "bob", "Ann 2"]);
+    eve.say({ v: 1, me: said("eve", { name: "Host" }) });
+    expect(people(bob)).toEqual(["bob", "ann", "Guest"]);
+  });
+
+  it("someone who says they are a person who is reconnecting, under another name, does not take their place unseen", async () => {
+    const { ann, bob, link } = await two();
+    const { id } = (JSON.parse(bob.session.get(SESSION_KEY)!) as { me: { id: string } }).me;
+    people(ann);
+    ann.press();
+    bob.close();
+    net.stranger("eve", keyOf(link), { v: 1, me: said(id, { name: "Eve" }), entries: [] });
+    await settle(600);
+    expect(ann.said.at(-1)).toBe("Eve joined.");
+    expect(people(ann)).toEqual(["ann", "bob", "Eve"]);
   });
 });
 
@@ -154,6 +269,50 @@ describe("the person's own notes", () => {
     expect(bob.said.at(-1)).toContain("copies");
     // The copy is theirs alone.
     expect(ann.comments()).toEqual({ one: "ann's", two: "2" });
+  });
+
+  it("their own version is kept too when a newcomer greets them before the one who has a later version", async () => {
+    const { ann, bob, link } = await two();
+    bob.pick("Leave");
+    bob.edit({ put: [note("one", "bob's one"), note("two", "bob's two")] });
+    for (const comment of ["a", "b", "c", "ann's"]) ann.edit({ put: [note("one", comment), note("two", comment)] });
+    ann.edit({ remove: ["two"] });
+    await settle();
+    net.cut("ann");
+    net.stranger("cat", keyOf(link), { v: 1, me: said("cat"), entries: [] });
+    await join(bob, link);
+    expect(bob.said.at(-1)).toContain("is in the live session now");
+    net.heal("ann");
+    await settle();
+    expect(bob.comments().one).toBe("ann's");
+    expect(Object.values(bob.comments()).sort()).toEqual(["ann's", "bob's one", "bob's two"]);
+    expect(bob.said.join()).toContain("copies");
+    // (And that was for the greeting: a later change of Ann's makes no copy.)
+    ann.edit({ put: [note("one", "ann's again")] });
+    await settle();
+    expect(Object.values(bob.comments()).sort()).toEqual(["ann's again", "bob's one", "bob's two"]);
+  });
+
+  it("the host's copies are theirs alone, also after a reload, and they are told when other notes of theirs go in", async () => {
+    const { ann, bob, link } = await two();
+    ann.close();
+    ann.session.clear();
+    ann.notes.set("/a", [note("one", "ann's own"), note("two", "2")]);
+    for (const comment of ["a", "bob's"]) bob.edit({ put: [note("one", comment)] });
+    await settle(9000);
+    await join(ann, link);
+    expect(Object.values(ann.comments()).sort()).toEqual(["2", "ann's own", "bob's"]);
+    ann.notes.set("/a", [...ann.here(), note("new", "new")]);
+    ann.said.length = 0;
+    load(ann);
+    await settle();
+    expect(bob.comments()).toEqual({ one: "bob's", two: "2", new: "new" });
+    expect(ann.said.join()).toContain("is in the live session now");
+    // Changing the copy is sharing it, as with any note.
+    const copy = ann.here().find(({ comment }) => comment === "ann's own")!;
+    ann.edit({ put: [{ ...copy, comment: "for all" }] });
+    await settle();
+    expect(Object.values(bob.comments())).toContain("for all");
   });
 
   it("the host who comes back when nobody is there still has the session's notes for who comes next", async () => {
@@ -243,7 +402,7 @@ describe("removing someone", () => {
     load(bob, "/a", link);
     bob.pick("Join");
     await settle();
-    expect(bob.said.at(-1)).toContain("has a new link");
+    expect(bob.said.at(-1)).toContain("Ask the host for it");
     expect(bob.button!.text).toBe("Live");
     expect(people(ann)).toEqual(["ann", "cat"]);
     // The new link works, and the host can do it again, also after a reload.
@@ -271,7 +430,7 @@ describe("removing someone", () => {
     await settle(1500);
     load(cat);
     await settle();
-    expect(cat.said.at(-1)).toContain("has a new link");
+    expect(cat.said.at(-1)).toContain("Ask the host for it");
     expect(cat.button!.text).toBe("Live");
     people(ann);
     ann.pick("Copy link");

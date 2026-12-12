@@ -24,6 +24,11 @@ export interface Room {
   /** To everyone, or to one. */
   send(data: unknown, to?: string): void;
   leave(): void;
+  /**
+   * What the others get as `from` for this browser. The host's browser signs it, so that no other can say it is the
+   * host's. Without it everything works, and nobody is shown as the host.
+   */
+  self?(): Promise<string>;
 }
 
 export type Connect = (key: RoomKey, events: RoomEvents) => Room | Promise<Room>;
@@ -78,5 +83,6 @@ export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey
     // (A peer that left while it was sent to: it gets everything when it is back.)
     send: (data, to) => void notes.send(JSON.stringify(data), to ? { target: to } : {}).catch(() => undefined),
     leave: () => void room.leave().catch(() => undefined),
+    self: async () => (await room.getSelf()).peerId,
   };
 }

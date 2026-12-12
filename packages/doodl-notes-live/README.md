@@ -16,9 +16,9 @@ overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[
 1. **Live** in the dock asks for a name ("Host" is suggested). **Start and copy link** shares the notes of the page.
 2. Whoever opens the link sees who invites them and what happens, gives a name, and presses **Join** or **Not now**.
    Nothing connects before Join.
-3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer and their presses.
-   Someone who gives no name is "Guest 1", "Guest 2" and so on.
-4. The dock shows who is there. A click on it opens the list: change your name, go to where someone points, copy the link
+3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer, their clicks and
+   whether they have the page in front of them. Someone who gives no name is "Guest 1", "Guest 2" and so on.
+4. The dock shows who is there: everyone who gets the notes, also a browser that does not say whose it is ("Someone"). A click on it opens the list: change your name, go to where someone points, copy the link
    again, or **Leave**. The notes stay on the page.
 
 **Removing someone.** Whoever started the session sees **Remove** next to each of the others. The rest move to a new
@@ -29,8 +29,13 @@ instead, where people who still use it can meet each other. What the one who was
 them, and their notes stay in the session. Nobody else can do it in the host's name: the host's browser signs it, and the
 others check that against the link.
 
-The browser remembers a session, with its link and the host's key, in the site's storage, so that a reload or the link
-goes back in. A week after the last change that is deleted, the next time the page loads.
+A host who presses **Leave** gives this up for good: opening the link again makes them one of the others. Closing the tab
+does not.
+
+**What stays in the browser.** The tab remembers the session with the link's key, so that a reload goes back in. The site's
+storage remembers who the person was and which notes they shared, without the link's key, so nobody gets in with it; the
+link brings the key back. The host's own key is there too. **Leave** deletes both keys. A week after the last change all of
+it is deleted, the next time the add-on looks for a session.
 
 **When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
 The session does not need its host. Everyone has all the notes, so when the host closes the tab the rest
@@ -40,16 +45,21 @@ browser is the same person, with what they shared.
 ## What to know before using it
 
 - **The link is the key.** Anyone who has it can see and change the notes, and delete all of them; the others have no undo
-  for that. There are no accounts and no read-only guests, and a name is only what someone typed. The link carries the
-  name of who copied it.
+  for that. There are no accounts and no read-only guests, and a name is only what someone typed. "Host" next to a name is
+  more than that: the host's browser proves it. The link carries the name of who copied it.
+- **An add-on is trusted code,** like any script on your site: it can read the page and the notes. Only what the other
+  people's browsers send is not trusted, and is checked.
+- **Pointers say where, not what.** A place goes as numbers that count elements from the top of the page, with no text and
+  no id from it. They still show how the page is built, and a click on an on-screen keypad shows which key.
 - **Notes carry some of the page.** A note holds the words it is on and some text near it, which can be private on a page
   behind a sign-in. Everyone in the session gets that.
 - **The people in a session see each other's IP addresses.** That is how a direct connection works.
 - **No server holds the notes, but public servers are asked to connect you.** Twelve public Nostr relays introduce the
   browsers to each other; the introduction is encrypted with the key in the link. Each relay sees the IP address of
   everyone who joins and the origin of the site (`https://intranet.example`, not the page), which matters for an internal
-  site. Public STUN servers (Google's and Cloudflare's, by default) tell a browser its own address, and so see it. Name
-  your own with `relays`.
+  site. Name your own with `relays`. Public STUN servers (Google's and Cloudflare's, by default) tell a browser its own
+  address, and so see it; `relays` does not change those. In a larger group notes can pass through other people's browsers
+  on their way.
 - **Somebody has to be there.** Two people who are never on the page at the same time never get each other's changes.
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
   `live({ turn: [...] })` adds a TURN server for those.
@@ -62,7 +72,9 @@ browser is the same person, with what they shared.
   stays, the same one for everyone. What you are typing is not lost to that: it stays in the box and is saved over the
   other version, and a note you type in is not deleted under you.
 - Someone who joins shares only what they add or change from then on; notes they already had stay theirs. A note of the
-  session that they changed after they left it is kept as a copy, theirs alone. A session is for one path.
+  session that they changed after they left it goes in when nobody else has it, and they are told. If others have it, theirs
+  is kept as a copy, theirs alone until they change it. For the host, notes added meanwhile go in too. A session is for one
+  path.
 
 ## Options
 
@@ -70,7 +82,7 @@ browser is the same person, with what they shared.
 | --- | --- | --- |
 | `relays` | `data-relays="wss://a,wss://b"` | Nostr relays to use instead of the public ones |
 | `turn` | | TURN servers, for networks that block direct connections |
-| `connect` | | another way to connect the browsers, such as a relay server of your own (see `src/room.ts`) |
+| `connect` | | another way to connect the browsers, such as a relay server of your own (see `src/room.ts`). The cards still say that the notes are on no server, so this is only for one that does not keep them |
 
 ## How it is made
 
