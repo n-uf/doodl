@@ -6,13 +6,15 @@
  * so page views mounting, unmounting, zooming or being pooled cannot lose it.
  */
 
-import type {
-  DocumentHistoryMode,
-  DocumentHistoryOptions,
-  DocumentHistoryState,
-  DocumentTransaction,
-  PageId,
-  ShapePatch,
+import {
+  type DocumentHistoryMode,
+  type DocumentHistoryOptions,
+  type DocumentHistoryState,
+  type DocumentTransaction,
+  type PageId,
+  type PageIdInput,
+  type ShapePatch,
+  toPageId,
 } from "./types";
 
 export const DEFAULT_MAX_HISTORY_ENTRIES = 100;
@@ -77,27 +79,148 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.every((id) => set.has(id));
 }
 
-export class DocumentHistory {
-  readonly mode: DocumentHistoryMode;
+/**
+ * The ordered undo and redo stacks: what a one-page document needs (the `createDoodl`
+ * facade runs on it). One entry per transaction, no merging, undo and redo of the latest
+ * entry whatever the page. `DocumentHistory` adds the rest.
+ */
+export class HistoryStack {
   readonly maxEntries: number;
-  readonly coalesceMs: number;
   /**
-   * False for `new DocumentHistory(false)`: a history that keeps nothing, for a host
+   * False for `new HistoryStack(false)`: a history that keeps nothing, for a host
    * that keeps its own undo. Every entry offered is dropped, so it answers as an
    * empty history does, always.
    */
   readonly keeps: boolean;
 
-  private undoStack: DocumentTransaction[] = [];
-  private redoStack: DocumentTransaction[] = [];
+  protected undoStack: DocumentTransaction[] = [];
+  protected redoStack: DocumentTransaction[] = [];
+
+  constructor(options: DocumentHistoryOptions | false = {}) {
+    this.keeps = options !== false;
+    const max = (options || {}).maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES;
+    this.maxEntries = Math.max(1, Math.floor(max));
+  }
+
+  /**
+   * Record a new entry. Clears redo. Returns the stored entry; null when this history
+   * keeps nothing (`keeps` false), which then changes nothing.
+   */
+  record(tx: DocumentTransaction): DocumentTransaction | null {
+    if (!this.keeps) return null;
+    this.redoStack = [];
+    this.pushUndo(tx);
+    return tx;
+  }
+
+  /**
+   * Stop the next record from merging into the entry recorded last (a host sync happened
+   * in between). Nothing merges here; `DocumentHistory` does.
+   */
+  breakCoalescing(): void {}
+
+  /** Where the entry to undo or redo is in a stack: the latest one, whatever the page; -1 for none. */
+  protected indexFor(
+    stack: readonly DocumentTransaction[],
+    _pageId?: PageIdInput | null
+  ): number {
+    return stack.length - 1;
+  }
+
+  private peek(
+    stack: readonly DocumentTransaction[],
+    pageId?: PageIdInput | null
+  ): DocumentTransaction | null {
+    return stack[this.indexFor(stack, pageId)] ?? null;
+  }
+
+  private take(
+    stack: DocumentTransaction[],
+    pageId?: PageIdInput | null
+  ): DocumentTransaction | null {
+    const i = this.indexFor(stack, pageId);
+    return i < 0 ? null : (stack.splice(i, 1)[0] ?? null);
+  }
+
+  /** Remove and return the entry to undo (latest; in per-page mode the latest touching `pageId`). */
+  takeUndo(pageId?: PageIdInput | null): DocumentTransaction | null {
+    return this.take(this.undoStack, pageId);
+  }
+
+  takeRedo(pageId?: PageIdInput | null): DocumentTransaction | null {
+    return this.take(this.redoStack, pageId);
+  }
+
+  /** Put an undone entry on the redo stack. */
+  pushRedo(tx: DocumentTransaction): void {
+    if (this.keeps) this.redoStack.push(tx);
+  }
+
+  /** Put an entry on the undo stack (a redone one too: does not clear redo), the oldest dropped past the limit. */
+  pushUndo(tx: DocumentTransaction): void {
+    if (!this.keeps) return;
+    this.undoStack.push(tx);
+    if (this.undoStack.length > this.maxEntries) this.undoStack.shift();
+  }
+
+  canUndo(pageId?: PageIdInput | null): boolean {
+    return this.peek(this.undoStack, pageId) !== null;
+  }
+
+  canRedo(pageId?: PageIdInput | null): boolean {
+    return this.peek(this.redoStack, pageId) !== null;
+  }
+
+  clear(): boolean {
+    const had = this.undoStack.length > 0 || this.redoStack.length > 0;
+    this.undoStack = [];
+    this.redoStack = [];
+    return had;
+  }
+
+  /** Labels and pages of the next undo and redo. */
+  state(pageId?: PageIdInput | null): DocumentHistoryState {
+    const u = this.peek(this.undoStack, pageId);
+    const r = this.peek(this.redoStack, pageId);
+    return {
+      canUndo: u !== null,
+      canRedo: r !== null,
+      undoLabel: u?.label ?? null,
+      redoLabel: r?.label ?? null,
+      undoPageIds: u ? [...u.pageIds] : [],
+      redoPageIds: r ? [...r.pageIds] : [],
+    };
+  }
+
+  /** Whether two states say the same thing (the document then keeps returning the old object). */
+  static sameState(a: DocumentHistoryState, b: DocumentHistoryState): boolean {
+    const same = (x: readonly PageId[], y: readonly PageId[]) =>
+      x.length === y.length && x.every((id, i) => id === y[i]);
+    return (
+      a.canUndo === b.canUndo &&
+      a.canRedo === b.canRedo &&
+      a.undoLabel === b.undoLabel &&
+      a.redoLabel === b.redoLabel &&
+      same(a.undoPageIds, b.undoPageIds) &&
+      same(a.redoPageIds, b.redoPageIds)
+    );
+  }
+}
+
+/**
+ * The history of a whole document: `HistoryStack` with the per-page mode, the merging of
+ * entries with one coalesce key (a nudge burst), amended entries and forgotten pages.
+ */
+export class DocumentHistory extends HistoryStack {
+  readonly mode: DocumentHistoryMode;
+  readonly coalesceMs: number;
   /** Id of the entry recorded last, while nothing else touched the stacks. */
   private lastRecordedId: number | null = null;
 
   constructor(options: DocumentHistoryOptions | false = {}) {
-    this.keeps = options !== false;
-    const o = options === false ? {} : options;
+    super(options);
+    const o = options || {};
     this.mode = o.mode ?? "document";
-    this.maxEntries = Math.max(1, Math.floor(o.maxEntries ?? DEFAULT_MAX_HISTORY_ENTRIES));
     this.coalesceMs = o.coalesceMs ?? DEFAULT_COALESCE_MS;
   }
 
@@ -115,10 +238,8 @@ export class DocumentHistory {
    * entry takes the newer id). Returns the stored entry; null when this history
    * keeps nothing (`keeps` false), which then changes nothing.
    */
-  record(tx: DocumentTransaction): DocumentTransaction | null {
-    if (!this.keeps) return null;
-    this.redoStack = [];
-    const top = this.undoStack[this.undoStack.length - 1];
+  override record(tx: DocumentTransaction): DocumentTransaction | null {
+    const top = this.topUndo();
     if (
       top &&
       tx.coalesceKey !== undefined &&
@@ -128,6 +249,7 @@ export class DocumentHistory {
       // the selection did not change in between (a click, a host change)
       sameIds(tx.selectionBefore, top.selectionAfter)
     ) {
+      this.redoStack = [];
       const patches = mergePatches(top.patches, tx.patches);
       this.undoStack.pop();
       if (patches.length === 0) {
@@ -146,16 +268,13 @@ export class DocumentHistory {
       this.lastRecordedId = merged.id;
       return merged;
     }
-    this.undoStack.push(tx);
-    this.lastRecordedId = tx.id;
-    if (this.undoStack.length > this.maxEntries) {
-      this.undoStack.splice(0, this.undoStack.length - this.maxEntries);
-    }
-    return tx;
+    const stored = super.record(tx);
+    if (stored) this.lastRecordedId = stored.id;
+    return stored;
   }
 
   /** Stop the next record from merging into the entry recorded last (a host sync happened in between). */
-  breakCoalescing(): void {
+  override breakCoalescing(): void {
     this.lastRecordedId = null;
   }
 
@@ -210,95 +329,34 @@ export class DocumentHistory {
     return true;
   }
 
-  peekUndo(pageId?: PageId): DocumentTransaction | null {
-    const i = this.indexFor(this.undoStack, pageId);
-    return i < 0 ? null : (this.undoStack[i] ?? null);
+  override takeUndo(pageId?: PageIdInput | null): DocumentTransaction | null {
+    const tx = super.takeUndo(pageId);
+    if (tx) this.lastRecordedId = null;
+    return tx;
   }
 
-  peekRedo(pageId?: PageId): DocumentTransaction | null {
-    const i = this.indexFor(this.redoStack, pageId);
-    return i < 0 ? null : (this.redoStack[i] ?? null);
+  override takeRedo(pageId?: PageIdInput | null): DocumentTransaction | null {
+    const tx = super.takeRedo(pageId);
+    if (tx) this.lastRecordedId = null;
+    return tx;
   }
 
-  /** Remove and return the entry to undo (latest; in per-page mode the latest touching `pageId`). */
-  takeUndo(pageId?: PageId): DocumentTransaction | null {
-    const i = this.indexFor(this.undoStack, pageId);
-    if (i < 0) return null;
+  override clear(): boolean {
     this.lastRecordedId = null;
-    return this.undoStack.splice(i, 1)[0] ?? null;
+    return super.clear();
   }
 
-  takeRedo(pageId?: PageId): DocumentTransaction | null {
-    const i = this.indexFor(this.redoStack, pageId);
-    if (i < 0) return null;
-    this.lastRecordedId = null;
-    return this.redoStack.splice(i, 1)[0] ?? null;
-  }
-
-  /** Put an undone entry on the redo stack. */
-  pushRedo(tx: DocumentTransaction): void {
-    if (!this.keeps) return;
-    this.redoStack.push(tx);
-  }
-
-  /** Put a redone entry back on the undo stack (does not clear redo). */
-  pushUndo(tx: DocumentTransaction): void {
-    if (!this.keeps) return;
-    this.undoStack.push(tx);
-    if (this.undoStack.length > this.maxEntries) {
-      this.undoStack.splice(0, this.undoStack.length - this.maxEntries);
+  /** In per-page mode, the latest entry that touches `pageId`. */
+  protected override indexFor(
+    stack: readonly DocumentTransaction[],
+    pageId?: PageIdInput | null
+  ): number {
+    if (this.mode !== "per-page" || pageId === undefined || pageId === null) {
+      return super.indexFor(stack);
     }
-  }
-
-  canUndo(pageId?: PageId): boolean {
-    return this.indexFor(this.undoStack, pageId) >= 0;
-  }
-
-  canRedo(pageId?: PageId): boolean {
-    return this.indexFor(this.redoStack, pageId) >= 0;
-  }
-
-  clear(): boolean {
-    const had = this.undoStack.length > 0 || this.redoStack.length > 0;
-    this.undoStack = [];
-    this.redoStack = [];
-    this.lastRecordedId = null;
-    return had;
-  }
-
-  /** Labels and pages of the next undo and redo. */
-  state(pageId?: PageId): DocumentHistoryState {
-    const u = this.peekUndo(pageId);
-    const r = this.peekRedo(pageId);
-    return {
-      canUndo: u !== null,
-      canRedo: r !== null,
-      undoLabel: u?.label ?? null,
-      redoLabel: r?.label ?? null,
-      undoPageIds: u ? [...u.pageIds] : [],
-      redoPageIds: r ? [...r.pageIds] : [],
-    };
-  }
-
-  /** Whether two states say the same thing (the document then keeps returning the old object). */
-  static sameState(a: DocumentHistoryState, b: DocumentHistoryState): boolean {
-    const same = (x: readonly PageId[], y: readonly PageId[]) =>
-      x.length === y.length && x.every((id, i) => id === y[i]);
-    return (
-      a.canUndo === b.canUndo &&
-      a.canRedo === b.canRedo &&
-      a.undoLabel === b.undoLabel &&
-      a.redoLabel === b.redoLabel &&
-      same(a.undoPageIds, b.undoPageIds) &&
-      same(a.redoPageIds, b.redoPageIds)
-    );
-  }
-
-  private indexFor(stack: readonly DocumentTransaction[], pageId?: PageId): number {
-    if (stack.length === 0) return -1;
-    if (this.mode !== "per-page" || pageId === undefined) return stack.length - 1;
+    const pid = toPageId(pageId);
     for (let i = stack.length - 1; i >= 0; i--) {
-      if (stack[i]?.pageIds.includes(pageId)) return i;
+      if (stack[i]?.pageIds.includes(pid)) return i;
     }
     return -1;
   }
