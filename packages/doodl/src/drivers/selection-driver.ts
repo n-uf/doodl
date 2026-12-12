@@ -29,6 +29,7 @@ import {
   type DragBoundsTracker,
   type SpanRectsCache,
 } from "./utils";
+import { textPositionAt } from "./utils/nearest-text";
 
 // =============================================================================
 // TYPES
@@ -88,21 +89,6 @@ const POINTER_EVENTS = [
   "contextmenu",
 ] as const;
 const CALLOUT = "-webkit-touch-callout";
-
-/**
- * The text position under a point (client coordinates), where a caret would
- * go; in a shadow root when `root` is one
- */
-function caretAt(x: number, y: number, root: Node): [Node, number] | undefined {
-  const pos = document.caretPositionFromPoint?.(
-    x,
-    y,
-    root instanceof ShadowRoot ? { shadowRoots: [root] } : undefined
-  );
-  if (pos) return [pos.offsetNode, pos.offset];
-  const range = document.caretRangeFromPoint?.(x, y);
-  return range ? [range.startContainer, range.startOffset] : undefined;
-}
 
 // =============================================================================
 // SELECTION DRIVER
@@ -404,14 +390,12 @@ export class SelectionDriver {
     this._endSelection(true);
   }
 
-  /** Select from where the press began to the text under the pointer */
+  /** Select from where the press began to the text under the pointer, or the nearest to it */
   private _select(e: PointerEvent): void {
     this._dragTracker.update(e.clientY);
-    const at = caretAt(e.clientX, e.clientY, this._textContainer.getRootNode());
-    // (a point past the container, over another page's text, extends nothing)
-    if (at && this._textContainer.contains(at[0])) {
-      window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
-    }
+    const at = textPositionAt(this._textContainer, e.clientX, e.clientY);
+    // (over another page's text: nothing to extend to)
+    if (at) window.getSelection()?.setBaseAndExtent(...(this._anchor ??= at), ...at);
   }
 
   /**
