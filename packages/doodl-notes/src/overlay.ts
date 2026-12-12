@@ -269,7 +269,10 @@ function setCurrent(overlay: NotesOverlay | undefined): void {
 /** Put the overlay on the page. Mounting twice returns the overlay already there. */
 export function mount(options: MountOptions = {}): NotesOverlay {
   const existing = currentOverlay();
-  if (existing) return existing;
+  if (existing) {
+    for (const addon of options.addons ?? []) existing.use(addon);
+    return existing;
+  }
   const doc = options.document ?? document;
   if (doc.defaultView !== window) {
     throw new Error("doodl-notes: mount({ document }) needs a document of the current window (the draw session listens on it), not an iframe's.");
@@ -1031,27 +1034,48 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Add-ons (see `addons.ts`) ──
   /**
    * Put in notes an add-on brought from elsewhere. Saved like any change, but not a step: the steps there are take it in
-   * (`history.rebase`), so undoing one's own step does not undo what someone else did meanwhile.
+   * (`history.rebase`), so undoing one's own step does not undo what someone else did meanwhile. What the person is typing
+   * is never lost to it: a note they type in is not taken away. Returns the notes that stayed for that.
    */
-  function mergeFromAddon({ put, remove: ids }: NotesChange): void {
-    if (unmounted) return;
-    const known = new Set(notes.map((note) => note.id));
+  function mergeFromAddon({ put, remove }: NotesChange): readonly Note[] {
+    if (unmounted) return [];
+    const typedIn = new Set(remove.filter((id) => (id === writing && commentField?.typed()) || (id === viewerId && viewer?.typed) || (id === selCardId && selCard?.typed)));
+    if (typedIn.size > 0) flushTyping();
+    const ids = remove.filter((id) => !typedIn.has(id));
+    const known = new Map(notes.map((note) => [note.id, note]));
     const gone = new Set(ids);
-    // (The limit of an import: a page never holds more notes than this, whoever adds them.)
+    // (The limits of an import: a page never holds more than this, whoever adds it. Over them storage would be full, and
+    // the person's own notes could not be saved.)
     let room = MAX_NOTES - notes.length - (document_.unsupported?.length ?? 0);
-    const taken = put.filter((note) => !gone.has(note.id) && (known.has(note.id) || room-- > 0));
+    let space = MAX_IMPORT_CHARS - notes.reduce((sum, note) => sum + charsOf(note), 0);
+    let refused = false;
+    const taken = put.filter((note) => {
+      if (gone.has(note.id)) return false;
+      const old = known.get(note.id);
+      const more = charsOf(note) - (old ? charsOf(old) : 0);
+      if ((!old && room < 1) || (more > 0 && more > space)) return !(refused = true);
+      if (!old) room--;
+      space -= more;
+      return true;
+    });
+    if (refused && !toldFull) notify("This page is full: some notes from elsewhere are not shown.", { kind: "error" });
+    toldFull ||= refused;
     const fresh = new Map(taken.map((note) => [note.id, note]));
     const next = inOrder(
       notes.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
       taken.filter((note) => !known.has(note.id)),
     );
-    history.rebase(taken, ids, known);
+    history.rebase(taken, ids, new Set(known.keys()));
     notes.splice(0, notes.length, ...next);
     scheduleSave();
     options.onChange?.(overlay.getDocument());
-    // A box that is open on a note that is gone closes; one that is open on a changed note shows it (a comment being
-    // typed stays in its field, and is the last word once it is typed on).
+    // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
+    // stays, and is saved over the change: see `CommentField.take`).
+    if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
+    else if ([writing, viewerId, selCardId].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
+    const changed = writing === undefined ? undefined : fresh.get(writing);
+    if (changed) commentField?.take(changed.comment);
     if (viewerId !== undefined && gone.has(viewerId)) {
       if (state === "viewing") stop();
       else closeView();
@@ -1062,6 +1086,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (selCardId !== undefined && gone.has(selCardId)) closeSelCard();
     showNotes();
     reloadMarks();
+    return notes.filter((note) => typedIn.has(note.id));
+  }
+  /** The person was told that the page takes no more notes from elsewhere: once is enough. */
+  let toldFull = false;
+  /** How long a note is as it is saved (kept for each: notes are never changed in place). */
+  const chars = new WeakMap<Note, number>();
+  function charsOf(note: Note): number {
+    let size = chars.get(note);
+    if (size === undefined) chars.set(note, (size = JSON.stringify(note).length));
+    return size;
   }
 
   // ── The history: one step for each thing done to the notes, undone and redone from the dock or by key ──
