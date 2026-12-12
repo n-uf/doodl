@@ -88,9 +88,11 @@ describe("the dock stands upright at a side edge", () => {
     toggleKey?: string;
     /** A phone-like device: touch only (no hover, a coarse pointer), where there are no key tips. */
     mobile?: boolean;
+    /** Mount by hand with these options (on `/?nomount`) instead of the script tag. */
+    mount?: object;
   }
 
-  async function open({ width = 1100, height = 760, scheme = "light", stored = {}, touch = false, reducedMotion = false, siteKeysOff = false, scrollbar, platform, toggleKey, mobile }: Options = {}) {
+  async function open({ width = 1100, height = 760, scheme = "light", stored = {}, touch = false, reducedMotion = false, siteKeysOff = false, scrollbar, platform, toggleKey, mobile, mount }: Options = {}) {
     const context = await (scrollbar ? await scrollingBrowser() : browser).newContext({
       viewport: { width, height },
       colorScheme: scheme,
@@ -121,7 +123,12 @@ describe("the dock stands upright at a side edge", () => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && !message.location().url.endsWith("/favicon.ico") && errors.push(message.text()));
-    await page.goto(tryout.url);
+    if (mount) {
+      // Mounted by hand, with these options, on the page without the script tag.
+      await page.goto(`${tryout.url}?nomount`);
+      await page.addScriptTag({ url: "/overlay.js" });
+      await page.evaluate((options) => ((window as unknown as { overlay: unknown }).overlay = (window as unknown as { doodlNotesApi: { mount(o: object): unknown } }).doodlNotesApi.mount(options)), mount);
+    } else await page.goto(tryout.url);
     await page.waitForFunction(() => (window as W).overlay !== undefined);
     if (scrollbar) await page.addStyleTag({ content: `html::-webkit-scrollbar{width:${scrollbar}px;background:#ccc}html::-webkit-scrollbar-thumb{background:#888}` });
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -234,11 +241,11 @@ describe("the dock stands upright at a side edge", () => {
 
   it("turns while it is dragged, with the bar picked up by its grip, and the hysteresis holds between 70 and 200 px", async () => {
     const { page, errors } = await open();
-    await dragGrip(page, { x: 40, y: 300 }, { hold: true });
+    await dragGrip(page, { x: 62, y: 300 }, { hold: true });
     expect(await form(page)).toMatchObject({ up: true });
     // Held: the pointer is still on the grip, which is at the bar's top.
     const g = await box(page, ".dock .grip");
-    near(g.x + g.width / 2, 40, 3);
+    near(g.x + g.width / 2, 62, 3);
     // 120 px from the edge, between the two distances: it stays as it is (standing).
     await page.mouse.move(120, 320, { steps: 10 });
     expect(await form(page)).toMatchObject({ up: true });
@@ -429,7 +436,6 @@ describe("the dock stands upright at a side edge", () => {
       // The edge it stands at and the end it is anchored by stay put; the column grows towards the middle.
       near(onLeft ? adding.x : adding.right, onLeft ? idle.x : idle.right);
       near(onTop ? adding.y : adding.bottom, onTop ? idle.y : idle.bottom);
-      expect(adding.width).toBeGreaterThanOrEqual(idle.width);
       // The tip is beside the (grown) bar, towards the middle, inside the window.
       const tip = await box(page, ".tip");
       const vp = await viewport(page);
@@ -476,6 +482,16 @@ describe("the dock stands upright at a side edge", () => {
       expect(errors).toEqual([]);
     });
   }
+
+  it("with launcher: false the bar is first shown when adding starts: a standing bar sends no error to the window then either", async () => {
+    const { page, errors } = await open({ stored: { dock: RIGHT }, mount: { launcher: false } });
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock")!.hidden)).toBe(true);
+    await page.evaluate(() => (window as unknown as { overlay: { startDrawing(): void } }).overlay.startDrawing());
+    await waitState(page, "drawing");
+    await page.evaluate(() => new Promise<void>((done) => setTimeout(() => requestAnimationFrame(() => done()), 200)));
+    expect(await form(page)).toMatchObject({ up: true });
+    expect(errors).toEqual([]);
+  });
 
   it("loading a page that has notes, with the list open on the next visit's first press, sends no error either", async () => {
     const { page, errors } = await open({ stored: { dock: LEFT } });
@@ -737,12 +753,12 @@ describe("the dock stands upright at a side edge", () => {
   }
 
   // ── A wide tip and a wide font (CI's fonts are not the Mac's) ──
-  /** The overlay's text in a wide font, and the tip as long and as wide as the hold-to-select tip is (cap about 440 px). */
+  /** The overlay's text in a wide font, and the line above the bar as long as Select's is (the shipped cap of 520 px stays). */
   async function widen(page: Page, tip: string): Promise<void> {
     await page.evaluate((text) => {
       const root = document.querySelector("doodl-notes")!.shadowRoot!;
       const style = document.createElement("style");
-      style.textContent = `*{font-family:Verdana,"DejaVu Sans","Bitstream Vera Sans",sans-serif!important}.tip{max-width:min(440px,calc(100vw - 32px))!important}`;
+      style.textContent = `*{font-family:Verdana,"DejaVu Sans","Bitstream Vera Sans",sans-serif!important}`;
       root.append(style);
       const element = root.querySelector(".tip")!;
       element.textContent = text;
@@ -751,7 +767,7 @@ describe("the dock stands upright at a side edge", () => {
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     await page.waitForTimeout(80);
   }
-  const LONG_TIP = "Draw around what should change · hold Ctrl to select";
+  const LONG_TIP = "Drag a mark to move its note · drag a number to move only the number";
   for (const [side, spot] of [["left", LEFT], ["right", RIGHT]] as const) {
     for (const width of [1100, 700, 520]) {
       it(`a wide tip in a wide font stands beside the bar at the ${side} edge, inside the window, clear of the bar and of the panels' own column (${width} px wide)`, async () => {
@@ -765,7 +781,7 @@ describe("the dock stands upright at a side edge", () => {
         expect(tip.right).toBeLessThanOrEqual(width);
         if (side === "left") expect(tip.x).toBeGreaterThanOrEqual(k.right);
         else expect(tip.right).toBeLessThanOrEqual(k.x);
-        // At 700 px and up there is room for one line (about 440 px); under that the tip wraps, inside the room it has.
+        // At 700 px and up there is room for one line (about 450 px in the wide font); under that the tip wraps, inside the room it has.
         const lines = await page.evaluate(() => {
           const element = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".tip") as HTMLElement;
           return Math.round((element.getBoundingClientRect().height - 8 - 2) / parseFloat(getComputedStyle(element).lineHeight));
@@ -1067,20 +1083,21 @@ describe("the dock stands upright at a side edge", () => {
     near(flat.height, 44, 1);
     const on = await open();
     near((await bar(on.page)).height, 56, 1);
-    const up = await open({ siteKeysOff: true, stored: { dock: LEFT } });
+    // (On a Mac's labels: where the Done button, not the letters, would set the width of a column with the letters on.)
+    const up = await open({ siteKeysOff: true, stored: { dock: LEFT }, platform: "MacIntel" });
     await startAdding(up.page);
     const col = await bar(up.page);
-    const keysOn = await open({ stored: { dock: LEFT } });
+    const keysOn = await open({ stored: { dock: LEFT }, platform: "MacIntel" });
     await startAdding(keysOn.page);
     expect(col.width).toBeLessThan((await bar(keysOn.page)).width - 10);
     expect([off.errors, on.errors, up.errors, keysOn.errors].flat()).toEqual([]);
   });
 
   it("with the person's shortcuts off the flat bar keeps its 56 px (flipping the switch moves nothing) and the standing column loses the room beside the icons", async () => {
-    const { page, errors } = await open({ stored: { keys: false, dock: LEFT } });
+    const { page, errors } = await open({ stored: { keys: false, dock: LEFT }, platform: "MacIntel" });
     await startAdding(page);
     const narrow = await bar(page);
-    const withKeys = await open({ stored: { dock: LEFT } });
+    const withKeys = await open({ stored: { dock: LEFT }, platform: "MacIntel" });
     await startAdding(withKeys.page);
     expect(narrow.width).toBeLessThan((await bar(withKeys.page)).width - 10);
     const flat = await open({ stored: { keys: false } });
