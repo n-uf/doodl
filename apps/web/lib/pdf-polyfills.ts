@@ -4,7 +4,8 @@
  * lacks all but `Promise.withResolvers`). Safari versions that first have each, from MDN's browser-compat-data
  * (8.1.13, 2026-12-12; the pdf.js 6.5.438 files `build/pdf.mjs` and `build/pdf.worker.mjs` read for the calls):
  * `Promise.withResolvers` 17.4, the global `Iterator` 18.4, `URL.parse` 18.0, `Response.prototype.bytes` 18.0,
- * `Promise.try` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and `Math.sumPrecise` 26.2. So without
+ * `Promise.try` and `Uint8Array.prototype.toHex` 18.2, `Map` / `WeakMap` `getOrInsert` / `getOrInsertComputed` and
+ * `Math.sumPrecise` 26.2. So without
  * these a PDF needs Safari 26.2.
  *
  * `Iterator` is the one that cannot wait for first use: both files read `Iterator.prototype` (to add `join`) while
@@ -24,10 +25,16 @@
  * profile cannot stop on an old Safari. Not defined: `Iterator.prototype.constructor` and `@@toStringTag` (the
  * standard's accessors), the newer helpers (`concat`, `zip`, `chunks`, ...), which pdf.js does not call.
  *
- * Kept although 6.5.438 no longer needs them on these paths (5.7.284 called them, and nothing is lost by having
- * them): `Blob.prototype.bytes`, `Uint8Array` `fromBase64` / `toBase64` / `toHex` (6.5.438: the signature editor
- * and the CSS font rule used where the font API is not) and `ReadableStream` `values` / async iterator (6.5.438:
- * the signature editor only; 5.7.284 read page text with `for await`).
+ * Each built-in was also tried missing on its own (2026-12-12, headless Chrome 158, a plain page with pdf.js 6.5.438
+ * and the four sample PDFs; deleted by hand in the page and in the worker before any script; render, text layer,
+ * annotations, last page): without `Promise.try`, `Promise.withResolvers`, the global `Iterator`,
+ * `Uint8Array.prototype.toHex` (the worker calls `hashOriginal.toHex()` for the fingerprint of EVERY document) or
+ * `Map` / `WeakMap` `getOrInsertComputed` no PDF opens; without `Math.sumPrecise` it opens, with a console warning
+ * where pdf.js rebuilds a font. The PDFs still open without `URL.parse`, `Response.prototype.bytes`,
+ * `Blob.prototype.bytes`, `Uint8Array.fromBase64` / `toBase64`, `ReadableStream` `values` / async iterator or the
+ * iterator helpers (global kept). Those are kept all the same (5.7.284 called some of them, 6.5.438 calls them for
+ * links, CMaps, fonts and wasm, compressed streams, the signature editor, XFA and the CSS font rule, and nothing is
+ * lost by having them).
  *
  * Tried (2026-12-12, headless Chrome 158, the production build): with all of these deleted by hand in the page and
  * in the worker, before any script, the four samples and the site demo open, render, read text, find and highlight,

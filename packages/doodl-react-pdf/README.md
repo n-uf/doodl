@@ -62,35 +62,36 @@ Without polyfills the floor is Safari and iOS 26.2. `pdfjs-dist` 6.5.438 (the
 non-legacy build, which `react-pdf` 11.1 installs and the doodl studio uses)
 calls newer JavaScript built-ins without checking that they exist. On an older
 browser a PDF then fails to open. The table was read from the installed 6.5.438
-build (`build/pdf.mjs` and `build/pdf.worker.mjs`). It has not been run against
-5.x: `pdfjs-dist` 5.7.284 also called `Uint8Array.fromBase64`, `toBase64` and
-`toHex` and iterated a `ReadableStream` with `for await` (first in Safari 27) on
-the paths a page takes, and 6.5.438 does not, so the 5.x floor can be higher
-than this one; `react-pdf` 10.4 on its own installs `pdfjs-dist` 5.4.296, which
-has not been checked. The first Safari version with each built-in (from MDN's
-compatibility data, 8.1.13, checked 2026-12-12; iOS has the same version
-numbers):
+build (`build/pdf.mjs` and `build/pdf.worker.mjs`), and each row was tried by
+deleting that one built-in by hand, in the page and in the worker, and opening
+the four sample PDFs of the doodl studio (render, text layer, annotations) in
+Chrome 158 with no polyfill. It has not been run against 5.x:
+`pdfjs-dist` 5.7.284 also called `Uint8Array.fromBase64` and `toBase64` and
+iterated a `ReadableStream` with `for await` on the paths a page takes, and
+6.5.438 does not, so the 5.x floor can be higher than this one; `react-pdf`
+10.4 on its own installs `pdfjs-dist` 5.4.296, which has not been checked. The
+first Safari version with each built-in (from MDN's compatibility data, 8.1.13,
+checked 2026-12-12; iOS has the same version numbers):
 
-| Built-in                                                                | First Safari |
-| ----------------------------------------------------------------------- | ------------ |
-| `Promise.withResolvers`                                                 | 17.4         |
-| `Iterator` (the global of the iterator helpers; both files read `Iterator.prototype` when they load) | 18.4 |
-| `URL.parse`                                                             | 18.0         |
-| `Response.prototype.bytes` (fetching CMaps, fonts and wasm)             | 18.0         |
-| `Promise.try`                                                           | 18.2         |
-| `Map` and `WeakMap` `getOrInsert`, `getOrInsertComputed`; `Math.sumPrecise` | 26.2     |
+| Built-in                                                                | First Safari | Missing, on its own |
+| ----------------------------------------------------------------------- | ------------ | ------------------- |
+| `Promise.withResolvers`                                                 | 17.4         | no PDF opens |
+| `Iterator` (the global of the iterator helpers; both files read `Iterator.prototype` when they load) | 18.4 | no PDF opens: a ReferenceError as pdf.js loads |
+| `URL.parse` (link and base URLs)                                        | 18.0         | the sample PDFs open (not reached by them) |
+| `Response.prototype.bytes` (fetching CMaps, fonts and wasm; compressed streams) | 18.0 | the sample PDFs open (not reached by them) |
+| `Promise.try`                                                           | 18.2         | no PDF opens |
+| `Uint8Array.prototype.toHex` (the worker's fingerprint of every document) | 18.2       | no PDF opens |
+| `Map` and `WeakMap` `getOrInsert`, `getOrInsertComputed`                | 26.2         | no PDF opens |
+| `Math.sumPrecise` (rebuilding a font; XFA layout)                       | 26.2         | the sample PDFs open, but the console warns `Math.sumPrecise is not a function` where pdf.js rebuilds a font, so that text may be drawn in another font |
 
 pdf.js also uses built-ins that it checks for itself (`Float16Array`,
 `ImageDecoder`, `Iterator.prototype.join`) or reaches only for forms, annotation
 editing, a custom range transport or a font it cannot load through the font
-API (`Uint8Array.prototype.toBase64`, `fromBase64`, `for await` over a
-`ReadableStream`, iterator helpers such as `.values().some()`). They are not in
-the table, and neither are built-ins that Safari 17.4 already has
+API (`Uint8Array.fromBase64` and `toBase64`, `Blob.prototype.bytes`, `for await`
+over a `ReadableStream`, iterator helpers such as `.values().some()`). They are
+not in the table: deleted one at a time, the sample PDFs still open, render and
+give their text. Neither are built-ins that Safari 17.4 already has
 (`AbortSignal.any`, `ArrayBuffer.prototype.transferToFixedLength`).
-
-The page does not need `Blob.prototype.bytes` any more, nor `Uint8Array`
-base64 and hex methods or `ReadableStream` async iteration for opening a PDF and
-its text layer.
 
 An app that must run on an older Safari needs two things:
 
@@ -145,7 +146,7 @@ in the worker; not yet on a Safari. Older versions have not been checked.
 `pdfjs-dist` 6.5.438 also ships a `legacy` build (`pdfjs-dist/legacy/build/pdf.mjs`
 and `pdf.worker.mjs`). Read in the installed files, it carries its own copies of
 `Iterator` and its helpers, `Promise.try`, `URL.parse`, the `Uint8Array` base64
-methods, `Blob` and `Response` `bytes`, the `Map` and `WeakMap` methods and
+and hex methods, `Blob` and `Response` `bytes`, the `Map` and `WeakMap` methods and
 `Math.sumPrecise`, so every row of the table above is covered. It still calls
 `Promise.withResolvers`, `AbortSignal.any` and
 `ArrayBuffer.prototype.transferToFixedLength` (Safari 17.4), which are not
