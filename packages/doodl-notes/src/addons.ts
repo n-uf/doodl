@@ -39,6 +39,7 @@ export interface AddonButton {
   label: string;
   run(): void;
   icon?: IconName;
+  /** Beside the icon. Left out where there is no room for both: in a bar that stands up, and in a narrow window. */
   text?: string;
   /** The add-on is doing something the person should know of: the button is tinted. */
   on?: boolean;

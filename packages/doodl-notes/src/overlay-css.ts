@@ -86,7 +86,8 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  *   are (dock.ts `fit` sets the group's `min-width` from the measured letters: the font and the platform's key labels
  *   differ), with no room kept for them on a touch-only device;
  * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
- *   even when it was moved) and wraps; with a pointer its rows are the same with the tips on or off (30 px buttons,
+ *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
+ *   bar's own buttons keep the room); with a pointer its rows are the same with the tips on or off (30 px buttons,
  *   room for a caption under each row), so flipping the switch moves nothing.
  */
 const KEY_TIPS = `.dock .key{display:none}
@@ -104,7 +105,8 @@ const KEY_TIPS = `.dock .key{display:none}
 @media (max-width:600px){
 .dock,.dock.keys{width:max-content;height:auto;align-items:flex-start}
 .dock .group,.dock.keys .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto;row-gap:4px}
-.dock .rule{display:none}
+.dock .addons,.dock.keys .addons{flex:none}
+.dock .addon svg+span,.dock .rule{display:none}
 @media not all and (hover:none) and (pointer:coarse){.dock .group,.dock.keys .group{row-gap:18px;padding-bottom:16px}.dock .group button:not(.swatch){height:30px}}
 }`;
 
@@ -119,7 +121,8 @@ const KEY_TIPS = `.dock .key{display:none}
  *   is under Done;
  * - the AI + arrow split button stands up too: the copy button above its arrow, joined (the arrow points to the middle of
  *   the page, where the menu opens: `data-side`), the count badge and the amber dot stay on the list button;
- * - the colour dots are one column, a dot lined up with the centre of an icon above it.
+ * - the colour dots are one column, a dot lined up with the centre of an icon above it;
+ * - an add-on's button with an icon is the icon alone (its name is in the tooltip); one with only a text keeps it.
  * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
  */
 const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none}
@@ -144,6 +147,8 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
 .dock.up .more svg{transform:rotate(90deg)}
+.dock.up .addon{min-width:36px;padding:0 8px}
+.dock.up .addon svg+span{display:none}
 @media (min-width:601px){.dock.no-keys{height:44px}}
 .dock.no-keys .group,.dock.no-keys.keys .group{row-gap:4px;padding-bottom:0}
 .dock.no-keys .group button:not(.swatch){height:36px}
@@ -209,7 +214,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock :disabled,.dock [aria-disabled="true"]{opacity:.5;cursor:default}
 .dock .undo,.dock .redo{width:36px;padding:0}
 .dock [aria-disabled="true"]:hover{background:transparent}
-.dock .addon{height:34px;padding:0 10px 0 8px;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+.dock .addon{padding:0 10px 0 8px;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .addon.bare{width:36px;padding:0}
 .dock .addon.on{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .panel{width:min(320px,calc(100vw - 32px));padding:12px;display:flex;flex-direction:column;gap:10px;pointer-events:auto;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:12px;box-shadow:var(--doodl-notes-sh)}
