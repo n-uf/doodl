@@ -12,7 +12,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HANDLE_SIZE } from "../config";
 import { createAnnotationDocument, type AnnotationDocument } from "../document/annotation-document";
-import { createPageView, type PageView, type PageViewOptions } from "../page-view";
+import type { AnnotationDocumentOptions } from "../document/types";
+import { createPageView, type PageView } from "../page-view";
 import { SelectController } from "../shapes/select/controller";
 import { TOOL_CONFIGS, type DrawShape, type DrawTool } from "../types";
 import { fakeContext } from "./facade-parity/harness";
@@ -49,7 +50,7 @@ interface Page {
   shown(): { handles: number; frames: number };
 }
 
-function addPage(doc: AnnotationDocument, page: string, options: PageViewOptions = {}): Page {
+function addPage(doc: AnnotationDocument, page: string): Page {
   let handles = 0;
   let outlines = 0;
   let dash: number[] = [];
@@ -72,7 +73,7 @@ function addPage(doc: AnnotationDocument, page: string, options: PageViewOptions
     }
   ) as unknown as CanvasRenderingContext2D;
   const canvas = createCanvas(200, 100, document.body, context);
-  const view = createPageView(doc, page, canvas, { getText: () => null, ...options });
+  const view = createPageView(doc, page, canvas, { getText: () => null });
   views.push(view);
   return {
     view,
@@ -99,13 +100,13 @@ const FIXED = {
 
 function mount(
   tool: DrawTool,
-  options: PageViewOptions = {},
+  options: AnnotationDocumentOptions = {},
   mark: DrawShape = markA()
 ): Page & { doc: AnnotationDocument } {
-  const doc = createAnnotationDocument({ tool });
+  const doc = createAnnotationDocument({ tool, ...options });
   doc.setPageShapes("p", [mark]);
   doc.select(["a"]);
-  return { doc, ...addPage(doc, "p", options) };
+  return { doc, ...addPage(doc, "p") };
 }
 
 const FRAME_AND_HANDLES = { handles: 8, frames: 1 };
@@ -128,13 +129,19 @@ describe("handles show only where a press on them resizes", () => {
     expect(shown()).toEqual(FRAME_AND_HANDLES);
   });
 
-  it("the setter updates them at once", () => {
-    const { view, shown } = mount("rect");
-    expect(shown()).toEqual(FRAME_AND_HANDLES);
-    view.setSelectionAdjustingTools([]);
-    expect(shown()).toEqual(FRAME_ONLY);
-    view.setSelectionAdjustingTools(["rect"]);
-    expect(shown()).toEqual(FRAME_AND_HANDLES);
+  it("the setter updates them at once, on every page", () => {
+    const doc = createAnnotationDocument({ tool: "rect" });
+    doc.setPageShapes("1", [markA()]);
+    doc.setPageShapes("2", [rect("b", 40, 30, 60, 40)]);
+    doc.select(["a", "b"]);
+    const pages = [addPage(doc, "1"), addPage(doc, "2")];
+    for (const { canvas } of pages) hover(canvas, ...BODY);
+    const all = (): unknown[] => pages.map((p) => [p.shown(), p.canvas.style.cursor]);
+    expect(all()).toEqual(Array(2).fill([FRAME_AND_HANDLES, "move"]));
+    doc.setSelectionAdjustingTools([]);
+    expect(all()).toEqual(Array(2).fill([FRAME_ONLY, "crosshair"]));
+    doc.setSelectionAdjustingTools(["rect"]);
+    expect(all()).toEqual(Array(2).fill([FRAME_AND_HANDLES, "move"]));
   });
 
   it("with Pen the stroke just drawn shows its frame without handles", () => {
@@ -350,11 +357,11 @@ describe("the cursor says what a press would do", () => {
   });
 
   it("follows the setter, a deselect and read-only with the pointer at rest", () => {
-    const { doc, view, canvas } = mount("rect");
+    const { doc, canvas } = mount("rect");
     expect(cursorAt(canvas, BODY)).toBe("move");
-    view.setSelectionAdjustingTools([]);
+    doc.setSelectionAdjustingTools([]);
     expect(canvas.style.cursor).toBe("crosshair");
-    view.setSelectionAdjustingTools(["rect"]);
+    doc.setSelectionAdjustingTools(["rect"]);
     expect(canvas.style.cursor).toBe("move");
     doc.clearSelection();
     expect(canvas.style.cursor).toBe("crosshair");
