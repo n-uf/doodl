@@ -55,10 +55,10 @@
     "@n-uf/doodl-react": "workspace:*"
   },
   "peerDependencies": {
-    "pdfjs-dist": "^5.0.0",
+    "pdfjs-dist": "^5.0.0 || ^6.0.0",
     "react": "^19",
     "react-dom": "^19",
-    "react-pdf": "^10.0.0"
+    "react-pdf": "^10.0.0 || ^11.0.0"
   },
   "peerDependenciesMeta": {
     "react-pdf": {
