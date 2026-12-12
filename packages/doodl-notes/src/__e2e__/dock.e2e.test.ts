@@ -256,7 +256,7 @@ describe("the dock and the adding session", () => {
     await page.locator(".launcher").click();
     await page.locator('.dock [data-tool="highlight"]').click();
     await waitState(page, "highlighting");
-    expect(await page.locator(".tip").textContent()).toBe("Select text to highlight");
+    expect(await page.locator(".tip").textContent()).toMatch(/^Select text to highlight · hold (⌘|Ctrl) to select$/);
     await page.evaluate(() => {
       const text = document.querySelector("article p")!.firstChild!;
       const range = document.createRange();
@@ -276,7 +276,7 @@ describe("the dock and the adding session", () => {
     expect(await adding(page)).toBe(true);
     // The pen's own tip comes back with the pen.
     await page.keyboard.press("p");
-    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
+    expect(await page.locator(".tip").textContent()).toMatch(/^Draw around what should change · hold (⌘|Ctrl) to select$/);
     expect(errors).toEqual([]);
   });
 
@@ -460,8 +460,8 @@ describe("the dock and the adding session", () => {
     }
     const done = bar.getByRole("button", { name: "Done", exact: true });
     expect(await done.getAttribute("title")).toBe("Done");
-    // The hint above the bar says what to do (the Esc is under Done).
-    expect(await page.locator(".tip").textContent()).toBe("Draw around what should change");
+    // The hint above the bar says what to do (the Esc is under Done) and how to select meanwhile.
+    expect(await page.locator(".tip").textContent()).toMatch(/^Draw around what should change · hold (⌘|Ctrl) to select$/);
     // The colours wait while a comment is open; the tools do not (the tool is the next mark's).
     await loop(page, testid(page, "pricing-cta"));
     await waitState(page, "commenting");
