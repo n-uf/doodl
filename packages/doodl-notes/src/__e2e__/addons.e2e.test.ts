@@ -229,6 +229,9 @@ for (const dark of [false, true]) {
     expect(idle.texts).toEqual([false, true]);
     const [both, words] = idle.buttons.slice(-2);
     expect([both!.addon, both!.width, both!.height, words!.addon, words!.height]).toEqual(["both", 36, 36, "words", 36]);
+    // (In the middle of the column, like the bar's own.)
+    const middle = (box: Box): number => (box.left + box.right) / 2;
+    for (const button of [both!, words!]) expect(Math.abs(middle(button) - middle(idle.bar))).toBeLessThanOrEqual(1);
     expect(idle.buttons.every((button) => inside(button, idle.bar))).toBe(true);
 
     await page.locator(".dock .addon").first().click();
