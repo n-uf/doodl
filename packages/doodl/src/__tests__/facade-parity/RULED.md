@@ -801,7 +801,10 @@ the rule and the test that replace it. Decided or found here:
 - **A shape that did not change goes out as the same object**, whatever else changed (`host-api.test.ts`, "what
   getAllShapes gives"). 6a kept the objects only while nothing at all changed, so each move of a drag gave copies of every
   shape: a memoized list redrew all, and every text was measured again. The old class gave the same objects. The facade
-  keeps a `WeakMap` from the document's mark to what it gave for it, in place of 6a's cache of the last list.
+  keeps a `WeakMap` from the document's mark to what it gave for it, in place of 6a's cache of the last list. A shape the
+  host set is the host's own object until it changes, as with the old class: doodl-react's `ImageAnnotation` tells the
+  marks it was given from the edited ones by it, and would round and replace them all without it. After an undo 26.11.1
+  gave copies; here the host's object comes back.
 - **A host's `pageId` keeps its place among the fields** (`host-api.test.ts`, "a host's pageId"), so a file loaded and
   saved again is the same text.
 - **A held Delete** (stage 5 follow-ups, item 4) is the rule of `createDoodl` now: `vertex-editing-stale.test.ts`.
@@ -830,6 +833,16 @@ with every tool by the same mouse input gives the same file on the old class and
 three reads the others' files and the fixtures of `__fixtures__/` with the same shapes and the same picture. 26.11.1 also
 saved `transient` shapes; develop leaves them out when it saves, before and after the swap.
 
-Sizes (pako level 9): createDoodl 33,497 → 43,532 B, budget 44,500 (the owner, 2026-12-07); render-only 10,241 B, as
-before. Since the 43,488 B above: next-cursor-fix +46, the shape objects -31, `pageId`'s place +44, the rest is the
-class's name and `createDoodlNext` gone.
+Tried in Chromium by one script each, on the old class and here: the studio (apps/web, production build: every tool,
+move, resize, vertex editing, erase, undo and redo, marks on two PDF pages, import and export) and the notes demo. They
+differ only where a press on the selection adjusts it.
+
+Sizes (pako level 9): createDoodl 33,497 → 43,539 B, budget 44,500 (the owner, 2026-12-07); render-only 10,241 B, as
+before. From the 43,488 B above, as measured at each step:
+
+| step | createDoodl | change |
+|---|---|---|
+| the swap, `createDoodlNext` gone, the shape objects | 43,455 | -33 |
+| a `pageId` keeps its place | 43,499 | +44 |
+| on next-cursor-fix | 43,532 | +33 |
+| the host's own objects come back | 43,539 | +7 |
