@@ -42,8 +42,8 @@ export default defineConfig([
   },
   {
     // `dist/embed.js`: one IIFE for a plain <script> tag, with the core bundled in (named imports only,
-    // so unused parts of the core are dropped) and minified.
-    entry: { embed: "src/embed.ts" },
+    // so unused parts of the core are dropped) and minified. `dist/anywhere.js`: the add-on for a tag next to it.
+    entry: { embed: "src/embed.ts", anywhere: "src/anywhere.ts" },
     format: ["iife"],
     platform: "browser",
     target: "es2022",
