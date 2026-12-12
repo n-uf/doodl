@@ -95,7 +95,7 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (8.9 kB gzip as `live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (10.5 kB gzip as `live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
