@@ -14,6 +14,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationDocument } from "../document/annotation-document";
+import type { AnnotationDocumentOptions } from "../document/types";
 import { createDoodlNext, type DoodlNext, type DoodlNextOptions } from "../doodl-next";
 import type { PageViewOptions } from "../page-view";
 import type { CanvasDrawTool } from "../tools";
@@ -58,14 +59,20 @@ const FIXED = {
   styleMode: "normal",
 };
 
+/** The list is the document's, the rest is the view's. */
+type Options = PageViewOptions & Pick<AnnotationDocumentOptions, "selectionAdjustingTools">;
+
 /** A view with the marks `marks`, "a" selected, then `tool` active. */
 function mount(
   tool: DrawTool,
-  view: PageViewOptions = {},
+  { selectionAdjustingTools, ...view }: Options = {},
   marks: DrawShape[] = [markA()],
   selected: string[] = ["a"]
 ): ViewRig {
-  const rig = mountView({ view: { getText: () => "new", ...view } });
+  const rig = mountView({
+    doc: { selectionAdjustingTools },
+    view: { getText: () => "new", ...view },
+  });
   rig.doc.setPageShapes("p", marks);
   rig.doc.select(selected);
   rig.doc.setTool(tool);
@@ -136,7 +143,7 @@ describe("which press adjusts and which draws", () => {
   }
 
   it("by default Rect, Oval, Polygon and Text adjust; Pen and Highlight draw", () => {
-    expect(mountView().view.getSelectionAdjustingTools()).toEqual(DEFAULT);
+    expect(mountView().doc.selectionAdjustingTools).toEqual(DEFAULT);
     for (const tool of ALL) {
       const { doc, canvas } = mount(tool);
       drag(canvas, HANDLE, [120, 90]);
@@ -269,10 +276,10 @@ describe("the adjusting press keeps its gesture", () => {
   });
 
   it("a new list during it leaves it alone; the next press follows the new list", () => {
-    const { doc, view, canvas } = mount("rect");
+    const { doc, canvas } = mount("rect");
     down(canvas, ...HANDLE);
     move(110, 80);
-    view.setSelectionAdjustingTools([]);
+    doc.setSelectionAdjustingTools([]);
     move(120, 90);
     up(120, 90);
     expect(mark(doc)).toMatchObject({ ...A, width: 80, height: 60 });
@@ -380,6 +387,19 @@ describe("several pages", () => {
     expect(mark(doc, "b", "2")).toMatchObject(A);
   });
 
+  it("they follow one list, the document's: set once, also for a page mounted later", () => {
+    const { doc, canvases } = threePages();
+    doc.setSelectionAdjustingTools([]);
+    drag(canvases[1]!, HANDLE, [120, 90]);
+    expect(doc.getPageShapes("2")).toHaveLength(2);
+    doc.setPageShapes("4", [rect("d", A.x, A.y, A.width, A.height)]);
+    const { canvas } = addView(doc, "4");
+    doc.select(["d"]);
+    drag(canvas, HANDLE, [120, 90]);
+    expect(doc.getPageShapes("4")).toHaveLength(2);
+    expect(mark(doc, "d", "4")).toMatchObject(A);
+  });
+
   it("with a polygon open on page 1, a press on page 2's handle is the polygon tool's", () => {
     const { doc, canvases } = threePages();
     doc.setTool("polygon");
@@ -404,6 +424,19 @@ describe("the facade", () => {
     doodl.select(["a"]);
     return { doodl, canvas };
   }
+
+  it("what is set is copied in and out, and only the six canvas drawing tools are kept", () => {
+    // as a JS host may write it
+    const list = ["text-highlight", "select", "pen", "freehand", "rect"] as unknown as CanvasDrawTool[];
+    const { doodl } = facade({ selectionAdjustingTools: list });
+    expect(doodl.getSelectionAdjustingTools()).toEqual(["freehand", "rect"]);
+    const set: CanvasDrawTool[] = ["text-unhighlight" as CanvasDrawTool, ...ALL];
+    doodl.setSelectionAdjustingTools(set);
+    set.length = 0;
+    expect(doodl.getSelectionAdjustingTools()).toEqual(ALL);
+    (doodl.getSelectionAdjustingTools() as CanvasDrawTool[]).length = 0;
+    expect(doodl.getSelectionAdjustingTools()).toEqual(ALL);
+  });
 
   it("the option, the getter and the setter; the host's array is copied", () => {
     const list: CanvasDrawTool[] = ["freehand"];
