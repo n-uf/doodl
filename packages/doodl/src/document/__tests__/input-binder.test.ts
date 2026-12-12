@@ -1446,8 +1446,24 @@ describe("a root inside an open shadow tree", () => {
   });
 
   // A focus move between two nodes of one shadow tree is retargeted to the same host on both sides, so a
-  // browser never delivers it to the document: the binder listens on the root's own tree as well (the
-  // behaviour is pinned in a real browser: doodl-notes `binder-shadow-focus.browser.test.ts`).
+  // browser never delivers it to the document: the binder listens on the root's own tree as well.
+  it("Tab into the root from a button beside it in the same shadow tree: Delete acts", () => {
+    const s = mountShadowed();
+    const beside = document.createElement("button");
+    s.shadow.insertBefore(beside, s.root);
+    s.doc.select(["a"]);
+    // a press on the button beside the root: the last place is outside
+    press(beside);
+    beside.focus();
+    expect(keyDown(s.root, "Delete").defaultPrevented).toBe(false);
+    expect(s.doc.getPageShapes(1)).toHaveLength(2);
+    // the focus moves into the root with no press (Tab): the event stays inside the shadow tree,
+    // so only the listener on the tree hears it (the document's sees a host to a host move)
+    s.root.focus();
+    expect(keyDown(s.root, "Delete").defaultPrevented).toBe(true);
+    expect(s.doc.getPageShapes(1).map((x) => x.id)).toEqual(["b"]);
+  });
+
   it("listens for focus in the root's own shadow tree, and stops on unbind", () => {
     installCanvasStubs();
     const host = document.createElement("div");
