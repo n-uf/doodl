@@ -79,13 +79,15 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 The overlay is one small bar, the **dock**, at the bottom right of the page (it can be moved, see below). It is icons
 only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
-dots) that moves it; **+** (Add note, the one filled button; its tooltip names the key); **↶** and **↷** (Undo and Redo,
+dots) that moves it; **+** (Add note, the one filled button; its key is written under it); **↶** and **↷** (Undo and Redo,
 see "Undo and redo"); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
 notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) and
 **▾** for the rest (a "⋯" menu when there are none).
 
-1. Press Alt+Shift+D (or "Add note"; its tooltip names the key). This starts an **adding session**: the dock turns into
+**Key tips.** While the shortcuts are on, the key of a control is written under its icon, always, in quiet 11 px type (the active tool's and colour's in the accent): the toggle key under **+** (as `data-key` sets it: ⌥⇧D on a Mac), V H B O P under the tools, 1 to 6 under the colours, "esc" under Done, and ⌘Z and ⇧⌘Z under Undo and Redo on a Mac (on other systems those two are too wide for their buttons, so Ctrl+Z and Ctrl+Shift+Z are in the tooltip). The tooltips then give the name only, and the line above the bar drops "Esc to finish". With the shortcuts off (the person's switch, or `data-keys="off"`) or on a touch-only device there are no tips and the icons are centred again; the bar keeps its height when the switch is flipped, and wraps to two rows under 600 px wide so Done is always reachable.
+
+1. Press Alt+Shift+D (or "Add note"). This starts an **adding session**: the dock turns into
    the drawing bar, with the tools **Select** (an arrow; V), **Highlight** (H), **Box** (B), **Oval** (O) and **Pen** (P), in
    that order, six colour dots (1 to 6: red, orange, yellow, green, blue, purple), Undo and Redo, and **Done**, and the
    focus moves to it. Draw one mark: a pen stroke, an oval or a box. A colour you pick carries across Pen, Oval and Box;
