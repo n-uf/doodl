@@ -154,8 +154,7 @@ export const OVERLAY_CSS = `
 *{box-sizing:border-box}
 button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px}
 button{padding:4px 10px;cursor:pointer;pointer-events:auto}
-textarea{padding:6px;resize:vertical;width:100%}
-button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
+textarea{padding:6px;resize:vertical;width:100%}button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
 .badge:focus-visible{box-shadow:0 0 0 6px var(--doodl-notes-bg)}
 .primary{background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);border-color:var(--doodl-notes-accent);font-weight:600}
 .quiet{background:transparent;border-color:transparent}
@@ -215,7 +214,8 @@ ${UPRIGHT}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
 .hint button{padding:6px 12px}
-.menu{width:240px;padding:4px;display:flex;flex-direction:column}
+.menu{width:240px;padding:4px;display:flex;flex-direction:column;max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain}
+.menu>*{flex:none}
 .menu .item{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;width:100%;min-height:36px;padding:6px 10px;text-align:left;font-weight:400}
 .menu .item .muted{flex-basis:100%;padding-left:28px;font-size:12px}
 .menu .sep{margin-top:5px;border-top:1px solid var(--doodl-notes-line);border-radius:0 0 8px 8px}
