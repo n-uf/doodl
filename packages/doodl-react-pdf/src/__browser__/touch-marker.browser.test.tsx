@@ -412,6 +412,46 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         await swipe([x - 4, y], [x + 20, under + 60]);
         expect(made().map((text) => text.replace(/\s+/g, " "))).toEqual(["Left one Left two"]);
       });
+
+      /** Lines of words with wide gaps, at [left, up] in points: PDF.js makes a span of each word */
+      const inPieces = (lines: [string[], number, number][]): string =>
+        lines
+          .map(([words, left, up]) => words.map((word, i) => `BT /F1 14 Tf ${left + i * 60} ${up} Td (${word}) Tj ET`))
+          .flat()
+          .join(" ");
+
+      it("lines in pieces: below them to the end of the last line, above them to the start of the first", async () => {
+        const content = inPieces([
+          [["Alpha", "beta", "gamma", "delta"], 30, 120],
+          [["One", "two", "three", "four"], 30, 100],
+        ]);
+        await mount("text-highlight", 700, makePdf(2, { content }));
+        // under, and over, the first piece, a middle one and the last
+        for (const [below, above] of [["One", "delta"], ["two", "beta"], ["four", "Alpha"]] as const) {
+          const [x1, y1] = letter(below, 1);
+          expect(await selected(letter("gamma", 0), [x1, y1 + 60])).toMatch(/^g?amma delta One two three four$/);
+          const [x2, y2] = letter(above, 1);
+          expect(await selected(letter("three", 4), [x2, y2 - 60])).toMatch(/^Alpha beta gamma delta One two three?$/);
+        }
+      });
+
+      it("two columns of lines in pieces: to the end and the start of that column", async () => {
+        const content = inPieces([
+          [["Alpha", "beta"], 20, 140],
+          [["gamma", "delta"], 20, 120],
+          [["One", "two"], 170, 140],
+          [["three", "four"], 170, 120],
+        ]);
+        await mount("text-highlight", 700, makePdf(2, { content }));
+        const under = async (a: string, b: string, dy: number): Promise<string> => {
+          const [x, y] = letter(b, 1);
+          return selected(letter(a, dy > 0 ? 0 : a.length - 1), [x, y + dy]);
+        };
+        for (const word of ["gamma", "delta"]) expect(await under("beta", word, 60)).toMatch(/^b?eta gamma delta$/);
+        for (const word of ["three", "four"]) expect(await under("two", word, 60)).toMatch(/^t?wo three four$/);
+        for (const word of ["Alpha", "beta"]) expect(await under("gamma", word, -60)).toMatch(/^Alpha beta gamma?$/);
+        for (const word of ["One", "two"]) expect(await under("three", word, -60)).toMatch(/^One two three?$/);
+      });
     });
   }
 

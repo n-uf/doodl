@@ -9,10 +9,11 @@
 
 type TextPosition = [node: Node, offset: number];
 
-/** A line of a text node, and the box around it */
+/** A line of a text node, the box around it, and the pieces of the whole line (a PDF can cut it) */
 interface Line {
   node: Text;
   box: DOMRect;
+  row: Line[];
 }
 
 /** What the browser says is under a point (client coordinates); in a shadow root when `root` is one */
@@ -69,7 +70,7 @@ export function textPress(
         // scan a little askew is)
         if (!node.data.trim() || visibility !== "visible" || Math.abs(a * b) > 0.2) continue;
         range.selectNodeContents(node);
-        for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box });
+        for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box, row: [] });
       }
       if (!found.length) return found;
 
@@ -81,11 +82,23 @@ export function textPress(
         const { a, b } = new DOMMatrix(getComputedStyle(el as Element).transform);
         upright.rotateFromVectorSelf(a, -b);
       }
-      return found.map(({ node, box }) => {
-        const a = upright.transformPoint(box);
-        const b = upright.transformPoint({ x: box.right, y: box.bottom });
-        return { node, box: new DOMQuad(a, b, a, b).getBounds() };
-      });
+      let last: Line | undefined;
+      for (const line of found) {
+        const a = upright.transformPoint(line.box);
+        const b = upright.transformPoint({ x: line.box.right, y: line.box.bottom });
+        line.box = new DOMQuad(a, b, a, b).getBounds();
+        // Level with the one before it: the same line. (Not any level one: the lines of the
+        // column beside are level too, but the text runs through a column first. Level is by the
+        // middles, or a drop cap would take the heading beside its foot)
+        if (
+          last &&
+          Math.abs(last.box.top + last.box.bottom - a.y - b.y) < Math.min(line.box.height, last.box.height)
+        )
+          line.row = last.row;
+        line.row.push(line);
+        last = line;
+      }
+      return found;
     };
 
     let at = caretAt(p, root);
@@ -96,11 +109,13 @@ export function textPress(
 
       // The nearest line and those over and under it: level with the end of a short line, or
       // under a column, the text beside them is no answer
-      const near = closest(lines, 1).box;
-      const column = lines.filter(({ box }) => box.left <= near.right && box.right >= near.left);
-      const { node, box } = closest(column, 1e5);
-      if (column.every((l) => l.box.bottom <= p.y)) at = [node, node.length];
-      else if (column.every((l) => l.box.top >= p.y)) at = [node, 0];
+      const near = closest(lines, 1).row;
+      const column = lines.filter(({ box }) => near.some((l) => box.left <= l.box.right && box.right >= l.box.left));
+      const { row } = closest(column, 1e5);
+      const { box } = closest(row, 0);
+      const last = row.at(-1)!.node;
+      if (column.every((l) => l.box.bottom <= p.y)) at = [last, last.length];
+      else if (column.every((l) => l.box.top >= p.y)) at = [row[0]!.node, 0];
       else {
         // The browser knows the letters: asked again on the line itself. (One that does not say,
         // as an older Safari in a shadow root, is no help: nothing, rather than a whole line.)
