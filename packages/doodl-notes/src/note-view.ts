@@ -91,7 +91,13 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   guardKeys(button);
   head.append(button);
   // The colours are made once, and keep their own pressed mark.
-  const colors = swatches(doc, colorOf(note), options.onColor);
+  const colors = swatches(doc, colorOf(note), options.onColor, "esc to finish");
+  // (The tip is there while the text is being edited: Esc ends the edit then.)
+  const escTip = colors.querySelector<HTMLElement>(".esc-tip")!;
+  escTip.hidden = true;
+  // A press on a dot does not take the focus from the field (the caret stays), and does not leave the edit: the click
+  // that follows it picks the colour.
+  colors.addEventListener("mousedown", (event) => event.preventDefault());
 
   const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head);
   card.setAttribute("role", "dialog");
@@ -186,6 +192,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     const none = note.comment.trim() === "";
     text.textContent = none ? "(no comment)" : note.comment;
     text.classList.toggle("muted", none);
+    escTip.hidden = true;
     layout(text);
   }
   /** A press outside the field while it is edited leaves the edit (the press itself goes on to what it was on). */
@@ -196,11 +203,17 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   }
   function startEdit(): void {
     form = commentForm({ doc, value: note.comment, inline: { onGrow: place }, onChange: options.onSave });
+    escTip.hidden = false;
     layout(form.form);
     form.focus();
     const field = form.form;
     const onPress = (event: MouseEvent): void => {
-      if (event.button === 0 && !event.composedPath().includes(field)) show();
+      if (event.button !== 0) return;
+      // The field, the colours and the box's own buttons (Delete, Close) take the press as it is: leaving the edit would
+      // rebuild the box under the pointer and the click that follows would be lost.
+      const path = event.composedPath();
+      if (path.includes(field) || path.includes(colors) || path.some((node) => (node as Element).localName === "button" && card.contains(node as Node))) return;
+      show();
     };
     win.addEventListener("mousedown", onPress, true);
     stopWatching = () => win.removeEventListener("mousedown", onPress, true);

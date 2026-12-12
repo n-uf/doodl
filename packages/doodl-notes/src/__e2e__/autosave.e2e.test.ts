@@ -434,7 +434,7 @@ describe("the comment box of a new note saves as you type", () => {
     expect(errors).toEqual([]);
   });
 
-  it("keeps the focus where it went after Add note: on the tool of the dock", async () => {
+  it("puts the focus on the tool of the dock when the box of a new note is closed", async () => {
     const { page, errors } = await open();
     await firstMark(page);
     await page.keyboard.press("Escape");
