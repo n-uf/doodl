@@ -129,7 +129,8 @@ const KEY_TIPS = `.dock .key{display:none}
  * - the AI + arrow split button stands up too: the copy button above its arrow, joined (the arrow points to the middle of
  *   the page, where the menu opens: `data-side`), the count badge and the amber dot stay on the list button;
  * - the colour dots are one column, a dot lined up with the centre of an icon above it;
- * - an add-on's button with an icon is the icon alone (its name is in the tooltip); one with only a text keeps it.
+ * - an add-on's button with an icon is the icon alone (its name is in the tooltip); one with only a text keeps it, and
+ *   people's discs are a column, with the text under them.
  * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
  */
 const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none}
@@ -156,6 +157,9 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
 .dock.up .more svg{transform:rotate(90deg)}
 .dock.up .addon{min-width:36px;padding:0 8px}
 .dock.up .addon svg+span{display:none}
+.dock.up .addons button.addon.people{flex-direction:column;height:auto;padding:7px 4px}
+.dock.up .discs{flex-direction:column}
+.dock.up .discs .disc+.disc{margin:-4px 0 0}
 @media (min-width:601px){.dock.no-keys{height:44px}}
 .dock.no-keys .group,.dock.no-keys.keys .group{row-gap:4px;padding-bottom:0}
 .dock.no-keys .group button:not(.swatch){height:36px}
@@ -226,7 +230,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .addon.on{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .discs{display:flex}
 .disc{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:#fff;box-shadow:0 0 0 2px var(--doodl-notes-bg);font:600 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;font-style:normal}
-.discs .disc+.disc{margin-left:-6px}
+.discs .disc+.disc{margin-left:-2px}
 .panel{width:min(320px,calc(100vw - 32px));padding:12px;display:flex;flex-direction:column;gap:10px;pointer-events:auto;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:12px;box-shadow:var(--doodl-notes-sh)}
 .panel .close-panel{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin:-4px -4px -4px auto;padding:0}
 .over{position:fixed;inset:0;z-index:2;overflow:hidden;pointer-events:none}

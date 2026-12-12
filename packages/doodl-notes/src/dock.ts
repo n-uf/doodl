@@ -648,6 +648,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         each.setAttribute("aria-label", label);
         each.classList.toggle("on", on);
         each.classList.toggle("bare", text === undefined && discs.length === 0);
+        each.classList.toggle("people", discs.length > 0);
         each.replaceChildren(
           ...(discs.length === 0 && drawn ? [icon(doc, drawn)] : []),
           ...(discs.length
