@@ -665,7 +665,6 @@ export class PageView {
   setDimensions(width: number, height: number): void {
     this._render.setDimensions(width, height);
     this._syncPage();
-    this._updateCursor();
   }
 
   getDimensions(): { width: number; height: number } {
