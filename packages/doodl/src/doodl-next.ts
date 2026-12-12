@@ -18,8 +18,8 @@
  * keep the selection of surviving marks, an untracked add that makes no step.
  */
 
-import { bindDocumentInput } from "./document/input-binder";
 import { DocumentCore, reportListenerError } from "./document/document-core";
+import { bindSurfaceKeys } from "./document/key-binding";
 import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
 import type { Doodl, DoodlEvents, DoodlOptions, PingOptions } from "./doodl";
 import { readState, readStateJSON } from "./drivers/state-format";
@@ -174,10 +174,7 @@ export class DoodlNext implements DoodlApi {
 
     // Keys: develop's surface rule on this canvas, with the key arbiter (the canvas's
     // press marks it). `keyboard: false` binds nothing at all.
-    this._unbindKeys =
-      options.keyboard === false
-        ? null
-        : bindDocumentInput(doc, null, { scope: "surface", surface: canvas });
+    this._unbindKeys = options.keyboard === false ? null : bindSurfaceKeys(doc, canvas);
   }
 
   /** A drag that showed its working copies and was cancelled: the shapes went back. */
