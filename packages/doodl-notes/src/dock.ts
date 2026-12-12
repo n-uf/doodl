@@ -39,6 +39,7 @@
  * state to show, so the bar never drifts from it.
  */
 
+import type { AddonChip } from "./addons";
 import { clampTo, draggable, gripFor, SCREEN_MARGIN, viewportSize } from "./drag";
 import { el } from "./dom";
 import { icon } from "./icons";
@@ -135,6 +136,8 @@ export interface Dock {
   readonly handoff: HTMLButtonElement;
   readonly more: HTMLButtonElement;
   update(view: DockView): void;
+  /** The add-ons' chips (see `addons.ts`). */
+  setChips(chips: readonly (AddonChip & { name: string })[]): void;
   /** Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and as `aria-keyshortcuts` writes it. */
   setKeys(on: boolean, toggle?: { label: string; aria: string }, switchable?: boolean): void;
   /** The pressed tool button takes the focus (the keys work from there). */
@@ -252,8 +255,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
+  // The add-ons' chips, in both forms of the bar.
+  const chips = el<HTMLDivElement>(doc, "div", { className: "group chips", hidden: true });
+
   const grip = gripFor(doc, "Move the notes bar", true);
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding);
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, chips);
   bar.setAttribute("role", "toolbar");
 
   const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
@@ -626,6 +632,23 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       }
       lastAdding = view.adding;
       // The bar changed size, so a bar that was put near an edge may stick out now.
+      if (!growing) reclamp();
+    },
+    setChips(shown) {
+      // (A chip already there keeps its button, so a press or the focus on it is not lost when its number changes.)
+      const made = new Map([...chips.children].map((child) => [(child as HTMLElement).dataset.addon, child as HTMLButtonElement]));
+      chips.replaceChildren(
+        ...shown.map(({ name, text, label, run }) => {
+          const chip = made.get(name) ?? button("quiet chip", "", [], run);
+          chip.dataset.addon = name;
+          chip.onclick = run;
+          chip.textContent = text;
+          chip.title = label;
+          chip.setAttribute("aria-label", label);
+          return chip;
+        }),
+      );
+      chips.hidden = shown.length === 0;
       if (!growing) reclamp();
     },
     setKeys(on, toggle, switchable = true) {

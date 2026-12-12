@@ -51,6 +51,11 @@ export interface History {
    * (an edit of the text on the page): that step keeps its own text, and what it undoes goes back to what it had.
    */
   retext(id: string, from: string, to: string): void;
+  /**
+   * Notes were put in or taken out by someone else (an add-on), over the notes with the ids `known`: every step takes
+   * that in, before and after, so undoing a step of one's own leaves the others' changes. A step with nothing left goes.
+   */
+  rebase(put: readonly Note[], remove: readonly string[], known: ReadonlySet<string>): void;
   clear(): void;
 }
 
@@ -66,6 +71,16 @@ function retexted(list: readonly Note[], id: string, from: string, to: string): 
 
 /** Did this step edit the text of the note `id` on the page? */
 const editsText = (step: Step, id: string): boolean => step.edit === id;
+
+/** `list` with `added` put in by the time each note was made, so everyone in a session numbers the notes the same way. */
+export function inOrder(list: readonly Note[], added: readonly Note[]): Note[] {
+  const next = [...list];
+  for (const note of added) {
+    const at = next.findIndex((other) => other.createdAt > note.createdAt || (other.createdAt === note.createdAt && other.id > note.id));
+    next.splice(at < 0 ? next.length : at, 0, note);
+  }
+  return next;
+}
 
 export function createHistory(limit = HISTORY_LIMIT): History {
   const past: Step[] = [];
@@ -126,6 +141,24 @@ export function createHistory(limit = HISTORY_LIMIT): History {
         const after = retexted(step.after, id, from, to);
         if (after.stop) break;
         step.after = after.list;
+      }
+    },
+    rebase(put, remove, known) {
+      const gone = new Set(remove);
+      const fresh = new Map(put.map((note) => [note.id, note]));
+      const added = put.filter((note) => !known.has(note.id));
+      const moved = (list: readonly Note[]): readonly Note[] => {
+        const ids = new Set(list.map((note) => note.id));
+        return inOrder(
+          list.filter((note) => !gone.has(note.id)).map((note) => fresh.get(note.id) ?? note),
+          added.filter((note) => !ids.has(note.id)),
+        );
+      };
+      for (const steps of [past, future]) {
+        for (const step of steps) [step.before, step.after] = [moved(step.before), moved(step.after)];
+        // A step that does nothing any more (its note was changed over, or is gone) is none.
+        const left = steps.filter(({ before, after }) => before.length !== after.length || before.some((note, at) => note !== after[at]));
+        steps.splice(0, steps.length, ...left);
       }
     },
     clear() {
