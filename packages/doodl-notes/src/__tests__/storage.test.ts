@@ -37,6 +37,8 @@ describe("the storage key and the path", () => {
     expect(pagePath({ pathname: "/pricing", hash: "#plans" })).toBe("/pricing");
     expect(pagePath({ pathname: "/app/", hash: "#/team" })).toBe("/app/#/team");
     expect(pagePath({ pathname: "/app/", hash: "#!/team?tab=2" })).toBe("/app/#!/team");
+    // (An add-on's link at its end is no part of the route.)
+    expect(pagePath({ pathname: "/app/", hash: "#/team#doodl-far=abc" })).toBe("/app/#/team");
   });
 });
 
