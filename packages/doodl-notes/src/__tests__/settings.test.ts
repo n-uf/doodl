@@ -43,3 +43,26 @@ describe("the dark / light choice in the settings", () => {
     expect(saveSettings(win, { dark: true })).toBe(false);
   });
 });
+
+describe("the dock's place with the flag that it stands up", () => {
+  const place = { corner: "top-left" as const, dx: 16, dy: 40 };
+
+  it("reads up: true with the place, and a place stored without it (before the bar could stand) as flat", () => {
+    expect(loadSettings(fakeWindow({ initial: JSON.stringify({ dock: { ...place, up: true } }) }).win)).toEqual({ dock: { ...place, up: true } });
+    expect(loadSettings(fakeWindow({ initial: JSON.stringify({ dock: place }) }).win)).toEqual({ dock: place });
+  });
+
+  it("counts any other value of up as flat, and keeps the place", () => {
+    for (const bad of ['"yes"', "1", "false", "null", "[]"]) {
+      expect(loadSettings(fakeWindow({ initial: `{"dock":{"corner":"top-left","dx":16,"dy":40,"up":${bad}}}` }).win)).toEqual({ dock: place });
+    }
+  });
+
+  it("is written with the place, and a later place without it removes the flag", () => {
+    const { win, data } = fakeWindow();
+    expect(saveSettings(win, { dock: { ...place, up: true } })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: { ...place, up: true } });
+    expect(saveSettings(win, { dock: place })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock: place });
+  });
+});

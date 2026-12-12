@@ -167,21 +167,19 @@ describe("dragging", () => {
         near(bottom ? VIEW.height - (landed.y + landed.height) : landed.y, 16);
         if (corner.name === "top-left") await shot(page, "dock-top-left");
         if (corner.name === "bottom-left") await shot(page, "dock-bottom-left");
-        // The default corner is not stored; any other is, as the corner and 16/16.
+        // A corner is at a side edge, so the bar stands up in it (see dock-turn.e2e.test.ts); each is stored, as the corner,
+        // 16/16 and that it stands (the default corner too: standing is not the default place).
         const stored = (await settings(page)).dock;
-        if (corner.name === "bottom-right") expect(stored).toBeUndefined();
-        else expect(stored).toEqual({ corner: corner.name, dx: 16, dy: 16 });
+        expect(stored).toEqual({ corner: corner.name, dx: 16, dy: 16, up: true });
       }
 
       // Survives a reload: put it at the top left again, reload, and it is there.
-      const r = await box(bar(page));
       await moveDock(page, 30, 30);
       await page.reload();
       await page.waitForFunction(() => (window as W).overlay !== undefined);
       const back = await box(bar(page));
       near(back.x, 16);
       near(back.y, 16);
-      expect(r.width).toBeGreaterThan(100);
 
       // A double click on the grip: the default place, and nothing stored.
       await grip(page).dblclick();
@@ -458,9 +456,10 @@ describe("dragging", () => {
       near(r.x, 16);
       near(r.y, 16);
       await shot(page, "dock-adding-top-left");
-      // The tip is below the bar now, and drawing still works.
+      // The bar stands at the left edge now, and the tip is beside it, towards the middle; drawing still works.
       const tip = await box(page.locator(".tip"));
-      expect(tip.y).toBeGreaterThanOrEqual(r.y + r.height);
+      expect(tip.x).toBeGreaterThanOrEqual(r.x + r.width);
+      expect(tip.y).toBeLessThan(r.y + r.height);
       await loop(page, testid(page, "pricing-cta"));
       await waitState(page, "commenting");
       await page.keyboard.type("From the top");
@@ -484,9 +483,11 @@ describe("dragging", () => {
       // Near both: the corner, at its margin.
       await moveDock(page, 30, VIEW.height - rect.height - 30);
       stored = (await settings(page)).dock;
-      expect(stored).toEqual({ corner: "bottom-left", dx: 16, dy: 16 });
-      // Near the corner on one axis and just past the snap distance on the other: not pulled.
-      await moveDock(page, 16 + 60, VIEW.height - rect.height - 16);
+      expect(stored).toEqual({ corner: "bottom-left", dx: 16, dy: 16, up: true });
+      // Near the corner on one axis and just past the snap distance on the other: not pulled along that one
+      // (the bar stands at the edge here, and it is its height that sets where the bottom margin is).
+      const standing = await box(bar(page));
+      await moveDock(page, 16 + 60, VIEW.height - standing.height - 16);
       stored = (await settings(page)).dock;
       near(stored.dx, 76, 2);
       near(stored.dy, 16, 2);
@@ -592,9 +593,10 @@ describe("dragging", () => {
       const rect = await box(bar(page));
       near(rect.x + rect.width, VIEW.width - 16);
       // Dragging still works.
-      const moved = await moveDock(page, 40, 40);
-      near(moved.x, 16);
-      near(moved.y, 16);
+      // (Away from the side edges, so that it lies flat as before.)
+      const moved = await moveDock(page, 300, 40);
+      near(moved.x, 300);
+      near(moved.y, 40);
       // A menu opens below the dock, lined up with its left edge.
       await page.locator(".dock .handoff").click();
       const menu = await box(page.locator(".menu"));
