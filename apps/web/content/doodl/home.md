@@ -70,7 +70,7 @@ pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
 For PDFs and the ready-made UI:
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 Core only, no framework:
@@ -119,4 +119,4 @@ pnpm add @n-uf/doodl@26.11.1
 - [React drawing canvas](/docs/react-drawing-canvas)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
-updated: 2026-12-04
+updated: 2026-12-12
