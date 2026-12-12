@@ -367,7 +367,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await addBox(page, page.locator("h1"), "Second");
     await page.keyboard.press("v");
     expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
-    const head = () => page.locator(".card .head").textContent();
+    const head = async () => ((await page.locator(".card .head .name").textContent()) ?? "");
 
     // A click on a mark selects it (to move and resize): no box, the session goes on, and the Delete key has a target.
     const first = await around(cta(page), 10);
@@ -393,7 +393,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     // The other pin: its box replaces the first.
     await pinOf(page, 2).scrollIntoViewIfNeeded();
     await pinOf(page, 2).click();
-    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card .head")?.textContent === "Note 2");
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card .head .name")?.textContent === "Note 2");
     expect(await page.locator(".card").count()).toBe(1);
     // Esc closes the box (and deselects); the session stays.
     await page.keyboard.press("Escape");
@@ -568,7 +568,7 @@ describe("Select, reshaping marks, undo and redo", () => {
     await page.locator(".card").waitFor();
     expect(await page.locator(".card .head .muted").textContent()).toBe("not found");
     // No Adjust mark and no Done: Delete only. Escape closes the box.
-    expect(await page.locator(".card .actions button").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete"]);
+    expect(await page.locator(".card button:not(.text):not(.swatch)").evaluateAll((all) => all.map((b) => b.textContent))).toEqual(["Delete"]);
     expect(await page.locator(".card button.adjust").count()).toBe(0);
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
