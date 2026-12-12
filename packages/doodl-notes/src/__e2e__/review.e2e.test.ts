@@ -204,7 +204,7 @@ describe("the review's fixes", () => {
   it("counts a press on a scaled element, and on the border of an element, as a press on the page, not on a scrollbar", async () => {
     const { page, errors } = await open();
     await oneNote(page, "close me");
-    for (const where of ["scaled", "border"]) {
+    for (const where of ["scaled", "border", "link"]) {
       await page.locator(".badge").click();
       await waitState(page, "viewing");
       // The scaled element is 200x100 px laid out and drawn twice as large, with no scrollbar; the other has a thick border.
@@ -212,6 +212,14 @@ describe("the review's fixes", () => {
         document.getElementById("probe")?.remove();
         const probe = document.createElement("div");
         probe.id = "probe";
+        if (kind === "link") {
+          // An inline link: no client box (clientWidth 0), but a real offset size.
+          probe.style.cssText = "position:fixed;left:40px;top:300px;width:300px;z-index:1;background:#eee";
+          probe.innerHTML = '<a href="#probe-link" style="display:inline">a link in a line of text</a>';
+          document.body.append(probe);
+          const r = probe.querySelector("a")!.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
         probe.style.cssText =
           kind === "scaled"
             ? "position:fixed;left:40px;top:300px;width:200px;height:100px;overflow:auto;transform:scale(2);transform-origin:0 0;background:#eee;z-index:1"
