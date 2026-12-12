@@ -1014,6 +1014,11 @@ describe("Escape", () => {
     expect(pointsOf()).toBe(4);
     expect(m.doc.canUndo()).toBe(false);
     m.doc.redo();
+    // the redo changed the points under a pointer that did not move: the next Delete is used up ...
+    expect(hold(false).defaultPrevented).toBe(true);
+    expect(m.doc.getPageShapes(1)).toHaveLength(1);
+    // ... until the pointer moves; then a single Delete with no vertex under it is the document's
+    m.c1.dispatchEvent(new MouseEvent("mousemove", { clientX: 70, clientY: 55, bubbles: true }));
     expect(hold(false).defaultPrevented).toBe(true);
     expect(m.doc.getPageShapes(1)).toHaveLength(0);
   });

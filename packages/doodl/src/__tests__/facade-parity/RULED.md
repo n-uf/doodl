@@ -528,13 +528,20 @@ keeps what it did (it is deleted at 6b); a test that differs is marked `TODAY`. 
    vertex and edge under the pointer again, at the pointer's last position (a press, a move, a hover or the double-click
    that entered the mode). Before, the index of the old points stayed: after an undo of an edge click a Delete took a
    corner that was not under the pointer, or an index that was not there (an empty "Edit" step), and the Delete after it
-   removed the whole polygon. With nothing under the pointer a single Delete is the document's, as with no hover at all:
-   it removes the polygon, in one step. (The hover is read again, not cleared, so after a vertex drag the vertex under the
-   pointer is still the one Delete takes.) The drag index needs no reset: no commit happens during a vertex drag, and a
-   drag a host sync settled is rebuilt by `resumeDrag`. Pinned in `facade-parity/vertex-editing-stale.test.ts` (the old
+   removed the whole polygon. (The hover is read again, not cleared, so after a vertex drag the vertex under the pointer
+   is still the one Delete takes.) The drag index needs no reset: no commit happens during a vertex drag; a drag a host
+   sync settled is rebuilt by `resumeDrag`, and when its release commits nothing (or the settled drag is dropped) the view
+   reads the hover again at the end of the press (`_onEnd`, `_dropPress`).
+   **Round 2 (the deep review's ruling):** when the selected polygon's points changed under the pointer (an undo, a redo,
+   a host sync; not the person's own commit) and the pointer has not moved since, there is no vertex under it that the
+   person chose, so a Delete or Backspace with no target vertex is **used up**: prevented, nothing removed, no step. The
+   guard ends with a pointer move, a press or a change of selection; after that a Delete with no target vertex is item
+   4's rule (a single press is the document's and removes the polygon), and so it is for a polygon whose points never
+   changed under the pointer. So edge click, undo, Delete, Delete removes nothing (before: the first Delete removed the
+   whole polygon). Pinned in `facade-parity/vertex-editing-stale.test.ts` and `__tests__/page-view-keys.test.ts` (the old
    class keeps its stale index: one `TODAY` test).
    Changelog: "In polygon vertex editing, Delete after an undo or a host change takes the vertex under the pointer, not
-   one left over from before."
+   one left over from before; when none is under the pointer, it does nothing until the pointer moves."
 3. **A root inside a shadow tree.** The binder's document-level listeners see an event from inside a shadow tree
    retargeted to its host, so a root in a component's template looked "outside" and never got keys. Membership of a press,
    a focus move and a key is now read from the event's composed path (the root is on it); `outside` and `gapArea` match
