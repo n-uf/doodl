@@ -3,7 +3,7 @@
  * reloads, other paths and lost connections. One `Tab` is one browser tab: its storage and its notes outlive a load.
  */
 
-import type { AddonHost, AddonMenuItem, Note, NotesAddon, NotesChange } from "@n-uf/doodl-notes";
+import type { AddonButton, AddonHost, AddonPointer, Note, NotesAddon, NotesChange, PagePlace } from "@n-uf/doodl-notes";
 import { vi } from "vitest";
 import type { Connect, RoomEvents } from "../room";
 
@@ -18,9 +18,16 @@ export class Network {
 
   private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(a) && !this.cuts.has(b);
 
-  connect(name: string): Connect {
-    return (key, events) => {
+  connect(tab: Tab): Connect {
+    const { name } = tab;
+    return (key, { message, joined, left, failed }) => {
       this.asked++;
+      const events: RoomEvents = {
+        message: (data, peer) => tab.run(() => message(data, peer)),
+        joined: (peer) => tab.run(() => joined(peer)),
+        left: (peer) => tab.run(() => left(peer)),
+        failed,
+      };
       const room = this.rooms.get(key.id) ?? new Map<string, RoomEvents>();
       this.rooms.set(key.id, room);
       const met = [...room].filter(([other]) => this.meets(name, other));
@@ -79,11 +86,14 @@ export class Tab {
   /** The notes of each path, as the page's storage has them. */
   notes = new Map<string, Note[]>();
   path = "/a";
-  menu: readonly AddonMenuItem[] = [];
+  button: AddonButton | undefined;
+  panel: { title: string; content: HTMLElement; close(): void } | undefined;
+  pointers: readonly AddonPointer[] = [];
   said: string[] = [];
   copied: string[] = [];
   private tell: ((change: NotesChange) => void) | undefined;
   private tellPath: (() => void) | undefined;
+  private tellPointer: ((at: PagePlace | undefined, pressed: boolean) => void) | undefined;
   private off: (() => void) | undefined;
 
   constructor(readonly name: string) {}
@@ -99,6 +109,7 @@ export class Tab {
       return work();
     } finally {
       current = before;
+      if (before) vi.stubGlobal("location", { href: `https://site.test${before.path}` });
     }
   }
   here = (): Note[] => this.notes.get(this.path) ?? [];
@@ -108,13 +119,13 @@ export class Tab {
   load(addon: NotesAddon, path = this.path, fragment?: string): void {
     this.close();
     this.path = path;
-    this.menu = [];
     this.run(() => (this.off = addon.setup(this.host(fragment)) ?? undefined));
   }
   close(): void {
     const { off } = this;
     this.off = this.tell = this.tellPath = undefined;
     if (off) this.run(off);
+    this.panel?.close();
   }
   /** The site goes to another path without a load. */
   route(path: string): void {
@@ -127,10 +138,20 @@ export class Tab {
     this.merge(full);
     this.run(() => this.tell?.(full));
   }
-  pick(label: string): void {
-    const item = this.menu.find((one) => one.label === label);
-    if (!item) throw new Error(`${this.name}: no "${label}" in the menu (${this.menu.map((one) => one.label).join(", ")})`);
-    this.run(item.run);
+  /** Press the add-on's button in the dock. */
+  press(): void {
+    this.run(() => this.button?.run());
+  }
+  point(at: PagePlace | undefined, pressed = false): void {
+    this.run(() => this.tellPointer?.(at, pressed));
+  }
+  /** Press a button in the panel, with this name in the name field if there is one. */
+  pick(label: string, name?: string): void {
+    const buttons = [...(this.panel?.content.querySelectorAll("button") ?? [])];
+    const found = buttons.find(({ textContent }) => textContent === label);
+    if (!found) throw new Error(`${this.name}: no "${label}" in the panel (${buttons.map(({ textContent }) => textContent).join(", ")})`);
+    if (name !== undefined) this.panel!.content.querySelector("input")!.value = name;
+    this.run(() => found.click());
   }
   private merge({ put, remove }: NotesChange): void {
     const fresh = new Map(put.map((one) => [one.id, one]));
@@ -147,8 +168,29 @@ export class Tab {
       onNotes: (listener) => void (this.tell = listener),
       onPath: (listener) => void (this.tellPath = listener),
       whenQuiet: (work) => this.run(work),
-      setMenu: (items) => void (this.menu = items),
-      setChip: () => undefined,
+      setMenu: () => undefined,
+      setButton: (button) => void (this.button = button),
+      openPanel: ({ title, content, onClose }) => {
+        this.panel?.close();
+        document.body.append(content);
+        const panel = {
+          title,
+          content,
+          close: () => {
+            if (this.panel !== panel) return;
+            this.panel = undefined;
+            content.remove();
+            onClose?.();
+          },
+        };
+        return (this.panel = panel);
+      },
+      onPointer: (listener) => {
+        this.tellPointer = listener;
+        return () => void (this.tellPointer = undefined);
+      },
+      showPointers: (pointers) => void (this.pointers = pointers),
+      findPlace: (place) => (typeof place === "string" ? { x: 0, y: 0 } : undefined),
       notify: (message) => void this.said.push(message),
       copy: async (text) => (this.copied.push(text), true),
     };

@@ -64,16 +64,15 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (8.2 kB gzip as `live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (7.6 kB gzip as `live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
-| `src/pointers.ts` | the others' pointers on the page | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
 | `src/sync.ts` | which version of a note wins: pure data | with it |
 | `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (73 kB gzip) |
 
 ```bash
-pnpm --filter @n-uf/doodl-notes-live test                                  # the rules that are pure data, in Node
+pnpm --filter @n-uf/doodl-notes-live test                                  # the rules, and sessions over a made-up network
 pnpm --filter @n-uf/doodl-notes-live build
 pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays

@@ -222,6 +222,9 @@ importers:
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.1
+      jsdom:
+        specifier: ^26.1.0
+        version: 26.1.0
       pako:
         specifier: ^3.0.3
         version: 3.0.3

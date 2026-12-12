@@ -67,25 +67,27 @@ describe("what is remembered", () => {
   });
   afterEach(() => void vi.unstubAllGlobals());
   const me = { id: "me", color: 3, host: true, since: 7 };
+  const page = "https://site.test/";
 
   it("finds the same notes unchanged, whatever the order of their fields", () => {
     const entries = [{ id: "a", clock: [1, "x"] as const, note: note("a", "one") }, { id: "b", clock: [2, "x"] as const, note: null }];
-    remember({ key: room, path: "/", me, entries }, [note("a", "one")]);
+    remember({ key: room, path: "/", page, me, entries }, [note("a", "one")]);
     const back = recall("tab", [{ box: { y: 2, x: 1 }, comment: "one", id: "a" } as unknown as Note])!;
-    expect(back).toMatchObject({ key: room, path: "/", me, changed: [] });
+    expect(back).toMatchObject({ key: room, path: "/", page, me, changed: [] });
     expect(back.entries.map(({ id, clock, note: kept }) => [id, clock[0], kept === null])).toEqual([["a", 1, false], ["b", 2, true]]);
   });
 
   it("says which were changed outside the session, and drops those that are lost", () => {
-    const entries = ["a", "b"].map((id) => ({ id, clock: [1, "x"] as const, note: note(id, "one") }));
-    remember({ key: room, path: "/", me, entries }, [note("a", "one"), note("b", "one")]);
-    const back = recall("site", [note("a", "two")])!;
+    const entries = ["a", "b", "c"].map((id) => ({ id, clock: [1, "x"] as const, note: note(id, "one") }));
+    remember({ key: room, path: "/", page, me, entries }, [note("a", "one"), note("b", "one"), note("c", "one")]);
+    const back = recall("site", [note("a", "two"), note("c", "one")])!;
     expect(back.changed.map(({ id }) => id)).toEqual(["a"]);
-    expect(back.entries.map(({ id }) => id)).toEqual(["a"]);
+    // (The clock of "a" is not the clock of what "a" says now.)
+    expect(back.entries.map(({ id }) => id)).toEqual(["c"]);
   });
 
   it("leaving is for the tab: the site still knows who the person was", () => {
-    remember({ key: room, path: "/", me, entries: [] }, []);
+    remember({ key: room, path: "/", page, me, entries: [] }, []);
     forgetTab();
     expect(recall("tab", [])).toBeUndefined();
     expect(recall("site", [])?.me.id).toBe("me");
