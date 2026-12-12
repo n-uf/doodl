@@ -1,0 +1,764 @@
+/**
+ * The dock standing upright, in real Chromium with real pointer, touch and key input: it stands up when it is dragged
+ * to the left or right window edge (the pointer within 70 px of it, after 40 px of travel) and lies flat again when it
+ * is dragged away (beyond 200 px); both forms of the bar (idle, and adding with its tools, colours, undo, redo and
+ * Done) do it, each checking its own fit to the window, so the bar never jumps when adding starts and ends; the
+ * panels open beside it, towards the middle of the page, inside the window; the place is remembered with the flag
+ * (a place stored before it reads flat); Home, Enter and a double click on the grip put it back flat in its default
+ * corner; the arrow keys on the grip follow the same rule; `aria-orientation` follows the form. See
+ * `vitest.e2e.config.ts` for how to run it (and `DOODL_FACADE=next` for the other engine).
+ */
+import { chromium } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+type W = Window & { overlay?: { state: string } };
+type Scheme = "light" | "dark";
+
+let tryout: { url: string; close(): Promise<void> };
+let browser: Browser;
+
+beforeAll(async () => {
+  const mod = await import(new URL("../../scripts/try.mjs", import.meta.url).href);
+  tryout = await mod.startTry();
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+});
+
+/** A browser that shows classic scrollbars (Playwright hides them by default, which a test of a bar over one needs not to). */
+let scrolling: Browser | undefined;
+async function scrollingBrowser(): Promise<Browser> {
+  scrolling ??= await chromium.launch({
+    headless: true,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+    ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
+  });
+  return scrolling;
+}
+
+afterAll(async () => {
+  await scrolling?.close();
+  await browser?.close();
+  await tryout?.close();
+});
+
+/** The WCAG contrast ratio of two `rgb()` colours as the browser serialises them. */
+function contrast(a: string, b: string): number {
+  const lum = (css: string): number => {
+    const [r, g, bl] = (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
+    const lin = (v: number): number => (v / 255 <= 0.03928 ? v / 255 / 12.92 : (v / 255 / 1.055 + 0.055 / 1.055) ** 2.4);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(bl);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+
+describe("the dock stands upright at a side edge", () => {
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+  });
+
+  interface Options {
+    width?: number;
+    height?: number;
+    scheme?: Scheme;
+    /** The settings stored before the page loads (when nothing is yet); the first-contact hint is seen unless `hint` is false. */
+    stored?: Record<string, unknown>;
+    touch?: boolean;
+    reducedMotion?: boolean;
+    /** The script tag's `data-keys="off"`. */
+    siteKeysOff?: boolean;
+    /** A classic scrollbar this wide (px) on the page. */
+    scrollbar?: number;
+  }
+
+  async function open({ width = 1100, height = 760, scheme = "light", stored = {}, touch = false, reducedMotion = false, siteKeysOff = false, scrollbar }: Options = {}) {
+    const context = await (scrollbar ? await scrollingBrowser() : browser).newContext({
+      viewport: { width, height },
+      colorScheme: scheme,
+      hasTouch: touch,
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
+    contexts.push(context);
+    if (siteKeysOff) {
+      await context.route("**/*", async (route) => {
+        if (route.request().resourceType() !== "document") return route.continue();
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replace('data-key="Alt+Shift+D"', 'data-key="Alt+Shift+D" data-keys="off"') });
+      });
+    }
+    await context.addInitScript(
+      ({ stored: value }) => {
+        if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...value }));
+      },
+      { stored },
+    );
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && !message.location().url.endsWith("/favicon.ico") && errors.push(message.text()));
+    await page.goto(tryout.url);
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    if (scrollbar) await page.addStyleTag({ content: `html::-webkit-scrollbar{width:${scrollbar}px;background:#ccc}html::-webkit-scrollbar-thumb{background:#888}` });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await settled(page);
+    return { page, context, errors };
+  }
+
+  // ── Reading the bar ──
+  const dockHandle = (page: Page) => page.evaluateHandle(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock") as HTMLElement);
+  const box = (page: Page, selector: string): Promise<Box> =>
+    page.evaluate((s) => {
+      const r = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(s)!.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+    }, selector);
+  const bar = (page: Page) => box(page, ".dock");
+  const form = (page: Page) =>
+    page.evaluate(() => {
+      const dock = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!;
+      return { up: dock.classList.contains("up"), orientation: dock.getAttribute("aria-orientation"), role: dock.getAttribute("role") };
+    });
+  const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings") ?? "{}") as Record<string, any>);
+  const viewport = (page: Page) => page.evaluate(() => ({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }));
+  const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
+  /** No animation is running on the bar (the growth, the glide). */
+  const settled = (page: Page) =>
+    page.waitForFunction(() => {
+      const dock = document.querySelector("doodl-notes")?.shadowRoot?.querySelector(".dock") as HTMLElement | undefined;
+      return dock !== undefined && dock.getAnimations().length === 0;
+    });
+  const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
+
+  // ── Moving it ──
+  /** A drag by the grip: down on it, a path to `to`, and (unless `hold`) up. */
+  async function dragGrip(page: Page, to: { x: number; y: number }, { hold = false, steps = 24 } = {}): Promise<void> {
+    const g = await box(page, ".dock .grip");
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps });
+    if (!hold) {
+      await page.mouse.up();
+      await settled(page);
+    }
+  }
+  const dragTo = (page: Page, x: number, y: number) => dragGrip(page, { x, y });
+
+  async function loop(page: Page): Promise<void> {
+    const r = (await cta(page).boundingBox())!;
+    const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+    const [rx, ry] = [r.width / 2 + 14, r.height / 2 + 14];
+    await page.mouse.move(cx + rx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) await page.mouse.move(cx + rx * Math.cos((i / 40) * Math.PI * 2), cy + ry * Math.sin((i / 40) * Math.PI * 2));
+    await page.mouse.up();
+  }
+  /** One note round the pricing button, with its comment; the session ends. */
+  async function addNote(page: Page): Promise<void> {
+    await cta(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    await loop(page);
+    await waitState(page, "commenting");
+    await page.locator(".comment textarea").fill("Make this clearer");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForFunction(() => ["drawing", "highlighting"].includes((window as W).overlay!.state));
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await settled(page);
+  }
+  async function startAdding(page: Page): Promise<void> {
+    // (The Add note button: a site's keys: false has no toggle key.)
+    await page.locator(".dock .launcher").click();
+    await waitState(page, "drawing");
+    await settled(page);
+  }
+  async function endAdding(page: Page): Promise<void> {
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await settled(page);
+  }
+  const LEFT = { corner: "top-left", dx: 16, dy: 120, up: true };
+  const RIGHT = { corner: "top-right", dx: 16, dy: 120, up: true };
+  const near = (a: number, b: number, within = 1) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThanOrEqual(within);
+
+  // ───────────────────────────────────────────────────────────────
+
+  it("stands up when dragged to the left or right edge (the pointer within 70 px), and lies flat again beyond 200 px", async () => {
+    const { page, errors } = await open();
+    expect(await form(page)).toEqual({ up: false, orientation: "horizontal", role: "toolbar" });
+    const flat = await bar(page);
+    expect(flat.width).toBeGreaterThan(flat.height * 3);
+    await dragTo(page, 30, 300);
+    expect(await form(page)).toMatchObject({ up: true, orientation: "vertical" });
+    const left = await bar(page);
+    expect(left.height).toBeGreaterThan(left.width);
+    expect(left.x).toBeGreaterThanOrEqual(8);
+    expect(left.x).toBeLessThan(70);
+    expect(await stored(page)).toMatchObject({ dock: { up: true } });
+    // Away from the edge: flat again, and the flag is gone from what is stored.
+    await dragTo(page, 500, 300);
+    expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+    expect((await stored(page)).dock).not.toHaveProperty("up");
+    // The right edge too.
+    await dragTo(page, 1070, 300);
+    expect(await form(page)).toMatchObject({ up: true, orientation: "vertical" });
+    const right = await bar(page);
+    expect(right.right).toBeLessThanOrEqual(1100 - 8);
+    expect(right.x).toBeGreaterThan(900);
+    expect(errors).toEqual([]);
+  });
+
+  it("turns while it is dragged, with the bar picked up by its grip, and the hysteresis holds between 70 and 200 px", async () => {
+    const { page, errors } = await open();
+    await dragGrip(page, { x: 40, y: 300 }, { hold: true });
+    expect(await form(page)).toMatchObject({ up: true });
+    // Held: the pointer is still on the grip, which is at the bar's top.
+    const g = await box(page, ".dock .grip");
+    near(g.x + g.width / 2, 40, 3);
+    // 120 px from the edge, between the two distances: it stays as it is (standing).
+    await page.mouse.move(120, 320, { steps: 10 });
+    expect(await form(page)).toMatchObject({ up: true });
+    // Beyond 200 px: flat, in the same drag.
+    await page.mouse.move(260, 330, { steps: 10 });
+    expect(await form(page)).toMatchObject({ up: false });
+    // Back to 120 px: still flat.
+    await page.mouse.move(120, 320, { steps: 10 });
+    expect(await form(page)).toMatchObject({ up: false });
+    await page.mouse.move(50, 320, { steps: 10 });
+    expect(await form(page)).toMatchObject({ up: true });
+    await page.mouse.up();
+    await settled(page);
+    expect(errors).toEqual([]);
+  });
+
+  it("a nudge near an edge (under 40 px of travel) does not turn it", async () => {
+    const { page, errors } = await open();
+    // The bar is at the default bottom right, 16 px from the right edge: a small drag along it is not a turn.
+    const g = await box(page, ".dock .grip");
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 - 20, g.y + g.height / 2 - 12, { steps: 6 });
+    await page.mouse.up();
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    expect(errors).toEqual([]);
+  });
+
+  it("Esc during a drag that turned it puts it back flat where it was", async () => {
+    const { page, errors } = await open();
+    const before = await bar(page);
+    await dragGrip(page, { x: 40, y: 300 }, { hold: true });
+    expect(await form(page)).toMatchObject({ up: true });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    const after = await bar(page);
+    near(after.x, before.x);
+    near(after.y, before.y);
+    expect((await stored(page)).dock).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+
+  it("a drop within reach of the margins pulls the standing bar to 16 px from its edge and its end; elsewhere it stays", async () => {
+    const { page, errors } = await open();
+    await dragTo(page, 30, 40);
+    const corner = await bar(page);
+    near(corner.x, 16);
+    near(corner.y, 16);
+    await dragTo(page, 30, 330);
+    const middle = await bar(page);
+    near(middle.x, 16);
+    expect(middle.y).toBeGreaterThan(100);
+    expect(errors).toEqual([]);
+  });
+
+  it("both forms stand up: the idle bar and the adding bar (tools, colours, undo, redo and Done in one column, in the same order)", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    expect(await form(page)).toMatchObject({ up: true });
+    const idle = await bar(page);
+    expect(idle.height).toBeGreaterThan(idle.width);
+    await startAdding(page);
+    expect(await form(page)).toMatchObject({ up: true, orientation: "vertical" });
+    const adding = await bar(page);
+    expect(adding.height).toBeGreaterThan(idle.height);
+    const order = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const items = Array.from(root.querySelectorAll<HTMLElement>(".dock .adding > :not([hidden]), .dock .adding .swatch")).filter((e) => e.offsetParent !== null && e.getBoundingClientRect().height > 0);
+      return items.filter((e) => e.matches("button")).map((e) => ({ top: e.getBoundingClientRect().top, left: e.getBoundingClientRect().left, name: e.dataset.tool ?? e.dataset.color ?? e.className }));
+    });
+    // One column: each button below the one before, none beside another (the dots and the icons share a column).
+    for (let i = 1; i < order.length; i++) expect(order[i]!.top, order[i]!.name).toBeGreaterThan(order[i - 1]!.top);
+    expect(errors).toEqual([]);
+  });
+
+  it("the buttons keep their size (36 px), the count badge stays on the list button and the AI + arrow button stays whole", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    await addNote(page);
+    const sizes = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const r = (s: string) => root.querySelector(s)!.getBoundingClientRect();
+      const list = r(".notes-list");
+      const count = r(".notes-list .count");
+      return {
+        launcher: [r(".launcher").width, r(".launcher").height],
+        list: [list.width, list.height],
+        countInside: count.left >= list.left - 1 && count.right <= list.right + 1 && count.top >= list.top - 1 && count.bottom <= list.bottom + 1,
+        copy: r(".split .copy").toJSON(),
+        handoff: r(".split .handoff").toJSON(),
+        bar: r(".dock").toJSON(),
+        aiVisible: getComputedStyle(root.querySelector(".split .copy .ai")!).display !== "none",
+      };
+    });
+    expect(sizes.launcher).toEqual([36, 36]);
+    expect(sizes.list).toEqual([36, 36]);
+    expect(sizes.countInside).toBe(true);
+    // The split button: one above the other, the same width, touching, inside the bar.
+    near(sizes.copy.x, sizes.handoff.x);
+    near(sizes.copy.width, sizes.handoff.width);
+    near(sizes.copy.bottom, sizes.handoff.top);
+    expect(sizes.copy.right).toBeLessThanOrEqual(sizes.bar.right);
+    expect(sizes.aiVisible).toBe(true);
+    // The arrow points to the middle of the page: towards the right at the left edge.
+    const arrow = await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".split .handoff svg")!).transform);
+    expect(arrow).not.toBe("none");
+    expect(errors).toEqual([]);
+  });
+
+  // ── Idle <-> adding without a jump ──
+  for (const [name, spot] of [
+    ["left, near the top", { corner: "top-left", dx: 16, dy: 100, up: true }],
+    ["left, near the bottom", { corner: "bottom-left", dx: 16, dy: 100, up: true }],
+    ["right, near the top", { corner: "top-right", dx: 16, dy: 100, up: true }],
+    ["right, near the bottom", { corner: "bottom-right", dx: 16, dy: 100, up: true }],
+  ] as const) {
+    it(`idle and adding stand at the same edge and the same end (${name}): the bar does not jump, and the panels are put beside it after`, async () => {
+      const { page, errors } = await open({ stored: { dock: spot } });
+      await addNote(page);
+      const idle = await bar(page);
+      await startAdding(page);
+      const adding = await bar(page);
+      const onLeft = spot.corner.endsWith("left");
+      const onTop = spot.corner.startsWith("top");
+      // The edge it stands at and the end it is anchored by stay put; the column grows towards the middle.
+      near(onLeft ? adding.x : adding.right, onLeft ? idle.x : idle.right);
+      near(onTop ? adding.y : adding.bottom, onTop ? idle.y : idle.bottom);
+      expect(adding.width).toBeGreaterThanOrEqual(idle.width);
+      // The tip is beside the (grown) bar, towards the middle, inside the window.
+      const tip = await box(page, ".tip");
+      const vp = await viewport(page);
+      if (onLeft) expect(tip.x).toBeGreaterThanOrEqual(adding.right);
+      else expect(tip.right).toBeLessThanOrEqual(adding.x);
+      expect(tip.x).toBeGreaterThanOrEqual(0);
+      expect(tip.right).toBeLessThanOrEqual(vp.width);
+      await endAdding(page);
+      const again = await bar(page);
+      near(again.x, idle.x);
+      near(again.y, idle.y);
+      near(again.width, idle.width);
+      near(again.height, idle.height);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("no growth animation is left running after adding starts and ends, and none at all when motion is reduced", async () => {
+    const { page, errors } = await open({ stored: { dock: RIGHT }, reducedMotion: true });
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await page.evaluate(() => (document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock") as HTMLElement).getAnimations().length)).toBe(0);
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await page.evaluate(() => (document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock") as HTMLElement).getAnimations().length)).toBe(0);
+    // A drag's drop glides nowhere either.
+    await dragGrip(page, { x: 30, y: 300 }, { hold: true });
+    await page.mouse.up();
+    expect(await page.evaluate(() => (document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock") as HTMLElement).getAnimations().length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  // ── Remembering ──
+  it("the place is remembered with the flag over a reload; a place stored without it (or with a bad value) reads flat", async () => {
+    const { page, errors } = await open();
+    await dragTo(page, 30, 300);
+    await page.reload();
+    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    expect(await form(page)).toMatchObject({ up: true });
+    expect(errors).toEqual([]);
+    for (const dock of [{ corner: "bottom-left", dx: 16, dy: 200 }, { corner: "bottom-left", dx: 16, dy: 200, up: "yes" }, { corner: "bottom-left", dx: 16, dy: 200, up: false }]) {
+      const flat = await open({ stored: { dock } });
+      expect(await form(flat.page)).toMatchObject({ up: false, orientation: "horizontal" });
+      const b = await bar(flat.page);
+      expect(b.width).toBeGreaterThan(b.height * 3);
+      expect(flat.errors).toEqual([]);
+    }
+  });
+
+  it("a double click on the grip, Home and Enter put a standing bar back flat in its default corner", async () => {
+    for (const how of ["dblclick", "Home", "Enter"] as const) {
+      const { page, errors } = await open({ stored: { dock: LEFT } });
+      expect(await form(page)).toMatchObject({ up: true });
+      if (how === "dblclick") await page.locator(".dock .grip").dblclick();
+      else {
+        await page.locator(".dock .grip").focus();
+        await page.keyboard.press(how);
+      }
+      await settled(page);
+      expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+      const b = await bar(page);
+      near(b.right, 1100 - 16);
+      near(b.bottom, 760 - 16);
+      expect((await stored(page)).dock).toBeUndefined();
+      expect(errors, how).toEqual([]);
+    }
+  });
+
+  // ── The keyboard ──
+  it("the arrow keys on the grip follow the same rule: towards an edge it stands up, away from it it lies flat", async () => {
+    const { page, errors } = await open();
+    await page.locator(".dock .grip").focus();
+    // One step away from the right edge (the default place is 16 px from it): nothing turns.
+    await page.keyboard.press("ArrowLeft");
+    expect(await form(page)).toMatchObject({ up: false });
+    // Towards it: within 70 px of the edge, it stands up there.
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: true, orientation: "vertical" });
+    const up = await bar(page);
+    expect(up.right).toBeLessThanOrEqual(1100 - 8 + 0.5);
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className)).toContain("grip");
+    // Away from it with Shift (64 px a step): flat once it is beyond 200 px of the edge; not before.
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+    expect(await form(page)).toMatchObject({ up: true });
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowLeft");
+    expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+    expect(errors).toEqual([]);
+  });
+
+  it("the focus order inside a standing bar is the one of the flat bar: the grip, then the buttons from the top", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    await addNote(page);
+    await page.locator(".dock .grip").focus();
+    const order: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("Tab");
+      order.push(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? ""));
+    }
+    expect(order.map((c) => c.split(" ").find((n) => ["launcher", "undo", "redo", "notes-list", "show-text", "share", "copy", "handoff"].includes(n)))).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", "share"]);
+    expect(errors).toEqual([]);
+  });
+
+  // ── Panels ──
+  for (const [name, spot] of [["left", LEFT], ["right", RIGHT]] as const) {
+    it(`the menu, the list, the first-contact hint and a toast open beside the standing bar (${name}), towards the middle, inside the window`, async () => {
+      const { page, errors } = await open({ stored: { dock: spot, hint: false } });
+      const vp = await viewport(page);
+      const inside = (b: Box) => {
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.right).toBeLessThanOrEqual(vp.width);
+        expect(b.y).toBeGreaterThanOrEqual(0);
+        expect(b.bottom).toBeLessThanOrEqual(vp.height);
+      };
+      const beside = (b: Box, k: Box) => (name === "left" ? expect(b.x).toBeGreaterThanOrEqual(k.right) : expect(b.right).toBeLessThanOrEqual(k.x));
+      // The hint first.
+      const hint = await box(page, ".hint");
+      beside(hint, await bar(page));
+      inside(hint);
+      await page.locator(".hint [data-action='got-it'], .hint .got-it").first().click();
+      await addNote(page);
+      const k = await bar(page);
+      // The menu.
+      await page.locator(".dock .handoff").click();
+      const menu = await box(page, ".menu");
+      beside(menu, k);
+      inside(menu);
+      await page.keyboard.press("Escape");
+      // The list.
+      await page.locator(".dock .notes-list").click();
+      const list = await box(page, ".list");
+      beside(list, k);
+      inside(list);
+      await page.keyboard.press("Escape");
+      // A toast (the note is deleted from its trash button in the list: "Note 1 deleted. Undo").
+      await page.locator(".dock .notes-list").click();
+      await page.locator(".list .row").first().hover();
+      await page.locator(".list .trash").first().click();
+      await page.locator(".toast").waitFor();
+      const toast = await box(page, ".toast");
+      beside(toast, await bar(page));
+      inside(toast);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("the panels open from the bar's own end: a bar in the lower half has them grow upwards, one in the upper half downwards", async () => {
+    const low = await open({ stored: { dock: { corner: "bottom-left", dx: 16, dy: 60, up: true } } });
+    await low.page.locator(".dock .more").click();
+    const lowMenu = await box(low.page, ".menu");
+    const lowBar = await bar(low.page);
+    near(lowMenu.bottom, lowBar.bottom, 2);
+    const high = await open({ stored: { dock: { corner: "top-left", dx: 16, dy: 60, up: true } } });
+    await high.page.locator(".dock .more").click();
+    const highMenu = await box(high.page, ".menu");
+    const highBar = await bar(high.page);
+    near(highMenu.y, highBar.y, 2);
+    expect([low.errors, high.errors].flat()).toEqual([]);
+  });
+
+  // ── The window ──
+  it("each form checks its own fit: at 500 px high the idle bar stands and the adding bar lies flat, and the person's choice is kept", async () => {
+    const { page, errors } = await open({ height: 500, stored: { dock: { corner: "top-left", dx: 16, dy: 60, up: true } } });
+    expect(await form(page)).toMatchObject({ up: true });
+    await startAdding(page);
+    expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+    const flat = await bar(page);
+    expect(flat.x).toBeGreaterThanOrEqual(8);
+    expect(flat.right).toBeLessThanOrEqual(1100 - 8);
+    expect(flat.y).toBeGreaterThanOrEqual(8);
+    expect(flat.bottom).toBeLessThanOrEqual(500 - 8);
+    // The choice is still the person's: what is stored says standing.
+    expect(await stored(page)).toMatchObject({ dock: { up: true } });
+    // Back to idle: it stands again, where it stood.
+    await endAdding(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    const b = await bar(page);
+    near(b.x, 16);
+    near(b.y, 60);
+    expect(errors).toEqual([]);
+  });
+
+  it("at 600 px high the adding bar stands and fits; at 500 px high the idle one does too", async () => {
+    const tall = await open({ height: 600, stored: { dock: { corner: "top-left", dx: 16, dy: 16, up: true } } });
+    await startAdding(tall.page);
+    expect(await form(tall.page)).toMatchObject({ up: true });
+    const b = await bar(tall.page);
+    expect(b.y).toBeGreaterThanOrEqual(8);
+    expect(b.bottom).toBeLessThanOrEqual(600 - 8);
+    const short = await open({ height: 500, stored: { dock: LEFT } });
+    expect(await form(short.page)).toMatchObject({ up: true });
+    const s = await bar(short.page);
+    expect(s.bottom).toBeLessThanOrEqual(500 - 8);
+    expect([tall.errors, short.errors].flat()).toEqual([]);
+  });
+
+  it("page zoom 175 % (a viewport of 823 x 514 CSS px): the idle bar stands, the adding bar lies flat, both inside the window", async () => {
+    const { page, errors } = await open({ width: 823, height: 514, stored: { dock: { corner: "top-right", dx: 16, dy: 40, up: true } } });
+    expect(await form(page)).toMatchObject({ up: true });
+    await startAdding(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    const b = await bar(page);
+    expect(b.x).toBeGreaterThanOrEqual(8);
+    expect(b.right).toBeLessThanOrEqual(823 - 8);
+    // 200 %: 720 x 450: the idle bar (about 380 px high) still stands.
+    await page.setViewportSize({ width: 720, height: 450 });
+    await endAdding(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    expect(errors).toEqual([]);
+  });
+
+  it("a window narrower than 460 px lays it flat (the panels need the room beside it), and it stands again when the window is wide again", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    await page.setViewportSize({ width: 420, height: 760 });
+    await page.waitForFunction(() => !document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.classList.contains("up"));
+    const flat = await bar(page);
+    expect(flat.right).toBeLessThanOrEqual(420 - 8 + 0.5);
+    await page.setViewportSize({ width: 900, height: 760 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.classList.contains("up"));
+    expect(errors).toEqual([]);
+  });
+
+  it("a resize while adding, and with the menu open: the bar and the panels follow, inside the window", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    await addNote(page);
+    await startAdding(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    await page.setViewportSize({ width: 1100, height: 480 });
+    await page.waitForFunction(() => !document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.classList.contains("up"));
+    expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+    const tip = await box(page, ".tip");
+    const flat = await bar(page);
+    // The tip is above the flat bar (or below it, at the top), not under it.
+    expect(tip.bottom <= flat.y + 1 || tip.y >= flat.bottom - 1).toBe(true);
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.classList.contains("up"));
+    await endAdding(page);
+    // The menu open, then the window gets lower and narrower.
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu").waitFor();
+    await page.setViewportSize({ width: 700, height: 620 });
+    await page.waitForTimeout(100);
+    const menu = await box(page, ".menu");
+    const k = await bar(page);
+    expect(menu.x).toBeGreaterThanOrEqual(k.right);
+    expect(menu.right).toBeLessThanOrEqual(700);
+    expect(menu.bottom).toBeLessThanOrEqual(620);
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("the idle bar at its default place, when the window narrows, wraps and its panels follow it at once (they are not left where the flat bar was)", async () => {
+    const { page, errors } = await open();
+    await page.locator(".dock .more").click();
+    await page.locator(".menu").waitFor();
+    await page.setViewportSize({ width: 330, height: 700 });
+    await page.waitForTimeout(100);
+    const menu = await box(page, ".menu");
+    const k = await bar(page);
+    expect(menu.bottom).toBeLessThanOrEqual(k.y + 1);
+    expect(k.right).toBeLessThanOrEqual(330);
+    expect(errors).toEqual([]);
+  });
+
+  it("the standing bar stays clear of a page scrollbar at the right edge, and the turn is measured from where the page ends", async () => {
+    const { page, errors } = await open({ scrollbar: 15 });
+    const vp = await viewport(page);
+    expect(vp.width).toBeLessThan(1100);
+    // Dragged to the edge of the page (the scrollbar's side).
+    await dragTo(page, vp.width - 24, 300);
+    expect(await form(page)).toMatchObject({ up: true });
+    const b = await bar(page);
+    expect(b.right).toBeLessThanOrEqual(vp.width - 8 + 0.5);
+    await page.locator(".dock .more").click();
+    const menu = await box(page, ".menu");
+    expect(menu.right).toBeLessThanOrEqual(b.x);
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  // ── Touch ──
+  it("a drag by touch turns it too", async () => {
+    const { page, context, errors } = await open({ touch: true });
+    const cdp = await context.newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number, y?: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: y! }] });
+    const g = await box(page, ".dock .grip");
+    const [sx, sy] = [g.x + g.width / 2, g.y + g.height / 2];
+    await touch("touchStart", sx, sy);
+    for (let i = 1; i <= 20; i++) await touch("touchMove", sx + ((1076 - sx) * i) / 20, sy + ((300 - sy) * i) / 20);
+    await touch("touchEnd");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: true });
+    expect(await stored(page)).toMatchObject({ dock: { up: true } });
+    // And away again.
+    const g2 = await box(page, ".dock .grip");
+    const [ax, ay] = [g2.x + g2.width / 2, g2.y + g2.height / 2];
+    await touch("touchStart", ax, ay);
+    for (let i = 1; i <= 20; i++) await touch("touchMove", ax + ((400 - ax) * i) / 20, ay);
+    await touch("touchEnd");
+    await settled(page);
+    expect(await form(page)).toMatchObject({ up: false });
+    expect(errors).toEqual([]);
+  });
+
+  // ── The key tips ──
+  it("the toggle key is under + in the idle column on every platform; the adding column has the letters beside the icons, with room on both sides", async () => {
+    const { page, errors } = await open({ stored: { dock: LEFT } });
+    const idle = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const key = root.querySelector(".launcher .key")!.getBoundingClientRect();
+      const btn = root.querySelector(".launcher")!.getBoundingClientRect();
+      const dock = root.querySelector(".dock")!.getBoundingClientRect();
+      return { keyTop: key.top, btnBottom: btn.bottom, keyCentre: key.left + key.width / 2, btnCentre: btn.left + btn.width / 2, width: dock.width, keyInside: key.left >= dock.left && key.right <= dock.right };
+    });
+    expect(idle.keyTop).toBeGreaterThanOrEqual(idle.btnBottom);
+    near(idle.keyCentre, idle.btnCentre, 1.5);
+    expect(idle.keyInside).toBe(true);
+    expect(idle.width).toBeLessThan(70);
+    await startAdding(page);
+    const adding = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const dock = root.querySelector(".dock")!.getBoundingClientRect();
+      const keys = Array.from(root.querySelectorAll<HTMLElement>(".adding .key")).filter((k) => !k.hidden);
+      const rects = keys.map((k) => k.getBoundingClientRect());
+      const firstButton = root.querySelector(".adding .tool")!.getBoundingClientRect();
+      return {
+        count: keys.length,
+        beside: keys.map((k, i) => ({ text: k.textContent, left: rects[i]!.left, top: rects[i]!.top })),
+        widestRight: Math.max(...rects.map((r) => r.right)),
+        dockRight: dock.right,
+        dockLeft: dock.left,
+        buttonLeft: firstButton.left,
+        inside: rects.every((r) => r.left >= dock.left && r.right <= dock.right),
+      };
+    });
+    // V H B O P, 1-6, undo, redo, esc.
+    expect(adding.count).toBeGreaterThanOrEqual(14);
+    expect(adding.inside).toBe(true);
+    // The margin right of the widest letters is about the margin left of the buttons (a few px either way).
+    const left = adding.buttonLeft - adding.dockLeft;
+    const right = adding.dockRight - adding.widestRight;
+    expect(right).toBeGreaterThanOrEqual(left + 4);
+    expect(right).toBeLessThanOrEqual(left + 16);
+    expect(errors).toEqual([]);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`the key letters read at 4.5:1 or better on the standing bar (${scheme})`, async () => {
+      const { page, errors } = await open({ scheme, stored: { dock: RIGHT } });
+      const read = () =>
+        page.evaluate(() => {
+          const root = document.querySelector("doodl-notes")!.shadowRoot!;
+          const bg = getComputedStyle(root.querySelector(".dock")!).backgroundColor;
+          return Array.from(root.querySelectorAll<HTMLElement>(".dock .key"))
+            .filter((k) => !k.hidden && k.getBoundingClientRect().width > 0)
+            .map((k) => ({ text: k.textContent, colour: getComputedStyle(k).color, bg }));
+        });
+      const idle = await read();
+      expect(idle.length).toBeGreaterThan(0);
+      await startAdding(page);
+      const adding = await read();
+      expect(adding.length).toBeGreaterThan(10);
+      for (const k of [...idle, ...adding]) expect(contrast(k.colour, k.bg), `${k.text} ${k.colour} on ${k.bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  // ── Keys off ──
+  it("a site's keys: false keeps no room for key tips: the flat bar is 44 px high, the standing column has nothing beside its icons", async () => {
+    const off = await open({ siteKeysOff: true });
+    const flat = await bar(off.page);
+    near(flat.height, 44, 1);
+    const on = await open();
+    near((await bar(on.page)).height, 56, 1);
+    const up = await open({ siteKeysOff: true, stored: { dock: LEFT } });
+    await startAdding(up.page);
+    const col = await bar(up.page);
+    const keysOn = await open({ stored: { dock: LEFT } });
+    await startAdding(keysOn.page);
+    expect(col.width).toBeLessThan((await bar(keysOn.page)).width - 20);
+    expect([off.errors, on.errors, up.errors, keysOn.errors].flat()).toEqual([]);
+  });
+
+  it("with the person's shortcuts off the flat bar keeps its 56 px (flipping the switch moves nothing) and the standing column loses the room beside the icons", async () => {
+    const { page, errors } = await open({ stored: { keys: false, dock: LEFT } });
+    await startAdding(page);
+    const narrow = await bar(page);
+    const withKeys = await open({ stored: { dock: LEFT } });
+    await startAdding(withKeys.page);
+    expect(narrow.width).toBeLessThan((await bar(withKeys.page)).width - 20);
+    const flat = await open({ stored: { keys: false } });
+    near((await bar(flat.page)).height, 56, 1);
+    expect([errors, withKeys.errors, flat.errors].flat()).toEqual([]);
+  });
+
+  it("the theme does not change the form: dark and light stand alike", async () => {
+    const light = await open({ scheme: "light", stored: { dock: LEFT } });
+    const dark = await open({ scheme: "dark", stored: { dock: LEFT } });
+    const [a, b] = [await bar(light.page), await bar(dark.page)];
+    near(a.width, b.width);
+    near(a.height, b.height);
+    expect([light.errors, dark.errors].flat()).toEqual([]);
+  });
+});
