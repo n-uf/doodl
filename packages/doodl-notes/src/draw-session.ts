@@ -456,14 +456,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     win.addEventListener("mousemove", onGestureMove, true);
     win.addEventListener("mouseup", onMouseUp);
   };
-  /** The same press as a pointer event: the core's other driver listens to it, and it must not see it either (the mouse events that follow are still sent). */
-  const onFramePointer = (event: PointerEvent): void => {
-    if (event.button !== 0 || gesture || strokeActive) return;
-    const at = { x: event.clientX, y: event.clientY };
-    if (frameGrabbed(at) || freshGrab(at, event.shiftKey)) event.stopImmediatePropagation();
-  };
   canvas.addEventListener("mousedown", onFrameDown, true);
-  canvas.addEventListener("pointerdown", onFramePointer, true);
   /** Where the pointer was last seen (for the cursor after a press ends). */
   let last = { x: -1, y: -1 };
   const setCursor = (): void => {
@@ -648,7 +641,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("mousedown", onMouseDownLate);
       canvas.removeEventListener("mousedown", onFrameDown, true);
-      canvas.removeEventListener("pointerdown", onFramePointer, true);
       win.removeEventListener("mousemove", onGestureMove, true);
       win.removeEventListener("mouseup", onMouseUp);
       win.removeEventListener("scroll", onScroll, true);
