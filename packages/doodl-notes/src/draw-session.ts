@@ -398,6 +398,20 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const frameGrabbed = (at: { x: number; y: number }): boolean =>
     inFrame(at) && handleAt(at) === null && !doodl.getAllShapes().some((shape) => isPointInShape(at, shape, MARK_HIT_TOLERANCE));
 
+  /**
+   * A press on a mark that is not in hand, where the handles it will have once it is would be (a corner, the middle of a side):
+   * the mark it is on. The press takes it in hand and moves it, as everywhere else on its line (the handles work from the next
+   * press on, when they are drawn); the core would take it in hand and then find a handle under the pointer that was not
+   * there before the press, and resize.
+   */
+  const freshGrab = (at: { x: number; y: number }, shift: boolean): DrawShape | undefined => {
+    if (shift || !editing() || handleAt(at) !== null) return undefined;
+    const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(at, shape));
+    if (!hit || doodl.getSelectedIds().includes(hit.id)) return undefined;
+    const bounds = getCombinedBounds([hit]);
+    return bounds && hitTestHandle(at, bounds, HANDLE_HIT_TOLERANCE) !== null ? hit : undefined;
+  };
+
   /** A move of the mark in hand by a press inside its frame is under way: where it began, and the marks as they were. */
   let frameDrag: { x: number; y: number; ids: string[]; before: DrawShape[] } | null = null;
   /** Every move while a press on a mark is down (capture, before the core): how far the pointer got, and a release nobody saw. */
@@ -430,7 +444,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (event.button !== 0 || strokeActive || gesture || frameDrag || destroyed) return;
     if (editing()) reproject();
     last = { x: event.clientX, y: event.clientY };
-    if (!frameGrabbed(last)) return;
+    const fresh = freshGrab(last, event.shiftKey);
+    if (fresh) doodl.select([fresh.id]);
+    else if (!frameGrabbed(last)) return;
     event.stopImmediatePropagation();
     event.preventDefault();
     const before = doodl.getAllShapes();
@@ -442,7 +458,9 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   };
   /** The same press as a pointer event: the core's other driver listens to it, and it must not see it either (the mouse events that follow are still sent). */
   const onFramePointer = (event: PointerEvent): void => {
-    if (event.button === 0 && !gesture && !strokeActive && frameGrabbed({ x: event.clientX, y: event.clientY })) event.stopImmediatePropagation();
+    if (event.button !== 0 || gesture || strokeActive) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (frameGrabbed(at) || freshGrab(at, event.shiftKey)) event.stopImmediatePropagation();
   };
   canvas.addEventListener("mousedown", onFrameDown, true);
   canvas.addEventListener("pointerdown", onFramePointer, true);
