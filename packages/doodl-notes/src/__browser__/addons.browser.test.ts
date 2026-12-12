@@ -12,6 +12,7 @@ import type { Note } from "../notes";
 import { mount, unmount } from "../overlay";
 import type { MountOptions } from "../overlay";
 import { SETTINGS_KEY } from "../settings";
+import { LINK_KEY, decodeLink } from "../share";
 import { AUTOSAVE_DELAY_MS } from "../storage";
 
 const KEY = `doodl-notes:notes:${location.pathname}`;
@@ -78,43 +79,164 @@ describe("a comment that is being typed", () => {
     expect(at.heard.flatMap(({ put }) => put.map(({ comment }) => comment))).toEqual(["mine"]);
   });
 
-  it("is saved over an old text that comes back once, then when the box closes: two people in one field do not go on forever", async () => {
+  it("is saved over an old text that comes along with another change, each time, and the person is told", async () => {
     const at = start();
     at.host.applyNotes({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "old")] });
-    await saved();
-    expect(at.comments()).toEqual({ a: "mine" });
-    at.host.applyNotes({ put: [note("a", "old")] });
-    await saved();
+    for (const color of ["#00aa00", "#0000aa"]) {
+      at.host.applyNotes({ put: [note("a", "old", { color })] });
+      expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
+      await saved();
+      expect(at.comments()).toEqual({ a: "mine" });
+      expect(at.host.getNotes()[0]!.color).toBe(color);
+      expect(field.value).toBe("mine");
+    }
+    at.$<HTMLButtonElement>(".toast .act")!.click();
     expect(at.comments()).toEqual({ a: "old" });
-    expect(field.value).toBe("mine");
-    expect(at.$(".toast")!.hidden).toBe(true);
-    at.$(".card")!.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
-    expect(at.comments()).toEqual({ a: "mine" });
+    expect(field.value).toBe("old");
   });
 
-  it("is not written over a later change by a save or by a site that reads the notes", async () => {
+  it("gives way to an old text that comes back alone: someone meant it", async () => {
     const at = start({ onChange: (now) => void now.notes.length });
+    at.host.applyNotes({ put: [note("a", "")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    type(field, "mine and more");
+    await saved();
+    at.heard.length = 0;
+    // They take the last words away, clear it, bring the words back, and clear it again.
+    for (const text of ["mine", "", "mine and more", ""]) {
+      at.host.applyNotes({ put: [note("a", text)] });
+      expect(field.value).toBe(text);
+      await saved();
+      expect(at.comments()).toEqual({ a: text });
+    }
+    await wait(AUTOSAVE_DELAY_MS + 100);
+    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("");
+    expect(at.heard).toEqual([]);
+  });
+
+  it("an old text is known also when the other change came in another order of fields, and is none when only the order differs", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old", { color: "#00aa00", pin: { dx: 1, dy: 2 } })] });
+    const field = await edit(at, "a");
+    // (A colour picked here puts the colour at the end of the note.)
+    at.$<HTMLButtonElement>('.card .swatch[title="Green"]')!.click();
+    type(field, "mine");
+    await saved();
+    const back = { ...at.host.getNotes()[0]!, comment: "old" };
+    at.host.applyNotes({ put: [Object.fromEntries(Object.entries(back).reverse())] });
+    expect(field.value).toBe("old");
+  });
+
+  it("counts as saved when it was typed and taken back at once", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "old!");
+    type(field, "old");
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(field.value).toBe("theirs");
+    await saved();
+    expect(at.comments()).toEqual({ a: "theirs" });
+  });
+
+  it("is brought back by Undo when another text took its place, whatever is said or changed after that", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old"), note("b", "other")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    at.host.applyNotes({ put: [note("a", "their")] });
+    // (They go on typing, and pick a colour.)
+    at.host.applyNotes({ put: [note("a", "their text")] });
+    at.host.applyNotes({ put: [note("a", "their text", { color: "#00aa00" })] });
+    expect(field.value).toBe("their text");
+    at.$(".card textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    at.$(".card")!.querySelector(".text")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    const undo = at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!;
+    expect(undo.getAttribute("aria-label")).toContain("replace your text of note 1");
+    undo.click();
+    expect(at.comments()).toEqual({ a: "mine", b: "other" });
+    expect(at.host.getNotes()[0]!.color).toBe("#00aa00");
+    expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "mine" }] });
+  });
+
+  it("the way back to it is not taken by an add-on's message, which comes after it", async () => {
+    const at = start();
     at.host.applyNotes({ put: [note("a", "old")] });
     const field = await edit(at, "a");
     type(field, "mine");
     await saved();
-    at.host.applyNotes({ put: [note("a", "old")] });
-    await saved();
-    at.heard.length = 0;
-    at.host.applyNotes({ put: [note("a", "old")] });
-    at.overlay.getDocument();
-    await wait(AUTOSAVE_DELAY_MS + 100);
-    expect(at.heard).toEqual([]);
-    expect(at.comments()).toEqual({ a: "old" });
-    expect(JSON.parse(localStorage.getItem(KEY)!).notes[0].comment).toBe("old");
-    expect(field.value).toBe("mine");
-    // (Handed over by the person, the notes hold what they see in the box.)
-    await at.overlay.copyForAgent();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    at.host.notify("Cy joined.");
+    at.host.notify("Bob joined.");
+    expect(at.$(".toast .act")!.textContent).toBe("Put mine back");
+    at.$<HTMLButtonElement>(".toast .act")!.click();
     expect(at.comments()).toEqual({ a: "mine" });
+    expect(at.$(".toast .msg")!.textContent).toBe("Bob joined.");
+    at.host.notify("Bob left.");
+    expect(at.$(".toast .msg")!.textContent).toBe("Bob left.");
+  });
+
+  it("in a composition is left alone until that ends, also one that starts before anything is typed", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    const compose = (name: string): boolean => field.dispatchEvent(new CompositionEvent(name));
+    // Begun and given up: the field then shows their text.
+    compose("compositionstart");
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(field.value).toBe("old");
+    compose("compositionend");
+    expect(field.value).toBe("theirs");
+    await saved();
+    expect(at.comments()).toEqual({ a: "theirs" });
+    // Begun and finished: what was composed is saved over theirs, and the person is told.
+    compose("compositionstart");
+    at.host.applyNotes({ put: [note("a", "theirs again")] });
+    type(field, "theirs, 漢字");
+    expect(at.comments()).toEqual({ a: "theirs again" });
+    compose("compositionend");
+    expect(field.value).toBe("theirs, 漢字");
+    expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
+    await saved();
+    expect(at.comments()).toEqual({ a: "theirs, 漢字" });
+    // Handed over before its end: the same.
+    compose("compositionstart");
+    type(field, "字");
+    at.host.applyNotes({ put: [note("a", "late")] });
+    await at.overlay.copyForAgent();
+    expect(at.comments()).toEqual({ a: "字" });
+    compose("compositionend");
+    expect(field.value).toBe("字");
+  });
+
+  it("is in what the person hands over, though it was not saved yet: the brief, the link", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    // (A composition under way is what a plain read leaves out.)
+    field.dispatchEvent(new CompositionEvent("compositionstart"));
+    const made: Blob[] = [];
+    const create = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (made.push(blob as Blob), "blob:none"));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      type(field, "for the brief");
+      at.overlay.downloadBrief();
+      expect(await made[0]!.text()).toContain("for the brief");
+      type(field, "for the link");
+      expect(at.comments()).toEqual({ a: "for the brief" });
+      await at.overlay.copyLink();
+      expect(at.comments()).toEqual({ a: "for the link" });
+      expect(await decodeLink(copied.mock.calls.at(-1)![0].split(LINK_KEY)[1]!)).toContain("for the link");
+    } finally {
+      for (const spy of [create, click, copied]) spy.mockRestore();
+    }
   });
 
   it("gives way to a new text once it is saved, however long the box stays open, and can be put back", async () => {
@@ -146,11 +268,14 @@ describe("a comment that is being typed", () => {
     type(field, "mine");
     at.host.applyNotes({ put: [note("a", "theirs")] });
     expect(field.value).toBe("mine");
-    expect(at.$(".toast .msg")!.textContent).toContain("Yours is kept");
+    expect(at.$(".toast .msg")!.textContent).toContain("Your text is kept");
     await saved();
     expect(at.comments()).toEqual({ a: "mine" });
     at.$<HTMLButtonElement>(".toast .act")!.click();
     expect(at.comments()).toEqual({ a: "theirs" });
+    // (Their own choice is not told back to them, as a change of someone else's.)
+    expect(at.$(".toast")!.hidden).toBe(true);
+    expect(at.$(".toast .msg")!.textContent).not.toContain("after you did");
     await saved();
     expect(at.comments()).toEqual({ a: "theirs" });
     expect(at.heard.at(-1)).toMatchObject({ put: [{ id: "a", comment: "theirs" }] });
