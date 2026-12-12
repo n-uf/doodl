@@ -1131,6 +1131,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const wasViewing = state === "viewing";
     const wasAdding = adding;
     adding = false;
+    waiting = undefined;
     // (The session ends while ⌘ is held: the next one starts with the tool the person chose, not with Select.)
     holdFrom = undefined;
     pendingRange = undefined;
@@ -1243,13 +1244,20 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncDock();
   }
 
+  /** The tool picked in the middle of a move or a resize, for the release (see `pickTool`). */
+  let waiting: AddTool | undefined;
   function pickTool(next: AddTool): void {
     if (!adding) return;
     // A tool the person picks while ⌘ is held stays: the hold has nothing to give back.
     if (!switching) holdFrom = undefined;
     // In the middle of a move or a resize (a key) a new session would throw the drag away: the tool waits for the release (after
     // the session's own, which saves the drag; after Esc too). With a note's box open the session holds the tool back itself.
-    if (state !== "commenting" && session?.gesturing()) return win.addEventListener("mouseup", () => pickTool(next), { once: true });
+    // (The last key of the drag is the tool; a session that ended before the release takes none, see `stop`.)
+    waiting = undefined;
+    if (state !== "commenting" && session?.gesturing()) {
+      waiting = next;
+      return win.addEventListener("mouseup", () => waiting && pickTool(waiting), { once: true });
+    }
     if (state === "commenting") return pickWhileWriting(next);
     const was = tool;
     if (next === was && next === "select") return dock.focusTool(next);
