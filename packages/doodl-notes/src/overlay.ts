@@ -57,6 +57,8 @@ import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
 import { dragOn, escapeDrag, nudgeKey } from "./drag";
+import { createPagePoints, openAddonPanel } from "./addon-ui";
+import type { OpenPanel } from "./addon-ui";
 import { createAddons } from "./addons";
 import type { NotesAddon, NotesChange } from "./addons";
 import { createHistory, inOrder } from "./history";
@@ -297,16 +299,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── The host and its shadow root ──
   const host = doc.createElement("doodl-notes");
   const root = host.attachShadow({ mode: "open" });
-  try {
-    const sheet = new win.CSSStyleSheet();
-    sheet.replaceSync(OVERLAY_CSS);
-    root.adoptedStyleSheets = [sheet];
-  } catch {
-    // No constructable stylesheets: fall back to a style element.
-    const style = doc.createElement("style");
-    style.textContent = OVERLAY_CSS;
-    root.append(style);
+  /** Returns what takes it away. */
+  function addSheet(css: string): () => void {
+    try {
+      const sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(css);
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      return () => void (root.adoptedStyleSheets = root.adoptedStyleSheets.filter((each) => each !== sheet));
+    } catch {
+      // No constructable stylesheets: fall back to a style element.
+      const style = doc.createElement("style");
+      style.textContent = css;
+      root.append(style);
+      return () => style.remove();
+    }
   }
+  addSheet(OVERLAY_CSS);
 
   // The overlay's own look, light or dark, always on the host (a namespaced attribute: a page's own [data-theme] rules and
   // scripts must not meet the overlay's). It is the person's choice (the menu's "Dark mode"), else the site's `theme`, else the
@@ -600,10 +608,42 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     notes: () => notes,
     path: () => path,
     merge: (change) => mergeFromAddon(change),
-    setChips: (chips) => !unmounted && dock.setChips(chips),
+    setButtons: (buttons) => !unmounted && dock.setButtons(buttons),
+    openPanel(options) {
+      closeMenu();
+      closeList();
+      closeAddonPanel();
+      const closing = (): void => {
+        if (addonPanel?.panel !== panel) return;
+        const focused = panel.contains(root.activeElement);
+        addonPanel = undefined;
+        panel.destroy();
+        syncKeys();
+        options.onClose?.();
+        // (Back to the add-on's button, unless closing it opened something else that took the focus.)
+        if (focused && !root.activeElement) opened?.isConnected && opened.focus({ preventScroll: true });
+      };
+      const opened = root.activeElement as HTMLElement | null;
+      const panel = openAddonPanel(doc, stack, options, closing);
+      addonPanel = { panel, close: closing };
+      syncKeys();
+      return { close: closing };
+    },
+    addStyles: addSheet,
+    makeLayer() {
+      const over = el<HTMLDivElement>(doc, "div", { className: "over" });
+      over.setAttribute("aria-hidden", "true");
+      root.append(over);
+      return over;
+    },
+    points: createPagePoints(doc, host),
     notify: (message, kind) => notify(message, { kind }),
     copy: (text) => copyText(win, doc, root, text),
   });
+  /** The panel an add-on has open. */
+  let addonPanel: { panel: OpenPanel; close(): void } | undefined;
+  const closeAddonPanel = (): void => addonPanel?.close();
+  const focusInAddonPanel = (): boolean => addonPanel?.panel.contains(root.activeElement) === true;
 
   // ── The notes: "Notes (N)" in the dock, and the list it opens (the one place lost notes are told) ──
   /** The notes of a newer kind come from a file: their `comment` can be anything, and only a string is shown. */
@@ -814,6 +854,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   clampPanels = () => {
     listPanel?.clamp();
     importPanel?.clamp();
+    addonPanel?.panel.clamp();
     // The list moved with the dock: an open note keeps clear of it, and of the bar.
     viewer?.place();
     selCard?.place();
@@ -1219,6 +1260,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // From rest, or beside an open note (not while a comment is typed, or the import panel is open).
     if (state !== "idle" && state !== "viewing") return;
     closeMenu();
+    closeAddonPanel();
     opener = notesButton;
     listPanel = openNoteList({
       doc,
@@ -1456,6 +1498,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return cancelledMarks();
     }
     if (focusInList()) closeList(true);
+    else if (focusInAddonPanel()) closeAddonPanel();
     else if (menu) closeMenu(true);
     else if (state === "viewing" && viewer) viewer.dismiss();
     else if (state === "commenting" && adding) closeWriting();
@@ -1983,7 +2026,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       }
     }
     // (Not during an IME composition, where Esc cancels the composition, and not with a modifier held.)
-    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined || focusInList())) {
+    if (event.key === "Escape" && !event.isComposing && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) && (state !== "idle" || menu !== undefined || focusInList() || focusInAddonPanel())) {
       handled.add(event);
       event.preventDefault();
       event.stopPropagation();
@@ -2042,7 +2085,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     const fieldOpen = fieldState();
     // (A key from inside the open list of notes is the overlay's own too, but only from there: the dock's tool and
     // colour keys and the toggle work from the dock while the list is open, and the toggle from a row of it.)
-    const inList = inside && listPanel?.contains(origin as Node) === true;
+    const inList = inside && (listPanel?.contains(origin as Node) === true || addonPanel?.panel.contains(origin as Node) === true);
     if (inside) {
       // Keys typed in the overlay's own comment field (or import panel, or open note) are not the page's: not even a
       // capture-phase shortcut sees them. Immediate: also hides it from listeners the page added to the window after the
@@ -2144,7 +2187,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (A key up of ⌘ from the field or the list is the hold's too, which this listener would hide from it.)
     hold.keyup(event);
     const origin = event.composedPath()[0];
-    if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true)) event.stopImmediatePropagation();
+    if (origin instanceof Node && origin.getRootNode() === root && (fieldState() || listPanel?.contains(origin) === true || addonPanel?.panel.contains(origin) === true)) event.stopImmediatePropagation();
   };
   /** A note's number (its badge, or something in it). */
   const isPin = (node: EventTarget | undefined): boolean => node instanceof Element && node.getRootNode() === root && node.closest(".badge") !== null;
@@ -2181,7 +2224,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const listening = new Set<string>();
   syncKeys = (): void => {
     // (Also while the list is open: its keys are hidden from the page, those of the dock are not.)
-    const field = fieldState() || listPanel !== undefined || selCard !== undefined;
+    const field = fieldState() || listPanel !== undefined || addonPanel !== undefined || selCard !== undefined;
     // An unmounted overlay wants none, and with the shortcuts off no key listener is on the window at all.
     const keys = !unmounted && keysOn;
     hold.enable(keys && adding);
