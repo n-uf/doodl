@@ -275,6 +275,30 @@ describe("a note's mark in hand under the tool that drew it", () => {
     expect(errors).toEqual([]);
   });
 
+  it("the Select key pressed in the middle of a drag of the mark changes nothing: the drag goes on and Box stays", async () => {
+    const { page, errors } = await open();
+    const c = await firstMark(page, "rect");
+    await page.waitForTimeout(150);
+    const pin = await box(page.locator(".badge"));
+    const line = onLine("rect", c);
+    await page.mouse.move(line.x, line.y);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+    const key = (await page.evaluate(() => navigator.platform)).match(/Mac|iPhone|iPad/) ? "Meta" : "Control";
+    await page.keyboard.down(key);
+    await page.waitForTimeout(250);
+    // (A press without the key is down: the key alone starts no hold meanwhile, see `hold.ts`.)
+    await page.mouse.move(line.x + 150, line.y + 90, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up(key);
+    await page.waitForTimeout(200);
+    const pinAfter = await box(page.locator(".badge"));
+    near(pinAfter.x, pin.x + 150, 4);
+    near(pinAfter.y, pin.y + 90, 4);
+    expect(await page.locator('.dock [data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+    expect(errors).toEqual([]);
+  });
+
   it("with Highlight picked after the Pen, a press the page scrolled off the mark draws nothing", async () => {
     const { page, errors } = await open();
     await firstMark(page, "freehand");
