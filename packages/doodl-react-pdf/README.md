@@ -144,8 +144,7 @@ build the blob only when a built-in is missing (`typeof Promise.try !==
 "function"` and so on).
 
 The doodl studio runs this setup (`apps/web/lib/pdf-polyfills.ts`). An
-earlier run with `pdfjs-dist` 5.7.284 was in Safari on iOS 17.5 (this README does
-not record whether on a simulator or a device). With 6.5.438 it was tried in
+earlier run with `pdfjs-dist` 5.7.284 was in Safari on iOS 17.5. With 6.5.438 it was tried in
 Chrome, with the missing built-ins deleted by hand in the page and in the
 worker, and in Safari on an iPhone 15 Pro simulator with iOS 17.5, not a
 device, running the production studio with its polyfills: a PDF opens and
