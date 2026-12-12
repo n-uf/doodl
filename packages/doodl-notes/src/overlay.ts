@@ -585,6 +585,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // (With ⌘ held the layer stays as it is for a drawing tool: the pins do not step out until a mark is pressed.)
     layer.setMode(!adding ? "rest" : holding() ? "adding" : tool === "select" && state === "drawing" ? "select" : tool === "highlight" ? "highlight" : "adding");
     const total = notes.length + sharedNotes().length + (document_.unsupported?.length ?? 0);
+    // The import panel stands where the dock is read; `launcher: false` leaves only the bar that adding turns it into.
+    // (Shown before the dock is updated: a bar that is first shown is measured, and turns if it must, there, not in its
+    // own ResizeObserver, where the page's window gets a loop error.)
+    const hidden = state === "importing" || (!adding && options.launcher === false);
+    dock.bar.hidden = hidden;
     dock.update({
       adding,
       busy: state === "commenting",
@@ -598,9 +603,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       undo: stepAllowed() ? history.peekUndo()?.label : undefined,
       redo: stepAllowed() ? history.peekRedo()?.label : undefined,
     });
-    // The import panel stands where the dock is read; `launcher: false` leaves only the bar that adding turns it into.
-    const hidden = state === "importing" || (!adding && options.launcher === false);
-    dock.bar.hidden = hidden;
     dock.tip.hidden = hidden || !dock.tip.textContent;
     // First contact: a page with no notes, in a browser that has not seen the hint yet.
     dock.hint.hidden = hidden || hintSeen || adding || state !== "idle" || total > 0 || menu !== undefined;
