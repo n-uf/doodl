@@ -548,7 +548,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** Show the dock as the overlay is now: its variant, the count, the tool and colour chosen. */
   function syncDock(): void {
-    layer.setMode(!adding ? "rest" : tool === "select" && state === "drawing" ? "select" : "adding");
+    layer.setMode(!adding ? "rest" : tool === "select" && state === "drawing" ? "select" : tool === "highlight" ? "highlight" : "adding");
     const total = notes.length + sharedNotes().length + (document_.unsupported?.length ?? 0);
     dock.update({
       adding,
@@ -1679,6 +1679,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (note && (deferredPath !== undefined || pagePath(win.location) !== path)) {
         session.show(before, session.selection(), false);
         session.message("The page changed: the mark stays where it was");
+        cancelledMarks();
         continue;
       }
       const fresh = note && clamped && reanchor(note, clamped);
@@ -1686,6 +1687,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         // Nothing of the mark is inside the window: it goes back where it was.
         session.show(before, session.selection(), false);
         session.message("Keep the mark inside the window");
+        cancelledMarks();
         continue;
       }
       if (writing === id) {
