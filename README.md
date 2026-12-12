@@ -59,8 +59,10 @@ pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
 Optional PDF / UI shells:
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf pdfjs-dist
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf@10 pdfjs-dist@5.4.296
 ```
+
+The published 26.11.1 takes `react-pdf` 10 with `pdfjs-dist` 5, and the next release also takes `react-pdf` 11 with `pdfjs-dist` 6.
 
 `react` and `react-dom` are peer dependencies (version `^19`).
 
