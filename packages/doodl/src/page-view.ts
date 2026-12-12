@@ -408,10 +408,12 @@ export class PageView {
   /** The polygon's clicks before the press under way (a cancelled touch goes back to them). */
   private _clicksBefore = 0;
   private _onDragPreview: (() => void) | undefined;
-  /** Where the pointer was at the latest press, move or hover (page units). */
-  private _lastPoint: Point = { x: 0, y: 0 };
+  /** Where the pointer was at the latest press, move or hover (page units; NaN: never here). */
+  private _lastPoint: Point = { x: NaN, y: NaN };
   /** The cursor the view last gave the canvas (Select's own until it gives one). */
   private _cursor = TOOL_CONFIGS.select.cursor;
+  /** The canvas's own cursor, from before the view gave it one (null: it never did). */
+  private _hostCursor: string | null = null;
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -554,10 +556,7 @@ export class PageView {
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),
       // vertex editing is for one selected polygon of this page, while this is the active
       // page: it ends with any of the three
-      doc.on("selectionChange", () => {
-        this._leaveStaleVertexEditing();
-        this._updateCursor();
-      }),
+      doc.on("selectionChange", () => this._leaveStaleVertexEditing()),
       doc.on("shapesChange", () => {
         this._leaveStaleVertexEditing();
         this._refreshVertexHover();
@@ -572,7 +571,7 @@ export class PageView {
     if (options.textLayer) this.setTextLayer(options.textLayer);
     // A tool chosen before the view existed gets its cursor too (a tool change sets
     // it; Select is left to the host's own)
-    if (doc.tool !== "select") canvas.style.cursor = this._cursor = this._toolCursor();
+    if (doc.tool !== "select") this._setCursor(this._toolCursor());
     this._invalidate(); // the first frame, with or without the handles
 
     let set = VIEWS.get(doc);
@@ -594,6 +593,7 @@ export class PageView {
     this._destroyed = true;
     this._mouse.destroy();
     if (this._touch) this.canvas.style.touchAction = "";
+    if (this._hostCursor !== null) this.canvas.style.cursor = this._hostCursor;
     for (const off of this._unsubscribe) off();
     this._unsubscribe = [];
     this._selectionDriver?.destroy();
@@ -608,9 +608,13 @@ export class PageView {
 
   /** Canvas CSS pixels per page unit. Marks keep their page coordinates. */
   setScale(scale: number): void {
+    const { x, y } = this._lastPoint;
+    const k = this._view.scale / scale;
+    this._lastPoint = { x: x * k, y: y * k }; // the pointer itself did not move on the canvas
     this._render.setScale(scale); // sets the shared view; also forces a full redraw
     this._selectionDriver?.setScale(scale);
     this._syncPage();
+    this._updateCursor();
   }
 
   /**
@@ -637,6 +641,7 @@ export class PageView {
   setDimensions(width: number, height: number): void {
     this._render.setDimensions(width, height);
     this._syncPage();
+    this._updateCursor();
   }
 
   getDimensions(): { width: number; height: number } {
@@ -935,6 +940,8 @@ export class PageView {
     if (this._destroyed) return;
     // Handles show only where a press on them would resize
     this._view.hideHandles = !this._adjusts();
+    // What changes the picture (a host's move, an undo) may change what is under a still pointer
+    this._updateCursor();
     this._render.forceFullRedraw();
     this._render.requestRender();
   }
@@ -1043,7 +1050,7 @@ export class PageView {
   private _onToolChange(): void {
     this.cancel();
     // Always written, and the tool's own: the pointer's next move says what it is over
-    this.canvas.style.cursor = this._cursor = this._toolCursor();
+    this._setCursor(this._toolCursor());
     this._updateTouchAction();
     this._updateSelectionDriver();
   }
@@ -1122,21 +1129,28 @@ export class PageView {
 
   /**
    * The cursor says what a press would do where the pointer last was (Select and the
-   * drawing tools alike): a handle's resize cursor, `move` over a selected, editable mark,
-   * `grabbing` during the adjustment, else the tool's own. It is written only when it
-   * changes, so a cursor the host set on the canvas stays until then.
+   * drawing tools alike): a handle's resize cursor, also while it is dragged; `move` over a
+   * selected, editable mark and `grabbing` while it is moved; else the tool's own. It is
+   * written only when it changes, so a cursor the host set on the canvas stays until then.
    */
   private _updateCursor(): void {
+    if (this._destroyed) return;
     const select = this._select();
     let cursor = this._toolCursor();
     if (!this.document.readOnly) {
-      if (select.isTransforming()) cursor = "grabbing";
-      else if (!this._pressed && !select.isVertexEditing()) {
-        const grab = this._grabAt(this._lastPoint);
-        if (grab) cursor = grab === true ? "move" : getHandleCursor(grab);
-      }
+      const held = select.isTransforming();
+      const grab = held
+        ? (select.getActiveHandle() ?? true)
+        : !this._pressed && !select.isVertexEditing() && this._grabAt(this._lastPoint);
+      if (grab === true) cursor = held ? "grabbing" : "move";
+      else if (grab) cursor = getHandleCursor(grab);
     }
-    if (cursor !== this._cursor) this.canvas.style.cursor = this._cursor = cursor;
+    if (cursor !== this._cursor) this._setCursor(cursor);
+  }
+
+  private _setCursor(cursor: string): void {
+    this._hostCursor ??= this.canvas.style.cursor;
+    this.canvas.style.cursor = this._cursor = cursor;
   }
 
   /**
@@ -1181,7 +1195,6 @@ export class PageView {
     const g = this._gesture;
     this._gesture = null;
     if (g?.active) this._endOwnGesture(() => g.cancel());
-    this._updateCursor();
     this._invalidate();
   }
 
