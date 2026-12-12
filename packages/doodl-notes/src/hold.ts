@@ -66,6 +66,17 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   const isModifier = (event: KeyboardEvent): boolean => (mac ? event.key === "Meta" : event.key === "Control");
   const modified = (event: KeyboardEvent | MouseEvent): boolean => (mac ? event.metaKey : event.ctrlKey);
 
+  /**
+   * The key-up listener is on only while the modifier is down (from its key down or a press with it to its release), so a
+   * session with nothing held has no key listener of its own on the window besides the overlay's one.
+   */
+  let upListening = false;
+  const listenUp = (want: boolean): void => {
+    if (want === upListening) return;
+    upListening = want;
+    win[want ? "addEventListener" : "removeEventListener"]("keyup", onKeyUp as EventListener, true);
+  };
+
   const disarm = (): void => {
     if (timer !== undefined) win.clearTimeout(timer);
     timer = undefined;
@@ -79,6 +90,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
   /** The modifier is up (or gone): Select ends now, or when the gesture under way does. */
   const release = (): void => {
     down = false;
+    listenUp(false);
     disarm();
     if (!acting) return;
     if (hooks.busy()) {
@@ -96,6 +108,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
       // (Pressed again in the middle of a gesture that it was let go in: the hold goes on, and does not end with the gesture.)
       pending = false;
       down = true;
+      listenUp(true);
       if (acting || !hooks.can()) return;
       disarm();
       timer = win.setTimeout(() => {
@@ -130,6 +143,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
     // (A press that is the bar's or a box's starts nothing, and leaves the key's own timer as it was.)
     if (!acting && !hooks.can(event)) return;
     down = true;
+    listenUp(true);
     disarm();
     if (acting) return;
     if (begin() && !hooks.keeps(event)) handOver(event);
@@ -183,11 +197,10 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
 
   let on = false;
   // (The key down is not listened to here: the overlay's own key listener, which is first and hides the keys typed in its
-  // fields from the rest, hands every key down to `keydown`. A key up is seen here too, but the overlay's key-up listener
-  // for its fields and its list may be before this one and hides it, so it hands it over as well (`keyup`, which is safe to
-  // call twice).)
+  // fields from the rest, hands every key down to `keydown`. A key up is listened to only while the modifier is down (see
+  // `listenUp`), but the overlay's key-up listener for its fields and its list may be before it and hides it, so it hands
+  // it over as well (`keyup`, which is safe to call twice).)
   const listeners: [EventTarget, string, EventListener][] = [
-    [win, "keyup", onKeyUp as EventListener],
     [win, "pointermove", onMove as EventListener],
     [win, "pointerdown", onPointerDown as EventListener],
     [win, "pointerup", onPointerEnd],
@@ -202,6 +215,7 @@ export function watchHold(win: Window, doc: Document, mac: boolean, hooks: HoldH
     for (const [target, type, handler] of listeners) target[want ? "addEventListener" : "removeEventListener"](type, handler, true);
     if (!want) {
       disarm();
+      listenUp(false);
       down = false;
       acting = false;
       pending = false;
