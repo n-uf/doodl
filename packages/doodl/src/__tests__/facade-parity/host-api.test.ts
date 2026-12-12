@@ -343,6 +343,22 @@ describe("what getAllShapes gives", () => {
     second.forEach((s, i) => expect(s).toBe(first[i]));
   });
 
+  test("a shape the host set or loaded comes back as the host's own object until it changes", () => {
+    const { doodl } = make();
+    const list: Array<Record<string, unknown>> = [rect("a", 50, { pageId: "p7" }), rect("b", 150)];
+    for (const load of [() => doodl.setShapes(list as never), () =>doodl.setState({ shapes: list } as never)]) {
+      doodl.clearAll();
+      load();
+      doodl.getAllShapes().forEach((s, i) => expect(s).toBe(list[i]));
+      doodl.updateShape("a", { x: 60 } as never);
+      expect(doodl.getAllShapes()[0]).not.toBe(list[0]);
+      expect(doodl.getAllShapes()[1]).toBe(list[1]);
+      expect(list[0]).toMatchObject({ x: 50, pageId: "p7" });
+      doodl.undo();
+      expect(doodl.getAllShapes()[0]).toBe(list[0]);
+    }
+  });
+
   test("a change of one shape leaves the others the same objects: after an update, on every move of a drag, after its undo", () => {
     const { doodl, canvas } = make();
     addTwoRects(doodl);
