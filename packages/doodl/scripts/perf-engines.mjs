@@ -5,7 +5,7 @@
  *
  * With no directory it times this one. To compare with another commit, unpack it next to a `node_modules` link:
  *
- *   git archive <commit> packages/doodl | tar -x -C <dir> && ln -s <repo>/node_modules <dir>/node_modules
+ *   git archive <commit> packages/doodl | tar -x -C <dir> && ln -sfn <repo>/node_modules <dir>/node_modules
  *   node scripts/perf-engines.mjs old=<dir>/packages/doodl new=.
  *
  * Each number is the median, over the rounds, of a phase's median: "handler" is the script time of one mouse move (or
@@ -102,10 +102,11 @@ async function measure({ global, count }) {
       new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === "mouseup" ? 0 : 1 })
     );
   const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
-  const phase = async (times, act) => {
+  const phase = async (times, act, before = () => {}) => {
     const handler = [];
     const painted = [];
     for (let i = 0; i < times; i++) {
+      before();
       paint = 0;
       const start = performance.now();
       act(i);
@@ -131,6 +132,20 @@ async function measure({ global, count }) {
   out["full redraw"] = await phase(40, (i) => doodl.setBackgroundColor(i % 2 ? "#fff" : "#fefefe"));
   out["update one shape"] = await phase(40, (i) => doodl.updateShape("s6", { x: 100 + i }));
   out.undo = await phase(20, () => doodl.undo());
+
+  // Everything at once: a load, a host's sync, a delete of all
+  const list = doodl.getShapes();
+  const moved = list.map((s) => ({ ...s, style: { ...s.style, strokeWidth: 3 } }));
+  const file = doodl.exportJSON();
+  const clear = () => doodl.setShapes([]);
+  const reset = () => doodl.setShapes(list);
+  out["setShapes, first"] = await phase(5, () => doodl.setShapes(list), clear);
+  out["setShapes, same"] = await phase(5, () => doodl.setShapes(list.map((s) => ({ ...s }))), reset);
+  out["setShapes, changed"] = await phase(5, () => doodl.setShapes(moved), reset);
+  out.importJSON = await phase(5, () => doodl.importJSON(file), clear);
+  out["select all"] = await phase(5, () => doodl.selectAll(), () => doodl.select([]));
+  out["delete all"] = await phase(5, () => doodl.deleteSelected(), () => (reset(), doodl.selectAll()));
+  out["undo of it"] = await phase(5, () => doodl.undo(), () => (reset(), doodl.selectAll(), doodl.deleteSelected()));
   window.requestAnimationFrame = realFrame;
   doodl.destroy();
   return out;
@@ -152,5 +167,5 @@ for (const name of Object.keys(runs.get(engines[0].label)[0])) {
     const of = (part) => median(runs.get(label).map((run) => run[name][part])).toFixed(1);
     return `${label} ${of("handler")} + ${of("paint")}`;
   });
-  process.stdout.write(`  ${name.padEnd(18)}${cells.join("   ")}\n`);
+  process.stdout.write(`  ${name.padEnd(20)}${cells.join("   ")}\n`);
 }
