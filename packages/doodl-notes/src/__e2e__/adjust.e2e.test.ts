@@ -43,7 +43,7 @@ describe("a note's mark in hand under the tool that drew it", () => {
 
   /**
    * The page as the notes try serves it, or with the Free plan's button (the element the first mark is drawn round) on
-   * fractions of a pixel, as a page with Linux fonts or a zoomed one has: `margin-left .37px`, a box of 211.43 x 41.7 px.
+   * fractions of a pixel, as a page with Linux fonts or a zoomed one has: `margin-left .019px`, `margin-top .567px`, a box of 207.277 x 44.463 px (a position where the antialiasing of the frame's 1 px lines flips the most).
    */
   async function open(options: { fractional?: boolean } = {}) {
     // (`DOODL_FRACTIONAL=1` runs the whole file on such a page.)
@@ -60,7 +60,7 @@ describe("a note's mark in hand under the tool that drew it", () => {
     await page.goto(tryout.url);
     await page.waitForFunction(() => (window as W).overlay !== undefined);
     if (fractional) {
-      await page.addStyleTag({ content: '[data-testid="free-cta"] { margin-left: 0.37px; margin-top: 0.41px; box-sizing: border-box; width: 211.43px; height: 41.7px; }' });
+      await page.addStyleTag({ content: '[data-testid="free-cta"] { margin-left: 0.019px; margin-top: 0.567px; box-sizing: border-box; width: 207.277px; height: 44.463px; }' });
     }
     await page.locator('[data-testid="pricing-cta"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -140,7 +140,10 @@ describe("a note's mark in hand under the tool that drew it", () => {
       const found = { count: 0, x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
       for (let y = Math.max(0, Math.floor(ay1)); y < Math.min(height, Math.ceil(ay2)); y++)
         for (let x = Math.max(0, Math.floor(ax1)); x < Math.min(width, Math.ceil(ax2)); x++) {
-          if (data[(y * width + x) * 4 + 3]! < 128) continue;
+          // Alpha under 64 is not counted. At 128 the frame's 1 px lines (about half covered) flip in and out of the count with the
+          // antialiasing: the same picture then differs by more than 4 % at some positions. At 64 the worst same-picture difference
+          // measured is 0.3 %, and the frame gone is 15.7 % or more.
+          if (data[(y * width + x) * 4 + 3]! < 64) continue;
           found.count++;
           found.x1 = Math.min(found.x1, x / scale);
           found.y1 = Math.min(found.y1, y / scale);
