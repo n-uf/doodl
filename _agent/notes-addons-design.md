@@ -31,12 +31,11 @@ Dependencies point one way: an add-on knows the base's types, and the base never
 | | |
 | --- | --- |
 | Notes | `getNotes`, `onNotes` (what changed), `applyNotes` (put in, take out), `path`, `onPath` |
-| Place in the dock | `setButton` (one button: an icon, a text, or small discs for people), `setMenu` (items in the menu) |
+| Place in the dock | `setButton` (one button: an icon, a text or both), `setMenu` (items in the menu) |
 | A panel | `openPanel({ title, content, styles })` (one at a time, above the dock; the base draws the frame, moves it, and handles Esc and the focus) |
-| Pointers | `onPointer` (where the person points; nothing listens before it is asked for), `showPointers([{ id, at, label, color, presses }])` (the base draws, at most 50, once a frame), `findPlace` |
 | Talking | `notify` (the message line), `copy` |
 | Timing | `whenQuiet` (not under a mark being dragged) |
-| Links | `linkPayload`: the payload of `#doodl-<name>=…`, taken off the address by the base before a router sees it |
+| Links | `linkPayload`: the payload of `#doodl-<name>=…`. The base reads it when it mounts and takes it off the address when that add-on is put on. With no such add-on the fragment stays: it may be the site's own |
 
 Data goes in and the base draws: an add-on gets no element of the overlay. It does not get the shadow root, the draw
 session, the key listener or the settings. (A panel's content is the add-on's own element, and from inside the panel its
@@ -45,20 +44,22 @@ session, the key listener or the settings. (A panel's content is the add-on's ow
 **An add-on is trusted code,** like any script on the site that installs it: it can read the page and the notes, and its
 panel's styles reach the whole overlay while it is open. Only what its peers send is not trusted.
 
-The pointers, the discs and the "people" icon are only of use to the live add-on, so they come into the base with it: until
-then the public types do not name them.
+**Comes with the live add-on, not here yet:** people's pointers (`onPointer`, where the person points; `showPointers`, which
+the base draws, at most 50, once a frame; `findPlace`), small discs for people on the button, and the "people" icon. Only
+that add-on uses them, so until it lands the public types do not name them.
 
 A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
 
 **Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment
 from elsewhere is shown in an open box, also over what was typed and saved there before. Only what is typed and not saved
 yet stays, and is saved over it. Either way the person is told, with one press to take the other text ("Put mine back",
-"Use theirs"), and a text of theirs that was replaced is a step of undo, so it is not lost when the message goes. One
-exception: a text typed over here that comes back together with another change of the note (someone picked a colour before
+"Use theirs"), and a text of theirs that was replaced is a step of undo, so it is not lost when the message goes. The same
+holds when no box is open: the base remembers the last text the person wrote in each note during the visit (typed, edited on
+the page, undone or put back to). What they wrote before a reload is not told apart from other people's. One exception: in an open box, a text typed over here that comes back together with another change of the note (someone picked a colour before
 they had the new text) is an old one that came along, and is written over. Coming back alone, it was meant: someone took
 their words back.
 
-**A place on the page** is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
+**A place on the page** (for the pointers, so with the live add-on) is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
 counted from `body`. It holds no text and no id of the page, because pointers go to other people many times a second, and
 an id can say whose record is open. What does show is how the page is built. It comes back from other people, so it is read
 by one strict pattern and never becomes a selector. It counts elements, so two people who see different things on one page
@@ -113,7 +114,7 @@ to everyone but the one who is removed.
   sees. A small Node command that joins with the link and prints each change would do it (Trystero documents peers in
   Node). It is a person in the list like any other, so its name should say that it is an agent.
 - **Live sessions on a site that has no doodl-notes.** `anywhere.js` copies `embed.js` only.
-- **A link for an add-on the page does not have** is taken off the address and nothing is said.
+- **A link for an add-on the page does not have** stays in the address and nothing is said.
 - **A live link pasted into a tab that already shows the page** only changes the fragment, so nothing reads it until a
   reload. The share link has the same gap.
 - **What a guest who means harm can still do** (review 2026-12-12, A3 and B10): fill the session with empty notes nobody
