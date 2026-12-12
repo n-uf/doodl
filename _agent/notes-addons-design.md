@@ -1,0 +1,111 @@
+# Add-ons for doodl-notes: design
+
+Owner's ask (2026-12-11): "build as an add-on; design add-ons architecture maintain small lib paradigm".
+Then, same day: a graceful start and join (a name, what is going on, Join or Cancel), a button for it, a list of the
+people, the others' mouse activity, and a button that says how to use the notes on another site.
+Status: built on `fl/notes-live` (the seam, the first live add-on) and `fl/notes-live-flow` (the flow, the pointers,
+`anywhere.js`); not merged.
+
+## The idea
+
+`doodl-notes` stays the small thing everyone loads: draw, write, save, hand over. Whatever only some people need, or what
+brings a dependency, a network connection or a service, is an add-on in a package of its own. The base offers one narrow
+way in and knows nothing of what comes through it.
+
+```mermaid
+flowchart LR
+  page[Host page] --> notes["doodl-notes<br/>(embed.js)"]
+  notes --> core["@n-uf/doodl"]
+  live["doodl-notes-live<br/>7.6 kB shell"] -- "use(addon)" --> notes
+  live -. "loads when a session starts" .-> room["room: WebRTC<br/>73 kB"]
+  anywhere["anywhere.js<br/>1.9 kB"] -- "use(addon)" --> notes
+  next["later add-ons"] -- "use(addon)" --> notes
+```
+
+Dependencies point one way: an add-on knows the base's types, and the base never imports an add-on.
+
+## What an add-on gets
+
+`overlay.use({ name, setup(host) })`, and `host` is all of it (`packages/doodl-notes/src/addons.ts`):
+
+| | |
+| --- | --- |
+| Notes | `getNotes`, `onNotes` (what changed), `applyNotes` (put in, take out), `path`, `onPath` |
+| Place in the dock | `setButton` (one button: an icon, a text, or small discs for people), `setMenu` (items in the menu) |
+| A panel | `openPanel({ title, content, styles })` (one at a time, above the dock; the base draws the frame, moves it, and handles Esc and the focus) |
+| Pointers | `onPointer` (where the person points; nothing listens before it is asked for), `showPointers([{ id, at, label, color, presses }])` (the base draws, at most 50, once a frame), `findPlace` |
+| Talking | `notify` (the message line), `copy` |
+| Timing | `whenQuiet` (not under a mark being dragged) |
+| Links | `fragment`: the payload of `#doodl-<name>=…`, taken off the address by the base before a router sees it |
+
+Data goes in and the base draws: an add-on gets no element of the overlay. It does not get the shadow root, the draw
+session, the key listener or the settings. (A panel's content is the add-on's own element, and from inside the panel its
+`getRootNode()` is the shadow root. This is a matter of a narrow way in, not a wall.)
+
+**An add-on is trusted code,** like any script on the site that installs it: it can read the page and the notes, and its
+panel's styles reach the whole overlay while it is open. Only what its peers send is not trusted.
+
+A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
+
+**A place on the page** is text such as `0.25/0.5/1.2.0.1`: how far into an element, and which child of which child it is,
+counted from `body`. It holds no text and no id of the page, because pointers go to other people many times a second, and
+an id can say whose record is open. What does show is how the page is built. It comes back from other people, so it is read
+by one strict pattern and never becomes a selector. It counts elements, so two people who see different things on one page
+see each other's pointers somewhat off. (Counting from the nearest element with an id was steadier, and told its id.)
+
+## Rules the base keeps
+
+1. **Nothing without an add-on:** no listener, no comparing of notes, nothing kept.
+2. **What comes in is checked.** It may be another person's. Every note goes through `parseNotes`, and the limit of 1,000
+   notes holds.
+3. **A change from outside is not a step of undo.** The steps there are take it in (`history.rebase`), so undoing one's own
+   step leaves what others did. (Undo put back the whole list of notes before this; without it, one undo would have
+   removed everybody else's work.)
+4. **An add-on that throws is reported and left behind;** the notes go on.
+
+## Base or add-on?
+
+It belongs in the base only if every answer is no:
+
+- Does it bring a dependency, a network connection or a service?
+- Do most people never use it?
+- Would the notes be complete without it?
+
+By that test these are add-ons: live sessions, sending notes to an issue tracker, an agent connection (MCP), screenshots,
+replies in threads. Undo, colours, share link and the agent brief stay in the base.
+
+An add-on loads in two steps: a shell of a few kB that adds its menu item, and the rest by `import()` on first use. It has
+a size of its own to keep, outside the 100 kB of `embed.js`.
+
+## Removing someone from a live session
+
+The link is the key, so someone can only be kept out by a new one. The host's browser makes a new room and tells its key
+to everyone but the one who is removed.
+
+- **Who may do it.** A room's id is a hash of the host's public key (P-256), so everyone with the link can check what the
+  host signed. The "Host" in the list is such a signature too, over the host's own connection, so another browser that
+  sends it on is not believed.
+- **No counter against replays.** What is signed names the room, and each removal ends a room for good: `move`, `removed`
+  and `ended` can be said again only in a room that is over. Any new signed message that does not end the room needs one.
+- **Who was not there.** The host's page stays in the rooms it moved the others out of and tells whoever comes that the
+  session has a new link, not which: it could be the one who was removed. It does this until the page is reloaded or closed.
+- **The host's key is in `localStorage`,** so that a host who closed the tab is still the host by the link. The room's key
+  is not there, only in `sessionStorage`. The host's key goes with Leave, with the next removal, or after a week without a
+  change. A key that cannot be exported, in IndexedDB, was considered: any script of the site could still sign with it, and
+  while the session is open could read the notes anyway. So it would add a second store for little.
+
+## Open
+
+- **Before `live.js` is published:** it needs the MIT notices of what is bundled in it (Trystero and what that brings).
+- **Who wrote a note.** The format has no author. It needs a field in format v1's optional ones, and a name to ask for.
+- **An agent in a session.** The link alone gives an agent nothing to read: the room is in the fragment, which no server
+  sees. A small Node command that joins with the link and prints each change would do it (Trystero documents peers in
+  Node). It is a person in the list like any other, so its name should say that it is an agent.
+- **Live sessions on a site that has no doodl-notes.** `anywhere.js` copies `embed.js` only.
+- **A link for an add-on the page does not have** is taken off the address and nothing is said.
+- **A live link pasted into a tab that already shows the page** only changes the fragment, so nothing reads it until a
+  reload. The share link has the same gap.
+- **What a guest who means harm can still do** (review 2026-12-12, A3 and B10): fill the session with empty notes nobody
+  sees, count so far ahead that a newcomer drops the others' notes until they are sent again, or fill the message line with
+  "joined" and "left".
+- **A hosted relay,** for people whose networks block direct connections. `live({ connect })` is where it goes.
