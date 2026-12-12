@@ -107,6 +107,47 @@ describe("the history of a visit", () => {
       history.undo();
       expect(history.redo()?.after[0]).toMatchObject({ color: "green" });
     });
+
+    it("amends the note in every step that holds it, so undoing another step keeps its colour (the box of a new note was open)", () => {
+      const history = createHistory();
+      history.record({ label: "add note 2", before: [note("a", "x")], after: [note("a", "x"), note("b", "")] });
+      history.record({ label: "edit comment of note 1", before: [note("a", "x"), note("b", "")], after: [note("a", "y"), note("b", "")] });
+      history.amend("b", note("b", "", "green"));
+      const edit = history.undo()!;
+      expect(edit.before[1]).toMatchObject({ id: "b", color: "green" });
+      expect(edit.after[1]).toMatchObject({ id: "b", color: "green" });
+      const add = history.undo()!;
+      expect(add.before).toHaveLength(1);
+      expect(add.after[1]).toMatchObject({ color: "green" });
+      // The steps that could be redone hold it too.
+      history.redo();
+      history.undo();
+      expect(history.peekRedo()?.before[1]).toMatchObject({ color: "green" });
+    });
+
+    it("never makes an edit of the text on the page a step that changes nothing: it stops there, and its later text follows only while it stays a change", () => {
+      const history = createHistory();
+      history.record({ label: "edit comment of note 1", before: [note("a", "a")], after: [note("a", "b")], edit: true });
+      // Typed over "b" with "a": the edit's later text must not become "a" too (undo and redo would then change nothing).
+      history.retext("a", "b", "a");
+      const edit = history.peekUndo()!;
+      expect(texts(edit.before)).toEqual(["a:a"]);
+      expect(texts(edit.after)).toEqual(["a:b"]);
+      // Typed over to something else: the edit's later text follows, and its earlier text stays.
+      history.retext("a", "b", "c");
+      expect(texts(history.peekUndo()!.before)).toEqual(["a:a"]);
+      expect(texts(history.peekUndo()!.after)).toEqual(["a:c"]);
+    });
+
+    it("stops at an edit of the text on the page also on the side of the steps that could be redone", () => {
+      const history = createHistory();
+      history.record({ label: "edit comment of note 1", before: [note("a", "a")], after: [note("a", "b")], edit: true });
+      history.undo();
+      history.retext("a", "a", "b");
+      const redo = history.peekRedo()!;
+      expect(texts(redo.before)).toEqual(["a:a"]);
+      expect(texts(redo.after)).toEqual(["a:b"]);
+    });
   });
 
   it("is empty again after clear", () => {
