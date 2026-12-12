@@ -21,6 +21,8 @@ import type { Entry, Sync } from "./sync";
 export const SEND_DELAY_MS = 80;
 /** Someone who joined and meets nobody is told after this long. */
 export const ALONE_MS = 12_000;
+/** Someone who should find others in the room and meets nobody asks for them again, this long after they came in. */
+export const AGAIN_MS: readonly number[] = [10_000, 25_000, 50_000, 90_000];
 /** Someone whose connection is gone may be reloading the page: they are shown as away for this long before they have left. */
 export const GRACE_MS = 8000;
 /** The same after a move to another room, where everyone has to find everyone again. */
@@ -115,6 +117,8 @@ interface Session {
   /** The timer of `sayAgain`. */
   again?: number;
   alone?: number;
+  /** The host who started it on this page: nobody can be there before their link goes out. */
+  started: boolean;
   /** Looked for others for a while, and nobody is there. */
   nobody: boolean;
   /** Was anybody else ever here? */
@@ -673,6 +677,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       peers: new Set(),
       people: new Map(),
       outbox: new Map(),
+      started: starts,
       nobody: false,
       met: false,
       told: new Set(),
@@ -702,6 +707,19 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     return of;
   }
 
+  /** Until someone is there, or it was tried often enough (they may all have left). */
+  function askAgain(of: Session, room: Room, times = 0): void {
+    const at = AGAIN_MS[times];
+    if (at === undefined) return;
+    window.setTimeout(
+      () => {
+        if (session !== of || of.room !== room || of.peers.size > 0) return;
+        room.again?.();
+        askAgain(of, room, times + 1);
+      },
+      at - (AGAIN_MS[times - 1] ?? 0),
+    );
+  }
   async function connectTo(of: Session): Promise<void> {
     const { key } = of;
     /** Still in this room? (What comes from one that was moved out of is late.) */
@@ -746,6 +764,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
         of.nobody = true;
         if (session === of) show();
       }, ALONE_MS);
+      if (!of.started || of.met) askAgain(of, room);
       show();
       removeNow(of);
     } catch (error) {
