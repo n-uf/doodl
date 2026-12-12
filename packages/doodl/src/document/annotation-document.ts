@@ -8,14 +8,14 @@
  * file is in its bundle.
  */
 
-import { readState, readStateJSON } from "../drivers/state-format";
+import { makeEnvelope, readState, readStateJSON } from "../drivers/state-format";
 import { getShapeBounds } from "../shapes/common/dispatch";
 import type { DrawShape } from "../shapes/common/types/shape";
 import { DEFAULT_MARKER_SETTINGS, type MarkerSettings } from "../shapes/text-highlight/render";
 import { isPersisted } from "../types/behavior";
 import type { Bounds } from "../types/geometry";
 import type { DrawingState, ShapeUpdate } from "../types/state";
-import { DocumentCore, documentKeepsHistory, reportListenerError, type HeldMark } from "./document-core";
+import { DocumentCore, documentKeepsHistory, reportListenerError } from "./document-core";
 import { runDocumentCommand } from "./document-commands";
 import { deepEqual } from "./document-history";
 import {
@@ -29,6 +29,7 @@ import {
   type OwnMarkerSettings,
   type PageId,
   type PageIdInput,
+  type PageSize,
   type TransactionBuilder,
   type TransactionPatch,
   type TransactOptions,
@@ -66,7 +67,25 @@ function mergeOwnMarkerSettings(
   return Object.keys(next).length > 0 ? next : null;
 }
 
+/** A loaded mark with no page to be on yet, and where it stood in the file (`at` marks in). */
+interface HeldMark {
+  shape: DrawShape;
+  /** The page it is held for (the page it names, or `options.pageId` of the load), or null when it has none. */
+  page: PageId | null;
+  at: number;
+}
+
 export class AnnotationDocument extends DocumentCore {
+  /**
+   * Marks of a loaded `doodl.state` that have no page to be on, with the page they are
+   * held for: the page they name, or `options.pageId` of the load for a mark that names
+   * none (`null` when it has neither: those stay until the next load). Not drawn, not
+   * selectable, not in the history; they are placed when `definePage` defines their
+   * page and written back as loaded, in place, by `getState`. The one exception: when
+   * the file is written with page ids, a mark that was held through `options.pageId`
+   * (it named no page itself) is written with that page, so a later load puts it back there.
+   */
+  private held: HeldMark[] = [];
   private _markerSettings: OwnMarkerSettings | null;
   private readonly pendingPings = new Map<
     PageId,
@@ -89,6 +108,40 @@ export class AnnotationDocument extends DocumentCore {
   // ---------------------------------------------------------------------------
   // Pages
   // ---------------------------------------------------------------------------
+
+  /**
+   * Register a page (or update its size). The first page becomes the active page. Marks of
+   * a loaded state that were held for this page (that name it) are placed on it now (a
+   * host sync: no history), and only those.
+   */
+  override definePage(id: PageIdInput, size: PageSize): void {
+    super.definePage(id, size);
+    this.placeHeld(toPageId(id));
+  }
+
+  private placeHeld(pageId: PageId): void {
+    if (this.held.length === 0) return;
+    // only the marks held for this page: the ones that name it, and the ones a load held
+    // for it through `options.pageId`. Marks that name no page and were loaded with no
+    // page to go to stay held (a lazy host defines its pages one at a time, so a page
+    // defined later takes nothing it was not named for).
+    const takes = (h: HeldMark): boolean => h.page === pageId;
+    const place = this.held.filter(takes).map((h) => h.shape);
+    if (place.length === 0) return;
+    this.held = this.held.filter((h) => !takes(h));
+    const have = new Set(this.getPageShapes(pageId).map((s) => s.id));
+    const fresh = place.filter((s) => !have.has(s.id));
+    this.setPageShapes(pageId, [...this.getPageShapes(pageId), ...fresh], { origin: "host" });
+  }
+
+  /** The registered pages, then the pages that only hold marks (a removed page keeps its marks). */
+  private knownPageIds(): PageId[] {
+    const all = [...this.pages.keys()];
+    for (const [pid, list] of this.store) {
+      if (!this.pages.has(pid) && list.length > 0) all.push(pid);
+    }
+    return all;
+  }
 
   /**
    * Unregister a page. Its marks and the history stay (so re-registering the page
@@ -141,6 +194,74 @@ export class AnnotationDocument extends DocumentCore {
   // ---------------------------------------------------------------------------
   // Saving and loading
   // ---------------------------------------------------------------------------
+
+  /**
+   * The document as a `doodl.state` (the file format of `exportJSON`): the persisted
+   * marks only (temporary ones, such as search highlights, are not part of a saved
+   * drawing), in page order, in the same envelope `Doodl.getState` writes.
+   *
+   * `pageId` is optional on a saved mark. A document of exactly one registered page, and
+   * no removed page that holds marks, writes its marks without it, so its file is the file
+   * `Doodl` writes today (unless it still holds a mark that has no page, which makes it a
+   * several-page file); any other document writes each mark's `pageId`, so a removed page's
+   * marks go back to it. Pass `pageIds` to choose. Page sizes are not saved: a host defines
+   * its pages itself. `createdAt` and `modifiedAt` are both the time of the call.
+   *
+   * Every page that holds marks is written, registered or not (a removed page keeps its
+   * marks), registered pages first. Marks that were loaded with no page to be on (held, see
+   * `setState`) are written back as they were loaded, each where it stood in the file (after
+   * as many marks as preceded it there, as far as the document still has them). One
+   * exception: a mark held for `options.pageId` of the load (it named no page) is written
+   * with that page when the file names pages, so a later load puts it back there.
+   */
+  getState(options: { pageIds?: boolean } = {}): DrawingState {
+    const known = this.knownPageIds();
+    // while any mark is held the file is not a one-page file: the marks placed keep their
+    // pageId, or a later load could not tell their pages. The file is bare only when
+    // exactly one page is registered, no other page holds marks (`known` also counts a
+    // removed page that does; the load rule counts registered pages) and nothing is held.
+    const withPageId =
+      options.pageIds ??
+      !(this.pages.size === 1 && known.length === 1 && this.held.length === 0);
+    const shapes: DrawShape[] = [];
+    for (const pid of known) {
+      for (const shape of this.getPageShapes(pid)) {
+        if (!isPersisted(shape.behavior)) continue;
+        if (withPageId) shapes.push(shape);
+        else {
+          const { pageId: _page, ...bare } = shape;
+          shapes.push(bare as DrawShape);
+        }
+      }
+    }
+    // held marks go back where they stood in the file: after as many marks as preceded them
+    let all = shapes;
+    if (this.held.length > 0) {
+      // a mark held through `options.pageId` names its page when the file names pages (a
+      // mark that named its own page is written byte for byte). "Names no page" is the
+      // load's test: anything but a string or a number (`null` included) counts as none.
+      const out = (m: HeldMark): DrawShape => {
+        const named = (m.shape as { pageId?: unknown }).pageId;
+        const namesPage = typeof named === "string" || typeof named === "number";
+        return withPageId && m.page !== null && !namesPage
+          ? ({ ...m.shape, pageId: m.page } as DrawShape)
+          : m.shape;
+      };
+      all = [];
+      let h = 0;
+      for (let i = 0; i <= shapes.length; i++) {
+        while (h < this.held.length && this.held[h]!.at <= i) all.push(out(this.held[h++]!));
+        if (i < shapes.length) all.push(shapes[i]!);
+      }
+    }
+    const now = new Date(this.now()).toISOString();
+    return makeEnvelope(all, { createdAt: now, modifiedAt: now });
+  }
+
+  /** `stateChange` carries the document as a file, built only when someone listens. */
+  protected override statePayload(): DrawingState | null {
+    return this.listeners.get("stateChange")?.size ? this.getState() : null;
+  }
 
   /** `getState()` as JSON text (what `Doodl.exportJSON` writes for one page). */
   exportJSON(options: { pageIds?: boolean } = {}): string {
