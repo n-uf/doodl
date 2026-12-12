@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument } from "../document/annotation-document";
 import type { PolygonShape } from "../shapes/polygon/types";
 import type { DrawShape } from "../types";
-import { addView, click, hover, rect, useViewRig } from "./page-view-harness";
+import { addView, click, down, hover, move, rect, up, useViewRig } from "./page-view-harness";
 
 useViewRig();
 
@@ -134,6 +134,49 @@ describe("handleKey: Delete", () => {
     expect(points(doc, "1")).toBe(3);
     expect(one.view.handleKey("Escape", MODS, true)).toBe(true);
     expect(one.view.handleKey("Escape", MODS, true)).toBe(false);
+  });
+
+  // A host sync lands during a vertex drag (it settles the drag) and the button is released with no further
+  // move: the release commits nothing, so the hover was of the old points (a Delete took a vertex the pointer
+  // was not on). The view reads the hover again when the settled press ends.
+  it("a host sync during a vertex drag, then a release with no move: Delete takes the vertex under the pointer", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 20, 20); // on vertex 0
+    down(one.canvas, 20, 20);
+    move(24, 24); // dragging vertex 0
+    // the host reorders the points: the vertex under the pointer (24, 24) is now index 3
+    doc.setPageShapes("1", [polygon([[120, 20], [120, 90], [20, 90], [24, 24]])]);
+    up(24, 24);
+    expect(one.view.handleKey("Delete", MODS)).toBe(true);
+    expect(points(doc, "1")).toBe(3);
+    const left = (doc.getPageShapes("1")[0] as unknown as PolygonShape).points;
+    expect(left).toEqual([{ x: 120, y: 20 }, { x: 120, y: 90 }, { x: 20, y: 90 }]);
+  });
+
+  it("points changed under a still pointer (an undo): a Delete with no vertex under it is used up, until the pointer moves", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 70, 55); // on the body
+    doc.transact("Edit", (tx) => tx.update({ ...polygon([[20, 20], [120, 20], [120, 90]]) } as never, "1"), { origin: "user" });
+    expect(doc.undo()).toBe(true);
+    expect(one.view.handleKey("Delete", MODS)).toBe(true);
+    expect(one.view.handleKey("Backspace", MODS)).toBe(true);
+    expect(points(doc, "1")).toBe(4);
+    hover(one.canvas, 71, 55);
+    expect(one.view.handleKey("Delete", MODS)).toBe(false);
+  });
+
+  it("a change of selection ends the guard", () => {
+    const { doc, one } = twoPages();
+    editPolygon(doc, one.canvas, "1");
+    hover(one.canvas, 70, 55);
+    doc.transact("Edit", (tx) => tx.update({ ...polygon([[20, 20], [120, 20], [120, 90]]) } as never, "1"), { origin: "user" });
+    doc.undo();
+    expect(one.view.handleKey("Delete", MODS)).toBe(true);
+    doc.setPageShapes("1", [polygon(), rect("a", 150, 10, 30, 30)]);
+    doc.select(["poly", "a"]);
+    expect(one.view.handleKey("Delete", MODS)).toBe(false);
   });
 
   it("outside vertex editing a repeat is not the view's, and neither in a read-only document", () => {
