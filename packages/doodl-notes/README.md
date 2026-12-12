@@ -540,10 +540,13 @@ What only some people need is not in this package: it is an add-on, with its own
 what takes it off again.
 
 - `@n-uf/doodl-notes-live`: several people work on one page's notes at the same time.
+- `anywhere.js` (in this package, a file of its own: `<script src="/anywhere.js"></script>` after `embed.js`): a button,
+  "Use on another site", that says how to run the notes on a page that does not have them. The person copies the script
+  and runs it as a snippet in the browser's developer tools; nothing is installed on the other site.
 
 An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what changed, put in notes from elsewhere, add
-items to the dock's menu and one chip to the dock, and say something in the message line; nothing else of the overlay is
-reachable. Notes it puts in are checked like an imported file, and are not steps of the person's undo. Without an add-on
+items to the dock's menu, one button to the dock and one panel above it, draw on a layer over the page that takes no
+presses, and say something in the message line; nothing else of the overlay is reachable. Notes it puts in are checked like an imported file, and are not steps of the person's undo. Without an add-on
 none of this runs. The types are `NotesAddon` and `AddonHost`.
 
 ## Reading notes without the overlay

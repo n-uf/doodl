@@ -26,6 +26,8 @@ function setup() {
   const merged: NotesChange[] = [];
   /** The ids of the notes the person is typing in. */
   const typing = new Set<string>();
+  const panels: (() => void)[] = [];
+  const unstyle = vi.fn();
   const deps: AddonsDeps = {
     win,
     fragment: { name: "one", payload: "xyz" },
@@ -36,7 +38,15 @@ function setup() {
       notes = [...notes.filter(({ id }) => typing.has(id) || (!change.remove.includes(id) && !change.put.some((item) => item.id === id))), ...change.put];
       return notes.filter(({ id }) => typing.has(id) && change.remove.includes(id));
     },
-    setChips: vi.fn(),
+    setButtons: vi.fn(),
+    openPanel: (options) => {
+      const close = vi.fn(() => options.onClose?.());
+      panels.push(close);
+      return { close };
+    },
+    addStyles: () => unstyle,
+    makeLayer: () => ({ remove: vi.fn() }) as unknown as HTMLElement,
+    points: { at: () => undefined, find: () => undefined },
     notify: vi.fn(),
     copy: async () => true,
   };
@@ -47,7 +57,7 @@ function setup() {
     const off = addons.use({ name, setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) });
     return { host, heard, off };
   };
-  return { addons, deps, listeners, merged, typing, use, set: (next: Note[]) => void (notes = next), get: () => notes };
+  return { addons, deps, listeners, merged, typing, panels, unstyle, use, set: (next: Note[]) => void (notes = next), get: () => notes };
 }
 
 describe("createAddons", () => {
@@ -219,6 +229,25 @@ describe("readNote", () => {
   it("refuses a note that is too long", () => {
     const points = Array.from({ length: 20_000 }, (_, i) => ({ x: i, y: i }));
     expect(readNote(drawing({ type: "freehand", points }))).toBeUndefined();
+  });
+});
+
+describe("what an add-on shows", () => {
+  it("goes with it: the button, the styles and the panel that is still open", () => {
+    const { deps, panels, unstyle, use } = setup();
+    const { host, off } = use("one");
+    host.setButton({ label: "Live", run: () => undefined });
+    expect(deps.setButtons).toHaveBeenLastCalledWith([expect.objectContaining({ name: "one", label: "Live" })]);
+    host.addStyles(".x{}");
+    const onClose = vi.fn();
+    host.openPanel({ title: "First", body: {} as HTMLElement, onClose }).close();
+    host.openPanel({ title: "Second", body: {} as HTMLElement });
+    off();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(panels[0]).toHaveBeenCalledOnce();
+    expect(panels[1]).toHaveBeenCalledOnce();
+    expect(unstyle).toHaveBeenCalledOnce();
+    expect(deps.setButtons).toHaveBeenLastCalledWith([]);
   });
 });
 
