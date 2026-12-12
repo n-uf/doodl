@@ -143,7 +143,10 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    becomes a field that grows with the text and, as in a new note's box, saves as you type, with no buttons. Escape,
    Ctrl/⌘+Enter or a click outside the field leaves the edit and keeps the text (while it is edited, the first Escape
    leaves the edit and the next closes the box); a click outside the box does both. Typing is not a step of Undo (the
-   field has its own). Colour changes save at once. A note from a share link can be
+   field has its own). Colour changes save at once. At the right end of the colour row a quiet tip (11 px, aria-hidden,
+   as the field's description says it for a screen reader) names the key: "esc to close" in a new note's box, "esc to
+   finish" while an opened note's text is edited. It hides when the box is too narrow for it, on touch-only devices, and
+   stays with the shortcuts switched off. A note from a share link can be
    opened and read (it has Close in the place of Delete), not changed. The notes button (the list icon with the count) lists every
    note with its number, colour, the start of its comment and what is wrong with it (not found on the page, the page
    changed there). Notes the page cannot find are in that list too. **The list stays open until you close it**: with
@@ -358,7 +361,7 @@ with the mouse) comes to about 4,000 characters.
 > Anyone who opens this link sees your notes, on a page where doodl-notes is installed. Nothing is uploaded. The link
 > can end up in chat logs and browser history, and scripts on the page may record the address.
 
-(The button's tooltip says this, and so does the message after the copy. The tooltip also names the size limit.) A link
+A note with no comment shows as "(no comment)" in a link too. (The button's tooltip says this, and so does the message after the copy. The tooltip also names the size limit.) A link
 over 8,000 characters is refused: the message names both numbers and carries a "Download notes" button (the file
 export), and it goes after 10 s like the others (the file is always in the menu). A link over 6,000 characters is still copied, and the message says how
 close it is to the 8,000. It carries the page's full address, query string included, so read it before you send it.
@@ -400,7 +403,8 @@ The notes JSON is attached under it.
 
 - Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `keys` (`false` turns every shortcut off:
   no key listener on the window or the document), `launcher` (`false` hides the dock when no notes are being added),
-  `position` (the dock's default corner), `theme`, `onChange`.
+  `position` (the dock's default corner), `theme`, `onChange` (called after each change of the notes, and at each pause in
+  the typing of a comment: a moment after the last key).
 - Handle: `toggle()` (starts an adding session, or ends it), `startDrawing()`, `startHighlighting()` (the Highlight tool;
   the session goes on after each note until `stopDrawing()`, Done or Escape), `stopDrawing()`, `adding` (true while a
   session is on), `getDocument()` (the notes of the current path), `getBrief()`, `copyForAgent()`,

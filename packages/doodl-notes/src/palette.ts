@@ -41,8 +41,12 @@ export function inkOn(color: string): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 
-/** A row of round swatches, one pressed (`current`). `onPick` gets the chosen `#rrggbb`. */
-export function swatches(doc: Document, current: string, onPick: (color: string) => void): HTMLDivElement {
+/**
+ * A row of round swatches, one pressed (`current`). `onPick` gets the chosen `#rrggbb`. `tip`: a quiet word of the keys
+ * at the right end of the row ("esc to close"), for a screen reader nothing (the field's description says it), hidden
+ * when the row is narrow and on touch-only devices (it is the `.esc-tip` of the style sheet).
+ */
+export function swatches(doc: Document, current: string, onPick: (color: string) => void, tip?: string): HTMLDivElement {
   const row = el<HTMLDivElement>(doc, "div", { className: "swatches" });
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Colour");
@@ -62,5 +66,10 @@ export function swatches(doc: Document, current: string, onPick: (color: string)
     return swatch;
   });
   row.append(...buttons);
+  if (tip) {
+    const quiet = el<HTMLSpanElement>(doc, "span", { className: "esc-tip", textContent: tip });
+    quiet.setAttribute("aria-hidden", "true");
+    row.append(quiet);
+  }
   return row;
 }
