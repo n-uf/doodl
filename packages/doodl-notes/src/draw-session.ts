@@ -361,8 +361,18 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (shapesKey() !== started.key) putBack(started.before);
       if (editing()) reproject();
     }
+    if (pendingTool) useTool(pendingTool);
     setCursor();
     route();
+  };
+  /** The tool picked during a press on a mark, for when it is over (see `setTool`). */
+  let pendingTool: DrawTool | undefined;
+  const useTool = (tool: DrawTool): void => {
+    pendingTool = undefined;
+    const was = doodl.getTool();
+    doodl.setTool(tool);
+    // (Read only when the tool changed: the canvas may show a cursor of this session's own, a `move` or a handle's.)
+    if (tool !== "select" && tool !== was) drawCursor = canvas.style.cursor;
   };
   /** Show these marks again, the same ones selected (they are what a press or a move started from). */
   const putBack = (marks: DrawShape[]): void => {
@@ -450,6 +460,14 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (event.button !== 0 || strokeActive || gesture || frameDrag || destroyed) return;
     if (editing()) reproject();
     last = { x: event.clientX, y: event.clientY };
+    // With `page` the canvas takes only the presses on the marks. One that comes anyway (the page scrolled the mark away in the very
+    // frame of the press, so what the canvas takes was not yet read again) is not the core's: the tool it is still on, Pen say, would
+    // draw a line that is saved nowhere.
+    if (offMark === "page" && shown && !onMark(last)) {
+      event.stopImmediatePropagation();
+      route();
+      return;
+    }
     // A Shift press on a mark toggles it in or out of the selection, as with Select. (A drawing tool that adjusts the selection
     // never toggles it: the core's rule. The mark in hand with Pen, Box or Oval keeps the Select behaviour, so the press is ours.)
     const toggled = event.shiftKey && editing() && doodl.getTool() !== "select" && handleAt(last) === null && doodl.getAllShapes().reverse().find((shape) => isPointInShape(last, shape));
@@ -574,11 +592,10 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   return {
     canvas,
     setTool(tool) {
-      const was = doodl.getTool();
-      doodl.setTool(tool);
-      // (Read only when the tool changed: the canvas may show a cursor of this session's own, a `move` or a handle's.)
-      if (tool !== "select" && tool !== was) drawCursor = canvas.style.cursor;
-      setCursor();
+      // A tool picked in the middle of a press on a mark (a key, the hold) waits for its end: the core's tool really changes, and
+      // that would throw the move or the resize away.
+      if (gesture) pendingTool = tool;
+      else (useTool(tool), setCursor());
     },
     setColor: (color) => doodl.setStyle({ stroke: color }),
     show(shapes, selected = [], notify = true) {
@@ -616,6 +633,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
         doodl.setTool(now === "select" ? "freehand" : "select");
         doodl.setTool(now);
       }
+      if (pendingTool) useTool(pendingTool);
       // (The page may have scrolled under the drag: the marks are where the page has them now.)
       if (editing()) reproject();
       setCursor();
