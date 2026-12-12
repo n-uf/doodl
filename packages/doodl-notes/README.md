@@ -37,8 +37,9 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   is in the menu, which is not shown while notes are added, so a change applies from the next session.
 - `data-theme`: `light`, `dark` or `auto` (default: follow the page's colour scheme preference). A person can switch
   doodl's own interface between dark and light for themselves, with the "Dark mode" switch in the dock's menu (it shows
-  what is in effect; remembered per site; choosing what the system, or `data-theme`, already says clears the choice, so
-  the notes follow it again). It changes only doodl's bar, boxes, list, menu and tips: never the page, the marks'
+  what is in effect; remembered per site; a press that lands on what the system, or `data-theme`, says at that moment
+  clears the choice, so the notes follow it again; a system that changes by the time of day never changes a choice).
+  It changes only doodl's bar, boxes, list, menu and tips: never the page, the marks'
   colours or the outline of a note's text, which follow the page.
 - `data-position`: the corner the dock starts in: `bottom-right` (default), `bottom-left`, `top-right` or `top-left`
   (`position` in `mount()` and on `<DoodlNotes />`). It is only the default: where a person drops the dock is
