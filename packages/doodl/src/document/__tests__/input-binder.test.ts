@@ -1023,6 +1023,85 @@ describe("Escape", () => {
     expect(m.doc.getPageShapes(1)).toHaveLength(0);
   });
 
+  // Round 3: the guard of a still pointer goes up on every change of the edited polygon's points, whatever the
+  // origin (a nudge is the person's own), and an undo's own selection change does not clear it.
+  describe("the guard of a still pointer", () => {
+    function editing(): Two {
+      const m = mountTwo();
+      m.doc.setPageShapes(1, [
+        {
+          id: "poly",
+          type: "polygon",
+          style: { stroke: "#000", strokeWidth: 1, fill: "#0f0", fillOpacity: 0.3 },
+          points: [
+            { x: 20, y: 20 },
+            { x: 120, y: 20 },
+            { x: 120, y: 90 },
+            { x: 20, y: 90 },
+          ],
+        } as unknown as DrawShape,
+        rect("r", 150, 10, 20, 20),
+      ]);
+      m.doc.select(["poly"]);
+      m.c1.dispatchEvent(new MouseEvent("dblclick", { clientX: 70, clientY: 50, bubbles: true }));
+      m.root.focus();
+      return m;
+    }
+    const hoverAt = (m: Two, x: number, y: number): void => {
+      m.c1.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+    };
+    const del = (m: Two): KeyboardEvent => key(m.root, "Delete");
+    const pointsOf = (m: Two): number =>
+      (m.doc.getPageShapes(1).find((s) => s.id === "poly") as unknown as { points: unknown[] }).points.length;
+
+    it("a nudge under a still pointer: the next Delete takes no vertex, and not the polygon", () => {
+      const m = editing();
+      hoverAt(m, 20, 20); // on a vertex
+      for (let i = 0; i < 3; i++) expect(key(m.root, "ArrowRight", { shift: true }).defaultPrevented).toBe(true);
+      expect((m.doc.getPageShapes(1)[0] as unknown as { points: { x: number }[] }).points[0]?.x).toBeGreaterThan(20);
+      expect(del(m).defaultPrevented).toBe(true);
+      expect(pointsOf(m)).toBe(4);
+      expect(del(m).defaultPrevented).toBe(true);
+      expect(m.doc.getPageShapes(1)).toHaveLength(2);
+      hoverAt(m, 60, 55); // the pointer moves: today's rule (the document's delete)
+      expect(del(m).defaultPrevented).toBe(true);
+      expect(m.doc.getPageShapes(1).map((s) => s.id)).toEqual(["r"]);
+    });
+
+    it("edge click, the selection grows with no pointer move, undo, Delete: nothing is removed", async () => {
+      const m = editing();
+      hoverAt(m, 70, 20);
+      pointer(m.c1, "down", 70, 20);
+      pointer(m.c1, "up", 70, 20);
+      expect(pointsOf(m)).toBe(5);
+      await Promise.resolve();
+      expect(key(m.root, "a", { ctrl: true }).defaultPrevented).toBe(true);
+      await Promise.resolve();
+      expect([...m.doc.getSelection().ids].sort()).toEqual(["poly", "r"]);
+      expect(m.doc.undo()).toBe(true); // the edge click
+      expect(pointsOf(m)).toBe(4);
+      expect(del(m).defaultPrevented).toBe(true);
+      expect(m.doc.getPageShapes(1)).toHaveLength(2);
+      expect(pointsOf(m)).toBe(4);
+    });
+
+    it("a selection change by the person after the points changed ends the guard", async () => {
+      const m = editing();
+      hoverAt(m, 70, 20);
+      pointer(m.c1, "down", 70, 20);
+      pointer(m.c1, "up", 70, 20);
+      expect(m.doc.undo()).toBe(true);
+      await Promise.resolve();
+      expect(del(m).defaultPrevented).toBe(true);
+      expect(pointsOf(m)).toBe(4);
+      key(m.root, "a", { ctrl: true }); // the person selects both marks
+      expect(del(m).defaultPrevented).toBe(true);
+      // vertex editing stays on the polygon (it is still selected); a Delete with no vertex under the pointer is the
+      // document's again: both selected marks go
+      expect(m.doc.getPageShapes(1)).toHaveLength(0);
+    });
+  });
+
   it("a repeated Delete outside vertex editing is the document's, as before", () => {
     const m = mountTwo();
     m.doc.setPageShapes(1, [rect("a", 10, 10), rect("b", 100, 10)]);
