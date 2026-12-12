@@ -76,7 +76,7 @@ function setup(host: AddonHost, script: string | undefined): void {
       ),
       el(document, "p", {
         className: "fine",
-        textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site. Live sessions are not part of the script.",
+        textContent: "The browser keeps the snippet, so next time only run it: after a reload, or on another site. Notes stay in this browser, for each site, and that site can read them. Only run scripts from a site you trust. Live sessions are not part of the script.",
       }),
     );
     const opened = host.openPanel({ title: "Use on another site", content, styles: CSS, onClose: () => void (panel === opened && (panel = undefined)) });
@@ -87,6 +87,8 @@ function setup(host: AddonHost, script: string | undefined): void {
         if (!script) throw new Error("embed.js was not found on this page");
         const answer = await fetch(script);
         if (!answer.ok) throw new Error(`${answer.status}`);
+        // (A sign-in page comes with 200 too.)
+        if (!/javascript|ecmascript/i.test(answer.headers.get("content-type") ?? "")) throw new Error("the answer is not a script");
         text = await answer.text();
         idle();
       } catch (error) {
