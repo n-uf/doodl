@@ -35,8 +35,8 @@ describe("the review's fixes", () => {
     await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
   });
 
-  async function open(url = tryout.url, touch = false) {
-    const context = await browser.newContext(touch ? { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 } });
+  async function open(url = tryout.url, touch = false, using: Browser = browser) {
+    const context = await using.newContext(touch ? { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 } });
     contexts.push(context);
     await context.addInitScript(() => {
       if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true }));
@@ -46,7 +46,7 @@ describe("the review's fixes", () => {
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     await page.goto(url);
-    await page.waitForFunction(() => (window as W).overlay !== undefined);
+    if (!url.includes("nomount")) await page.waitForFunction(() => (window as W).overlay !== undefined);
     if (await page.locator('[data-testid="pricing-cta"]').count()) {
       await page.locator('[data-testid="pricing-cta"]').evaluate((element) => element.scrollIntoView({ block: "center" }));
       await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -155,30 +155,76 @@ describe("the review's fixes", () => {
   });
 
   it("does not close a box on a press on a scrollbar, the page's or a panel's, and still closes it on a press on the page", async () => {
-    const { page, errors } = await open();
-    await oneNote(page, "keep me");
-    await page.locator(".badge").click();
-    await waitState(page, "viewing");
-    // (Headless Chromium draws no scrollbars: the press is made at the place a bar would be, beyond the client box.)
-    await page.evaluate(() => {
-      const panel = document.createElement("div");
-      panel.id = "panel";
-      panel.style.cssText = "position:fixed;left:20px;top:300px;width:200px;height:120px;overflow:scroll;border:0;margin:0;padding:0;background:#eee;z-index:1";
-      panel.innerHTML = '<div style="width:600px;height:600px"></div>';
-      document.body.append(panel);
-      const press = (target: Element, x: number, y: number) => target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true, button: 0, clientX: x, clientY: y }));
-      const root = document.documentElement;
-      (window as any).__press = { page: () => press(root, root.clientWidth + 4, 200), panel: () => press(panel, 20 + panel.clientWidth + 4, 320), panelBody: () => press(panel, 40, 320) };
+    // (The shared browser hides its scrollbars, as headless Chromium does: this one draws them, so the presses are real.)
+    const barred = await chromium.launch({
+      headless: true,
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}),
     });
-    await page.evaluate(() => (window as any).__press.page());
-    expect(await state(page)).toBe("viewing");
-    await page.evaluate(() => (window as any).__press.panel());
-    expect(await state(page)).toBe("viewing");
-    expect(await page.locator(".card").count()).toBe(1);
-    // A press on the body of the panel is a press on the page.
-    await page.evaluate(() => (window as any).__press.panelBody());
-    await waitState(page, "idle");
-    expect(await page.locator(".card").count()).toBe(0);
+    try {
+      const { page, errors } = await open(tryout.url, false, barred);
+      await oneNote(page, "keep me");
+      await page.locator(".badge").click();
+      await waitState(page, "viewing");
+      const bars = await page.evaluate(() => {
+        // (Styled bars take room whatever the system's own scrollbars are, overlay ones included.)
+        const style = document.createElement("style");
+        style.textContent = "html::-webkit-scrollbar,#panel::-webkit-scrollbar{width:15px;height:15px}html::-webkit-scrollbar-thumb,#panel::-webkit-scrollbar-thumb{background:#888}";
+        document.head.append(style);
+        const panel = document.createElement("div");
+        panel.id = "panel";
+        panel.style.cssText = "position:fixed;left:20px;top:300px;width:200px;height:120px;overflow:scroll;border:0;margin:0;padding:0;background:#eee;z-index:1";
+        panel.innerHTML = '<div style="width:600px;height:600px"></div>';
+        document.body.append(panel);
+        const root = document.documentElement;
+        return { panel: panel.offsetWidth - panel.clientWidth, page: window.innerWidth - root.clientWidth, panelRight: 20 + panel.clientWidth + 5 };
+      });
+      expect(bars.panel).toBeGreaterThan(0);
+      expect(bars.page).toBeGreaterThan(0);
+      // The page's bar, then the panel's: a press on one is not a press on the page.
+      await page.mouse.move(1440 - bars.page / 2, 200);
+      await page.mouse.down();
+      await page.mouse.up();
+      expect(await state(page)).toBe("viewing");
+      await page.mouse.move(bars.panelRight, 330);
+      await page.mouse.down();
+      await page.mouse.up();
+      expect(await state(page)).toBe("viewing");
+      expect(await page.locator(".card").count()).toBe(1);
+      // A press on the body of the panel is a press on the page.
+      await page.mouse.click(60, 330);
+      await waitState(page, "idle");
+      expect(await page.locator(".card").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await barred.close();
+    }
+  });
+
+  it("counts a press on a scaled element, and on the border of an element, as a press on the page, not on a scrollbar", async () => {
+    const { page, errors } = await open();
+    await oneNote(page, "close me");
+    for (const where of ["scaled", "border"]) {
+      await page.locator(".badge").click();
+      await waitState(page, "viewing");
+      // The scaled element is 200x100 px laid out and drawn twice as large, with no scrollbar; the other has a thick border.
+      const at = await page.evaluate((kind) => {
+        document.getElementById("probe")?.remove();
+        const probe = document.createElement("div");
+        probe.id = "probe";
+        probe.style.cssText =
+          kind === "scaled"
+            ? "position:fixed;left:40px;top:300px;width:200px;height:100px;overflow:auto;transform:scale(2);transform-origin:0 0;background:#eee;z-index:1"
+            : "position:fixed;left:40px;top:300px;width:200px;height:100px;overflow:auto;border:20px solid #ccc;background:#eee;z-index:1";
+        document.body.append(probe);
+        // Far right of the scaled element (beyond its laid-out client width in screen px), or on the right border.
+        return kind === "scaled" ? { x: 40 + 380, y: 360 } : { x: 40 + 200 + 30, y: 360 };
+      }, where);
+      await page.mouse.click(at.x, at.y);
+      await waitState(page, "idle");
+      expect(await page.locator(".card").count(), where).toBe(0);
+      await page.evaluate(() => document.getElementById("probe")?.remove());
+    }
     expect(errors).toEqual([]);
   });
 
@@ -295,6 +341,100 @@ describe("the review's fixes", () => {
     expect(sharedErrors).toEqual([]);
   });
 
+  // ── Round 2 of the review ──
+  /** The page without the overlay, then the overlay mounted with the host's own `onChange` (it reads the document, as hosts do). */
+  async function openWithHost() {
+    const opened = await open(new URL("/?nomount", tryout.url).href);
+    await opened.page.addScriptTag({ url: "/overlay.js" });
+    await opened.page.evaluate(() => {
+      const w = window as any;
+      w.__changes = 0;
+      w.overlay = w.doodlNotesApi.mount({
+        onChange: (document: { notes: unknown[] }) => {
+          w.__changes += 1;
+          w.__last = JSON.stringify(document.notes);
+        },
+      });
+    });
+    await opened.page.waitForFunction(() => document.querySelector("doodl-notes") !== null);
+    return opened;
+  }
+
+  it("keeps the last typing in an opened note's box when a colour is picked right after it, with a host onChange", async () => {
+    const { page, errors } = await openWithHost();
+    await oneNote(page, "base");
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    await page.locator(".card .text").click();
+    await page.locator(".card textarea").waitFor();
+    const blue = centre(await box(page.locator('.card .swatch[title="Blue"]')));
+    await typeNow(page, ".card textarea", "base more");
+    await page.mouse.click(blue.x, blue.y);
+    expect((await notes(page))[0]).toMatchObject({ comment: "base more", color: BLUE });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".card textarea"));
+    expect(await page.locator(".card .text").textContent()).toBe("base more");
+    expect(await page.evaluate(() => (window as any).__last as string)).toContain("base more");
+    expect(errors).toEqual([]);
+  });
+
+  it("undoing an import keeps the words of the note being written", async () => {
+    const { page: other } = await open();
+    await oneNote(other, "imported", team(other));
+    const text = await other.evaluate(() => JSON.stringify((window as W).overlay.getDocument()));
+    const { page, errors } = await open();
+    await startAdding(page);
+    await drawAround(page, free(page));
+    await typeNow(page, ".comment textarea", "being written");
+    const result = await page.evaluate((json) => (window as W).overlay.importNotes(json), text);
+    expect(result).toMatchObject({ ok: true, added: 1 });
+    await page.keyboard.press("Escape");
+    await waitState(page, "drawing");
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    expect(await comments(page)).toEqual(["being written", "imported"]);
+    expect(await undo(page).getAttribute("aria-label")).toMatch(/^Undo: import/);
+    await undo(page).click();
+    expect(await comments(page)).toEqual(["being written"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not save an IME composition that is not ended when the document is read, and saves it when the note is deleted or the overlay goes", async () => {
+    const { page, errors } = await open();
+    await oneNote(page, "x");
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    await page.locator(".card .text").click();
+    await page.locator(".card textarea").waitFor();
+    const compose = () =>
+      page.locator(".card textarea").evaluate((area: HTMLTextAreaElement) => {
+        area.dispatchEvent(new CompositionEvent("compositionstart"));
+        area.value = "你好";
+        area.dispatchEvent(new InputEvent("input", { isComposing: true, data: "你好", inputType: "insertCompositionText" }));
+      });
+    await compose();
+    // Read: the composition is not text yet.
+    expect(await comments(page)).toEqual(["x"]);
+    // Deleted while composing: Undo brings the note back with the composition.
+    await page.locator(".card .head .danger").click();
+    expect(await notes(page)).toEqual([]);
+    await undo(page).click();
+    expect(await comments(page)).toEqual(["你好"]);
+    // The overlay goes while composing: the text is in storage.
+    await page.locator(".badge").click();
+    await waitState(page, "viewing");
+    await page.locator(".card .text").click();
+    await page.locator(".card textarea").waitFor();
+    await page.locator(".card textarea").evaluate((area: HTMLTextAreaElement) => {
+      area.dispatchEvent(new CompositionEvent("compositionstart"));
+      area.value = "再见";
+      area.dispatchEvent(new InputEvent("input", { isComposing: true, data: "再见", inputType: "insertCompositionText" }));
+    });
+    await page.evaluate(() => (window as W).overlay.unmount());
+    expect(await page.evaluate(() => localStorage.getItem("doodl-notes:notes:/")!.includes("再见"))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   // ── The quiet tip at the right end of the colour row ──
   const tip = (page: Page) => page.locator(".esc-tip");
   /** WCAG contrast of the tip's text on the box it is in (both computed in the page, in the scheme it shows). */
@@ -366,11 +506,11 @@ describe("the review's fixes", () => {
   });
 
   it("keeps the tip with the shortcuts switched off, where Esc works inside the box too", async () => {
-    const { page, errors } = await open(`${tryout.url}/inputs.html?keys=off`);
+    const { page, errors } = await open(new URL("/inputs.html?keys=off", tryout.url).href);
     await page.locator(".launcher").click();
     await waitState(page, "drawing");
     await page.locator('.dock [data-tool="rect"]').click();
-    await drawAround(page, page.locator("h1"));
+    await drawAround(page, page.locator("#button"));
     expect((await tip(page).textContent())!.trim()).toBe("esc to close");
     expect(await tip(page).isVisible()).toBe(true);
     await page.keyboard.press("Escape");
