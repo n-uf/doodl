@@ -21,8 +21,11 @@
  * A run of the studio in Chrome with every helper wrapped (open the four samples, find, select, highlight, scroll
  * the 120-page one, zoom, the site demo, a broken file) reached none of them, in the page or in the worker. They are
  * defined all the same (all of ES2025's: map, filter, take, drop, flatMap, reduce, toArray, forEach, some, every,
- * find, and `Iterator.from`), lazy and closing the source as the standard says, so a PDF with a form or an ICC
- * profile cannot stop on an old Safari. Not defined: `Iterator.prototype.constructor` and `@@toStringTag` (the
+ * find, and `Iterator.from`), lazy and closing the source where the standard does for what pdf.js does with them,
+ * so a PDF with a form or an ICC profile cannot stop on an old Safari. They are not the standard to the letter. Known
+ * differences: a bad argument (a callback that is not a function, a bad limit) throws without closing the source,
+ * where the standard closes it; a `value` getter that throws on a step's result closes the source, which the standard does
+ * not; `take(1n)` takes one, where the standard's ToNumber throws a TypeError for a BigInt. Not defined: `Iterator.prototype.constructor` and `@@toStringTag` (the
  * standard's accessors), the newer helpers (`concat`, `zip`, `chunks`, ...), which pdf.js does not call.
  *
  * Each built-in was also tried missing on its own (2026-12-12, headless Chrome 158, a plain page with pdf.js 6.5.438
