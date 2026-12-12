@@ -493,6 +493,16 @@ describe("the facade", () => {
     expect(doodl.getSelectionAdjustingTools()).toEqual(ALL);
   });
 
+  it("the list a document hands out can't be changed, for it or for another document", () => {
+    const doc = createAnnotationDocument();
+    const push = (): number => (doc.selectionAdjustingTools as CanvasDrawTool[]).push("freehand");
+    expect(push).toThrow(TypeError);
+    expect(createAnnotationDocument().selectionAdjustingTools).toEqual(DEFAULT);
+    doc.setSelectionAdjustingTools(["rect"]);
+    expect(push).toThrow(TypeError);
+    expect(doc.selectionAdjustingTools).toEqual(["rect"]);
+  });
+
   it("the option, the getter and the setter; the host's array is copied", () => {
     const list: CanvasDrawTool[] = ["freehand"];
     const { doodl, canvas } = facade({ selectionAdjustingTools: list });
