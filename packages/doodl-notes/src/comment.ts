@@ -31,7 +31,7 @@
 import { gripFor, movable } from "./drag";
 import { el } from "./dom";
 import { swatches } from "./palette";
-import { isApple, placeNear } from "./ui";
+import { clearOf, isApple, placeNear } from "./ui";
 
 export const MAX_COMMENT_CHARS = 2000;
 
@@ -178,11 +178,15 @@ export interface CommentOptions extends CommentFormOptions {
   title: string;
   /** A colour was picked in the row of dots under the field (the same row an open note's box has): this note takes it. */
   onColor(color: string): void;
+  /** Where the standing bar or the list of notes is (viewport px), when it is there: the field does not sit on it. */
+  avoid?(): DOMRect | undefined;
 }
 
 export interface CommentBox extends CommentField {
   /** The note took this colour: the frame, the header dot and the focus ring follow. */
   recolor(color: string): void;
+  /** Place the box again (the dock moved, turned or changed size). */
+  place(): void;
 }
 
 const WIDTH = 288;
@@ -221,6 +225,9 @@ export function openCommentField(options: CommentOptions): CommentBox {
   let box = options.box;
   const place = (): void => {
     placeNear(doc, form, box, WIDTH);
+    // (Off the standing bar or the list; a box the person moved keeps the place they gave it.)
+    const moved = move.shift();
+    if (!moved.x && !moved.y) clearOf(doc, form, options.avoid?.());
     move.clamp();
   };
   place();
@@ -229,6 +236,7 @@ export function openCommentField(options: CommentOptions): CommentBox {
   return {
     ...made,
     recolor: (color) => form.style.setProperty("--c", color),
+    place,
     follow(next) {
       box = next;
       place();

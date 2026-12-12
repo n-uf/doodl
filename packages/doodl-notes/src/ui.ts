@@ -55,6 +55,22 @@ export function action(doc: Document, label: string, { kind, hint, keys, type = 
 const GAP = 8;
 
 /**
+ * Move a floating box (already placed with `placeNear`) sideways off `rect`, a panel or the standing bar it must not
+ * cover, to the side where it fits inside the window (the nearer one when both do); it stays where it is when it does
+ * not touch `rect`, or when neither side has room.
+ */
+export function clearOf(doc: Document, box: HTMLElement, rect: DOMRect | undefined): void {
+  if (!rect || !rect.width) return;
+  const win = doc.defaultView as Window;
+  const vw = doc.documentElement.clientWidth || win.innerWidth;
+  const b = box.getBoundingClientRect();
+  if (!(b.left < rect.right && b.right > rect.left && b.top < rect.bottom && b.bottom > rect.top)) return;
+  const ways = [rect.right + GAP, rect.left - GAP - b.width].filter((left) => left >= GAP && left + b.width <= vw - GAP);
+  const best = ways.sort((x, y) => Math.abs(x - b.left) - Math.abs(y - b.left))[0];
+  if (best !== undefined) box.style.left = `${best}px`;
+}
+
+/**
  * Put a floating box (`position: fixed`, already on the page, so its height is known) beside `rect` (viewport px):
  * below it, or above when there is no room, and always inside the window. With no rectangle, or an empty one at the
  * corner (a hidden badge), the box goes in the middle of the upper half of the window instead of the top-left.
