@@ -6,7 +6,7 @@
  * panels open beside it, towards the middle of the page, inside the window; the place is remembered with the flag
  * (a place stored before it reads flat); Home, Enter and a double click on the grip put it back flat in its default
  * corner; the arrow keys on the grip follow the same rule; `aria-orientation` follows the form. See
- * `vitest.e2e.config.ts` for how to run it (and `DOODL_FACADE=next` for the other engine).
+ * `vitest.e2e.config.ts` for how to run it.
  */
 import { chromium } from "playwright";
 import type { Browser, BrowserContext, Page } from "playwright";

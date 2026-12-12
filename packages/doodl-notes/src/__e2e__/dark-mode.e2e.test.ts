@@ -3,8 +3,7 @@
  * the row; a press switches at once and is remembered per site; choosing what the system already says clears the choice
  * (also when the system changes while the page is open); only doodl's own interface changes (never the page, the
  * marks' colours or the halo of a note's text); the colours read in both themes when the choice goes against the system;
- * and the row works from the keyboard. See `vitest.e2e.config.ts` for how to run it (and `DOODL_FACADE=next` for the
- * other engine).
+ * and the row works from the keyboard. See `vitest.e2e.config.ts` for how to run it.
  */
 import { chromium } from "playwright";
 import type { Browser, BrowserContext, Locator, Page } from "playwright";
