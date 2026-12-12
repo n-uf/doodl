@@ -16,7 +16,7 @@ const note = (id: string, comment = "", createdAt = "2026-12-11T10:00:00.000Z"):
 });
 
 function setup() {
-  const listeners = new Map<string, () => void>();
+  const listeners = new Map<string, (event?: unknown) => void>();
   const win = {
     addEventListener: (type: string, run: () => void) => listeners.set(type, run),
     removeEventListener: (type: string) => listeners.delete(type),
@@ -24,6 +24,8 @@ function setup() {
   } as unknown as Window;
   let notes: Note[] = [note("a"), note("b")];
   const merged: NotesChange[] = [];
+  /** The ids of the notes the person is typing in. */
+  const typing = new Set<string>();
   const deps: AddonsDeps = {
     win,
     fragment: { name: "one", payload: "xyz" },
@@ -31,7 +33,8 @@ function setup() {
     path: () => "/",
     merge(change) {
       merged.push(change);
-      notes = [...notes.filter(({ id }) => !change.remove.includes(id) && !change.put.some((item) => item.id === id)), ...change.put];
+      notes = [...notes.filter(({ id }) => typing.has(id) || (!change.remove.includes(id) && !change.put.some((item) => item.id === id))), ...change.put];
+      return notes.filter(({ id }) => typing.has(id) && change.remove.includes(id));
     },
     setChips: vi.fn(),
     notify: vi.fn(),
@@ -44,7 +47,7 @@ function setup() {
     const off = addons.use({ name, setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) });
     return { host, heard, off };
   };
-  return { addons, deps, listeners, merged, use, set: (next: Note[]) => void (notes = next), get: () => notes };
+  return { addons, deps, listeners, merged, typing, use, set: (next: Note[]) => void (notes = next), get: () => notes };
 }
 
 describe("createAddons", () => {
@@ -101,16 +104,72 @@ describe("createAddons", () => {
     expect(use("one").host.fragment).toBe("xyz");
     expect(use("two").host.fragment).toBeUndefined();
     const again = vi.fn();
-    addons.use({ name: "one", setup: again });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const off = addons.use({ name: "one", setup: again });
     expect(again).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    // (What the second caller is given does not take the first one's add-on off.)
+    off();
+    addons.use({ name: "three", setup: (host) => host.setMenu([{ label: "still here", run: again }]) });
+    expect(addons.menu()).toHaveLength(1);
     expect(() => addons.use({ name: "No Name", setup: again })).toThrow(/add-on name/);
+  });
+
+  it("an add-on that fails in its setup leaves nothing behind, and can be tried again", async () => {
+    const { addons, listeners } = setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const run = vi.fn();
+    addons.use({ name: "bad", setup: (host) => { host.setMenu([{ label: "x", run }]); throw new Error("no"); } });
+    expect(addons.menu()).toEqual([]);
+    expect(listeners.size).toBe(0);
+    addons.use({ name: "bad", setup: run });
+    expect(run).toHaveBeenCalledOnce();
+    // (An async one that fails later is told in the console, and is no unhandled rejection of the site's.)
+    addons.use({ name: "late", setup: (async () => { throw new Error("later"); }) as never });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(error).toHaveBeenCalledTimes(2);
+    error.mockRestore();
+  });
+
+  it("puts in one note for an id that comes twice, the last one", () => {
+    const { merged, use } = setup();
+    use("one").host.applyNotes({ put: [note("c", "first"), note("c", "last")] });
+    expect(merged[0]!.put.map(({ comment }) => comment)).toEqual(["last"]);
+  });
+
+  it("tells the add-on that took a note away when it stayed, because the person types in it", () => {
+    const { typing, use } = setup();
+    const { host, heard } = use("one");
+    typing.add("a");
+    host.applyNotes({ remove: ["a", "b"] });
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ put: [{ id: "a" }], remove: [] });
+  });
+
+  it("does not tell of a note that is the same in another object", () => {
+    const { addons, use, set, get } = setup();
+    const { heard } = use("one");
+    set([{ ...get()[0]!, color: "#ff0000" }, { ...get()[1]! }]);
+    addons.changed();
+    expect(heard[0]!.put.map(({ id }) => id)).toEqual(["a"]);
+  });
+
+  it("a press of another button does not hold anything back", () => {
+    const { listeners, use } = setup();
+    const { host } = use("one");
+    const work = vi.fn();
+    listeners.get("pointerdown")!({ button: 2 });
+    host.whenQuiet(work);
+    expect(work).toHaveBeenCalledOnce();
   });
 
   it("waits for the press under way, and an add-on that is off does nothing", () => {
     const { listeners, merged, use } = setup();
     const { host, off } = use("one");
     const work = vi.fn();
-    listeners.get("pointerdown")!();
+    listeners.get("pointerdown")!({ button: 0 });
     host.whenQuiet(work);
     expect(work).not.toHaveBeenCalled();
     listeners.get("pointerup")!();
@@ -120,6 +179,42 @@ describe("createAddons", () => {
     host.whenQuiet(work);
     expect(merged).toEqual([]);
     expect(work).toHaveBeenCalledOnce();
+  });
+});
+
+describe("readNote", () => {
+  const style = { stroke: "#000", strokeWidth: 2 };
+  const drawing = (shape: object): unknown => ({ ...note("d"), kind: "drawing", shapes: [{ id: "s", style, ...shape }] });
+
+  it("takes the marks the overlay draws", () => {
+    for (const shape of [
+      { type: "rect", x: 0, y: 0, width: 10, height: 10 },
+      { type: "ellipse", cx: 5, cy: 5, rx: 5, ry: 5 },
+      { type: "freehand", points: [{ x: 0, y: 0 }, { x: 4, y: 9 }] },
+      { type: "polygon", points: [{ x: 0, y: 0 }, { x: 4, y: 9 }, { x: 1, y: 1 }] },
+    ]) expect(readNote(drawing(shape)), JSON.stringify(shape)).toBeDefined();
+  });
+
+  it("refuses marks that cannot be drawn", () => {
+    for (const shape of [
+      { type: "freehand" },
+      { type: "freehand", points: null },
+      { type: "freehand", points: [] },
+      { type: "freehand", points: [{ x: 0, y: "1" }] },
+      { type: "polygon", points: [null] },
+      { type: "rect", x: 0, y: 0, width: 10 },
+      { type: "rect", x: 0, y: 0, width: null, height: 1 },
+      { type: "rect", x: 1.7e308, y: 0, width: 1.7e308, height: 1 },
+      { type: "ellipse", cx: 0, cy: 0, rx: "5", ry: 5 },
+      { type: "rect", x: 0, y: 0, width: 1, height: 1, style: { strokeWidth: "wide" } },
+      { type: "star", points: [{ x: 0, y: 0 }] },
+      { type: "__proto__" },
+    ]) expect(readNote(drawing(shape)), JSON.stringify(shape)).toBeUndefined();
+  });
+
+  it("refuses a note that is too long", () => {
+    const points = Array.from({ length: 20_000 }, (_, i) => ({ x: i, y: i }));
+    expect(readNote(drawing({ type: "freehand", points }))).toBeUndefined();
   });
 });
 
