@@ -30,7 +30,7 @@ function setup() {
   /** The pointer goes up (or this happens), and the overlay does this with it (what was dragged is put down). */
   const releaseWith = (work: () => void, type = "pointerup"): void => {
     const runs: (() => void)[] = (later = []);
-    listeners.get(type)!();
+    listeners.get(type)!({ buttons: 0 });
     work();
     later = undefined;
     for (const run of runs) run();
@@ -173,12 +173,39 @@ describe("createAddons", () => {
   });
 
   it("tells the add-on that took a note away when it stayed, because the person types in it", () => {
-    const { typing, use } = setup();
+    const { get, typing, use } = setup();
     const { host, heard } = use("one");
     typing.add("a");
     host.applyNotes(() => ({ remove: ["a", "b"] }));
     expect(heard).toHaveLength(1);
     expect(heard[0]).toMatchObject({ put: [{ id: "a" }], remove: [] });
+    // (A copy, like everything it is given.)
+    heard[0]!.put[0]!.comment = "spoiled";
+    expect(get()[0]!.comment).not.toBe("spoiled");
+  });
+
+  it("works with notes the site put a function on", () => {
+    const { addons, set, use } = setup();
+    const { host, heard } = use("one");
+    set([{ ...note("a", "new"), open: () => undefined } as Note, note("b")]);
+    addons.changed();
+    expect(heard[0]!.put.map(({ comment }) => comment)).toEqual(["new"]);
+    expect(host.getNotes()).toHaveLength(2);
+    const change = vi.fn(() => ({}));
+    host.applyNotes(change);
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it("waits also when the mark is dragged by a press that began with another button", () => {
+    const { listeners, page, releaseWith, use } = setup();
+    const { host } = use("one");
+    const change = vi.fn(() => ({}));
+    listeners.get("pointerdown")!({ button: 2 });
+    page.dragging = true;
+    host.applyNotes(change);
+    expect(change).not.toHaveBeenCalled();
+    releaseWith(() => void (page.dragging = false));
+    expect(change).toHaveBeenCalledOnce();
   });
 
   it("does not tell of a note that is the same in another object", () => {
@@ -237,10 +264,11 @@ describe("createAddons", () => {
     releaseWith(() => {
       set([note("a", "moved"), note("b")]);
       addons.changed();
+      host.applyNotes(() => ({ put: [note("y")] }));
       // (Not in the middle of it: the overlay may not be done with the drop.)
       expect(merged).toEqual([]);
     });
-    expect(merged.map(({ put }) => put[0]!.id)).toEqual(["c", "d", "z"]);
+    expect(merged.map(({ put }) => put[0]!.id)).toEqual(["c", "d", "z", "y"]);
   });
 
   it("a call made inside another goes in after it", () => {
@@ -358,7 +386,7 @@ describe("createAddons", () => {
     press(true);
     listeners.get("blur")!();
     expect(change).not.toHaveBeenCalled();
-    listeners.get("pointermove")!({ buttons: 0 });
+    releaseWith(() => void (page.dragging = false), "pointermove");
     expect(change).toHaveBeenCalledOnce();
     press(false);
     listeners.get("blur")!();
