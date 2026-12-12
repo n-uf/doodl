@@ -460,6 +460,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   /** Stand the bar up (`want`) or lay it flat while it is dragged. True when its form changed (it may not, when the window has no room to stand it up: the person's choice is kept). */
   const turn = (want: boolean): boolean => {
     if (!!spot.up === want) return false;
+    // A window with no room beside the bar for the panels is not one it can stand in: the person is not asked for it there.
+    if (want && viewportSize(doc).width < UP_MIN_WIDTH) return false;
     const was = upright;
     spot = { corner: spot.corner, dx: spot.dx, dy: spot.dy, ...(want ? { up: true as const } : {}) };
     orient();
@@ -483,15 +485,24 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (pointer) {
         held ??= { x: pointer.x - dx - origin.left, y: pointer.y - dy - origin.top };
         // A real drag (not a nudge of a bar that lies near an edge) turns it: the pointer's distance to the side edge.
+        let turned = false;
         if (Math.hypot(dx, dy) >= TURN_TRAVEL) {
           const near = Math.min(pointer.x, width - pointer.x);
           if (turn(spot.up ? near <= TURN_OUT : near < TURN_IN)) {
+            // The new form is picked up by its grip.
+            turned = true;
             const g = grip.getBoundingClientRect();
             const b = bar.getBoundingClientRect();
             held = { x: g.left + g.width / 2 - b.left, y: g.top + g.height / 2 - b.top };
           }
         }
         [left, top] = [pointer.x - held.x, pointer.y - held.y];
+        if (turned) {
+          // The window keeps a bar this size off the pointer (a column taller than the room below the grip, a flat bar
+          // wider than the room beside it): it is held where it ends up, so that it follows the pointer from here on.
+          const [kl, kt] = [clampTo(left, SCREEN_MARGIN, width - size.width - SCREEN_MARGIN), clampTo(top, SCREEN_MARGIN, height - size.height - SCREEN_MARGIN)];
+          held = { x: pointer.x - kl, y: pointer.y - kt };
+        }
       } else {
         // An arrow key: a step that takes the bar to a side edge (it would go past the edge's margin) stands it up; a step
         // away from the edge that ends beyond TURN_OUT lays it flat (the same distance as a pointer's). The bar keeps its
