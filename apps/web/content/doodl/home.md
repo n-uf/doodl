@@ -90,7 +90,7 @@ doodl is one of several ways to annotate PDFs in React, and it doesn't fit every
 ## FAQ
 
 **Q: How do I annotate a PDF in React?**
-A (47 words): Install `@n-uf/doodl-react-pdf` with `react-pdf` and `pdfjs-dist`, call `configureDefaultPdfWorker()` once, then render `PdfAnnotationViewer` with a `tool` prop such as `rect` or `text-highlight`. The `usePdfAnnotations` hook keeps the marks per page and exports them as JSON. In Next.js, import the viewer dynamically so it runs only in the browser.
+A (49 words): Install `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.296, call `configureDefaultPdfWorker()` once, then render `PdfAnnotationViewer` with a `tool` prop such as `rect` or `text-highlight`. The `usePdfAnnotations` hook keeps the marks per page and exports them as JSON. In Next.js, import the viewer dynamically so it runs only in the browser.
 
 **Q: Does doodl work without React?**
 A (47 words): Yes, for drawing. `@n-uf/doodl` is the vanilla core with no dependencies: `createDoodl(canvas)` gives you the tools, selection, undo and JSON export on a plain canvas element. The PDF components need React, `react-pdf` and `pdfjs-dist` today. Using the core with plain PDF.js, without React, is not documented yet.

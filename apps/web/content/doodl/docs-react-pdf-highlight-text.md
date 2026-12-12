@@ -28,7 +28,7 @@ Install the PDF packages and call `configureDefaultPdfWorker()` once before you 
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
-26.11.1 works with `react-pdf` 10 and `pdfjs-dist` 5. Version 11 of `react-pdf` is out, but this release does not support it yet.
+doodl 26.11.1 works with `react-pdf` 10, which uses `pdfjs-dist` 5.4.296. Install that exact version. `react-pdf` 11 is out, but doodl 26.11.1 does not support it.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
