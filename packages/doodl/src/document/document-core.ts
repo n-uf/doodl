@@ -598,7 +598,8 @@ export class DocumentCore {
    * Something is off with an id (see `IdWarning`). The core says nothing, as `createDoodl`
    * never did; the full document words it for the host (its `warn` option).
    */
-  protected warn(_about: IdWarning, _id: string, _page?: PageId, _other?: PageId): void {}
+  protected warn(about: IdWarning, id: string, page?: PageId, other?: PageId): void;
+  protected warn(): void {}
 
   // ---------------------------------------------------------------------------
   // Pages
@@ -1579,7 +1580,8 @@ export class DocumentCore {
   }
 
   /** A view was attached and has not drawn yet (the full document plays its queued pings). */
-  protected viewAttached(_pageId: PageId, _view: DocumentPageView): void {}
+  protected viewAttached(pageId: PageId, view: DocumentPageView): void;
+  protected viewAttached(): void {}
 
   protected invalidate(pageIds: readonly PageId[]): void {
     for (const pid of pageIds) {
