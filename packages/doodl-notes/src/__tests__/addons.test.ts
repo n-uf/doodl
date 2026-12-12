@@ -17,7 +17,11 @@ const note = (id: string, comment = "", createdAt = "2026-12-11T10:00:00.000Z"):
 
 function setup() {
   const listeners = new Map<string, (event?: unknown) => void>();
+  /** The addresses the page was given. */
+  const addresses: string[] = [];
   const win = {
+    location: { href: "https://example.com/?q=1#/team#doodl-one=xyz", hash: "#/team#doodl-one=xyz" },
+    history: { state: null, replaceState: (_state: unknown, _title: string, url: string) => void addresses.push(url) },
     addEventListener: (type: string, run: () => void) => listeners.set(type, run),
     removeEventListener: (type: string) => listeners.delete(type),
     setTimeout: (run: () => void) => (run(), 0),
@@ -54,7 +58,7 @@ function setup() {
     const off = addons.use({ name, setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) });
     return { host, heard, off };
   };
-  return { addons, deps, listeners, merged, typing, panels, use, set: (next: Note[]) => void (notes = next), get: () => notes };
+  return { addons, addresses, deps, listeners, merged, typing, panels, use, set: (next: Note[]) => void (notes = next), get: () => notes };
 }
 
 describe("createAddons", () => {
@@ -107,9 +111,13 @@ describe("createAddons", () => {
   });
 
   it("gives a link's payload to the add-on it is for, and takes one add-on per name", () => {
-    const { addons, use } = setup();
+    const { addons, addresses, use } = setup();
+    // (Another add-on leaves the address as it is: what looks like a link may be the site's own.)
+    use("other").off();
+    expect(addresses).toEqual([]);
     const first = use("one");
     expect(first.host.linkPayload).toBe("xyz");
+    expect(addresses).toEqual(["https://example.com/?q=1#/team"]);
     // (Once: not again when it is taken off and put on again.)
     first.off();
     expect(use("one").host.linkPayload).toBeUndefined();

@@ -396,6 +396,37 @@ describe("a note's text that is edited on the page", () => {
   });
 });
 
+describe("an address that ends like an add-on's link", () => {
+  const address = location.href;
+  afterEach(() => history.replaceState(history.state, "", address));
+  const open = (hash: string) => history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+
+  it("is the site's own when no add-on has that name", () => {
+    open("#doodl-tips=3");
+    start();
+    expect(location.hash).toBe("#doodl-tips=3");
+  });
+
+  it("opens that add-on, also one that is put on after a router changed the address, and is taken off then", () => {
+    open("#/team#doodl-late=abc");
+    const at = start();
+    expect(location.hash).toBe("#/team#doodl-late=abc");
+    expect(at.host.path()).toBe(`${location.pathname}#/team`);
+    const payloads: (string | undefined)[] = [];
+    const late = { name: "late", setup: (host: AddonHost) => void payloads.push(host.linkPayload) };
+    at.overlay.use(late);
+    expect(location.hash).toBe("#/team");
+    expect(at.host.path()).toBe(`${location.pathname}#/team`);
+    unmount();
+    open("#doodl-late=abc");
+    const again = start();
+    open("#/about");
+    again.overlay.use(late);
+    expect(payloads).toEqual(["abc", "abc"]);
+    expect(location.hash).toBe("#/about");
+  });
+});
+
 describe("notes from elsewhere", () => {
   it("are told to the site, when nobody types too", () => {
     const told: string[][] = [];
