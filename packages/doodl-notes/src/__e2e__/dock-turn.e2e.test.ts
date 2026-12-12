@@ -255,6 +255,62 @@ describe("the dock stands upright at a side edge", () => {
     expect(errors).toEqual([]);
   });
 
+  it("after a turn the bar goes on following the pointer: dragged along the bottom to the left edge, it moves up the moment the pointer does", async () => {
+    const { page, errors } = await open();
+    const g = await box(page, ".dock .grip");
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    const y = g.y + g.height / 2;
+    await page.mouse.move(30, y, { steps: 30 });
+    expect(await form(page)).toMatchObject({ up: true });
+    const before = await bar(page);
+    // The window's edge holds the standing bar above the pointer (it is taller than the room below the grip).
+    await page.mouse.move(30, y - 40, { steps: 8 });
+    const after = await bar(page);
+    near(before.y - after.y, 40, 3);
+    near(after.x, before.x);
+    await page.mouse.up();
+    await settled(page);
+    expect(errors).toEqual([]);
+  });
+
+  it("after a turn the bar goes on following the pointer: dragged inwards from the right edge it lies flat, and moves with the pointer at once", async () => {
+    const { page, errors } = await open({ stored: { dock: { corner: "top-right", dx: 16, dy: 20, up: true } } });
+    await startAdding(page);
+    const g = await box(page, ".dock .grip");
+    const [gx, gy] = [g.x + g.width / 2, g.y + g.height / 2];
+    await page.mouse.move(gx, gy);
+    await page.mouse.down();
+    // To where it lies flat (more than 200 px from the edge): the flat bar is wider than the room to the right of the pointer.
+    await page.mouse.move(1100 - 215, gy + 30, { steps: 30 });
+    expect(await form(page)).toMatchObject({ up: false });
+    const before = await bar(page);
+    await page.mouse.move(1100 - 245, gy + 30, { steps: 8 });
+    const after = await bar(page);
+    near(before.x - after.x, 30, 3);
+    await page.mouse.up();
+    await settled(page);
+    expect(errors).toEqual([]);
+  });
+
+  it("in a window narrower than 460 px a drag to the edge does not stand the bar up, and nothing says it should (no `up` is stored)", async () => {
+    const { page, errors } = await open({ width: 420, height: 760 });
+    await dragTo(page, 30, 300);
+    expect(await form(page)).toMatchObject({ up: false, orientation: "horizontal" });
+    expect((await stored(page)).dock).toBeDefined();
+    expect((await stored(page)).dock).not.toHaveProperty("up");
+    // The same with the keys: a step to the edge's margin.
+    await page.locator(".dock .grip").focus();
+    for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+    expect(await form(page)).toMatchObject({ up: false });
+    expect((await stored(page)).dock).not.toHaveProperty("up");
+    // Widened, it is flat still: the person never asked for it to stand.
+    await page.setViewportSize({ width: 900, height: 760 });
+    await page.waitForTimeout(100);
+    expect(await form(page)).toMatchObject({ up: false });
+    expect(errors).toEqual([]);
+  });
+
   it("a nudge near an edge (under 40 px of travel) does not turn it", async () => {
     const { page, errors } = await open();
     // The bar is at the default bottom right, 16 px from the right edge: a small drag along it is not a turn.
