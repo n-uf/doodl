@@ -675,7 +675,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     closeSelCard();
     session?.destroy();
     session = undefined;
-    // The notes layer draws every mark again.
+    // The notes layer draws every mark again, each where its note is (a move that was under way when the session ended has
+    // no end: the pin that followed the pointer goes back to the mark).
+    for (const id of shownIds) layer.shift(id, undefined);
     shownIds = new Set();
     layer.hideMarks(shownIds);
   }
@@ -823,6 +825,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...noteViewActions(id),
       onDelete: () => remove(id),
       onClose: stop,
+      // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
+      onEditEnd: () => (syncKeys(), syncDock(), applyDeferredPath()),
     });
     viewerId = id;
     layer.setLabels(textOn, hiddenText());
@@ -1242,7 +1246,12 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** Esc, one level at a time: the list when the focus is in it, the menu, an open note's edit or the note, the comment box (the note stays), then the session. */
   function stepBack(): void {
     // A move or a resize under way (the pointer is down) is what Esc cancels: the marks go back, the selection stays.
-    if (session?.cancelGesture()) return cancelledMarks();
+    // (The pins and boxes that followed the drag go back first: the session reads where the marks are from them.)
+    if (session && session.gesturing()) {
+      for (const id of shownIds) layer.shift(id, undefined);
+      session.cancelGesture();
+      return cancelledMarks();
+    }
     if (focusInList()) closeList(true);
     else if (menu) closeMenu(true);
     else if (state === "viewing" && viewer) viewer.dismiss();
@@ -1630,7 +1639,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
       // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
-      onEditEnd: () => (syncKeys(), applyDeferredPath()),
+      onEditEnd: () => (syncKeys(), syncDock(), applyDeferredPath()),
     });
     layer.setLabels(textOn, hiddenText());
     syncKeys();
@@ -1659,8 +1668,19 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         continue;
       }
       const note = notes.find((item) => item.id === id);
-      const clamped = note && insideWindow(now, session.size());
+      const resized = Math.abs(to.width - from.width) >= 0.5 || Math.abs(to.height - from.height) >= 0.5;
+      // A move keeps the whole mark, even where it reaches past the window (it is refused only when none of it is inside); a
+      // resize is cut at the window's edge, as a new mark is.
+      const inside = note && insideWindow(now, session.size());
+      const clamped = inside && (resized ? inside : now);
       layer.shift(id, undefined);
+      // The page went to another path while the note was open (the route change waits for the comment to be done): the note
+      // is of the page it was opened on, and where it would be anchored now is the new page's.
+      if (note && (deferredPath !== undefined || pagePath(win.location) !== path)) {
+        session.show(before, session.selection(), false);
+        session.message("The page changed: the mark stays where it was");
+        continue;
+      }
       const fresh = note && clamped && reanchor(note, clamped);
       if (!note || !fresh) {
         // Nothing of the mark is inside the window: it goes back where it was.
@@ -1678,7 +1698,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         reloadMarks();
         commentField?.follow(to);
       } else {
-        const resized = Math.abs(to.width - from.width) >= 0.5 || Math.abs(to.height - from.height) >= 0.5;
         change(id, () => fresh, resized ? "resize mark of note" : "move mark of note");
       }
     }
