@@ -24,8 +24,19 @@ function setup() {
     history: { state: null, replaceState: (_state: unknown, _title: string, url: string) => void addresses.push(url) },
     addEventListener: (type: string, run: () => void) => listeners.set(type, run),
     removeEventListener: (type: string) => listeners.delete(type),
-    setTimeout: (run: () => void) => (run(), 0),
+    setTimeout: (run: () => void) => (later ? later.push(run) : run(), 0),
   } as unknown as Window;
+  let later: (() => void)[] | undefined;
+  /** The pointer goes up (or this happens), and the overlay does this with it (what was dragged is put down). */
+  const releaseWith = (work: () => void, type = "pointerup"): void => {
+    const runs: (() => void)[] = (later = []);
+    listeners.get(type)!();
+    work();
+    later = undefined;
+    for (const run of runs) run();
+  };
+  /** The path that is shown, and whether a mark is dragged. */
+  const page = { path: "/", dragging: false };
   let notes: Note[] = [note("a"), note("b")];
   const merged: NotesChange[] = [];
   /** The ids of the notes the person is typing in. */
@@ -35,7 +46,8 @@ function setup() {
     win,
     fragment: { name: "one", payload: "xyz" },
     notes: () => notes,
-    path: () => "/",
+    path: () => page.path,
+    dragging: () => page.dragging,
     merge(change) {
       merged.push(change);
       notes = [...notes.filter(({ id }) => typing.has(id) || (!change.remove.includes(id) && !change.put.some((item) => item.id === id))), ...change.put];
@@ -58,7 +70,7 @@ function setup() {
     const off = addons.use({ name, setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) });
     return { host, heard, off };
   };
-  return { addons, addresses, deps, listeners, merged, typing, panels, use, set: (next: Note[]) => void (notes = next), get: () => notes };
+  return { addons, addresses, deps, listeners, merged, page, releaseWith, typing, panels, use, set: (next: Note[]) => void (notes = next), get: () => notes };
 }
 
 describe("createAddons", () => {
@@ -214,6 +226,147 @@ describe("createAddons", () => {
     expect(seen).toEqual([["a", "b"], ["a", "b", "c"]]);
     expect(error).toHaveBeenCalledOnce();
     error.mockRestore();
+  });
+
+  it("a call made when the release is told of comes after those that wait", () => {
+    const { addons, listeners, merged, releaseWith, set, use } = setup();
+    const { host } = use("one");
+    host.onNotes(() => host.applyNotes(() => ({ put: [note("z", "answer")] })));
+    listeners.get("pointerdown")!({ button: 0 });
+    for (const id of ["c", "d"]) host.applyNotes(() => ({ put: [note(id)] }));
+    releaseWith(() => {
+      set([note("a", "moved"), note("b")]);
+      addons.changed();
+      // (Not in the middle of it: the overlay may not be done with the drop.)
+      expect(merged).toEqual([]);
+    });
+    expect(merged.map(({ put }) => put[0]!.id)).toEqual(["c", "d", "z"]);
+  });
+
+  it("a call made inside another goes in after it", () => {
+    const { merged, use } = setup();
+    const { host } = use("one");
+    const inner = vi.fn(() => ({ put: [note("a", "second")] }));
+    host.applyNotes(() => {
+      host.applyNotes(inner);
+      expect(inner).not.toHaveBeenCalled();
+      return { put: [note("a", "first")] };
+    });
+    expect(merged.map(({ put }) => put[0]!.comment)).toEqual(["first", "second"]);
+    expect(inner).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ id: "a", comment: "first" })]));
+  });
+
+  it("everyone hears of a change before they hear of the answer to it", () => {
+    const { use } = setup();
+    const one = use("one");
+    const two = use("two");
+    const three = use("three");
+    two.host.onNotes(({ put }) => {
+      if (put[0]?.comment === "question") two.host.applyNotes(() => ({ put: [note("a", "answer")] }));
+    });
+    one.host.applyNotes(() => ({ put: [note("a", "question")] }));
+    expect(three.heard.map(({ put }) => put[0]!.comment)).toEqual(["question", "answer"]);
+  });
+
+  it("everyone hears of another path before they hear of its notes", () => {
+    const { addons, page, use } = setup();
+    const heard: string[] = [];
+    const [one, two] = [use("one").host, use("two").host];
+    one.onPath(() => one.applyNotes(() => ({ put: [note("c")] })));
+    two.onPath(() => heard.push("path"));
+    two.onNotes(() => heard.push("notes"));
+    page.path = "/other";
+    addons.pathChanged();
+    expect(heard).toEqual(["path", "notes"]);
+  });
+
+  it("a call that waits is dropped when the page went to another path: those are other notes", () => {
+    const { addons, listeners, merged, page, use } = setup();
+    const { host } = use("one");
+    const change = vi.fn(() => ({ put: [note("c")] }));
+    const there = vi.fn(() => ({}));
+    listeners.get("pointerdown")!({ button: 0 });
+    host.applyNotes(change);
+    page.path = "/other";
+    addons.pathChanged();
+    host.applyNotes(there);
+    listeners.get("pointerup")!();
+    expect(change).not.toHaveBeenCalled();
+    expect(merged).toEqual([]);
+    expect(there).toHaveBeenCalledOnce();
+  });
+
+  it("gives copies: a note that is changed in place is not changed here, and the next add-on hears what was said", () => {
+    const { addons, get, merged, set, use } = setup();
+    const spoil = (notes: readonly Note[]): void => notes.forEach((one) => Object.assign(one, { comment: "spoiled", target: undefined }));
+    const { host } = use("one");
+    const two = use("two");
+    const before = structuredClone(get());
+    host.applyNotes((notes) => void spoil(notes) as undefined);
+    spoil(host.getNotes());
+    expect(get()).toEqual(before);
+    host.onNotes(({ put }) => spoil(put));
+    set([note("a", "new"), note("b")]);
+    addons.changed();
+    expect(get()[0]!.comment).toBe("new");
+    expect(two.heard.at(-1)!.put[0]!.comment).toBe("new");
+    // (One that is changed in place and returned is a change like any other.)
+    host.applyNotes((notes) => (Object.assign(notes[1]!, { comment: "theirs" }), { put: notes }));
+    expect(merged.at(-1)!.put.map(({ id, comment }) => [id, comment])).toEqual([["b", "theirs"]]);
+  });
+
+  it("leaves out the notes that are the same as they were, whatever the order of their fields", () => {
+    const { merged, set, use } = setup();
+    const { host } = use("one");
+    host.applyNotes((notes) => ({ put: notes }));
+    host.applyNotes((notes) => ({ put: notes.map((one) => Object.fromEntries(Object.entries(one).reverse())) }));
+    // (What only this page says of a note is not part of it.)
+    set([{ ...note("a"), status: "lost" } as Note, note("b")]);
+    host.applyNotes((notes) => ({ put: notes }));
+    expect(merged).toEqual([]);
+    host.applyNotes((notes) => ({ put: notes.map((one) => (one.id === "b" ? { ...one, color: "#00aa00" } : one)) }));
+    expect(merged.map(({ put }) => put.map(({ id }) => id))).toEqual([["b"]]);
+  });
+
+  it("takes nothing for no change, and says so when it is given a promise", async () => {
+    const { merged, use } = setup();
+    const { host } = use("one");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const nothing of [undefined, null, {}, { put: null, remove: null }]) host.applyNotes(() => nothing as undefined);
+    expect(error).not.toHaveBeenCalled();
+    const after = vi.fn(() => ({}));
+    host.applyNotes((async () => ({ put: [note("c")] })) as never);
+    host.applyNotes((async () => Promise.reject(new Error("the network"))) as never);
+    host.applyNotes(after);
+    await Promise.resolve();
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(String(error.mock.calls[0]![1])).toContain("returned a promise");
+    expect(merged).toEqual([]);
+    expect(after).toHaveBeenCalledOnce();
+    error.mockRestore();
+  });
+
+  it("a window that loses the focus is a release, but not while a mark is dragged", () => {
+    const { listeners, page, releaseWith, use } = setup();
+    const { host } = use("one");
+    const change = vi.fn(() => ({}));
+    const press = (dragging: boolean): void => {
+      page.dragging = dragging;
+      listeners.get("pointerdown")!({ button: 0 });
+      host.applyNotes(change);
+    };
+    press(true);
+    listeners.get("blur")!();
+    expect(change).not.toHaveBeenCalled();
+    listeners.get("pointermove")!({ buttons: 0 });
+    expect(change).toHaveBeenCalledOnce();
+    press(false);
+    listeners.get("blur")!();
+    expect(change).toHaveBeenCalledTimes(2);
+    // (The browser takes the pointer for a scroll: the drag ends with that, and nothing more is told.)
+    press(true);
+    releaseWith(() => void (page.dragging = false), "pointercancel");
+    expect(change).toHaveBeenCalledTimes(3);
   });
 
   it("does nothing for an add-on that is off, also with what waited", () => {

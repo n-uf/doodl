@@ -49,13 +49,18 @@ that add-on uses them, so until it lands the public types do not name them.
 
 A need that this does not cover is a reason to widen the host by one named thing, not to hand over the insides.
 
-**A change is made when it goes in.** `applyNotes` takes a function. The base calls it once, when no mouse button is down, with
-the notes as they are then, and puts in what it returns. So an add-on cannot replace a mark under the pointer, nor undo
-what the person just did by putting in a copy it made before. (There were two calls, the change and "when the button is
-up", and an add-on that forgot the second, or copied a note before it, did just that.) Calls run in order, so a second one sees
-what the first put in: that is how an add-on learns that a note did not fit or cannot be drawn. A note that is put in
-**replaces the whole note**: when two people change one note at the same time, one its text and the other its place, the
-last one put in wins with both.
+**A change is made when it goes in.** `applyNotes` takes a function. The base calls it once, after the release if the person
+is pressing something, with the notes as they are then, and puts in what it returns. So an add-on cannot replace a mark
+under the pointer, nor undo what the person just did by putting in a copy it made before. (There were two calls, the change
+and "when the button is up", and an add-on that forgot the second, or copied a note before it, did just that.) A note that
+is put in **replaces the whole note**: when two people change one note at the same time, one its text and the other its
+place, the last one put in wins with both. The same note again is left out, so that it takes nothing out of the person's
+Undo. Add-ons get copies of the notes: one changed in place would be saved without anyone hearing of it.
+
+**One queue.** Changes go in one after the other, whoever asks: also one asked for while another goes in, or while the
+add-ons are being told. So everyone hears of changes in the order they were made, and a second call sees what the first put
+in: that is how an add-on learns that a note did not fit or cannot be drawn. A change that still waits when the page goes
+to another path is dropped, because it was for other notes; the add-on takes it up in `onPath` if it matters.
 
 **Two texts for one comment.** A box saves as it is typed in, and stays open. So the last one to write wins: a comment
 from elsewhere is shown in an open box, also over what was typed and saved there before. Only what is typed and not saved

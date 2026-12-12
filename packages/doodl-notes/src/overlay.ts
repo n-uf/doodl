@@ -617,6 +617,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     ...(addonFragment ? { fragment: addonFragment } : {}),
     notes: () => notes,
     path: () => path,
+    dragging: () => session?.gesturing() === true,
     merge: (change) => mergeFromAddon(change),
     tellSite,
     setButtons: (buttons) => !unmounted && dock.setButtons(buttons),
