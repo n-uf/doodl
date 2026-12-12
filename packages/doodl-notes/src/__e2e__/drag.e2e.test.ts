@@ -154,7 +154,7 @@ describe("dragging", () => {
       const corners = [
         { name: "bottom-left", left: () => 40, top: (r: Rect) => VIEW.height - r.height - 40 },
         { name: "top-left", left: () => 36, top: () => 30 },
-        { name: "top-right", left: (r: Rect) => VIEW.width - r.width - 38, top: () => 42 },
+        { name: "top-right", left: (r: Rect) => VIEW.width - r.width - 20, top: () => 42 },
         { name: "bottom-right", left: (r: Rect) => VIEW.width - r.width - 20, top: (r: Rect) => VIEW.height - r.height - 24 },
       ];
       for (const corner of corners) {
