@@ -13,7 +13,7 @@ import type { DrawShape } from "../shapes/common/types/shape";
 import { createPolygonShape } from "../shapes/polygon/types";
 import { DEFAULT_MARKER_SETTINGS, type MarkerSettings } from "../shapes/text-highlight/render";
 import { DEFAULT_TEXT_TOOL_STYLE, mergeTextStyle, type TextStyle } from "../shapes/text/types";
-import type { DrawTool } from "../tools";
+import type { CanvasDrawTool, DrawTool } from "../tools";
 import { makeEnvelope, readState, readStateJSON } from "../drivers/state-format";
 import { isDeletable, isPersisted, isSelectable, isTracked } from "../types/behavior";
 import type { Bounds, Point } from "../types/geometry";
@@ -112,6 +112,14 @@ function overlayChanges(base: DocShape, before: DocShape, after: DocShape): DocS
   }
   return next as unknown as DocShape;
 }
+
+/** `selectionAdjustingTools` when not given: the shape tools. Pen and Highlight write over the selection. */
+const SELECTION_ADJUSTING_TOOLS: readonly CanvasDrawTool[] = ["rect", "ellipse", "polygon", "text"];
+const CANVAS_DRAW_TOOLS: readonly CanvasDrawTool[] = [
+  ...SELECTION_ADJUSTING_TOOLS,
+  "freehand",
+  "highlight",
+];
 
 const MARKER_KEYS = Object.keys(DEFAULT_MARKER_SETTINGS) as (keyof MarkerSettings)[];
 
@@ -544,6 +552,7 @@ export class AnnotationDocument {
   private _style: ShapeStyle;
   private _textStyle: TextStyle;
   private _markerSettings: OwnMarkerSettings | null;
+  private _adjustingTools: readonly CanvasDrawTool[] = SELECTION_ADJUSTING_TOOLS;
   private _readOnly: boolean;
   private _active: PageId | null = null;
   private session: GestureSession | null = null;
@@ -569,6 +578,9 @@ export class AnnotationDocument {
     this._markerSettings = options.markerSettings
       ? mergeOwnMarkerSettings(null, options.markerSettings)
       : null;
+    if (options.selectionAdjustingTools) {
+      this.setSelectionAdjustingTools(options.selectionAdjustingTools);
+    }
     this._readOnly = options.readOnly ?? false;
     this.history = new DocumentHistory(options.history);
     if (!this.history.keeps) HOST_OWNS_UNDO.add(this);
@@ -1046,6 +1058,23 @@ export class AnnotationDocument {
     this._markerSettings = next;
     this.invalidate([...this.views.keys()]);
     this.emit("markerSettingsChange", next);
+  }
+
+  /**
+   * The drawing tools that adjust the selection, on every page (the
+   * `selectionAdjustingTools` option). The same array is returned until it is set.
+   */
+  get selectionAdjustingTools(): readonly CanvasDrawTool[] {
+    return this._adjustingTools;
+  }
+
+  /**
+   * Change them: every view's handles and cursor follow at once, its presses from the next
+   * one on (a press under way stays with what took it). Fires no event.
+   */
+  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
+    this._adjustingTools = tools.filter((tool) => CANVAS_DRAW_TOOLS.includes(tool));
+    this.invalidate([...this.views.keys()]);
   }
 
   get readOnly(): boolean {
