@@ -162,7 +162,13 @@ describe("the person's own notes", () => {
     await settle();
     ann.session.clear();
     ann.notes.set("/a", [note("one", "changed meanwhile"), note("two", "2"), note("new", "3")]);
-    await join(ann, link);
+    load(ann, "/a", link);
+    // (The name they had there is suggested, also one that was never saved as theirs.)
+    ann.local.delete("doodl-notes:live-name");
+    ann.close();
+    load(ann, "/a", link);
+    ann.pick("Join");
+    await settle();
     expect(people(ann)).toEqual(["ann"]);
     const cat = tab("cat");
     await join(cat, link);

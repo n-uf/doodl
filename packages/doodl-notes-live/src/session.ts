@@ -223,14 +223,18 @@ export function setupLive(host: AddonHost, connect: Connect): () => void {
     const invite = invited();
     if (!invite) return;
     const { key, from, page } = invite;
+    /** Someone who was in it before is the same person, and has what they shared then. */
+    const before = (): Remembered | undefined => {
+      const was = recall("site", host.getNotes());
+      return was?.key.id === key.id && here(was) ? was : undefined;
+    };
     open(
       "Join live session",
-      joinCard(cleanName(from) || undefined, savedName() || "Guest", (name) => {
+      joinCard(cleanName(from) || undefined, before()?.me.name || savedName() || "Guest", (name) => {
         saveName(name);
-        // Someone who was in it before is the same person, and has what they shared then.
-        const was = recall("site", host.getNotes());
+        const was = before();
         invitation = undefined;
-        openSession(join(key, name, { page, ...(was?.key.id === key.id && here(was) ? { was } : {}) }));
+        openSession(join(key, name, { page, ...(was ? { was } : {}) }));
       }, () => panel?.close()),
     );
   }
