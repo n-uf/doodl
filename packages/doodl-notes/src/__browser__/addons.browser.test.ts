@@ -98,6 +98,19 @@ describe("a comment that is being typed", () => {
     expect(field.value).toBe("old");
   });
 
+  it("gives way to a new text that comes along with another change: only an old one is taken for left over", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    at.host.applyNotes({ put: [note("a", "theirs", { color: "#00aa00" })] });
+    expect(field.value).toBe("theirs");
+    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    await saved();
+    expect(at.comments()).toEqual({ a: "theirs" });
+  });
+
   it("gives way to an old text that comes back alone: someone meant it", async () => {
     const at = start({ onChange: (now) => void now.notes.length });
     at.host.applyNotes({ put: [note("a", "")] });
@@ -347,6 +360,105 @@ describe("a comment that is being typed", () => {
   });
 });
 
+describe("a comment the person wrote before, with no field they type in", () => {
+  const leave = (at: ReturnType<typeof start>): void => {
+    for (const selector of [".card textarea", ".card .text"]) at.$(selector)?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+  };
+  const undo = (at: ReturnType<typeof start>) => at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!;
+  const act = (at: ReturnType<typeof start>) => at.$<HTMLButtonElement>(".toast .act")!;
+  /** The note "a" with "mine" typed over "old", and its box closed. */
+  async function wrote() {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    type(await edit(at, "a"), "mine");
+    await saved();
+    leave(at);
+    return at;
+  }
+  /** The person is told that "mine" is gone, and both ways back work: the button, then (after they write again) Undo. */
+  function expectWayBack(at: ReturnType<typeof start>): void {
+    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    act(at).click();
+    expect(at.comments()).toEqual({ a: "mine" });
+    at.host.applyNotes({ put: [note("a", "theirs, at last")] });
+    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    leave(at);
+    expect(undo(at).getAttribute("aria-label")).toContain("replace your text of note 1");
+    undo(at).click();
+    expect(at.comments()).toEqual({ a: "mine" });
+  }
+
+  it("is told of when another text takes its place after its box was closed", async () => {
+    const at = await wrote();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expectWayBack(at);
+    // (Put back twice: one press of Undo was enough, and no step is left that does nothing.)
+    expect(undo(at).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("is told of when an old text comes along with a colour after its box was closed", async () => {
+    const at = await wrote();
+    at.host.applyNotes({ put: [note("a", "old", { color: "#00aa00" })] });
+    expectWayBack(at);
+  });
+
+  it("is told of when they type on after Undo brought it back", async () => {
+    const at = await wrote();
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    undo(at).click();
+    expect(at.comments()).toEqual({ a: "mine" });
+    at.host.applyNotes({ put: [note("a", "theirs, more")] });
+    expectWayBack(at);
+  });
+
+  it("is told of when they type on after Put mine back, with the box still open", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    for (const text of ["theirs", "theirs, more"]) {
+      at.host.applyNotes({ put: [note("a", text)] });
+      expect(field.value).toBe(text);
+      act(at).click();
+      expect(field.value).toBe("mine");
+    }
+    at.host.applyNotes({ put: [note("a", "theirs, and more")] });
+    expectWayBack(at);
+  });
+
+  it("is told of when its box was closed in a composition that changed nothing", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    await saved();
+    field.dispatchEvent(new CompositionEvent("compositionstart"));
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(field.value).toBe("mine");
+    at.overlay.host.shadowRoot!.querySelector<HTMLButtonElement>(".card .close")?.click();
+    if (at.$(".card")) document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true }));
+    expect(at.$(".card")).toBeNull();
+    expect(at.comments()).toEqual({ a: "theirs" });
+    expectWayBack(at);
+  });
+
+  it("is not called theirs: a text taken from them, or undone back to, gives way without a word", async () => {
+    const at = start();
+    at.host.applyNotes({ put: [note("a", "old")] });
+    const field = await edit(at, "a");
+    type(field, "mine");
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    act(at).click();
+    expect(at.comments()).toEqual({ a: "theirs" });
+    leave(at);
+    at.$<HTMLButtonElement>(".toast .x")!.click();
+    at.host.applyNotes({ put: [note("a", "theirs, more")] });
+    expect(at.comments()).toEqual({ a: "theirs, more" });
+    expect(at.$(".toast")!.hidden).toBe(true);
+  });
+});
+
 describe("a note's text that is edited on the page", () => {
   /** Start with "Show note text" on and one note, and open its text for editing. */
   async function editOnPage() {
@@ -390,6 +502,19 @@ describe("a note's text that is edited on the page", () => {
     at.host.applyNotes({ put: [note("a", "")] });
     expect(field.value).toBe("mine");
     clickAway();
+    expect(at.comments()).toEqual({ a: "mine" });
+  });
+
+  it("is told of when another text takes its place later, and Undo has it", async () => {
+    const { at, field, clickAway } = await editOnPage();
+    type(field, "mine");
+    clickAway();
+    expect(at.comments()).toEqual({ a: "mine" });
+    at.host.applyNotes({ put: [note("a", "theirs")] });
+    expect(at.comments()).toEqual({ a: "theirs" });
+    expect(at.$(".toast .msg")!.textContent).toContain("after you did");
+    at.$<HTMLButtonElement>(".toast .x")!.click();
+    at.$<HTMLButtonElement>(".dock .undo:not([hidden])")!.click();
     expect(at.comments()).toEqual({ a: "mine" });
   });
 
