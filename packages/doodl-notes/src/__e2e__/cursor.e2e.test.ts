@@ -154,9 +154,11 @@ describe("the cursor of every tool and state", () => {
       ["left", x1, my, "ew-resize"],
     ];
     for (const [name, x, y, cursor] of handles) expect(await at(page, x, y), name).toMatchObject({ cursor, overlay: true });
-    // Over the mark's stroke (not a handle) it is still move; over the middle of the box, empty page.
+    // Over the mark's stroke (not a handle) it is still move; so it is over the middle of the box (a mark in hand is
+    // grabbed anywhere inside its frame); outside the frame, empty page.
     expect(await at(page, mx + 30, y1)).toMatchObject({ cursor: "move" });
-    expect(await at(page, mx, my)).toMatchObject({ cursor: "default" });
+    expect(await at(page, mx, my)).toMatchObject({ cursor: "move" });
+    expect(await at(page, x2 + 60, y2 + 60)).toMatchObject({ cursor: "default" });
 
     // A move: grabbing while the button is down, `move` again after.
     const grab = { x: mx + 30, y: y1 };
@@ -198,7 +200,9 @@ describe("the cursor of every tool and state", () => {
       ] as const) {
         const seen = await at(page, x, y);
         expect(seen.overlay, what).toBe(true);
-        if (ring) expect(seen.cursor, what).toMatch(RING);
+        // (A pin is grab with any tool: it is dragged, above the drawing canvas.)
+        if (what === "a pin") expect(seen.cursor, what).toBe("grab");
+        else if (ring) expect(seen.cursor, what).toMatch(RING);
         else expect(seen.cursor, what).toBe("crosshair");
       }
       // (The canvas's own style sheet gives it the crosshair; the core's tool change repeats it, or, for the Pen, sets the ring.)
