@@ -58,6 +58,16 @@ if (typeof window !== "undefined") {
   });
 }
 
+/**
+ * react-pdf 11 suspends while a PDF loads and sends a failure to the nearest
+ * Error Boundary, and then ignores `loading` / `error`. Here the document shows
+ * its own loading and error text and keeps the page up across page changes, so
+ * it asks for the component's own loading and error behaviour (the only one
+ * react-pdf 10 has; it ignores the prop). Spread, as react-pdf 10's `Document`
+ * props have no `suspense`.
+ */
+const DOCUMENT_OWN_LOADING = { suspense: false };
+
 /** View mode for PDF display */
 export type PdfViewMode = "single" | "exploded";
 
@@ -375,6 +385,7 @@ export function PdfContent({
                 Failed to load PDF
               </div>
             }
+            {...DOCUMENT_OWN_LOADING}
           >
             <div className="flex flex-col items-center" style={{ gap: pageGap }}>
               {pageNumbers.map((pageNum) => (
@@ -473,6 +484,7 @@ export function PdfContent({
                 Failed to load PDF
               </div>
             }
+            {...DOCUMENT_OWN_LOADING}
           >
             <PdfAnnotationPage
               key={`page-${currentPage}`}
