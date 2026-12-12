@@ -32,7 +32,8 @@
  *   sit a little way out from the mark's corner, clear of its top-left handle (unless the pin has an offset of its own:
  *   `.placed`). `.notes.hand` / `.note.hand` is an opened note at rest, whose mark is in hand (frame and handles on the
  *   draw canvas): its pin is above the canvas and sits out the same way. A shared note's pin (no `data-movable`) takes no
- *   press while notes are added: the drawing goes on under it. Hovering or focusing a pin strengthens its mark's outline;
+ *   press while notes are added with a drawing tool (or Select): the drawing goes on under it; with Highlight (`.highlight`)
+ *   it still opens its note. Hovering or focusing a pin strengthens its mark's outline;
  * - `.label` is a note's text (the dock's `.show-text` switch): frameless, in the note's colour, 16 px sans-serif like doodl's
  *   text, wrapped at 220 px (the layer sets the font size and the width for the person's size). It sits above the
  *   draw canvas and takes presses on its own box only (the person's own, `data-own`; a shared one takes none). `.selected`
@@ -204,7 +205,7 @@ ${KEY_TIPS}
 .notes.select{z-index:2}
 .notes.adding .badge,.notes.adding .tag,.notes.hand .badge,.notes.hand .tag{z-index:2}
 .notes.select .badge:not(.placed),.note.hand .badge:not(.placed){margin:-12px 0 0 -12px}
-.notes.adding .badge:not([data-movable]){pointer-events:none}
+.notes.adding:not(.highlight) .badge:not([data-movable]){pointer-events:none}
 .note:has(.badge:hover) canvas,.note:has(.badge:focus-visible) canvas{filter:drop-shadow(0 0 1px var(--c)) drop-shadow(0 0 1px var(--c))}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
