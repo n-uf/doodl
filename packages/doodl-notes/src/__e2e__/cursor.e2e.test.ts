@@ -136,9 +136,9 @@ describe("the cursor of every tool and state", () => {
     expect(await at(page, 700, 60)).toMatchObject({ cursor: "default", overlay: true });
     // A mark, not yet selected.
     expect(await at(page, x1, y1 + (y2 - y1) * 0.25)).toMatchObject({ cursor: "move", overlay: true });
-    // A pin: the pointer (its box opens from it).
+    // A pin: grab (it is dragged, and a click opens its box).
     const pin = (await page.locator(".badge").boundingBox())!;
-    expect(await at(page, pin.x + pin.width / 2, pin.y + pin.height / 2)).toMatchObject({ cursor: "pointer", what: "button.badge" });
+    expect(await at(page, pin.x + pin.width / 2, pin.y + pin.height / 2)).toMatchObject({ cursor: "grab", what: "button.badge" });
 
     // Selected: the handles. Corners and the middles of the sides.
     await page.mouse.click(x1, y1 + (y2 - y1) * 0.25);
@@ -288,12 +288,12 @@ describe("the cursor of every tool and state", () => {
     [lastX, lastY] = [gx - 60, gy - 20];
     expect(await under(page)).toMatchObject({ cursor: "grabbing" });
     await page.mouse.up();
-    // While adding, a pin is a pointer (it opens a box, it is not dragged).
+    // While adding, a pin is still grab (it is dragged with any tool).
     await startAdding(page);
     await pick(page, "highlight");
     await frames(page);
     const [qx, qy] = await centreOf(page.locator(".badge"));
-    expect(await at(page, qx, qy)).toMatchObject({ cursor: "pointer", what: "button.badge" });
+    expect(await at(page, qx, qy)).toMatchObject({ cursor: "grab", what: "button.badge" });
     // The adding bar's tools are the pointer too.
     const [tx, ty] = await centreOf(page.locator('.dock [data-tool="rect"]'));
     expect(await at(page, tx, ty)).toMatchObject({ cursor: "pointer", overlay: true });

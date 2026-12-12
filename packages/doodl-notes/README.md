@@ -138,10 +138,22 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    right end, in red: at once, with an "Undo" in the status line for a few seconds), its comment and its colours. A long
    status shortens with an ellipsis (its full text is the tooltip), so it never pushes Delete out; a press on Delete is
    a click and never moves the box, and the rest of the header drags it. The focus opens on the comment, not on Delete.
-   The box has no Done button: **Escape** or **a click outside it** closes it. To
-   move or resize a note's mark use **Select** (pick the mark, then drag it or its handles): that anchors the note to
-   what it encloses or touches now, so a note that was not found (or whose page had changed there) is found again once
-   its mark is moved or resized, and its status clears. Click the comment (or press Enter on it) to edit it in place: it
+   The box has no Done button: **Escape** or **a click outside it** closes it. **An open note has its mark in hand**: the
+   mark shows its frame and handles, and the box sits beside it (never on it) and follows it. Drag the mark to move the
+   note, a handle to resize it; that anchors the note to what it encloses or touches now, so a note that was not found
+   (or whose page had changed there) is found again once its mark is moved or resized, and its status clears. A press
+   on the open mark that does not drag does nothing; a press anywhere else closes the note. A closed note's mark never
+   takes a press: the page keeps its clicks and links. A text highlight belongs to its words: no frame, no handles.
+   **What you grab is what moves, and what belongs to it comes along**, the same in every mode:
+
+   | You drag | What moves | Where |
+   |---|---|---|
+   | the **mark** | the whole note: mark, pin, text and box; it is anchored again where it lands | an open note, a mark just drawn, any mark with Select |
+   | the **pin** (the number) | the number alone, to uncover what is under it; the mark and its anchor stay | at rest and while adding, with any tool |
+
+   A click on a pin (under 4 px) still opens the note (with Select, its box). Dropped within 8 px of its default corner
+   the pin snaps back there (no offset is stored). Esc during a drag puts it back. Each drag is one step of the history
+   ("move mark of note N", "move pin of note N"). Hovering or focusing a pin strengthens its mark's outline. Click the comment (or press Enter on it) to edit it in place: it
    becomes a field that grows with the text and, as in a new note's box, saves as you type, with no buttons. Escape,
    Ctrl/⌘+Enter or a click outside the field leaves the edit and keeps the text (while it is edited, the first Escape
    leaves the edit and the next closes the box); a click outside the box does both. Typing is not a step of Undo (the
@@ -226,7 +238,7 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   comment box by their frame too). Nothing of it is stored: a box that opens beside its mark or pin keeps the move
   for as long as it is open, and the list and the import panel are placed again from the dock when they open.
 - **A note's pin** (the numbered badge) can be dragged within the zone around its mark: the mark's box grown by 48 px
-  on every side, and on screen. A click that moves under 4 px still opens the note. The offset is stored with the note
+  on every side, and on screen, at rest and while notes are added. A click that moves under 4 px still opens the note. The offset is stored with the note
   as the optional `pin: { dx, dy }` (px from where the pin sits by default, the mark's top-left corner, in the same
   units as the marks, so it scales with them), and kept by export, import and share links. Files and links without it
   load as before, and a value that is not two sane numbers is dropped. In the shared read-only view pins do not move.
