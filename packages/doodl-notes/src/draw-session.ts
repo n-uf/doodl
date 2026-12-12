@@ -346,10 +346,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     win.removeEventListener("mouseup", onMouseUp);
     win.removeEventListener("mousemove", onGestureMove, true);
     if (!started || destroyed) return;
-    if (shapesKey() !== started.key) {
-      // A slip of the hand (under 4 px) is a click, not a move or a resize: the marks go back, nothing is recorded.
-      if (started.reach < DRAG_THRESHOLD) putBack(started.before);
-      else options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+    if (shapesKey() !== started.key && started.reach >= DRAG_THRESHOLD) options.onEdit?.(doodl.getAllShapes(), "end", started.before);
+    else {
+      // A slip of the hand (under 4 px) is a click, not a move or a resize: the marks go back, nothing is recorded; and the
+      // page may have scrolled under the press (the marks are where the page has them now).
+      if (shapesKey() !== started.key) putBack(started.before);
+      if (editing()) reproject();
     }
     setCursor();
     route();
