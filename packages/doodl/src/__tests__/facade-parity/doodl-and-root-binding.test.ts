@@ -10,8 +10,6 @@
  * - a key aimed at the page (body) goes to the binding pressed last, when both are in scope of it;
  * - Escape with a gesture under way (level 2) is the busy side's, wherever it was aimed and whoever was pressed
  *   last, and never touches the other side's selection.
- *
- * Runs on both engines (the instance is `makeDoodl`'s).
  */
 
 import { afterEach, describe, expect, test } from "vitest";

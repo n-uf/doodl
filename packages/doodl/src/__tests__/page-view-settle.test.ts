@@ -11,8 +11,7 @@
  * the sync left them, with the same selection, starting where the pointer was at
  * the settle, so nothing jumps. If the dragged mark is gone, the drag ends.
  *
- * (`facade-parity/` pins the same for `createDoodl`; the facade runs on this at
- * stage 6.)
+ * (`doodl-update-shapes.test.ts` pins the same for `createDoodl`, which runs on this.)
  */
 
 import { describe, expect, it } from "vitest";

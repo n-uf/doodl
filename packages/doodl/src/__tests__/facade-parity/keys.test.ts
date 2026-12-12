@@ -9,9 +9,7 @@
  * element of the host page. The ruling keeps this scope for `createDoodl`,
  * changes Escape's reach by scope (surface: the selection is never cleared,
  * which is today's rule and stays), and moves several instances on one page to
- * "the one pressed last acts" (stage 3). Tests marked `TODAY` retire at the
- * stage named; the `RULED` one beside each is a `test.fails` until that stage
- * flips it (RULED.md). The two-instance tests with no press pin the rule that
+ * "the one pressed last acts" (stage 3); see RULED.md. The two-instance tests with no press pin the rule that
  * stays: with no press yet, every instance in scope acts.
  *
  * Reused, not repeated (see README.md): the editable-target and shadow-DOM
@@ -20,7 +18,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { addTwoRects, byEngine, createCanvas, down, flipsAt6, legacyOnly, make, move, press, shape, tap, up, useRig } from "./harness";
+import { addTwoRects, createCanvas, down, make, move, press, shape, tap, up, useRig } from "./harness";
 
 useRig();
 
@@ -204,15 +202,15 @@ describe("keyboard: false", () => {
 describe("Escape", () => {
   test("it cancels a press under way, wherever focus is; the selection stays", () => {
     const { doodl, canvas, log } = make({ initialTool: "rect" });
-    doodl.select(["nope"]);
+    addTwoRects(doodl);
+    doodl.select(["b"]);
     down(canvas, 20, 20);
-    move(80, 80);
+    move(40, 40);
     log.clear();
     expect(press(document.body, "Escape")).toBe(true);
-    up(80, 80);
-    expect(doodl.getAllShapes()).toEqual([]);
-    // (facade: the document drops an id that is not on the canvas from a selection; select-move-resize-delete)
-    expect(doodl.getSelectedIds()).toEqual(byEngine(["nope"], []));
+    up(40, 40);
+    expect(doodl.getAllShapes().map((s) => s.id)).toEqual(["a", "b"]);
+    expect(doodl.getSelectedIds()).toEqual(["b"]);
     expect(log.events).toEqual([]);
   });
 
@@ -224,10 +222,9 @@ describe("Escape", () => {
     expect(doodl.getSelectedIds()).toEqual(["a", "b"]);
   });
 
-  // RULED (flips at stage 6; the binder's Escape table, stage 5; section 3 level 3, section 14 item 5): leaving a
-  // view-local mode is an action, so the key's default is prevented. The selection is kept. Fails today on the
-  // `true` assertion (the facade reports "not ours").
-  flipsAt6("RULED (flips at stage 6): Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection", () => {
+  // (the binder's Escape table; section 3 level 3, section 14 item 5): leaving a view-local mode is an action, so the
+  // key's default is prevented. The selection is kept.
+  test("Escape that leaves vertex editing of a polygon prevents the key's default and keeps the selection", () => {
     const { doodl, canvas } = make();
     doodl.addShape({
       id: "p",
@@ -249,8 +246,7 @@ describe("Escape", () => {
     expect(doodl.getSelectedIds()).toEqual(["p"]);
   });
 
-  // TODAY. Retires at stage 6.
-  legacyOnly("TODAY (retires at stage 6): Escape leaves vertex editing of a polygon, keeps the selection, and still reports false (the key is left to the page)", () => {
+  test("Delete on a hovered vertex takes the vertex in vertex editing, and the polygon once Escape has left it", () => {
     const { doodl, canvas } = make();
     doodl.addShape({
       id: "p",
@@ -277,9 +273,7 @@ describe("Escape", () => {
 
     // put it back to four vertices and leave vertex editing with Escape
     doodl.undo();
-    doodl.select(["p"]);
-    canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 240, bubbles: true }));
-    expect(press(document.body, "Escape")).toBe(false); // the controller leaves the mode, but the facade reports "not ours"
+    expect(press(document.body, "Escape")).toBe(true);
     expect(doodl.getSelectedIds()).toEqual(["p"]);
 
     // proof that the mode is over: Delete now removes the selected shape

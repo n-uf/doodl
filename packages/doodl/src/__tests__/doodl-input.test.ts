@@ -91,6 +91,8 @@ function create(
 /** Draw a rect from (50,50) to far outside the canvas; returns its bottom-right corner. */
 function dragRectOutside(doodl: Doodl, canvas: HTMLCanvasElement): { x: number; y: number } {
   const before = doodl.getShapes().length;
+  // (a press on the selected rect, the one just drawn, would move it: `selectionAdjustingTools`)
+  doodl.select([]);
   canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 50, clientY: 50, bubbles: true }));
   window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5000, clientY: 4000 }));
   window.dispatchEvent(new MouseEvent("mouseup", { clientX: 5000, clientY: 4000 }));

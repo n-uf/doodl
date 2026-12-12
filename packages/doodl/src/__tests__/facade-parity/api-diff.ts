@@ -120,6 +120,7 @@ export const TYPE_FLOW: Readonly<Record<string, Flow>> = {
   // --- what a caller builds AND reads (shapes and their parts, state, values a caller computes with)
   BlendMode: "both",
   Bounds: "both",
+  CanvasDrawTool: "both",
   ControllerAction: "both",
   ControllerContext: "both",
   DrawModifiers: "both",

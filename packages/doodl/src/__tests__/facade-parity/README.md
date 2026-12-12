@@ -1,70 +1,59 @@
-# Facade parity suite (engine stage 0)
+# Facade parity suite
 
-What `createDoodl` does on develop today, pinned through its public API only, so
-that stage 0b (undo as patches, selection restored) and stage 6 (the engine swap
-behind `createDoodl`) can run the same files and see exactly what moved.
-Source of the plan: the council ruling, n-uf/doodl#95 (section 7 row 0,
-section 2 E-3, section 8.2).
+What `createDoodl` does, pinned through its public API only. Written at engine
+stage 0 against the old `Doodl` class, so that the engine swap (stage 6b) could run
+the same files and show exactly what moved; `RULED.md` lists that. Source of the
+plan: the council ruling, n-uf/doodl#95 (section 7 row 0, section 2 E-3, section 8.2).
 
 Rules of the suite:
 
 - vitest + jsdom (`// @vitest-environment jsdom`). jsdom has no canvas, so the
   2D context is a no-op proxy and `requestAnimationFrame` is stubbed (`harness.ts`).
 - Public API and real DOM events only. Nothing reaches into a private member of `Doodl`.
-- The engine is created in ONE place, `makeDoodl` in `harness.ts` (and `make`, which uses
-  it). Since stage 6a the suite runs twice: vitest's `doodl` project on `createDoodl` (the old
-  class) and its `doodl-next` project on `createDoodlNext` (the facade on the document,
-  `DOODL_FACADE=next`). `flipsAt6` is a `test.fails` on the old class and a plain test on the
-  facade; `legacyOnly` (the `TODAY (retires at stage 6)` tests) is skipped on the facade;
-  `byEngine(today, ruled)` picks an expected value per engine. `RULED.md`, stage 6, lists them.
-- A test that pins something odd says so in its title (`SURPRISE:`). A test that
-  encodes a rule the ruling changes is titled `TODAY (retires at stage N)`, and the
-  ruled version sits next to it as a `RULED (flips at stage N)` `test.fails`. Stage 0b
-  wrote them; `RULED.md` lists each one. Every other test must stay green through the swap.
+- The engine is created in ONE place, `makeDoodl` in `harness.ts` (and `make`, which uses it).
+- A test that encodes a rule a later stage changes is titled `TODAY (retires at stage N)`, and
+  the ruled version sits next to it as a `RULED (flips at stage N)` `test.fails`. Stage 0b wrote
+  them; `RULED.md` lists each one. Those of stage 6 have flipped; two rules of stage 7 are left
+  (the text order of a merged highlight, in `draw-shapes.test.ts`, and the erase per character,
+  in `../text-highlight-erase-ruled.test.ts`).
 
 ## Files
 
 | File | Tests | Pins |
 | --- | --- | --- |
-| `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer; the engine switch `NEXT`, `flipsAt6`, `legacyOnly`, `byEngine` |
-| `press-hook-and-options.test.ts` | 16 | stage 6's options: `onBeforePress` (both engines: called before the press is read, point in shape units, a tool or selection set in it applies to this press, a throw in it is reported and drops that press, a touch the page may scroll heard only at its tap, a hook that hands the touch to the page, `destroy` in it, right button, touch on and off), `history: false` (the facade only), a touch cancelled during an open polygon |
-| `notes-core-entry.ts` | | the core's entry with `createDoodl` on the facade, which doodl-notes' `scripts/try.mjs` bundles under `DOODL_FACADE=next` so its e2e suite runs on the facade; goes with 6b |
+| `harness.ts` | | the rig: `useRig`, `makeDoodl` (the one factory), `make`, `down/move/up/drag/click/tap/press`, event log, text layer |
+| `press-hook-and-options.test.ts` | 16 | stage 6's options: `onBeforePress` (called before the press is read, point in shape units, a tool or selection set in it applies to this press, a throw in it is reported and drops that press, a touch the page may scroll heard only at its tap, a hook that hands the touch to the page, `destroy` in it, right button, touch on and off), `history: false`, a touch cancelled during an open polygon |
+| `event-order-ruled.test.ts` | 21 | the one event order of every change, what a handler sees inside each event, `stateChange` once at the end of a move or a resize, listeners isolated from each other |
+| `vertex-editing-stale.test.ts` | 13 | vertex editing when the points change under a still pointer, and a held Delete (takes vertices, never the polygon) |
+| `doodl-and-root-binding.test.ts` | 7 | a `createDoodl` canvas and a page-root binding on one page: which one a key reaches |
 | `create-and-tools.test.ts` | 22 | defaults, options, tool switching, cursor and `touch-action` per tool, a tool change cancelling a press or a polygon, readOnly, style, destroy |
-| `draw-shapes.test.ts` | 27 | what each tool makes (rect, ellipse, polygon, freehand, text, text-highlight, region), modifiers, event order of a finished drawing, merge of text highlights, shapes that only come in through the API |
+| `draw-shapes.test.ts` | 29 | what each tool makes (rect, ellipse, polygon, freehand, text, text-highlight, region), modifiers, event order of a finished drawing, merge of text highlights, shapes that only come in through the API |
 | `select-move-resize-delete.test.ts` | 28 | click and shift-click select, `select`/`selectAll`/`deselectAll`, moving each kind (geometry moves, not a transform), resize from a handle, every delete path |
-| `undo-redo.test.ts` | 27 | what makes a step, 50 steps, selection after undo, undo while a polygon is open (the owner's "Remove the last point"), the snapshot rule (host edits and `importJSON` lost by an undo), untracked (backdrop) shapes |
-| `host-api.test.ts` | 21 | `setShapes`, `addShape` with host text with and without a text layer, `getShapes` vs `getAllShapes`, behaviour presets |
-| `events.test.ts` | 40 | the events of each operation in order, a select drag (`shapesChange` on every move), when an event fires and what the instance already says |
-| `keys.test.ts` | 22 | which command a key is, the surface-scope matrix, `keyboard: false`, Escape, readOnly, several instances on one page |
+| `undo-redo.test.ts` | 23 | what makes a step, 50 steps, selection after undo, undo while a polygon is open (the owner's "Remove the last point"), the patch rule (host edits and `importJSON` stay through an undo), untracked (backdrop) shapes |
+| `host-api.test.ts` | 27 | `setShapes`, `addShape` with host text with and without a text layer, `getShapes` vs `getAllShapes`, an unchanged shape staying the same object, behaviour presets |
+| `events.test.ts` | 36 | the events of each operation in order, a select drag (`shapesChange` on every move), when an event fires and what the instance already says |
+| `keys.test.ts` | 24 | which command a key is, the surface-scope matrix, `keyboard: false`, Escape, readOnly, several instances on one page |
 | `notes-listener-order.test.ts` | 12 | the order of the core's pointer listeners against a host's, as `doodl-notes` relies on it (`draw-session.ts` ~306-312, 359-361, 396-402) |
 | `render-and-hit.test.ts` | 33 | frames on demand (none while idle, one per change, none after `destroy`), the DPR cap (buffer, CSS size, render transform, runtime change), `minStrokePx` (drawn floor, display only, hit tests), and hit tolerance, handle size and vertex grab in CSS px at scales 0.25, 1 and 4, all through `render()` and a recording context |
 | `golden-state.test.ts` | 21 | `exportJSON` writes the golden files byte for byte; they load and round-trip; the 26.11.1 file loads |
-| `api-diff.ts`, `api-diff.test.ts` | 34 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member. Every exported interface and type alias has a direction in `TYPE_FLOW` (`in`: the caller builds or implements it, `out`: the library gives it, `both`); the test fails on an export without a row, so a new export forces the decision. `in`: no new required member, nothing narrower, a caller's function must still fit; `out`: nothing optional or wider; `both`: either. 91 types today: 35 in, 16 out, 40 both |
+| `api-diff.ts`, `api-diff.test.ts` | 34 | today's public API against the published 26.11.1 `.d.ts`: no lost name, no narrowed member. Every exported interface and type alias has a direction in `TYPE_FLOW` (`in`: the caller builds or implements it, `out`: the library gives it, `both`); the test fails on an export without a row, so a new export forces the decision. `in`: no new required member, nothing narrower, a caller's function must still fit; `out`: nothing optional or wider; `both`: either. 92 types today: 35 in, 16 out, 41 both |
 | `golden-shapes.ts` | | the nine golden shapes and the frozen clock |
 
-### Tests that pin a rule the ruling changes
+### Rules the ruling changed
 
 See `RULED.md`: each test, old rule, ruled rule, ruling section and the stage that
-flips it. `event-order-ruled.test.ts` holds the ruled event tests.
+flipped it. The surprises stage 0 found (no `stateChange` after a move, `historyChange`
+before the shapes are put back, a throwing listener that stopped the call, ...) went
+with the old class.
 
-### Surprises pinned as they are
+### Surprises that stay
 
-1. `stateChange` never fires for a move or a resize (a host that saves on
-   `stateChange` does not see them). `shapesChange` fires on EVERY move.
-2. `historyChange` of an undo fires BEFORE the shapes are put back (a handler
-   reading `getShapes()` sees the old shapes).
-3. `canUndo()` is false inside `shapesChange` of a finished drawing, although
-   `historyChange` has already said `canUndo: true`.
-4. A real Ctrl+Shift+Z reports `"Z"` and is not a redo; Ctrl+Y with caps lock is not either.
-5. Escape in polygon vertex editing leaves the mode but reports false (left to the page).
-6. `addShape` of a backdrop shape pushes a step that changes no shape; its undo
-   rebuilds the list with untracked shapes first, so the z-order changes.
-7. Merged text highlights carry the new highlight's text first ("second first"),
-   not reading order.
-8. A tiny drag still makes a shape: there is no minimum size.
-9. A throwing `shapesChange` listener stops the call: later listeners and later
-   events (`stateChange`) of the same call do not run, and the change is already made.
-10. Several instances on one page: every instance in scope acts on a key aimed at the page.
+1. `shapesChange` fires on EVERY move of a drag.
+2. Merged text highlights carry the new highlight's text first ("second first"),
+   not reading order (until stage 7).
+3. A tiny drag still makes a shape: there is no minimum size.
+4. Several instances on one page: until one is pressed, every instance in scope acts
+   on a key aimed at the page; after a press, the one pressed last.
 
 ## Existing tests that already pin a behaviour (not duplicated here)
 
@@ -78,14 +67,9 @@ flips it. `event-order-ruled.test.ts` holds the ruled event tests.
 | `boundsPolicy` at DPR 1/2/3 | `src/__tests__/doodl-bounds.test.ts` |
 | click past the edge | `src/__tests__/doodl-select-edge.test.ts` |
 
-Existing files that pin a rule but NOT through the public API, so they do not
-count for a facade swap (the facade tests that do are named):
-
-| Rule | Existing file, and what it reaches into | Facade test |
-| --- | --- | --- |
-| DPR cap | `max-device-pixel-ratio.test.ts` reads `_renderDriver` | `render-and-hit.test.ts` |
-| `minStrokePx`, hit tolerance, handle size in CSS px | `screen-constant-hit.test.ts` reads `_renderDriver` and calls `hitTestShape` and `SelectController` | `render-and-hit.test.ts` |
-| readOnly keys, Escape in readOnly | `doodl-input.test.ts` spies on the private `_cancelCurrentOperation` (its key results are public, and are repeated in `keys.test.ts`) | `keys.test.ts` (readOnly) |
+| DPR cap | `src/__tests__/max-device-pixel-ratio.test.ts`, `render-and-hit.test.ts` |
+| `minStrokePx`, hit tolerance, handle size in CSS px | `src/__tests__/screen-constant-hit.test.ts`, `render-and-hit.test.ts` |
+| readOnly keys, Escape in readOnly | `src/__tests__/doodl-input.test.ts`, `keys.test.ts` |
 | eraser as one step | `src/__tests__/text-highlight-erase.test.ts` |
 | text style | `src/__tests__/text-style.test.ts` |
 | state formats, the events of a load | `src/__tests__/state-format.test.ts`, `__fixtures__/formats/doodl.state/*` |
