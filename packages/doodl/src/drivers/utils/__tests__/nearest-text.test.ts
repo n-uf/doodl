@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * `textPositionAt`: a point over no letter resolves to the nearest place in the container's
- * text, whatever the browser answers there.
+ * `textPress`: a point over no letter resolves to the nearest place in the container's text,
+ * whatever the browser answers there.
  *
  * jsdom has no layout: every text node is given its lines (10 px a character, 20 px high),
  * and the browser's caret lookup answers a letter where there is one. Where there is none it
@@ -9,8 +9,9 @@
  * `.endOfContent`, an element around, or nothing.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { textPositionAt } from "../nearest-text";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { FakeMatrix, FakeQuad } from "../../__tests__/dom-geometry";
+import { textPress } from "../nearest-text";
 
 const W = 10;
 const H = 20;
@@ -18,6 +19,10 @@ const H = 20;
 /** Where each line of a text node is: from this character on, at this left and top */
 type LineAt = [from: number, left: number, top: number];
 let layout: Map<Node, LineAt[]>;
+/** Text across the page: the box around it (the finger is never over its letters here) */
+let slanted: Map<Node, DOMRect>;
+/** The page as it is turned on the screen; the layout is that of the page upright */
+let turned: FakeMatrix;
 
 interface Box {
   node: Text;
@@ -43,7 +48,8 @@ const doc = document as unknown as Record<string, unknown>;
 let miss: (x: number, y: number) => Answer;
 let asked: unknown[][];
 
-const letterAt = (x: number, y: number): Answer => {
+const letterAt = (clientX: number, clientY: number): Answer => {
+  const { x, y } = turned.inverse().transformPoint({ x: clientX, y: clientY });
   const box = boxes().find(
     (b) => x >= b.left && x <= b.left + b.length * W && y >= b.top && y <= b.top + H
   );
@@ -53,34 +59,34 @@ const letterAt = (x: number, y: number): Answer => {
 };
 
 const originalGetClientRects = Range.prototype.getClientRects;
+let rectsRead: number;
 beforeEach(() => {
   layout = new Map();
+  slanted = new Map();
+  turned = new FakeMatrix();
   asked = [];
+  rectsRead = 0;
+  vi.stubGlobal("DOMMatrix", FakeMatrix);
+  vi.stubGlobal("DOMQuad", FakeQuad);
   doc.caretPositionFromPoint = (...args: [number, number]) => {
     asked.push(args);
     return letterAt(...args);
   };
   Range.prototype.getClientRects = function (this: Range) {
+    rectsRead++;
+    const across = slanted.get(this.startContainer);
+    if (across) return [across] as unknown as DOMRectList;
     return boxes()
-      .filter((b) => b.node === this.startContainer || b.node.parentNode === this.startContainer)
-      .map((b) => new DOMRect(b.left, b.top, b.length * W, H)) as unknown as DOMRectList;
+      .filter((b) => b.node === this.startContainer)
+      .map((b) => {
+        const p = turned.transformPoint({ x: b.left, y: b.top });
+        const q = turned.transformPoint({ x: b.left + b.length * W, y: b.top + H });
+        return new FakeQuad(p, q).getBounds();
+      }) as unknown as DOMRectList;
   };
-  globalThis.DOMRect ??= class {
-    constructor(
-      readonly left: number,
-      readonly top: number,
-      readonly width: number,
-      readonly height: number
-    ) {}
-    get right(): number {
-      return this.left + this.width;
-    }
-    get bottom(): number {
-      return this.top + this.height;
-    }
-  } as unknown as typeof DOMRect;
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   Range.prototype.getClientRects = originalGetClientRects;
   delete doc.caretPositionFromPoint;
   delete doc.caretRangeFromPoint;
@@ -105,9 +111,9 @@ function layer(spans: [text: string, left: number, top: number][], into: Node = 
   return { container, end };
 }
 
-/** The position as [the text, the offset in it] */
+/** Where a press on this point begins, as [the text, the offset in it] */
 const at = (container: Node, x: number, y: number): [string, number] | undefined => {
-  const found = textPositionAt(container, x, y);
+  const found = textPress(container)(x, y);
   return found && [(found[0] as Text).data, found[1]];
 };
 
@@ -118,7 +124,7 @@ const MISSES: [string, (parts: { container: Element; end: Element }) => Answer][
   ["nothing", () => null],
 ];
 
-describe("textPositionAt, over no letter", () => {
+describe("textPress, over no letter", () => {
   for (const [name, answer] of MISSES) {
     describe(`the browser answers ${name}`, () => {
       const page = (): Element => {
@@ -168,23 +174,157 @@ describe("textPositionAt, over no letter", () => {
     ]);
     expect(at(container, 400, 140)).toEqual(["words", 5]);
     expect(at(container, 135, 140)).toEqual(["two", 3]);
-    expect(at(container, 110, 160)).toEqual(["words", 5]);
+    // (below it: the end of the word over the finger)
+    expect(at(container, 110, 160)).toEqual(["two", 3]);
+    expect(at(container, 170, 160)).toEqual(["words", 5]);
   });
 
-  test("under a column: its end, not the line level with the finger in the next column", () => {
+  test("two columns: under one its end, never the text of the other", () => {
     const { container } = layer([
       ["left one", 100, 100],
-      ["left", 100, 130],
-      ["two", 150, 130],
+      ["left two", 100, 130],
       ["right one", 300, 100],
       ["right two", 300, 130],
       ["right three", 300, 160],
       ["right four", 300, 190],
     ]);
-    expect(at(container, 110, 170)).toEqual(["two", 3]);
-    expect(at(container, 210, 140)).toEqual(["two", 3]);
+    // level with a line of the right column, and under that column's end too
+    expect(at(container, 110, 170)).toEqual(["left two", 8]);
+    expect(at(container, 110, 220)).toEqual(["left two", 8]);
+    expect(at(container, 310, 220)).toEqual(["right four", 10]);
+    expect(at(container, 110, 90)).toEqual(["left one", 0]);
+    expect(at(container, 310, 90)).toEqual(["right one", 0]);
+    expect(at(container, 190, 140)).toEqual(["left two", 8]);
     expect(at(container, 290, 140)).toEqual(["right two", 0]);
-    expect(at(container, 110, 220)).toEqual(["right four", 10]);
+  });
+
+  // A page turned by its `/Rotate`: PDF.js turns the whole layer
+  const turns: [number, string][] = [
+    [90, "matrix(0, 1, -1, 0, 600, 0)"],
+    [180, "matrix(-1, 0, 0, -1, 600, 800)"],
+    [270, "matrix(0, -1, 1, 0, 0, 800)"],
+  ];
+  for (const [degrees, transform] of turns) {
+    const page = (): Element => {
+      turned = new FakeMatrix(transform);
+      return layer([
+        ["first line", 100, 100],
+        ["second", 100, 140],
+        ["the last line", 100, 200],
+      ]).container;
+    };
+    /** `at` for a point of the upright page */
+    const on = (container: Node, x: number, y: number): [string, number] | undefined => {
+      const p = turned.transformPoint({ x, y });
+      return at(container, p.x, p.y);
+    };
+    const same = (container: Node): void => {
+      expect(on(container, 120, 230)).toEqual(["the last line", 13]);
+      expect(on(container, 120, 500)).toEqual(["the last line", 13]);
+      expect(on(container, 180, 90)).toEqual(["first line", 0]);
+      expect(on(container, 400, 10)).toEqual(["first line", 0]);
+      expect(on(container, 90, 150)).toEqual(["second", 0]);
+      expect(on(container, 500, 150)).toEqual(["second", 6]);
+      expect(on(container, 131, 170)).toEqual(["second", 3]);
+      expect(on(container, 131, 190)).toEqual(["the last line", 3]);
+    };
+
+    test(`a page turned by ${degrees} degrees: as upright, along its own lines`, () => {
+      const container = page();
+      (container as HTMLElement).style.transform = transform;
+      same(container);
+    });
+
+    test(`spans turned by ${degrees} degrees in a page that is not: the same`, () => {
+      const container = page();
+      for (const span of container.querySelectorAll("span")) span.style.transform = transform;
+      same(container);
+    });
+  }
+
+  test("a page turned by 90 degrees with its text turned back: an upright page", () => {
+    const { container } = layer([["first line", 100, 100], ["last line", 100, 140]]);
+    container.style.transform = "matrix(0, 1, -1, 0, 600, 0)";
+    for (const span of container.querySelectorAll("span")) span.style.transform = "matrix(0, -1, 1, 0, 0, 0)";
+    expect(at(container, 120, 300)).toEqual(["last line", 9]);
+    expect(at(container, 120, 50)).toEqual(["first line", 0]);
+  });
+
+  for (const first of [true, false]) {
+    test(`a watermark across the page, drawn ${first ? "before" : "after"} the text: no line of it`, () => {
+      const { container } = layer([
+        ...(first ? [["SAMPLE", 0, 0] as [string, number, number]] : []),
+        ["first line", 100, 100],
+        ["second", 100, 140],
+        ["the last line", 100, 200],
+        ...(first ? [] : [["SAMPLE", 0, 0] as [string, number, number]]),
+      ]);
+      const mark = [...container.querySelectorAll("span")].find((s) => s.textContent === "SAMPLE")!;
+      mark.style.transform = "matrix(0.707, 0.707, -0.707, 0.707, 0, 0)";
+      layout.delete(mark.firstChild!);
+      slanted.set(mark.firstChild!, new DOMRect(80, 90, 400, 400));
+      // in the box around it, level with a line and under the last one
+      expect(at(container, 300, 150)).toEqual(["second", 6]);
+      expect(at(container, 120, 300)).toEqual(["the last line", 13]);
+      expect(at(container, 450, 450)).toEqual(["the last line", 13]);
+      // out of it
+      expect(at(container, 120, 600)).toEqual(["the last line", 13]);
+      expect(at(container, 120, 50)).toEqual(["first line", 0]);
+    });
+  }
+
+  test("a scan a little askew has lines, and a heading is one however much higher it is", () => {
+    const { container } = layer([["Heading", 100, 60], ["first line", 100, 140], [".", 290, 140]]);
+    const [heading, line] = [...container.querySelectorAll("span")];
+    line!.style.transform = "matrix(0.999, 0.035, -0.035, 0.999, 0, 0)";
+    layout.delete(heading!.firstChild!);
+    slanted.set(heading!.firstChild!, new DOMRect(100, 10, 300, 110));
+    expect(at(container, 120, 170)).toEqual(["first line", 10]);
+    expect(at(container, 120, 5)).toEqual(["Heading", 0]);
+  });
+
+  test("a press that began in the text keeps its directions beside text that runs another way", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140], ["sideways", 0, 0]]);
+    const side = container.querySelectorAll("span")[2]!;
+    side.style.transform = "matrix(0, -1, 1, 0, 0, 0)";
+    layout.delete(side.firstChild!);
+    slanted.set(side.firstChild!, new DOMRect(40, 100, 20, 80));
+    const press = textPress(container);
+    press(131, 110);
+    press(70, 145);
+    expect(press(120, 300)?.slice(2)).toEqual([container.querySelectorAll("span")[1]!.firstChild, 6]);
+  });
+
+  test("text that is not visible has no place", () => {
+    const { container } = layer([["first line", 100, 100], ["hidden", 100, 140]]);
+    container.querySelectorAll("span")[1]!.style.visibility = "hidden";
+    expect(at(container, 120, 170)).toEqual(["first line", 10]);
+  });
+
+  test("a press reads the lines once, when a point is first over no letter", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140]]);
+    const press = textPress(container);
+    press(131, 110);
+    expect(rectsRead).toBe(0);
+    press(300, 110);
+    expect(rectsRead).toBe(2);
+    for (let y = 0; y < 300; y += 10) press(300, y);
+    expect(rectsRead).toBe(2);
+    textPress(container)(300, 110);
+    expect(rectsRead).toBe(4);
+  });
+
+  test("each point with where the press began, the first one in the text", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140]]);
+    const [one, two] = [...container.querySelectorAll("span")].map((s) => s.firstChild);
+    const press = textPress(container);
+    layer([["page two", 100, 400]]);
+    miss = () => ({ offsetNode: container, offset: 0 });
+    expect(press(120, 410)).toBeUndefined();
+    expect(press(131, 110)).toEqual([one, 3, one, 3]);
+    expect(press(120, 300)).toEqual([one, 3, two, 6]);
+    expect(press(120, 410)).toBeUndefined();
+    expect(press(90, 150)).toEqual([one, 3, two, 0]);
   });
 
   test("ordinary text: the lines of a wrapped paragraph", () => {
@@ -224,7 +364,7 @@ describe("textPositionAt, over no letter", () => {
   });
 });
 
-describe("textPositionAt, where the browser answers with a text", () => {
+describe("textPress, where the browser answers with a text", () => {
   test("that position, as it is, and no second question", () => {
     const { container } = layer([["first line", 100, 100]]);
     expect(at(container, 131, 110)).toEqual(["first line", 3]);
