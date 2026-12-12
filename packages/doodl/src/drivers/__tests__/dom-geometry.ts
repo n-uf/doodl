@@ -23,6 +23,12 @@ export class FakeMatrix {
     this.six = [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
     return this;
   }
+  rotateFromVectorSelf(x: number, y: number): this {
+    const angle = Math.atan2(y, x);
+    const turn = new FakeMatrix();
+    turn.six = [Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0];
+    return this.multiplySelf(turn);
+  }
   inverse(): FakeMatrix {
     const [a, b, c, d, e, f] = this.six;
     const inverse = new FakeMatrix();

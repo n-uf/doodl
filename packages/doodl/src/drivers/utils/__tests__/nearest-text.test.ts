@@ -295,6 +295,18 @@ describe("textPress, over no letter", () => {
     expect(press(120, 300)?.slice(2)).toEqual([container.querySelectorAll("span")[1]!.firstChild, 6]);
   });
 
+  test("the place does not depend on how far the text the press began in is stretched", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 240, 160], ["pressed", 600, 400]]);
+    const [first, , pressed] = [...container.querySelectorAll("span")];
+    for (const stretch of [0.25, 1, 3]) {
+      pressed!.style.transform = `matrix(${stretch}, 0, 0, 1, 0, 0)`;
+      const press = textPress(container);
+      press(610, 410);
+      // 22 px from the first line and 15 under it; 18 from the second and 25 over it
+      expect(press(222, 135)?.slice(2)).toEqual([first!.firstChild, 10]);
+    }
+  });
+
   test("text that is not visible has no place", () => {
     const { container } = layer([["first line", 100, 100], ["hidden", 100, 140]]);
     container.querySelectorAll("span")[1]!.style.visibility = "hidden";

@@ -74,10 +74,13 @@ export function textPress(
       if (!found.length) return found;
 
       // The directions of the text the press began in, or of the nearest line: the layer of a
-      // page turned by 90 degrees can hold text turned back by 90
+      // page turned by 90 degrees can hold text turned back by 90. Only the turns: PDF.js also
+      // stretches each text to its width, and distances must not depend on the text pressed
       upright = new DOMMatrix();
-      for (let el: Node | null = start ? start[0] : closest(found, 1).node; (el = el.parentElement); )
-        upright.multiplySelf(new DOMMatrix(getComputedStyle(el as Element).transform).inverse());
+      for (let el: Node | null = start ? start[0] : closest(found, 1).node; (el = el.parentElement); ) {
+        const { a, b } = new DOMMatrix(getComputedStyle(el as Element).transform);
+        upright.rotateFromVectorSelf(a, -b);
+      }
       return found.map(({ node, box }) => {
         const a = upright.transformPoint(box);
         const b = upright.transformPoint({ x: box.right, y: box.bottom });
