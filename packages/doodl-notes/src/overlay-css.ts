@@ -154,7 +154,8 @@ export const OVERLAY_CSS = `
 *{box-sizing:border-box}
 button,textarea{font:inherit;color:var(--doodl-notes-fg);background:var(--doodl-notes-bg);border:1px solid var(--doodl-notes-line);border-radius:8px}
 button{padding:4px 10px;cursor:pointer;pointer-events:auto}
-textarea{padding:6px;resize:vertical;width:100%}button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
+textarea{padding:6px;resize:vertical;width:100%}
+textarea::placeholder{color:var(--doodl-notes-quiet);opacity:1}button:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--c,var(--doodl-notes-accent)) 50%,var(--doodl-notes-fg));outline-offset:2px}
 .badge:focus-visible{box-shadow:0 0 0 6px var(--doodl-notes-bg)}
 .primary{background:var(--doodl-notes-accent);color:var(--doodl-notes-accent-fg);border-color:var(--doodl-notes-accent);font-weight:600}
 .quiet{background:transparent;border-color:transparent}

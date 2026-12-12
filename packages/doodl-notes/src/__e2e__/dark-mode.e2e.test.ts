@@ -59,11 +59,35 @@ describe("the Dark mode switch", () => {
     blocked?: boolean;
     /** The script tag's `data-theme`. */
     theme?: "light" | "dark";
+    /** How the page's `matchMedia` answers for the colour scheme: the real one counting the calls that add and take off a listener, or a bare object with no `addEventListener`. */
+    media?: "counted" | "bare";
   }
 
-  async function open({ scheme = "light", stored, blocked = false, theme }: Options = {}) {
+  async function open({ scheme = "light", stored, blocked = false, theme, media }: Options = {}) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
     contexts.push(context);
+    if (media === "counted") {
+      await context.addInitScript(() => {
+        const calls = { add: 0, remove: 0 };
+        (window as unknown as { mediaCalls: typeof calls }).mediaCalls = calls;
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = (query: string) => {
+          const list = real(query);
+          if (query.includes("prefers-color-scheme")) {
+            const add = list.addEventListener.bind(list);
+            const remove = list.removeEventListener.bind(list);
+            list.addEventListener = ((...args: Parameters<typeof add>) => (calls.add++, add(...args))) as typeof add;
+            list.removeEventListener = ((...args: Parameters<typeof remove>) => (calls.remove++, remove(...args))) as typeof remove;
+          }
+          return list;
+        };
+      });
+    }
+    if (media === "bare") {
+      await context.addInitScript(() => {
+        window.matchMedia = ((query: string) => ({ matches: query.includes("dark"), media: query })) as unknown as typeof window.matchMedia;
+      });
+    }
     if (theme) {
       await context.route("**/*", async (route) => {
         if (route.request().resourceType() !== "document") return route.continue();
@@ -568,12 +592,46 @@ describe("the Dark mode switch", () => {
     });
   });
 
-  it("takes the system listener off when the overlay is unmounted", async () => {
-    const { page, errors } = await open({ scheme: "light" });
+  it("takes the system listener off when the overlay is unmounted: every listener added is taken off again", async () => {
+    const { page, errors } = await open({ scheme: "light", media: "counted" });
+    const calls = () => page.evaluate(() => (window as unknown as { mediaCalls: { add: number; remove: number } }).mediaCalls);
+    // The overlay listens to the system's scheme (and so does the layer of marks, once there is a note to show).
+    await addNote(page, "Listening");
+    const mounted = await calls();
+    expect(mounted.add).toBeGreaterThanOrEqual(1);
+    expect(mounted.remove).toBeLessThan(mounted.add);
     await page.evaluate(() => (window as unknown as { overlay: { unmount(): void } }).overlay.unmount());
+    const gone = await calls();
+    expect(gone.remove).toBe(gone.add);
+    // A change of the system after that reaches nobody.
     await page.emulateMedia({ colorScheme: "dark" });
     await page.waitForTimeout(150);
+    expect(await calls()).toEqual(gone);
     expect(await page.locator("doodl-notes").count()).toBe(0);
     expect(errors).toEqual([]);
   });
+
+  it("mounts, shows the system's scheme and unmounts when the page's matchMedia gives an object with no addEventListener", async () => {
+    const { page, errors } = await open({ scheme: "light", media: "bare" });
+    // (The bare answer says dark: it is read once, and nothing is listened to.)
+    expect(await host(page)).toBe("dark");
+    await addNote(page, "Bare");
+    await page.evaluate(() => (window as unknown as { overlay: { unmount(): void } }).overlay.unmount());
+    expect(await page.locator("doodl-notes").count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`the import field's placeholder reads at 4.5:1 or better (${scheme})`, async () => {
+      const { page, errors } = await open({ scheme });
+      await openMenu(page);
+      await page.locator(".menu .import-notes").click();
+      const field = page.locator(".import textarea");
+      await field.waitFor();
+      const colours = await field.evaluate((element) => ({ placeholder: getComputedStyle(element, "::placeholder").color, bg: getComputedStyle(element).backgroundColor, opacity: getComputedStyle(element, "::placeholder").opacity }));
+      expect(colours.opacity).toBe("1");
+      expect(contrast(colours.placeholder, colours.bg), `${colours.placeholder} on ${colours.bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(errors).toEqual([]);
+    });
+  }
 });
