@@ -3,9 +3,9 @@
 //   pnpm --filter @n-uf/doodl-notes-live try            # build first: pnpm --filter @n-uf/doodl-notes-live build
 //   pnpm --filter @n-uf/doodl-notes-live try -- --port 5331
 //
-// It serves the pages of doodl-notes' own try script with `live.js` added to each, so nothing of doodl-notes changes for
-// it. The browsers are introduced by the public relays. Open the page in two browsers (or a normal and a private
-// window): start a session from the menu of the notes bar in one, and open the link it copied in the other.
+// It serves the pages of doodl-notes' own try script with `live.js` added to each (and `anywhere.js`, "Use on another
+// site"). The browsers are introduced by the public relays. Open the page in two browsers (or a normal and a private
+// window): press Live in the notes bar in one, and open the link it copied in the other.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -26,7 +26,7 @@ export async function startLiveTry({ port = 5331 } = {}) {
       const from = await fetch(new URL(pathname + search, pages.url));
       const type = from.headers.get("content-type") ?? "text/plain";
       let body = await from.text();
-      if (type.startsWith("text/html")) body = body.replace("</body>", '<script type="module" src="/live/live.js"></script></body>');
+      if (type.startsWith("text/html")) body = body.replace("</body>", '<script type="module" src="/live/live.js"></script><script type="module">import "/live/live.js"; document.body.append(Object.assign(document.createElement("script"), { src: "/anywhere.js" }))</script></body>');
       res.writeHead(from.status, { "content-type": type, "cache-control": "no-store" }).end(body);
     } catch (error) {
       res.writeHead(500).end(String(error));
