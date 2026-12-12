@@ -51,7 +51,9 @@ export interface NoteViewOptions {
 export interface NoteView {
   /** True while the comment is being edited. */
   readonly editing: boolean;
-  /** The note changed (a new comment or colour): show it. */
+  /** True while the comment is being edited and the person has typed in it. */
+  readonly typed: boolean;
+  /** The note changed (a new comment or colour): show it. What is typed in an edit stays (see `CommentField.take`). */
   update(note: Note): void;
   /** Leave the edit and keep the text (Ctrl/⌘+Enter); nothing when the box is not editing. */
   submit(): void;
@@ -260,10 +262,14 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     get editing() {
       return form !== undefined;
     },
+    get typed() {
+      return form?.typed() ?? false;
+    },
     update(next) {
       note = next;
       paint();
-      if (!form) show();
+      if (form) form.take(next.comment);
+      else show();
     },
     submit() {
       if (!form) return;

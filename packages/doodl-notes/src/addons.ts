@@ -16,6 +16,7 @@
 import type { IconName } from "./icons";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
 import type { Note } from "./notes";
+import { marksExtent } from "./shape-geometry";
 
 /** Notes that are new or changed, and the ids of notes that are gone. */
 export interface NotesChange {
@@ -49,7 +50,11 @@ export interface AddonHost {
   path(): string;
   /** The person's own notes of that path, in order. */
   getNotes(): Note[];
-  /** Put in notes from elsewhere: a known id is replaced, a new one is added in the order of `createdAt`. */
+  /**
+   * Put in notes from elsewhere: a known id is replaced, a new one is added in the order of `createdAt`. What the person is
+   * typing wins: a note they type in is not taken away, and what they typed is saved over a new comment. `onNotes` then
+   * tells the add-on of that note, as a change of the person's.
+   */
   applyNotes(change: { put?: readonly unknown[]; remove?: readonly string[] }): void;
   /** The notes changed, by the person or by another add-on. */
   onNotes(listener: (change: NotesChange) => void): void;
@@ -81,7 +86,8 @@ export interface AddonsDeps {
   fragment?: { name: string; payload: string };
   notes(): readonly Note[];
   path(): string;
-  merge(change: NotesChange): void;
+  /** Returns the notes that were to go and stayed, because the person is typing in them. */
+  merge(change: NotesChange): readonly Note[];
   setChips(chips: readonly (AddonChip & { name: string })[]): void;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
@@ -97,8 +103,27 @@ export interface Addons {
   destroy(): void;
 }
 
-/** A note is refused over this many characters of JSON (a long pen stroke is a few thousand). */
-export const MAX_ADDON_NOTE_CHARS = 200_000;
+/** A note is refused over this many characters of JSON (a long pen stroke is a few thousand). The page has a limit of its own for all of them. */
+export const MAX_ADDON_NOTE_CHARS = 100_000;
+
+/** The fields that place a shape, by its type: each a number. */
+const PLACE: Readonly<Record<string, readonly string[]>> = { rect: ["x", "y", "width", "height"], ellipse: ["cx", "cy", "rx", "ry"] };
+
+/** Can the layer draw this note's marks? (`parseNotes` leaves a shape's own fields to the core, which takes them as they are.) */
+function drawable({ shapes }: Note): boolean {
+  const numbers = (of: unknown, names: readonly string[]): boolean => names.every((name) => Number.isFinite((of as Record<string, unknown> | null)?.[name]));
+  const sound = shapes.every((shape) => {
+    const { strokeWidth } = shape.style;
+    if (strokeWidth !== undefined && !Number.isFinite(strokeWidth)) return false;
+    if (shape.type === "rect" || shape.type === "ellipse") return numbers(shape, PLACE[shape.type]!);
+    const { points } = shape as { points?: unknown };
+    return (shape.type === "freehand" || shape.type === "polygon") && Array.isArray(points) && points.length > 0 && points.every((point) => numbers(point, ["x", "y"]));
+  });
+  if (!sound) return false;
+  // (What the layer does first with them: numbers that only overflow together are caught here.)
+  const box = marksExtent(shapes);
+  return shapes.length === 0 || (box !== undefined && numbers(box, ["x", "y", "width", "height"]));
+}
 
 /** A note from elsewhere, read the way a file's notes are. Undefined when it is not one this version can show. */
 export function readNote(raw: unknown): Note | undefined {
@@ -107,7 +132,7 @@ export function readNote(raw: unknown): Note | undefined {
     if (text === undefined || text.length > MAX_ADDON_NOTE_CHARS) return undefined;
     const page = { url: "https://example.invalid/", exportedAt: "1970-01-01T00:00:00.000Z" };
     const [note] = parseNotes({ format: NOTES_FORMAT, version: NOTES_VERSION, page, notes: [JSON.parse(text)] }).notes;
-    if (!note) return undefined;
+    if (!note || !drawable(note)) return undefined;
     const { status: _status, ...rest } = note;
     return rest;
   } catch {
@@ -132,11 +157,16 @@ export function createAddons(deps: AddonsDeps): Addons {
   const look = (): void => {
     known = new Map(deps.notes().map((note) => [note.id, note]));
   };
-  const safely = (name: string, run: () => void): void => {
+  /** Run an add-on's code. False when it threw (one that fails later, an async function, is caught too). */
+  const safely = (name: string, run: () => unknown): boolean => {
+    const failed = (error: unknown): void => console.error(`doodl-notes: the add-on "${name}" failed.`, error);
     try {
-      run();
+      const made = run();
+      if (typeof (made as PromiseLike<unknown> | null | undefined)?.then === "function") void Promise.resolve(made).catch(failed);
+      return true;
     } catch (error) {
-      console.error(`doodl-notes: the add-on "${name}" failed.`, error);
+      failed(error);
+      return false;
     }
   };
 
@@ -144,7 +174,11 @@ export function createAddons(deps: AddonsDeps): Addons {
     if (entries.size === 0) return;
     const was = known;
     look();
-    const put = [...known.values()].filter((note) => was.get(note.id) !== note);
+    // (Another object can be the same note: the history makes new ones when it takes in what was typed.)
+    const put = [...known.values()].filter((note) => {
+      const old = was.get(note.id);
+      return old !== note && !(old && JSON.stringify(old) === JSON.stringify(note));
+    });
     const remove = [...was.keys()].filter((id) => !known.has(id));
     if (put.length === 0 && remove.length === 0) return;
     for (const entry of [...entries.values()]) {
@@ -155,7 +189,10 @@ export function createAddons(deps: AddonsDeps): Addons {
   // ── Work that waits for the pointer to be up ──
   let pressed = false;
   const waiting: (() => void)[] = [];
-  const press = (): void => void (pressed = true);
+  // (The main button only: it is what drags a mark, and after a context menu the browser may never tell of a release.)
+  const press = (event: Event): void => {
+    if ((event as PointerEvent).button === 0) pressed = true;
+  };
   const release = (): void => {
     pressed = false;
     // (After the release is handled: what the press changed is told to the add-ons first.)
@@ -180,8 +217,11 @@ export function createAddons(deps: AddonsDeps): Addons {
   return {
     use(addon) {
       if (!/^[a-z][a-z0-9-]{0,30}$/.test(addon.name)) throw new Error(`doodl-notes: "${addon.name}" is not an add-on name (lower-case letters, digits and dashes).`);
-      const there = entries.get(addon.name);
-      if (there) return () => drop(there);
+      if (entries.has(addon.name)) {
+        // (Whoever put the first one on takes it off.)
+        console.warn(`doodl-notes: the add-on "${addon.name}" is on already.`);
+        return () => undefined;
+      }
       if (entries.size === 0) {
         look();
         watchPointer(true);
@@ -196,11 +236,13 @@ export function createAddons(deps: AddonsDeps): Addons {
         getNotes: () => [...deps.notes()],
         applyNotes({ put = [], remove = [] }) {
           if (!on()) return;
-          const read = put.map(readNote).filter((note): note is Note => note !== undefined);
+          // (One note per id, the last one.)
+          const read = new Map(put.flatMap((raw) => readNote(raw) ?? []).map((note) => [note.id, note]));
           const ids = remove.filter((id) => known.has(id));
-          if (read.length === 0 && ids.length === 0) return;
-          deps.merge({ put: read, remove: ids });
+          if (read.size === 0 && ids.length === 0) return;
+          const stayed = deps.merge({ put: [...read.values()], remove: ids });
           changed(entry);
+          if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
         },
         onNotes: (listener) => void entry.notes.push(listener),
         onPath: (listener) => void entry.paths.push(listener),
@@ -218,7 +260,13 @@ export function createAddons(deps: AddonsDeps): Addons {
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,
       };
-      safely(entry.name, () => void (entry.off = addon.setup(host) ?? undefined));
+      const ran = safely(entry.name, () => {
+        const off: unknown = addon.setup(host);
+        if (typeof off === "function") entry.off = off as () => void;
+        return off;
+      });
+      // (What an add-on that failed halfway had set up goes with it, and it can be tried again.)
+      if (!ran) drop(entry);
       return () => drop(entry);
     },
     changed: () => changed(),
