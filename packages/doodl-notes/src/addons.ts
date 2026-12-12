@@ -140,6 +140,8 @@ export interface AddonsDeps {
   path(): string;
   /** Returns the notes that were to go and stayed, because the person is typing in them. */
   merge(change: NotesChange): readonly Note[];
+  /** Tell the site of a merge, after the add-ons know of it. */
+  tellSite(): void;
   setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
   openPanel(options: AddonPanelOptions): AddonPanel;
   findPlace: Places["find"];
@@ -310,6 +312,7 @@ export function createAddons(deps: AddonsDeps): Addons {
           const stayed = deps.merge({ put: [...read.values()], remove: ids });
           changed(entry);
           if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
+          deps.tellSite();
         },
         onNotes: (listener) => void entry.notes.push(listener),
         onPath: (listener) => void entry.paths.push(listener),
