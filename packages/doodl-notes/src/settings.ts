@@ -1,7 +1,7 @@
 /**
  * The overlay's own settings, kept per origin (`localStorage` already is) under one key: `keys` (the person's switch
  * for the keyboard shortcuts, on unless it was turned off), `hint` (the first-contact hint was seen), `dock` (where
- * the person put the dock) and `text` (the dock's "Show note text", off unless it was turned on) and `dark` (the person's choice of dark or light, absent while the notes follow the system). Every access is in a try/catch: storage can be blocked, and the overlay works without it.
+ * the person put the dock, and `up` when they stood it upright at a side edge) and `text` (the dock's "Show note text", off unless it was turned on) and `dark` (the person's choice of dark or light, absent while the notes follow the system). Every access is in a try/catch: storage can be blocked, and the overlay works without it.
  * Each value is checked on reading, and one that is not what it should be is left out.
  */
 
