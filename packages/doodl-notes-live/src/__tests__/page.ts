@@ -197,7 +197,7 @@ export class Tab {
   }
   private host(fragment: string | undefined): AddonHost {
     return {
-      fragment,
+      linkPayload: fragment,
       path: () => this.path,
       getNotes: () => [...this.here()],
       applyNotes: ({ put = [], remove = [] }) => this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)), remove }),
