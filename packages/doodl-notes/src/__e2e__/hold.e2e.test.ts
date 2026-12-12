@@ -655,30 +655,42 @@ describe("hold the modifier for Select", () => {
     await off.page.keyboard.up(off.mod);
   });
 
+  // The font of the line: the one the page has, and a wide one (the width of the text differs from one system to the next: a
+  // Linux font is wider than the Mac's, and a line that fits on the Mac must fit there too). Verdana is wide, and so is DejaVu Sans.
+  const FONTS = { "the system font": undefined, "a wide font": "Verdana,'DejaVu Sans',sans-serif" } as const;
   for (const platform of ["Mac", "Win"] as const) {
-    it(`the hints say it on one line, for every tool (${platform === "Mac" ? "⌘" : "Ctrl"})`, async () => {
-      const { page } = await open({ platform });
-      const key = platform === "Mac" ? "⌘" : "Ctrl";
-      await startAdding(page, "rect");
-      const lines = async () =>
-        page.evaluate(() => {
-          const tip = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".tip")!;
-          const range = document.createRange();
-          range.selectNodeContents(tip);
-          return { text: tip.textContent, lines: range.getClientRects().length, hidden: tip.hidden };
-        });
-      for (const tool of ["rect", "ellipse", "freehand", "highlight"] as const) {
-        await page.locator(`.dock [data-tool="${tool}"]`).click();
-        await waitPressed(page, tool);
-        const seen = await lines();
-        expect(seen.text, tool).toContain(`hold ${key} to select`);
-        expect(seen.lines, `${tool}: ${seen.text}`).toBe(1);
-      }
-      // Select's own line says what it does; its tooltip says the key.
-      await page.locator('.dock [data-tool="select"]').click();
-      await waitPressed(page, "select");
-      expect((await lines()).text).toBe("Drag a mark to move its note · drag a number to move only the number");
-      expect(await page.locator('.dock [data-tool="select"]').getAttribute("title")).toBe(`Select (hold ${key})`);
-    });
+    for (const [fontName, font] of Object.entries(FONTS)) {
+      it(`the hints say it on one line, for every tool (${platform === "Mac" ? "⌘" : "Ctrl"}, ${fontName})`, async () => {
+        const { page } = await open({ platform });
+        const key = platform === "Mac" ? "⌘" : "Ctrl";
+        await startAdding(page, "rect");
+        if (font) await page.evaluate((family) => {
+          const style = document.createElement("style");
+          style.textContent = `.tip,:host{font-family:${family}!important}`;
+          document.querySelector("doodl-notes")!.shadowRoot!.append(style);
+        }, font);
+        const lines = async () =>
+          page.evaluate(() => {
+            const tip = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".tip")!;
+            const range = document.createRange();
+            range.selectNodeContents(tip);
+            return { text: tip.textContent, lines: range.getClientRects().length, hidden: tip.hidden };
+          });
+        for (const tool of ["rect", "ellipse", "freehand", "highlight"] as const) {
+          await page.locator(`.dock [data-tool="${tool}"]`).click();
+          await waitPressed(page, tool);
+          const seen = await lines();
+          expect(seen.text, tool).toContain(`hold ${key} to select`);
+          expect(seen.lines, `${tool}: ${seen.text}`).toBe(1);
+        }
+        // Select's own line says what it does (also on one line); its tooltip says the key.
+        await page.locator('.dock [data-tool="select"]').click();
+        await waitPressed(page, "select");
+        const own = await lines();
+        expect(own.text).toBe("Drag a mark to move its note · drag a number to move only the number");
+        expect(own.lines, `select: ${own.text}`).toBe(1);
+        expect(await page.locator('.dock [data-tool="select"]').getAttribute("title")).toBe(`Select (hold ${key})`);
+      });
+    }
   }
 });
