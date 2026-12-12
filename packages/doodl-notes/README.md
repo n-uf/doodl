@@ -270,6 +270,27 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   (`data-position`, bottom right unless set). The overlay reads left to right on a right-to-left page too; the menu, the list,
   the import panel, the hint and the messages are anchored to the dock in whatever corner it is in, and open away from
   the screen's edge. With reduced motion the snap has no animation.
+- **The dock stands up at a side edge.** Dragged to the left or right edge of the window (the pointer within 70 px of
+  it, after 40 px of travel), the dock turns into one column and stands there, and it lies flat again when it is
+  dragged more than 200 px from the edge (between the two it stays as it is, so it does not flicker). It turns while
+  it is dragged, with the grip under the pointer, and Esc puts it back as it was. Both bars do it, the idle one and
+  the adding one, each by its own fit, so starting or ending a note never moves the edge it stands at or the end it is
+  anchored by (the column grows towards the middle). Upright, the buttons keep their size and order, the dividers
+  run across, the key letters stand beside the icons (under the Add note button and Done, as they do flat), the count
+  badge stays on the list button and the AI button and its arrow are one piece, one above the other; the arrow points
+  to the middle of the page. The tip, the hint, the menu, the list, the import panel and the messages open **beside**
+  the bar, towards the middle of the page, inside the window; a window under 460 px wide has no room for them, so the
+  bar lies flat there. A bar that does not fit the window's height (the adding bar is about 570 px tall, the idle one
+  about 380) lies flat, and stands again when there is room (the person's choice is kept, so each bar checks its own
+  fit: at 500 px high the idle bar can stand while the adding one lies flat). The turn is remembered per site with the
+  place, as `up: true` in the `dock` setting; a place stored without it (before the bar could stand) reads flat.
+  Double-clicking the grip, or Home or Enter on it, puts the bar back flat in its default corner. The arrow keys on the
+  grip follow the same rule (a step that takes the bar to a side edge stands it up; one that ends beyond 200 px from it
+  lays it flat); dropped near a margin a standing bar is pulled to 16 px from the edge and from its end, per axis,
+  and the arrow keys never snap. The toolbar's `aria-orientation` is `vertical` while it stands. With reduced motion
+  nothing animates, and the turn is instant otherwise too. On a right-to-left page left and right are the window's own.
+  A site with `keys: false` keeps no room for key tips: its flat bar is 44 px high and its standing column is narrow
+  (a person's own "Keyboard shortcuts" switch keeps the bar's height, so flipping it moves nothing).
 - **The comment box, an open note's card, the list and the import panel** move by their header (the card and the
   comment box by their frame too). Nothing of it is stored: a box that opens beside its mark or pin keeps the move
   for as long as it is open, and the list and the import panel are placed again from the dock when they open.
