@@ -170,7 +170,7 @@ for (const dpr of [1, 2]) {
       await circle(page, target);
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await page.locator(".comment textarea").type(comment);
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await endSession(page);
     }
 
@@ -205,7 +205,7 @@ for (const dpr of [1, 2]) {
       await page.keyboard.press("Backspace");
       await page.keyboard.type("!");
       await page.keyboard.press("Backspace");
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await endSession(page);
       expect(await covers(page, cta)).toBe(true);
 
@@ -556,7 +556,7 @@ for (const dpr of [1, 2]) {
       // The comment field is still open, with what was typed.
       expect(await state(page)).toBe("commenting");
       expect(await page.locator(".comment textarea").inputValue()).toBe("Typed while the route changes");
-      await page.locator('.comment button[type="submit"]').click();
+      await page.keyboard.press("Control+Enter");
       await page.waitForFunction(() => window.overlay?.state === "idle");
 
       // Saved under /spa/pricing, with that page's address; /spa/about has nothing, and is what is shown now.
@@ -574,17 +574,20 @@ for (const dpr of [1, 2]) {
       await page.waitForTimeout(200);
       expect(await noteCovers(page, testid(page, "pricing-cta"))).toBe(true);
 
-      // Discarding instead: the swap happens when the field closes, and the discarded note is not kept.
+      // Closing the box with Escape instead: the swap happens when the box closes, and the note (empty) is kept under the
+      // page it was drawn on.
       await startDrawing(page);
       await circle(page, testid(page, "pricing-cta"));
       await page.waitForFunction(() => window.overlay?.state === "commenting");
       await goAbout();
       await page.waitForTimeout(900);
       expect(await state(page)).toBe("commenting");
-      await page.locator(".comment button", { hasText: "Discard" }).click();
+      // (The session ends with the swap.)
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => window.overlay?.state === "idle");
       await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note").length === 0);
-      expect(parseNotes((await stored(page, "doodl-notes:notes:/spa/pricing"))!).notes).toHaveLength(1);
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem("doodl-notes:notes:/spa/pricing") ?? "{\"notes\":[]}").notes.length === 2);
+      expect(parseNotes((await stored(page, "doodl-notes:notes:/spa/pricing"))!).notes).toHaveLength(2);
       expect(errors).toEqual([]);
     });
 

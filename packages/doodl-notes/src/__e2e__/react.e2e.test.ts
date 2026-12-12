@@ -139,7 +139,7 @@ async function drawNote(page: Page, comment: string): Promise<void> {
   }
   await page.mouse.up();
   await page.locator(".comment textarea").fill(comment);
-  await page.locator('.comment button[type="submit"]').click();
+  await page.keyboard.press("Control+Enter");
   await page.locator(".note canvas").first().waitFor({ state: "attached" });
 }
 
