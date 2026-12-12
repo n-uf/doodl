@@ -580,23 +580,26 @@ export class SelectController implements DrawingController<DrawShape> {
   }
 
   /**
-   * Whether a press at `point` would begin a drag or edit (a resize handle,
-   * or a selected shape that can be moved; with a polygon's vertices being
-   * edited, anywhere), as `onStart` decides. It changes nothing. A touch asks
-   * this at the finger-down, before the browser takes the gesture as a scroll.
+   * Whether a press at `point` would begin a drag or edit, as `onStart` decides:
+   * the resize handle it lands on, or `true` for a selected shape that can be
+   * moved (with a polygon's vertices being edited, anywhere), else `false`. It
+   * changes nothing. A touch asks this at the finger-down, before the browser
+   * takes the gesture as a scroll; the page view asks it for the cursor and for a
+   * press with a drawing tool.
    */
-  grabsPoint(point: Point, context: ControllerContext<DrawShape>): boolean {
+  grabsPoint(
+    point: Point,
+    context: ControllerContext<DrawShape>
+  ): HandlePosition | boolean {
     // Editing the vertices of a polygon takes every touch (a tap off it exits)
     if (this._state.mode === "vertex-editing") return true;
 
     if (this._selectionIsEditable(context)) {
       const bounds = this._getSelectionBounds(context);
-      if (
+      const handle =
         bounds &&
-        hitTestHandle(point, bounds, HANDLE_HIT_TOLERANCE, context.scale)
-      ) {
-        return true;
-      }
+        hitTestHandle(point, bounds, HANDLE_HIT_TOLERANCE, context.scale);
+      if (handle) return handle;
     }
 
     const hit = context.findShapeAtPoint(point);
