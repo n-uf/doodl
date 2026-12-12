@@ -261,7 +261,8 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
     await drag(page, pin0, { x: pin0.x + 36, y: pin0.y + 28 });
     await frames(page);
     let now = (await notes(page))[0]!;
-    expect(now.pin).toEqual({ dx: 36, dy: 28 });
+    // (With Select the number sits 12 px out from the corner; it was moved 36 and 28 from there.)
+    expect(now.pin).toEqual({ dx: 24, dy: 16 });
     expect(markAt(now)).toEqual(markAt(before));
     // The mark: the note, with its number's offset.
     const at = topEdge(c);
@@ -270,7 +271,7 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
     now = (await notes(page))[0]!;
     near(markAt(now).x - markAt(before).x, 90, 4);
     near(markAt(now).y - markAt(before).y, 50, 4);
-    expect(now.pin).toEqual({ dx: 36, dy: 28 });
+    expect(now.pin).toEqual({ dx: 24, dy: 16 });
     expect(errors).toEqual([]);
   });
 
@@ -466,6 +467,245 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
   });
 
   // ── The mark in hand is grabbed anywhere inside its frame ──
+  describe("a slip of the hand is a click", () => {
+    for (const slip of [1, 3]) {
+      for (const [where, pick] of [
+        ["inside the frame", (c: Corners) => ({ x: c.x1 + (c.x2 - c.x1) * 0.25, y: (c.y1 + c.y2) / 2 })],
+        ["on the line", topEdge],
+        ["on a handle", (c: Corners) => ({ x: c.x2, y: c.y2 })],
+      ] as const) {
+        it(`${slip} px ${where} of the open mark moves nothing and adds no step`, async () => {
+          const { page, errors } = await open();
+          const c = await addBoxNote(page, cta(page), "Make it louder");
+          await openNote(page);
+          const before = JSON.stringify((await notes(page))[0]);
+          const undo0 = await undoLabel(page);
+          const pin0 = await box(pinOf(page));
+          const at = pick(c);
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await page.mouse.move(at.x + slip, at.y);
+          await page.mouse.up();
+          await frames(page);
+          expect(JSON.stringify((await notes(page))[0])).toBe(before);
+          expect(await undoLabel(page)).toBe(undo0);
+          expect(await state(page)).toBe("viewing");
+          const pin1 = await box(pinOf(page));
+          near(pin1.x, pin0.x, 0.5);
+          near(pin1.y, pin0.y, 0.5);
+          // A real drag from there still moves the note.
+          await drag(page, at, { x: at.x + 40, y: at.y + 20 });
+          await frames(page);
+          expect(JSON.stringify((await notes(page))[0])).not.toBe(before);
+          expect(errors).toEqual([]);
+        });
+      }
+    }
+  });
+
+  it("a release nobody saw ends the drag: the mark moved so far stays, and the pointer's later moves do not move it", async () => {
+    const { page } = await open();
+    const c = await addBoxNote(page, cta(page), "Make it louder");
+    await openNote(page);
+    const before = markAt((await notes(page))[0]!);
+    const at = topEdge(c);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 60, at.y + 40, { steps: 6 });
+    // The button is up (the page was left, the release went elsewhere): a move with no button down says so.
+    await page.evaluate(([x, y]) => window.dispatchEvent(new MouseEvent("mousemove", { clientX: x!, clientY: y!, buttons: 0, bubbles: true })), [at.x + 60, at.y + 40]);
+    await page.mouse.move(at.x + 160, at.y + 140, { steps: 6 });
+    await page.mouse.up();
+    await frames(page);
+    const after = markAt((await notes(page))[0]!);
+    near(after.x - before.x, 60, 6);
+    near(after.y - before.y, 40, 6);
+    expect(await undoLabel(page)).toContain("move mark of note 1");
+  });
+
+  it("a note closed in the middle of a drag leaves its number on its mark", async () => {
+    const { page } = await open();
+    const c = await addBoxNote(page, cta(page), "Make it louder", true);
+    await page.keyboard.press("v");
+    const mark = await noteCanvas(page);
+    const at = topEdge(c);
+    await drag(page, at, { x: at.x + 90, y: at.y + 60 }, false);
+    await page.keyboard.press("Alt+Shift+D");
+    await page.mouse.up();
+    await frames(page);
+    expect(await state(page)).toBe("idle");
+    const [pin, now] = [centre(await box(pinOf(page))), await noteCanvas(page)];
+    near(now.x, mark.x, 1);
+    near(now.y, mark.y, 1);
+    near(pin.x, now.x, 3);
+    near(pin.y, now.y, 3);
+  });
+
+  it("a move keeps the whole mark where it reaches past the window's edge; a resize is cut there", async () => {
+    const { page, errors } = await open();
+    const c = await addBoxNote(page, cta(page), "Make it louder");
+    await openNote(page);
+    const before = (await notes(page))[0]!.shapes[0];
+    const at = topEdge(c);
+    // Far enough right that the mark's right part is outside the window, the pointer is not.
+    const by = 1440 - c.x2 + 90;
+    await drag(page, at, { x: at.x + by, y: at.y });
+    await frames(page);
+    const moved = (await notes(page))[0]!;
+    expect(moved.shapes[0].width).toBeCloseTo(before.width, 0);
+    expect(moved.shapes[0].height).toBeCloseTo(before.height, 0);
+    expect(await undoLabel(page)).toContain("move mark of note 1");
+    expect(errors).toEqual([]);
+  });
+
+  it("a number that was dragged keeps its place when its note is opened (the 12 px sit-out is for the default one)", async () => {
+    const { page } = await open();
+    await addBoxNote(page, cta(page), "Make it louder");
+    const pin0 = centre(await box(pinOf(page)));
+    await drag(page, pin0, { x: pin0.x + 40, y: pin0.y + 30 });
+    await frames(page);
+    const placed = centre(await box(pinOf(page)));
+    await openNote(page);
+    const open1 = centre(await box(pinOf(page)));
+    near(open1.x, placed.x, 0.5);
+    near(open1.y, placed.y, 0.5);
+    // And no jump when a drag of it starts and ends.
+    await drag(page, open1, { x: open1.x + 20, y: open1.y + 10 });
+    await frames(page);
+    const end = centre(await box(pinOf(page)));
+    near(end.x, open1.x + 20, 1);
+    near(end.y, open1.y + 10, 1);
+  });
+
+  it("a number of a shared note takes no press while notes are added (the drawing goes on under it); one's own does", async () => {
+    const { page } = await open();
+    await addBoxNote(page, cta(page), "Make it louder");
+    const link = await page.evaluate(() => (window as W).overlay!.getLink());
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    contexts.push(context);
+    await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+    const other = await context.newPage();
+    await other.goto(link!);
+    await other.waitForFunction(() => (window as W).overlay !== undefined);
+    await pinOf(other).waitFor();
+    const events = (p: Page) => pinOf(p).evaluate((badge) => getComputedStyle(badge).pointerEvents);
+    expect(await events(other)).toBe("auto");
+    await other.keyboard.press("Alt+Shift+D");
+    await waitState(other, "drawing");
+    expect(await events(other)).toBe("none");
+    await startAdding(page);
+    expect(await events(page)).toBe("auto");
+  });
+
+  it("an edit saved while it is typed leaves Undo on the dock", async () => {
+    const { page } = await open();
+    await addBoxNote(page, cta(page), "Make it louder");
+    await openNote(page);
+    await page.locator(".card button.text").click();
+    await page.keyboard.type(" and wider");
+    await page.waitForTimeout(900);
+    await page.keyboard.press("Escape");
+    await frames(page);
+    expect(await page.locator(".dock .undo:visible").count()).toBe(1);
+    expect(await page.locator(".dock .undo:visible").isDisabled()).toBe(false);
+  });
+
+  it("Esc after a wheel during a mark drag leaves the mark where the page shows it: it can be grabbed there", async () => {
+    const { page } = await open();
+    const c = await addBoxNote(page, cta(page), "Make it louder");
+    await openNote(page);
+    const before = markAt((await notes(page))[0]!);
+    const at = topEdge(c);
+    const scroll0 = await page.evaluate(() => window.scrollY);
+    await drag(page, at, { x: at.x + 60, y: at.y + 30 }, false);
+    await page.mouse.wheel(0, 240);
+    await page.waitForTimeout(250);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await frames(page);
+    const dy = (await page.evaluate(() => window.scrollY)) - scroll0;
+    expect(await state(page)).toBe("viewing");
+    near(markAt((await notes(page))[0]!).x, before.x, 0.5);
+    // The mark is where the page has it now: a press there takes it.
+    const from = { x: at.x, y: at.y - dy };
+    await drag(page, from, { x: from.x + 50, y: from.y + 20 });
+    await frames(page);
+    const moved = markAt((await notes(page))[0]!);
+    near(moved.x - before.x, 50, 5);
+    near(moved.y - before.y, 20, 5);
+  });
+
+  describe("a route change while the open note is edited", () => {
+    async function openEdited(path: string) {
+      const { page, errors } = await open(path);
+      const c = await addBoxNote(page, cta(page), "first");
+      await openNote(page);
+      await page.locator(".card button.text").click();
+      await page.locator(".card textarea").waitFor();
+      await page.evaluate(() => history.pushState({}, "", "/spa/about"));
+      await page.waitForTimeout(1200);
+      return { page, errors, c };
+    }
+    const storedUnder = (page: Page, part: string) =>
+      page.evaluate((p) => {
+        const key = Object.keys(localStorage).find((k) => k.startsWith("doodl-notes:") && k.includes(p));
+        return key ? (JSON.parse(localStorage.getItem(key)!).notes as Array<Record<string, any>>) : [];
+      }, part);
+
+    it("Esc leaves the edit and carries the route change out: the note stays with the page it was drawn on", async () => {
+      const { page, errors } = await openEdited("spa/pricing");
+      const before = JSON.stringify(await storedUnder(page, "/spa/pricing"));
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      expect(await notes(page)).toEqual([]);
+      await page.waitForTimeout(700);
+      expect(JSON.stringify(await storedUnder(page, "/spa/pricing"))).toBe(before);
+      expect(await storedUnder(page, "/spa/about")).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+
+    it("a drag of the mark while the edit is still open puts the mark back: it is not anchored on the new page", async () => {
+      const { page, c } = await openEdited("spa/pricing");
+      const before = JSON.stringify(await storedUnder(page, "/spa/pricing"));
+      const at = topEdge(c);
+      await drag(page, at, { x: at.x + 90, y: at.y + 50 });
+      await frames(page);
+      expect(JSON.stringify(await storedUnder(page, "/spa/pricing"))).toBe(before);
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await page.waitForTimeout(700);
+      expect(JSON.stringify(await storedUnder(page, "/spa/pricing"))).toBe(before);
+      expect(await storedUnder(page, "/spa/about")).toEqual([]);
+    });
+
+    it("the same for a note still being written", async () => {
+      const { page } = await open("spa/pricing");
+      await startAdding(page);
+      await page.locator('.dock [data-tool="rect"]').click();
+      const c = await around(cta(page), 12);
+      await drag(page, { x: c.x1, y: c.y1 }, { x: c.x2, y: c.y2 });
+      await waitState(page, "commenting");
+      const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+      await page.evaluate(() => history.pushState({}, "", "/spa/about"));
+      await page.waitForTimeout(1200);
+      const at = topEdge(c);
+      await drag(page, at, { x: at.x + 70, y: at.y + 40 });
+      await frames(page);
+      await page.locator(".comment textarea").fill("second");
+      await page.keyboard.press("Control+Enter");
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await page.waitForTimeout(700);
+      const stored = await storedUnder(page, "/spa/pricing");
+      expect(stored).toHaveLength(1);
+      expect(await storedUnder(page, "/spa/about")).toHaveLength(0);
+      // The mark was not moved by the drag that came after the route change.
+      const now = markAt(stored[0]!);
+      near(now.x, c.x1 + scroll.x, 4);
+      near(now.y, c.y1 + scroll.y, 4);
+    });
+  });
+
   describe("a mark in hand is grabbed anywhere inside its frame", () => {
     for (const kind of ["rect", "ellipse", "freehand"] as const) {
       it(`${kind}: at rest, a press inside the frame (off the line) moves the note, and the page gets no click`, async () => {
