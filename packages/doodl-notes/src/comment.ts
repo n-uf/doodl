@@ -64,6 +64,12 @@ export interface CommentFormOptions {
    * `leaving`: the page is being left (`pagehide`), so the caller writes it to storage at once.
    */
   onChange(comment: string, leaving: boolean): void;
+  /**
+   * The comment was changed elsewhere and the person had typed here, so one text takes the place of the other (see `take`).
+   * `kept`: theirs stays in the field, and `other` is the new one it is saved over. Else the field shows the new one now,
+   * and `other` is what they had typed.
+   */
+  onElsewhere?(kept: boolean, other: string): void;
   /** An edit in place (the open note): the field grows with what is typed (`onGrow` tells the caller it did). */
   inline?: { onGrow(): void };
 }
@@ -77,12 +83,15 @@ export interface CommentField {
   flush(force?: boolean): void;
   /** What is typed, trimmed. */
   value(): string;
-  /** True once the person has typed in the field. */
+  /** True once the person has typed in the field (and what they typed is what it shows). */
   typed(): boolean;
   /**
-   * The note's comment was changed elsewhere (an add-on). A field nobody typed in shows the new one. What the person typed
-   * is never replaced: it stays in the field and is saved over the new one, a moment later if they typed since the last
-   * such change, else when the field closes. (Not every time: two people with the same field open would go on forever.)
+   * The note's comment was changed elsewhere (an add-on). The last one to write wins:
+   * - What the person typed and is not saved yet stays in the field, and is saved over the new comment.
+   * - What was saved already gives way to it, however long the box stays open: the field shows the new comment.
+   * - Except for a comment this field had before: that is an older text on its way back (someone changed the note's colour
+   *   before they had this one), so what was typed is saved over it. Once: two people with the same field open would go
+   *   on forever. After that it waits for the next key, or for the field to close.
    */
   take(comment: string): void;
   /** Put the cursor in the field. */
@@ -93,6 +102,18 @@ export interface CommentField {
   readonly form: HTMLFormElement;
   destroy(): void;
 }
+
+/** Put another text in a field, with the caret kept: at the end when it was there, so typing goes on after the new text. */
+export function swapText(field: HTMLTextAreaElement, text: string): void {
+  const { selectionStart, selectionEnd, value } = field;
+  const atEnd = selectionStart === value.length;
+  field.value = text;
+  if (atEnd) field.setSelectionRange(text.length, text.length);
+  else field.setSelectionRange(selectionStart, selectionEnd);
+}
+
+/** How many of the texts a field had are remembered (see `CommentField.take`). */
+const PAST_TEXTS = 50;
 
 let described = 0;
 
@@ -129,11 +150,20 @@ export function commentForm(options: CommentFormOptions): CommentField {
   let typed = false;
   /** Typed in since the comment was last changed elsewhere. */
   let typedSince = false;
+  /** The comments the person typed over here. Not one that came from elsewhere while they typed: that one can come again, meant. */
+  const past = new Set<string>();
+  let crossed = false;
   const flush = (leaving = false): void => {
     if (timer !== undefined) win.clearTimeout(timer);
     timer = undefined;
     const now = value();
     if (now === saved && !leaving) return;
+    if (now !== saved) {
+      if (!crossed) past.add(saved);
+      crossed = false;
+      past.delete(now);
+      if (past.size > PAST_TEXTS) past.delete(past.values().next().value!);
+    }
     // (A page that is left tells the caller even when nothing changed: the caller's own save may be waiting.)
     saved = now;
     options.onChange(now, leaving);
@@ -174,17 +204,26 @@ export function commentForm(options: CommentFormOptions): CommentField {
     take(comment) {
       const theirs = comment.trim();
       if (theirs === saved) return;
-      // (From here on, what is in the field differs from what is saved: the next `flush` saves it.)
+      const mine = value();
+      const waiting = composing || timer !== undefined;
+      const old = past.has(theirs);
       saved = theirs;
-      if (!typed) {
-        const { selectionStart, selectionEnd } = field;
-        field.value = comment;
-        field.setSelectionRange(selectionStart, selectionEnd);
-        if (inline) grow();
-      } else if (typedSince) {
-        typedSince = false;
-        later();
+      if (theirs === mine) return;
+      if (typed && (waiting || old)) {
+        // (What is in the field differs from what is saved now: the next `flush` saves it.)
+        crossed = !old;
+        if (typedSince) {
+          typedSince = false;
+          later();
+        }
+        if (!old) options.onElsewhere?.(true, comment);
+        return;
       }
+      swapText(field, comment);
+      if (inline) grow();
+      if (!typed) return;
+      typed = typedSince = false;
+      options.onElsewhere?.(false, mine);
     },
     focus() {
       field.focus({ preventScroll: true });
