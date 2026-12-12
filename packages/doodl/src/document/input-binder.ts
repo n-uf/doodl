@@ -73,7 +73,7 @@
 
 import { isKeyboardEventInScope, type ExtendedKeyboardCommand } from "../drivers/keyboard-driver";
 import { getPageViews } from "../page-view";
-import type { DocumentCore } from "./document-core";
+import type { AnnotationDocument } from "./annotation-document";
 import { bindDocumentKeys } from "./key-binding";
 
 export interface DocumentInputOptions {
@@ -143,7 +143,7 @@ function isShadowRoot(node: unknown): node is ShadowRoot {
  * @internal
  */
 export function bindDocumentInput(
-  doc: DocumentCore,
+  doc: AnnotationDocument,
   root: HTMLElement | null,
   options: DocumentInputOptions = {}
 ): () => void {

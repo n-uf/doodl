@@ -22,7 +22,6 @@ import { isDeletable, isPersisted, isSelectable, isTracked } from "../types/beha
 import type { Point } from "../types/geometry";
 import type { DrawingState } from "../types/state";
 import { DEFAULT_SHAPE_STYLE, type ShapeStyle } from "../types/style";
-import { runDocumentCommand } from "./document-commands";
 import {
   DocumentHistory,
   deepEqual,
@@ -41,7 +40,6 @@ import {
   type ClickOptions,
   type ClickTarget,
   type DocShape,
-  type DocumentCommand,
   type DocumentEventName,
   type DocumentEvents,
   type DocumentGesture,
@@ -1737,12 +1735,12 @@ export class DocumentCore {
   // ---------------------------------------------------------------------------
 
   /**
-   * Run a command: `"delete"`, `"undo"`, `"redo"`, `"escape"`, `"selectAll"`,
-   * `{ nudge: [dx, dy] }`. Returns true when the command did something (so a key
-   * binder knows to swallow the key); false leaves it to the host.
+   * Run a command of the keys every binding has. Returns true when it did something (so
+   * a key binder knows to swallow the key); false leaves it to the host. The full
+   * document has the others (`DocumentCommand`).
    */
-  command(command: DocumentCommand): boolean {
-    return runDocumentCommand(this, command);
+  command(command: "delete" | "undo" | "redo"): boolean {
+    return command === "delete" ? this.deleteSelected() : this[command]();
   }
 }
 
