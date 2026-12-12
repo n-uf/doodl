@@ -802,6 +802,169 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
       expect((await notes(page)).length).toBe(1);
     });
 
+    // ── A tool key in the middle of a move with Select (a mark selected, no box open): the move is made and saved, then the tool changes. ──
+    /** Select on, the Free plan's and the Pricing button's marks (Box) in the page, the Pricing one selected. */
+    async function selected(page: Page, both = false) {
+      await addBoxNote(page, cta(page), "Make it louder", true);
+      if (both) await addBoxNote(page, page.locator('[data-testid="free-cta"]'), "And this", true);
+      await page.keyboard.press("v");
+      await frames(page);
+      // (Where the marks are now in the window, from the saved notes: the page may have scrolled for the second one.)
+      const scrollY = await page.evaluate(() => window.scrollY);
+      const where = async (n: number) => {
+        const note = (await notes(page))[n]!;
+        const shape = note.shapes[0];
+        return { x: markAt(note).x, y: markAt(note).y - scrollY, width: shape.width as number, height: shape.height as number };
+      };
+      const one = await where(0);
+      const line = { x: one.x + one.width * 0.25, y: one.y };
+      await page.mouse.click(line.x, line.y);
+      if (both) {
+        const two = await where(1);
+        await page.keyboard.down("Shift");
+        await page.mouse.click(two.x + two.width * 0.25, two.y);
+        await page.keyboard.up("Shift");
+      }
+      return { line, one, where };
+    }
+    const toolOn = async (page: Page, tool: string) => (await page.locator(`.dock [data-tool="${tool}"]`).getAttribute("aria-pressed")) === "true";
+    const moveOf = async (page: Page, before: { x: number; y: number }, n = 0) => {
+      const now = markAt((await notes(page))[n]!);
+      return { dx: now.x - before.x, dy: now.y - before.y };
+    };
+
+    for (const [how, key, tool] of [
+      ["by its line", "p", "freehand"],
+      ["from inside its frame", "o", "ellipse"],
+      ["from a handle (a resize)", "b", "rect"],
+    ] as const) {
+      it(`a tool key in the middle of a drag with Select, ${how}: the drag is made and saved as one step, then the tool is on`, async () => {
+        const { page, errors } = await open();
+        const { one, where } = await selected(page);
+        const doc = (await notes(page))[0]!;
+        const start0 = markAt(doc);
+        const from =
+          how === "by its line" ? { x: one.x + one.width * 0.25, y: one.y } : how === "from inside its frame" ? { x: one.x + one.width * 0.25, y: one.y + one.height / 2 } : { x: one.x + one.width, y: one.y + one.height };
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + 50, from.y + 30, { steps: 6 });
+        await page.keyboard.press(key);
+        await page.mouse.move(from.x + 90, from.y + 50, { steps: 6 });
+        await page.mouse.up();
+        await frames(page);
+        const now = (await notes(page))[0]!;
+        if (how === "from a handle (a resize)") {
+          near(now.shapes[0].width - doc.shapes[0].width, 90, 4);
+          near(now.shapes[0].height - doc.shapes[0].height, 50, 4);
+          near(markAt(now).x, start0.x, 4);
+        } else {
+          near(markAt(now).x - start0.x, 90, 4);
+          near(markAt(now).y - start0.y, 50, 4);
+        }
+        expect(await toolOn(page, tool), `${tool} is on`).toBe(true);
+        // One step: a single Undo brings the mark back to where it was.
+        await page.locator(".dock .undo:visible").click();
+        await frames(page);
+        near((await where(0)).x, one.x, 4);
+        near((await where(0)).y, one.y, 4);
+        near((await where(0)).width, one.width, 4);
+        expect(errors).toEqual([]);
+      });
+    }
+
+    it("a tool key in the middle of a drag with several marks selected: all of them move, saved as one step, then the tool is on", async () => {
+      const { page, errors } = await open();
+      const { line } = await selected(page, true);
+      const before = [markAt((await notes(page))[0]!), markAt((await notes(page))[1]!)];
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 40, line.y + 30, { steps: 6 });
+      await page.keyboard.press("h");
+      await page.mouse.move(line.x + 80, line.y + 50, { steps: 6 });
+      await page.mouse.up();
+      await frames(page);
+      for (const n of [0, 1]) {
+        const moved = await moveOf(page, before[n]!, n);
+        near(moved.dx, 80, 4);
+        near(moved.dy, 50, 4);
+      }
+      await waitState(page, "highlighting");
+      // One step for each note (as for a drag with no key): two Undos bring both marks back, and no more were made.
+      for (let i = 0; i < 2; i++) {
+        await page.locator(".dock .undo:visible").click();
+        await frames(page);
+      }
+      for (const n of [0, 1]) {
+        const moved = await moveOf(page, before[n]!, n);
+        near(moved.dx, 0, 2);
+        near(moved.dy, 0, 2);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    it("Esc in the middle of a drag after a tool key puts the mark back, and the tool is on", async () => {
+      const { page, errors } = await open();
+      const { line } = await selected(page);
+      const before = markAt((await notes(page))[0]!);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 60, line.y + 30, { steps: 6 });
+      await page.keyboard.press("p");
+      await page.keyboard.press("Escape");
+      await page.mouse.move(line.x + 90, line.y + 50, { steps: 4 });
+      await page.mouse.up();
+      await frames(page);
+      const moved = await moveOf(page, before);
+      near(moved.dx, 0, 2);
+      near(moved.dy, 0, 2);
+      expect(await toolOn(page, "freehand")).toBe(true);
+      expect(await state(page)).toBe("drawing");
+      expect(errors).toEqual([]);
+    });
+
+    it("the key of the tool that is on (V with Select) in the middle of a drag changes nothing: the drag is made and Select stays", async () => {
+      const { page, errors } = await open();
+      const { line } = await selected(page);
+      const before = markAt((await notes(page))[0]!);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 40, line.y + 30, { steps: 6 });
+      await page.keyboard.press("v");
+      await page.mouse.move(line.x + 80, line.y + 50, { steps: 6 });
+      await page.mouse.up();
+      await frames(page);
+      const moved = await moveOf(page, before);
+      near(moved.dx, 80, 4);
+      near(moved.dy, 50, 4);
+      expect(await toolOn(page, "select")).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    it("with Box on and the Select key held: the key let go and a tool key pressed in the middle of a drag of a mark, the tool after the drag is the key's, and not Box", async () => {
+      const { page, errors } = await open();
+      const c = await addBoxNote(page, cta(page), "Make it louder", true);
+      const before = markAt((await notes(page))[0]!);
+      const line = { x: c.x1 + (c.x2 - c.x1) * 0.25, y: c.y1 };
+      const key = (await page.evaluate(() => navigator.platform)).match(/Mac|iPhone|iPad/) ? "Meta" : "Control";
+      await page.keyboard.down(key);
+      await page.waitForTimeout(250);
+      expect(await toolOn(page, "select")).toBe(true);
+      await page.mouse.move(line.x, line.y);
+      await page.mouse.down();
+      await page.mouse.move(line.x + 50, line.y + 30, { steps: 6 });
+      // The key is let go in the middle (the hold's end waits for the release of the mouse), and then a tool's key is a bare one.
+      await page.keyboard.up(key);
+      await page.keyboard.press("o");
+      await page.mouse.move(line.x + 90, line.y + 50, { steps: 6 });
+      await page.mouse.up();
+      await frames(page);
+      const moved = await moveOf(page, before);
+      near(moved.dx, 90, 4);
+      near(moved.dy, 50, 4);
+      expect(await toolOn(page, "ellipse"), "the key's tool, not the one the hold came from").toBe(true);
+      expect(errors).toEqual([]);
+    });
+
     for (const kind of ["rect", "ellipse"] as const) {
       it(`with ${kind} active, the mark just drawn is moved from inside its frame, and the comment box stays`, async () => {
         const { page } = await open();
