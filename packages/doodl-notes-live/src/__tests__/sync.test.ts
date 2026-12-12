@@ -1,7 +1,7 @@
 import type { Note } from "@n-uf/doodl-notes";
 import { describe, expect, it } from "vitest";
 import { readRoomKey } from "../index";
-import { createSync, readEntries } from "../sync";
+import { MAX_AHEAD, MAX_ENTRIES, createSync, readEntries } from "../sync";
 import type { Entry } from "../sync";
 
 const note = (id: string, comment: string): Note => ({ id, comment, createdAt: "2026-12-11T00:00:00.000Z" }) as Note;
@@ -62,6 +62,60 @@ describe("createSync", () => {
     for (const one of all) for (const entries of [...sent].sort(() => next(3) - 1)) one.remote(entries);
     expect(texts(all[1]!)).toEqual(texts(all[0]!));
     expect(texts(all[2]!)).toEqual(texts(all[0]!));
+  });
+
+  it("two versions with the same clock end as one, whatever the order of their fields", () => {
+    const entry = (it: object): Entry => ({ id: "n", clock: [3, "x"], note: it as Note });
+    const [one, two] = [entry({ id: "n", comment: "one", color: "#1" }), entry({ id: "n", comment: "two" })];
+    const [a, b] = [createSync("a", [one]), createSync("b", [two])];
+    a.remote(wire([two]));
+    b.remote(wire([one]));
+    expect(texts(a)).toEqual(texts(b));
+    const same = createSync("c", [one]);
+    expect(same.remote(wire([entry({ color: "#1", comment: "one", id: "n" })]))).toEqual({ put: [], remove: [] });
+  });
+
+  it("a message that counts far ahead does not stop everyone's later changes", () => {
+    const [a, b] = [createSync("a"), createSync("b")];
+    const bad: Entry[] = [{ id: "n", clock: [2 ** 40, "bad"], note: note("n", "bad") }, { id: "m", clock: [MAX_AHEAD + 1, "bad"], note: null }];
+    expect(a.remote(wire(bad))).toEqual({ put: [], remove: [] });
+    expect(b.remote(wire(a.local({ put: [note("n", "good")], remove: [] }))).put[0]?.comment).toBe("good");
+  });
+
+  it("made-up deletions leave room for notes, and the other way round", () => {
+    const a = createSync("a");
+    const many = (name: string, of: (id: string) => Note | null): Entry[] =>
+      Array.from({ length: MAX_ENTRIES + 10 }, (_, i) => ({ id: `${name}${i}`, clock: [1, "b"], note: of(`${name}${i}`) }));
+    a.remote(many("gone", () => null));
+    expect(a.remote(wire([{ id: "n", clock: [1, "b"], note: note("n", "x") }])).put).toHaveLength(1);
+    a.remote(many("note", (id) => note(id, "")));
+    expect(a.all()).toHaveLength(MAX_ENTRIES * 2);
+    // (A note that is there can still be deleted.)
+    expect(a.remote(wire([{ id: "n", clock: [2, "b"], note: null }])).remove).toEqual(["n"]);
+  });
+
+  it("several versions of a note in one message are one change, the last one", () => {
+    const at = (count: number, it: Note | null): Entry => ({ id: "n", clock: [count, "b"], note: it });
+    const a = createSync("a");
+    expect(a.remote(wire([at(1, note("n", "1")), at(3, note("n", "3")), at(2, note("n", "2"))])).put.map(({ comment }) => comment)).toEqual(["3"]);
+    expect(a.remote(wire([at(4, note("n", "4")), at(5, null)]))).toEqual({ put: [], remove: ["n"] });
+    expect(a.remote(wire([at(6, note("n", "6")), at(7, null)]))).toEqual({ put: [], remove: [] });
+  });
+
+  it("browsers that lost each other are the same again after they meet", () => {
+    const [a, b, c] = [createSync("a"), createSync("b"), createSync("c")];
+    const first = wire(a.local({ put: [note("n", "first"), note("m", "m")], remove: [] }));
+    b.remote(first);
+    c.remote(first);
+    // (c hears nothing of these two.)
+    b.remote(wire(a.local({ put: [note("n", "missed")], remove: [] })));
+    a.remote(wire(b.local({ put: [note("new", "missed too")], remove: ["m"] })));
+    c.local({ put: [note("c", "by c")], remove: [] });
+    const [toC, fromC] = [wire(a.all()), wire(c.all())];
+    c.remote(toC);
+    a.remote(fromC);
+    expect(texts(c)).toEqual({ n: "missed", m: null, new: "missed too", c: "by c" });
+    expect(texts(a)).toEqual(texts(c));
   });
 
   it("goes on counting after a reload", () => {
