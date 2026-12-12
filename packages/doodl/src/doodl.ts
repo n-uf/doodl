@@ -242,6 +242,13 @@ function hasOwnPageId(shape: object): boolean {
   return Object.prototype.hasOwnProperty.call(shape, "pageId");
 }
 
+/** The shape with one key renamed in its place, so a saved file keeps the order of its fields. */
+function renameKey(shape: object, from: string, to: string): DrawShape {
+  return Object.fromEntries(
+    Object.entries(shape).map(([key, value]) => [key === from ? to : key, value])
+  ) as unknown as DrawShape;
+}
+
 /** Where a mark keeps the `pageId` its host gave it (the document's own `pageId` is its page). */
 const HOST_PAGE = "__hostPageId";
 type HostPage = { [HOST_PAGE]?: unknown };
@@ -357,7 +364,7 @@ export class Doodl {
   private _in(shape: DrawShape): DrawShape {
     if (!hasOwnPageId(shape)) return shape;
     const { pageId, ...bare } = shape;
-    return (pageId === undefined ? bare : { ...bare, [HOST_PAGE]: pageId }) as DrawShape;
+    return pageId === undefined ? (bare as DrawShape) : renameKey(shape, "pageId", HOST_PAGE);
   }
 
   /**
@@ -369,8 +376,9 @@ export class Doodl {
   private _toHost(shape: DocShape): DrawShape {
     let host = this._hosts.get(shape);
     if (!host) {
-      const { pageId: _page, [HOST_PAGE]: hostPage, ...bare } = shape as DocShape & HostPage;
-      host = (hostPage === undefined ? bare : { ...bare, pageId: hostPage }) as DrawShape;
+      const { pageId: _page, ...mark } = shape as DocShape & HostPage;
+      const { [HOST_PAGE]: hostPage, ...bare } = mark;
+      host = hostPage === undefined ? (bare as DrawShape) : renameKey(mark, HOST_PAGE, "pageId");
       this._hosts.set(shape, host);
     }
     return host;
