@@ -404,6 +404,28 @@ describe("the cursor says what a press would do", () => {
     }
   });
 
+  it("destroy leaves a cursor alone that the host set after the view wrote one", () => {
+    const { view, canvas } = mount("rect");
+    expect(cursorAt(canvas, HANDLE)).toBe("nwse-resize");
+    canvas.style.cursor = "wait";
+    view.destroy();
+    expect(canvas.style.cursor).toBe("wait");
+  });
+
+  it("destroy takes back a cursor the browser reads back in other words (Pen's)", () => {
+    const { doc, canvas, view } = mount("select");
+    // as Chromium does with a url(): what is read is not what was written
+    let css = "help";
+    Object.defineProperty(canvas.style, "cursor", {
+      get: () => css,
+      set: (value: string) => (css = value.startsWith("url(") ? `${value} /* read back */` : value),
+    });
+    doc.setTool("freehand");
+    expect(css).toMatch(/^url\(.*read back/);
+    view.destroy();
+    expect(css).toBe("help");
+  });
+
   it("destroy leaves a cursor alone that the view never wrote", () => {
     const { view, canvas } = mount("select");
     canvas.style.cursor = "grab";
