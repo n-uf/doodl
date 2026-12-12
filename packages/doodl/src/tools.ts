@@ -24,6 +24,18 @@ export type DrawTool =
   | "text-highlight" // DOM text highlighting
   | "text-unhighlight"; // DOM text unhighlight (eraser)
 
+/**
+ * The tools that draw on the canvas. Excludes `"select"` and the text-selection tools.
+ * Not on the package entry until the swap (stage 6b), with `selectionAdjustingTools`.
+ */
+export type CanvasDrawTool =
+  | "rect"
+  | "ellipse"
+  | "polygon"
+  | "freehand"
+  | "highlight"
+  | "text";
+
 // =============================================================================
 // TOOL CONFIGURATION
 // =============================================================================
