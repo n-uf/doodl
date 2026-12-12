@@ -610,6 +610,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     notes: () => notes,
     path: () => path,
     merge: (change) => mergeFromAddon(change),
+    tellSite: () => !unmounted && options.onChange?.(overlay.getDocument()),
     setButtons: (buttons) => !unmounted && dock.setButtons(buttons),
     openPanel(options) {
       closeMenu();
@@ -1085,7 +1086,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         (id) => (id === writing && commentField?.typed()) || (id === viewerId && viewer?.typed) || (id === selCardId && selCard?.typed) || (id === edited?.id && edited.typed),
       ),
     );
-    if (typedIn.size > 0) flushTyping();
+    if (typedIn.size > 0) flushTyping(true);
     const ids = remove.filter((id) => !typedIn.has(id));
     const known = new Map(notes.map((note) => [note.id, note]));
     const gone = new Set(ids);
@@ -1113,14 +1114,18 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     history.rebase(taken, ids, new Set(known.keys()));
     notes.splice(0, notes.length, ...next);
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    // (The site is told by `tellSite`, once the add-ons know what changed: reading the document saves what is typed, which
+    // is a change of the person's, and must not be mixed up with this one.)
     // A box that is open on a note that is gone closes; one that is open on a changed note shows it (what is typed in it
     // stays, and is saved over the change: see `CommentField.take`).
     if (typedIn.size > 0) notify("The note you are typing in was deleted elsewhere. It stays, with what you typed.");
     else if ([writing, viewerId, selCardId, edited?.id].some((id) => id !== undefined && gone.has(id))) notify("The note you had open was deleted elsewhere.");
     if (writing !== undefined && gone.has(writing)) closeWriting();
     const changed = writing === undefined ? undefined : fresh.get(writing);
-    if (changed) commentField?.take(changed.comment);
+    if (changed) {
+      commentField?.take(changed.comment);
+      commentField?.recolor(colorOf(changed));
+    }
     if (viewerId !== undefined && gone.has(viewerId)) {
       if (state === "viewing") stop();
       else closeView();
@@ -1751,7 +1756,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     history.amend(id, next);
     showNotes();
     scheduleSave();
-    options.onChange?.(overlay.getDocument());
+    tellChanged();
     // (The marks on the canvas are made again from the layer, the mark still selected.)
     reloadMarks();
     commentField?.recolor(color);
