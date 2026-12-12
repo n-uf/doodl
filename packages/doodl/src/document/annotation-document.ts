@@ -114,7 +114,12 @@ function overlayChanges(base: DocShape, before: DocShape, after: DocShape): DocS
 }
 
 /** `selectionAdjustingTools` when not given: the shape tools. Pen and Highlight write over the selection. */
-const SELECTION_ADJUSTING_TOOLS: readonly CanvasDrawTool[] = ["rect", "ellipse", "polygon", "text"];
+const SELECTION_ADJUSTING_TOOLS: readonly CanvasDrawTool[] = Object.freeze([
+  "rect",
+  "ellipse",
+  "polygon",
+  "text",
+]);
 const CANVAS_DRAW_TOOLS: readonly CanvasDrawTool[] = [
   ...SELECTION_ADJUSTING_TOOLS,
   "freehand",
@@ -1062,7 +1067,7 @@ export class AnnotationDocument {
 
   /**
    * The drawing tools that adjust the selection, on every page (the
-   * `selectionAdjustingTools` option). The same array is returned until it is set.
+   * `selectionAdjustingTools` option). The same frozen array is returned until it is set.
    */
   get selectionAdjustingTools(): readonly CanvasDrawTool[] {
     return this._adjustingTools;
@@ -1073,7 +1078,7 @@ export class AnnotationDocument {
    * one on (a press under way stays with what took it). Fires no event.
    */
   setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
-    this._adjustingTools = tools.filter((tool) => CANVAS_DRAW_TOOLS.includes(tool));
+    this._adjustingTools = Object.freeze(tools.filter((tool) => CANVAS_DRAW_TOOLS.includes(tool)));
     this.invalidate([...this.views.keys()]);
   }
 
