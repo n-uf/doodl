@@ -648,6 +648,7 @@ describe("hold the modifier for Select", () => {
     await off.page.locator(".dock .launcher").click();
     await waitState(off.page, "drawing");
     await off.page.locator('.dock [data-tool="rect"]').click();
+    await waitPressed(off.page, "rect");
     await off.page.keyboard.down(off.mod);
     await off.page.waitForTimeout(300);
     expect(await pressed(off.page)).toBe("rect");
