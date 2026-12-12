@@ -74,6 +74,9 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  *   drawn tight (offset 0) so it stays clear of its caption. The captions are never inside a filled or tinted
  *   button, so nothing has to be legible on those. A long toggle key (`.long`) starts at the button's left edge
  *   and runs on under the next ones, which have no caption in the idle bar.
+ * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
+ *   even when it was moved) and wraps; with a pointer its rows are the same with the tips on or off (30 px buttons,
+ *   room for a caption under each row), so flipping the switch moves nothing.
  */
 const KEY_TIPS = `.dock .key{display:none}
 @media not all and (hover:none) and (pointer:coarse){
@@ -88,10 +91,10 @@ const KEY_TIPS = `.dock .key{display:none}
 .dock.keys .group button:not(.swatch):focus-visible{outline-offset:0}
 }
 @media (max-width:600px){
-.dock,.dock.keys{height:auto;align-items:flex-start}
+.dock,.dock.keys{width:max-content;height:auto;align-items:flex-start}
 .dock .group,.dock.keys .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto;row-gap:4px}
 .dock .rule{display:none}
-@media not all and (hover:none) and (pointer:coarse){.dock.keys .group{row-gap:18px;padding-bottom:16px}}
+@media not all and (hover:none) and (pointer:coarse){.dock .group,.dock.keys .group{row-gap:18px;padding-bottom:16px}.dock .group button:not(.swatch){height:30px}}
 }`;
 
 export const OVERLAY_CSS = `

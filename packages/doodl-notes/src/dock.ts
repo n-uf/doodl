@@ -259,8 +259,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     tip.hidden = !tip.textContent;
   };
 
-  // Undo and redo: the key under the icon only where it fits the button's width (⌘Z, ⇧⌘Z on a Mac); elsewhere it is
-  // in the tooltip ("Undo: delete note 3 (Ctrl+Z)"), since "Ctrl+Z" is wider than the 36 px button.
+  // Undo and redo: the key under the icon in the adding bar only, and only where it fits the button's width (⌘Z, ⇧⌘Z on
+  // a Mac). At rest the keys work only with the focus inside the overlay, so a caption there would promise what often
+  // does not happen, and elsewhere "Ctrl+Z" is wider than the 36 px button: in both cases the key is in the tooltip
+  // ("Undo: delete note 3 (Ctrl+Z)"). `historyKeys` and the buttons are [idle, adding].
   const apple = isApple(win);
   const historyLabels = { undo: apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", redo: apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z" };
   const historyNames = { undo: "Undo", redo: "Redo" };
@@ -268,9 +270,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const paintHistory = (): void => {
     for (const kind of ["undo", "redo"] as const) {
       const label = historyLabels[kind];
-      const inline = shortcuts && label.length <= 4;
-      for (const tip of historyKeys[kind]) showKey(tip, inline ? label : "");
-      for (const made of kind === "undo" ? undoButtons : redoButtons) made.title = shortcuts && !inline ? `${historyNames[kind]} (${label})` : historyNames[kind];
+      (kind === "undo" ? undoButtons : redoButtons).forEach((made, at) => {
+        const inline = shortcuts && at === 1 && label.length <= 4;
+        showKey(historyKeys[kind][at] as HTMLSpanElement, inline ? label : "");
+        made.title = shortcuts && !inline ? `${historyNames[kind]} (${label})` : historyNames[kind];
+      });
     }
   };
 
@@ -334,10 +338,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     if (!isHome(spot)) spot = kept(spot);
     apply();
   };
-  // A resize listener only while the bar is not at the site's default place (a default place cannot leave the screen).
+  // A resize listener only while the bar is not at the site's default place (a default place cannot leave the screen) or
+  // while notes are added (a narrower window can wrap the bar into two rows: it gets taller, and the line above it must
+  // follow). Idle at the default place it costs nothing.
   let watching = false;
   const watch = (): void => {
-    if (watching === !isHome(spot)) return;
+    if (watching === (!isHome(spot) || lastAdding)) return;
     watching = !watching;
     win[watching ? "addEventListener" : "removeEventListener"]("resize", reclamp, { passive: true });
   };
@@ -469,6 +475,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         animation.oncancel = grown;
       }
       lastAdding = view.adding;
+      watch();
       // The bar changed size, so a bar that was put near an edge may stick out now.
       if (!growing) reclamp();
     },
@@ -500,6 +507,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         else made.removeAttribute("aria-keyshortcuts");
       });
       paintHistory();
+      // (A narrow bar wraps: the tips change its rows, so the panels' places are worked out again.)
+      if (!growing) reclamp();
       // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
       const undoKeys = "Control+Z Meta+Z";
       const redoKeys = `Control+Shift+Z Meta+Shift+Z${isApple(win) ? "" : " Control+Y"}`;
