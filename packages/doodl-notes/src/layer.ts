@@ -300,7 +300,7 @@ export function createNotesLayer(
     });
     for (const root of [doc.documentElement, doc.body]) if (root) themeObserver.observe(root, { attributes: true });
     themeQuery = win.matchMedia?.("(prefers-color-scheme: dark)");
-    themeQuery?.addEventListener("change", retheme);
+    themeQuery?.addEventListener?.("change", retheme);
     // The root's size changes when content above an anchor changes (a lazy image loads, a banner opens).
     resizeObserver.observe(doc.documentElement);
     win.addEventListener("resize", schedule, { passive: true });
@@ -333,7 +333,7 @@ export function createNotesLayer(
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
     themeObserver?.disconnect();
-    themeQuery?.removeEventListener("change", retheme);
+    themeQuery?.removeEventListener?.("change", retheme);
     themeQuery = undefined;
     if (themeTimer !== undefined) win.clearTimeout(themeTimer);
     themeTimer = undefined;
