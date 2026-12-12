@@ -54,6 +54,7 @@ async function bundle(name, entry, minify) {
 export async function buildFixture() {
   await bundle("overlay", join(fixtureDir, "entry.ts"), false);
   await bundle("embed", join(root, "src/embed.ts"), true);
+  await bundle("anywhere", join(root, "src/anywhere.ts"), true);
 }
 
 const PAGES = {
@@ -86,7 +87,7 @@ export async function startTry({ port } = {}) {
         if (position && /^[a-z-]{1,20}$/.test(position)) html = html.replace('<script src="/embed.js"', `<script src="/embed.js" data-position="${position}"`);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(html);
-      } else if (path === "/overlay.js" || path === "/embed.js") {
+      } else if (path === "/overlay.js" || path === "/embed.js" || path === "/anywhere.js") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
         res.end(await readFile(join(outDir, path.slice(1))));
       } else if (path === "/router.js") {

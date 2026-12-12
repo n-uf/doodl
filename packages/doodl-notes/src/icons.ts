@@ -44,6 +44,8 @@ const PARTS = {
   keyboard: [{ tag: "rect", x: "2.5", y: "5.5", width: "15", height: "9", rx: "2" }, path("M6 9h.01M10 9h.01M14 9h.01M6.5 12h7")],
   // A crescent moon: the dark-mode switch.
   moon: [path("M15.5 11.8A6.3 6.3 0 1 1 8.2 4.5a5 5 0 0 0 7.3 7.3z")],
+  // A globe: another site.
+  globe: [{ tag: "circle", cx: "10", cy: "10", r: "7" }, path("M3 10h14M10 3c2.4 2 3.5 4.3 3.5 7s-1.1 5-3.5 7c-2.4-2-3.5-4.3-3.5-7s1.1-5 3.5-7z")],
   // Two people: an add-on's shared session.
   people: [
     { tag: "circle", cx: "7.5", cy: "7", r: "2.75" },
