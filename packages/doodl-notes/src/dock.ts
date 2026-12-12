@@ -332,11 +332,31 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     if (lying) bar.classList.remove("up");
     return need + 2 * SCREEN_MARGIN <= height;
   };
+  /**
+   * A standing column is as wide as its key letters need (they are set by the label, so by the font and the platform:
+   * "⌘Z" beside an icon, "Ctrl+Alt+Shift+D" under the +): the bar's own group gets the width of the widest one, and none
+   * where there are no letters on show (the shortcuts off, or a touch-only device) or the bar lies flat.
+   */
+  const fit = (): void => {
+    for (const group of [idle, adding]) {
+      group.style.minWidth = "";
+      if (!upright || group.hidden) continue;
+      const at = group.getBoundingClientRect().left;
+      let need = 0;
+      for (const key of Array.from(group.querySelectorAll<HTMLElement>(".key"))) {
+        if (key.hidden || !key.offsetWidth) continue;
+        // Under a button (+ and Done): centred, so as wide as the letters. Beside an icon: from the column's left edge to the letters' right end, and a few px more.
+        need = Math.max(need, key.closest(".launcher, .done") ? key.offsetWidth : key.getBoundingClientRect().right - at + 4);
+      }
+      if (need > 0) group.style.minWidth = `${Math.ceil(need)}px`;
+    }
+  };
   /** Stand the bar up or lay it down by `spot.up` and the room; the toolbar's `aria-orientation` follows. */
   const orient = (): void => {
     upright = standsUp();
     bar.classList.toggle("up", upright);
     bar.setAttribute("aria-orientation", upright ? "vertical" : "horizontal");
+    fit();
   };
   const sides = (s: DockSpot): { top: boolean; left: boolean } => ({ top: s.corner.startsWith("top"), left: s.corner.endsWith("left") });
   /** Keep a spot's offsets on screen (8 px margin). */
@@ -609,8 +629,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       launcher.title = "Add note";
       showKey(launcherKey, on && toggle ? toggle.label : "");
       launcherKey.classList.toggle("long", launcherKey.textContent.length > 11);
-      // (A standing bar has the toggle key under "+", on every platform; a key wider than the column asks it to be wider: `wide-key`.)
-      bar.classList.toggle("wide-key", launcherKey.textContent.length > 4);
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
       ADD_TOOLS.forEach(({ tool, label, key }, at) => {
@@ -631,8 +649,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         else made.removeAttribute("aria-keyshortcuts");
       });
       paintHistory();
-      // (A narrow bar wraps: the tips change its rows, so the panels' places are worked out again.)
-      if (!growing) reclamp();
       // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
       const undoKeys = "Control+Z Meta+Z";
       const redoKeys = `Control+Shift+Z Meta+Shift+Z${isApple(win) ? "" : " Control+Y"}`;
@@ -649,6 +665,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       showKey(doneKey, on ? "esc" : "");
       if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
       else done.removeAttribute("aria-keyshortcuts");
+      // (A narrow bar wraps, and a standing one is as wide as its letters: the tips change its size, so the panels' places are worked out again.)
+      if (!growing) reclamp();
     },
     focusTool(tool) {
       tools.find((made) => made.dataset.tool === tool)?.focus({ preventScroll: true });

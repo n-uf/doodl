@@ -82,7 +82,9 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  * - a site with `keys: false` has no tips to make room for: its bar is 44 px high (`.no-keys`), and its upright column
  *   has nothing beside the icons; the person's own switch keeps the 56 px, so flipping it moves nothing;
  * - standing at a side edge (`.up`, see `UPRIGHT`) the captions of the adding column are beside the icons, those of the
- *   idle column under their buttons (so the column stays narrow), and a long toggle key widens the column (`.wide-key`);
+ *   idle column under their buttons (so the column stays narrow), and the column is as wide as its letters
+ *   are (dock.ts `fit` sets the group's `min-width` from the measured letters: the font and the platform's key labels
+ *   differ), with no room kept for them on a touch-only device;
  * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
  *   even when it was moved) and wraps; with a pointer its rows are the same with the tips on or off (30 px buttons,
  *   room for a caption under each row), so flipping the switch moves nothing.
@@ -113,7 +115,7 @@ const KEY_TIPS = `.dock .key{display:none}
  * - the key tips (`.key`) of the adding bar go beside the icon (to its right: the bar is as wide as an icon and a few
  *   glyphs) and not under it, which would make the column much taller; with the shortcuts off the space for them is not
  *   kept (`.keys` is on the bar only while they are on). The idle bar has one tip, the toggle key under "+", on every
- *   platform, so its column is as narrow as an icon (`.wide-key`: a key wider than that, "Alt+Shift+D", widens it); "esc"
+ *   platform, so its column is as narrow as an icon (a key wider than that, "Alt+Shift+D", widens it); "esc"
  *   is under Done;
  * - the AI + arrow split button stands up too: the copy button above its arrow, joined (the arrow points to the middle of
  *   the page, where the menu opens: `data-side`), the count badge and the amber dot stay on the list button;
@@ -122,19 +124,20 @@ const KEY_TIPS = `.dock .key{display:none}
  */
 const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none}
 .dock.up .group,.dock.up.keys .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;height:auto;padding:0}
-.dock.up.keys .adding{align-items:flex-start;min-width:78px}
-.dock.up.wide-key .idle{min-width:66px}
 .dock.up .grip,.dock.up.keys .grip{width:auto;height:16px;align-self:stretch}
 .dock.up .grip svg{transform:rotate(90deg)}
 .dock.up .group button:not(.swatch),.dock.up.keys .group button:not(.swatch){height:36px}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
 .dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
-.dock.up.keys .swatch{margin-left:10px}
 .dock.up .done{align-self:stretch;width:auto}
 .dock.up .key{left:calc(100% + 4px);top:50%;transform:translateY(-50%)}
 .dock.up .swatch .key{left:calc(100% + 14px);top:50%}
 .dock.up .done .key,.dock.up .launcher .key{top:calc(100% + 4px);left:50%;transform:translateX(-50%)}
+@media not all and (hover:none) and (pointer:coarse){
+.dock.up.keys .adding{align-items:flex-start}
+.dock.up.keys .swatch{margin-left:10px}
 .dock.up.keys .done,.dock.up.keys .launcher{margin-bottom:16px}
+}
 .dock.up .split{flex-direction:column;align-items:stretch;width:36px}
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0;border-radius:8px 8px 0 0}
 .dock.up .split .handoff{width:36px;height:24px;border-radius:0 0 8px 8px}
