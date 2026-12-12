@@ -27,7 +27,8 @@ function setup() {
   /** The ids of the notes the person is typing in. */
   const typing = new Set<string>();
   const panels: (() => void)[] = [];
-  const unstyle = vi.fn();
+  const pointers = { show: vi.fn(), destroy: vi.fn() };
+  const unwatch = vi.fn();
   const deps: AddonsDeps = {
     win,
     fragment: { name: "one", payload: "xyz" },
@@ -44,9 +45,9 @@ function setup() {
       panels.push(close);
       return { close };
     },
-    addStyles: () => unstyle,
-    makeLayer: () => ({ remove: vi.fn() }) as unknown as HTMLElement,
-    points: { at: () => undefined, find: () => undefined },
+    findPlace: () => undefined,
+    watchPointer: vi.fn(() => unwatch),
+    makePointers: vi.fn(() => pointers),
     notify: vi.fn(),
     copy: async () => true,
   };
@@ -57,7 +58,7 @@ function setup() {
     const off = addons.use({ name, setup: (given) => void ((host = given), given.onNotes((change) => heard.push(change))) });
     return { host, heard, off };
   };
-  return { addons, deps, listeners, merged, typing, panels, unstyle, use, set: (next: Note[]) => void (notes = next), get: () => notes };
+  return { addons, deps, listeners, merged, typing, panels, pointers, unwatch, use, set: (next: Note[]) => void (notes = next), get: () => notes };
 }
 
 describe("createAddons", () => {
@@ -233,20 +234,28 @@ describe("readNote", () => {
 });
 
 describe("what an add-on shows", () => {
-  it("goes with it: the button, the styles and the panel that is still open", () => {
-    const { deps, panels, unstyle, use } = setup();
+  it("goes with it: the button, the pointers and the panel that is still open", () => {
+    const { deps, panels, pointers, unwatch, use } = setup();
     const { host, off } = use("one");
     host.setButton({ label: "Live", run: () => undefined });
     expect(deps.setButtons).toHaveBeenLastCalledWith([expect.objectContaining({ name: "one", label: "Live" })]);
-    host.addStyles(".x{}");
     const onClose = vi.fn();
-    host.openPanel({ title: "First", body: {} as HTMLElement, onClose }).close();
-    host.openPanel({ title: "Second", body: {} as HTMLElement });
+    host.openPanel({ title: "First", content: {} as HTMLElement, onClose }).close();
+    host.openPanel({ title: "Second", content: {} as HTMLElement });
+    // Nothing is listened to or made before it is asked for.
+    host.showPointers([]);
+    expect(deps.makePointers).not.toHaveBeenCalled();
+    expect(deps.watchPointer).not.toHaveBeenCalled();
+    host.showPointers([{ id: "a", at: "0/0//", label: "Ann", color: "#112233" }]);
+    host.onPointer(() => undefined);
     off();
+    host.showPointers([{ id: "a", at: "0/0//", label: "Ann", color: "#112233" }]);
+    expect(pointers.show).toHaveBeenCalledOnce();
+    expect(pointers.destroy).toHaveBeenCalledOnce();
+    expect(unwatch).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
     expect(panels[0]).toHaveBeenCalledOnce();
     expect(panels[1]).toHaveBeenCalledOnce();
-    expect(unstyle).toHaveBeenCalledOnce();
     expect(deps.setButtons).toHaveBeenLastCalledWith([]);
   });
 });
