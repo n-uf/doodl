@@ -86,15 +86,15 @@ export interface AddonHost {
    * The payload of a link made for this add-on, `<page>#doodl-<name>=<payload>`, if the page was opened with one. The
    * overlay has taken it off the address already.
    */
-  readonly fragment: string | undefined;
+  readonly linkPayload: string | undefined;
   /** The path whose notes are shown (a single-page app has many). */
   path(): string;
   /** The person's own notes of that path, in order. */
   getNotes(): Note[];
   /**
    * Put in notes from elsewhere: a known id is replaced, a new one is added in the order of `createdAt`. What the person is
-   * typing wins: a note they type in is not taken away, and what they typed is saved over a new comment. `onNotes` then
-   * tells the add-on of that note, as a change of the person's.
+   * typing wins: a note they type in is not taken away, and what they typed and is not saved yet is saved over a new
+   * comment. `onNotes` then tells the add-on of that note, as a change of the person's.
    */
   applyNotes(change: { put?: readonly unknown[]; remove?: readonly string[] }): void;
   /** The notes changed, by the person or by another add-on. */
@@ -254,10 +254,17 @@ export function createAddons(deps: AddonsDeps): Addons {
   const waiting: (() => void)[] = [];
   // (The main button only: it is what drags a mark, and after a context menu the browser may never tell of a release.)
   const press = (event: Event): void => {
-    if ((event as PointerEvent).button === 0) pressed = true;
+    if ((event as PointerEvent).button !== 0) return;
+    pressed = true;
+    win.addEventListener("pointermove", move, true);
+  };
+  // (A release outside the window, or in a frame of the page, may never be told: a pointer that moves with no button down is up.)
+  const move = (event: Event): void => {
+    if (!((event as PointerEvent).buttons & 1)) release();
   };
   const release = (): void => {
     pressed = false;
+    win.removeEventListener("pointermove", move, true);
     // (After the release is handled: what the press changed is told to the add-ons first.)
     if (waiting.length) win.setTimeout(() => pressed || waiting.splice(0).forEach((work) => work()), 0);
   };
@@ -265,6 +272,7 @@ export function createAddons(deps: AddonsDeps): Addons {
     const set = on ? "addEventListener" : "removeEventListener";
     win[set]("pointerdown", press, true);
     for (const type of ["pointerup", "pointercancel", "blur"]) win[set](type, release, true);
+    if (!on) release();
   };
 
   const syncButtons = (): void =>
@@ -300,7 +308,7 @@ export function createAddons(deps: AddonsDeps): Addons {
       const payload = fragment?.name === addon.name ? fragment.payload : undefined;
       if (payload !== undefined) fragment = undefined;
       const host: AddonHost = {
-        fragment: payload,
+        linkPayload: payload,
         path: deps.path,
         getNotes: () => [...deps.notes()],
         applyNotes({ put = [], remove = [] }) {
@@ -312,7 +320,12 @@ export function createAddons(deps: AddonsDeps): Addons {
           const stayed = deps.merge({ put: [...read.values()], remove: ids });
           changed(entry);
           if (stayed.length > 0) for (const tell of entry.notes) safely(entry.name, () => tell({ put: stayed, remove: [] }));
-          deps.tellSite();
+          // (The change is in. What the site does with it is not the add-on's to fail on.)
+          try {
+            deps.tellSite();
+          } catch (error) {
+            console.error("doodl-notes: the site's onChange failed.", error);
+          }
         },
         onNotes: (listener) => void entry.notes.push(listener),
         onPath: (listener) => void entry.paths.push(listener),
