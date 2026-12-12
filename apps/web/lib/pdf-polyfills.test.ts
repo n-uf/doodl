@@ -15,7 +15,10 @@ function realm(strip: boolean): any {
       `delete Promise.try; delete Promise.withResolvers; delete Math.sumPrecise; delete Uint8Array.fromBase64;
        delete Uint8Array.prototype.toBase64; delete Uint8Array.prototype.toHex;
        delete Map.prototype.getOrInsert; delete Map.prototype.getOrInsertComputed;
-       delete WeakMap.prototype.getOrInsert; delete WeakMap.prototype.getOrInsertComputed;`,
+       delete WeakMap.prototype.getOrInsert; delete WeakMap.prototype.getOrInsertComputed;
+       const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+       for (const name of ["map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some", "every", "find", "join", "constructor"]) delete IteratorPrototype[name];
+       delete globalThis.Iterator;`,
       ctx,
     );
     Object.defineProperty(TestURL, "parse", { value: undefined, configurable: true });
@@ -30,7 +33,8 @@ function realm(strip: boolean): any {
 
 const install = (ctx: any): void => {
   // the worker gets the polyfills as source text: the test installs them the same way
-  runInContext(`(${installPdfPolyfills.toString()})()`, ctx);
+  // (strict, as the module and the worker's module are)
+  runInContext(`"use strict"; (${installPdfPolyfills.toString()})()`, ctx);
 };
 
 /** The name of what `fn` throws: an error from another realm is not an instance of this realm's classes. */
@@ -64,6 +68,18 @@ describe("installPdfPolyfills (a realm without the built-ins)", () => {
       ["Uint8Array.prototype", "toBase64", 0],
       ["Uint8Array.prototype", "toHex", 0],
       ["ReadableStream.prototype", "values", 0],
+      ["Iterator", "from", 1],
+      ["Iterator.prototype", "map", 1],
+      ["Iterator.prototype", "filter", 1],
+      ["Iterator.prototype", "take", 1],
+      ["Iterator.prototype", "drop", 1],
+      ["Iterator.prototype", "flatMap", 1],
+      ["Iterator.prototype", "reduce", 1],
+      ["Iterator.prototype", "toArray", 0],
+      ["Iterator.prototype", "forEach", 1],
+      ["Iterator.prototype", "some", 1],
+      ["Iterator.prototype", "every", 1],
+      ["Iterator.prototype", "find", 1],
     ] as const) {
       const d = ev(`Object.getOwnPropertyDescriptor(${target === "URL" ? "globalThis.URL" : target}, "${name}")`);
       expect(d, `${target}.${name}`).toBeTruthy();
@@ -258,6 +274,142 @@ describe("installPdfPolyfills (a realm without the built-ins)", () => {
   });
 });
 
+/**
+ * Iterator and its helpers: each program runs in the stripped realm (the polyfills) and in this realm (the engine's own),
+ * and must answer the same, `log` included (it records what the source was asked: next, return).
+ */
+describe("Iterator and its helpers (a realm without them)", () => {
+  const SOURCE = `
+    class Src extends Iterator {
+      constructor(n, log) { super(); this.n = n; this.i = 0; this.log = log; }
+      next() { this.log.push("next"); return this.i < this.n ? { value: this.i++, done: false } : { value: undefined, done: true }; }
+      return() { this.log.push("return"); return {}; }
+    }
+    const attempt = (fn) => { try { return fn(); } catch (e) { return e.name; } };`;
+  const evs = (code: string): any => ev(`${SOURCE} ${code}`); // (the classes and `attempt` are block-scoped to one ev)
+  const mine = (body: string): unknown => JSON.parse(ev(`${SOURCE} JSON.stringify((() => { const log = []; ${body} })())`));
+  const engines = (body: string): unknown =>
+    JSON.parse((0, eval)(`(() => { ${SOURCE} return JSON.stringify((() => { const log = []; ${body} })()); })()`));
+  const same = (body: string): unknown => {
+    const polyfilled = mine(body);
+    expect(polyfilled, body).toEqual(engines(body));
+    return polyfilled;
+  };
+
+  test("the global is an abstract class, and its prototype is the one the built-in iterators inherit from", () => {
+    expect(ev(`typeof Iterator`)).toBe("function");
+    expect(thrown(() => ev(`new Iterator()`))).toBe("TypeError");
+    expect(thrown(() => ev(`Iterator()`))).toBe("TypeError");
+    expect(ev(`new (class extends Iterator {})() instanceof Iterator`)).toBe(true);
+    expect(ev(`new Map().values() instanceof Iterator && [].values() instanceof Iterator && new Set().keys() instanceof Iterator`)).toBe(true);
+    expect(ev(`Object.getPrototypeOf(Object.getPrototypeOf([].values())) === Iterator.prototype`)).toBe(true);
+    const d = ev(`Object.getOwnPropertyDescriptor(Iterator, "prototype")`);
+    expect([d.writable, d.enumerable, d.configurable]).toEqual([false, false, false]);
+  });
+
+  test("what pdf.js does as its file is evaluated lands on the real iterators", () => {
+    // (the same statement as in build/pdf.mjs and build/pdf.worker.mjs of 6.5.438)
+    expect(
+      ev(`if (typeof Iterator.prototype.join !== "function") {
+            Iterator.prototype.join = function (separator) { return [...this].join(separator); };
+          }
+          [new Map([[1, "a"], [2, "b"]]).values().join("-"), [1, 2, 3].values().join(","), new Set(["x"]).keys().join("")]`),
+    ).toEqual(["a-b", "1,2,3", "x"]);
+  });
+
+  test("the calls pdf.js 6.5.438 makes on a Map's or a Set's iterators", () => {
+    // pdf.js: `BasePdfManager.#handlers.values().find(h => !h.destroyed)`, `fieldObjects.allFields.values().some(...)`,
+    // `this.#storage.values().some(...)`, `this._rangeReaders.keys().find(...)`,
+    // `this.#textLayerSet.keys().filter(textLayer => textLayer.isConnected).toArray()`
+    expect(ev(`new Map([[1, { destroyed: true }], [2, { destroyed: false }]]).values().find((h) => !h.destroyed)`)).toEqual({ destroyed: false });
+    expect(ev(`new Map([["a", [{ actions: null }]], ["b", [{ actions: {} }]]]).values().some((f) => f.some((o) => o.actions !== null))`)).toBe(true);
+    expect(ev(`new Set([1, 2, 3]).keys().filter((x) => x % 2).toArray()`)).toEqual([1, 3]);
+    expect(ev(`new Map([[5, 1], [6, 2]]).keys().find((k) => k === 6)`)).toBe(6);
+  });
+
+  test("map, filter, take, drop and flatMap are lazy and answer as the engine's own", () => {
+    expect(same(`const out = new Src(10, log).map((x) => x * 2).filter((x) => x % 4 === 0).take(3).toArray(); return [out, log];`)).toEqual([
+      [0, 4, 8],
+      ["next", "next", "next", "next", "next", "return"], // (the fourth next() of toArray finds take(3) used up)
+    ]);
+    same(`const h = new Src(5, log).map((x) => x); return [log.length, h.next(), log.length];`); // nothing is read until the first next()
+    same(`return [new Src(6, log).drop(2).take(2).toArray(), log];`);
+    same(`return [new Src(3, log).drop(10).toArray(), log];`);
+    same(`return [new Src(4, log).flatMap((x) => [x, x + 10]).toArray(), log];`);
+    same(`return [new Src(3, log).flatMap((x) => new Src(x, []).map((y) => y + 1)).toArray(), log];`);
+    same(`return [new Src(3, log).map((x, i) => [x, i]).toArray(), log];`); // the index is the second argument
+    same(`return [new Src(3, log).filter((x, i) => i !== 1).toArray(), log];`);
+    same(`return [new Src(9, log).take(Infinity).toArray().length, log.length];`);
+    same(`return [new Src(9, log).take(0).toArray(), log];`); // take(0) closes the source without reading it
+    same(`const h = new Src(9, log).map((x) => x); h.next(); const r = h.return(); return [r, h.next(), log];`); // return() closes
+    same(`const h = new Src(9, log).map((x) => x); const r = h.return(); return [r, log];`); // ... also before the first next()
+    same(`const h = new Src(9, log).flatMap((x) => new Src(5, log)); h.next(); h.return(); return log;`); // the inner one first
+  });
+
+  test("the source is closed when a helper ends early, and when a callback throws", () => {
+    expect(same(`return [new Src(9, log).some((x) => x === 2), log];`)).toEqual([true, ["next", "next", "next", "return"]]);
+    same(`return [new Src(3, log).some((x) => x === 9), log];`); // exhausted: not closed
+    same(`return [new Src(9, log).every((x) => x < 2), log];`);
+    same(`return [new Src(3, log).every((x) => x < 9), log];`);
+    expect(same(`return [new Src(9, log).find((x) => x === 4), log.length, log[log.length - 1]];`)).toEqual([4, 6, "return"]);
+    same(`return [new Src(3, log).find((x) => x === 9), log];`);
+    same(`return [attempt(() => new Src(9, log).map(() => { throw new RangeError("x"); }).next()), log];`);
+    same(`return [attempt(() => new Src(9, log).filter(() => { throw new RangeError("x"); }).next()), log];`);
+    same(`return [attempt(() => new Src(9, log).some(() => { throw new RangeError("x"); })), log];`);
+    same(`return [attempt(() => new Src(9, log).forEach(() => { throw new RangeError("x"); })), log];`);
+    same(`return [attempt(() => new Src(9, log).reduce(() => { throw new RangeError("x"); }, 0)), log];`);
+    same(`return [attempt(() => new Src(9, log).flatMap(() => 1).next()), log];`); // not iterable: TypeError, closed
+    same(`return [attempt(() => new Src(9, log).flatMap(() => "ab").next()), log];`); // a string is refused
+    same(`const s = new Src(9, log); s.return = () => { throw new RangeError("from return"); }; return [attempt(() => s.some((x) => x === 1)), log];`);
+    same(`const s = new Src(9, log); s.return = () => 1; return [attempt(() => s.some((x) => x === 1)), log];`); // return must answer an object
+  });
+
+  test("toArray, forEach and reduce", () => {
+    same(`return [new Src(4, log).toArray(), log];`);
+    same(`const seen = []; const r = new Src(3, log).forEach((x, i) => seen.push([x, i])); return [r === undefined, seen, log];`);
+    expect(same(`return [new Src(4, log).reduce((a, x) => a + x), log];`)).toEqual([6, ["next", "next", "next", "next", "next"]]);
+    same(`return [new Src(4, log).reduce((a, x, i) => a + x * i, 10), log];`);
+    same(`return [attempt(() => new Src(0, log).reduce((a, x) => a + x)), log];`);
+    expect(evs(`new Src(0, []).reduce((a, x) => a + x, "start")`)).toBe("start");
+  });
+
+  test("what it refuses", () => {
+    for (const [call, error] of [
+      [`[].values().map(1)`, "TypeError"],
+      [`[].values().filter()`, "TypeError"],
+      [`[].values().some("x")`, "TypeError"],
+      [`[].values().reduce(1)`, "TypeError"],
+      [`[].values().take(-1)`, "RangeError"],
+      [`[].values().take(NaN)`, "RangeError"],
+      [`[].values().take()`, "RangeError"],
+      [`[].values().drop(-1)`, "RangeError"],
+      [`Iterator.prototype.map.call(1, (x) => x)`, "TypeError"],
+      [`Iterator.prototype.toArray.call(null)`, "TypeError"],
+      [`Iterator.from(1)`, "TypeError"],
+      [`Iterator.from(null)`, "TypeError"],
+    ] as const) {
+      expect(thrown(() => ev(call)), call).toBe(error);
+    }
+    // a helper is not reentrant
+    expect(evs(`let h; h = [1, 2].values().map(() => attempt(() => h.next())); h.next().value`)).toBe("TypeError");
+    expect(thrown(() => ev(`[].values().map((x) => x).next.call({})`))).toBe("TypeError");
+    expect(ev(`Object.prototype.toString.call([].values().map((x) => x))`)).toBe("[object Iterator Helper]");
+  });
+
+  test("Iterator.from", () => {
+    expect(ev(`Iterator.from([1, 2, 3]).map((x) => x + 1).toArray()`)).toEqual([2, 3, 4]);
+    expect(ev(`Iterator.from("ab").toArray()`)).toEqual(["a", "b"]);
+    expect(ev(`const own = [1].values(); Iterator.from(own) === own`)).toBe(true); // already an Iterator: itself
+    // an object with only next() is wrapped, and the wrapper closes it through return()
+    expect(
+      ev(`const log = []; let i = 0;
+          const it = Iterator.from({ next() { return i < 3 ? { value: i++, done: false } : { done: true }; }, return() { log.push("return"); return {}; } });
+          [it instanceof Iterator, it.take(1).toArray(), log]`),
+    ).toEqual([true, [0], ["return"]]);
+    expect(ev(`Iterator.from({ next() { return { done: true }; } }).return()`)).toEqual({ value: undefined, done: true });
+  });
+});
+
 describe("a browser that has them", () => {
   test("nothing is replaced and nothing is needed", () => {
     const ctx = realm(false);
@@ -270,6 +422,11 @@ describe("a browser that has them", () => {
       "Uint8Array.prototype.toHex",
       "Map.prototype.getOrInsertComputed",
       "WeakMap.prototype.getOrInsertComputed",
+      "Iterator",
+      "Iterator.from",
+      "Iterator.prototype.map",
+      "Iterator.prototype.some",
+      "Iterator.prototype.toArray",
     ];
     const before = names.map((n) => runInContext(n, ctx));
     install(ctx);
