@@ -103,9 +103,12 @@ export interface DrawSessionOptions {
 }
 
 /**
- * The cursor of the canvas with the marks shown for editing (the core only sets one when the tool changes): the arrow
- * over empty page, `move` over a mark, the resize cursor of a handle of the selected mark; while a mark is moved it is
- * `grabbing`, and a resize keeps the handle's. (The pins are above the canvas, with the pointer of their own.)
+ * The cursor of the canvas with the marks shown for editing: the arrow over empty page (with `next`, the drawing tool's),
+ * `move` over a mark or inside the frame of the one in hand, the resize cursor of a handle of the selected mark; while a
+ * mark is moved it is `grabbing`, and a resize keeps the handle's. (The pins are above the canvas, with the pointer of
+ * their own.) The core writes the canvas's cursor too, over a handle or a selected mark, but never over one that was set
+ * since its own: this session writes at every pointer move, before the core reads it, so what stands is this one's, and
+ * where the core would write it is the same value.
  */
 export const CURSOR_EMPTY = "default";
 export const CURSOR_MARK = "move";
@@ -447,6 +450,16 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     if (event.button !== 0 || strokeActive || gesture || frameDrag || destroyed) return;
     if (editing()) reproject();
     last = { x: event.clientX, y: event.clientY };
+    // A Shift press on a mark toggles it in or out of the selection, as with Select. (A drawing tool that adjusts the selection
+    // never toggles it: the core's rule. The mark in hand with Pen, Box or Oval keeps the Select behaviour, so the press is ours.)
+    const toggled = event.shiftKey && editing() && doodl.getTool() !== "select" && handleAt(last) === null && doodl.getAllShapes().reverse().find((shape) => isPointInShape(last, shape));
+    if (toggled) {
+      const picked = doodl.getSelectedIds();
+      doodl.select(picked.includes(toggled.id) ? picked.filter((id) => id !== toggled.id) : [...picked, toggled.id]);
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
     const fresh = freshGrab(last, event.shiftKey);
     if (fresh) doodl.select([fresh.id]);
     else if (!frameGrabbed(last)) return;
