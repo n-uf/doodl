@@ -391,6 +391,14 @@ export class PageView {
   private _onDragPreview: (() => void) | undefined;
   /** Where the pointer was at the latest press, move or hover (page units). */
   private _lastPoint: Point = { x: 0, y: 0 };
+  /** The edited polygon's points as last seen (see `_noteVertexPoints`). */
+  private _polyKey: string | null = null;
+  /**
+   * The edited polygon's points changed under a pointer that has not moved since: a Delete
+   * with no vertex under the pointer is used up. Ends with a pointer move, a press or a
+   * change of selection.
+   */
+  private _hoverStale = false;
   /**
    * The kind of the drag a host change settled while the pointer is still down:
    * the next move begins a new gesture of this kind (see `_resumeDrag`).
@@ -523,9 +531,13 @@ export class PageView {
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),
       // vertex editing is for one selected polygon of this page, while this is the active
       // page: it ends with any of the three
-      doc.on("selectionChange", () => this._leaveStaleVertexEditing()),
-      doc.on("shapesChange", () => {
+      doc.on("selectionChange", () => {
+        this._hoverStale = false;
         this._leaveStaleVertexEditing();
+      }),
+      doc.on("shapesChange", (_pid, _shapes, meta) => {
+        this._leaveStaleVertexEditing();
+        this._noteVertexPoints(meta.origin);
         this._refreshVertexHover();
       }),
       doc.on("activePageChange", () => this._leaveStaleVertexEditing()),
@@ -1018,7 +1030,32 @@ export class PageView {
       return;
     }
     select.exitVertexEdit();
+    this._polyKey = null;
+    this._hoverStale = false;
     this._invalidate();
+  }
+
+  /** The edited polygon's points as a string, or null when no polygon of this page is in vertex editing. */
+  private _vertexPointsKey(): string | null {
+    const select = this._select();
+    const edit = select.getVertexEditState();
+    if (!select.isVertexEditing() || !edit) return null;
+    const shape = this.document.getPageShapes(this.pageId).find((s) => s.id === edit.shapeId);
+    return shape ? JSON.stringify((shape as unknown as { points?: unknown }).points ?? null) : null;
+  }
+
+  /**
+   * The marks of the page changed: when the edited polygon's points changed by something
+   * other than the person's own commit (an undo, a redo, a host sync, a settled drag), they
+   * changed under a pointer that has not moved, so the next Delete with no vertex under it
+   * is used up (`handleKey`), until the pointer moves, a press or the selection changes.
+   * The person's own commits (a vertex drag, a vertex delete) leave the pointer on what they
+   * made, so they raise no guard.
+   */
+  private _noteVertexPoints(origin: string): void {
+    const before = this._polyKey;
+    const now = (this._polyKey = this._vertexPointsKey());
+    if (before !== null && now !== null && before !== now && origin !== "user") this._hoverStale = true;
   }
 
   /**
@@ -1026,7 +1063,8 @@ export class PageView {
    * polygon is in vertex editing: the vertex and edge the pointer was over were read from
    * the points before, so a Delete would take a vertex that is not under it (or none that
    * exists). Read them again at the pointer's last position. Never during a press or a
-   * vertex drag: a settled drag is resumed by `resumeDrag`, and no commit happens in one.
+   * vertex drag: a settled drag is resumed by `resumeDrag`, and no commit happens in one;
+   * the end of a press that settled one reads them again (`_onEnd`, `_dropPress`).
    */
   private _refreshVertexHover(): void {
     const select = this._select();
@@ -1206,7 +1244,9 @@ export class PageView {
    * in vertex editing never falls back to the document's delete: once the hovered
    * vertex is gone, the repeats find none and are used up here (true, nothing done),
    * so holding the key takes vertices and never the whole polygon. A single press with
-   * no vertex to take stays the document's (false).
+   * no vertex to take stays the document's (false), except while the polygon's points
+   * changed under a pointer that has not moved (an undo, a redo, a host sync): then it
+   * is used up too, until the pointer moves, a press or the selection changes.
    */
   handleKey(key: string, modifiers: DrawModifiers, repeat = false): boolean {
     if (this.document.readOnly) return false;
@@ -1219,7 +1259,7 @@ export class PageView {
         this._invalidate();
         return true;
       }
-      return repeat && (key === "Delete" || key === "Backspace");
+      return (repeat || this._hoverStale) && (key === "Delete" || key === "Backspace");
     }
     const pid = this.pageId;
     this.document.transact(
@@ -1272,6 +1312,7 @@ export class PageView {
     // A release that never came leaves its press open: it ends here
     if (this._pressed) this._onEnd();
     this._lastPoint = point;
+    this._hoverStale = false;
     const doc = this.document;
     const tool = this._toolNow();
     const controller = this._controllers[tool];
@@ -1490,6 +1531,7 @@ export class PageView {
     const tool = this._pressTool;
     const controller = this._controllers[tool];
     if (!controller) return;
+    this._hoverStale = false;
     if (this._resume !== null && !this._resumeDrag()) {
       this._lastPoint = point;
       return;
@@ -1536,6 +1578,7 @@ export class PageView {
     this._pressed = false;
     this._pressTool = null;
     this._mouse.cancel();
+    this._refreshVertexHover();
     this._invalidate();
   }
 
@@ -1563,6 +1606,8 @@ export class PageView {
 
     if (tool === "select") {
       this._commitSelectGesture(action.updateShapes);
+      // a host sync settled a vertex drag and the release commits nothing: the hover is of the old points
+      this._refreshVertexHover();
       return;
     }
     this._applyDraw(action);
@@ -1603,6 +1648,7 @@ export class PageView {
 
   private _onHover(point: Point, mods: DrawModifiers): void {
     this._lastPoint = point;
+    this._hoverStale = false;
     const tool = this._toolNow();
     const controller = this._controllers[tool];
     if (!controller) return;
@@ -1623,7 +1669,9 @@ export class PageView {
     if (!controller?.onDblClick) return;
     const action = controller.onDblClick(point, mods, this._context());
     if (tool === "select") {
+      this._hoverStale = false;
       if (action.setSelection) this.document.select(action.setSelection, { origin: "user" });
+      this._polyKey = this._vertexPointsKey();
       this._invalidate();
       return;
     }
