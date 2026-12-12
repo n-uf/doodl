@@ -113,7 +113,11 @@ describe("handleKey: Delete", () => {
     expect(one.view.handleKey("Delete", MODS, true)).toBe(true);
     expect(points(doc, "1")).toBe(3);
     expect(doc.getPageShapes("1")).toHaveLength(1);
-    // one more single press with nothing to take is the document's (the binder deletes the selection)
+    // the vertex's own removal changed the points under a pointer that has not moved: a single press is used up too
+    expect(one.view.handleKey("Delete", MODS)).toBe(true);
+    expect(points(doc, "1")).toBe(3);
+    // once the pointer moves, one more single press with nothing to take is the document's (the binder deletes the selection)
+    hover(one.canvas, 60, 55);
     expect(one.view.handleKey("Delete", MODS)).toBe(false);
   });
 

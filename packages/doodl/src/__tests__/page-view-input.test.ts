@@ -270,6 +270,26 @@ describe("touch and pen come through pointer events, when touch is on", () => {
     expect(pts().at(-1)).toEqual({ x: 120, y: 20 });
   });
 
+  it("the same on a second undo in a row, and when the finger slid a pixel during each tap", () => {
+    const { doc, view, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
+    const pts = (): Array<{ x: number; y: number }> =>
+      ((view as unknown as { _preview: { points: Array<{ x: number; y: number }> } | null })._preview?.points ?? []);
+    const tap = (x: number, y: number): void => {
+      canvas.dispatchEvent(pointerEvent("pointerdown", x, y));
+      window.dispatchEvent(pointerEvent("pointermove", x + 1, y + 1)); // real fingers slide a little
+      window.dispatchEvent(pointerEvent("pointerup", x + 1, y + 1));
+    };
+    tap(20, 20);
+    tap(120, 20);
+    tap(120, 90);
+    tap(20, 90);
+    expect(doc.undo()).toBe(true);
+    expect(pts().at(-1)).toEqual({ x: 120, y: 90 });
+    expect(doc.undo()).toBe(true);
+    expect(pts().at(-1)).toEqual({ x: 120, y: 20 });
+    expect(pts().some((p) => p.x >= 119 && p.y >= 89)).toBe(false);
+  });
+
   it("an undo of a mouse polygon's click keeps the preview going to the resting pointer", () => {
     const { doc, view, canvas } = mountView({ doc: { tool: "polygon" }, size: { width: 200, height: 120 } });
     const pts = (): Array<{ x: number; y: number }> =>
