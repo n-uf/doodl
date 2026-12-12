@@ -683,25 +683,32 @@ S2, handles and cursor:
 10. **The hover cursor lives in the page view** (facts addendum 1), under Select too: a handle's resize cursor
     (`getHandleCursor`), which stays for the whole of a resize; `move` over a selected, editable mark and `grabbing`
     from the press to the release of a move (the hub's ruling of round 2, as doodl-notes does it, in place of the
-    addendum's "during an adjust"); else the tool's cursor. While a drawing is under way, in vertex editing and in read-only it is the tool's (as before). The test runs only with a selection on the
-    page and a tool that adjusts; it goes through the spatial index, and `hitTest` no longer filters the page's marks
-    before it knows the point is near one.
+    addendum's "during an adjust"); else the tool's cursor. While a drawing is under way, in vertex editing and in
+    read-only it is the tool's (as before). The test runs only with a selection on the page and a tool that adjusts; it
+    goes through the spatial index, and `hitTest` no longer filters the page's marks before it knows the point is near
+    one.
 11. The cursor is written only when it changes, so a cursor a host set under Select stays until the view has another
     one to show. A tool change still writes the tool's own cursor at once, whatever is under the pointer (doodl-notes
     reads the canvas cursor right after `setTool`); the next move refines it. It is updated at a press, a release, a
     hover and with every redraw the page asks for, so it follows a still pointer too: a host's change or an undo that
     moves, locks or removes the mark (during its drag as well), a selection or read-only change, the setter, a new
     scale or size. A new scale takes the pointer to be where it was on the canvas. A pointer that was never on the
-    canvas is over nothing. `destroy()` gives the canvas back the cursor it had before the view first wrote one.
+    canvas is over nothing. `destroy()` gives the canvas back the cursor it had before the view first wrote one,
+    unless the host set another since the view's last write (compared as the canvas reads it back: Chromium rewrites
+    Pen's `url()`).
 12. `SelectController.grabsPoint` returns the handle it lands on (`HandlePosition`), `true` for a body, `false`: one test
     for the press, the cursor and touch. The old class reads it as a boolean (`!!`, +2 B).
+    `SelectController` is exported, so its published type widens from `boolean` (changelog line below).
+
+For stage 6b: `RenderStateProvider`, an exported type, has an optional `paintSelection` for the common frame. It is
+marked `@internal`, but the build has no `stripInternal`, so it shows in the `.d.ts`: hide it or keep it there.
 
 Sizes (pako level 9, as `api-report.mjs`): createDoodl (old class) 33,485 → 33,497 B (budget 33,500; the handle flag is
 paid for by the painter's use of `getHandlePositions` and the context spread, the hook for the common frame by the
 driver's selection loop, which goes over the marks it already chose to draw). Measured as if flipped (the facade as
-`createDoodl`): 47,077 → 47,557 B, +480 B: S1 +175, S2 +95, then round 2: the cursor fixes +89, the list on the
-document with its filter and copies +24, the common frame +97. That is 130 B over the brief's limit of +350, reported
-to the hub. render-only unchanged (10,241 B).
+`createDoodl`): 47,077 → 47,585 B, +508 B: S1 +175, S2 +95, then round 2: the cursor fixes +112, the list on the
+document with its filter, copies and freeze +29, the common frame +97. That is 158 B over the brief's limit of +350,
+reported to the hub. render-only unchanged (10,241 B).
 
 Real input (mouse, finger, the painted handle) is tested in Chromium by
 `packages/doodl-react/src/__browser__/selection-adjusting-tools.browser.test.ts`.
@@ -719,6 +726,8 @@ Changelog lines (for stage 10's "behaviour changes first"; visible at 6b):
   of eight on each mark. There are none when a selected mark can't be edited.
 - The cursor shows what a press would do, with Select too: a handle's resize cursor over a handle and while it is
   dragged, `move` over a selected mark that can be moved, `grabbing` while it is moved. `destroy()` gives the canvas
-  its own cursor back.
+  its own cursor back, unless the host set another meanwhile.
+- `SelectController.grabsPoint()` returns the resize handle at the point (a `HandlePosition`), `true` on a selected
+  mark that can be moved, else `false`; it returned a boolean. Test it for truth, not with `=== true`.
 - While a polygon is being drawn, the selection shows no handles (every press adds a point).
 - New: `selectionAdjustingTools`, `getSelectionAdjustingTools()`, `setSelectionAdjustingTools()`, type `CanvasDrawTool`.
