@@ -16,6 +16,8 @@ export interface DockSpot {
   corner: Corner;
   dx: number;
   dy: number;
+  /** True when the person stood the bar up at a side edge (it lies flat again when it does not fit the window); absent for flat, and for a place stored before the bar could stand. */
+  up?: true;
 }
 
 /** A corner name as a value of `data-position` or of the option: anything else is not one. */
@@ -36,10 +38,10 @@ export interface Settings {
 
 function readSpot(value: unknown): DockSpot | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { corner, dx, dy } = value as Record<string, unknown>;
+  const { corner, dx, dy, up } = value as Record<string, unknown>;
   const c = asCorner(corner);
   const sane = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100_000;
-  return c && sane(dx) && sane(dy) ? { corner: c, dx, dy } : undefined;
+  return c && sane(dx) && sane(dy) ? { corner: c, dx, dy, ...(up === true ? { up: true as const } : {}) } : undefined;
 }
 
 export function loadSettings(win: Window): Settings {
