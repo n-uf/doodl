@@ -23,19 +23,46 @@ const toText = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)
 
 export const random = (bytes: number): string => toText(crypto.getRandomValues(new Uint8Array(bytes)));
 
-/**
- * A new room, and the secret of who made it. The room's name is a hash of the secret, so whoever shows the secret has
- * made the room: it proves, once, that the host asks the others to move to another one (how someone is removed).
- */
+const toBytes = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (letter) => letter.charCodeAt(0));
+
+/** What only the host can say. `by` is their public key, and the room's name is a hash of it: so it is checked against the link alone. */
+export interface Signed {
+  by: string;
+  sign: string;
+}
+const CURVE = { name: "ECDSA", namedCurve: "P-256" };
+const SIGN = { name: "ECDSA", hash: "SHA-256" };
+const spell = (room: RoomKey, words: readonly string[]): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify(["doodl-notes-live", room.id, ...words]));
+async function roomOf(by: string): Promise<string> {
+  return toText(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(by))).slice(0, 16));
+}
+
+/** A new room, and the secret of who made it: with it they sign what only the host may say there. */
 export async function makeRoom(): Promise<{ key: RoomKey; secret: string }> {
-  const secret = random(32);
-  return { key: { id: await roomOf(secret), key: random(32) }, secret };
+  const { publicKey, privateKey } = await crypto.subtle.generateKey(CURVE, true, ["sign", "verify"]);
+  const by = toText(new Uint8Array(await crypto.subtle.exportKey("raw", publicKey)));
+  const own = toText(new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey)));
+  return { key: { id: await roomOf(by), key: random(32) }, secret: `${by}.${own}` };
 }
-async function roomOf(secret: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  return toText(new Uint8Array(hash).slice(0, 16));
+
+/** Say `words` in this room as its host. (The room is part of it, and it has no host's words left after a removal: nothing can be said again elsewhere.) */
+export async function signAs(secret: string, room: RoomKey, words: readonly string[]): Promise<Signed> {
+  const [by = "", own = ""] = secret.split(".");
+  const key = await crypto.subtle.importKey("pkcs8", toBytes(own), CURVE, false, ["sign"]);
+  return { by, sign: toText(new Uint8Array(await crypto.subtle.sign(SIGN, key, spell(room, words)))) };
 }
-export const madeRoom = async (secret: unknown, { id }: RoomKey): Promise<boolean> => typeof secret === "string" && secret.length < 100 && (await roomOf(secret)) === id;
+/** Did the host of this room say it? */
+export async function saidByHost(signed: unknown, room: RoomKey, words: readonly string[]): Promise<boolean> {
+  const { by, sign } = (signed ?? {}) as Record<string, unknown>;
+  if (typeof by !== "string" || typeof sign !== "string" || by.length > 200 || sign.length > 200) return false;
+  try {
+    if ((await roomOf(by)) !== room.id) return false;
+    const key = await crypto.subtle.importKey("raw", toBytes(by), CURVE, false, ["verify"]);
+    return await crypto.subtle.verify(SIGN, key, toBytes(sign), spell(room, words));
+  } catch {
+    return false;
+  }
+}
 
 /** A link's payload: the room, its key, and who sends it (so the invitation can say so before anything connects). */
 export function writeInvite({ id, key }: RoomKey, from: string): string {
@@ -47,8 +74,7 @@ export function readInvite(payload: string | undefined): { key: RoomKey; from: s
   if (!found) return undefined;
   let from = "";
   try {
-    const packed = atob((found[3] ?? "").replace(/-/g, "+").replace(/_/g, "/"));
-    from = new TextDecoder().decode(Uint8Array.from(packed, (letter) => letter.charCodeAt(0)));
+    from = new TextDecoder().decode(toBytes(found[3] ?? ""));
   } catch {
     // The name is lost; the link still works.
   }
