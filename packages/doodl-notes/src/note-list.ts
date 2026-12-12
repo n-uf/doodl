@@ -76,10 +76,30 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
   list.setAttribute("role", "dialog");
   list.setAttribute("aria-label", "Notes");
 
-  const render = ({ notes, stateOf, deletable, unsupported }: NoteListData): void => {
+  /** What the rows are made of but their words and dots: when only those change, the rows are kept (a click under the pointer is not lost). */
+  let shape = "";
+  let words: Array<{ dot: HTMLElement; snip: HTMLElement }> = [];
+  const shapeOf = ({ notes, stateOf, deletable, unsupported }: NoteListData): string =>
+    JSON.stringify([notes.map((note) => [note.id, stateOf(note) ?? null, deletable(note)]), unsupported]);
+  const snippet = (note: Note): string => (note.comment.trim() === "" ? "(no comment)" : note.comment);
+  /** The rows stay, with the notes' new words and colours. */
+  const retouch = (notes: readonly Note[]): void => {
+    notes.forEach((note, index) => {
+      const mine = words[index]!;
+      mine.dot.style.setProperty("--c", colorOf(note));
+      if (mine.snip.textContent !== snippet(note)) mine.snip.textContent = snippet(note);
+    });
+  };
+
+  const render = (data: NoteListData): void => {
+    const { notes, stateOf, deletable, unsupported } = data;
+    shape = shapeOf(data);
+    words = [];
     rows = notes.map((note, index) => {
       const dot = el<HTMLElement>(doc, "i", { className: "dot" });
       dot.style.setProperty("--c", colorOf(note));
+      const snip = el(doc, "span", { className: "snip", textContent: snippet(note) });
+      words.push({ dot, snip });
       const state = stateOf(note);
       const pick = el<HTMLButtonElement>(
         doc,
@@ -87,7 +107,7 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
         { type: "button", className: "quiet pick", onclick: () => onPick(note.id) },
         dot,
         el(doc, "b", { textContent: String(index + 1) }),
-        el(doc, "span", { className: "snip", textContent: note.comment.trim() === "" ? "(no comment)" : note.comment }),
+        snip,
         ...(state ? [el(doc, "span", { className: "muted", textContent: state })] : []),
       );
       const trash = deletable(note)
@@ -117,6 +137,8 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
     },
     clamp: move.clamp,
     update(data) {
+      // Only words and colours changed (a comment typed): the rows stay, with the focus and the pointer on them.
+      if (shapeOf(data) === shape) return retouch(data.notes);
       // The row that has the focus is found again by its place, so a list that changes under the keyboard keeps it: a
       // row whose note was deleted is replaced by the next one (the one before, when it was the last), and from a
       // trash button the focus goes to the trash button of that row (so Enter again deletes the next note).
