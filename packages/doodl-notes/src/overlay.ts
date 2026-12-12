@@ -396,20 +396,24 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       const changed = [...next].join() !== [...states].join();
       states = next;
       syncNotesButton();
-      if (changed) refreshList();
+      if (changed) {
+        refreshList();
+        refreshStatus();
+      }
     },
     // A pin opens its note's box: from rest or from Highlight (the session ends), or beside the mark selected with Select
-    // (the session goes on). Selecting a mark never does.
+    // (the session goes on). Selecting a mark never does. With a drawing tool a click on a pin does nothing (it is dragged, not opened).
     (id) => {
       if (state === "drawing" && tool === "select") return openMarkBox(id);
+      if (adding && tool !== "highlight" && tool !== "select") return;
       // The box of a new note is open (with Highlight the pins stay live): it closes, the note stays, and this note opens, as at rest.
       if (state === "commenting" && adding && commentField && writing !== id) closeBox(stop);
       openNote(id, layer.badge(id));
     },
     {
-      // Only the person's own notes (not a share link's read-only ones), and only from rest.
+      // Only the person's own notes (not a share link's read-only ones), at rest and while notes are added, with any tool.
       own: (id) => notes.some((item) => item.id === id),
-      can: (id) => (state === "idle" || state === "viewing" || state === "highlighting") && notes.some((item) => item.id === id),
+      can: (id) => state !== "importing" && notes.some((item) => item.id === id),
       set(id, pin) {
         change(
           id,
@@ -669,6 +673,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   function closeSession(): void {
     // (The tool and the colours chosen stay chosen for the next note: `tool` and `colors` outlive the session.)
     closeSelCard();
+    layer.setHand(undefined);
     session?.destroy();
     session = undefined;
     // The notes layer draws every mark again.
@@ -810,8 +815,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       note,
       number: shownNotes().indexOf(note) + 1,
       readOnly: !own,
-      near: () => layer.badge(id)?.getBoundingClientRect(),
-      // The open list keeps its place, and the box is put beside the pin, not on it.
+      // Beside the whole mark and its pin (below it, or above), so the box never covers the mark that is in hand; it follows
+      // the mark when that moves, and a place the person dragged the box to is kept.
+      near: () => layer.box(id),
+      // The open list keeps its place, and the box is put beside the mark, not on the list.
       avoid: () => listPanel?.rect(),
       ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
       ...noteViewActions(id),
@@ -820,6 +827,27 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     });
     viewerId = id;
     layer.setLabels(textOn, hiddenText());
+    if (own) takeInHand(id);
+  }
+
+  /**
+   * An open note has its mark in hand: the draw session shows it selected (frame and handles), so it can be dragged (the whole
+   * note moves) or resized, and the note's box and pin follow. The session's canvas takes presses only on that mark and its
+   * handles (`page`): every other press is the page's, and closes the note. A highlight has no mark to hold.
+   */
+  function takeInHand(id: string): void {
+    const note = notes.find((item) => item.id === id);
+    if (!note || note.kind !== "drawing" || note.shapes.length === 0 || state !== "viewing") return;
+    openSession("select");
+    loadMarks([id]);
+    session!.setOffMark("page");
+    layer.setHand(id);
+  }
+
+  /** The note's status beside its number (not found, page changed here) as it is now, in the boxes that are open. */
+  function refreshStatus(): void {
+    if (viewer && viewerId !== undefined) viewer.setStatus(stateText(viewerId, notes.some((item) => item.id === viewerId)));
+    if (selCard && selCardId !== undefined) selCard.setStatus(stateText(selCardId, true));
   }
 
   /** What an open note's box does with its comment and its colour (the box of a mark selected with Select does the same). */
@@ -1130,6 +1158,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       onEdit: editMarks,
       onSelect: markSelected,
       onOutside: pressedOutside,
+      // The mark in hand is grabbed anywhere inside its frame, except with Pen or Highlight, which always draw.
+      frameGrab: () => state === "viewing" || tool === "select" || tool === "rect" || tool === "ellipse",
       reproject() {
         if (!session) return undefined;
         const shapes = marksOf(markedNotes());
@@ -1513,9 +1543,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** The id of a note from the id of one of the marks shown (`<note id>#<n>`). */
   const noteIdOf = (shapeId: string): string => shapeId.slice(0, shapeId.lastIndexOf("#"));
 
-  /** The notes whose marks the draw session shows: the one being written, or with Select the drawings of this page. */
-  const markedNotes = (): Note[] =>
-    state === "commenting" && written() ? [written()!] : tool === "select" ? notes.filter((note) => note.kind === "drawing" && note.shapes.length > 0) : [];
+  /** The notes whose marks the draw session shows: the one being written, with Select the drawings of this page, or at rest the open note (its mark is in hand). */
+  const markedNotes = (): Note[] => {
+    if (state === "commenting" && written()) return [written()!];
+    if (adding && tool === "select") return notes.filter((note) => note.kind === "drawing" && note.shapes.length > 0);
+    const open = state === "viewing" ? notes.find((note) => note.id === viewerId) : undefined;
+    return open && open.kind === "drawing" && open.shapes.length > 0 ? [open] : [];
+  };
 
   /** These notes' marks where they are on the screen now, as the session wants them (their ids are the note's and the mark's number); the layer draws no mark that is shown here. */
   function marksOf(list: readonly Note[]): DrawShape[] {
@@ -1539,8 +1573,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
 
   /** The notes or their places changed: the marks shown are made again from the layer, the same ones selected (and the box of the selected one is kept up to date, or goes). */
   function reloadMarks(): void {
-    if (!session || !adding || !((state === "drawing" && tool === "select") || state === "commenting")) return;
-    loadMarks(session.selection().map(noteIdOf), false);
+    if (!session || !((adding && state === "drawing" && tool === "select") || (adding && state === "commenting") || state === "viewing")) return;
+    // (At rest the open note's mark is in hand: it stays selected, also when the selection was lost.)
+    const held = state === "viewing" ? (viewerId !== undefined ? [viewerId] : []) : session.selection().map(noteIdOf);
+    loadMarks(held, false);
     if (selCardId === undefined) return;
     const now = notes.find((note) => note.id === selCardId);
     // (A note with no mark, a highlight, has nothing to select: its box stays while it is open.)
@@ -1593,6 +1629,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       // Escape, with no edit open: the box goes, and the mark is deselected.
       onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
+      // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
+      onEditEnd: () => (syncKeys(), applyDeferredPath()),
     });
     layer.setLabels(textOn, hiddenText());
     syncKeys();
@@ -1617,6 +1655,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         layer.shift(id, { x: to.x - from.x, y: to.y - from.y });
         if (writing === id) commentField?.follow(to);
         if (selCardId === id) selCard?.place();
+        if (viewerId === id) viewer?.place();
         continue;
       }
       const note = notes.find((item) => item.id === id);
@@ -1653,6 +1692,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (box) commentField?.follow(box);
     }
     selCard?.place();
+    viewer?.place();
   }
 
   /** A note with its marks (viewport px) anchored on the page again: what they enclose or touch now. */
