@@ -18,6 +18,10 @@ PDF annotation components and hooks for React.
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf pdfjs-dist
 ```
 
+Two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with `pdfjs-dist` 5, and
+`react-pdf` 11 with `pdfjs-dist` 6. Install the same `pdfjs-dist` that your `react-pdf` pins (with
+pnpm, an `overrides` entry keeps one copy), as the worker version has to match the API version.
+
 Import browser-only components via dynamic import to avoid SSR issues.
 
 ## Styles
@@ -54,34 +58,46 @@ URL without mutating global state.
 
 The latest Chrome, Edge, Firefox and Safari, as for `react-pdf` and pdf.js.
 
-Without polyfills the floor is Safari and iOS 27. `pdfjs-dist` 5.7.284 (the
-non-legacy build, which the doodl studio uses through a package override) calls
-newer JavaScript built-ins without checking that they exist. On an older browser
-a PDF then fails to open, or its text layer stays empty. `react-pdf` 10.4 on its
-own installs `pdfjs-dist` 5.4.296, which has not been checked. The first Safari
-version with each built-in (from MDN's compatibility data, checked 2026-12-07;
-iOS has the same version numbers):
+Without polyfills the floor is Safari and iOS 26.2. `pdfjs-dist` 6.5.438 (the
+non-legacy build, which `react-pdf` 11.1 installs and the doodl studio uses)
+calls newer JavaScript built-ins without checking that they exist. On an older
+browser a PDF then fails to open. The table was read from the installed 6.5.438
+build (`build/pdf.mjs` and `build/pdf.worker.mjs`). It has not been run against
+5.x: `pdfjs-dist` 5.7.284 also called `Uint8Array.fromBase64`, `toBase64` and
+`toHex` and iterated a `ReadableStream` with `for await` (first in Safari 27) on
+the paths a page takes, and 6.5.438 does not, so the 5.x floor can be higher
+than this one; `react-pdf` 10.4 on its own installs `pdfjs-dist` 5.4.296, which
+has not been checked. The first Safari version with each built-in (from MDN's
+compatibility data, 8.1.13, checked 2026-12-12; iOS has the same version
+numbers):
 
 | Built-in                                                                | First Safari |
 | ----------------------------------------------------------------------- | ------------ |
 | `Promise.withResolvers`                                                 | 17.4         |
+| `Iterator` (the global of the iterator helpers; both files read `Iterator.prototype` when they load) | 18.4 |
 | `URL.parse`                                                             | 18.0         |
-| `Blob.prototype.bytes`, `Response.prototype.bytes`                      | 18.0         |
+| `Response.prototype.bytes` (fetching CMaps, fonts and wasm)             | 18.0         |
 | `Promise.try`                                                           | 18.2         |
-| `Uint8Array.fromBase64`, `toBase64`, `toHex`                            | 18.2         |
 | `Map` and `WeakMap` `getOrInsert`, `getOrInsertComputed`; `Math.sumPrecise` | 26.2     |
-| `ReadableStream` async iteration (`values()`, `Symbol.asyncIterator`)   | 27           |
 
 pdf.js also uses built-ins that it checks for itself (`Float16Array`,
-`ImageDecoder`) or reaches only for forms, annotation editing or a custom range
-transport (iterator helpers). They are not in the table, and neither are
-built-ins that Safari 17.4 already has (`AbortSignal.any`,
-`ArrayBuffer.prototype.transferToFixedLength`, `Set.prototype.intersection`).
+`ImageDecoder`, `Iterator.prototype.join`) or reaches only for forms, annotation
+editing, a custom range transport or a font it cannot load through the font
+API (`Uint8Array.prototype.toBase64`, `fromBase64`, `for await` over a
+`ReadableStream`, iterator helpers such as `.values().some()`). They are not in
+the table, and neither are built-ins that Safari 17.4 already has
+(`AbortSignal.any`, `ArrayBuffer.prototype.transferToFixedLength`).
+
+The page does not need `Blob.prototype.bytes` any more, nor `Uint8Array`
+base64 and hex methods or `ReadableStream` async iteration for opening a PDF and
+its text layer.
 
 An app that must run on an older Safari needs two things:
 
 1. Polyfill these built-ins on the page, each only where it is missing, before
-   pdf.js loads. Never replace a native one.
+   pdf.js loads. Never replace a native one. Safari before 18.4 has no global
+   `Iterator`, so that one has to be defined too (an object with a `prototype`;
+   pdf.js adds `join` itself). The doodl studio's polyfills do not cover it yet.
 2. Do the same in the pdf.js worker. A worker is a separate global, so the
    page's polyfills do not reach it. Point `GlobalWorkerOptions.workerSrc` at a
    small blob module that installs the polyfills and then imports the real
@@ -120,17 +136,17 @@ been checked.
 
 ### The legacy build
 
-`pdfjs-dist` 5.7 also ships a `legacy` build (`pdfjs-dist/legacy/build/pdf.mjs`
-and `pdf.worker.mjs`) that carries its own copies of most of these built-ins:
-`Promise.withResolvers`, `Promise.try`, `URL.parse`, the `Uint8Array` base64 and
-hex methods, `Blob` and `Response` `bytes`, the `Map` and `WeakMap` methods and
-`Math.sumPrecise`. It does not cover one, so you still polyfill it on the page
-and in the worker: `ReadableStream` async iteration (the page reads text with
-`for await`, so without it the text layer stays empty). pdf.js's FAQ lists
-Safari 18 and newer as supported for the legacy build, so on its own it is not
-known to reach older versions.
+`pdfjs-dist` 6.5.438 also ships a `legacy` build (`pdfjs-dist/legacy/build/pdf.mjs`
+and `pdf.worker.mjs`). Read in the installed files, it carries its own copies of
+`Iterator` and its helpers, `Promise.try`, `URL.parse`, the `Uint8Array` base64
+methods, `Blob` and `Response` `bytes`, the `Map` and `WeakMap` methods and
+`Math.sumPrecise`, so every row of the table above is covered. It still calls
+`Promise.withResolvers`, `AbortSignal.any` and
+`ArrayBuffer.prototype.transferToFixedLength` (Safari 17.4), which are not
+polyfilled in it. pdf.js's FAQ lists Safari 18 and newer as supported for the
+legacy build, so on its own it is not known to reach older versions.
 
-`react-pdf` 10.4 has no option for it: it imports the bare `pdfjs-dist`. To use
+`react-pdf` 10.4 and 11.1 have no option for it: they import the bare `pdfjs-dist`. To use
 the legacy build, alias `pdfjs-dist` to `pdfjs-dist/legacy/build/pdf.mjs` in
 your bundler, and set `GlobalWorkerOptions.workerSrc` yourself to the matching
 legacy worker. `@n-uf/doodl-react-pdf` takes `pdfjs` from `react-pdf`, so it
