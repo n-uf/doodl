@@ -121,7 +121,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   /** The address of the page now, without a doodl link's part. */
   const address = (): string => location.href.split("#doodl")[0]!;
   /** An invitation that was not answered yet, or with "Not now": the button opens it again. It is for the page it came with. */
-  const read = readInvite(host.fragment);
+  const read = readInvite(host.linkPayload);
   let invitation: Invitation | undefined = read ? { ...read, path: host.path(), page: address() } : keptInvitation();
   // (For a reload, until it is answered.)
   if (read) keepInvitation(invitation);
@@ -742,7 +742,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   if (!resume()) {
     show();
     if (invitation) askToJoin();
-    else if (host.fragment !== undefined) host.notify("This live link is not complete. Ask for it again.", "error");
+    else if (host.linkPayload !== undefined) host.notify("This live link is not complete. Ask for it again.", "error");
   }
 
   return () => close("unload");
