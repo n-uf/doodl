@@ -132,14 +132,14 @@ try {
   await ben.mouse.move(there.x, there.y, { steps: 5 });
   await step("Ben's pointer is on the same words in Ann's wider window", async () => {
     const want = await target(ann, "h1");
-    const got = await ann.evaluate(() => { const each = [...window.doodlNotes.host.shadowRoot.querySelectorAll(".live-pointer")].find((one) => one.textContent === "Ben"); const { x, y } = each.getBoundingClientRect(); return { x, y }; });
+    const got = await ann.evaluate(() => { const each = [...window.doodlNotes.host.shadowRoot.querySelectorAll(".pointer")].find((one) => one.textContent === "Ben"); const { x, y } = each.getBoundingClientRect(); return { x, y }; });
     return (Math.abs(got.x - want.x) < 3 && Math.abs(got.y - want.y) < 3) || { got, want };
   });
   const second = await target(cy, "p");
   await cy.mouse.move(second.x, second.y, { steps: 5 });
   await cy.mouse.down();
   await cy.mouse.up();
-  await step("and the press of the third is a ring", async () => (await ann.evaluate(() => window.doodlNotes.host.shadowRoot.querySelector(".live-ring") !== null)) || "no ring", 600);
+  await step("and the press of the third is a ring", async () => (await ann.evaluate(() => window.doodlNotes.host.shadowRoot.querySelector(".pointer i") !== null)) || "no ring", 600);
   await step("both can be gone to from the list", is(() => inside(ann, "button.live-person").count(), 2));
   await shot(ann, "4-three");
   await shot(cy, "5-three-narrow");

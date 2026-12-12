@@ -10,7 +10,7 @@
 import type { Note } from "@n-uf/doodl-notes";
 import type { Person } from "./people";
 import type { RoomKey } from "./room";
-import { readEntries } from "./sync";
+import { readEntries, textOf } from "./sync";
 import type { Clock, Entry } from "./sync";
 
 export const SESSION_KEY = "doodl-notes:live";
@@ -45,9 +45,7 @@ const prints = new WeakMap<Note, string>();
 function print(note: Note): string {
   let found = prints.get(note);
   if (found === undefined) {
-    const text = JSON.stringify(note, (_, value: unknown) =>
-      value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
-    );
+    const text = textOf(note);
     let hash = 0x811c9dc5;
     for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
     prints.set(note, (found = (hash >>> 0).toString(36)));
@@ -58,6 +56,8 @@ function print(note: Note): string {
 interface Saved {
   room: string;
   path: string;
+  /** The address of the page, for the link. */
+  page: string;
   me: Pick<Person, "id" | "color" | "host" | "since">;
   clocks: [id: string, clock: Clock, print: string | null][];
 }
@@ -65,9 +65,10 @@ interface Saved {
 export interface Remembered {
   key: RoomKey;
   path: string;
+  page: string;
   me: Saved["me"];
   entries: Entry[];
-  /** Notes that were shared and that the person changed since, outside the session. */
+  /** Notes that were shared and that the person changed since, outside the session. They are not among the entries. */
   changed: Note[];
 }
 
@@ -80,7 +81,7 @@ const stores = (): Storage[] => {
   }
 };
 
-export function remember({ key, path, me, entries }: { key: RoomKey; path: string; me: Saved["me"]; entries: readonly Entry[] }, notes: readonly Note[]): void {
+export function remember({ key, path, page, me, entries }: { key: RoomKey; path: string; page: string; me: Saved["me"]; entries: readonly Entry[] }, notes: readonly Note[]): void {
   const shown = new Map(notes.map((note) => [note.id, note]));
   const clocks = entries.flatMap(({ id, clock, note }): Saved["clocks"] => {
     if (!note) return [[id, clock, null]];
@@ -88,7 +89,7 @@ export function remember({ key, path, me, entries }: { key: RoomKey; path: strin
     return here ? [[id, clock, print(here)]] : [];
   });
   const { id, color, host, since } = me;
-  const text = JSON.stringify({ room: writeInvite(key, ""), path, me: { id, color, host, since }, clocks } satisfies Saved);
+  const text = JSON.stringify({ room: writeInvite(key, ""), path, page, me: { id, color, host, since }, clocks } satisfies Saved);
   for (const store of stores()) {
     try {
       store.setItem(SESSION_KEY, text);
@@ -101,17 +102,18 @@ export function remember({ key, path, me, entries }: { key: RoomKey; path: strin
 /** `tab`: the session this tab was in. `site`: the last one on this site. */
 export function recall(where: "tab" | "site", notes: readonly Note[]): Remembered | undefined {
   try {
-    const { room, path, me, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
+    const { room, path, page, me, clocks } = JSON.parse(stores()[where === "tab" ? 0 : 1]?.getItem(SESSION_KEY) ?? "null") as Saved;
     const key = readInvite(room)?.key;
-    if (!key || typeof path !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;
+    if (!key || typeof path !== "string" || typeof page !== "string" || typeof me.id !== "string" || typeof me.since !== "number") return undefined;
     const shown = new Map(notes.map((note) => [note.id, note]));
-    // (A note that should be here and is not was lost, not deleted: the others have it, so its clock is dropped.)
-    const entries = readEntries(clocks.map(([id, clock, was]) => ({ id, clock, note: was === null ? null : shown.get(id) })));
     const changed = clocks.flatMap(([id, , was]) => {
       const note = shown.get(id);
       return note && was !== null && was !== print(note) ? [note] : [];
     });
-    return { key, path, me: { id: me.id, color: Number(me.color) || 0, host: me.host === true, since: me.since }, entries, changed };
+    // (A clock goes with the version it was saved with. And a note that should be here and is not was lost, not deleted:
+    // the others have it, so its clock is dropped.)
+    const entries = readEntries(clocks.map(([id, clock, was]) => ({ id, clock, note: was === null ? null : shown.get(id) }))).filter(({ note }) => !note || !changed.includes(note));
+    return { key, path, page, me: { id: me.id, color: Number(me.color) || 0, host: me.host === true, since: me.since }, entries, changed };
   } catch {
     return undefined;
   }
