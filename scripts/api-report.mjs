@@ -103,7 +103,9 @@ export const COLLISION_ALLOWLIST = [
  * input (2026-12-05), again, to 33 kB, for touch on the text marker and
  * eraser (2026-12-06), and again, to 33.5 kB, for the engine port's stage 3
  * key driver: one undo/redo matcher, the key arbiter, history: false
- * (2026-12-07). The next raise is set before the engine swap (stage 6b) merges.
+ * (2026-12-07). For the engine swap (stage 6b: createDoodl runs on the document)
+ * the owner set it to 44.5 kB (2026-12-07, "Clean up, then 44.5 kB"): a ceiling,
+ * not a target.
  */
 const CORE_SIZE_BUDGETS = [
   {
@@ -114,7 +116,7 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createDoodl",
     names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 33_500,
+    maxGzipBytes: 44_500,
   },
 ];
 
