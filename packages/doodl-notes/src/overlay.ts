@@ -2031,6 +2031,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   syncKeys();
 
   doc.documentElement.append(host);
+  // The bar has a size now: a standing one is measured, and turns if the window has no room, here, and not in the
+  // bar's own ResizeObserver (a change of its size made there is told to the page as a loop error).
+  syncDock();
 
   const overlay: NotesOverlay = {
     host,
