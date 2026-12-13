@@ -37,7 +37,7 @@
 import {
   DEFAULT_HIT_TOLERANCE as MARK_HIT_TOLERANCE,
   HANDLE_HIT_TOLERANCE,
-  createDoodl,
+  createCoreDoodl,
   getCombinedBounds,
   getHandleCursor,
   getShapeBounds,
@@ -45,7 +45,7 @@ import {
   isPointInShape,
   transformShape,
 } from "@n-uf/doodl";
-import type { DrawShape, DrawTool, Doodl, ShapeStyle } from "@n-uf/doodl";
+import type { DrawShape, DrawTool, ShapeStyle } from "@n-uf/doodl";
 import { el } from "./dom";
 import { DRAG_THRESHOLD } from "./drag";
 import { DEFAULT_COLOR } from "./palette";
@@ -177,16 +177,14 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: "draw", width, height });
   root.append(canvas);
 
-  const doodl: Doodl = createDoodl(canvas, {
+  // No parts, so their code is not in the bundle.
+  // - No keys: undo, redo and Esc are the overlay's (one Ctrl+Z, one meaning), and nothing listens on the window.
+  // - No touch: notes is mouse-only for now. Its bookkeeping (a stroke becomes a note, an edit is recorded) hears only
+  //   the mouse, so the core takes no finger or pen, and the page still scrolls under a finger while a note is being added.
+  const doodl = createCoreDoodl(canvas, {
     initialTool: options.tool ?? "freehand",
     initialStyle: { ...MARK_STYLE, stroke: options.color ?? DEFAULT_COLOR },
     boundsPolicy: "allow",
-    // The core reads no key: undo, redo and Esc are the overlay's (one Ctrl+Z, one meaning), and with the shortcuts off
-    // nothing listens on the window.
-    keyboard: false,
-    // Notes is mouse-only for now: its bookkeeping (a stroke becomes a note, an edit is recorded) hears only the mouse, so
-    // the core takes no finger or pen, and the page still scrolls under a finger while a note is being added.
-    touch: false,
     // One note is one mark, and the mark just drawn stays in hand whichever tool drew it: with Pen, Box or Oval on, a press on
     // its handles or its line resizes or moves it, as Select would, and the tool stays. (Any other press draws the next mark.)
     selectionAdjustingTools: ["freehand", "rect", "ellipse"],
