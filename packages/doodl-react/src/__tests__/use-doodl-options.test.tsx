@@ -379,6 +379,8 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
   });
 
   test("under StrictMode (mount, clean-up, mount) the options are not sent as changes", () => {
+    const onBeforePress = vi.fn();
+    const tools: DoodlOptions["selectionAdjustingTools"] = ["rect", "text"];
     act(() =>
       root.render(
         <React.StrictMode>
@@ -387,6 +389,8 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
             height: 100,
             minStrokePx: 1,
             performanceConfig: { rendering: { maxDevicePixelRatio: 2 } },
+            selectionAdjustingTools: tools,
+            onBeforePress,
           })}
         </React.StrictMode>,
       ),
@@ -395,10 +399,19 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
     for (const instance of created.instances) {
       expect(instance.setMinStrokePx).not.toHaveBeenCalled();
       expect(instance.setMaxDevicePixelRatio).not.toHaveBeenCalled();
+      expect(instance.setSelectionAdjustingTools).not.toHaveBeenCalled();
     }
     // Every instance the double mount made got the options at creation
     for (const call of created.calls) {
-      expect((call[1] as DoodlOptions).minStrokePx).toBe(1);
+      const options = call[1] as DoodlOptions;
+      expect(options.minStrokePx).toBe(1);
+      expect(options.selectionAdjustingTools).toBe(tools);
+      // The press hook of each reaches the host's function
+      const event = new MouseEvent("mousedown");
+      onBeforePress.mockClear();
+      options.onBeforePress!(event, { x: 5, y: 6 });
+      expect(onBeforePress).toHaveBeenCalledTimes(1);
+      expect(onBeforePress).toHaveBeenCalledWith(event, { x: 5, y: 6 });
     }
   });
 });
