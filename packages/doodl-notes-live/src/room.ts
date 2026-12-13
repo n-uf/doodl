@@ -59,7 +59,11 @@ const PUBLIC_RELAYS = 12;
 /** The most that is taken in at once, in bytes: a page full of notes (2 million characters) is under it. The library's own limit is 256 MB. */
 const MAX_RECEIVE_BYTES = 8_000_000;
 
+/** A page that said it may go and is here after this long has stayed. */
+export const STAYS_MS = 500;
+
 export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey, events: RoomEvents): Room {
+  const peers = new Set<string>();
   const enter = () => {
     const room = joinRoom(
       {
@@ -82,8 +86,16 @@ export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey
         // Not ours.
       }
     });
-    room.onPeerJoin(({ peerId }) => events.joined(peerId));
-    room.onPeerLeave(({ peerId }) => events.left(peerId));
+    room.onPeerJoin(({ peerId }) => {
+      peers.add(peerId);
+      events.joined(peerId);
+    });
+    room.onPeerLeave(({ peerId }) => {
+      peers.delete(peerId);
+      events.left(peerId);
+    });
+    // (The library also logs "Trystero peer error: OperationError" at times: a channel that the other side closed. No
+    // message is lost with it.)
     room.onError(({ code }) => {
       if (code === "peer-connect-failed") events.failed("peer");
       if (code === "relay-failed") events.failed("relay");
@@ -92,14 +104,46 @@ export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey
   };
   let now = enter();
   const leave = (): void => void now.room.leave().catch(() => undefined);
+  const again = (): void => {
+    leave();
+    now = enter();
+  };
+
+  // The library leaves its rooms on `beforeunload`, without a word to this code. But the page may stay: the link was a
+  // download or a mail address, or the person chose "Stay". So if it is still here a moment later, it comes in again.
+  let back: number | undefined;
+  const comeBack = (): void => {
+    for (const peer of peers) events.left(peer);
+    peers.clear();
+    again();
+  };
+  const mayGo = (): void => {
+    window.clearTimeout(back);
+    back = window.setTimeout(comeBack, STAYS_MS);
+  };
+  // (It goes after all: the next page took longer than that to come. Or there was no `beforeunload`, as on a phone.)
+  const goes = (): void => {
+    window.clearTimeout(back);
+    leave();
+  };
+  // (Back by the browser's Back button, the page as it was.)
+  const shows = ({ persisted }: PageTransitionEvent): void => void (persisted && comeBack());
+  const listen = (set: "addEventListener" | "removeEventListener"): void => {
+    window[set]("beforeunload", mayGo);
+    window[set]("pagehide", goes);
+    window[set]("pageshow", shows as EventListener);
+  };
+  listen("addEventListener");
+
   return {
     // (A peer that left while it was sent to: it gets everything when it is back.)
     send: (data, to) => void now.notes.send(JSON.stringify(data), to ? { target: to } : {}).catch(() => undefined),
-    leave,
-    again() {
+    leave() {
+      window.clearTimeout(back);
+      listen("removeEventListener");
       leave();
-      now = enter();
     },
+    again,
     self: async () => (await now.room.getSelf()).peerId,
   };
 }

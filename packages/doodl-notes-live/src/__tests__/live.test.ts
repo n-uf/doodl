@@ -2,6 +2,7 @@
 /** What a session does over page loads, other paths, lost connections and someone who means harm (a made-up network, see `page.ts`). */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Note } from "@n-uf/doodl-notes";
 import { live } from "../index";
 import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
 import type { RoomKey } from "../room";
@@ -255,6 +256,34 @@ describe("someone nobody heard coming in", () => {
     expect(ann.comments().one).toBe("by cat");
   });
 
+  it("also the host, when nobody hears them in the room they moved the others to", async () => {
+    const { ann, link } = await two();
+    const cat = tab("cat");
+    await join(cat, link);
+    net.unheard = (name, times) => name === "ann" && times < 1;
+    remove(ann, "bob");
+    await settle(2000);
+    expect(about(ann, "cat")).toBe("Reconnecting");
+    await settle(AGAIN_MS[0]!);
+    expect(net.again).toContain("ann");
+    expect(about(ann, "cat")).toBe("");
+  });
+
+  it("also when they lose everyone, and nobody hears them come back", async () => {
+    const { ann, bob } = await two();
+    net.cut("bob");
+    await settle(AGAIN_MS[0]! - 1000);
+    expect(net.again).toEqual([]);
+    await settle(1000);
+    expect(net.again).toEqual(expect.arrayContaining(["ann", "bob"]));
+    net.heal("bob");
+    await settle();
+    const asked = net.again.length;
+    await settle(AGAIN_MS.at(-1)!);
+    expect(net.again).toHaveLength(asked);
+    expect([people(ann), people(bob)]).toEqual([["ann", "bob"], ["bob", "ann"]]);
+  });
+
   it("stops after a few times, and at once when they leave", async () => {
     const { ann, bob, link } = await two();
     for (const one of [ann, bob]) one.pick(one.panel ? "Leave" : (one.press(), "Leave"));
@@ -413,6 +442,78 @@ describe("the person's own notes", () => {
     ann.edit({ put: [note("one", "ann's again")] });
     await settle();
     expect(Object.values(bob.comments()).sort()).toEqual(["ann's again", "bob's one", "bob's two"]);
+  });
+
+  describe("when the overlay has a break right after what came in was put in", () => {
+    /** Ann's change is on Bob's page, and the overlay did not come to the rest yet. */
+    async function inTheBreak() {
+      const made = await two();
+      made.bob.hold();
+      made.ann.edit({ put: [note("one", "by ann"), note("three", "new")], remove: ["two"] });
+      await settle();
+      made.bob.takeOne();
+      expect(made.bob.comments()).toEqual({ one: "by ann", three: "new" });
+      return made;
+    }
+    /** Bob comes back to the page, and Ann changed the note once more: nothing was Bob's own, so there is no copy. */
+    async function backAgain({ ann, bob }: { ann: Tab; bob: Tab }) {
+      ann.edit({ put: [note("one", "by ann again")] });
+      await settle();
+      bob.said.length = 0;
+      load(bob, "/a");
+      await settle();
+      expect(bob.comments()).toEqual({ one: "by ann again", three: "new" });
+      expect(ann.comments()).toEqual(bob.comments());
+      expect(bob.said.join()).not.toContain("copies");
+    }
+
+    it("going to another path then does not make it look like a change of theirs", async () => {
+      const made = await inTheBreak();
+      made.bob.route("/b");
+      await backAgain(made);
+    });
+
+    it("nor does taking the notes off the page", async () => {
+      const made = await inTheBreak();
+      made.bob.close();
+      await backAgain(made);
+    });
+
+    it("nor does closing the page", async () => {
+      const made = await inTheBreak();
+      made.bob.run(() => window.dispatchEvent(new Event("beforeunload")));
+      const kept = new Map(made.bob.session);
+      made.bob.close();
+      made.bob.session = kept;
+      await backAgain(made);
+    });
+  });
+
+  it.each(["before", "right after"])("what the host added on their own goes out also when they go to another path %s the others said what they have", async (when) => {
+    const { ann, bob } = await two();
+    ann.close();
+    ann.notes.set("/a", [...ann.here(), note("new", "new")]);
+    load(ann);
+    if (when === "before") ann.route("/b");
+    else ann.hold();
+    await settle();
+    if (when === "right after") {
+      ann.takeOne();
+      ann.route("/b");
+      ann.release();
+    }
+    await settle();
+    expect(bob.comments()).toEqual({ one: "1", two: "2" });
+    ann.route("/a");
+    await settle();
+    expect(bob.comments()).toEqual({ one: "1", two: "2", new: "new" });
+  });
+
+  it("what they did last goes out before the page closes", async () => {
+    const { ann, bob } = await two();
+    bob.edit({ put: [note("one", "last words")] });
+    bob.run(() => window.dispatchEvent(new Event("beforeunload")));
+    expect(ann.comments().one).toBe("last words");
   });
 
   it("the host's copies are theirs alone, also after a reload, and they are told when other notes of theirs go in", async () => {
@@ -799,6 +900,21 @@ it("a note the page cannot show is not passed on", async () => {
   await settle();
   await join(cat, bob.copied.at(-1)!);
   expect(cat.comments()).toEqual({ one: "1", two: "2" });
+});
+
+it("what an older page does not know of a note is passed on all the same", async () => {
+  const { ann, bob } = await two();
+  bob.reads = ({ id, comment, createdAt }) => ({ id, comment, createdAt }) as Note;
+  ann.edit({ put: [{ ...note("one", "new kind"), later: true } as Note] });
+  await settle();
+  ann.close();
+  await settle(9000);
+  const cat = tab("cat");
+  people(bob);
+  bob.pick("Copy link");
+  await settle();
+  await join(cat, bob.copied.at(-1)!);
+  expect(cat.here()).toContainEqual({ ...note("one", "new kind"), later: true });
 });
 
 describe("pointers", () => {
