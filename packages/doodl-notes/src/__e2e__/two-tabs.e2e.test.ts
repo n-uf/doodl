@@ -12,7 +12,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 interface Handle {
   state: string;
-  getDocument(): { notes: Array<Record<string, any>> };
+  getDocument(): { notes: Array<Record<string, unknown>> };
+  getBrief(): string;
 }
 type W = Window & { overlay?: Handle; __writes?: number; __full?: boolean; __refused?: number };
 
@@ -192,6 +193,12 @@ describe("tabs on one page keep each other's notes", () => {
     await converge(pages, ["Free changed in two", "Pricing note"]);
     await addNote(one, "team", "New in one");
     await converge(pages, ["Free changed in two", "Pricing note", "New in one"]);
+
+    // The list of deleted notes is in storage and in no document, brief or file the person takes out.
+    const deletedId = await one.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key)!).deleted)[0]!, KEY);
+    expect(deletedId.length).toBeGreaterThan(0);
+    expect(JSON.stringify(await one.evaluate(() => (window as W).overlay!.getDocument()))).not.toMatch(new RegExp(`"deleted"|${deletedId}`));
+    expect(await one.evaluate(() => (window as W).overlay!.getBrief())).not.toContain(deletedId);
 
     // And it stays: nothing is saved back and forth once they agree.
     const before = await Promise.all(pages.map(writes));
