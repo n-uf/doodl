@@ -41,6 +41,13 @@ function measureContentBox(
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** A list of tools as one comparable string (`undefined` for no list). */
+function adjustingToolsKey(
+  tools: readonly string[] | undefined,
+): string | undefined {
+  return tools?.join(",");
+}
+
 /** What the core's `importJSON` reports: the file's version and the shapes left out. */
 type ImportJSONResult = ReturnType<DoodlInstance["importJSON"]>;
 
@@ -94,6 +101,33 @@ export interface UseDoodlOptions
    * marks are redrawn at once; `undefined` or 0 removes the floor.
    */
   minStrokePx?: number;
+  /**
+   * The drawing tools that adjust the selection, the core's
+   * `selectionAdjustingTools` option: with one of these active, a press on the
+   * selection's handles or on a selected mark resizes or moves it instead of
+   * drawing; with any other drawing tool a press always draws. `[]`: every
+   * tool always draws. It is applied at mount, and a later change (compared by
+   * the tools it lists, so an inline array does no harm) is applied to the live
+   * instance (`setSelectionAdjustingTools`), from the next press on. Dropping
+   * the prop keeps the list the instance has; the core's default applies again
+   * at the next mount. No effect with `readOnly`.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * `false`: keep no undo history (a host with its own undo), the core's
+   * `history` option. It is read when the instance is created (at mount), not
+   * synced afterwards: the core has no setter, so a later change does nothing.
+   */
+  history?: DoodlOptions["history"];
+  /**
+   * Called at every primary press on the canvas, before the instance reads it,
+   * the core's `onBeforePress` option (a host can switch the tool or select the
+   * mark under the pointer so that very press acts on it). The core takes the
+   * hook only at creation, so the hook is given a stable wrapper and the
+   * latest function you pass is the one called: a new function on each render,
+   * or one set after mount, works like the other callbacks.
+   */
+  onBeforePress?: DoodlOptions["onBeforePress"];
   /**
    * Rendering and performance configuration, the core's `performanceConfig`
    * option (pixel ratio cap, image smoothing, dirty rects, spatial index, and
@@ -201,6 +235,9 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     touch,
     mergeHighlights,
     minStrokePx,
+    selectionAdjustingTools,
+    history,
+    onBeforePress,
     performanceConfig,
     enablePing,
     defaultActivationAnimation,
@@ -234,8 +271,11 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   const onStyleChangeRef = useRef(onStyleChange);
   const onTextStyleChangeRef = useRef(onTextStyleChange);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  const onBeforePressRef = useRef(onBeforePress);
   // The `minStrokePx` the instance has (set at creation and on each sync)
   const appliedMinStrokePxRef = useRef(minStrokePx);
+  // The adjusting tools the instance has, as a key (set at creation and on each sync)
+  const appliedAdjustingToolsRef = useRef(adjustingToolsKey(selectionAdjustingTools));
   // Same for the pixel ratio cap in `performanceConfig.rendering`
   const appliedMaxDprRef = useRef(
     performanceConfig?.rendering?.maxDevicePixelRatio,
@@ -267,6 +307,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
   useEffect(() => {
     onHistoryChangeRef.current = onHistoryChange;
   }, [onHistoryChange]);
+
+  useEffect(() => {
+    onBeforePressRef.current = onBeforePress;
+  }, [onBeforePress]);
 
   // State
   const [shapes, setShapesState] = useState<DrawShape[]>(initialShapes ?? []);
@@ -314,6 +358,11 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       touch,
       mergeHighlights,
       minStrokePx,
+      selectionAdjustingTools,
+      history,
+      // The core takes the hook once: a wrapper that calls the latest function
+      // (so a hook set after mount, or a new one each render, works)
+      onBeforePress: (event, point) => onBeforePressRef.current?.(event, point),
       performanceConfig,
       enablePing,
       defaultActivationAnimation,
@@ -322,9 +371,10 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       clampInput,
       boundsPolicy,
     });
-    // What `minStrokePx` the instance was created with (the sync effect below
-    // sends only a change)
+    // What `minStrokePx` and the adjusting tools the instance was created with
+    // (the sync effects below send only a change)
     appliedMinStrokePxRef.current = minStrokePx;
+    appliedAdjustingToolsRef.current = adjustingToolsKey(selectionAdjustingTools);
     appliedMaxDprRef.current = performanceConfig?.rendering?.maxDevicePixelRatio;
 
     // Sizing. The buffer is sized before any shape is set: the bounds policy
@@ -543,6 +593,20 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     appliedMinStrokePxRef.current = minStrokePx;
     doodlRef.current?.setMinStrokePx(minStrokePx);
   }, [minStrokePx]);
+
+  // Sync selectionAdjustingTools. Keyed by the tools it lists, so an inline
+  // array does nothing; only a change is sent (the instance already has what it
+  // was created with). A prop that is left out changes nothing: the core has
+  // no way back to its default list.
+  const adjustingToolsSyncKey = adjustingToolsKey(selectionAdjustingTools);
+  useEffect(() => {
+    if (!selectionAdjustingTools) return;
+    if (appliedAdjustingToolsRef.current === adjustingToolsSyncKey) return;
+    appliedAdjustingToolsRef.current = adjustingToolsSyncKey;
+    doodlRef.current?.setSelectionAdjustingTools(selectionAdjustingTools);
+    // The list is read through the key: a new array with the same tools does nothing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adjustingToolsSyncKey]);
 
   // Sync enablePing
   useEffect(() => {

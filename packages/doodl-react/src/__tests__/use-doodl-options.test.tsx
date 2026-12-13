@@ -255,6 +255,119 @@ describe.each(entries)("%s hands its options to createDoodl", (_name, render) =>
     expect(created.calls).toHaveLength(1);
   });
 
+  test("selectionAdjustingTools, history and onBeforePress reach the engine at creation", () => {
+    const onBeforePress = vi.fn();
+    const tools: DoodlOptions["selectionAdjustingTools"] = ["rect", "text"];
+    act(() =>
+      root.render(
+        render({
+          width: 200,
+          height: 100,
+          selectionAdjustingTools: tools,
+          history: false,
+          onBeforePress,
+        }),
+      ),
+    );
+    const options = creationOptions();
+    expect(options.selectionAdjustingTools).toBe(tools);
+    expect(options.history).toBe(false);
+    // The core takes the hook once: a wrapper that calls the latest function
+    const event = new MouseEvent("mousedown");
+    options.onBeforePress!(event, { x: 3, y: 4 });
+    expect(onBeforePress).toHaveBeenCalledWith(event, { x: 3, y: 4 });
+  });
+
+  test("selectionAdjustingTools and history left out stay undefined, so the core's defaults apply", () => {
+    act(() => root.render(render({ width: 200, height: 100 })));
+    const options = creationOptions();
+    expect(options.selectionAdjustingTools).toBeUndefined();
+    expect(options.history).toBeUndefined();
+    // The hook is a wrapper, and with no function behind it does nothing
+    expect(() =>
+      options.onBeforePress!(new MouseEvent("mousedown"), { x: 0, y: 0 }),
+    ).not.toThrow();
+  });
+
+  test("a later onBeforePress is the one called, with no new instance and no setter", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    act(() =>
+      root.render(render({ width: 200, height: 100, onBeforePress: first })),
+    );
+    const doodl = created.instances[0]!;
+    const before = setterCounts(doodl);
+    const press = creationOptions().onBeforePress!;
+
+    act(() =>
+      root.render(render({ width: 200, height: 100, onBeforePress: second })),
+    );
+    press(new MouseEvent("mousedown"), { x: 1, y: 2 });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+
+    // Dropped: the press is read as before, with nothing called
+    act(() => root.render(render({ width: 200, height: 100 })));
+    press(new MouseEvent("mousedown"), { x: 1, y: 2 });
+    expect(second).toHaveBeenCalledTimes(1);
+
+    expect(created.calls).toHaveLength(1);
+    expect(setterCounts(doodl)).toEqual(before);
+  });
+
+  test("a later change of selectionAdjustingTools is applied with setSelectionAdjustingTools, by the tools it lists", () => {
+    const withTools = (
+      tools?: DoodlOptions["selectionAdjustingTools"],
+    ): UseDoodlOptions => ({ width: 200, height: 100, selectionAdjustingTools: tools });
+    act(() => root.render(render(withTools(["rect"]))));
+    const doodl = created.instances[0]!;
+    // The list it was created with is not sent again
+    expect(doodl.setSelectionAdjustingTools).not.toHaveBeenCalled();
+
+    // A new array with the same tools (an inline literal): nothing
+    act(() => root.render(render(withTools(["rect"]))));
+    expect(doodl.setSelectionAdjustingTools).not.toHaveBeenCalled();
+
+    act(() => root.render(render(withTools(["ellipse", "text"]))));
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenCalledTimes(1);
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenLastCalledWith([
+      "ellipse",
+      "text",
+    ]);
+
+    // An empty list is a list: every tool draws
+    act(() => root.render(render(withTools([]))));
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenCalledTimes(2);
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenLastCalledWith([]);
+
+    // Left out: the instance keeps its list (the core has no way back to the default)
+    act(() => root.render(render(withTools(undefined))));
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenCalledTimes(2);
+    expect(created.calls).toHaveLength(1);
+  });
+
+  test("a selectionAdjustingTools set after a mount without one is applied", () => {
+    act(() => root.render(render({ width: 200, height: 100 })));
+    const doodl = created.instances[0]!;
+    act(() =>
+      root.render(
+        render({ width: 200, height: 100, selectionAdjustingTools: ["polygon"] }),
+      ),
+    );
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenCalledTimes(1);
+    expect(doodl.setSelectionAdjustingTools).toHaveBeenLastCalledWith(["polygon"]);
+  });
+
+  test("history is creation-only: a change does not re-create the instance or call a setter", () => {
+    act(() => root.render(render({ width: 200, height: 100, history: false })));
+    const doodl = created.instances[0]!;
+    const before = setterCounts(doodl);
+    act(() => root.render(render({ width: 200, height: 100 })));
+    expect(created.calls).toHaveLength(1);
+    expect(creationOptions().history).toBe(false);
+    expect(setterCounts(doodl)).toEqual(before);
+  });
+
   test("a NaN minStrokePx is not sent on mount or on a re-render", () => {
     act(() =>
       root.render(render({ width: 200, height: 100, minStrokePx: NaN })),
