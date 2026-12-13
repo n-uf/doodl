@@ -14,8 +14,9 @@ interface Handle {
   state: string;
   getDocument(): { notes: Array<Record<string, unknown>> };
   getBrief(): string;
+  importNotes(text: string): { ok: boolean; added: number; message: string };
 }
-type W = Window & { overlay?: Handle; __writes?: number; __full?: boolean; __refused?: number };
+type W = Window & { overlay?: Handle; __writes?: number; __merges?: number; __full?: boolean; __refused?: number };
 
 const KEY = "doodl-notes:notes:/";
 let tryout: { url: string; close(): Promise<void> };
@@ -51,6 +52,14 @@ describe("tabs on one page keep each other's notes", () => {
       const w = window as unknown as { __writes: number; __full: boolean; __refused: number };
       w.__writes = 0;
       w.__refused = 0;
+      // A merge reads the saved notes, which is one parse of a notes file: count those.
+      const w2 = window as unknown as { __merges: number };
+      w2.__merges = 0;
+      const parse = JSON.parse;
+      JSON.parse = function (this: unknown, text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) {
+        if (typeof text === "string" && text.startsWith('{"format":"doodl.notes"')) w2.__merges++;
+        return parse.call(this, text, reviver);
+      } as typeof JSON.parse;
       Storage.prototype.setItem = function (key: string, value: string) {
         if (key.startsWith("doodl-notes:notes:")) {
           if (w.__full) {
@@ -90,15 +99,14 @@ describe("tabs on one page keep each other's notes", () => {
   /** Storage comes to hold exactly these comments (in any order). */
   const waitStored = (page: Page, want: string[]) =>
     page.waitForFunction(([key, expected]) => JSON.stringify((JSON.parse(localStorage.getItem(key as string) ?? '{"notes":[]}').notes as Array<{ comment: string }>).map((n) => n.comment).sort()) === JSON.stringify(expected), [KEY, [...want].sort()] as const, { timeout: 6000, ...POLL });
-  const storedText = (page: Page) => page.evaluate((key) => localStorage.getItem(key), KEY);
   const writes = (page: Page) => page.evaluate(() => (window as W).__writes!);
   /** Every page shows exactly these comments (in any order), and so does storage, by itself. */
-  async function converge(pages: Page[], want: string[]): Promise<void> {
+  async function converge(pages: Page[], want: string[], extra: string[] = []): Promise<void> {
     const sorted = [...want].sort();
     try {
       for (const page of pages)
         await page.waitForFunction((expected) => JSON.stringify((window as W).overlay!.getDocument().notes.map((n) => n.comment as string).sort()) === JSON.stringify(expected), sorted, { timeout: 8000, ...POLL });
-      await waitStored(pages[0]!, sorted);
+      await waitStored(pages[0]!, [...sorted, ...extra]);
     } catch (error) {
       const seen = await Promise.all(pages.map(async (page) => `${JSON.stringify((await comments(page)).sort())} (${await page.evaluate(() => (window as W).overlay!.state)})`));
       throw new Error(`wanted ${JSON.stringify(sorted)}; the tabs show ${seen.join(" | ")}; storage has ${JSON.stringify(await stored(pages[0]!))}`, { cause: error });
@@ -373,24 +381,139 @@ describe("tabs on one page keep each other's notes", () => {
     expect(errors).toEqual([]);
   });
 
-  it("takes in a file of an older version (no list of deleted notes) without saving it back", async () => {
+  it("a file of an older version (no list of deleted notes) wipes no notes: what it lacks is kept and written back with the list", async () => {
     const { pages, errors } = await open(2);
     const [one, two] = pages as [Page, Page];
     await addNote(one, "free", "Kept");
-    await addNote(one, "team", "Dropped by the old version");
-    await converge(pages, ["Kept", "Dropped by the old version"]);
+    await addNote(one, "team", "Not known to the old version");
+    await converge(pages, ["Kept", "Not known to the old version"]);
+    // What a tab of an older doodl-notes writes: its own notes only, and no list.
     const old = await two.evaluate((key) => {
       const doc = JSON.parse(localStorage.getItem(key)!);
       delete doc.deleted;
       doc.notes = doc.notes.filter((n: { comment: string }) => n.comment === "Kept");
       return JSON.stringify(doc);
     }, KEY);
-    const before = await writes(one);
     await two.evaluate(([key, text]) => localStorage.setItem(key as string, text as string), [KEY, old] as const);
-    await converge([one], ["Kept"]);
+    // Both tabs still have both notes, and the saved copy has them again, with a list.
+    await converge(pages, ["Kept", "Not known to the old version"]);
+    expect(await one.evaluate((key) => JSON.parse(localStorage.getItem(key)!).deleted, KEY)).toEqual({});
+    expect(errors).toEqual([]);
+  });
+
+  it("while a note's box is open and the other tab saved, what this tab saved is not taken for the other tab's work", async () => {
+    const { pages, errors } = await open(2);
+    const [one, two] = pages as [Page, Page];
+    await addNote(one, "free", "one");
+    await converge(pages, ["one"]);
+    await badge(one, "one");
+    await one.locator(".card .text").click();
+    // Tab two adds a note, so that something waits to be shown in tab one while the box is open.
+    await addNote(two, "team", "From two");
+    await waitStored(one, ["one", "From two"]);
+    await one.bringToFront();
+    await one.keyboard.type(" SECRET", { delay: 20 });
+    await waitStored(one, ["one SECRET", "From two"]);
+    // The words are taken out again: the saved copy follows (it does not keep the older words).
+    for (let i = 0; i < " SECRET".length; i++) await one.keyboard.press("Backspace");
+    await waitStored(one, ["one", "From two"]);
     await one.waitForTimeout(1200);
-    expect(await writes(one)).toBe(before);
-    expect(await storedText(one)).toBe(old);
+    expect(await stored(one)).toEqual(["From two", "one"]);
+    // And a note deleted from its open box stays deleted, in every tab and in storage.
+    await one.keyboard.type(" and more", { delay: 20 });
+    await waitStored(one, ["one and more", "From two"]);
+    await one.locator(".card .danger").click();
+    await waitState(one, "idle");
+    await one.waitForTimeout(1500);
+    await converge(pages, ["From two"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("merges and saves notes of a kind this version cannot show", async () => {
+    const { pages, errors } = await open(2);
+    const [one, two] = pages as [Page, Page];
+    await addNote(one, "free", "Plain note");
+    await converge(pages, ["Plain note"]);
+    const file = await one.evaluate(() => {
+      const doc = (window as W).overlay!.getDocument();
+      return JSON.stringify({ ...doc, notes: [{ ...doc.notes[0], id: "later-1", kind: "sticker", comment: "From a newer doodl" }] });
+    });
+    expect((await one.evaluate((text) => (window as W).overlay!.importNotes(text), file)).added).toBe(1);
+    const unsupported = (page: Page) => page.evaluate(() => ((window as W).overlay!.getDocument() as { unsupported?: unknown[] }).unsupported?.length ?? 0);
+    // It is saved (develop wrote nothing for it), the other tab shows it by itself, and a reload keeps it.
+    await one.waitForFunction((key) => localStorage.getItem(key)?.includes("later-1"), KEY, POLL);
+    await two.waitForFunction(() => ((window as W).overlay!.getDocument() as { unsupported?: unknown[] }).unsupported?.length === 1, undefined, POLL);
+    await addNote(two, "team", "Added in two");
+    // (The saved notes list the one of a newer kind too.)
+    await converge(pages, ["Plain note", "Added in two"], ["From a newer doodl"]);
+    expect([await unsupported(one), await unsupported(two)]).toEqual([1, 1]);
+    expect(await one.evaluate((key) => localStorage.getItem(key)!.includes("later-1"), KEY)).toBe(true);
+    await one.reload();
+    await one.waitForFunction(() => (window as W).overlay !== undefined);
+    expect(await unsupported(one)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("merges only for this page's saved notes: a site writing to other keys causes none, and a box that waits does not poll storage", async () => {
+    const { pages, errors } = await open(2);
+    const [one, two] = pages as [Page, Page];
+    // (The checks below read storage in tab two: reading it in tab one would be counted as a merge there.)
+    await addNote(one, "free", "First");
+    await converge([two, one], ["First"]);
+    const merges = (page: Page) => page.evaluate(() => (window as W).__merges!);
+    const before = await merges(one);
+    await two.evaluate(() => {
+      for (let i = 0; i < 30; i++) localStorage.setItem("site:ticker", String(i));
+    });
+    await one.waitForTimeout(600);
+    expect(await merges(one)).toBe(before);
+    // The tab shown again with nothing new: nothing to merge either.
+    await one.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(await merges(one)).toBe(before);
+    // One save in the other tab is one merge here.
+    const savesBefore = await writes(two);
+    await addNote(two, "team", "Second");
+    await converge([two, one], ["First", "Second"]);
+    const after = await merges(one);
+    // (A new note is saved when its mark ends and again with its words: each save is at most one merge here.)
+    expect(after - before).toBeGreaterThanOrEqual(1);
+    expect(after - before).toBeLessThanOrEqual((await writes(two)) - savesBefore);
+    // With a box open and something waiting, the tab merges again at most for that save, not on a timer.
+    await badge(one, "First");
+    await one.locator(".card .text").click();
+    await addNote(two, "pricing", "Third");
+    await waitStored(two, ["First", "Second", "Third"]);
+    await one.waitForTimeout(800);
+    const waiting = await merges(one);
+    await one.waitForTimeout(1500);
+    expect(await merges(one)).toBe(waiting);
+    expect(waiting - after).toBeLessThanOrEqual(2);
+    await one.keyboard.press("Escape");
+    await one.keyboard.press("Escape");
+    await converge([two, one], ["First", "Second", "Third"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the focus on its note in the open list when the other tab deletes another one: Enter deletes the note it was on", async () => {
+    const { pages, errors } = await open(2);
+    const [one, two] = pages as [Page, Page];
+    await addNote(one, "free", "n1");
+    await addNote(one, "team", "n2");
+    await addNote(one, "pricing", "n3");
+    await converge(pages, ["n1", "n2", "n3"]);
+    await one.bringToFront();
+    await one.locator(".dock .notes-list").click();
+    await one.locator(".list").waitFor();
+    const trash = (n: number) => one.locator(".list .row").nth(n - 1).locator(".trash");
+    await trash(2).focus();
+    await deleteNote(two, "n1");
+    await waitStored(one, ["n2", "n3"]);
+    await one.bringToFront();
+    // The list now has two rows; the focus is on the trash of "n2", which is the first row.
+    await one.waitForFunction(() => document.querySelectorAll("doodl-notes")[0]!.shadowRoot!.querySelectorAll(".list .row").length === 2, undefined, POLL);
+    expect(await one.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.getAttribute("aria-label"))).toBe("Delete note 1");
+    await one.keyboard.press("Enter");
+    await converge(pages, ["n3"]);
     expect(errors).toEqual([]);
   });
 
