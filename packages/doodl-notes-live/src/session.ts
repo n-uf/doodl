@@ -735,14 +735,23 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     return of;
   }
 
-  /** Until someone is there, or it was tried often enough (they may all have left). */
+  /**
+   * Is nobody here, or is someone who should be not connected to this browser? Every browser connects to every other, and
+   * two who come into a room may not find each other though both are with a third (after a move, say). The library says
+   * it is there again only once a minute after its first seconds.
+   */
+  const missing = (of: Session): boolean => of.peers.size === 0 || [...of.people.keys()].some((peer) => !of.peers.has(peer));
+  /**
+   * Until everyone is there, or it was tried often enough (they may all have left). Coming in again also drops the
+   * connections to those who are here for a moment: they see "Reconnecting" for a second or two.
+   */
   function askAgain(of: Session, room: Room, times = 0): void {
     const at = AGAIN_MS[times];
     window.clearTimeout(of.seek);
     if (at === undefined) return;
     of.seek = window.setTimeout(
       () => {
-        if (session !== of || of.room !== room || of.peers.size > 0) return;
+        if (session !== of || of.room !== room || !missing(of)) return;
         room.again?.();
         askAgain(of, room, times + 1);
       },
