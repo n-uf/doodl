@@ -159,6 +159,7 @@ value hitTestPolygonStroke
 value hitTestRect
 value hitTestRectStroke
 value hitTestShape
+value importJSONInto
 value isDeletable
 value isEditable
 value isEditableKeyboardTarget
