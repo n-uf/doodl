@@ -24,6 +24,13 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createAnnotationDocument, createPageView } from "./multipage/core-internal";
 
+declare global {
+  /** Vite's: the `VITE_` variables the run was started with */
+  interface ImportMeta {
+    readonly env: Record<string, string | undefined>;
+  }
+}
+
 registerBuiltinShapes();
 
 const W = 600;
@@ -205,6 +212,8 @@ function makeCanvas(): HTMLCanvasElement {
   canvas.width = W;
   canvas.height = H;
   canvas.style.cssText = "position:fixed;left:0;top:0";
+  // The first call decides for all: every canvas is drawn by the CPU, so that the same drawing gives the same bits
+  canvas.getContext("2d", { willReadFrequently: true });
   document.body.appendChild(canvas);
   return canvas;
 }
@@ -270,7 +279,8 @@ class Trio {
   private before: ImageData | null = null;
 
   constructor() {
-    const { rect, clip, clearRect, beginPath } = CanvasRenderingContext2D.prototype;
+    const { rect, clearRect, beginPath } = CanvasRenderingContext2D.prototype;
+    const clip = CanvasRenderingContext2D.prototype.clip as (this: CanvasRenderingContext2D) => void;
     const [regions, everything] = this.canvases.map((canvas) => canvas.getContext("2d")!);
     // The render driver clips to its regions, then clears, then paints; no shape clips
     let path: Rect[] = [];
@@ -285,7 +295,7 @@ class Trio {
     };
     regions!.clip = () => {
       clipped = path;
-      clip.call(regions);
+      clip.call(regions!);
     };
     regions!.clearRect = (...args) => {
       this.painted = clipped ?? "all";
@@ -296,7 +306,7 @@ class Trio {
       if (this.painted !== "all") {
         beginPath.call(everything);
         for (const area of this.painted) rect.apply(everything!, area);
-        clip.call(everything);
+        clip.call(everything!);
       }
       clearRect.apply(everything!, args);
     };
@@ -699,16 +709,27 @@ describe("two pages of one document", () => {
         });
       };
       try {
-        const ids: string[][] = [[], []];
+        for (const { doc } of sides) {
+          for (const page of [0, 1]) {
+            const some = randomOf(seed + page);
+            for (let i = 0; i < 5; i++) {
+              const shape = { ...randomShape(some), id: `p${page}-${i}` } as DrawShape;
+              doc.transact("Load", (tx) => tx.add(`p${page}`, shape), { history: false });
+            }
+          }
+        }
         for (let i = 0; i < 40; i++) {
           const page = r() < 0.5 ? 0 : 1;
           const shape = randomShape(r);
           const at = [between(r, 0, W), between(r, 0, H), between(r, 0, W), between(r, 0, H)] as const;
           const act = pick(r, ["add", "add", "select", "drag", "draw", "undo"] as const);
-          const chosen = [...ids[0]!, ...ids[1]!].filter(() => r() < 0.3);
-          if (act === "add") ids[page]!.push(shape.id);
+          const share = r();
+          // (a drawn mark has an id of its own in each document: it stays out)
+          const chosen = [0, 1]
+            .flatMap((p) => sides[0]!.doc.getPageShapes(`p${p}`).map((s) => s.id))
+            .filter((id, k) => /^[ps]\d/.test(id) && (k * 0.37 + share) % 1 < 0.3);
           for (const { doc, canvases } of sides) {
-            if (act === "add") doc.transact("Add", (tx) => tx.add(shape, `p${page}`));
+            if (act === "add") doc.transact("Add", (tx) => tx.add(`p${page}`, shape));
             if (act === "select") doc.select(chosen);
             if (act === "undo") doc.undo();
             if (act === "drag" || act === "draw") {
@@ -724,10 +745,15 @@ describe("two pages of one document", () => {
             compare(`${i} ${act} ended`);
           }
         }
+        trios.forEach((trio, page) => {
+          for (const { doc } of sides) expect(doc.getPageShapes(`p${page}`).length).toBeGreaterThan(3);
+          expect(trio.frames.part).toBeGreaterThan(5);
+          expect(trio.frames.none).toBeGreaterThan(5);
+        });
       } finally {
         for (const { views } of sides) for (const view of views) view.destroy();
         for (const trio of trios) trio.remove();
       }
     }
-  });
+  }, 60_000);
 });
