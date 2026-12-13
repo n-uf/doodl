@@ -781,9 +781,9 @@ export class Doodl {
    * Invalid values are ignored; `color: undefined` makes new text follow the
    * drawing fill again. Fires `textStyleChange` when the style changed.
    *
-   * The library loads no fonts. With a web font, load it first
-   * (`await document.fonts.load(...)`) and call `remeasureText()` after it
-   * loads if text that uses it was already placed.
+   * The library loads no fonts: the page brings a web font (`@font-face`,
+   * `document.fonts`). Text already placed with it is measured and drawn again
+   * when it has loaded.
    */
   setTextStyle(style: Partial<TextStyle>): void {
     this._doc.setTextStyle(style);
@@ -791,9 +791,10 @@ export class Doodl {
 
   /**
    * Re-measure every text shape and redraw. Text extents are computed from
-   * the canvas, not stored, so this only drops cached widths: call it after
-   * a font that placed text uses has finished loading. It changes no shape
-   * and adds no undo entry.
+   * the canvas, not stored, so this only drops cached widths. A font that
+   * finishes loading does it by itself; call it after adding a `FontFace`
+   * that was loaded before, which the browser announces to no one. It changes
+   * no shape and adds no undo entry.
    */
   remeasureText(): void {
     this._view.remeasureText();

@@ -570,7 +570,17 @@ export class PageView {
     this._syncPage();
     this._updateTouchAction();
 
+    // A web font came: text is measured and painted afresh. Painting can start a load itself, but
+    // each font once, so this ends. (No `document.fonts` in jsdom.)
+    const fonts = canvas.ownerDocument.fonts as FontFaceSet | undefined;
+    const onFonts = (): void => {
+      this._render.clearMeasureCache();
+      if (doc.getPageShapes(this.pageId).some((s) => s.type === "text")) this.remeasureText();
+    };
+    fonts?.addEventListener("loadingdone", onFonts);
+
     this._unsubscribe.push(
+      () => fonts?.removeEventListener("loadingdone", onFonts),
       doc.on("toolChange", () => this._onToolChange()),
       doc.on("readOnlyChange", () => this._onReadOnlyChange()),
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),

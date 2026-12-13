@@ -85,8 +85,8 @@ export const GENERIC_FONT_FAMILIES = [
  */
 export interface TextStyle {
   /**
-   * Any CSS font-family list. The library loads no fonts: load a web font
-   * first, and call `remeasureText()` after it loads if text already uses it.
+   * Any CSS font-family list. The library loads no fonts: the page brings a web
+   * font, and text that uses it is drawn again when it has loaded.
    */
   fontFamily: string;
   /** Font size in shape units (CSS px at scale 1) */
