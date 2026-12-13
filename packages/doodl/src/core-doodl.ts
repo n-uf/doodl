@@ -140,7 +140,8 @@ function needsHighlighter(tool: DrawTool | undefined, canHighlight: boolean): vo
 
 /**
  * Create a doodl with only the parts you add: the mouse, every shape type, the selection and
- * undo are there without any. A bundler leaves out the code of the parts you do not import.
+ * undo are there without any. A bundler leaves out the code of the parts you do not import,
+ * from the ES module build (`import`); a CommonJS `require` gets the whole package.
  *
  * ```ts
  * createCoreDoodl(canvas, { parts: [touchInput(), textHighlighter()] });
