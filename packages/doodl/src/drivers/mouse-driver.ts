@@ -88,7 +88,12 @@ export interface MouseDriverOptions {
 // MOUSE DRIVER
 // =============================================================================
 
-export class MouseDriver {
+/**
+ * The driver without the touch input: whoever makes one gives it (`createTouch`), or `ownsTouch`
+ * does nothing. A page view runs on this one, so a doodl without touch does not carry the touch
+ * code. Internal: not exported from the package; `MouseDriver` is the complete one.
+ */
+export class MouseInput {
   private _canvas: HTMLCanvasElement;
   private _callbacks: MouseDriverCallbacks;
 
@@ -114,7 +119,8 @@ export class MouseDriver {
   constructor(
     canvas: HTMLCanvasElement,
     callbacks: MouseDriverCallbacks,
-    options: MouseDriverOptions = {}
+    options: MouseDriverOptions = {},
+    createTouch?: typeof createTouchInput
   ) {
     this._canvas = canvas;
     this._callbacks = callbacks;
@@ -133,7 +139,7 @@ export class MouseDriver {
     // Attach canvas events, the mouse's first, then touch and pen's
     this._attachEvents();
     if (options.ownsTouch) {
-      this._touch = createTouchInput(canvas, callbacks, {
+      this._touch = createTouch?.(canvas, callbacks, {
         ownsTouch: options.ownsTouch,
         read: (e) => this._read(e),
         modifiers: () => this._modifiers,
@@ -320,6 +326,16 @@ export class MouseDriver {
       this._detachWindowEvents();
     }
     this._touch?.cancel();
+  }
+}
+
+export class MouseDriver extends MouseInput {
+  constructor(
+    canvas: HTMLCanvasElement,
+    callbacks: MouseDriverCallbacks,
+    options?: MouseDriverOptions
+  ) {
+    super(canvas, callbacks, options, createTouchInput);
   }
 }
 

@@ -119,6 +119,12 @@ const CORE_SIZE_BUDGETS = [
     names: ["createDoodl", "registerBuiltinShapes"],
     maxGzipBytes: 45_500,
   },
+  // Without parts: what the parts and the reader of saved drawings weigh is left out (2 % of room)
+  {
+    label: "createCoreDoodl",
+    names: ["createCoreDoodl", "registerBuiltinShapes"],
+    maxGzipBytes: 37_100,
+  },
 ];
 
 // ---------------------------------------------------------------------------
