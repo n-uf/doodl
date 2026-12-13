@@ -426,9 +426,33 @@ or pasted JSON, through `parseNotes`, and merges it into the notes of the curren
 
 Imported notes are autosaved like any other.
 
-Several tabs on one page share one saved copy, and the last tab to save wins, as before. One case is handled with
-care: when you delete the last note of a page, the saved copy loses only the notes that tab deleted, so notes another
-tab added to the page in the meantime are not wiped.
+### Several tabs on one page
+
+Tabs on one page share one saved copy, and they keep each other's notes: a note drawn in one tab is not lost when another
+tab saves, and the other tab shows it by itself (no reload). Every save is merged with what is stored, note by note
+(by the note's id), against the notes as this tab last took them in:
+
+- a note this tab did not touch takes what is stored (a change, a deletion, or a note that is new);
+- a note the stored copy did not change keeps what is here;
+- when both changed the same note, each part comes from the tab that changed it: the comment, the pin, the text's place,
+  and the mark with its colour and its place (these go together). A part changed in both goes to the tab that saves;
+- a note changed in one tab and deleted in the other is kept as changed, so nothing you wrote is lost (a note you are
+  typing in stays, with your text, even if another tab deleted it);
+- the notes are in the order of the saved copy, a new note at its place in the tab's list.
+
+What another tab saved is shown when nothing is going on here: not while you press, draw or drag, or have a note's box
+open (what is typed there is never replaced). Your own saves merge at once all the same, so the other tab's work is never
+overwritten meanwhile; it shows when the box closes. Undo and redo in a tab take back only what was done in that tab: the
+notes another tab added or changed since stay. A tab shown again (brought to the front, or restored from the back/forward
+cache) takes in what it missed, and a tab does not save again just because it took something in.
+
+To tell a note another tab deleted from one a stale read lost, the saved copy has a list of deleted note ids (the newest
+1,000, the page's note limit, with the time) next to the notes. It is kept when no notes are left, and it is never in a
+downloaded file, a share link or the text for agents. A file written by an older version has no such list: it is taken in
+as it is (a note missing from it counts as deleted) and not written back, so two tabs with two versions of
+`@n-uf/doodl-notes` do no damage and do not save back and forth; the first save of this version adds the list. If the
+storage is full, blocked or cleared, the tab keeps its notes and says so when it cannot save (use "Copy for agent" or
+"Download notes" to keep them), and its next successful save writes them all.
 
 ### Share by a link
 
