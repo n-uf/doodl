@@ -15,7 +15,6 @@
  * - **An add-on that throws does not break the notes.** The error goes to the console and the notes go on.
  */
 
-import type { PagePointers, Places } from "./addon-pointers";
 import { changedBesideComment } from "./comment";
 import type { IconName } from "./icons";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
@@ -64,24 +63,6 @@ export interface AddonPanelOptions {
 
 export interface AddonPanel {
   close(): void;
-}
-
-/**
- * A place on the page, the same one in a window of another size. A short text to pass on as it is: it says which element
- * and how far into it, by counting, and holds no text of the page.
- */
-export type PagePlace = string;
-
-/** Someone's pointer, drawn over the page as an arrow with a name. */
-export interface AddonPointer {
-  id: string;
-  /** A `PagePlace`. It may come from another browser: one that is none, or is not on this page, is not drawn. */
-  at: unknown;
-  label: string;
-  /** `#rrggbb`; any other is not drawn. */
-  color: string;
-  /** How many times they pressed so far: a ring is drawn when it goes up. */
-  presses?: number;
 }
 
 export interface AddonHost {
@@ -140,15 +121,6 @@ export interface AddonHost {
    * A screen reader does not find the layer and nothing in it takes the focus, so let nothing a person needs be only there.
    */
   showOverPage(content: HTMLElement, styles?: string): () => void;
-  /**
-   * Hear where the person points, a few times a second at most, and each press at once (undefined: the pointer left the
-   * page). Nothing listens to the pointer before this. Returns what stops it.
-   */
-  onPointer(listener: (at: PagePlace | undefined, pressed: boolean) => void): () => void;
-  /** Draw these pointers over the page, all there are now: the others go. */
-  showPointers(pointers: readonly AddonPointer[]): void;
-  /** Where in the window a place is now. Undefined: it is not on this page. */
-  findPlace(place: unknown): { x: number; y: number } | undefined;
   /** Say something in the message line. */
   notify(message: string, kind?: "info" | "error"): void;
   /** Copy text to the clipboard. Resolves to whether it was copied. */
@@ -179,10 +151,6 @@ export interface AddonsDeps {
   openPanel(options: AddonPanelOptions): AddonPanel;
   /** Returns what takes it away, and may be called again. */
   showOverPage(content: HTMLElement, styles?: string): () => void;
-  findPlace: Places["find"];
-  /** Returns what stops it. */
-  watchPointer(tell: (at: PagePlace | undefined, pressed: boolean) => void): () => void;
-  makePointers(): PagePointers;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
 }
@@ -246,7 +214,6 @@ interface Entry {
   paths: (() => void)[];
   menu: readonly AddonMenuItem[];
   button: AddonButton | undefined;
-  pointers: PagePointers | undefined;
   /** What to undo when it is taken off: its open panel, and what it shows over the page. */
   made: Set<() => void>;
   off: (() => void) | undefined;
@@ -367,7 +334,6 @@ export function createAddons(deps: AddonsDeps): Addons {
     entries.delete(entry.name);
     if (entry.off) safely(entry.name, entry.off);
     for (const undo of [...entry.made]) safely(entry.name, undo);
-    entry.pointers?.destroy();
     syncButtons();
     if (entries.size === 0) watchPointer(false);
   }
@@ -384,7 +350,7 @@ export function createAddons(deps: AddonsDeps): Addons {
         look();
         watchPointer(true);
       }
-      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, pointers: undefined, made: new Set(), off: undefined };
+      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, made: new Set(), off: undefined };
       entries.set(entry.name, entry);
       /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
       const on = (): boolean => entries.get(entry.name) === entry;
@@ -452,19 +418,6 @@ export function createAddons(deps: AddonsDeps): Addons {
           entry.made.add(away);
           return () => void (entry.made.delete(away) && away());
         },
-        onPointer(listener) {
-          if (!on()) return () => undefined;
-          const stop = deps.watchPointer((at, pressed) => safely(entry.name, () => listener(at, pressed)));
-          entry.made.add(stop);
-          return () => {
-            entry.made.delete(stop);
-            stop();
-          };
-        },
-        showPointers(pointers) {
-          if (on() && (entry.pointers || pointers.length > 0)) (entry.pointers ??= deps.makePointers()).show(pointers);
-        },
-        findPlace: deps.findPlace,
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,
       };
