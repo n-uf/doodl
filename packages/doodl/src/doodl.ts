@@ -23,9 +23,14 @@
 import { DocumentCore, reportListenerError } from "./document/document-core";
 import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
 import type { SelectionDriverOptions } from "./drivers/selection-driver";
-import { makeEnvelope, readState, readStateJSON } from "./drivers/state-format";
+import {
+  makeEnvelope,
+  readState,
+  readStateJSON,
+  type ReadStateResult,
+} from "./drivers/state-format";
 import type { ActivationAnimationType } from "./effects/activation-animation";
-import type { NotInCore } from "./core-doodl";
+import type { CoreDoodl, NotInCore } from "./core-doodl";
 import { PageView } from "./page-view";
 import {
   keyboardInput,
@@ -239,13 +244,14 @@ export interface PingOptions {
 type EventName = keyof DoodlEvents;
 type Listener = (arg: unknown) => void;
 
-/** Say so when loading a saved state left shapes out (`importJSON` reports it too). */
-function warnDroppedShapes(dropped: number): void {
+/** Load a saved drawing that was read, and say so when it left shapes out (`importJSON` reports it too). */
+function openDrawing(doodl: DoodlBase, { state, dropped }: ReadStateResult): void {
   if (dropped > 0) {
     console.warn(
       `[Doodl] ${dropped} invalid shape${dropped === 1 ? "" : "s"} dropped while loading the state`
     );
   }
+  doodl["_load"](state.shapes);
 }
 
 function hasOwnPageId(shape: object): boolean {
@@ -452,8 +458,9 @@ export class DoodlBase {
    * Load a saved state's shapes: they replace the persisted shapes only, and the
    * temporary ones stay (a loaded shape wins over a temporary one with its id). One
    * host sync: no step, no bounds policy, the `pageId` a shape carries kept as given.
+   * Only `openDrawing` calls it: a host opens a drawing with `importJSONInto`.
    */
-  protected _load(loaded: DrawShape[]): void {
+  private _load(loaded: DrawShape[]): void {
     this._view.remeasureText();
     const ids = new Set(loaded.map((s) => s.id));
     const kept = this._page().filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
@@ -989,9 +996,7 @@ export class Doodl extends DoodlBase {
     // policy; the option stays lenient (a missing `shapes` is an empty canvas). Only a
     // state from a newer doodl throws StateError.
     if (options.initialState) {
-      const { state, dropped } = readState(options.initialState, { lenient: true });
-      warnDroppedShapes(dropped);
-      this._load(state.shapes);
+      openDrawing(this, readState(options.initialState, { lenient: true }));
     }
   }
 
@@ -1005,9 +1010,7 @@ export class Doodl extends DoodlBase {
    * Temporary (non-persisted) shapes already on the canvas stay.
    */
   setState(state: DrawingState): void {
-    const { state: read, dropped } = readState(state);
-    warnDroppedShapes(dropped);
-    this._load(read.shapes);
+    openDrawing(this, readState(state));
   }
 
   /**
@@ -1028,11 +1031,33 @@ export class Doodl extends DoodlBase {
    * file made by a newer doodl ("made by a newer doodl")
    */
   importJSON(json: string): { version: number; dropped: number } {
-    const { state, version, dropped } = readStateJSON(json);
-    warnDroppedShapes(dropped);
-    this._load(state.shapes);
-    return { version, dropped };
+    return importJSONInto(this, json);
   }
+}
+
+/**
+ * Open a saved drawing in a doodl made with `createCoreDoodl`, which has no `importJSON` of its
+ * own: it does exactly what `doodl.importJSON(json)` does on a complete one. Only a host that
+ * calls it carries the code that reads and converts saved drawings.
+ *
+ * ```ts
+ * const text = doodl.exportJSON();
+ * // later
+ * importJSONInto(doodl, text);
+ * ```
+ *
+ * @returns `version`, the version the file was written in, and `dropped`, how
+ * many invalid shapes were left out
+ * @throws StateError for text that is not JSON or not a drawing, and for a
+ * file made by a newer doodl ("made by a newer doodl")
+ */
+export function importJSONInto(
+  doodl: CoreDoodl,
+  json: string
+): { version: number; dropped: number } {
+  const read = readStateJSON(json);
+  openDrawing(doodl as DoodlBase, read);
+  return { version: read.version, dropped: read.dropped };
 }
 
 /**

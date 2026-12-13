@@ -9,9 +9,9 @@ Vanilla-first canvas drawing and annotation library.
 >
 > Saved drawings (the `doodl.state` JSON document, `DrawingState`) are converted automatically: every release opens
 > files saved by earlier releases, and refuses a file saved by a newer release with a `StateError` ("made by a newer
-> doodl"). The entry points that read a saved drawing, and so convert it, are `importJSON`, `setState`, the
-> `initialState` option, `deserializeState` / `deserializeFromObject` and `repairState`. Shapes in a file that are not
-> valid are left out and counted (`importJSON` returns `{ version, dropped }`).
+> doodl"). The entry points that read a saved drawing, and so convert it, are `importJSON`, `importJSONInto`,
+> `setState`, the `initialState` option, `deserializeState` / `deserializeFromObject` and `repairState`. Shapes in a
+> file that are not valid are left out and counted (`importJSON` returns `{ version, dropped }`).
 >
 > `setShapes`, and doodl-react's `initialShapes`, take shapes as given: they are not read as a saved drawing, so they
 > are neither converted nor checked as one.
@@ -78,6 +78,48 @@ scroll). The mouse is handled as before. `destroy()` clears the canvas's `touch-
 `createDoodl(canvas, { touch: false })` turns touch and pen off, for a host with its
 own touch handling: the instance listens to no pointer or touch event and never sets
 `touch-action`, so the page scrolls under a finger.
+
+## A smaller doodl
+
+`createDoodl` has everything, and is the one to start with. When the size of your bundle matters and you need less,
+`createCoreDoodl` makes a doodl with only the parts you add:
+
+```ts
+import { createCoreDoodl, importJSONInto, textHighlighter, touchInput } from "@n-uf/doodl";
+
+const doodl = createCoreDoodl(canvas, {
+  initialTool: "rect",
+  parts: [touchInput(), textHighlighter({ mergeHighlights: false })],
+});
+```
+
+Without any part it has the mouse, every shape type, the selection, undo and all methods but `setState` and
+`importJSON`. Sizes are gzip; a bundler leaves out what you do not import.
+
+| | Adds | Costs |
+| --- | --- | --- |
+| `createCoreDoodl(canvas)` | | 36.7 kB |
+| `keyboardInput()` | undo, redo, Delete and Escape on the keyboard | 1.7 kB |
+| `touchInput()` | drawing with a finger or a pen | 0.6 kB |
+| `textHighlighter()` | the `text-highlight` and `text-unhighlight` tools | 5.3 kB |
+| `importJSONInto(doodl, text)` | opening saved drawings | 1.0 kB |
+| `createDoodl(canvas)` | all of it | 45.0 kB |
+
+- A part adds a way to work on a drawing. It never changes what a drawing shows or saves: a core doodl draws, moves and
+  saves text highlights without `textHighlighter()`, and stores the words under a shape drawn over a `textLayer`.
+- `textHighlighter()` merges overlapping highlights, also those added with `addShape`. Without it, or with
+  `mergeHighlights: false`, each highlight stays as it was given.
+- The options `keyboard`, `touch`, `mergeHighlights`, `selectionOptions` and `initialState` belong to `createDoodl`. Here
+  the part says it, and `textHighlighter()` takes the two that are its own. Setting one of them, or choosing a
+  text-highlight tool without its part, throws an error that names what to add.
+- Without `keyboardInput()` or `touchInput()` nothing tells you so: the page keeps its keys and touches.
+
+Saving is `doodl.exportJSON()`, as always. Opening is a function of its own, and does what `importJSON` does, for files
+of every earlier release too:
+
+```ts
+const { version, dropped } = importJSONInto(doodl, text);
+```
 
 ## Text search with your own rule: `accept`
 
