@@ -34,7 +34,7 @@ import { HANDLE_SIZE } from "../config";
 import { createView, effectiveDpr, toMaxDpr, type View } from "../view";
 import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import { styleRenderPadding } from "../shapes/common/utils/stroke";
-import { markerSettings } from "../shapes/text-highlight/render";
+import { resolveMarkerSettings } from "../shapes/text-highlight/render";
 import type { Bounds, DrawShape } from "../types";
 import type {
   ImageSmoothingMode,
@@ -495,7 +495,7 @@ export class RenderDriver {
       shapes,
       selected: selectedIds,
       editing: !!editState,
-      look: `${Object.values(markerSettings)} ${this._canvas.ownerDocument.fonts?.size}`,
+      look: `${Object.values(resolveMarkerSettings(this._view.markerSettings))} ${this._canvas.ownerDocument.fonts?.size}`,
       preview: track && previewShape ? this._extentOf(previewShape) : null,
     };
     if (track && this._painted) {
@@ -767,7 +767,7 @@ export class RenderDriver {
       rotation?: number;
       fontSize?: number;
     };
-    const { glowExpand, waveAmplitude, endTaper } = markerSettings;
+    const { glowExpand, waveAmplitude, endTaper } = resolveMarkerSettings(this._view.markerSettings);
     // Right angles and the smooth pen have no long mitres
     const round =
       type === "rect" || type === "ellipse" || (type === "freehand" && pathMode !== "linear");

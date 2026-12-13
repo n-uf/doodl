@@ -83,7 +83,11 @@ import { generateShapeId } from "./shapes/common/registry";
 import { mergeBounds } from "./shapes/common/utils/geometry";
 import { getHandleCursor, type HandlePosition } from "./shapes/select/selection-ui";
 import { isVertexEditable } from "./shapes/select/vertex-edit";
-import type { MergeWithExistingResult, TextHighlightShape } from "./shapes/text-highlight";
+import type {
+  MarkerSettings,
+  MergeWithExistingResult,
+  TextHighlightShape,
+} from "./shapes/text-highlight";
 import { makeTextHighlighter, type TextHighlighter } from "./text-highlighter";
 import { selectsText } from "./tools";
 import type {
@@ -871,6 +875,9 @@ export class PageView {
     // Handles show only where a press on them would resize: for several marks, on the
     // frame around them all (`_paintCommonFrame`)
     this._view.hideHandles = this._selectedOnPage().size > 1 || !adjusts;
+    // A document of several pages may set its own marker look (and redraws every view when it does)
+    this._view.markerSettings =
+      (this.document as { markerSettings?: Partial<MarkerSettings> | null }).markerSettings ?? undefined;
     // What changes the picture (a host's move, an undo) may change what is under a still pointer
     this._updateCursor();
     if (full || adjusts !== this._adjusted) this._render.forceFullRedraw();
