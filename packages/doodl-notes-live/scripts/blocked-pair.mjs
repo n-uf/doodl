@@ -99,8 +99,14 @@ try {
   for (const page of [P.Dan, P.Eve]) await list(page);
   await step("Dan's list shows Eve as not connected", async () => (await people(P.Dan)) === "Dan (You), Ann (Host), Ben (), Eve (Not connected)" || people(P.Dan), 5000);
   await step("Eve's list shows Dan as not connected", async () => (await people(P.Eve)) === "Eve (You), Ann (Host), Ben (), Dan (Not connected)" || people(P.Eve), 5000);
+  // (The host removes Ben: everyone else moves to a new room, where Dan and Eve fail again. Review r15.)
+  await list(ann);
+  await inside(ann, '[aria-label="Remove Ben"]').click();
+  await step("after the host removed Ben, Dan still sees Eve as not connected", async () => (await people(P.Dan)) === "Dan (You), Ann (Host), Eve (Not connected)" || people(P.Dan), 60000);
+  await step("and Eve Dan", async () => (await people(P.Eve)) === "Eve (You), Ann (Host), Dan (Not connected)" || people(P.Eve), 20000);
+  await step("and neither is told of someone without a name", async () => ![...(await said(P.Dan)), ...(await said(P.Eve))].some((text) => text.includes("someone in this session")) || [...(await said(P.Dan)), ...(await said(P.Eve))], 1000);
   await P.Eve.context().close();
-  await step("when Eve is gone, Dan's list no longer has her", async () => (await people(P.Dan)) === "Dan (You), Ann (Host), Ben ()" || people(P.Dan), 20000);
+  await step("when Eve is gone, Dan's list no longer has her", async () => (await people(P.Dan)) === "Dan (You), Ann (Host)" || people(P.Dan), 20000);
   console.log("Dan was told:", JSON.stringify(await said(P.Dan)));
 } catch (error) {
   failed++;
