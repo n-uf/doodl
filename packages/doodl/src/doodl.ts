@@ -335,7 +335,7 @@ export class DoodlBase {
 
     // Keys: the surface rule on this canvas, with the key arbiter (a press on the canvas
     // marks it). Without the keyboard part nothing is bound at all.
-    this._unbindKeys = parts.keyboard?.(doc, canvas) ?? null;
+    this._unbindKeys = parts.keyboardInput?.(doc, canvas) ?? null;
   }
 
   /** A drag that showed its working copies and was cancelled: the shapes went back. */

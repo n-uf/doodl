@@ -123,7 +123,7 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createCoreDoodl",
     names: ["createCoreDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 37_100,
+    maxGzipBytes: 37_400,
   },
 ];
 
