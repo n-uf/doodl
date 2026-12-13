@@ -169,46 +169,40 @@ export function applyShapeShadow(
 }
 
 /**
- * Extra padding (page units) needed around shape bounds for dirty rects /
- * clipping so outside strokes, outlines, shadows, and glows are not clipped.
+ * How far (page units, never too little) a shape's style paints past its
+ * bounds: the region to repaint reaches that far, so no stroke, outline, glow
+ * or shadow is cut. Without a `strokeLineJoin` the corners count as mitred.
  */
 export function styleRenderPadding(
   style: ShapeStyle,
   scale: number,
   minStrokePx: number = 0
 ): number {
-  const screenSpace = style.screenSpaceStroke ?? false;
+  const { outline, shadow } = style;
   const toPage = (value: number): number =>
-    resolveStyleLength(value, screenSpace, scale);
+    resolveStyleLength(value, style.screenSpaceStroke ?? false, scale);
+  // Canvas blurs and shadow offsets do not scale; a blur fades out within 1.5 times its size
+  const blur = (size: number): number => (size * 1.5) / (scale || 1);
 
-  const strokeWidth = resolveStrokeWidth(style, scale, minStrokePx);
-  const align: StrokeAlign = style.strokeAlign ?? "center";
+  // Half the width, all of it outside; times 1.5 for a corner or a square cap
+  // at an angle, or the miter limit where corners are mitred
   let pad =
-    align === "outside"
-      ? strokeWidth
-      : align === "inside"
-        ? 0
-        : strokeWidth / 2;
-
-  const outline = style.outline;
-  if (outline !== undefined) {
-    const outlineWidth = toPage(outline.strokeWidth ?? 2);
-    const outlineOffset = toPage(outline.offset ?? 0);
-    pad = Math.max(pad, outlineOffset + outlineWidth);
-    const glow = outline.glow;
-    if (glow !== undefined) {
-      const glowPad = resolveStyleLength(glow.blur ?? 12, true, scale);
-      pad = Math.max(pad, outlineOffset + outlineWidth + glowPad);
-    }
+    resolveStrokeWidth(style, scale, minStrokePx) *
+    (style.strokeAlign === "outside" ? 1 : 0.5) *
+    Math.max(
+      1.5,
+      // (a limit of 0 is none a canvas takes)
+      (style.strokeLineJoin ?? "miter") === "miter" ? style.miterLimit || 10 : 0
+    );
+  if (outline) {
+    // Inside the shape (an offset below zero) it reaches no farther than the shape
+    pad += Math.max(0, toPage((outline.strokeWidth ?? 2) + (outline.offset ?? 0)));
+    if (outline.glow) pad += blur(outline.glow.blur ?? 12);
   }
-
-  const shadow = style.shadow;
-  if (shadow !== undefined) {
-    const blurPad = resolveStyleLength(shadow.blur ?? 0, true, scale);
-    const ox = resolveStyleLength(Math.abs(shadow.offsetX ?? 0), true, scale);
-    const oy = resolveStyleLength(Math.abs(shadow.offsetY ?? 0), true, scale);
-    pad = Math.max(pad, blurPad + Math.max(ox, oy));
+  if (shadow) {
+    pad +=
+      blur(shadow.blur ?? 0) +
+      blur(Math.max(Math.abs(shadow.offsetX ?? 0), Math.abs(shadow.offsetY ?? 0)));
   }
-
   return pad + 2;
 }
