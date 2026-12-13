@@ -223,6 +223,8 @@ try {
     const got = await comments(dan);
     return ["Ann before", "says", "after the host"].every((text) => got.includes(text)) || got;
   }, 60000);
+  // (Someone who leaves before the others met them is not said to have left: Dan may have the notes from Ben first.)
+  await step("and the others see them", async () => (await people(cy)).includes("Guest 1") && (await people(ben)).includes("Guest 1") || `${await people(cy)} / ${await people(ben)}`, 15000);
 
   // ── Leaving ──
   await inside(dan, ".live .danger").click();
