@@ -67,11 +67,17 @@ export function textPress(
       const range = document.createRange();
       const texts = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
       for (let node; (node = texts.nextNode() as Text | null); ) {
-        const { visibility, transform } = getComputedStyle(node.parentElement!);
+        const { visibility, userSelect, transform } = getComputedStyle(node.parentElement!);
         const { a, b } = new DOMMatrix(transform);
         // (slanted text, a watermark, is no line: the box around it takes in half the page. A
         // scan a little askew is)
-        if (!node.data.trim() || visibility !== "visible" || Math.abs(a * b) > 0.2) continue;
+        if (
+          !node.data.trim() ||
+          visibility !== "visible" ||
+          userSelect === "none" ||
+          Math.abs(a * b) > 0.2
+        )
+          continue;
         range.selectNodeContents(node);
         for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box, row: [] });
       }
