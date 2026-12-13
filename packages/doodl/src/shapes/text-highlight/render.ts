@@ -183,6 +183,21 @@ export function resetMarkerSettings(): void {
   clearPathCache();
 }
 
+/**
+ * The marker look a document paints with: its own fields (`own`, from the render context or
+ * the view) over the page-wide settings as they are now. Without own fields, the page-wide
+ * object itself.
+ */
+export function resolveMarkerSettings(own?: Partial<MarkerSettings> | null): MarkerSettings {
+  if (!own) return markerSettings;
+  const settings = { ...markerSettings };
+  // a field that is present but undefined is not set: it must not become NaN
+  for (const k of Object.keys(own) as (keyof MarkerSettings)[]) {
+    if (own[k] !== undefined) settings[k] = own[k]!;
+  }
+  return settings;
+}
+
 // =============================================================================
 // MAIN RENDERER
 // =============================================================================
@@ -209,15 +224,7 @@ export function renderTextHighlight(
   const baseOpacity = shape.style.fillOpacity ?? 0.4;
   // The page-wide default as it is now, with the document's own fields (set by its
   // view for each render) over it
-  const own = getShapeRenderContext().markerSettings;
-  let settings = markerSettings;
-  if (own) {
-    // a field that is present but undefined is not set: it must not become NaN
-    settings = { ...markerSettings };
-    for (const k of Object.keys(own) as (keyof MarkerSettings)[]) {
-      if (own[k] !== undefined) settings[k] = own[k]!;
-    }
-  }
+  const settings = resolveMarkerSettings(getShapeRenderContext().markerSettings);
 
   // Draw each highlight rect with marker effect
   for (let i = 0; i < shape.rects.length; i++) {

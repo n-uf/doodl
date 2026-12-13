@@ -23,6 +23,7 @@
 import { DEFAULT_HIT_TOLERANCE } from "./config";
 import { getDevicePixelRatio } from "./shapes/common/utils/canvas";
 import { pxToUnits } from "./shapes/common/utils/scale";
+import type { MarkerSettings } from "./shapes/text-highlight/render";
 
 export interface View {
   /** Render scale: CSS pixels per shape unit */
@@ -46,6 +47,11 @@ export interface View {
    * selected (their common frame has the handles). Not set: handles show.
    */
   hideHandles?: boolean;
+  /**
+   * The marker fields the document sets itself (`AnnotationDocument.markerSettings`), over
+   * the page-wide ones: the page view keeps it up to date. Not set: the page-wide ones.
+   */
+  markerSettings?: Partial<MarkerSettings>;
 }
 
 export interface ViewInit {
