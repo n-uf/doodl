@@ -19,7 +19,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { Document, pdfjs } from "react-pdf";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PdfAnnotationPage } from "../components/pdf-annotation-page";
 import { makePdf, pageText, until } from "./pdf-fixture";
@@ -469,6 +469,19 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         const text = window.getSelection()!.toString().replace(/\s+/g, " ").trim();
         await touch("touchEnd");
         expect(text).toMatch(/^l?ine Last line$/);
+      });
+
+      it("text that can not be selected draws no end", async () => {
+        await mount("text-highlight", 700, makePdf(2, { content: LINES + " BT /F1 20 Tf 80 60 Td (Fixed) Tj ET" }));
+        const [x, y] = letter("First line", 6);
+        const [x2, y2] = letter("Fixed", 1);
+        const fixed = [...textLayer().querySelectorAll("span")].find((s) => s.textContent === "Fixed")!;
+        fixed.style.userSelect = "none";
+        const select = vi.spyOn(Selection.prototype, "setBaseAndExtent");
+        await selected([x, y], [x2, y2 + 60]);
+        const [, , end, offset] = select.mock.lastCall!;
+        select.mockRestore();
+        expect([end!.textContent, offset]).toEqual(["Last line", 9]);
       });
     });
   }
