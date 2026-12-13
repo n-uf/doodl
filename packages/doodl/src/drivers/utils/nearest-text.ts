@@ -1,10 +1,9 @@
 /**
  * The text position for a finger, also where it is over no letter.
  *
- * A browser answers `caretPositionFromPoint` as it likes there: Chromium up to 150 names a
- * PDF.js text layer itself, offset 0 (the start of its text), below a line that newer ones
- * give the end of (and those do the same where the PDF is tagged); `.endOfContent` and `null`
- * happen too.
+ * A browser answers `caretPositionFromPoint` as it likes there: Chromium names a PDF.js text
+ * layer itself, offset 0 (the start of its text), on any PDF.js text layer (145 and 159 alike);
+ * `.endOfContent` and `null` happen too.
  */
 
 type TextPosition = [node: Node, offset: number];

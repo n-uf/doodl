@@ -618,7 +618,7 @@ describe("SelectionDriver: touch details", () => {
   });
 
   test("a drag that leaves the line runs on to the end of the text, where the browser names the container", () => {
-    // (Chromium up to 150, below a line of a PDF.js text layer: the layer, offset 0)
+    // (Chromium, below a line of a PDF.js text layer: the layer, offset 0)
     const h = setup({ touch: true });
     const doc = document as unknown as { caretPositionFromPoint: (x: number, y: number) => unknown };
     const real = doc.caretPositionFromPoint;
