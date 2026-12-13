@@ -831,6 +831,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           if (!on()) return;
           of.peers.delete(peer);
           of.points.delete(peer);
+          // (What they said of who they are connected to is not known any more.)
+          of.heard.delete(peer);
           sayAgain(of);
           // (It may be this browser that lost everyone, and nobody may hear it come back.)
           if (of.room && of.peers.size === 0) askAgain(of, of.room);
