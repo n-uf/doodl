@@ -441,6 +441,9 @@ export class PageView {
   private _selectionCache: { sel: unknown; set: Set<string> } | null = null;
   private _byId: { list: readonly DocShape[]; map: Map<string, DocShape> } | null = null;
 
+  /** Whether the tool adjusted the selection at the last `_invalidate` (its handles showed) */
+  private _adjusted: boolean | null = null;
+
   private _unsubscribe: (() => void)[] = [];
   private _destroyed = false;
 
@@ -710,9 +713,9 @@ export class PageView {
     return this._boundsPolicy;
   }
 
-  /** Request a redraw. */
+  /** Redraw the whole canvas at the next frame. */
   render(): void {
-    this._invalidate();
+    this._invalidate(true);
   }
 
   /** Whether a DOM node belongs to this page (its canvas or text layer). */
@@ -951,15 +954,21 @@ export class PageView {
   // RENDER STATE
   // ===========================================================================
 
-  private _invalidate(): void {
+  /**
+   * Draw again at the next frame: what differs from the last one, or (`full`) all of it.
+   * Full for what the driver cannot see by comparing marks, selection and preview.
+   */
+  private _invalidate(full = false): void {
     if (this._destroyed) return;
+    const adjusts = this._adjusts();
     // Handles show only where a press on them would resize: for several marks, on the
     // frame around them all (`_paintCommonFrame`)
-    this._view.hideHandles = this._selectedOnPage().size > 1 || !this._adjusts();
+    this._view.hideHandles = this._selectedOnPage().size > 1 || !adjusts;
     // What changes the picture (a host's move, an undo) may change what is under a still pointer
     this._updateCursor();
-    this._render.forceFullRedraw();
-    this._render.requestRender();
+    if (full || adjusts !== this._adjusted) this._render.forceFullRedraw();
+    else this._render.requestRender();
+    this._adjusted = adjusts;
   }
 
   /** The page's marks, with this page's gesture working copies in place. */
@@ -1157,7 +1166,7 @@ export class PageView {
     this.cancel();
     this._updateTouchAction();
     this._updateSelectionDriver();
-    this._invalidate();
+    this._invalidate(true); // the selection's frame comes or goes
   }
 
   /**
@@ -1320,7 +1329,7 @@ export class PageView {
   remeasureText(): void {
     this._render.clearMeasureCache();
     this._indexKey = null;
-    this._invalidate();
+    this._invalidate(true);
   }
 
   /**
