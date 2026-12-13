@@ -448,11 +448,21 @@ cache) takes in what it missed, and a tab does not save again just because it to
 
 To tell a note another tab deleted from one a stale read lost, the saved copy has a list of deleted note ids (the newest
 1,000, the page's note limit, with the time) next to the notes. It is kept when no notes are left, and it is never in a
-downloaded file, a share link or the text for agents. A file written by an older version has no such list: it is taken in
-as it is (a note missing from it counts as deleted) and not written back, so two tabs with two versions of
-`@n-uf/doodl-notes` do no damage and do not save back and forth; the first save of this version adds the list. If the
-storage is full, blocked or cleared, the tab keeps its notes and says so when it cannot save (use "Copy for agent" or
-"Download notes" to keep them), and its next successful save writes them all.
+downloaded file, a share link or the text for agents. A note the saved copy lacks and the list does not name as deleted is
+kept and written back. A file written by an older version has no such list, so it names no deletions: a tab of an older
+`@n-uf/doodl-notes` never wipes the notes of a newer one (the newer tab keeps them and writes them back with the list),
+but a note deleted in the older tab comes back. Notes of a kind this version cannot show are merged and saved with the
+others. If the storage is full, blocked or cleared, the tab keeps its notes and says so when it cannot save (use "Copy for
+agent" or "Download notes" to keep them), and its next successful save writes them all.
+
+What a person may notice with tabs open together: Undo of an edit on a note the other tab deleted brings the note back;
+Undo of "add note" does nothing when the other tab has coloured or changed that note since (it is then not only yours);
+and when two tabs save in the very same moment, one tab's edit to a note can be lost to the other's older copy (the
+note itself is kept).
+
+A tab looks at the saved copy only when the key of this page changes (a site that writes to other keys costs nothing) and
+the text is not the one it already took in. In the open list of notes the focus stays with its note when another tab
+deletes one.
 
 ### Share by a link
 
