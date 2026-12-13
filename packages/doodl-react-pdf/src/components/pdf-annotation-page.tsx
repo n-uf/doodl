@@ -23,6 +23,7 @@
 import {
   registerBuiltinShapes,
   type ActivationAnimationType,
+  type DoodlOptions,
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
@@ -89,6 +90,14 @@ export interface PdfAnnotationPageProps {
   defaultActivationAnimation?: ActivationAnimationType;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
+  /**
+   * The drawing tools that adjust the selection (the core's
+   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon",
+   * "text"]`): with one of these active, a press on a selected mark or its
+   * handles moves or resizes it instead of drawing. `[]`: every tool always
+   * draws. See `PageAnnotationLayer`.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   /** Callback when shapes change */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when history state changes */
@@ -143,6 +152,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
   enablePing = true,
   defaultActivationAnimation = "ping",
   mergeHighlights = true,
+  selectionAdjustingTools,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -239,6 +249,7 @@ export const PdfAnnotationPage: React.FC<PdfAnnotationPageProps> = ({
           enablePing={enablePing}
           defaultActivationAnimation={defaultActivationAnimation}
           mergeHighlights={mergeHighlights}
+          selectionAdjustingTools={selectionAdjustingTools}
           onShapesChange={onShapesChange}
           onTextStyleChange={onTextStyleChange}
           onHistoryChange={onHistoryChange}
