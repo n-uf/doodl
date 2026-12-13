@@ -35,7 +35,7 @@ export type Tombs = Record<string, number>;
 /** A value as a string that does not depend on the order of an object's keys: two versions are the same when these are. */
 export const same = (value: unknown): string | undefined =>
   JSON.stringify(value, (_key, item) =>
-    item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort()) : item,
+    item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1))) : item,
   );
 
 /** A note without its comment, pin and text's place: the rest is one field (the mark, its colour and its place belong together). */
