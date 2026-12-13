@@ -428,6 +428,37 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         expect(end).toBe(second);
       });
 
+      it("right-to-left lines: left of a line its end, right of it its start", async () => {
+        // (small letters read as Hebrew, capitals as Latin: the last line is Hebrew with an
+        // English word inside, still right to left; the second line is in two pieces)
+        const toUnicode = "3 beginbfrange <20> <20> <0020> <41> <5a> <0041> <61> <76> <05d0> endbfrange";
+        const content =
+          "BT /F1 14 Tf 60 150 Td (abcd efgh ijk) Tj ET BT /F1 14 Tf 60 120 Td (lmno pq) Tj ET " +
+          "BT /F1 14 Tf 170 120 Td (rstu abc) Tj ET BT /F1 14 Tf 60 90 Td (abcd HELLO efgh) Tj ET";
+        await mount("text-highlight", 700, makePdf(2, { content, toUnicode }));
+        const spans = [...textLayer().querySelectorAll("span")].filter((s) => s.textContent!.trim() && !s.children.length);
+        expect(spans.map((s) => s.dir)).toEqual(["rtl", "rtl", "rtl", "rtl"]);
+        const c = layerCanvas(1)!.getBoundingClientRect();
+        const [one, left, right, mixed] = spans.map((s) => {
+          const r = s.getBoundingClientRect();
+          return { left: r.left - c.left, right: r.right - c.left, y: (r.top + r.bottom) / 2 - c.top };
+        });
+        const text = (i: number): [Text, number] => [spans[i]!.firstChild as Text, (spans[i]!.firstChild as Text).length];
+        const end = async (to: [number, number]): Promise<unknown[]> => {
+          const select = vi.spyOn(Selection.prototype, "setBaseAndExtent");
+          await selected([(one!.left + one!.right) / 2, one!.y], to);
+          const [, , node, offset] = select.mock.lastCall!;
+          select.mockRestore();
+          return [node, offset];
+        };
+        for (const [i, line] of [[0, one!], [3, mixed!]] as const) {
+          expect(await end([line.left - 20, line.y])).toEqual(text(i));
+          expect(await end([line.right + 20, line.y])).toEqual([text(i)[0], 0]);
+        }
+        expect(await end([left!.left - 20, left!.y])).toEqual(text(1));
+        expect(await end([right!.right + 20, right!.y])).toEqual([text(2)[0], 0]);
+      });
+
       it("under the left one of two columns: the end of that column", async () => {
         const content =
           "BT /F1 14 Tf 20 170 Td (Left one) Tj 0 -20 Td (Left two) Tj ET " +
