@@ -48,7 +48,7 @@ export class Network {
     a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b)) && !this.blocks(this.tabOf(a), this.tabOf(b));
 
   /** A browser with a client of its own in this room: it gets what everyone gets, and says only what it is made to say. */
-  stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void } {
+  stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void; leave(): void } {
     const heard: Record<string, unknown>[] = [];
     const room = this.connect({ name, run: (work) => work() }, name)(key, {
       message: (data) => void heard.push(data as Record<string, unknown>),
@@ -56,7 +56,7 @@ export class Network {
       left: () => undefined,
       failed: () => undefined,
     }) as Room;
-    return { heard, say: (data) => room.send(data) };
+    return { heard, say: (data) => room.send(data), leave: () => room.leave() };
   }
 
   connect(tab: Pick<Tab, "name" | "run">, id?: string): Connect {
