@@ -115,7 +115,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   const button = readOnly ? close : remove;
   guardKeys(button);
   head.append(button);
-  // The colours are made once, and keep their own pressed mark.
+  // The colours are made once; `paint` shows which one the note has, also when it was changed elsewhere.
   const colors = swatches(doc, colorOf(note), options.onColor, "esc to finish");
   // (The tip is there while the text is being edited: Esc ends the edit then.)
   const escTip = colors.querySelector<HTMLElement>(".esc-tip")!;
