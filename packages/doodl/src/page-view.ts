@@ -452,7 +452,7 @@ export class PageView {
     this.pageId = toPageId(pageId);
     this.canvas = canvas;
     this._boundsPolicy = options.boundsPolicy ?? "constrain";
-    this._touch = !!parts.touch;
+    this._touch = !!parts.touchInput;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation = options.defaultActivationAnimation ?? "ping";
     this._syncPageSize = options.syncPageSize ?? !doc.getPageInfo(this.pageId);
@@ -498,7 +498,7 @@ export class PageView {
       }
     );
 
-    this._highlighter = parts.highlighter?.({
+    this._highlighter = parts.textHighlighter?.({
       document: doc,
       pageId: this.pageId,
       canvas,
@@ -550,7 +550,7 @@ export class PageView {
         },
         ownsTouch: (point) => this._ownsTouch(point),
       },
-      parts.touch
+      parts.touchInput
     );
 
     this._index = new SpatialIndex<DrawShape>(
@@ -1750,7 +1750,7 @@ export function createPageView(
   options: PageViewOptions = {}
 ): PageView {
   return new PageView(doc, pageId, canvas, options, {
-    touch: options.touch === false ? undefined : createTouchInput,
-    highlighter: makeTextHighlighter(options),
+    touchInput: options.touch === false ? undefined : createTouchInput,
+    textHighlighter: makeTextHighlighter(options),
   });
 }

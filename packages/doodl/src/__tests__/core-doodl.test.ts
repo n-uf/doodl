@@ -7,9 +7,10 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createCoreDoodl, type CoreDoodl, type CoreDoodlOptions } from "../core-doodl";
+import { createDoodl, type DoodlOptions } from "../doodl";
 import { keyboardInput, textHighlighter, touchInput } from "../parts";
 import type { DrawShape } from "../types";
-import { drag, installCanvasStubs, key } from "./doodl-harness";
+import { drag, installCanvasStubs, key, mountDoodl } from "./doodl-harness";
 
 let open: { doodl: CoreDoodl; canvas: HTMLCanvasElement }[] = [];
 
@@ -76,6 +77,164 @@ describe("addShape of a highlight that overlaps another", () => {
     doodl.addShape(highlight("b", 40));
     expect(ids(doodl)).toEqual(["a", "b"]);
   });
+});
+
+/** Options as a host in JavaScript may pass them */
+const untyped = (options: Record<string, unknown>): CoreDoodlOptions => options as CoreDoodlOptions;
+const state = { format: "doodl.state", version: 2, shapes: [] };
+
+describe("a part that is missing", () => {
+  const needs = (tool: string): string =>
+    `The "${tool}" tool needs a part: createCoreDoodl(canvas, { parts: [textHighlighter()] })`;
+
+  it.each(["text-highlight", "text-unhighlight"] as const)(
+    'setTool("%s") throws, the tool stays and nothing fires',
+    (tool) => {
+      const { doodl, canvas } = mount({
+        initialTool: "polygon",
+        parts: [keyboardInput(), touchInput()],
+      });
+      const fired: string[] = [];
+      doodl.on("toolChange", (t) => fired.push(t));
+      // a polygon under way stays too: nothing was changed
+      drag(canvas, [10, 10], [10, 10]);
+      expect(doodl.canUndo()).toBe(true);
+
+      expect(() => doodl.setTool(tool)).toThrow(new Error(needs(tool)));
+      expect([doodl.getTool(), fired, doodl.canUndo()]).toEqual(["polygon", [], true]);
+
+      doodl.setReadOnly(true);
+      expect(() => doodl.setTool(tool)).toThrow(new Error(needs(tool)));
+    }
+  );
+
+  it.each(["text-highlight", "text-unhighlight"] as const)("initialTool %s throws", (initialTool) => {
+    expect(() => mount({ initialTool })).toThrow(new Error(needs(initialTool)));
+    expect(mount({ initialTool, parts: [textHighlighter()] }).doodl.getTool()).toBe(initialTool);
+  });
+
+  it.each([
+    ["keyboard", true, "keyboardInput"],
+    ["touch", true, "touchInput"],
+    ["mergeHighlights", true, "textHighlighter"],
+    ["selectionOptions", { minSelectionLength: 2 }, "textHighlighter"],
+  ])("the option %s throws, also next to the part", (option, value, part) => {
+    const error = new Error(`createCoreDoodl has no "${option}" option. Add the ${part}() part.`);
+    expect(() => mount(untyped({ [option]: value }))).toThrow(error);
+    const parts = [keyboardInput(), touchInput(), textHighlighter()];
+    expect(() => mount(untyped({ [option]: value, parts }))).toThrow(error);
+    // nothing was asked for, so nothing is missing
+    for (const off of [false, undefined]) {
+      expect(() => mount(untyped({ [option]: off }))).not.toThrow();
+    }
+  });
+
+  it("the option initialState throws and says how to open a drawing", () => {
+    expect(() => mount(untyped({ initialState: state }))).toThrow(
+      new Error(
+        'createCoreDoodl has no "initialState" option. Call importJSONInto(doodl, JSON.stringify(state)) after creating it.'
+      )
+    );
+  });
+
+  it("setState and importJSON are not there", () => {
+    const { doodl } = mount();
+    expect("setState" in doodl).toBe(false);
+    expect("importJSON" in doodl).toBe(false);
+  });
+
+  it("a text layer without the highlighter is no mistake", () => {
+    const textLayer = document.createElement("div");
+    expect(mount({ textLayer }).doodl.getTextLayer()).toBe(textLayer);
+  });
+
+  it("a call that throws leaves nothing on the canvas", () => {
+    const canvas = document.createElement("canvas");
+    expect(() => createCoreDoodl(canvas, untyped({ touch: true }))).toThrow();
+    expect(canvas.getAttribute("style")).toBeNull();
+  });
+
+  it("createDoodl throws none of these", () => {
+    const { doodl, destroy } = mountDoodl({
+      initialTool: "text-highlight",
+      keyboard: true,
+      touch: true,
+      mergeHighlights: true,
+      selectionOptions: { minSelectionLength: 2 },
+      initialState: { shapes: [] } as never,
+    });
+    doodl.setTool("text-unhighlight");
+    expect(doodl.getTool()).toBe("text-unhighlight");
+    destroy();
+  });
+});
+
+describe("the same part twice in one list", () => {
+  it.each([
+    ["keyboardInput", keyboardInput],
+    ["touchInput", touchInput],
+    ["textHighlighter", textHighlighter],
+  ] as const)("%s throws", (name, part) => {
+    const error = new Error(`createCoreDoodl was given two ${name}() parts.`);
+    expect(() => mount({ parts: [part(), part()] })).toThrow(error);
+    const one = part();
+    expect(() => mount({ parts: [one, one] })).toThrow(error);
+  });
+});
+
+describe("types", () => {
+  // Checked by the type checker (`pnpm typecheck`), never run
+  const check = (canvas: HTMLCanvasElement, full: DoodlOptions): void => {
+    // @ts-expect-error: keyboard is a part
+    createCoreDoodl(canvas, { keyboard: true });
+    // @ts-expect-error: keyboard is a part, and off is how it is without it
+    createCoreDoodl(canvas, { keyboard: false });
+    // @ts-expect-error: touch is a part
+    createCoreDoodl(canvas, { touch: true });
+    // @ts-expect-error: touch is a part, and off is how it is without it
+    createCoreDoodl(canvas, { touch: false });
+    // @ts-expect-error: an option of textHighlighter()
+    createCoreDoodl(canvas, { mergeHighlights: false });
+    // @ts-expect-error: an option of textHighlighter()
+    createCoreDoodl(canvas, { selectionOptions: {} });
+    // @ts-expect-error: importJSONInto opens a drawing
+    createCoreDoodl(canvas, { initialState: { version: 2, shapes: [] } });
+
+    // The same through a variable, where TypeScript does not look for unknown names
+    const keyboard = { scale: 2, keyboard: true };
+    // @ts-expect-error: keyboard is a part
+    createCoreDoodl(canvas, keyboard);
+    const touch = { scale: 2, touch: true };
+    // @ts-expect-error: touch is a part
+    createCoreDoodl(canvas, touch);
+    const merge = { scale: 2, mergeHighlights: true };
+    // @ts-expect-error: an option of textHighlighter()
+    createCoreDoodl(canvas, merge);
+    const selection = { scale: 2, selectionOptions: {} };
+    // @ts-expect-error: an option of textHighlighter()
+    createCoreDoodl(canvas, selection);
+    const initial = { scale: 2, initialState: { shapes: [] } };
+    // @ts-expect-error: importJSONInto opens a drawing
+    createCoreDoodl(canvas, initial);
+    // @ts-expect-error: the options of createDoodl, whole
+    createCoreDoodl(canvas, full);
+
+    const core = createCoreDoodl(canvas, { scale: 2, parts: [touchInput()] });
+    // @ts-expect-error: a core doodl has no reader of saved drawings
+    core.setState({ version: 2, shapes: [] });
+    // @ts-expect-error: a core doodl has no reader of saved drawings
+    core.importJSON("{}");
+    // @ts-expect-error: a part is made by a call
+    createCoreDoodl(canvas, { parts: [touchInput] });
+    // @ts-expect-error: only this package makes parts
+    createCoreDoodl(canvas, { parts: [{}] });
+
+    // a complete doodl goes where a core one is expected
+    const anyDoodl: CoreDoodl = createDoodl(canvas, full);
+    void anyDoodl;
+  };
+
+  it("are checked by the type checker", () => expect(check).toBeTypeOf("function"));
 });
 
 describe("one list of parts for several doodls", () => {
