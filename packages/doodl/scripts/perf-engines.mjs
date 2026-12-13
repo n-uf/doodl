@@ -1,7 +1,7 @@
 /**
  * Times `createDoodl` in headless Chromium, for one copy of the core or for two side by side.
  *
- *   node scripts/perf-engines.mjs [--shapes 1000] [--slow 4] [--rounds 7] [<label>=<packages/doodl dir> ...]
+ *   node scripts/perf-engines.mjs [--shapes 1000] [--slow 4] [--rounds 7] [--frames] [<label>=<packages/doodl dir> ...]
  *
  * With no directory it times this one. To compare with another commit, unpack it next to a `node_modules` link:
  *
@@ -9,7 +9,8 @@
  *   node scripts/perf-engines.mjs old=<dir>/packages/doodl new=.
  *
  * Each number is the median, over the rounds, of a phase's median: "handler" is the script time of one mouse move (or
- * call), "paint" the script time of the frames it asked for. `--slow` slows the CPU down, as Chrome's dev tools do.
+ * call), "paint" the script time of the frames it asked for. `--slow` slows the CPU down, as Chrome's dev tools do;
+ * `--frames` leaves out the calls that change everything at once (minutes, for 5,000 shapes on the engine of 26.11.1).
  * The browser is Playwright's; set DOODL_CHROMIUM to use another executable.
  */
 
@@ -32,6 +33,7 @@ const { values, positionals } = parseArgs({
     shapes: { type: "string", default: "1000" },
     slow: { type: "string", default: "1" },
     rounds: { type: "string", default: "7" },
+    frames: { type: "boolean", default: false },
   },
 });
 const engines = (positionals.length > 0 ? positionals : [`this=${HERE}`]).map((arg) => {
@@ -60,7 +62,7 @@ const cdp = await page.context().newCDPSession(page);
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(values.slow) });
 
 /** Runs in the page: one instance with `count` shapes of six kinds, each phase timed frame by frame. */
-async function measure({ global, count }) {
+async function measure({ global, count, framesOnly }) {
   const box = document.getElementById("box");
   box.innerHTML = `<canvas width="800" height="600"></canvas>`;
   const canvas = box.firstElementChild;
@@ -132,6 +134,22 @@ async function measure({ global, count }) {
   out["full redraw"] = await phase(40, (i) => doodl.setBackgroundColor(i % 2 ? "#fff" : "#fefefe"));
   out["update one shape"] = await phase(40, (i) => doodl.updateShape("s6", { x: 100 + i }));
   out.undo = await phase(20, () => doodl.undo());
+  for (const tool of ["rect", "freehand"]) {
+    doodl.setTool(tool);
+    fire(canvas, "mousedown", 300, 200);
+    out[`draw a ${tool}`] = await phase(60, (i) => fire(window, "mousemove", 301 + i * 2, 201 + i + (i % 5) * 3));
+    fire(window, "mouseup", 420, 270);
+    doodl.undo();
+  }
+  doodl.setTool("select");
+  doodl.select([]);
+
+  const done = () => {
+    window.requestAnimationFrame = realFrame;
+    doodl.destroy();
+    return out;
+  };
+  if (framesOnly) return done();
 
   // Everything at once: a load, a host's sync, a delete of all
   const list = doodl.getShapes();
@@ -146,16 +164,15 @@ async function measure({ global, count }) {
   out["select all"] = await phase(5, () => doodl.selectAll(), () => doodl.select([]));
   out["delete all"] = await phase(5, () => doodl.deleteSelected(), () => (reset(), doodl.selectAll()));
   out["undo of it"] = await phase(5, () => doodl.undo(), () => (reset(), doodl.selectAll(), doodl.deleteSelected()));
-  window.requestAnimationFrame = realFrame;
-  doodl.destroy();
-  return out;
+  return done();
 }
 
 const runs = new Map(engines.map((e) => [e.label, []]));
 for (let round = 0; round < Number(values.rounds); round++) {
   // Turns, so that a machine that warms up or gets busy favours neither
   for (const e of round % 2 ? engines : [...engines].reverse()) {
-    runs.get(e.label).push(await page.evaluate(measure, { global: e.global, count: Number(values.shapes) }));
+    const run = { global: e.global, count: Number(values.shapes), framesOnly: values.frames };
+    runs.get(e.label).push(await page.evaluate(measure, run));
   }
 }
 await browser.close();
