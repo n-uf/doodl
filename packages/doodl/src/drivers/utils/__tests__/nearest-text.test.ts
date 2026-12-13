@@ -5,8 +5,8 @@
  *
  * jsdom has no layout: every text node is given its lines (10 px a character, 20 px high),
  * and the browser's caret lookup answers a letter where there is one. Where there is none it
- * answers as each case says: Chromium up to 150 the text layer itself at offset 0, others
- * `.endOfContent`, an element around, or nothing.
+ * answers as each case says: Chromium the text layer itself at offset 0 (on any PDF.js text
+ * layer), others `.endOfContent`, an element around, or nothing.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -118,7 +118,7 @@ const at = (container: Element, x: number, y: number): [string, number] | undefi
 };
 
 const MISSES: [string, (parts: { container: Element; end: Element }) => Answer][] = [
-  ["the text layer at offset 0 (Chromium up to 150)", ({ container }) => ({ offsetNode: container, offset: 0 })],
+  ["the text layer at offset 0 (Chromium)", ({ container }) => ({ offsetNode: container, offset: 0 })],
   [".endOfContent (a PDF.js text layer)", ({ end }) => ({ offsetNode: end, offset: 0 })],
   ["an element around the container", () => ({ offsetNode: document.body, offset: 1 })],
   ["nothing", () => null],

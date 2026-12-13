@@ -274,11 +274,11 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
 
   /**
    * What browsers answer for a point in the empty part of the text layer, whose spans are all
-   * positioned: Chromium up to 150 (the one Playwright 1.58 brings is 145) names the layer
-   * itself, offset 0; newer ones the nearest text, or `.endOfContent` further down.
+   * positioned: Chromium (145, the one Playwright 1.58 brings, and 159 alike) names the layer
+   * itself, offset 0; others may name `.endOfContent`, or nothing.
    */
   const ANSWERS: [string, (layer: Element) => { offsetNode: Node; offset: number } | null][] = [
-    ["the layer itself (Chromium up to 150)", (layer) => ({ offsetNode: layer, offset: 0 })],
+    ["the layer itself (Chromium)", (layer) => ({ offsetNode: layer, offset: 0 })],
     [".endOfContent", (layer) => ({ offsetNode: layer.querySelector(".endOfContent")!, offset: 0 })],
     ["nothing", () => null],
   ];
