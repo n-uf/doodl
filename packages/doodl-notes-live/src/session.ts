@@ -821,6 +821,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           of.peers.add(peer);
           of.blocked.delete(peer);
           greet(of, peer);
+          // (Someone known who is connected again, in the room the host moved everyone to: the others hear of it, for
+          // someone of them who cannot connect to them. Someone new is told of when they say who they are: see `meet`.)
+          if (of.people.has(peer)) send(of, { with: withOf(of) });
           show();
         },
         left(peer) {
@@ -841,8 +844,13 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           show();
           // (The others said who it is, as a rule long before: the library gives up only after it tried for a while.)
           const person = unreached(of).find(([other]) => other === peer)?.[1];
+          // (Once by name for each person, and without a name only when nothing was said of this connection yet: the same
+          // connection fails again in the room the host moves everyone to.)
+          const seen = `blocked ${peer}`;
+          if (!person && of.told.has(seen)) return;
+          of.told.add(seen);
           const who = person ? namesIn(of).get(person)! : "someone in this session";
-          tellOnce(`peer ${person?.id ?? ""}`, `A network is blocking the direct connection between you and ${who}: you don't see each other's changes. Copy share link still works.`);
+          tellOnce(person ? `blocked person ${person.id}` : `blocked unnamed ${peer}`, `A network is blocking the direct connection between you and ${who}: you don't see each other's changes. Copy share link still works.`);
         },
       });
       if (!on()) return room.leave();
