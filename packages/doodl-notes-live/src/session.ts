@@ -193,7 +193,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
    */
   function unreached(of: Session): [peer: string, person: Person][] {
     const found = new Map<string, Person>();
-    for (const said of of.heard.values()) for (const [peer, person] of said) if (of.blocked.has(peer) && !of.peers.has(peer)) found.set(peer, person);
+    // (The host's word last: it goes before what a guest says of the same connection.)
+    const by = [...of.heard].sort(([a], [b]) => Number(of.hosts.has(a)) - Number(of.hosts.has(b)));
+    for (const [, said] of by) for (const [peer, person] of said) if (of.blocked.has(peer) && !of.peers.has(peer)) found.set(peer, person);
     const ids = new Set([of.me.id, ...[...of.people.values()].map(({ id }) => id)]);
     return [...found].filter(([, { id }]) => !ids.has(id));
   }
