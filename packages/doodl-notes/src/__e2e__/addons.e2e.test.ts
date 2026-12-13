@@ -115,6 +115,10 @@ it("an add-on hears of a new note, of the colour picked in its box and of what i
   await page.keyboard.type("make it bigger");
   await page.waitForFunction(() => (window as any).heard.at(-1)?.comment === "make it bigger");
   expect(await last()).toMatchObject({ color: "#30a46c" });
+
+  // And the box shows a colour that someone else gives it.
+  await page.evaluate(() => (window as any).host.applyNotes(([first]: any[]) => ({ put: [{ ...first, color: "#3e63dd" }] })));
+  expect(await page.locator('.comment .swatch[aria-pressed="true"]').evaluateAll((all) => all.map((each) => each.getAttribute("title")))).toEqual(["Blue"]);
   expect(errors).toEqual([]);
   await page.close();
 });
