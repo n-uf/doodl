@@ -111,8 +111,10 @@ export interface AddonHost {
   openPanel(options: AddonPanelOptions): AddonPanel;
   /**
    * Show an element over the page, below the overlay's own boxes and bars: in a layer as large as the window, where presses
-   * go through to the page. `styles` are there as long as it is; begin each selector with the add-on's own class. Returns
-   * what takes it away (calling it again does nothing). Each call is a layer of its own.
+   * go through to the page. Returns what takes it away (calling it again does nothing). Each call is a layer of its own.
+   *
+   * Give it an element of its own: one that is on the page is taken out of it. `styles` are there as long as the layer is,
+   * and reach the whole overlay and other add-ons' layers, so begin each selector with the add-on's own class.
    *
    * A screen reader does not find the layer and nothing in it takes the focus, so let nothing a person needs be only there.
    */
