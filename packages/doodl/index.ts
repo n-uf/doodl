@@ -466,6 +466,7 @@ export type {
 } from "./src/doodl";
 
 // A doodl with only the parts a host picks
+export { importJSONInto } from "./src/doodl";
 export { createCoreDoodl } from "./src/core-doodl";
 export type { CoreDoodl, CoreDoodlOptions } from "./src/core-doodl";
 export { keyboardInput, textHighlighter, touchInput } from "./src/parts";
