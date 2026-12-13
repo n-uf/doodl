@@ -93,6 +93,12 @@ describe("merging a page's notes of three versions (base, stored, mine)", () => 
     expect(ids(mergeNotes(b, [note("a")], b))).toEqual(["a"]);
   });
 
+  it("compares a note whose field is a hostile value (a note of a newer kind may hold anything)", () => {
+    const hostile = note("h", { kind: "sticker", comment: { toString: 1 } });
+    expect(() => same(hostile)).not.toThrow();
+    expect(ids(mergeNotes([hostile], [hostile], [hostile]))).toEqual(["h"]);
+  });
+
   it("is the same for a key order that differs", () => {
     const a = note("a");
     const reordered = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(a).reverse()))) as Note;
