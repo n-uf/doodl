@@ -69,13 +69,12 @@ describe("DirtyRectManager", () => {
       });
     });
 
-    test("should keep separate regions that are far apart", () => {
-      const manager = new DirtyRectManager({ proximityThreshold: 10 });
-      manager.getDirtyRegions(); // Clear initial forceFullRedraw state
+    test("should give one box around regions that are far apart", () => {
+      // A canvas clipped to several rects smooths edges another way (on a GPU)
       manager.markDirty({ x: 0, y: 0, width: 50, height: 50 }, 0);
       manager.markDirty({ x: 200, y: 200, width: 50, height: 50 }, 0);
-      const regions = manager.getDirtyRegions();
-      expect(regions.length).toBe(2);
+      expect(manager.getDirtyRegionCount()).toBe(2);
+      expect(manager.getDirtyRegions()).toEqual([{ x: 0, y: 0, width: 250, height: 250 }]);
     });
 
     test("should reset regions after retrieval", () => {
