@@ -63,12 +63,16 @@ class PartialDoodl extends DoodlBase {
         );
       }
     }
+    if (!Array.isArray(parts)) {
+      throw new Error(`createCoreDoodl's "parts" option is a list, such as parts: [touchInput()].`);
+    }
     const kinds = new Set<string>();
-    for (const part of parts) {
-      for (const kind in part) {
-        if (kinds.has(kind)) throw new Error(`createCoreDoodl was given two ${kind}() parts.`);
-        kinds.add(kind);
+    for (const part of parts as unknown[]) {
+      const kind = kindOf(part);
+      if (kinds.has(kind)) {
+        throw new Error(`createCoreDoodl was given ${kind}() more than once. Give each part once.`);
       }
+      kinds.add(kind);
     }
     const canHighlight = kinds.has("textHighlighter");
     needsHighlighter(initialTool, canHighlight);
@@ -81,6 +85,49 @@ class PartialDoodl extends DoodlBase {
     needsHighlighter(tool, this._canHighlight);
     super.setTool(tool);
   }
+}
+
+/** The names of the functions that make parts: a part holds one of them (`EngineParts`) */
+const KINDS = ["keyboardInput", "touchInput", "textHighlighter"];
+
+/**
+ * The kind of a part, or an error that says what to write instead (for a host in JavaScript:
+ * TypeScript lets only parts through). A part is what one of the three functions returns: an
+ * object with one of their names, holding a function.
+ */
+function kindOf(value: unknown): string {
+  if (typeof value === "object" && value !== null) {
+    const keys = Object.keys(value);
+    const kind = keys[0];
+    if (
+      keys.length === 1 &&
+      kind &&
+      KINDS.includes(kind) &&
+      typeof (value as Record<string, unknown>)[kind] === "function"
+    ) {
+      return kind;
+    }
+  }
+  // (a minifier may have renamed the function: then it is named only as a function)
+  const name = typeof value === "function" && KINDS.includes(value.name) ? value.name : null;
+  if (name) {
+    throw new Error(`createCoreDoodl was given ${name}, not a part. Write ${name}() with the brackets.`);
+  }
+  const given =
+    value === null || value === undefined
+      ? String(value)
+      : typeof value === "function"
+        ? "a function"
+        : typeof value === "object"
+          ? Array.isArray(value)
+            ? "a list"
+            : "an object"
+          : typeof value === "string"
+            ? JSON.stringify(value)
+            : String(value);
+  throw new Error(
+    `createCoreDoodl was given ${given} in "parts", not a part. Make each part with keyboardInput(), touchInput() or textHighlighter().`
+  );
 }
 
 function needsHighlighter(tool: DrawTool | undefined, canHighlight: boolean): void {
