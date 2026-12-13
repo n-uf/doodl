@@ -1,11 +1,12 @@
 /**
  * Add-ons: the one way something that is not in this package works with the notes (`overlay.use(addon)`). An add-on
  * gets an `AddonHost`: read the notes, hear what the person changed, put in changes from elsewhere, a few menu items,
- * one button in the dock, one panel above it and the message line. Nothing else of the overlay is reachable, so the overlay can change without breaking an add-on, and it knows nothing of what an add-on does.
+ * one button in the dock, one panel above it, what it shows over the page and the message line. Nothing else of the overlay
+ * is reachable, so the overlay can change without breaking an add-on, and it knows nothing of what an add-on does.
  *
  * The rules:
- * - **Data goes in, the overlay draws.** An add-on is given no element of the overlay. Its panel's content is its own
- *   element; the frame, Escape and the focus are the overlay's.
+ * - **Data goes in, the overlay draws.** An add-on is given no element of the overlay. The content of its panel, and of its
+ *   layer over the page, is its own element; the frame, Escape and the focus are the overlay's.
  * - **No add-on, no cost.** Without one, no listener is added, no notes are compared and nothing is kept.
  * - **An add-on is not trusted with the notes' shape.** What it puts in may come from another person's browser, so
  *   every note goes through `parseNotes`, like a file does; a note that does not read is left out.
@@ -108,6 +109,14 @@ export interface AddonHost {
   setButton(button: AddonButton | undefined): void;
   /** Open a panel above the dock. There is one at a time: it takes the place of another, and of the list of notes. */
   openPanel(options: AddonPanelOptions): AddonPanel;
+  /**
+   * Show an element over the page, below the overlay's own boxes and bars: in a layer as large as the window, where presses
+   * go through to the page. `styles` are there as long as it is; begin each selector with the add-on's own class. Returns
+   * what takes it away (calling it again does nothing). Each call is a layer of its own.
+   *
+   * A screen reader does not find the layer and nothing in it takes the focus, so let nothing a person needs be only there.
+   */
+  showOverPage(content: HTMLElement, styles?: string): () => void;
   /** Say something in the message line. */
   notify(message: string, kind?: "info" | "error"): void;
   /** Copy text to the clipboard. Resolves to whether it was copied. */
@@ -136,6 +145,8 @@ export interface AddonsDeps {
   tellSite(): void;
   setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
   openPanel(options: AddonPanelOptions): AddonPanel;
+  /** Returns what takes it away, and may be called again. */
+  showOverPage(content: HTMLElement, styles?: string): () => void;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
 }
@@ -199,7 +210,7 @@ interface Entry {
   paths: (() => void)[];
   menu: readonly AddonMenuItem[];
   button: AddonButton | undefined;
-  /** What to undo when it is taken off: its open panel. */
+  /** What to undo when it is taken off: its open panel, and what it shows over the page. */
   made: Set<() => void>;
   off: (() => void) | undefined;
 }
@@ -396,6 +407,12 @@ export function createAddons(deps: AddonsDeps): Addons {
           });
           entry.made.add(panel.close);
           return panel;
+        },
+        showOverPage(content, styles) {
+          if (!on()) return () => undefined;
+          const away = deps.showOverPage(content, styles);
+          entry.made.add(away);
+          return () => void (entry.made.delete(away) && away());
         },
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,

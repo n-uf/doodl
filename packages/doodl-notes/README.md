@@ -548,9 +548,9 @@ person copies the script and runs it as a snippet in the browser's developer too
 site.
 
 An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what changed, put in notes from elsewhere, add
-items to the dock's menu, one button to the dock and one panel above it, and say something in the message line; nothing
-else of the overlay is reachable. An add-on gives
-data and the overlay draws it. Notes it puts in are checked like an imported file, and are not steps of the person's
+items to the dock's menu, one button to the dock and one panel above it, show an element over the page
+(`host.showOverPage(content, styles)`: presses go through it, and screen readers and the focus pass it by), and say
+something in the message line; nothing else of the overlay is reachable. Notes it puts in are checked like an imported file, and are not steps of the person's
 undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in. While the person is pressing something (they may be
 dragging a mark) it waits for the release; then the function is called with the notes as they are, so make a changed note
 from the one it is given. A note that is put in replaces the whole note with its `id`, not only what differs. Calls go in

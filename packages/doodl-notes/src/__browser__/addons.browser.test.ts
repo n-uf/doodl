@@ -757,6 +757,64 @@ it("an add-on's panel has the focus where the add-on wants it, its styles while 
   expect(root.adoptedStyleSheets).toHaveLength(sheets - 1);
 });
 
+describe("what an add-on shows over the page", () => {
+  const far = (text: string): HTMLElement => Object.assign(document.createElement("div"), { className: "far", innerHTML: `<button>${text}</button>` });
+  const styles = (width: number): string => `.far{position:absolute;inset:0;width:${width}px;pointer-events:auto}`;
+  const show = (at: ReturnType<typeof start>, text: string, width: number) => {
+    const content = far(text);
+    return { content, away: at.host.showOverPage(content, styles(width)), width: () => getComputedStyle(content).width };
+  };
+
+  it("is below the overlay's own bars, and presses and the focus go past it", () => {
+    const at = start();
+    const { content } = show(at, "here", 4000);
+    // (A press on it is one on the page, though the content asks for presses.)
+    const { x, y } = page.querySelector("#one")!.getBoundingClientRect();
+    expect(document.elementFromPoint(x + 5, y + 5)!.id).toBe("one");
+    content.querySelector("button")!.focus();
+    expect(at.overlay.host.shadowRoot!.activeElement).toBeNull();
+    const over = getComputedStyle(content.parentElement!);
+    expect(Number(over.zIndex)).toBeLessThan(Number(getComputedStyle(at.$(".dock")!).zIndex));
+    expect([over.position, over.width, over.height]).toEqual(["fixed", `${innerWidth}px`, `${innerHeight}px`]);
+    // (What the add-on can tell the overlay by: see the design note.)
+    expect((content.getRootNode() as ShadowRoot).host).toBe(at.overlay.host);
+  });
+
+  it("goes with its styles, once, and leaves another layer of the add-on alone", () => {
+    const at = start();
+    const before = at.overlay.host.shadowRoot!.adoptedStyleSheets.length;
+    const one = show(at, "one", 100);
+    const two = show(at, "two", 200);
+    // (The later styles win where both name the same class, as on any page.)
+    two.away();
+    expect([one.content.isConnected, two.content.isConnected, one.width()]).toEqual([true, false, "100px"]);
+    const three = show(at, "three", 300);
+    expect(() => two.away()).not.toThrow();
+    expect([one.content.isConnected, three.content.isConnected, three.width()]).toEqual([true, true, "300px"]);
+    one.away();
+    expect([three.content.isConnected, three.width()]).toEqual([true, "300px"]);
+    three.away();
+    expect(at.$(".over")).toBeNull();
+    expect(at.overlay.host.shadowRoot!.adoptedStyleSheets).toHaveLength(before);
+  });
+
+  it("goes when the add-on is taken off, and nothing it does later brings it back or throws", () => {
+    const at = start();
+    let host!: AddonHost;
+    const off = at.overlay.use({ name: "second", setup: (given) => void (host = given) });
+    const mine = show(at, "far", 100);
+    const content = far("second");
+    const away = host.showOverPage(content, styles(200));
+    off();
+    expect([content.isConnected, mine.content.isConnected, mine.width()]).toEqual([false, true, "100px"]);
+    expect(() => (away(), away())).not.toThrow();
+    const late = far("late");
+    expect(() => host.showOverPage(late)()).not.toThrow();
+    host.showOverPage(late);
+    expect([late.isConnected, mine.content.isConnected]).toEqual([false, true]);
+  });
+});
+
 it("mount() on a page that has the overlay puts the add-ons on it", () => {
   const { overlay } = start();
   let got: AddonHost | undefined;
