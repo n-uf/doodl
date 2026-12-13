@@ -13,6 +13,7 @@
 
 import { parseNotes, serializeNotes } from "./notes";
 import type { Note, NotesDocument } from "./notes";
+import type { Tombs } from "./sync";
 
 export const STORAGE_PREFIX = "doodl-notes:notes:";
 
@@ -45,7 +46,8 @@ export function pagePath(location: Pick<Location, "pathname" | "hash">): string 
 
 export type LoadResult =
   | { kind: "none" }
-  | { kind: "ok"; document: NotesDocument }
+  /** `deleted`: the notes deleted from the page and when (see `sync.ts`); none for a file that has no such list. */
+  | { kind: "ok"; document: NotesDocument; deleted?: Tombs }
   /** Something is stored but is not a notes document this library can read. */
   | { kind: "unreadable" };
 
@@ -72,8 +74,10 @@ export function loadNotes(win: Window, path: string): LoadResult {
   }
   if (raw === null) return { kind: "none" };
   try {
-    const parsed = parseNotes(raw);
-    return { kind: "ok", document: { ...parsed, notes: withoutStatus(parsed.notes) } };
+    const value = JSON.parse(raw);
+    // (The list of deleted notes is storage's: it is not in the document, so no export or text for agents can carry it.)
+    const { deleted: _list, ...parsed } = parseNotes(value) as NotesDocument & { deleted?: unknown };
+    return { kind: "ok", document: { ...parsed, notes: withoutStatus(parsed.notes) }, deleted: (value.deleted ?? undefined) as Tombs | undefined };
   } catch {
     // Keep what was there: the next save would overwrite it.
     try {
@@ -85,12 +89,12 @@ export function loadNotes(win: Window, path: string): LoadResult {
   }
 }
 
-/** Write the notes of a path. Returns false when storage is blocked or full. */
-export function saveNotes(win: Window, path: string, document: NotesDocument): boolean {
+/** Write the notes of a path, and the list of deleted ones (`deleted`: only here, never in a file that is exported). Returns false when storage is blocked or full. */
+export function saveNotes(win: Window, path: string, document: NotesDocument, deleted?: Tombs): boolean {
   const storage = getStorage(win);
   if (!storage) return false;
   try {
-    storage.setItem(storageKey(path), serializeNotes({ ...document, notes: withoutStatus(document.notes) }, 0));
+    storage.setItem(storageKey(path), serializeNotes({ ...document, notes: withoutStatus(document.notes), deleted } as NotesDocument, 0));
     return true;
   } catch {
     return false;
