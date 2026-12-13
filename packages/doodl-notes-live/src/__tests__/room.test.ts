@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAYS_MS, connectPeers as connect } from "../room";
 
 const joinRoom = vi.hoisted(() => vi.fn());
-vi.mock("@trystero-p2p/nostr", () => ({ joinRoom, scale: () => "scale" }));
+vi.mock("@trystero-p2p/nostr", () => ({ joinRoom }));
 
 const events = { message: vi.fn(), joined: vi.fn(), left: vi.fn(), failed: vi.fn() };
 const key = { id: "room", key: "secret" };
@@ -30,9 +30,9 @@ beforeEach(() => {
   });
 });
 
-it("twelve public relays, people who find each other through others, and a limit on what is taken in", () => {
+it("twelve public relays, everyone connected to everyone, and a limit on what is taken in", () => {
   connectPeers({}, key, events);
-  expect(joinRoom).toHaveBeenCalledWith({ appId: "doodl-notes-live", password: "secret", maxReceiveBytes: 8_000_000, use: ["scale"], relayConfig: { redundancy: 12 } }, "room");
+  expect(joinRoom).toHaveBeenCalledWith({ appId: "doodl-notes-live", password: "secret", maxReceiveBytes: 8_000_000, relayConfig: { redundancy: 12 } }, "room");
 });
 
 it("asks for the others again by coming in again, and sends to the room it is in now", () => {

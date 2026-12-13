@@ -17,7 +17,7 @@ flowchart LR
   page[Host page] --> notes["doodl-notes<br/>(embed.js)"]
   notes --> core["@n-uf/doodl"]
   live["doodl-notes-live<br/>7.6 kB shell"] -- "use(addon)" --> notes
-  live -. "loads when a session starts" .-> room["room: WebRTC<br/>73 kB"]
+  live -. "loads when a session starts" .-> room["room: WebRTC<br/>57 kB"]
   anywhere["anywhere.js<br/>1.9 kB"] -- "use(addon)" --> notes
   next["later add-ons"] -- "use(addon)" --> notes
 ```
@@ -130,6 +130,19 @@ to everyone but the one who is removed.
   is not there, only in `sessionStorage`. The host's key goes with Leave, with the next removal, or after a week without a
   change. A key that cannot be exported, in IndexedDB, was considered: any script of the site could still sign with it, and
   while the session is open could read the notes anyway. So it would add a second store for little.
+
+## Everyone connects to everyone
+
+The library's `scale()` plugin, which passes messages on through a third browser, is not used (review r13, 2026-12-12).
+With it, two people whose own connection failed could still hear each other through someone connected to both, and a
+group could grow past what every browser connecting to every other carries. But it remembers a connection that left as
+gone: in a group of three or more, the person whose connection name sorted highest could not get back in after a mail
+link, a download or a long loss until they reloaded, about one return in four. Without it, 8 of 8 such returns were
+back within 2 seconds, and the connection's file is 16 kB smaller (gzip).
+
+What is lost with it: two people who cannot connect directly do not see each other's changes, also when a third person
+sees both (a hosted relay or TURN is the way, see below), and a group stays at about ten. The test that the one with the
+highest name comes back is `packages/doodl-notes-live/src/__browser__/rejoin.browser.test.ts`, over relays on the machine.
 
 ## Open
 

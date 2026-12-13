@@ -4,7 +4,7 @@
  * one's own) is another `Connect`.
  */
 
-import { joinRoom, scale } from "@trystero-p2p/nostr";
+import { joinRoom } from "@trystero-p2p/nostr";
 
 export interface RoomKey {
   id: string;
@@ -70,8 +70,8 @@ export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey
         appId: "doodl-notes-live",
         password: key,
         maxReceiveBytes: MAX_RECEIVE_BYTES,
-        // Two who have not found each other yet hear each other through the people who are connected to both.
-        use: [scale()],
+        // (Every browser connects to every other. The library's `scale()`, which passes messages on through a third, kept
+        // someone who came back out of a group of three or more: see `_agent/notes-addons-design.md`.)
         relayConfig: relays ? { urls: relays } : { redundancy: PUBLIC_RELAYS },
         ...(turn ? { turnConfig: turn } : {}),
       },

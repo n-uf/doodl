@@ -243,6 +243,9 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.1)(@vitest/browser@3.2.7)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)
+      ws:
+        specifier: ^8.23.2
+        version: 8.23.2
 
   packages/doodl-react:
     dependencies:
