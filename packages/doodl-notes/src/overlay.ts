@@ -643,6 +643,16 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       syncKeys();
       return { close: closing };
     },
+    showOverPage(content, styles) {
+      const unstyle = styles ? addSheet(styles) : undefined;
+      // (`inert`: no focus, no press and no screen reader, whatever the content is.)
+      const layer = el<HTMLDivElement>(doc, "div", { className: "over", inert: true }, content);
+      root.append(layer);
+      return () => {
+        layer.remove();
+        unstyle?.();
+      };
+    },
     notify(message, kind) {
       if (!toastActs) notify(message, { kind });
       // (An error that waits is not lost to a later "Cy joined".)
