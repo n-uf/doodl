@@ -60,6 +60,7 @@ function setup() {
       panels.push(close);
       return { close };
     },
+    showOverPage: vi.fn(() => vi.fn()),
     notify: vi.fn(),
     copy: async () => true,
   };
