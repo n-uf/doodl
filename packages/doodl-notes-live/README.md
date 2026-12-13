@@ -118,5 +118,6 @@ pnpm --filter @n-uf/doodl-notes-live try                                   # try
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/quick-removals.mjs  # the same, two people removed quickly, ten times
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/blocked-pair.mjs    # four, two of whom cannot connect (local relays)
+pnpm --filter @n-uf/doodl-notes-live exec node scripts/two-tabs.mjs        # two tabs of one page, one in a session (local relays)
 ```
 `LIVE_RELAYS=local` runs the first two over relays on this machine instead of the public ones.
