@@ -258,6 +258,23 @@ describe("someone nobody heard coming in", () => {
     expect(ann.comments().one).toBe("by cat");
   });
 
+  it("also two who do not find each other in the room they moved to, though both are with someone else", async () => {
+    const { ann, bob, link } = await two();
+    const [cat, dan] = [tab("cat"), tab("dan")];
+    await join(cat, link);
+    await join(dan, link);
+    net.apart = (name, other, times) => times < 1 && [name, other].sort().join() === "bob,cat";
+    remove(ann, "dan");
+    await settle(2000);
+    expect([about(bob, "cat"), about(cat, "bob")]).toEqual(["Reconnecting", "Reconnecting"]);
+    expect(about(bob, "ann")).toBe("Host");
+    await settle(AGAIN_MS[0]!);
+    expect([about(bob, "cat"), about(cat, "bob")]).toEqual(["", ""]);
+    cat.edit({ put: [note("one", "by cat")] });
+    await settle();
+    expect(bob.comments().one).toBe("by cat");
+  });
+
   it("also the host, when nobody hears them in the room they moved the others to", async () => {
     const { ann, link } = await two();
     const cat = tab("cat");

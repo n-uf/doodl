@@ -141,7 +141,10 @@ link, a download or a long loss until they reloaded, about one return in four. W
 back within 2 seconds, and the connection's file is 16 kB smaller (gzip).
 
 What is lost with it: two people who cannot connect directly do not see each other's changes, also when a third person
-sees both (a hosted relay or TURN is the way, see below), and a group stays at about ten. The test that the one with the
+sees both (a hosted relay or TURN is the way, see below), and a group stays at about ten. Two who could connect but
+missed each other (after the host moved everyone, 1 of 14 rounds over local relays) would wait for the library's next
+announcement, once a minute: so live comes into the room again at 10, 20 and 35 seconds while anyone in the session is
+not connected to it. That drops its other connections for a second or two. The test that the one with the
 highest name comes back is `packages/doodl-notes-live/src/__browser__/rejoin.browser.test.ts`, over relays on the machine.
 
 ## Open

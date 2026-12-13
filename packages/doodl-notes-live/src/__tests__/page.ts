@@ -34,6 +34,8 @@ export class Network {
   slow = (_name: string): number => 0;
   /** Does nobody hear that this tab came in? `times`: how often it asked for the others in this room before. (A relay stalls.) */
   unheard = (_name: string, _times: number): boolean => false;
+  /** Do these two tabs not find each other when the first comes in, though others hear both? `times` as above. */
+  apart = (_name: string, _other: string, _times: number): boolean => false;
   /** Who asked for the others once more, each time. */
   again: string[] = [];
   /** Is this message lost on the way? (With the real one: a connection that closes while it is under way.) */
@@ -78,8 +80,9 @@ export class Network {
       };
       let times = 0;
       const enter = (): [string, RoomEvents][] => {
-        if (this.unheard(tab.name, times++)) return [];
-        const met = [...room].filter(([other]) => this.meets(name, other));
+        const before = times++;
+        if (this.unheard(tab.name, before)) return [];
+        const met = [...room].filter(([other]) => this.meets(name, other) && !this.apart(tab.name, this.tabOf(other), before));
         room.set(name, events);
         return met;
       };
