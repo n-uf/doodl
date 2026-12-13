@@ -34,6 +34,7 @@ import { HANDLE_SIZE } from "../config";
 import { createView, effectiveDpr, toMaxDpr, type View } from "../view";
 import { runWithShapeRenderContext } from "../shapes/common/utils/render-context";
 import { styleRenderPadding } from "../shapes/common/utils/stroke";
+import { markerSettings } from "../shapes/text-highlight/render";
 import type { Bounds, DrawShape } from "../types";
 import type {
   ImageSmoothingMode,
@@ -42,7 +43,6 @@ import type {
 import {
   boundsIntersectsRegions,
   DirtyRectManager,
-  type DirtyRegion,
 } from "./utils";
 
 // =============================================================================
@@ -141,6 +141,16 @@ export class RenderDriver {
 
   // Dirty rectangle tracking
   private _dirtyRectManager: DirtyRectManager;
+  /**
+   * The driver finds what changed itself, by comparing each frame with the one
+   * painted before it (a page view's driver, the one given a `view`). Otherwise
+   * the host marks it.
+   */
+  private _tracks: boolean;
+  private _painted: Frame | null = null;
+  private _extents = new WeakMap<DrawShape, Bounds>();
+  /** The browser took the canvas's pixels away (a lost GPU context) and gives a blank one back */
+  private _restored = (): void => this.forceFullRedraw();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -194,7 +204,12 @@ export class RenderDriver {
     configureSharpRendering(this._ctx, this._imageSmoothingMode);
 
     // Initialize dirty rectangle manager
-    this._dirtyRectManager = new DirtyRectManager();
+    this._tracks = options.view !== undefined;
+    this._dirtyRectManager = new DirtyRectManager(
+      // Compared with the frame before, nothing builds up that a full redraw must clean
+      this._tracks ? { fullRedrawInterval: Infinity } : {}
+    );
+    canvas.addEventListener("contextrestored", this._restored);
 
     // The first frame
     this._want();
@@ -227,6 +242,7 @@ export class RenderDriver {
     if (this._rafId !== null) cancelAnimationFrame(this._rafId);
     // destroyed: no frame is asked for again
     this._rafId = -1;
+    this._canvas.removeEventListener("contextrestored", this._restored);
   }
 
   /**
@@ -373,15 +389,7 @@ export class RenderDriver {
       return;
     }
 
-    const bounds = getShapeBounds(shape, this._measure.ctx);
-    // Room for the selection handles too: they are a constant size on
-    // screen, so a larger share of the shape at a small scale
-    const { scale, minStrokePx } = this._view;
-    const padding = Math.max(
-      styleRenderPadding(shape.style, scale, minStrokePx),
-      (HANDLE_SIZE / 2 + 2) / (scale > 0 ? scale : 1)
-    );
-    this._dirtyRectManager.markDirty(bounds, padding);
+    this._dirtyRectManager.markDirty(this._extentOf(shape), 0);
     this._want();
   }
 
@@ -403,6 +411,8 @@ export class RenderDriver {
    * Use this when scale/tool changes or major state changes occur
    */
   forceFullRedraw(): void {
+    // The scale, a font or a shape changed in place may be why
+    this._extents = new WeakMap();
     this._dirtyRectManager.forceFullRedraw();
     this._want();
   }
@@ -466,74 +476,73 @@ export class RenderDriver {
   private _render(): void {
     const { width, height } = this._canvas;
     const ctx = this._ctx;
+    const dirty = this._dirtyRectManager;
 
     // Combined scale factor: DPR * user scale
     const combinedScale = this._dpr * this._view.scale;
-
-    // Get dirty regions BEFORE clearing
-    const dirtyRegions = this._useDirtyRects
-      ? this._dirtyRectManager.getDirtyRegions()
-      : [];
-
-    const isFullRedraw = dirtyRegions.length === 0;
-
-    if (isFullRedraw) {
-      // Full clear
-      clearCanvas(ctx, width, height);
-
-      // Background
-      if (this._backgroundColor !== "transparent") {
-        ctx.save();
-        ctx.fillStyle = this._backgroundColor;
-        ctx.fillRect(0, 0, width, height);
-        ctx.restore();
-      }
-    } else {
-      // Partial clear - only dirty regions (scaled to canvas coordinates)
-      ctx.save();
-      for (const region of dirtyRegions) {
-        // Scale region to canvas coordinates (including DPR)
-        const scaledX = region.x * combinedScale;
-        const scaledY = region.y * combinedScale;
-        const scaledWidth = region.width * combinedScale;
-        const scaledHeight = region.height * combinedScale;
-
-        if (this._backgroundColor !== "transparent") {
-          ctx.fillStyle = this._backgroundColor;
-          ctx.fillRect(scaledX, scaledY, scaledWidth, scaledHeight);
-        } else {
-          ctx.clearRect(scaledX, scaledY, scaledWidth, scaledHeight);
-        }
-      }
-      ctx.restore();
-    }
-
-    // Apply combined transform using setTransform for clean state
-    // This is more reliable than accumulating scale() calls
-    ctx.save();
-    ctx.setTransform(combinedScale, 0, 0, combinedScale, 0, 0);
-
-    // CRITICAL: Clip rendering to dirty regions for partial updates
-    // Without clipping, overlapping semi-transparent shapes accumulate alpha
-    // in the intersection area, causing darker colors during transforms.
-    if (!isFullRedraw && dirtyRegions.length > 0) {
-      ctx.beginPath();
-      for (const region of dirtyRegions) {
-        ctx.rect(region.x, region.y, region.width, region.height);
-      }
-      ctx.clip();
-    }
 
     // Get current state
     const shapes = this._stateProvider.getShapes();
     const selectedIds = this._stateProvider.getSelectedIds();
     const previewShape = this._stateProvider.getPreviewShape();
     const editState = this._stateProvider.getEditState?.() ?? null;
+    const pings = this._stateProvider.getPingEffects?.() ?? [];
+
+    // A ping may paint anywhere, and leaves the canvas to clean: no region with or after one
+    const track = this._tracks && !pings.length;
+    const frame: Frame = {
+      shapes,
+      selected: selectedIds,
+      editing: !!editState,
+      preview: track && previewShape ? this._extentOf(previewShape) : null,
+    };
+    if (track && this._painted) {
+      this._markChanges(this._painted, frame);
+      if (!dirty.hasDirtyRegions()) return;
+    }
+    // Set when the frame is whole: after a painter that throws, the next one paints everything
+    this._painted = null;
+    // Without tracking the host marks what changed, and may change a shape in place
+    if (!this._tracks) this._extents = new WeakMap();
+
+    const dirtyRegions = this._useDirtyRects ? dirty.getDirtyRegions() : [];
+    ctx.save();
+    ctx.beginPath();
+    let area = 0;
+    for (const r of dirtyRegions) {
+      // Whole buffer pixels: the pixels an edge runs through would be blended twice
+      const x = Math.floor(r.x * combinedScale);
+      const y = Math.floor(r.y * combinedScale);
+      const w = Math.ceil((r.x + r.width) * combinedScale) - x;
+      const h = Math.ceil((r.y + r.height) * combinedScale) - y;
+      area += w * h;
+      ctx.rect(x, y, w, h);
+    }
+    // No region, or half the canvas and more (or not a number): all of it
+    const isFullRedraw = !(area > 0 && area < (width * height) / 2);
+
+    // CRITICAL: Clip rendering to dirty regions for partial updates
+    // Without clipping, overlapping semi-transparent shapes accumulate alpha
+    // in the intersection area, causing darker colors during transforms.
+    if (!isFullRedraw) ctx.clip();
+    clearCanvas(ctx, width, height);
+    if (this._backgroundColor !== "transparent") {
+      ctx.fillStyle = this._backgroundColor;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Apply combined transform using setTransform for clean state
+    // This is more reliable than accumulating scale() calls
+    ctx.setTransform(combinedScale, 0, 0, combinedScale, 0, 0);
 
     // Filter shapes to only those intersecting dirty regions (for partial render)
     const shapesToRender = isFullRedraw
       ? shapes
-      : this._filterShapesToDirtyRegions(shapes, dirtyRegions);
+      : shapes.filter((shape) => {
+          let extent = this._extents.get(shape);
+          if (!extent) this._extents.set(shape, (extent = this._extentOf(shape)));
+          return boundsIntersectsRegions(extent, dirtyRegions);
+        });
 
     runWithShapeRenderContext(
       {
@@ -546,26 +555,14 @@ export class RenderDriver {
         renderShapesWithBehavior(ctx, shapesToRender);
 
         // Render preview (always uses normal style)
-        if (previewShape) {
-          const shouldRenderPreview =
-            isFullRedraw ||
-            this._shapeIntersectsDirty(previewShape, dirtyRegions);
-          if (shouldRenderPreview) {
-            renderShapesWithBehavior(ctx, [previewShape]);
-          }
-        }
+        if (previewShape) renderShapesWithBehavior(ctx, [previewShape]);
 
         // Check if in edit mode (delegated to shape module)
         if (editState) {
           const editingShape = shapes.find((s) => s.id === editState.shapeId);
           if (editingShape && shapeSupportsEditMode(editingShape)) {
-            const shouldRenderEdit =
-              isFullRedraw ||
-              this._shapeIntersectsDirty(editingShape, dirtyRegions);
-            if (shouldRenderEdit) {
-              // Delegated to shape module - render driver is shape-agnostic
-              renderShapeEditMode(ctx, editingShape, editState);
-            }
+            // Delegated to shape module - render driver is shape-agnostic
+            renderShapeEditMode(ctx, editingShape, editState);
           }
         } else if (!this._stateProvider.isReadOnly?.()) {
           // Render selection UI (delegated to shape modules).
@@ -577,13 +574,14 @@ export class RenderDriver {
         }
 
         // Render ephemeral ping effects (post-pass, on top of everything)
-        if (this._renderPingEffects(ctx, shapes)) {
+        if (this._renderPingEffects(ctx, shapes, pings)) {
           this._want();
         }
       }
     );
 
     ctx.restore();
+    if (track) this._painted = frame;
   }
 
   /**
@@ -592,11 +590,9 @@ export class RenderDriver {
    */
   private _renderPingEffects(
     ctx: CanvasRenderingContext2D,
-    shapes: DrawShape[]
+    shapes: DrawShape[],
+    effects: PingEffect[]
   ): boolean {
-    const effects = this._stateProvider.getPingEffects?.();
-    if (!effects || effects.length === 0) return false;
-
     const now = performance.now();
     const sc = this._view.scale;
     let hasActive = false;
@@ -756,27 +752,92 @@ export class RenderDriver {
   }
 
   /**
-   * Filter shapes to only those intersecting dirty regions
+   * Everything a shape may paint (page units): its bounds, and past them its
+   * stroke, shadow and glow, a glyph's overhang, the marker's edge, and the
+   * handles and vertex dots on it. Too large only costs a little painting; too
+   * small leaves stale pixels behind.
    */
-  private _filterShapesToDirtyRegions(
-    shapes: DrawShape[],
-    dirtyRegions: DirtyRegion[]
-  ): DrawShape[] {
-    return shapes.filter((shape) =>
-      this._shapeIntersectsDirty(shape, dirtyRegions)
-    );
+  private _extentOf(shape: DrawShape): Bounds {
+    const { scale, minStrokePx } = this._view;
+    const { x, y, width, height } = getShapeBounds(shape, this._measure.ctx);
+    const { type, pathMode, rotation, fontSize } = shape as DrawShape & {
+      pathMode?: string;
+      rotation?: number;
+      fontSize?: number;
+    };
+    const { glowExpand, waveAmplitude, endTaper } = markerSettings;
+    // Right angles and the smooth pen have no long mitres
+    const round =
+      type === "rect" || type === "ellipse" || (type === "freehand" && pathMode !== "linear");
+    const pad =
+      styleRenderPadding(
+        round ? { strokeLineJoin: "round", ...shape.style } : shape.style,
+        // blurs are in buffer pixels, which are larger than CSS pixels below a ratio of 1
+        scale * Math.min(1, this._dpr),
+        minStrokePx
+      ) +
+      // A handle (`HANDLE_SIZE`) centred on a corner, a snapped edge; a polygon's dots while it is drawn
+      HANDLE_SIZE / (scale || 1) +
+      9 +
+      (fontSize ?? 0) +
+      (type === "text-highlight"
+        ? Math.max(0, glowExpand) + waveAmplitude + height * endTaper
+        : 0) +
+      // Bounds do not follow a rotation, and a negative size grows the other way
+      (rotation ? Math.abs(width) + Math.abs(height) : Math.max(0, -width, -height));
+    return { x: x - pad, y: y - pad, width: width + pad * 2, height: height + pad * 2 };
   }
 
   /**
-   * Check if a shape intersects any dirty region
+   * Mark what differs between two frames. Shapes are replaced when they change,
+   * so the same object is the same picture.
    */
-  private _shapeIntersectsDirty(
-    shape: DrawShape,
-    dirtyRegions: DirtyRegion[]
-  ): boolean {
-    const bounds = getShapeBounds(shape, this._measure.ctx);
-    return boundsIntersectsRegions(bounds, dirtyRegions);
+  private _markChanges(was: Frame, now: Frame): void {
+    const dirty = this._dirtyRectManager;
+    const a = was.shapes;
+    const b = now.shapes;
+    const changed: DrawShape[] = [];
+    // Past the shapes both lists begin and end with, place by place (a place holds its stacking order too)
+    let from = 0;
+    let endA = a.length;
+    let endB = b.length;
+    while (from < endA && a[from] === b[from]) from++;
+    while (endA > from && endB > from && a[endA - 1] === b[endB - 1]) {
+      endA--;
+      endB--;
+    }
+    for (; from < endA || from < endB; from++) {
+      if (from < endA && from < endB && a[from] === b[from]) continue;
+      if (from < endA) changed.push(a[from]!);
+      if (from < endB) changed.push(b[from]!);
+    }
+
+    // So many that finding where they are takes as long as painting them
+    if (changed.length > 200) return dirty.forceFullRedraw();
+
+    // Selected shapes show a frame, handles or vertices, and several a common frame around them all
+    const frames = [was, now];
+    const chrome =
+      was.selected !== now.selected ||
+      was.editing ||
+      now.editing ||
+      changed.some((s) => frames.some((f) => f.selected.has(s.id)));
+    for (const { preview, shapes, selected } of frames) {
+      if (preview) dirty.markDirty(preview, 0);
+      for (const s of shapes) if (chrome && selected.has(s.id)) changed.push(s);
+    }
+    for (const shape of changed) dirty.markDirty(this._extentOf(shape), 0);
   }
+}
+
+/** What a frame showed, to find what the next one changes */
+interface Frame {
+  shapes: DrawShape[];
+  selected: Set<string>;
+  /** A selected polygon's vertices are edited */
+  editing: boolean;
+  /** The extent of the preview: a preview may be changed in place */
+  preview: Bounds | null;
 }
 
 /**
