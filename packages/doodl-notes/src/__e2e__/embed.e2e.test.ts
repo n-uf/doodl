@@ -632,6 +632,8 @@ for (const dpr of [1, 2]) {
           const doc = JSON.parse(localStorage.getItem(key)!);
           const one = doc.notes[0];
           doc.notes = Array.from({ length: 20 }, (_, i) => ({ ...one, id: `seed-${i}`, comment: `Seed note ${i + 1}` }));
+          // (The first note is gone from the page: the saved copy says so, or the tab would take it for a note a stale read lost.)
+          doc.deleted = { ...doc.deleted, [one.id]: Date.now() };
           localStorage.setItem(key, JSON.stringify(doc));
         });
         await first.page.reload();
