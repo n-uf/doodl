@@ -464,9 +464,10 @@ export class RenderDriver {
     return this._measure.ctx;
   }
 
-  /** Forget cached text widths (a font finished loading) */
+  /** Forget cached text widths, and the extents found with them (a font finished loading) */
   clearMeasureCache(): void {
     this._measure.clear();
+    this._extents = new WeakMap();
   }
 
   // ===========================================================================
@@ -494,6 +495,7 @@ export class RenderDriver {
       shapes,
       selected: selectedIds,
       editing: !!editState,
+      look: `${Object.values(markerSettings)} ${this._canvas.ownerDocument.fonts?.size}`,
       preview: track && previewShape ? this._extentOf(previewShape) : null,
     };
     if (track && this._painted) {
@@ -794,6 +796,10 @@ export class RenderDriver {
    */
   private _markChanges(was: Frame, now: Frame): void {
     const dirty = this._dirtyRectManager;
+    if (was.look !== now.look) {
+      this.clearMeasureCache();
+      return dirty.forceFullRedraw();
+    }
     const a = was.shapes;
     const b = now.shapes;
     const changed: DrawShape[] = [];
@@ -836,6 +842,11 @@ interface Frame {
   selected: Set<string>;
   /** A selected polygon's vertices are edited */
   editing: boolean;
+  /**
+   * What the whole page shares and no shape shows: the marker's settings, and how
+   * many fonts there are (one added already loaded fires no event)
+   */
+  look: string;
   /** The extent of the preview: a preview may be changed in place */
   preview: Bounds | null;
 }
