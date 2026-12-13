@@ -274,6 +274,21 @@ it("what someone said of who they are connected to goes with them", async () => 
   expect(people(ann)).toEqual(["ann", "bob", "cat"]);
 });
 
+it("the host's word on who someone is goes before a guest's", async () => {
+  const { ann, link } = await two();
+  const [cat, dan] = [tab("cat"), tab("dan")];
+  net.blocks = (a, b) => [a, b].sort().join() === "cat,dan";
+  await join(cat, link);
+  await join(dan, link);
+  // (A guest who says Dan is someone else, after the host did.)
+  const zed = net.stranger("zed", keyOf(link));
+  await settle();
+  zed.say({ v: 1, with: [["dan", said("dan", { name: "Mallory" })]] });
+  await settle(5000);
+  expect(about(cat, "dan")).toBe("Not connected");
+  expect(about(cat, "Mallory")).toBeUndefined();
+});
+
 describe("someone nobody heard coming in", () => {
   it("asks for the others once more, and then they are there", async () => {
     const { ann, link } = await two();
