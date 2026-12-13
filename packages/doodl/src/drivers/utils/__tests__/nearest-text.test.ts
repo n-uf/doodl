@@ -166,6 +166,30 @@ describe("textPress, over no letter", () => {
     });
   }
 
+  test("a page shown small, its letters 1 px wide: beside a line all of it, its first and last letter too", () => {
+    turned = new FakeMatrix("matrix(0.1, 0, 0, 0.1, 0, 0)");
+    const { container } = layer([["the appendix.", 100, 100], ["a detail", 100, 140]]);
+    // (the lines are at 10 to 23 px and 14 to 22 px across, 10 and 14 px down, 2 px high)
+    expect(at(container, 24, 11)).toEqual(["the appendix.", 13]);
+    expect(at(container, 40, 15)).toEqual(["a detail", 8]);
+    expect(at(container, 9, 11)).toEqual(["the appendix.", 0]);
+    expect(at(container, 2, 15)).toEqual(["a detail", 0]);
+  });
+
+  test("ordinary text beside one of its lines: that line's end, asked of the browser", () => {
+    document.body.innerHTML = `<div id="text"><p>one two three four</p></div>`;
+    const container = document.getElementById("text")!;
+    const node = container.querySelector("p")!.firstChild!;
+    layout.set(node, [
+      [0, 50, 100],
+      [8, 50, 120],
+    ]);
+    miss = () => ({ offsetNode: container, offset: 0 });
+    expect(at(container, 300, 110)).toEqual(["one two three four", 8]);
+    expect(at(container, 300, 130)).toEqual(["one two three four", 18]);
+    expect(at(container, 10, 130)).toEqual(["one two three four", 8]);
+  });
+
   test("a line of a span for each word", () => {
     const { container } = layer([
       ["a long first line here", 100, 100],
@@ -430,16 +454,20 @@ describe("textPress, over no letter", () => {
     const { container } = layer([["first line", 100, 100], ["second line", 100, 130]], shadow);
     expect(at(container, 90, 110)).toEqual(["first line", 0]);
     expect(at(container, 150, 170)).toEqual(["second line", 11]);
-    expect(asked).toHaveLength(3);
+    // (between the lines the browser is asked again, on the nearer one)
+    expect(at(container, 131, 127)).toEqual(["second line", 3]);
+    expect(asked).toHaveLength(4);
     for (const [, , options] of asked) expect(options).toEqual({ shadowRoots: [shadow] });
   });
 
-  test("a container with no text, or a browser that never names a letter: nothing", () => {
+  test("a container with no text, or a browser that never names a letter between lines: nothing", () => {
     const { container } = layer([]);
     expect(at(container, 10, 10)).toBeUndefined();
-    const page = layer([["first line", 100, 100]]).container;
+    const page = layer([["first line", 100, 100], ["second", 100, 140]]).container;
     doc.caretPositionFromPoint = () => ({ offsetNode: document.body, offset: 0 });
-    expect(at(page, 90, 110)).toBeUndefined();
+    expect(at(page, 131, 125)).toBeUndefined();
+    // (beside a line, below and above the text, it is not asked: those ends are known)
+    expect(at(page, 90, 110)).toEqual(["first line", 0]);
   });
 });
 
