@@ -1,6 +1,6 @@
 // Three separate browsers in one live session, over the public relays, with real input: the whole way from "Live" to
 // the host closing the tab. Prints ok/FAIL per step and how long each took. Needs the network, so it is run by hand and
-// not in CI.
+// not in CI. With LIVE_RELAYS=local, over three relays on this machine instead.
 //
 //   pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs [shots-folder]
 import { chromium } from "playwright";
