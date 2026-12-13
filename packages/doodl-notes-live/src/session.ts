@@ -437,9 +437,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     send(of, { me: of.me, entries: of.sync.all(), ...(of.proof ? { host: of.proof } : {}) }, peer);
   }
   /**
-   * Someone's connection is gone. Two others who had just met may still have reached each other through that one, and what
-   * was under way is lost without a word. So everyone gets everything again, a moment later: what they have already changes
-   * nothing. (Not as one message, as `greet` does: that one says what this browser had before it met them.)
+   * Someone's connection is gone, and the others' may be going too (a network that drops one often drops more): what was
+   * under way on a connection that closes is lost without a word. So everyone gets everything again, a moment later: what
+   * they have already changes nothing. (Not as one message, as `greet` does: that one says what this browser had before it met them.)
    */
   function sayAgain(of: Session): void {
     window.clearTimeout(of.again);
@@ -579,8 +579,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     flush(of);
     const here = new Set(of.peers);
     here.forEach(tell);
-    // (Two browsers that just met may still reach each other through a third, and that one may be who goes now: then what
-    // is said to them is lost. So they are told until they are gone from here.)
+    // (What is said on a connection that is closing is lost: someone who just met this browser may not have it open yet.
+    // So they are told until they are gone from here.)
     of.before.set(key, { room, here, tell, again: window.setInterval(() => here.forEach(tell), TELL_AGAIN_MS) });
     moveTo(of, next.key, (peer) => stay.has(peer), next.secret);
     of.coming = new Set(of.people.keys());
