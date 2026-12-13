@@ -84,10 +84,10 @@ export interface DoodlPerformanceConfig {
    * (default: true)
    *
    * When enabled, only changed regions of the canvas are cleared and redrawn,
-   * significantly reducing rendering overhead for hover/selection changes.
-   *
-   * In this version it has no effect on `createDoodl`, which repaints the whole
-   * canvas at every change; `RenderDriver` honours it.
+   * significantly reducing rendering overhead for drags, updates, selection
+   * changes and drawing. A change of more than half the canvas, or of very many
+   * shapes, repaints all of it. `false` repaints all of it at every change: for
+   * a custom shape that paints farther outside its bounds than its style does.
    */
   useDirtyRects?: boolean;
 
