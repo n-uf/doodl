@@ -644,10 +644,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       return { close: closing };
     },
     showOverPage(content, styles) {
-      const unstyle = styles ? addSheet(styles) : undefined;
       // (`inert`: no focus, no press and no screen reader, whatever the content is.)
       const layer = el<HTMLDivElement>(doc, "div", { className: "over", inert: true }, content);
       root.append(layer);
+      // (Last: content that cannot be put in throws before this, and would leave its styles for good.)
+      const unstyle = styles ? addSheet(styles) : undefined;
       return () => {
         layer.remove();
         unstyle?.();

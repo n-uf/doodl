@@ -798,6 +798,14 @@ describe("what an add-on shows over the page", () => {
     expect(at.overlay.host.shadowRoot!.adoptedStyleSheets).toHaveLength(before);
   });
 
+  it("leaves no styles behind when its content cannot be put in", () => {
+    const at = start();
+    const before = at.overlay.host.shadowRoot!.adoptedStyleSheets.length;
+    expect(() => at.host.showOverPage(document as unknown as HTMLElement, styles(100))).toThrow();
+    expect(at.$(".over")).toBeNull();
+    expect(at.overlay.host.shadowRoot!.adoptedStyleSheets).toHaveLength(before);
+  });
+
   it("goes when the add-on is taken off, and nothing it does later brings it back or throws", () => {
     const at = start();
     let host!: AddonHost;
