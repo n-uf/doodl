@@ -4,6 +4,7 @@
 
 import type {
   ActivationAnimationType,
+  DoodlOptions,
   DrawShape,
   DrawTool,
   ShapeStyle,
@@ -113,6 +114,14 @@ export interface PdfAnnotationBaseProps {
   defaultActivationAnimation?: ActivationAnimationType;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
+  /**
+   * The drawing tools that adjust the selection (the core's
+   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon",
+   * "text"]`): with one of these active, a press on a selected mark or its
+   * handles moves or resizes it instead of drawing. `[]`: every tool always
+   * draws. See `PageAnnotationLayer`.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
 }
 
 /**
