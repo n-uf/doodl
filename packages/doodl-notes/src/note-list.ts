@@ -79,6 +79,8 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
   /** What the rows are made of but their words and dots: when only those change, the rows are kept (a click under the pointer is not lost). */
   let shape = "";
   let words: Array<{ dot: HTMLElement; snip: HTMLElement }> = [];
+  /** The id of the note of each row. */
+  let ids: string[] = [];
   const shapeOf = ({ notes, stateOf, deletable, unsupported }: NoteListData): string =>
     JSON.stringify([notes.map((note) => [note.id, stateOf(note) ?? null, deletable(note)]), unsupported]);
   const snippet = (note: Note): string => (note.comment.trim() === "" ? "(no comment)" : note.comment);
@@ -95,6 +97,7 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
     const { notes, stateOf, deletable, unsupported } = data;
     shape = shapeOf(data);
     words = [];
+    ids = notes.map((note) => note.id);
     rows = notes.map((note, index) => {
       const dot = el<HTMLElement>(doc, "i", { className: "dot" });
       dot.style.setProperty("--c", colorOf(note));
@@ -139,15 +142,18 @@ export function openNoteList({ doc, root, onPick, onDelete, onDeleteAll, onClose
     update(data) {
       // Only words and colours changed (a comment typed): the rows stay, with the focus and the pointer on them.
       if (shapeOf(data) === shape) return retouch(data.notes);
-      // The row that has the focus is found again by its place, so a list that changes under the keyboard keeps it: a
-      // row whose note was deleted is replaced by the next one (the one before, when it was the last), and from a
-      // trash button the focus goes to the trash button of that row (so Enter again deletes the next note).
+      // The row that has the focus is found again by its note, so a list that changes under the keyboard keeps it (another
+      // tab deleting a note above does not move it to the next note): a row whose note was deleted is replaced by the next
+      // one (the one before, when it was the last), and from a trash button the focus goes to the trash button of that row
+      // (so Enter again deletes the next note).
       const active = (list.getRootNode() as ShadowRoot).activeElement;
       const at = rows.findIndex((row) => row.contains(active));
       const onTrash = at >= 0 && active === rows[at]!.querySelector(".trash");
+      const id = ids[at];
       render(data);
       if (at >= 0) {
-        const row = rows[Math.min(at, rows.length - 1)];
+        const same = ids.indexOf(id!);
+        const row = rows[same >= 0 ? same : Math.min(at, rows.length - 1)];
         ((onTrash ? row?.querySelector<HTMLElement>(".trash") : undefined) ?? (row?.firstElementChild as HTMLElement | null | undefined) ?? close).focus({ preventScroll: true });
       } else if (active === deleteAll && deleteAll.disabled) {
         // "Delete all" was pressed: with nothing of the person's own left it greys, and the focus goes to what is left.
