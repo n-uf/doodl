@@ -36,7 +36,7 @@ export class Network {
   unheard = (_name: string, _times: number): boolean => false;
   /** Who asked for the others once more, each time. */
   again: string[] = [];
-  /** Is this message lost on the way?(With the real one: two who reach each other through a third, who leaves.) */
+  /** Is this message lost on the way? (With the real one: a connection that closes while it is under way.) */
   loses = (_data: Record<string, unknown>, _to: string): boolean => false;
 
   private tabOf = (id: string): string => id.split("~")[0]!;

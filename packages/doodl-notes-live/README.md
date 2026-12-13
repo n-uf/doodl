@@ -68,8 +68,8 @@ browser is the same person, with what they shared.
   browsers to each other; the introduction is encrypted with the key in the link. Each relay sees the IP address of
   everyone who joins and the origin of the site (`https://intranet.example`, not the page), which matters for an internal
   site. Name your own with `relays`. Public STUN servers (Google's and Cloudflare's, by default) tell a browser its own
-  address, and so see it; `relays` does not change those. In a larger group notes can pass through other people's browsers
-  on their way.
+  address, and so see it; `relays` does not change those. Every browser connects to every other one directly: notes do not
+  pass through a third person's browser.
 - **Somebody has to be there.** Two people who are never on the page at the same time never get each other's changes.
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
   `live({ turn: [...] })` adds a TURN server for those.
@@ -100,17 +100,17 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (12.9 kB gzip as `live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.0 kB gzip as `live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/pointers.ts` | where each one points, and the others' arrows | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
 | `src/memory.ts` | the link, and what a browser keeps of a session | with it |
 | `src/sync.ts` | which version of a note wins: pure data | with it |
-| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (73 kB gzip) |
+| `src/room.ts` | the connection; the only file that knows Trystero | when a session is started or joined (57 kB gzip) |
 
 ```bash
 pnpm --filter @n-uf/doodl-notes-live test                                  # the rules, and sessions over a made-up network
-pnpm --filter @n-uf/doodl-notes-live test:browser                          # the pointers, on a real page
+pnpm --filter @n-uf/doodl-notes-live test:browser                          # the pointers, and the real connection over local relays
 pnpm --filter @n-uf/doodl-notes-live build
 pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
