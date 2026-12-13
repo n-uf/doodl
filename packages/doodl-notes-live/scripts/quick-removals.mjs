@@ -1,6 +1,7 @@
 // Five people in real browsers, over the public relays. The host removes two of them, the second one while the others are
 // still on their way to the next room. Again and again, with another pause between the two each time: what can go wrong
-// here does not go wrong every time (a message that travels through the one who is removed is lost with them).
+// here does not go wrong every time (a message under way to someone when the room changes is lost). With
+// LIVE_RELAYS=local, over three relays on this machine instead.
 //
 //   pnpm --filter @n-uf/doodl-notes-live build
 //   pnpm --filter @n-uf/doodl-notes-live exec node scripts/quick-removals.mjs [rounds, default 10]

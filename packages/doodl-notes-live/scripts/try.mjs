@@ -11,10 +11,18 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startTry } from "../../doodl-notes/scripts/try.mjs";
+import { startRelay } from "./relay.mjs";
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), "../dist");
 
-export async function startLiveTry({ port = 5331 } = {}) {
+/**
+ * `relays`: Nostr relays to use instead of the public ones (see `relay.mjs`). `LIVE_RELAYS=local` in the environment
+ * starts three on this machine, for the scripts that try sessions in real browsers.
+ */
+export async function startLiveTry({ port = 5331, relays = [] } = {}) {
+  const local = !relays.length && process.env.LIVE_RELAYS === "local" ? await Promise.all([20, 60, 100].map((delay) => startRelay({ delay }))) : [];
+  const urls = [...relays, ...local.map(({ url }) => url)];
+  const pick = urls.length ? `<script type="text/plain" data-relays="${urls.join(",")}"></script>` : "";
   const pages = await startTry();
   const server = createServer(async (req, res) => {
     const { pathname, search } = new URL(req.url ?? "/", "http://x");
@@ -26,14 +34,18 @@ export async function startLiveTry({ port = 5331 } = {}) {
       const from = await fetch(new URL(pathname + search, pages.url));
       const type = from.headers.get("content-type") ?? "text/plain";
       let body = await from.text();
-      if (type.startsWith("text/html")) body = body.replace("</body>", '<script type="module" src="/live/live.js"></script><script type="module">import "/live/live.js"; document.body.append(Object.assign(document.createElement("script"), { src: "/anywhere.js" }))</script></body>');
+      if (type.startsWith("text/html")) body = body.replace("</body>", pick + '<script type="module" src="/live/live.js"></script><script type="module">import "/live/live.js"; document.body.append(Object.assign(document.createElement("script"), { src: "/anywhere.js" }))</script></body>');
       res.writeHead(from.status, { "content-type": type, "cache-control": "no-store" }).end(body);
     } catch (error) {
       res.writeHead(500).end(String(error));
     }
   });
   await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
-  return { url: `http://localhost:${port}/`, close: () => Promise.all([pages.close(), new Promise((done) => server.close(done))]) };
+  return {
+    url: `http://localhost:${port}/`,
+    relays: urls,
+    close: () => Promise.all([pages.close(), new Promise((done) => server.close(done)), ...local.map((relay) => relay.close())]),
+  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
