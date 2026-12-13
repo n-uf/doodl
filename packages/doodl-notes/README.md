@@ -464,6 +464,9 @@ A tab looks at the saved copy only when the key of this page changes (a site tha
 the text is not the one it already took in. In the open list of notes the focus stays with its note when another tab
 deletes one.
 
+What an add-on puts in from elsewhere (a live session) is saved and merged in the same way, and the add-ons of a tab
+hear of what it takes in from another tab as they hear of the person's own changes.
+
 ### Share by a link
 
 "Copy share link" in the dock's menu copies the page's own address plus `#doodl=` and the notes: the notes JSON (the same v1 format, no field
@@ -551,7 +554,7 @@ data and the overlay draws it. Notes it puts in are checked like an imported fil
 undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in. While the person is pressing something (they may be
 dragging a mark) it waits for the release; then the function is called with the notes as they are, so make a changed note
 from the one it is given. A note that is put in replaces the whole note with its `id`, not only what differs. Calls go in
-one after the other, and one that still waits when the page goes to another path is dropped. Without an add-on none of
+one after the other, and one that still waits when the page goes to another path or is closed is dropped. Without an add-on none of
 this runs. The types are `NotesAddon` and `AddonHost`. This part of the API is new and may still change.
 
 When a comment someone wrote is changed elsewhere, the last one to write wins: the new comment is shown, the message line

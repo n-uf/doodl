@@ -86,8 +86,8 @@ export interface AddonHost {
    *   When there are many, the page gets a break between them, and the person may change something then.
    * - **A later call is given what the first one put in.** What was refused (a note that cannot be drawn, or that the page
    *   has no room for) is as it was before: a new one is not there, a known one is unchanged.
-   * - **A call that waits is dropped when the page goes to another path**, and `change` is not called: it was for the notes
-   *   of the path before. Keep what must not be lost, and take it up in `onPath`.
+   * - **A call that waits is dropped when the page goes to another path or is closed**, and `change` is not called: it was
+   *   for the notes of the path before. Keep what must not be lost, and take it up in `onPath` or on the next visit.
    * - **`change` does not wait for anything itself:** one that returns a promise changes nothing. Get the data, then call.
    * - When much comes in, keep one call waiting and gather the changes for it: each one costs the page some work.
    *
