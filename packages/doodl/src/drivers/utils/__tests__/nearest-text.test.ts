@@ -176,6 +176,16 @@ describe("textPress, over no letter", () => {
     expect(at(container, 2, 15)).toEqual(["a detail", 0]);
   });
 
+  test("right-to-left text beside a line: its end on the left, its start on the right", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140]]);
+    for (const span of container.querySelectorAll("span")) span.style.direction = "rtl";
+    expect(at(container, 90, 110)).toEqual(["first line", 10]);
+    expect(at(container, 300, 150)).toEqual(["second", 0]);
+    // (the direction of the text, not of the page: an English line in it)
+    container.querySelectorAll("span")[1]!.style.direction = "ltr";
+    expect(at(container, 300, 150)).toEqual(["second", 6]);
+  });
+
   test("ordinary text beside one of its lines: that line's end, asked of the browser", () => {
     document.body.innerHTML = `<div id="text"><p>one two three four</p></div>`;
     const container = document.getElementById("text")!;

@@ -11,16 +11,22 @@ export function pageText(n: number): string {
 /**
  * A PDF of `pages` pages (default 1), each 300x200 pt with one line of text
  * (`pageText(n)`) in 24 pt Helvetica at (30, 100). Or every page with this
- * `content` (its font is /F1), turned by `rotate` degrees.
+ * `content` (its font is /F1), turned by `rotate` degrees. With `toUnicode` (the body of a
+ * CMap, e.g. `1 beginbfrange <61> <7a> <05d0> endbfrange`) the font's codes are read as
+ * that text: a text layer in another script, drawn with Helvetica's glyphs.
  */
-export function makePdf(pages = 1, page: { content?: string; rotate?: number } = {}): Uint8Array {
-  // 1 catalog, 2 page tree, 3 font, then a page and its content per page
+export function makePdf(
+  pages = 1,
+  page: { content?: string; rotate?: number; toUnicode?: string } = {}
+): Uint8Array {
+  // 1 catalog, 2 page tree, 3 font, then a page and its content per page, then the CMap
   const pageObject = (i: number): number => 4 + 2 * i;
   const kids = Array.from({ length: pages }, (_, i) => `${pageObject(i)} 0 R`);
+  const cmap = page.toUnicode && `/CIDInit /ProcSet findresource begin 12 dict begin begincmap ${page.toUnicode} endcmap end end`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages} >>`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica${cmap ? ` /ToUnicode ${pageObject(pages)} 0 R` : ""} >>`,
   ];
   for (let i = 0; i < pages; i++) {
     const content = page.content ?? `BT /F1 24 Tf 30 100 Td (${pageText(i + 1)}) Tj ET`;
@@ -29,6 +35,7 @@ export function makePdf(pages = 1, page: { content?: string; rotate?: number } =
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
     );
   }
+  if (cmap) objects.push(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
   let body = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((object, i) => {

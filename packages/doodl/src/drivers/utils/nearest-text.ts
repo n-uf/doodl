@@ -13,6 +13,8 @@ interface Line {
   node: Text;
   box: DOMRect;
   row: Line[];
+  /** Its text runs right to left: its end is on the left */
+  rtl: boolean;
 }
 
 /** What the browser says is under a point (client coordinates); in a shadow root when `root` is one */
@@ -69,7 +71,7 @@ export function textPress(
       const range = document.createRange();
       const texts = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
       for (let node; (node = texts.nextNode() as Text | null); ) {
-        const { visibility, userSelect, transform } = getComputedStyle(node.parentElement!);
+        const { visibility, userSelect, transform, direction } = getComputedStyle(node.parentElement!);
         const { a, b } = new DOMMatrix(transform);
         // (slanted text, a watermark, is no line: the box around it takes in half the page. A
         // scan a little askew is)
@@ -77,7 +79,7 @@ export function textPress(
         if (slanted) across.push(node);
         if (!node.data.trim() || visibility !== "visible" || userSelect === "none" || slanted) continue;
         range.selectNodeContents(node);
-        for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box, row: [] });
+        for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box, row: [], rtl: direction === "rtl" });
       }
       if (!found.length) return found;
 
@@ -126,11 +128,12 @@ export function textPress(
       const last = row.at(-1)!.node;
       // Beside the line, that end of its text when the text has no other line: not asked of the
       // browser 1 px inside the line, which is in the first half of a letter narrower than 2 px
-      // (a full stop or an l on a phone) and leaves that letter out
-      const end = p.x < box.left ? 0 : p.x > box.right ? node.length : -1;
+      // (a full stop or an l on a phone) and leaves that letter out. (Right to left, the end is
+      // on the left: 1 for the end, 0 for the start)
+      const end = p.x < box.left ? +line.rtl : p.x > box.right ? +!line.rtl : -1;
       if (column.every((l) => l.box.bottom <= p.y)) at = [last, last.length];
       else if (column.every((l) => l.box.top >= p.y)) at = [row[0]!.node, 0];
-      else if (end >= 0 && !lines.some((l) => l.node === node && l !== line)) at = [node, end];
+      else if (end >= 0 && !lines.some((l) => l.node === node && l !== line)) at = [node, end * node.length];
       else {
         // The browser knows the letters: asked again on the line itself. (One that does not say,
         // as an older Safari in a shadow root, is no help: nothing, rather than a whole line.)
@@ -142,7 +145,7 @@ export function textPress(
           root
         );
         // (a watermark over the line, last in the page so on top: the nearer end of the line)
-        if (at && across.includes(at[0])) at = [node, p.x * 2 > box.left + box.right ? node.length : 0];
+        if (at && across.includes(at[0])) at = [node, p.x * 2 > box.left + box.right !== line.rtl ? node.length : 0];
       }
     }
     if (isText(at) && container.contains(at[0])) return [...(start ??= at), ...at];
