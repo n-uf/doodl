@@ -244,6 +244,20 @@ it("two whose networks do not let them connect are told who, and see each other 
   expect(people(cat)).toEqual(["cat", "ann"]);
 });
 
+it("two who cannot connect still see each other as not connected, by name, after the host removed someone", async () => {
+  const { ann, bob, link } = await two();
+  const [cat, dan] = [tab("cat"), tab("dan")];
+  net.blocks = (a, b) => [a, b].sort().join() === "cat,dan";
+  await join(cat, link);
+  await join(dan, link);
+  await settle(5000);
+  remove(ann, "bob");
+  await settle(6000);
+  expect([about(cat, "dan"), about(dan, "cat")]).toEqual(["Not connected", "Not connected"]);
+  expect([...cat.said, ...dan.said].filter((text) => text.includes("someone in this session"))).toEqual([]);
+  expect(bob.said.at(-1)).toContain("removed you");
+});
+
 describe("someone nobody heard coming in", () => {
   it("asks for the others once more, and then they are there", async () => {
     const { ann, link } = await two();
