@@ -820,7 +820,7 @@ the rule and the test that replace it. Decided or found here:
   of a page's ids at every commit). A sync costs 1 to 3.5 µs a mark, up to seven times the old class at 8,000
   marks (where half of them go), some ms in all: the old class put the list in place without reading it, and here each
   mark is compared, which is what makes an equal sync silent. The table is below.
-- **The whole canvas is repainted at every change** (`PageView._invalidate`); the old class marked the changed shapes, so
+- **The whole canvas is repainted at every change** (until "Partial repaint" at the end; `PageView._invalidate`); the old class marked the changed shapes, so
   `performanceConfig.useDirtyRects` has no effect on `createDoodl` in this version (its doc comment and the changelog
   say so). The hub ruled it for 6b; partial repaint is its own slug, before the next npm release (council round 6 keeps
   the option and wants partial repaint for previews too). For that slug:
@@ -879,3 +879,41 @@ before. From the 43,488 B above, as measured at each step:
 | a list with the same id twice | 43,927 | +136 |
 
 The budget is 45,500 B since 2026-12-12 (the owner): room for the faster redraw, pickable parts, the touch marker and the frame grab.
+
+## Partial repaint (slug partial-repaint, 2026-12-12)
+
+`createDoodl` paints only what changed since the last frame (it replaces "The whole canvas is repainted at every change"
+above). What was decided:
+
+- **The render driver compares, nobody marks.** It keeps what the last frame showed (the list of marks, the selection, the
+  preview's extent) and finds the changed marks by identity: a mark is replaced when it changes. So no caller can forget
+  to mark something. What cannot be seen that way asks for the whole canvas: `render()`, a scale, a size, a background, a
+  stroke floor, `readOnly`, `remeasureText()`, a tool that shows or hides the handles, a ping (a host's own animation may
+  paint anywhere), a lost canvas given back. The same frame again paints nothing.
+- **One box, in whole buffer pixels.** The box is around the old and the new extent of all that changed. Several boxes would
+  repaint less, but a GPU canvas clipped to several rects smooths the edges of rects and lines in another way (by up to 77
+  of 255), and with one it is the same to the bit. `DirtyRectManager` merged near regions and kept far ones apart; it gives
+  one box now, also to a `RenderDriver` of the host's own. More than 200 changed marks, or half the canvas: all of it.
+- **An extent is never too small** (`RenderDriver._extentOf`, `styleRenderPadding`): mitred corners, blurs (which do not
+  scale), turned shapes, glyphs past their line, the marker's edge, handles. The same extents say which neighbours are
+  painted into the box, so a thick stroke that reaches into it is no longer cut.
+- `useDirtyRects: false` paints all of it at every change. A custom shape that paints past its bounds and its style needs it.
+
+The pixels are checked in Chromium (`doodl-react/src/__browser__/partial-repaint.browser.test.ts`): random steps on three
+canvases at ratios 1, 1.25 and 2 and three scales. The canvas painted in boxes must be equal, to the bit, to one where
+every mark is painted under the same clip; and outside the boxes nothing may have changed on one painted whole. It found
+the common frame around several marks, which lies outside each mark's own extent.
+
+Frame times (`scripts/perf-engines.mjs --frames`; old class, before this slug, now; ms, handler + paint, medians):
+
+| | 1,000: old | before | now | CPU 4x slower: old | before | now | 5,000: old | before | now | CPU 4x slower: old | before | now |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hover | 0.2 + 0.4 | 0.1 + 0 | 0.1 + 0 | 1.0 + 1.6 | 0.1 + 0 | 0.1 + 0 | 0.6 + 2.1 | 0.1 + 0 | 0.1 + 0 | | 0.1 + 0 | 0.1 + 0 |
+| drag one shape | 0.2 + 0.3 | 0.1 + 3.6 | 0.1 + 0.4 | 0.9 + 1.3 | 0.2 + 15.0 | 0.1 + 1.5 | 1.0 + 1.7 | 0.1 + 26.0 | 0.1 + 1.3 | 2.9 + 5.0 | 0.5 + 101.5 | 0.2 + 5.0 |
+| drag all shapes | 3.0 + 10.1 | 1.2 + 7.2 | 1.2 + 7.3 | 11.8 + 40.0 | 5.0 + 28.9 | 4.6 + 27.9 | 17.0 + 191.0 | 5.4 + 36.4 | 4.9 + 34.2 | 63.2 + 686.4 | 20.8 + 143.5 | 22.1 + 147.2 |
+| update one shape | 0.5 + 0.3 | 0.3 + 3.5 | 0.3 + 0.3 | 1.9 + 1.2 | 0.6 + 13.2 | 0.8 + 1.2 | 1.9 + 1.3 | 0.7 + 25.5 | 0.7 + 1.1 | 8.4 + 4.6 | 3.0 + 103.9 | 2.4 + 4.0 |
+| undo | 1.5 + 3.5 | 0.1 + 3.5 | 0.1 + 0.3 | 5.8 + 14.2 | 0.2 + 13.5 | 0.1 + 1.4 | 6.7 + 24.8 | 0.2 + 25.2 | 0.3 + 0.9 | 29.1 + 105.6 | 0.9 + 115.8 | 0.6 + 3.6 |
+| draw a rect | 0.1 + 3.5 | 0.1 + 3.5 | 0.1 + 0.4 | 0.1 + 13.9 | 0.1 + 14.1 | 0.1 + 1.7 | 0.1 + 25.0 | 0.1 + 23.5 | 0.1 + 1.9 | 0.3 + 98.8 | 0.2 + 102.7 | 0.2 + 6.6 |
+
+Drawing over 500 shapes: 0.1 + 1.9 before, 0.1 + 0.4 now. `createDoodl` 44,486 to 44,627 B, page notes' `embed.js` 99,525
+to 99,654 B.
