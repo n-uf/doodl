@@ -47,6 +47,11 @@ const SHAPE_REGISTRY = new Map<string, ShapeModule<DrawShape>>();
  * Called by each shape module at import time.
  * Type safety enforced by ShapeModule<T> interface.
  *
+ * A doodl repaints only the part of the canvas that changed, so a shape paints inside its
+ * bounds (its style's stroke and shadow aside); for one that does not, set
+ * `useDirtyRects: false`. A shape that paints text of its own is not repainted when a web
+ * font loads (only the built-in text shapes are): the host calls `render()` then.
+ *
  * Note: Uses `unknown` cast to handle contravariance of extractText function.
  * The type safety is maintained at call sites via getShapeModule<T>.
  */
