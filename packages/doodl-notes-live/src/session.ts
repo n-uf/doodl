@@ -132,6 +132,8 @@ interface Session {
   /** Was anybody else ever here? */
   met: boolean;
   told: Set<string>;
+  /** The ids of people whose connection was lost: when they come again, they are back. */
+  lost: Set<string>;
   /** Where the others point, by their connection, and how often they pressed there. */
   points: Map<string, { at: Place; presses: number }>;
   pointers: Pointers;
@@ -491,10 +493,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       save(of);
     }
     if (!back) {
+      const again = of.lost.delete(person.id);
       window.setTimeout(() => {
         const now = of.people.get(peer);
         // (The open list shows it.)
-        if (session === of && now && !list) host.notify(`${nameOf(of, now)} joined.`);
+        if (session === of && now && !list) host.notify(`${nameOf(of, now)} ${again ? "is back" : "joined"}.`);
       }, JOINED_MS);
     }
     show();
@@ -510,12 +513,16 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.coming.delete(peer);
     return person;
   }
-  function partWith(of: Session, peer: string): void {
+  /** `lost`: their connection is gone, and did not come back in time. They may still be on the page, and come back. */
+  function partWith(of: Session, peer: string, lost = false): void {
     const person = of.people.get(peer);
     if (!person) return;
     const name = nameOf(of, person);
     drop(of, peer);
-    host.notify(person.host && !of.me.host ? `${name}, who started the session, left. It goes on, and the link still works.` : `${name} left.`);
+    if (lost) of.lost.add(person.id);
+    const who = person.host && !of.me.host ? `${name}, who started the session,` : name;
+    const goesOn = person.host && !of.me.host ? " It goes on, and the link still works." : "";
+    host.notify(`${lost ? `The connection to ${who} is lost.` : `${who} left.`}${goesOn}`);
     show();
     removeNow(of);
   }
@@ -627,7 +634,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     const person = of.people.get(peer);
     if (!person) return;
     window.clearTimeout(person.gone);
-    person.gone = window.setTimeout(() => session === of && partWith(of, peer), ms);
+    person.gone = window.setTimeout(() => session === of && partWith(of, peer, true), ms);
   }
 
   function receive(of: Session, data: unknown, peer: string): void {
@@ -694,6 +701,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       nobody: false,
       met: false,
       told: new Set(),
+      lost: new Set(),
       points: new Map(),
       pointers: openPointers(host, (at, pressed) => {
         if (of.people.size && here(of)) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });

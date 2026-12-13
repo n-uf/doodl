@@ -212,7 +212,7 @@ try {
   await step("and back, the page was not left", async () => (await people(cy)) === "Cy (You), Ann (Host), Ben ()" && (await people(ben)) === "Ben (You), Ann (Host), Cy ()" || `${await people(cy)} / ${await people(ben)}`, 60000);
 
   await ann.close({ runBeforeUnload: true });
-  await step("the host closes the tab: the others are told it goes on", async () => /^Ann, who started the session, left/.test(await toast(cy)) || toast(cy), 30000);
+  await step("the host closes the tab: the others are told it goes on", async () => /^The connection to Ann, who started the session, is lost/.test(await toast(cy)) || toast(cy), 30000);
   await shot(cy, "6-host-left");
   await box(ben, [350, 250, 480, 320], "after the host");
   await rest(ben);

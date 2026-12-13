@@ -45,7 +45,8 @@ it is deleted, the next time the add-on looks for a session.
 **When someone goes.** A reload goes back in by itself, and the others see "Reconnecting" meanwhile, for up to 8 seconds.
 A press on a download or a mail link shows the same for about a second: the browser says that the page may go, so the
 connection closes, and it is made again when the page stays. What someone types in the last third of a second before they
-close the page stays with them, and reaches the others when they are back.
+close the page stays with them, and reaches the others when they are back. After 8 seconds the others are told that the
+connection to them is lost (only Leave says "left"), and that they are back if they come again.
 The session does not need its host. Everyone has all the notes, so when the host closes the tab the rest
 go on, and the link still lets people in for as long as anyone is there. Someone who opens the link again on the same
 browser is the same person, with what they shared.
