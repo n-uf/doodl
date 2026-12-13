@@ -510,6 +510,40 @@ describe(`ImageAnnotation: marks stay on the image, space ${label}`, () => {
     expectRect(adjusted[0], 40, 20, 260, 160);
   });
 
+  it("selectionAdjustingTools reaches the engine: with [] a press on the selected mark's corner draws a new mark", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect", selectionAdjustingTools: [] });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    expectRect(h.log.at(-1)![0], 40, 20, 160, 100);
+
+    // The same press that adjusts the mark by default (the test above) draws here
+    await drag(h, { x: 100, y: 60 }, { x: 150, y: 110 });
+    const drawn = h.log.at(-1)!;
+    expect(drawn).toHaveLength(2);
+    expectRect(drawn[0], 40, 20, 160, 100);
+  });
+
+  it("a later change of selectionAdjustingTools applies in place: the mark and the history stay", async () => {
+    const h = mount({ containerWidth: 200, tool: "rect", selectionAdjustingTools: [] });
+    await ready(h);
+    await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
+    const first = h.log.at(-1)![0];
+    const controller = h.controllerRef.current!;
+    expect(controller.canUndo()).toBe(true);
+
+    h.rerender({ selectionAdjustingTools: ["rect"] });
+    await nextFrames();
+    // The same controller (no re-attach), its undo step kept
+    expect(h.controllerRef.current).toBe(controller);
+    expect(controller.canUndo()).toBe(true);
+
+    await drag(h, { x: 100, y: 60 }, { x: 150, y: 110 });
+    const adjusted = h.log.at(-1)!;
+    expect(adjusted).toHaveLength(1);
+    expect(adjusted[0]!.id).toBe(first!.id);
+    expect(rectOf(adjusted[0]).width).toBeGreaterThan(rectOf(first).width);
+  });
+
   it("zoom 2 makes the image twice as wide, the marks follow, the data is unchanged", async () => {
     const shapes = [redRect(100, 75, 100, 50)];
     const h = mount({ containerWidth: 200, shapes, zoom: 2 });
