@@ -18,6 +18,9 @@ packages/doodl/
 ├── index.ts                    # Public exports
 ├── src/
 │   ├── doodl.ts                # The public Doodl class: a facade over the next three
+│   ├── core-doodl.ts           # createCoreDoodl: the same engine with only the parts a host picks
+│   ├── parts.ts                # The parts: keyboardInput(), touchInput(), textHighlighter()
+│   ├── text-highlighter.ts     # The text-highlight tools of one canvas (internal)
 │   ├── page-view.ts            # One canvas: input, controllers, painting (internal)
 │   ├── document/               # The marks, selection, history and gestures (internal)
 │   │   ├── document-core.ts    # What one page needs; createDoodl runs on it
@@ -67,11 +70,13 @@ flowchart TD
   doodl["Doodl (facade): setTool, getShapes, on/off, undo/redo"]
   doodl --> doc["DocumentCore: marks, selection, history, gestures, events"]
   doodl --> view["PageView: one canvas"]
-  doodl --> keys["key binding"]
+  doodl -. "keyboardInput()" .-> keys["key binding"]
   view --> doc
   keys --> doc
   keys --> kd["KeyboardDriver"]
-  view --> input["MouseDriver, touch input, SelectionDriver"]
+  view --> input["MouseInput (the mouse)"]
+  view -. "touchInput()" .-> touch["touch input"]
+  view -. "textHighlighter()" .-> marker["text highlighter: SelectionDriver, merge, erase"]
   view --> render["RenderDriver"]
   view --> controllers["drawing controllers"]
   controllers --> shapes["shape modules: rect, ellipse, polygon, freehand, text, text-highlight, region"]
@@ -79,6 +84,10 @@ flowchart TD
 ```
 
 `HistoryDriver` and `PointerDriver` are exported for hosts; `createDoodl` does not use them.
+
+The dashed lines are the parts. `createDoodl` has all three; `createCoreDoodl` has the ones its `parts` list names. The
+engine imports their code only as types, so a bundler leaves out the parts nobody calls: `doodl.ts`, `page-view.ts` (its
+class) and `mouse-driver.ts` (`MouseInput`) must stay free of value imports of them. `core-bundle.test.ts` watches it.
 
 ## Shape Module Structure
 

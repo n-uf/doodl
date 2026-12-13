@@ -71,6 +71,7 @@ export const TYPE_FLOW: Readonly<Record<string, Flow>> = {
   BoundsPolicy: "in",
   BuiltinActivationAnimation: "in",
   CanvasBounds: "in",
+  CoreDoodlOptions: "in",
   CreateInkBracketShapesOptions: "in",
   DoodlEvents: "in",
   DoodlOptions: "in",
@@ -105,6 +106,8 @@ export const TYPE_FLOW: Readonly<Record<string, Flow>> = {
   ActiveDrawingState: "out",
   BoundsEnforcementResult: "out",
   BoundsOverflow: "out",
+  CoreDoodl: "out",
+  DoodlPart: "out", // opaque: a caller only passes it on
   DoodlRuntimeState: "out",
   DrawToolConfig: "out",
   ExtendedKeyboardCommand: "out",

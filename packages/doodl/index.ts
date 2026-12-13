@@ -464,3 +464,9 @@ export type {
   DoodlOptions,
   PingOptions,
 } from "./src/doodl";
+
+// A doodl with only the parts a host picks
+export { createCoreDoodl } from "./src/core-doodl";
+export type { CoreDoodl, CoreDoodlOptions } from "./src/core-doodl";
+export { keyboardInput, textHighlighter, touchInput } from "./src/parts";
+export type { DoodlPart } from "./src/parts";
