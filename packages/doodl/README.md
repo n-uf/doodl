@@ -94,16 +94,17 @@ const doodl = createCoreDoodl(canvas, {
 ```
 
 Without any part it has the mouse, every shape type, the selection, undo and all methods but `setState` and
-`importJSON`. Sizes are gzip; a bundler leaves out what you do not import.
+`importJSON`. Sizes are gzip, minified, for a bundler that reads the ES module build (`import`): it leaves out what you
+do not import. A CommonJS `require("@n-uf/doodl")` gets all of the package whatever you use, about 53 kB.
 
 | | Adds | Costs |
 | --- | --- | --- |
-| `createCoreDoodl(canvas)` | | 36.7 kB |
+| `createCoreDoodl(canvas)` | | 37.0 kB |
 | `keyboardInput()` | undo, redo, Delete and Escape on the keyboard | 1.7 kB |
-| `touchInput()` | drawing with a finger or a pen | 0.6 kB |
-| `textHighlighter()` | the `text-highlight` and `text-unhighlight` tools | 5.3 kB |
+| `touchInput()` | drawing with a finger or a pen, and with `textHighlighter()` marking text with them | 0.6 kB |
+| `textHighlighter()` | the `text-highlight` and `text-unhighlight` tools (with the mouse; add `touchInput()` for a finger or a pen) | 5.3 kB |
 | `importJSONInto(doodl, text)` | opening saved drawings | 1.0 kB |
-| `createDoodl(canvas)` | all of it | 45.0 kB |
+| `createDoodl(canvas)` | all of it | 45.1 kB |
 
 - A part adds a way to work on a drawing. It never changes what a drawing shows or saves: a core doodl draws, moves and
   saves text highlights without `textHighlighter()`, and stores the words under a shape drawn over a `textLayer`.

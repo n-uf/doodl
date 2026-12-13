@@ -47,8 +47,9 @@ export function keyboardInput(): DoodlPart {
 
 /**
  * Touch and pen: a finger or a pen draws, selects and drags like the mouse, and the doodl sets
- * `touch-action` on the canvas by the tool. Without it the doodl leaves touch to the page, which
- * scrolls under a finger; a tap still arrives as the mouse events the browser sends after it.
+ * `touch-action` on the canvas by the tool. With `textHighlighter()` it also marks and erases
+ * text by finger or pen. Without it the doodl leaves touch to the page, which scrolls under a
+ * finger; a tap still arrives as the mouse events the browser sends after it.
  */
 export function touchInput(): DoodlPart {
   return part({ touchInput: createTouchInput });
@@ -56,7 +57,8 @@ export function touchInput(): DoodlPart {
 
 /**
  * The text highlighter: the `"text-highlight"` and `"text-unhighlight"` tools, which select text
- * in the `textLayer` and make or erase highlights. It merges overlapping highlights, also those
+ * in the `textLayer` and make or erase highlights: with the mouse, and with a finger or a pen
+ * when `touchInput()` is there too. It merges overlapping highlights, also those
  * added with `addShape` (`mergeHighlights: false`: it does not). Without it a doodl still shows,
  * moves, saves and opens text highlights, and keeps each one as it was given.
  */
