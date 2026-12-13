@@ -888,10 +888,11 @@ describe("the note's everyday use", () => {
     await addNote(two, two.locator("h1"), "Tab two");
     await savedWhere(two, (stored) => stored.length === 2);
 
-    // The first tab deletes its only note: the stored notes lose that one, and keep the other tab's.
-    await one.locator(".badge").click();
+    // The first tab deletes its own note (it has the other tab's by now, which it took in by itself): the stored notes lose
+    // that one, and keep the other tab's.
+    await one.locator(".badge").first().click();
     await one.getByRole("button", { name: "Delete", exact: true }).click();
-    expect(await notes(one)).toHaveLength(0);
+    expect((await notes(one)).map((n) => n.comment)).toEqual(["Tab two"]);
     await one.waitForTimeout(900);
     const stored = JSON.parse((await one.evaluate(() => localStorage.getItem("doodl-notes:notes:/")))!);
     expect(stored.notes.map((n: { comment: string }) => n.comment)).toEqual(["Tab two"]);
