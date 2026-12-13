@@ -20,8 +20,9 @@
  * notes), for two things. A note that is missing from storage, with no id in the list, was not deleted: two tabs that
  * save at the same moment can read an older copy and write it over the other's, so this tab keeps the note and writes it
  * back. And a note undone back into the page here is alive again from its time on (`revived`): an older copy of the list
- * in another tab does not delete it again. A file with no list at all (an older doodl-notes) is read as it is: what is
- * missing is deleted. The list is only in storage: it is never in an exported file, a link or the text for agents.
+ * in another tab does not delete it again. A file with no list at all (written by an older doodl-notes, which does not merge)
+ * has no deletions on record: a note it lacks is kept and written back, so an old tab never wipes the notes of a new one (a
+ * deletion made in the old tab comes back). The list is only in storage: it is never in an exported file, a link or the text for agents.
  *
  * Pure data: no DOM, no storage.
  */
@@ -43,6 +44,12 @@ const rest = (note?: Note) => {
   return others;
 };
 
+/** A note whose every field is `a`'s when `use` says so for it (the four fields: see above), else `b`'s. */
+const blend = (use: (get: (note?: Note) => unknown) => boolean, a: Note | undefined, b: Note | undefined): Note => {
+  const pick = (get: (note?: Note) => unknown) => (use(get) ? get(a) : get(b));
+  return { ...(pick(rest) as object), comment: pick((n) => n?.comment), pin: pick((n) => n?.pin), label: pick((n) => n?.label) } as Note;
+};
+
 /** One note in its three versions (`lost`: S has none, and that is not a deletion). */
 function mergeOne(b: Note | undefined, s: Note | undefined, m: Note | undefined, lost: boolean): Note | undefined {
   if (same(m) === same(s) || lost) return m;
@@ -50,13 +57,28 @@ function mergeOne(b: Note | undefined, s: Note | undefined, m: Note | undefined,
   if (same(s) === same(b)) return m;
   if (!m || !s) return m || s;
   // Both changed it: each field is this tab's when it changed it here, else the other's.
-  const pick = (get: (note?: Note) => unknown) => (same(get(m)) !== same(get(b)) ? get(m) : get(s));
-  return { ...(pick(rest) as object), comment: pick((n) => n?.comment), pin: pick((n) => n?.pin), label: pick((n) => n?.label) } as Note;
+  return blend((get) => same(get(m)) !== same(get(b)), m, s);
+}
+
+const by = (list: readonly Note[]) => new Map(list.map((note) => [note.id, note]));
+
+/**
+ * The base for a tab that shows `mine` while storage holds `target` and not all of it is shown yet (something is going on
+ * here): what is as it is here, a note or a field, is known; the rest stays as it was in the base. So what another tab did
+ * is still to be taken in later, and what this tab saved is not taken for another tab's work.
+ */
+function known(base: readonly Note[], target: readonly Note[], mine: readonly Note[]): Note[] {
+  const [B, T, M] = [by(base), by(target), by(mine)];
+  const follow = (id: string): Note | undefined => {
+    const [b, t, m] = [B.get(id), T.get(id), M.get(id)];
+    if (same(t) === same(m)) return t;
+    return t && m && b ? blend((get) => same(get(t)) === same(get(m)), t, b) : b;
+  };
+  return [...new Set([...target, ...base].map((note) => note.id))].flatMap((id) => follow(id) ?? []);
 }
 
 /** The notes of three versions of a page, merged (see above). `lost`: a note missing from `stored` that this tab holds is not a deletion. */
 export function mergeNotes(base: readonly Note[], stored: readonly Note[], mine: readonly Note[], lost: (id: string) => boolean = () => false): Note[] {
-  const by = (list: readonly Note[]) => new Map(list.map((note) => [note.id, note]));
   const [B, S, M] = [by(base), by(stored), by(mine)];
   const one = (id: string) => mergeOne(B.get(id), S.get(id), M.get(id), !S.has(id) && M.has(id) && lost(id));
   const out = stored.flatMap((note) => one(note.id) ?? []);
@@ -84,9 +106,9 @@ export interface Saved {
 export interface Outcome {
   /** The tab did not manage to write (storage is full or blocked): nothing else changed. */
   failed?: boolean;
-  /** Something is on that the notes must not change under: ask again in a little while. */
+  /** Something is on that the notes must not change under: ask again when it is over. */
   later?: boolean;
-  /** The tab's new base, and the notes to show instead of its own (when they differ). */
+  /** The tab's new base, and the notes to show instead of its own (when they differ; not yet when `later`). */
   base?: readonly Note[];
   show?: readonly Note[];
 }
@@ -102,7 +124,8 @@ export interface Outcome {
 export function sync(tab: Tab, read: { notes: readonly Note[]; deleted?: Tombs } | undefined, save: boolean, quiet: boolean, now: number, limit: number, write: (saved: Saved) => boolean): Outcome {
   const stored = read ?? { notes: [], deleted: {} };
   const list = stored.deleted;
-  const notes = mergeNotes(tab.base, stored.notes, tab.notes, (id) => !!list && (list[id] === undefined || tab.revived[id]! >= list[id]!));
+  // (A note storage lacks is lost to a stale read unless the list has it as deleted, and it was not undone back here since.)
+  const notes = mergeNotes(tab.base, stored.notes, tab.notes, (id) => list?.[id] === undefined || tab.revived[id]! >= list[id]!);
   // The list: what is alive is off it, what is gone from everywhere is on it (a time is kept), the newest last, cut at the front.
   const deleted: Tombs = { ...list };
   const alive = new Set(notes.map((note) => note.id));
@@ -115,5 +138,5 @@ export function sync(tab: Tab, read: { notes: readonly Note[]; deleted?: Tombs }
   if (writing && !write(saved)) return { failed: true };
   const base = differs && !writing ? stored.notes : notes;
   if (same(notes) === same(tab.notes)) return { base };
-  return quiet ? { base, show: notes } : { later: true };
+  return quiet ? { base, show: notes } : { base: known(tab.base, base, tab.notes), later: true };
 }
