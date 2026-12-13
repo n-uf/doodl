@@ -42,12 +42,14 @@ afterEach(() => {
   root = host = null;
 });
 
-const layerCanvas = (n: number): HTMLCanvasElement | null =>
-  host
-    ?.querySelectorAll<HTMLElement>("[data-doodl-page]")
-    [n - 1]?.querySelector<HTMLCanvasElement>(
+const layerCanvas = (n: number): HTMLCanvasElement | null => {
+  const page = host?.querySelectorAll<HTMLElement>("[data-doodl-page]")[n - 1];
+  return (
+    page?.querySelector<HTMLCanvasElement>(
       "canvas:not(.react-pdf__Page__canvas)",
-    ) ?? null;
+    ) ?? null
+  );
+};
 
 async function drag(
   n: number,
