@@ -175,10 +175,54 @@ describe("the same part twice in one list", () => {
     ["touchInput", touchInput],
     ["textHighlighter", textHighlighter],
   ] as const)("%s throws", (name, part) => {
-    const error = new Error(`createCoreDoodl was given two ${name}() parts.`);
+    const error = new Error(`createCoreDoodl was given ${name}() more than once. Give each part once.`);
     expect(() => mount({ parts: [part(), part()] })).toThrow(error);
     const one = part();
-    expect(() => mount({ parts: [one, one] })).toThrow(error);
+    expect(() => mount({ parts: [one, keyboardInput === part ? touchInput() : keyboardInput(), one] })).toThrow(error);
+  });
+});
+
+describe("what is not a part, from a host in JavaScript", () => {
+  const notAPart = (given: string): Error =>
+    new Error(
+      `createCoreDoodl was given ${given} in "parts", not a part. Make each part with keyboardInput(), touchInput() or textHighlighter().`
+    );
+
+  it.each([
+    ["keyboardInput", keyboardInput],
+    ["touchInput", touchInput],
+    ["textHighlighter", textHighlighter],
+  ] as const)("%s without the call says to call it", (name, maker) => {
+    expect(() => mount(untyped({ parts: [maker] }))).toThrow(
+      new Error(`createCoreDoodl was given ${name}, not a part. Write ${name}() with the brackets.`)
+    );
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["an object", {}],
+    ["an object", { touchInput: true }],
+    ["an object", { touchInput: () => undefined, keyboardInput: () => undefined }],
+    ["an object", { mouse: () => undefined }],
+    ["a list", [touchInput()]],
+    ["a function", () => undefined],
+    ['"touch"', "touch"],
+    ["7", 7],
+    ["false", false],
+  ])("%s is named, with what to write", (given, value) => {
+    expect(() => mount(untyped({ parts: [touchInput(), value] }))).toThrow(notAPart(given));
+  });
+
+  it.each([null, {}, touchInput(), "touchInput()", 1])("parts that is not a list (%s) throws", (parts) => {
+    expect(() => mount(untyped({ parts }))).toThrow(
+      new Error(`createCoreDoodl's "parts" option is a list, such as parts: [touchInput()].`)
+    );
+  });
+
+  it("an empty list, or none, is no mistake", () => {
+    expect(() => mount({ parts: [] })).not.toThrow();
+    expect(() => mount(untyped({ parts: undefined }))).not.toThrow();
   });
 });
 
