@@ -58,7 +58,9 @@ mark or its handles moves or resizes it instead of drawing (default
 `["rect", "ellipse", "polygon", "text"]`; `[]`: every tool always draws).
 `PageAnnotationLayer`, `ImageAnnotation` and, in `@n-uf/doodl-react-pdf`,
 `PdfAnnotationPage` and `PdfAnnotationViewer` take it under the same name. A change is
-applied in place; a prop that is dropped keeps the list in use.
+applied in place. A prop that is dropped keeps the list in use on `<Doodl>` and `useDoodl`,
+and on a page or image until it is made anew (a page turn in single view, a page size change,
+a new image); then the default applies.
 
 ```tsx
 <Doodl selectionAdjustingTools={["rect"]} history={false} onBeforePress={(event, point) => {}} />
