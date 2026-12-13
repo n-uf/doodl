@@ -40,6 +40,31 @@ scrolls and zooms under a finger (`pan-x pan-y pinch-zoom`); a drag that starts 
 selected shape or a resize handle moves or resizes it instead. The Text tool opens its
 editor on a tap. See the `@n-uf/doodl` README for the full table.
 
+## Engine options
+
+`<Doodl>` and `useDoodl` take every option of the core's `createDoodl` as a prop under
+the same name, except the three the binding owns (`initialState` is `initialShapes`,
+`textLayer` is `textLayerRef`, `initialTextStyle` is `textStyle`); a test fails if one is
+accepted and not passed on. Most are read when the instance is created (at mount) and a
+later change does nothing: `keyboard`, `touch`, `mergeHighlights`, `history` (`false`: no
+undo history), `performanceConfig` (except `rendering.maxDevicePixelRatio`) and the other
+creation options. A few follow a change on the live instance, which is not re-created:
+`scale`, `readOnly`, `minStrokePx`, `enablePing`, `defaultActivationAnimation`,
+`textStyle` and `selectionAdjustingTools`. `onBeforePress` is the core's press hook, taken
+once by the core, so it gets a wrapper that calls the latest function you pass.
+
+`selectionAdjustingTools` lists the drawing tools with which a press on the selected
+mark or its handles moves or resizes it instead of drawing (default
+`["rect", "ellipse", "polygon", "text"]`; `[]`: every tool always draws).
+`PageAnnotationLayer`, `ImageAnnotation` and, in `@n-uf/doodl-react-pdf`,
+`PdfAnnotationPage` and `PdfAnnotationViewer` take it under the same name. A change is
+applied in place; a prop that is dropped keeps the list in use.
+
+```tsx
+<Doodl selectionAdjustingTools={["rect"]} history={false} onBeforePress={(event, point) => {}} />
+<ImageAnnotation src="/photo.jpg" alt="…" selectionAdjustingTools={[]} />
+```
+
 ## Annotate an image
 
 `<ImageAnnotation>` draws marks (rectangles, ellipses, freehand, text) over an `<img>`. Give it the image and keep the shapes in your state:
