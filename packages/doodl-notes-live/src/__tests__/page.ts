@@ -42,7 +42,10 @@ export class Network {
   loses = (_data: Record<string, unknown>, _to: string): boolean => false;
 
   private tabOf = (id: string): string => id.split("~")[0]!;
-  private meets = (a: string, b: string): boolean => a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b));
+  /** Do the networks of these two tabs not let them connect? They find each other, and the library gives up on it. */
+  blocks = (_a: string, _b: string): boolean => false;
+  private meets = (a: string, b: string): boolean =>
+    a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b)) && !this.blocks(this.tabOf(a), this.tabOf(b));
 
   /** A browser with a client of its own in this room: it gets what everyone gets, and says only what it is made to say. */
   stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void } {
@@ -66,7 +69,7 @@ export class Network {
         message: (data, peer) => tab.run(() => message(data, peer)),
         joined: (peer) => tab.run(() => joined(peer)),
         left: (peer) => tab.run(() => left(peer)),
-        failed,
+        failed: (what, peer) => tab.run(() => failed(what, peer)),
       };
       const room = this.rooms.get(key.id) ?? new Map<string, RoomEvents>();
       this.rooms.set(key.id, room);
@@ -83,6 +86,10 @@ export class Network {
         const before = times++;
         if (this.unheard(tab.name, before)) return [];
         const met = [...room].filter(([other]) => this.meets(name, other) && !this.apart(tab.name, this.tabOf(other), before));
+        // (The real one gives up after some seconds of trying.)
+        for (const [other, theirs] of room) {
+          if (other !== name && this.blocks(tab.name, this.tabOf(other))) setTimeout(() => (events.failed("peer", other), theirs.failed("peer", name)), 5000);
+        }
         room.set(name, events);
         return met;
       };

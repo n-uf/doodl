@@ -41,6 +41,8 @@ const UNNAMED = { name: "Someone", color: PEOPLE_COLORS.length - 1 };
 const MAX_DISCS = 4;
 /** A place from another browser is dropped over this length. (What it says, `pointers.ts` checks.) */
 const MAX_PLACE_CHARS = 2000;
+/** The most people someone may say they are connected to. */
+const MAX_WITH = 50;
 
 /** What goes between the browsers. Each message has one of these. */
 interface Message {
@@ -53,6 +55,8 @@ interface Message {
   pressed?: boolean;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
+  /** Who they are connected to: the name of someone this browser cannot connect to comes from here. */
+  with?: readonly (readonly [peer: string, person: Person])[];
   /** The host has removed someone (`without`, these connections): the session goes on in this room. */
   move?: RoomKey & Signed & { without: readonly string[] };
   /** To the one who was removed: the host's word that it is this connection. */
@@ -117,6 +121,10 @@ interface Session {
   /** Connected browsers, also one that has not said who it is yet. */
   peers: Set<string>;
   people: Map<string, Other>;
+  /** Who each of the others said they are connected to, by their connection. */
+  heard: Map<string, Map<string, Person>>;
+  /** Connections that this browser's network, or theirs, would not let it make. */
+  blocked: Set<string>;
   /** Waiting to be sent, the last version of each. */
   outbox: Map<string, Entry>;
   timer?: number;
@@ -179,7 +187,17 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
 
   /** The others by their connection: the host, then the rest as this browser met them. */
   const othersOf = (of: Session): [peer: string, person: Other][] => [...of.people].sort(([, a], [, b]) => Number(b.host) - Number(a.host));
-  const namesIn = (of: Session): Map<Person, string> => namesOf([of.me, ...othersOf(of).map(([, person]) => person)]);
+  /**
+   * Those this browser could not connect to, by what the others say: they are in the session, and neither sees the other's
+   * changes. (Only connections the library tried and gave up on: so nobody can put a name here that is not someone's.)
+   */
+  function unreached(of: Session): [peer: string, person: Person][] {
+    const found = new Map<string, Person>();
+    for (const said of of.heard.values()) for (const [peer, person] of said) if (of.blocked.has(peer) && !of.peers.has(peer)) found.set(peer, person);
+    const ids = new Set([of.me.id, ...[...of.people.values()].map(({ id }) => id)]);
+    return [...found].filter(([, { id }]) => !ids.has(id));
+  }
+  const namesIn = (of: Session): Map<Person, string> => namesOf([of.me, ...othersOf(of).map(([, person]) => person), ...unreached(of).map(([, person]) => person)]);
 
   function viewOf(of: Session): SessionView {
     const names = namesIn(of);
@@ -199,6 +217,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     for (const peer of of.peers) {
       if (!of.people.has(peer)) rows.push({ ...UNNAMED, key: peer, notes: [of.removing.has(peer) ? "Removing" : "No name yet"], off: false, ...removal(peer) });
     }
+    for (const [peer, person] of unreached(of)) rows.push({ key: peer, name: names.get(person)!, color: person.color, notes: ["Not connected"], off: true });
     return { me: { ...of.me, name: names.get(of.me)! }, others: rows, status: rows.length ? "" : !of.room ? "Connecting…" : statusAlone(of) };
   }
   function statusAlone(of: Session): string {
@@ -434,8 +453,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   function greet(of: Session, peer: string): void {
     // Everything, also to someone who comes back: what they have already changes nothing. (In one message: who gets it
     // knows then what this browser has, and what it does not have.)
-    send(of, { me: of.me, entries: of.sync.all(), ...(of.proof ? { host: of.proof } : {}) }, peer);
+    send(of, { me: of.me, entries: of.sync.all(), with: withOf(of), ...(of.proof ? { host: of.proof } : {}) }, peer);
   }
+  /** Who this browser is connected to now. */
+  const withOf = (of: Session): [string, Person][] =>
+    [...of.people].flatMap(([peer, { id, name, color, since, away }]) => (of.peers.has(peer) ? [[peer, { id, name, color, since, away, host: false }]] : []));
   /**
    * Someone's connection is gone, and the others' may be going too (a network that drops one often drops more): what was
    * under way on a connection that closes is lost without a word. So everyone gets everything again, a moment later: what
@@ -492,6 +514,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       send(of, { me: of.me });
       save(of);
     }
+    // (A new connection: the others hear of it, for someone of them who cannot connect to it.)
+    if (!known) send(of, { with: withOf(of) });
     if (!back) {
       const again = of.lost.delete(person.id);
       window.setTimeout(() => {
@@ -511,6 +535,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.points.delete(peer);
     of.hosts.delete(peer);
     of.coming.delete(peer);
+    of.heard.delete(peer);
     return person;
   }
   /** `lost`: their connection is gone, and did not come back in time. They may still be on the page, and come back. */
@@ -519,6 +544,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     if (!person) return;
     const name = nameOf(of, person);
     drop(of, peer);
+    send(of, { with: withOf(of) });
     if (lost) of.lost.add(person.id);
     const who = person.host && !of.me.host ? `${name}, who started the session,` : name;
     const goesOn = person.host && !of.me.host ? " It goes on, and the link still works." : "";
@@ -620,6 +646,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.hosts.clear();
     of.peers.clear();
     of.points.clear();
+    of.heard.clear();
+    of.blocked.clear();
     for (const peer of [...of.people.keys()]) {
       if (stays(peer)) wait(of, peer, MOVE_GRACE_MS);
       else drop(of, peer);
@@ -638,7 +666,20 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   }
 
   function receive(of: Session, data: unknown, peer: string): void {
-    const { entries, me, host: proof, at, pressed, bye, move, removed, ended } = (data ?? {}) as Record<keyof Message, unknown>;
+    const { entries, me, host: proof, at, pressed, bye, move, removed, ended, with: said } = (data ?? {}) as Record<keyof Message, unknown>;
+    if (Array.isArray(said)) {
+      of.heard.set(
+        peer,
+        new Map(
+          said.slice(0, MAX_WITH).flatMap((pair: unknown) => {
+            const [other, raw] = Array.isArray(pair) ? (pair as unknown[]) : [];
+            const person = readPerson(raw);
+            return typeof other === "string" && other.length <= 100 && person ? [[other, person] as const] : [];
+          }),
+        ),
+      );
+      show();
+    }
     if (move !== undefined) return void follow(of, move);
     if (removed !== undefined) {
       const told = async (): Promise<void> => void (of.room && (await goAway(of, removed, ["removed", await of.room.self()], "The host removed you from the live session.")));
@@ -696,6 +737,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       hosts: new Set(),
       peers: new Set(),
       people: new Map(),
+      heard: new Map(),
+      blocked: new Set(),
       outbox: new Map(),
       started: starts,
       nobody: false,
@@ -776,6 +819,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           old?.tell(peer);
           if (!on()) return;
           of.peers.add(peer);
+          of.blocked.delete(peer);
           greet(of, peer);
           show();
         },
@@ -790,9 +834,15 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           wait(of, peer, GRACE_MS);
           show();
         },
-        failed(what) {
-          if (what === "relay") tellOnce(what, "Could not reach the network that connects the browsers. Copy share link still works.");
-          else tellOnce(what, "A network is blocking the direct connection to someone in this session. Copy share link still works.");
+        failed(what, peer) {
+          if (what === "relay") return tellOnce(what, "Could not reach the network that connects the browsers. Copy share link still works.");
+          if (!on() || peer === undefined) return;
+          of.blocked.add(peer);
+          show();
+          // (The others said who it is, as a rule long before: the library gives up only after it tried for a while.)
+          const person = unreached(of).find(([other]) => other === peer)?.[1];
+          const who = person ? namesIn(of).get(person)! : "someone in this session";
+          tellOnce(`peer ${person?.id ?? ""}`, `A network is blocking the direct connection between you and ${who}: you don't see each other's changes. Copy share link still works.`);
         },
       });
       if (!on()) return room.leave();
