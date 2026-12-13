@@ -92,7 +92,7 @@ function needsHighlighter(tool: DrawTool | undefined, canHighlight: boolean): vo
 }
 
 /**
- * Create a doodl with only the parts you add:the mouse, every shape type, the selection and
+ * Create a doodl with only the parts you add: the mouse, every shape type, the selection and
  * undo are there without any. A bundler leaves out the code of the parts you do not import.
  *
  * ```ts

@@ -42,7 +42,7 @@ const part = (content: EngineParts): DoodlPart => content as unknown as DoodlPar
  * the page gets them all.
  */
 export function keyboardInput(): DoodlPart {
-  return part({ keyboardInput:bindSurfaceKeys });
+  return part({ keyboardInput: bindSurfaceKeys });
 }
 
 /**
@@ -51,7 +51,7 @@ export function keyboardInput(): DoodlPart {
  * scrolls under a finger; a tap still arrives as the mouse events the browser sends after it.
  */
 export function touchInput(): DoodlPart {
-  return part({ touchInput:createTouchInput });
+  return part({ touchInput: createTouchInput });
 }
 
 /**
@@ -63,5 +63,5 @@ export function touchInput(): DoodlPart {
 export function textHighlighter(
   options?: Pick<DoodlOptions, "mergeHighlights" | "selectionOptions">
 ): DoodlPart {
-  return part({ textHighlighter:makeTextHighlighter(options) });
+  return part({ textHighlighter: makeTextHighlighter(options) });
 }
