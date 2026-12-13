@@ -83,7 +83,7 @@ import { pinOf } from "./scroll";
 import { asCorner, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
-import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
+import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, storedText, withoutStatus } from "./storage";
 import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
 import { viewportToAnchor } from "./project";
@@ -332,6 +332,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let notes: Note[] = document_.notes;
   /** The notes as this tab last took them in from storage, or wrote them (see `sync.ts`). */
   let base: Note[] = [];
+  /** The saved text this tab last took in or wrote: a pull of the same text has nothing new to take. */
+  let lastText: string | null = null;
+  /** Something that came from another tab is not shown yet (something is going on here). */
+  let unshown = false;
   /** When each note was last undone back into this tab (ms): an older copy of the list of deleted notes does not delete it again. */
   const revived: Tombs = {};
   /** What to tell the person once the UI exists (a problem found while restoring). */
@@ -351,7 +355,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       }
     }
     notes = document_.notes;
-    base = [...notes];
+    base = [...notes, ...unsupported()];
+    lastText = storedText(win, next);
   }
   /**
    * The page the notes are of. While the page is still on `path` the live URL and title are used (an app sets its
@@ -642,29 +647,49 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let pullTimer: number | undefined;
   /** Nothing is being pressed, dragged or typed, and no note is open: what came from another tab can be shown. */
   const quiet = (): boolean => stepAllowed() && !viewer && !selCard && !session?.gesturing() && !session?.drawing() && !dragOn();
+  /** Wait for quiet (looking only at that, not at storage), then take in what came from the other tab. */
+  const poll = (): void => {
+    pullTimer = win.setTimeout(() => (quiet() ? reconcile(false, true) : poll()), 250);
+  };
+  /** The notes of a kind this version cannot show, as notes to merge (they are kept by id, like the others). */
+  function unsupported(): Note[] {
+    return (document_.unsupported ?? []) as unknown as Note[];
+  }
   /**
    * This tab's notes and the saved ones are made one (see `sync.ts`). `save`: a save that was waiting; otherwise another tab
    * saved (`pull`). What is stored is always merged with this tab's notes, also while something is going on here; what the
-   * merge brings in is shown (and becomes the base) only when it is quiet, and a little later if it is not.
+   * merge brings in is shown only when it is quiet, and waits for that otherwise. `force`: also when the text is the same.
    */
-  const reconcile = (save: boolean): void => {
+  const reconcile = (save: boolean, force = save): void => {
     win.clearTimeout(pullTimer);
+    const text = storedText(win, path);
+    if (!force && !unshown && text === lastText) return;
     const read = loadNotes(win, path);
     // (A cleared or unreadable copy is not another tab's work: this tab keeps its notes, and writes them with its next save.)
-    if (read.kind !== "ok" && !save) return;
+    if (read.kind !== "ok" && !save) {
+      lastText = text;
+      return;
+    }
     // (The document first: it takes in what was typed in the last moment.)
     const document = overlay.getDocument();
-    const done = sync({ base, notes, revived }, read.kind === "ok" ? { notes: read.document.notes, deleted: read.deleted } : undefined, save, quiet(), Date.now(), MAX_NOTES, (saved) =>
-      saveNotes(win, path, { ...document, notes: saved.notes }, saved.deleted),
+    const theirs = read.kind === "ok" ? ((read.document.unsupported ?? []) as unknown as Note[]) : [];
+    const kinds = new Set([...theirs, ...unsupported()].map((note) => note.id));
+    const done = sync({ base, notes: [...notes, ...unsupported()], revived }, read.kind === "ok" ? { notes: [...read.document.notes, ...theirs], deleted: read.deleted } : undefined, save, quiet(), Date.now(), MAX_NOTES, (saved) =>
+      // (The notes of a kind this version cannot show are in the list, and go back into the file's notes with the others.)
+      saveNotes(win, path, { ...document, notes: saved.notes, unsupported: [] }, saved.deleted),
     );
-    if (done.later) pullTimer = win.setTimeout(() => reconcile(false), 250);
+    unshown = !!done.later;
+    if (unshown) poll();
     if (done.base) base = [...done.base];
     if (done.show) {
-      notes.splice(0, notes.length, ...done.show);
+      const other = done.show.filter((note) => kinds.has(note.id));
+      notes.splice(0, notes.length, ...done.show.filter((note) => !kinds.has(note.id)));
+      if (other.length) document_.unsupported = other as unknown as NotesDocument["unsupported"];
       showNotes();
       options.onChange?.(overlay.getDocument());
       reloadMarks();
     }
+    lastText = storedText(win, path);
     if (done.failed && !storageWarned) {
       storageWarned = true;
       notify("Notes could not be saved (storage is full or blocked). Use Copy for agent or Download notes to keep them.", { kind: "error" });
@@ -686,7 +711,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
   // Another tab saved (any change in storage: a pull that finds nothing new does nothing), or this page came back (from the back/forward cache or a tab brought to the front: it turns visible): take it in.
   const pull = (): void => reconcile(false);
-  win.addEventListener("storage", pull);
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key === storageKey(path) || event.key === null) pull();
+  };
+  win.addEventListener("storage", onStorage);
   doc.addEventListener("visibilitychange", pull);
 
   // ── Single-page apps: each path has its own notes ──
@@ -2155,7 +2183,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       flushTyping(true);
       flushSave();
       unmounted = true;
-      win.removeEventListener("storage", pull);
+      win.removeEventListener("storage", onStorage);
       doc.removeEventListener("visibilitychange", pull);
       win.clearTimeout(pullTimer);
       systemDark?.removeEventListener?.("change", onSystemTheme);

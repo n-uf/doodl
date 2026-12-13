@@ -62,6 +62,15 @@ function getStorage(win: Window): Storage | undefined {
 /** The notes as they are kept and merged: without the export-time `status`. */
 export const withoutStatus = (notes: readonly Note[]): Note[] => notes.map(({ status: _status, ...rest }) => rest);
 
+/** The saved text of a path as it is, to tell that it has not changed (null when there is none or storage is blocked). */
+export function storedText(win: Window, path: string): string | null {
+  try {
+    return getStorage(win)?.getItem(storageKey(path)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The saved notes of a path, with every `status` dropped. */
 export function loadNotes(win: Window, path: string): LoadResult {
   const storage = getStorage(win);
