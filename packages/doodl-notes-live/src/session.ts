@@ -97,6 +97,10 @@ interface Session {
   inbox: { entries: Entry[]; greeting: boolean }[];
   /** The overlay was asked to take in what came, and has not done it yet. */
   asked: boolean;
+  /** Someone said what they have, and `unsent` was not looked at since. */
+  greeted: boolean;
+  /** The notes as they are with what was just put in: what is remembered is not written yet (see `takeIn`). */
+  owed?: Note[] | undefined;
   /** What came in and is not on the page yet, by id (null: deleted): the person is on another path. */
   later: Map<string, Note | null>;
   /** Notes of the session that this page has not been given yet. One of the person's own may have the same id. */
@@ -116,6 +120,8 @@ interface Session {
   timer?: number;
   /** The timer of `sayAgain`. */
   again?: number;
+  /** The timer of `askAgain`. */
+  seek?: number;
   alone?: number;
   /** The host who started it on this page: nobody can be there before their link goes out. */
   started: boolean;
@@ -147,7 +153,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   const save = (of: Session): void => {
     // (On another path the notes of this one are not at hand, so what is remembered stays as it was when they were. But
     // see `rememberMove`.)
-    if (here(of)) remember({ key: of.key, path: of.path, page: of.page, me: of.me, secret: of.secret, copies: of.copies, entries: of.sync.all() }, host.getNotes());
+    const notes = here(of) ? host.getNotes() : of.owed;
+    of.owed = undefined;
+    if (notes) remember({ key: of.key, path: of.path, page: of.page, me: of.me, secret: of.secret, copies: of.copies, entries: of.sync.all() }, notes);
   };
 
   // ── What the person sees ──
@@ -324,23 +332,21 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     of.outbox.clear();
     if (entries.length) send(of, { entries });
   }
-  /** Read the messages that came in: what they change in the notes is in `later` then. Returns whether someone greeted. */
-  function readInbox(of: Session): boolean {
-    let greeted = false;
+  /** Read the messages that came in: what they change in the notes is in `later` then. */
+  function readInbox(of: Session): void {
     for (const { entries, greeting } of of.inbox.splice(0)) {
-      for (const { id } of entries) {
-        if (!of.sync.has(id)) of.strange.add(id);
-        of.unsent.delete(id);
-      }
+      const fresh = entries.filter(({ id }) => !of.sync.has(id));
+      for (const { id } of entries) of.unsent.delete(id);
       const won = of.sync.remote(entries);
+      // (Not what `sync` had no room for: it is never put in, and these would pile up.)
+      for (const { id } of fresh) if (of.sync.has(id)) of.strange.add(id);
       for (const note of won.put) of.later.set(note.id, note);
       for (const id of won.remove) of.later.set(id, null);
       if (!greeting) continue;
-      greeted = true;
+      of.greeted = true;
       // (A greeting has all that its sender has, and had before this browser's versions reached them.)
       for (const id of [...won.put.map((note) => note.id), ...won.remove]) if (of.released.delete(id)) of.strange.add(id);
     }
-    return greeted;
   }
   /**
    * Put what came in on the page, or keep it until the person is back on the session's path. (The clocks are saved only
@@ -352,9 +358,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
    */
   function takeIn(of: Session): void {
     if (!here(of)) return void readInbox(of);
-    if (of.asked || (of.inbox.length === 0 && of.later.size === 0)) return;
+    if (of.asked || (of.inbox.length === 0 && of.later.size === 0 && !of.greeted)) return;
     of.asked = true;
-    let greeted = false;
     let own = new Map<string, Note>();
     let put: Note[] = [];
     let copies: Note[] = [];
@@ -362,7 +367,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     host.applyNotes((notes) => {
       of.asked = false;
       if (session !== of) return undefined;
-      greeted = readInbox(of);
+      readInbox(of);
       const waiting = [...of.later];
       of.later.clear();
       some = waiting.length > 0;
@@ -378,7 +383,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       const gone = waiting.flatMap(([id, note]) => (note ? [] : [id]));
       const stays = gone.filter((id) => of.strange.delete(id));
       for (const id of [...copies.map((copy) => copy.id), ...stays]) of.copies.add(id);
-      return { put: [...put, ...copies], remove: gone.filter((id) => !stays.includes(id)) };
+      const change = { put: [...put, ...copies], remove: gone.filter((id) => !stays.includes(id)) };
+      // (The overlay may have a break before the next call, and the person may go to another path or close the page then. The
+      // clocks of these notes must not be lost with that: the notes would look like changes of the person's own later.)
+      if (some) of.owed = [...notes.filter(({ id }) => !change.remove.includes(id)), ...change.put];
+      return change;
     });
     // (This one goes in after it, and is given the notes as they are with that. The person may have changed some between.)
     host.applyNotes((notes) => {
@@ -392,7 +401,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       }
       if (some) save(of);
       if (copies.length > 0) host.notify("You had changed notes of this session on your own. Your versions are kept as copies.");
-      if (greeted && of.unsent.size > 0) sendUnsent(of, notes);
+      if (of.greeted && of.unsent.size > 0) sendUnsent(of, notes);
+      of.greeted = false;
       return undefined;
     });
   }
@@ -668,6 +678,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       sync: createSync(random(6), was?.entries),
       inbox: [],
       asked: false,
+      greeted: false,
       later: new Map(),
       strange: new Set(),
       unsent: new Set(was?.changed.map(({ id }) => id)),
@@ -698,9 +709,16 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       send(of, { me: of.me });
     };
     document.addEventListener("visibilitychange", turn);
+    // (The page may go. Capturing, so that it is before the connection's own listener, which leaves the room.)
+    const last = (): void => {
+      flush(of);
+      if (of.owed) save(of);
+    };
+    window.addEventListener("beforeunload", last, true);
     of.unwatch = () => {
       unwatchPointer();
       document.removeEventListener("visibilitychange", turn);
+      window.removeEventListener("beforeunload", last, true);
     };
     show();
     void connectTo(of);
@@ -710,8 +728,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   /** Until someone is there, or it was tried often enough (they may all have left). */
   function askAgain(of: Session, room: Room, times = 0): void {
     const at = AGAIN_MS[times];
+    window.clearTimeout(of.seek);
     if (at === undefined) return;
-    window.setTimeout(
+    of.seek = window.setTimeout(
       () => {
         if (session !== of || of.room !== room || of.peers.size > 0) return;
         room.again?.();
@@ -747,6 +766,8 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
           of.peers.delete(peer);
           of.points.delete(peer);
           sayAgain(of);
+          // (It may be this browser that lost everyone, and nobody may hear it come back.)
+          if (of.room && of.peers.size === 0) askAgain(of, of.room);
           wait(of, peer, GRACE_MS);
           show();
         },
@@ -783,6 +804,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     const of = session;
     if (!of) return;
     flush(of);
+    if (of.owed) save(of);
     session = undefined;
     window.clearTimeout(of.alone);
     for (const peer of [...of.people.keys()]) drop(of, peer);
@@ -810,6 +832,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     if (session) {
       // (A change that still waited was dropped with the path.)
       session.asked = false;
+      if (session.owed) save(session);
       takeIn(session);
       if (!here(session)) session.points.clear();
     } else {

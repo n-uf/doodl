@@ -206,6 +206,11 @@ try {
   await step("Ben is back without being asked", is(() => people(ben), "Ben (You), Ann (Host), Cy ()"), 60000);
   await step("and nobody was told that Ben left", async () => !/Ben (left|joined)/.test(await toast(cy)) || toast(cy));
 
+  // (The browser tells a page that it may go, and it stays. The library has left the room then.)
+  await ben.evaluate(() => Object.assign(document.createElement("a"), { href: "mailto:someone@example.com" }).click());
+  await step("a press on a mail link: Ben is gone for a moment", async () => /Ben \((Away, )?Reconnecting\)/.test(await people(cy)) || people(cy));
+  await step("and back, the page was not left", async () => (await people(cy)) === "Cy (You), Ann (Host), Ben ()" && (await people(ben)) === "Ben (You), Ann (Host), Cy ()" || `${await people(cy)} / ${await people(ben)}`, 60000);
+
   await ann.close({ runBeforeUnload: true });
   await step("the host closes the tab: the others are told it goes on", async () => /^Ann, who started the session, left/.test(await toast(cy)) || toast(cy), 30000);
   await shot(cy, "6-host-left");
