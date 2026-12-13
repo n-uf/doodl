@@ -458,7 +458,7 @@ agent" or "Download notes" to keep them), and its next successful save writes th
 What a person may notice with tabs open together: Undo of an edit on a note the other tab deleted brings the note back;
 Undo of "add note" does nothing when the other tab has coloured or changed that note since (it is then not only yours);
 and when two tabs save in the very same moment, one tab's edit to a note can be lost to the other's older copy (the
-note itself is kept).
+note itself is kept), and a note deleted in one of them can come back.
 
 A tab looks at the saved copy only when the key of this page changes (a site that writes to other keys costs nothing) and
 the text is not the one it already took in. In the open list of notes the focus stays with its note when another tab
