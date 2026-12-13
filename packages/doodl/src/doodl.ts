@@ -894,7 +894,12 @@ export class DoodlBase {
     return this._doc.readOnly;
   }
 
-  /** Force re-render */
+  /**
+   * Repaint all of the canvas at the next frame. Call it after clearing the canvas yourself,
+   * and for a custom shape (`registerShape`) that paints text of its own when a web font it
+   * uses has loaded: the instance repaints the built-in text shapes by itself then, and
+   * nothing else. For example `document.fonts.addEventListener("loadingdone", () => doodl.render())`.
+   */
   render(): void {
     this._view.render();
   }
