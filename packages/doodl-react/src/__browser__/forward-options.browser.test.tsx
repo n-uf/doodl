@@ -7,7 +7,11 @@
  */
 
 import { userEvent } from "@vitest/browser/context";
-import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
+import {
+  Doodl as DoodlEngine,
+  registerBuiltinShapes,
+  type DrawShape,
+} from "@n-uf/doodl";
 import React, { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -294,6 +298,56 @@ describe("PageAnnotationLayer: selectionAdjustingTools", () => {
       width: number;
     };
     expect(first.width).toBeGreaterThan(100);
+  });
+
+  it("the list is sent to the engine once at creation (as an option) and then only when it changes", async () => {
+    const setter = vi.spyOn(DoodlEngine.prototype, "setSelectionAdjustingTools");
+    try {
+      const controllerRef: React.MutableRefObject<PageAnnotationController | null> = {
+        current: null,
+      };
+      renderLayer(controllerRef, { selectionAdjustingTools: ["rect"] });
+      await nextFrames();
+      // The mount sent nothing: the engine was made with the list
+      expect(setter).not.toHaveBeenCalled();
+      const controller = controllerRef.current!;
+      expect(controller).not.toBeNull();
+
+      // A new array with the same tools: nothing
+      renderLayer(controllerRef, { selectionAdjustingTools: ["rect"] });
+      await nextFrames();
+      expect(setter).not.toHaveBeenCalled();
+
+      renderLayer(controllerRef, { selectionAdjustingTools: ["rect", "text"] });
+      await nextFrames();
+      expect(setter).toHaveBeenCalledTimes(1);
+      expect(setter).toHaveBeenLastCalledWith(["rect", "text"]);
+
+      renderLayer(controllerRef, { selectionAdjustingTools: ["rect", "text"] });
+      await nextFrames();
+      expect(setter).toHaveBeenCalledTimes(1);
+      expect(controllerRef.current).toBe(controller);
+    } finally {
+      setter.mockRestore();
+    }
+  });
+
+  it("a layer made anew (a page size change) takes the list at creation and sends nothing", async () => {
+    const setter = vi.spyOn(DoodlEngine.prototype, "setSelectionAdjustingTools");
+    try {
+      const controllerRef: React.MutableRefObject<PageAnnotationController | null> = {
+        current: null,
+      };
+      renderLayer(controllerRef, { selectionAdjustingTools: ["ellipse"] });
+      await nextFrames();
+      const first = controllerRef.current!;
+      renderLayer(controllerRef, { selectionAdjustingTools: ["ellipse"], pageWidth: PAGE_W + 20 });
+      await nextFrames();
+      expect(controllerRef.current).not.toBe(first);
+      expect(setter).not.toHaveBeenCalled();
+    } finally {
+      setter.mockRestore();
+    }
   });
 
   it("left out: the core's default list adjusts with the Rect tool", async () => {
