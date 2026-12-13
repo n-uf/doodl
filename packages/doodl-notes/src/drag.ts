@@ -65,6 +65,9 @@ let active: { cancel(): void } | undefined;
 const nudges = new WeakMap<Element, { nudge(dx: number, dy: number): void; home?: () => void }>();
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+/** A drag is on (a piece, a pin or a note's text is being moved). */
+export const dragOn = (): boolean => active !== undefined;
+
 /** Esc while a drag is on: cancel it, and let nothing else act on the key. True when it was used. */
 export function escapeDrag(event: KeyboardEvent): boolean {
   if (!active || event.key !== "Escape" || event.isComposing) return false;
