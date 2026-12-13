@@ -347,6 +347,20 @@ describe("textPress, over no letter", () => {
     });
   }
 
+  test("a watermark on top of a line, where the browser is asked again: the line's nearer end", () => {
+    const { container } = layer([["first line", 100, 100], ["second", 100, 140], ["SAMPLE", 0, 0]]);
+    const mark = container.querySelectorAll("span")[2]!;
+    mark.style.transform = "matrix(0.707, 0.707, -0.707, 0.707, 0, 0)";
+    layout.delete(mark.firstChild!);
+    slanted.set(mark.firstChild!, new DOMRect(80, 90, 400, 400));
+    // its letters over the lines' middles from 160 px across on
+    doc.caretPositionFromPoint = (x: number, y: number) =>
+      x >= 160 && (y === 110 || y === 150) ? { offsetNode: mark.firstChild!, offset: 2 } : letterAt(x, y);
+    expect(at(container, 190, 125)).toEqual(["first line", 10]);
+    expect(at(container, 161, 133)).toEqual(["second", 6]);
+    expect(at(container, 131, 125)).toEqual(["first line", 3]);
+  });
+
   test("a scan a little askew has lines, and a heading is one however much higher it is", () => {
     const { container } = layer([["Heading", 100, 60], ["first line", 100, 140], [".", 290, 140]]);
     const [heading, line] = [...container.querySelectorAll("span")];

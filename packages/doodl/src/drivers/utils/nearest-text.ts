@@ -46,6 +46,8 @@ export function textPress(
   const root = container.getRootNode();
   let start: TextPosition | undefined;
   let lines: Line[];
+  /** The text across the page (a watermark) */
+  let across: Node[];
   /** Where the container was when the lines were read */
   let place: string;
   /** From the window's directions to the text's own: a page can be turned */
@@ -63,6 +65,7 @@ export function textPress(
 
     const read = (): Line[] => {
       const found: Line[] = [];
+      across = [];
       const range = document.createRange();
       const texts = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
       for (let node; (node = texts.nextNode() as Text | null); ) {
@@ -70,13 +73,9 @@ export function textPress(
         const { a, b } = new DOMMatrix(transform);
         // (slanted text, a watermark, is no line: the box around it takes in half the page. A
         // scan a little askew is)
-        if (
-          !node.data.trim() ||
-          visibility !== "visible" ||
-          userSelect === "none" ||
-          Math.abs(a * b) > 0.2
-        )
-          continue;
+        const slanted = Math.abs(a * b) > 0.2;
+        if (slanted) across.push(node);
+        if (!node.data.trim() || visibility !== "visible" || userSelect === "none" || slanted) continue;
         range.selectNodeContents(node);
         for (const box of range.getClientRects()) if (box.width >= 1) found.push({ node, box, row: [] });
       }
@@ -142,6 +141,8 @@ export function textPress(
           }),
           root
         );
+        // (a watermark over the line, last in the page so on top: the nearer end of the line)
+        if (at && across.includes(at[0])) at = [node, p.x * 2 > box.left + box.right ? node.length : 0];
       }
     }
     if (isText(at) && container.contains(at[0])) return [...(start ??= at), ...at];

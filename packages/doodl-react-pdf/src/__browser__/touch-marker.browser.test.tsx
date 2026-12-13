@@ -399,6 +399,35 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         }
       });
 
+      it("a watermark on top of the lines: the end does not jump into it between them", async () => {
+        const lines = "BT /F1 14 Tf 30 140 Td (First line of the text) Tj 0 -30 Td (Second line of the text) Tj ET";
+        const mark = " BT /F1 60 Tf 0.707 0.707 -0.707 0.707 70 20 Tm (SAMPLE) Tj ET";
+        await mount("text-highlight", 700, makePdf(2, { content: lines + mark }));
+        const [x, y] = letter("First line of the text", 0);
+        const [right] = letter("First line of the text", 21);
+        const [, y2] = letter("Second line of the text", 0);
+        const c = layerCanvas(1)!.getBoundingClientRect();
+        const spans = [...textLayer().querySelectorAll("span")];
+        const sample = spans.find((s) => s.textContent === "SAMPLE")!;
+        const second = spans.find((s) => s.textContent === "Second line of the text")!.firstChild;
+        // a point between the lines, nearer the second, over no letter, where the second line's
+        // middle is under the watermark (the band of it rises to the right: below its upper edge)
+        let at: [number, number] | undefined;
+        for (let px = x; px < right && !at; px += 1) {
+          for (let k = 0.55; k < 0.85 && !at; k += 0.05) {
+            const over = document.elementFromPoint(c.left + px, c.top + y2);
+            const gap = document.elementFromPoint(c.left + px, c.top + y + (y2 - y) * k);
+            if (over === sample && gap?.matches(".textLayer")) at = [px, y + (y2 - y) * k];
+          }
+        }
+        expect(at).toBeDefined();
+        const select = vi.spyOn(Selection.prototype, "setBaseAndExtent");
+        await selected([x + 2, y], at!);
+        const [, , end] = select.mock.lastCall!;
+        select.mockRestore();
+        expect(end).toBe(second);
+      });
+
       it("under the left one of two columns: the end of that column", async () => {
         const content =
           "BT /F1 14 Tf 20 170 Td (Left one) Tj 0 -20 Td (Left two) Tj ET " +
