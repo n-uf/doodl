@@ -222,6 +222,9 @@ importers:
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.1
+      '@vitest/browser':
+        specifier: ^3.2.7
+        version: 3.2.7(playwright@1.58.2)(vite@7.3.8(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0))(vitest@3.2.7)
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0
