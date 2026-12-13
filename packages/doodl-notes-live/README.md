@@ -72,7 +72,9 @@ browser is the same person, with what they shared.
   pass through a third person's browser.
 - **Somebody has to be there.** Two people who are never on the page at the same time never get each other's changes.
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
-  `live({ turn: [...] })` adds a TURN server for those.
+  Two people whose browsers cannot connect don't see each other or each other's changes, also when someone else in the
+  session is connected to both: nothing passes on through a third browser. Each is told who it is, and the list shows the
+  other as "Not connected" (when someone else there names them). `live({ turn: [...] })` adds a TURN server, which cures it.
 - **About ten people.** Tried with eight on one machine (2026-12-11): all connected within 5 seconds.
 - **The public relays are other people's.** A session uses twelve of them, because some are always down. Someone who comes
   in and finds nobody asks for the others again after 10 seconds, and four more times in the first minute and a half. For
@@ -100,7 +102,7 @@ browser is the same person, with what they shared.
 
 | File | What it is | Loads |
 | --- | --- | --- |
-| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.0 kB gzip as `live.js`, all but the connection) |
+| `src/session.ts` | the session: what is sent and when, who is there, coming and going | with the page (13.4 kB gzip as `live.js`, all but the connection) |
 | `src/panels.ts`, `src/styles.ts` | the start and join cards and the list of people | with it |
 | `src/pointers.ts` | where each one points, and the others' arrows | with it |
 | `src/people.ts` | names, colours, letters: pure data | with it |
@@ -115,4 +117,6 @@ pnpm --filter @n-uf/doodl-notes-live build
 pnpm --filter @n-uf/doodl-notes-live try                                   # try it by hand
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/three-browsers.mjs  # three real browsers, over the public relays
 pnpm --filter @n-uf/doodl-notes-live exec node scripts/quick-removals.mjs  # the same, two people removed quickly, ten times
+pnpm --filter @n-uf/doodl-notes-live exec node scripts/blocked-pair.mjs    # four, two of whom cannot connect (local relays)
 ```
+`LIVE_RELAYS=local` runs the first two over relays on this machine instead of the public ones.
