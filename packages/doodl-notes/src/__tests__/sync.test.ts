@@ -500,12 +500,20 @@ describe("tabs that change at random, with stale reads", () => {
             const before = new Set(page.notes.map((item) => item.id));
             page.undo();
             for (const item of page.notes) if (!before.has(item.id)) lastOp.set(item.id, `revive${me}`);
-            for (const id of before) if (!page.notes.some((item) => item.id === id)) (lastOp.set(id, "delete"), gone(id, me));
+            for (const id of before) {
+              if (page.notes.some((item) => item.id === id)) continue;
+              lastOp.set(id, "delete");
+              gone(id, me);
+            }
           } else if (roll < 0.66) {
             const before = new Set(page.notes.map((item) => item.id));
             page.redo();
             for (const item of page.notes) if (!before.has(item.id)) lastOp.set(item.id, `revive${me}`);
-            for (const id of before) if (!page.notes.some((item) => item.id === id)) (lastOp.set(id, "delete"), gone(id, me));
+            for (const id of before) {
+              if (page.notes.some((item) => item.id === id)) continue;
+              lastOp.set(id, "delete");
+              gone(id, me);
+            }
           } else if (roll < 0.75) {
             page.busy = !page.busy;
           } else {
