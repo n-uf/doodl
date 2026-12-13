@@ -31,6 +31,14 @@ pnpm, an `overrides` entry keeps one copy), as the worker version has to match t
 
 Import browser-only components via dynamic import to avoid SSR issues.
 
+## Adjusting a mark you just drew
+
+`PdfAnnotationViewer` and `PdfAnnotationPage` take `selectionAdjustingTools`, the core's
+option of the same name (see `@n-uf/doodl-react`): the drawing tools with which a press on
+the selected mark or its handles moves or resizes it instead of drawing. The default is
+`["rect", "ellipse", "polygon", "text"]`; `<PdfAnnotationViewer selectionAdjustingTools={[]} />`
+makes every tool always draw. Every page takes it, and a change is applied in place.
+
 ## Styles
 
 `PdfAnnotationPage` needs no Tailwind: the annotation layer is placed with
