@@ -890,6 +890,11 @@ above). What was decided:
   to mark something. What cannot be seen that way asks for the whole canvas: `render()`, a scale, a size, a background, a
   stroke floor, `readOnly`, `remeasureText()`, a tool that shows or hides the handles, a ping (a host's own animation may
   paint anywhere), a lost canvas given back. The same frame again paints nothing.
+- **What the whole page shares** is part of the comparison too, by value: the marker's settings (`markerSettings` is
+  exported and may be written to directly, so no counter) and the number of fonts. Changed: all of it, at each view's next
+  frame. And a page view with text measures and paints it again on `document.fonts`' `loadingdone`, with no frame asked for
+  by anyone else. A font added when it was loaded already fires nothing; that is what the number of fonts is for.
+- **No whole repaint at rest** as a safety net: it would hide faults, and move edge pixels for no visible reason.
 - **One box, in whole buffer pixels.** The box is around the old and the new extent of all that changed. Several boxes would
   repaint less, but a GPU canvas clipped to several rects smooths the edges of rects and lines in another way (by up to 77
   of 255), and with one it is the same to the bit. `DirtyRectManager` merged near regions and kept far ones apart; it gives
@@ -915,5 +920,5 @@ Frame times (`scripts/perf-engines.mjs --frames`; old class, before this slug, n
 | undo | 1.5 + 3.5 | 0.1 + 3.5 | 0.1 + 0.3 | 5.8 + 14.2 | 0.2 + 13.5 | 0.1 + 1.4 | 6.7 + 24.8 | 0.2 + 25.2 | 0.3 + 0.9 | 29.1 + 105.6 | 0.9 + 115.8 | 0.6 + 3.6 |
 | draw a rect | 0.1 + 3.5 | 0.1 + 3.5 | 0.1 + 0.4 | 0.1 + 13.9 | 0.1 + 14.1 | 0.1 + 1.7 | 0.1 + 25.0 | 0.1 + 23.5 | 0.1 + 1.9 | 0.3 + 98.8 | 0.2 + 102.7 | 0.2 + 6.6 |
 
-Drawing over 500 shapes: 0.1 + 1.9 before, 0.1 + 0.4 now. It adds 141 B to `createDoodl` (44,766 B with the touch marker's
-lines) and 118 B to page notes' `embed.js` (99,777 B).
+Drawing over 500 shapes: 0.1 + 1.9 before, 0.1 + 0.4 now. It adds 262 B to `createDoodl` (44,887 B with the touch marker's
+lines) and 243 B to page notes' `embed.js` (99,902 B); about 120 B of each are the fonts and the marker's settings.
