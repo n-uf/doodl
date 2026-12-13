@@ -193,6 +193,12 @@ export class Tab {
     this.pressing = false;
     this.takeWaiting();
   }
+  /** The overlay takes one change of the add-on, and has a break before the next one (until `release`). */
+  takeOne(): void {
+    this.pressing = this.busy = true;
+    this.waiting.shift()?.();
+    this.busy = false;
+  }
   /** How many changes of the add-on wait. */
   get held(): number {
     return this.waiting.length;
@@ -232,6 +238,8 @@ export class Tab {
   }
   /** A note from the add-on that this page cannot show, as the overlay's reader would say. */
   cannotShow = (_note: Note): boolean => false;
+  /** What this page's version of the overlay makes of a note. */
+  reads = (one: Note): Note => one;
   private merge({ put, remove }: NotesChange): void {
     const fresh = new Map(put.map((one) => [one.id, one]));
     const kept = this.here().filter(({ id }) => !remove.includes(id)).map((one) => fresh.get(one.id) ?? one);
@@ -248,7 +256,7 @@ export class Tab {
         this.waiting.push(() => {
           if (this.path !== path) return;
           const { put = [], remove = [] } = this.run(() => change(structuredClone(this.here()))) ?? {};
-          this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)), remove });
+          this.merge({ put: (put as Note[]).filter((one) => !this.cannotShow(one)).map(this.reads), remove });
         });
         this.takeWaiting();
       },
