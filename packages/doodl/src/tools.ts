@@ -36,6 +36,11 @@ export type CanvasDrawTool =
   | "highlight"
   | "text";
 
+/** Whether a tool works by selecting text in the text layer: the text highlighter's tools. */
+export function selectsText(tool: DrawTool): boolean {
+  return tool === "text-highlight" || tool === "text-unhighlight";
+}
+
 // =============================================================================
 // TOOL CONFIGURATION
 // =============================================================================
