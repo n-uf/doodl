@@ -123,10 +123,16 @@ export function textPress(
       const near = closest(lines, 1).row;
       const column = lines.filter(({ box }) => near.some((l) => box.left <= l.box.right && box.right >= l.box.left));
       const { row } = closest(column, 1e5);
-      const { box } = closest(row, 0);
+      const line = closest(row, 0);
+      const { box, node } = line;
       const last = row.at(-1)!.node;
+      // Beside the line, that end of its text when the text has no other line: not asked of the
+      // browser 1 px inside the line, which is in the first half of a letter narrower than 2 px
+      // (a full stop or an l on a phone) and leaves that letter out
+      const end = p.x < box.left ? 0 : p.x > box.right ? node.length : -1;
       if (column.every((l) => l.box.bottom <= p.y)) at = [last, last.length];
       else if (column.every((l) => l.box.top >= p.y)) at = [row[0]!.node, 0];
+      else if (end >= 0 && !lines.some((l) => l.node === node && l !== line)) at = [node, end];
       else {
         // The browser knows the letters: asked again on the line itself. (One that does not say,
         // as an older Safari in a shadow root, is no help: nothing, rather than a whole line.)
