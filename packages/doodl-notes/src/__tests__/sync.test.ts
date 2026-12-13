@@ -442,23 +442,58 @@ describe("tabs and storage", () => {
     expect(ids(JSON.parse(store.now!).notes)).toEqual(["a"]);
   });
 
-  it("a file of an older doodl-notes (no list of deleted notes) is taken in without being saved back", () => {
-    const { store, pages } = open(1);
-    const [one] = pages as [Page];
+  it("a file of an older doodl-notes (no list of deleted notes) wipes no notes: what it lacks is kept and written back, with the list", () => {
+    const { store, pages } = open(2);
+    const [one, two] = pages as [Page, Page];
     one.add(note("a"));
     one.add(note("b"));
     one.go(true);
+    two.go(false);
     // An older tab overwrites: it did not know "b", and wrote no list.
     store.overwrite([note("a")]);
+    one.go(false);
+    expect(ids(one.notes)).toEqual(["a", "b"]);
+    expect(ids(JSON.parse(store.now!).notes)).toEqual(["a", "b"]);
+    expect(JSON.parse(store.now!).deleted).toEqual({});
+    two.go(false);
+    expect(ids(two.notes)).toEqual(["a", "b"]);
+    // A file with no list that has everything is not written (no write for the list alone).
+    store.overwrite([note("a"), note("b")]);
     const writes = store.writes;
     one.go(false);
-    expect(ids(one.notes)).toEqual(["a"]);
+    two.go(false);
     expect(store.writes).toBe(writes);
-    expect(JSON.parse(store.now!).deleted).toBeUndefined();
-    // Its next save adds the list.
-    one.add(note("c"));
+  });
+
+  it("while a box is open, what this tab saved is not taken for the other tab's work: removed words and deleted notes stay gone", () => {
+    const { store, pages, tick } = open(2);
+    const [one, two] = pages as [Page, Page];
+    one.add(note("a", { comment: "one" }));
+    one.add(note("b"));
     one.go(true);
-    expect(JSON.parse(store.now!).deleted).toBeDefined();
+    two.go(false);
+    // Tab one has a box open; tab two adds a note, so there is always something that waits. Tab one types, and saves.
+    one.busy = true;
+    two.add(note("c"));
+    tick();
+    two.go(true);
+    one.go(false);
+    expect(one.later).toBe(true);
+    one.change("a", { comment: "one SECRET" });
+    tick();
+    one.go(true);
+    expect(one.later).toBe(true);
+    // The words are taken out again, and the other note deleted, while the box is still open.
+    one.change("a", { comment: "one" });
+    one.remove("b");
+    tick();
+    one.go(true);
+    expect(JSON.parse(store.now!).notes.map((n: Note) => `${n.id}:${n.comment}`)).toEqual(["a:one", "c:c-c"]);
+    one.busy = false;
+    one.go(false);
+    two.go(false);
+    expect(one.notes.map((n) => `${n.id}:${n.comment}`)).toEqual(["a:one", "c:c-c"]);
+    expect(two.notes.map((n) => `${n.id}:${n.comment}`)).toEqual(["a:one", "c:c-c"]);
   });
 });
 
@@ -540,6 +575,54 @@ describe("tabs that change at random, with stale reads", () => {
       }
     }, 30_000);
   }
+});
+
+describe("tabs that each touch their own notes only, and are busy at random times", () => {
+  it("every note ends as the tab that touched it left it, in storage and in every tab, deletions and undone deletions included", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const next = random(seed * 104729);
+      const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+      const { store, pages, clock } = open(2 + (seed % 2));
+      let counter = 0;
+      // Each note is named for its tab, and only that tab adds, changes, deletes, undoes or redoes it.
+      const mine = (page: Page) => `t${pages.indexOf(page)}n`;
+      const owned = new Set<string>();
+      const left = new Map<string, string | undefined>();
+      const settle = (page: Page) => {
+        for (const id of owned) if (id.startsWith(mine(page))) left.set(id, same(page.notes.find((item) => item.id === id)));
+      };
+      for (let step = 0; step < 80; step++) {
+        clock.t += 1 + Math.floor(next() * 5);
+        const page = pick(pages);
+        const own = page.notes.filter((item) => item.id.startsWith(mine(page)));
+        const roll = next();
+        if (roll < 0.15 || own.length === 0) {
+          const id = `${mine(page)}${++counter}`;
+          owned.add(id);
+          page.add(note(id));
+        } else if (roll < 0.3) {
+          page.change(pick(own).id, pick([{ comment: `t${step}` }, { color: `#0000${step % 10}0` }, { pin: { dx: step, dy: 1 } }]));
+        } else if (roll < 0.42) {
+          page.remove(pick(own).id);
+        } else if (roll < 0.5) {
+          page.undo();
+        } else if (roll < 0.56) {
+          page.redo();
+        } else if (roll < 0.7) {
+          page.busy = !page.busy;
+        } else {
+          page.go(next() < 0.6);
+        }
+        settle(page);
+      }
+      for (const page of pages) page.busy = false;
+      for (let round = 0; round < 4; round++) for (const page of pages) page.go(round === 0 || next() < 0.3);
+      for (let round = 0; round < 3; round++) for (const page of pages) page.go(false);
+      const stored = store.now === undefined ? [] : (JSON.parse(store.now).notes as Note[]);
+      for (const page of pages) expect(same(page.notes), `seed ${seed}: a tab differs from storage`).toBe(same(stored));
+      for (const [id, state] of left) expect(same(stored.find((item) => item.id === id)), `seed ${seed}: ${id}`).toBe(state);
+    }
+  }, 60_000);
 });
 
 describe("what is stored", () => {
