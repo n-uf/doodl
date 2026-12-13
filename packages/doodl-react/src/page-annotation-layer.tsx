@@ -19,6 +19,7 @@ import {
   getToolTargetShape,
   registerBuiltinShapes,
   type ActivationAnimationType,
+  type DoodlOptions,
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
@@ -147,6 +148,19 @@ export interface PageAnnotationLayerProps {
    * in place: the selection and the undo history are kept.
    */
   minStrokePx?: number;
+  /**
+   * The drawing tools that adjust the selection, the core's
+   * `selectionAdjustingTools` option (default `["rect", "ellipse", "polygon",
+   * "text"]`): with one of these active, a press on the selection's handles or
+   * on a selected mark resizes or moves it instead of drawing; with any other
+   * drawing tool a press always draws. `[]`: every tool always draws. A change
+   * (compared by the tools it lists, so an inline array does no harm) is
+   * applied in place, from the next press on: the selection and the undo
+   * history are kept. Dropping the prop keeps the list the page has; the
+   * default applies again when the page's controller is made anew. No effect
+   * with `readOnly`.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   /** Callback when shapes change (receives page coordinates) */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when the text style for new text changes */
@@ -179,6 +193,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   usePool = true,
   maxDevicePixelRatio,
   minStrokePx,
+  selectionAdjustingTools,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -342,6 +357,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       defaultActivationAnimation,
       maxDevicePixelRatio,
       minStrokePx,
+      selectionAdjustingTools,
     });
     // It starts from the prop: that is what the prop has been synced to
     syncedTextStyleRef.current = syncedOf(textStyleRef.current);
@@ -445,6 +461,19 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   useEffect(() => {
     controllerRef.current?.setMinStrokePx(minStrokePx);
   }, [minStrokePx]);
+
+  // Sync the tools that adjust the selection, keyed by the tools the list has
+  // (an inline array does nothing). The controller keeps the list for the next
+  // attach, and gives it to the engine at once when attached. A prop that is
+  // left out changes nothing: the engine has no way back to its default list.
+  const adjustingToolsKey = selectionAdjustingTools?.join(",");
+  useEffect(() => {
+    if (selectionAdjustingTools) {
+      controllerRef.current?.setSelectionAdjustingTools(selectionAdjustingTools);
+    }
+    // The list is read through its key: a new array with the same tools does nothing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adjustingToolsKey]);
 
   // Sync scale and the pixel ratio cap: the attached canvas is resized in place
   // and redrawn, the selection and the undo history are kept. One call for
