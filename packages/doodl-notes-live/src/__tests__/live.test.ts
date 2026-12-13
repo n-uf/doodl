@@ -258,6 +258,22 @@ it("two who cannot connect still see each other as not connected, by name, after
   expect(bob.said.at(-1)).toContain("removed you");
 });
 
+it("what someone said of who they are connected to goes with them", async () => {
+  const { ann, link } = await two();
+  const [cat, dan] = [tab("cat"), tab("dan")];
+  // (Only the stranger can connect to Dan, and it names him.)
+  net.blocks = (a, b) => a !== b && [a, b].includes("dan") && ![a, b].includes("zed");
+  await join(cat, link);
+  const zed = net.stranger("zed", keyOf(link), { v: 1, with: [["dan", said("dan", { name: "Ghost" })]] });
+  await join(dan, link);
+  await settle(5000);
+  expect(about(cat, "Ghost")).toBe("Not connected");
+  zed.leave();
+  await settle();
+  expect(people(cat)).toEqual(["cat", "ann", "bob"]);
+  expect(people(ann)).toEqual(["ann", "bob", "cat"]);
+});
+
 describe("someone nobody heard coming in", () => {
   it("asks for the others once more, and then they are there", async () => {
     const { ann, link } = await two();
