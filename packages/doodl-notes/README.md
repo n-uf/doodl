@@ -465,7 +465,9 @@ the text is not the one it already took in. In the open list of notes the focus 
 deletes one.
 
 What an add-on puts in from elsewhere (a live session) is saved and merged in the same way, and the add-ons of a tab
-hear of what it takes in from another tab as they hear of the person's own changes.
+hear of what it takes in from another tab as they hear of the person's own changes. So an add-on answers a change only
+when the note is not already as it wants it: one that answers every change with something new (say, the time) writes
+for ever with the page open in two tabs, as each tab's copy of it hears the other's write.
 
 ### Share by a link
 
