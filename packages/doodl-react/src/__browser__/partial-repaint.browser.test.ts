@@ -16,6 +16,7 @@ import {
   type Doodl,
   type DrawShape,
   type DrawTool,
+  markerSettings,
   registerBuiltinShapes,
   resetMarkerSettings,
   setMarkerSettings,
@@ -636,6 +637,41 @@ describe("a shape that paints far past its bounds leaves nothing behind when it 
       }
     });
   }
+
+  it("a marker whose settings changed since it was painted", () => {
+    setRatio(1);
+    const mark = { ...cases["a marker"], id: "a" } as unknown as DrawShape;
+    const other = { ...box, id: "b", x: 450, y: 400, style: red } as unknown as DrawShape;
+    const moved = { rects: [{ x: 200, y: 350, width: 90, height: 40 }] } as Partial<DrawShape>;
+    // The settings are the page's: each way of changing them, none of which asks for a frame
+    for (const change of [resetMarkerSettings, () => void (markerSettings.glowExpand = 5)]) {
+      // What the next frame changes: the mark itself, or another shape far from it
+      for (const then of [["a", moved], ["b", { x: 460 } as Partial<DrawShape>]] as const) {
+        setMarkerSettings({ glowExpand: 60, glowOpacity: 0.9 });
+        due = [];
+        const trios = [new Trio(), new Trio()];
+        const all = trios.flatMap((trio) =>
+          trio.canvases.map((canvas, i) => createDoodl(canvas, { performanceConfig: { useDirtyRects: i === 0 } }))
+        );
+        const step = (what: string, act: (doodl: Doodl) => void): void => {
+          for (const doodl of all) act(doodl);
+          frame();
+          for (const trio of trios) expect(trio.check(), what).toBeNull();
+        };
+        try {
+          step("added", (d) => d.setShapes([mark, other]));
+          change();
+          step(`then ${then[0]}`, (d) => d.updateShape(then[0], then[1]));
+          const whole = trios.map((trio) => trio.frames.whole);
+          step("and back to regions", (d) => d.updateShape("b", { x: 470 } as Partial<DrawShape>));
+          expect(trios.map((trio) => trio.frames.whole)).toEqual(whole);
+        } finally {
+          for (const doodl of all) doodl.destroy();
+          for (const trio of trios) trio.remove();
+        }
+      }
+    }
+  });
 
   it("the handles at a small scale, and a polygon's dots at a large one", () => {
     setRatio(1);
