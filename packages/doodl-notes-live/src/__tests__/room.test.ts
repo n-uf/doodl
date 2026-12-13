@@ -127,3 +127,12 @@ it("gives what others send as data, drops what does not read, and knows its own 
   expect(events.message.mock.calls).toEqual([[{ v: 1 }, "x"]]);
   expect(await room.self!()).toBe("me");
 });
+
+it("says who could not be connected to, and when nobody can be found", () => {
+  connectPeers({}, key, events);
+  const [[onError]] = (joinRoom.mock.results[0]!.value as { onError: ReturnType<typeof vi.fn> }).onError.mock.calls as [[(error: object) => void]];
+  onError({ code: "peer-connect-failed", peerId: "eve" });
+  onError({ code: "relay-failed" });
+  onError({ code: "decrypt-failed", peerId: "x" });
+  expect(events.failed.mock.calls).toEqual([["peer", "eve"], ["relay"]]);
+});

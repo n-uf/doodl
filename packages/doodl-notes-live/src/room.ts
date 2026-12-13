@@ -16,8 +16,11 @@ export interface RoomEvents {
   message(data: unknown, from: string): void;
   joined(peer: string): void;
   left(peer: string): void;
-  /** `peer`: two browsers found each other and their networks would not let them connect. `relay`: nobody can be found. */
-  failed(what: "peer" | "relay"): void;
+  /**
+   * `peer`: this browser and `peer` found each other, and their networks would not let them connect. `relay`: nobody can
+   * be found.
+   */
+  failed(what: "peer" | "relay", peer?: string): void;
 }
 
 export interface Room {
@@ -96,9 +99,9 @@ export function connectPeers({ relays, turn }: PeerOptions, { id, key }: RoomKey
     });
     // (The library also logs "Trystero peer error: OperationError" at times: a channel that the other side closed. No
     // message is lost with it.)
-    room.onError(({ code }) => {
-      if (code === "peer-connect-failed") events.failed("peer");
-      if (code === "relay-failed") events.failed("relay");
+    room.onError((error) => {
+      if (error.code === "peer-connect-failed") events.failed("peer", error.peerId);
+      if (error.code === "relay-failed") events.failed("relay");
     });
     return { room, notes };
   };

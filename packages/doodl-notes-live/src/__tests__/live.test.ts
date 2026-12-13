@@ -225,6 +225,25 @@ describe("who is there", () => {
   });
 });
 
+it("two whose networks do not let them connect are told who, and see each other as not connected for as long as both are there", async () => {
+  const { ann, bob, link } = await two();
+  const cat = tab("cat");
+  net.blocks = (a, b) => [a, b].sort().join() === "bob,cat";
+  await join(cat, link);
+  await settle(5000);
+  expect(cat.said.at(-1)).toBe("A network is blocking the direct connection between you and bob: you don't see each other's changes. Copy share link still works.");
+  expect(bob.said.at(-1)).toContain("between you and cat:");
+  expect([people(cat), about(cat, "bob"), people(bob), about(bob, "cat")]).toEqual([["cat", "ann", "bob"], "Not connected", ["bob", "ann", "cat"], "Not connected"]);
+  expect(about(ann, "cat")).toBe("");
+  // (What another says does not put anyone on the list whom this browser did not try to connect to.)
+  net.inject({ v: 1, with: [["zed", said("zed")]] });
+  await settle();
+  expect(people(cat)).toEqual(["cat", "ann", "bob"]);
+  bob.pick(bob.panel ? "Leave" : (bob.press(), "Leave"));
+  await settle();
+  expect(people(cat)).toEqual(["cat", "ann"]);
+});
+
 describe("someone nobody heard coming in", () => {
   it("asks for the others once more, and then they are there", async () => {
     const { ann, link } = await two();
