@@ -26,6 +26,10 @@
  *
  * Views listen to no keys (the binding does). Internal: not exported from the
  * package; `createDoodl` runs on one of these.
+ *
+ * Touch and the text highlighter are parts the view is given (`EngineParts`), and
+ * the class imports neither as a value, so a doodl made without them does not
+ * carry their code. `createPageView` gives both.
  */
 
 import {
@@ -46,15 +50,15 @@ import {
   type PageIdInput,
   type PageSize,
 } from "./document/types";
-import { MouseDriver } from "./drivers/mouse-driver";
+import { MouseInput } from "./drivers/mouse-driver";
 import { RenderDriver, type PingEffect } from "./drivers/render-driver";
-import { SelectionDriver, type SelectionDriverOptions } from "./drivers/selection-driver";
-import { touchActionFor } from "./drivers/touch-input";
+import type { SelectionDriverOptions } from "./drivers/selection-driver";
+import { createTouchInput, touchActionFor } from "./drivers/touch-input";
 import { SpatialIndex } from "./drivers/utils";
+import type { EngineParts } from "./parts";
 import {
   createHighlightController,
   createTextController,
-  createTextHighlightController,
   EllipseController,
   enforceShapeBounds,
   extractShapeText,
@@ -77,16 +81,11 @@ import type {
 import { drawnStrokeWidth, isShapeEditable, renderSelectionFrame } from "./shapes/common/dispatch";
 import { generateShapeId } from "./shapes/common/registry";
 import { mergeBounds } from "./shapes/common/utils/geometry";
-import { extractWordsFromBounds } from "./shapes/common/utils/text-intersection";
 import { getHandleCursor, type HandlePosition } from "./shapes/select/selection-ui";
 import { isVertexEditable } from "./shapes/select/vertex-edit";
-import {
-  createTextHighlightShape,
-  DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  mergeWithExistingHighlights,
-  subtractFromExistingHighlights,
-  type TextHighlightShape,
-} from "./shapes/text-highlight";
+import type { MergeWithExistingResult, TextHighlightShape } from "./shapes/text-highlight";
+import { makeTextHighlighter, type TextHighlighter } from "./text-highlighter";
+import { selectsText } from "./tools";
 import type {
   Bounds,
   DoodlPerformanceConfig,
@@ -183,11 +182,6 @@ export function getPageViews(doc: DocumentCore): PageView[] {
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-const TEXT_SELECTION_TOOLS: ReadonlySet<DrawTool> = new Set([
-  "text-highlight",
-  "text-unhighlight",
-]);
 
 /** Whether the layer holds any text at all (an unrendered layer holds none). */
 function layerHasText(layer: HTMLElement): boolean {
@@ -369,11 +363,11 @@ export class PageView {
   private _view: View;
   private _textLayer: HTMLElement | null = null;
   private _render: RenderDriver;
-  private _mouse: MouseDriver;
-  private _selectionDriver: SelectionDriver | null = null;
-  private _selectionOptions: Omit<SelectionDriverOptions, "scale" | "touch">;
-  private _controllers: Record<DrawTool, DrawingController<DrawShape>>;
-  private _mergeHighlights: boolean;
+  private _mouse: MouseInput;
+  /** The text-highlight tools' work; without one, the view only shows highlights. */
+  private _highlighter: TextHighlighter | undefined;
+  /** None for the text-highlight tools: the highlighter selects the text. */
+  private _controllers: Partial<Record<DrawTool, DrawingController<DrawShape>>>;
   private _boundsPolicy: BoundsPolicy;
   private _syncPageSize: boolean;
   private _touch: boolean;
@@ -451,15 +445,14 @@ export class PageView {
     doc: DocumentCore,
     pageId: PageIdInput,
     canvas: HTMLCanvasElement,
-    options: PageViewOptions = {}
+    options: Omit<PageViewOptions, "touch" | "selectionOptions" | "mergeHighlights"> = {},
+    parts: EngineParts = {}
   ) {
     this.document = doc;
     this.pageId = toPageId(pageId);
     this.canvas = canvas;
-    this._selectionOptions = options.selectionOptions ?? {};
-    this._mergeHighlights = options.mergeHighlights ?? true;
     this._boundsPolicy = options.boundsPolicy ?? "constrain";
-    this._touch = options.touch !== false;
+    this._touch = !!parts.touch;
     this._enablePing = options.enablePing ?? true;
     this._defaultActivationAnimation = options.defaultActivationAnimation ?? "ping";
     this._syncPageSize = options.syncPageSize ?? !doc.getPageInfo(this.pageId);
@@ -477,8 +470,6 @@ export class PageView {
         getTextStyle: () => this.document.textStyle as TextStyle,
         ...(getText ? { getText } : {}),
       }),
-      "text-highlight": createTextHighlightController(),
-      "text-unhighlight": createTextHighlightController(),
     };
 
     this._hostCursor = this._shownCursor = this._cursor = canvas.style.cursor;
@@ -507,9 +498,22 @@ export class PageView {
       }
     );
 
-    // The mouse is driven by mouse events, touch and pen (with `touch` on) by
+    this._highlighter = parts.highlighter?.({
+      document: doc,
+      pageId: this.pageId,
+      canvas,
+      view: this._view,
+      touch: this._touch,
+      preview: (shape) => {
+        if (!shape && this._preview?.id !== "preview-text-highlight") return;
+        this._preview = shape;
+        this._invalidate();
+      },
+    });
+
+    // The mouse is driven by mouse events, touch and pen (with the touch part) by
     // pointer events: develop's input, as it is.
-    this._mouse = new MouseDriver(
+    this._mouse = new MouseInput(
       canvas,
       {
         onPress: (event, point) => {
@@ -544,8 +548,9 @@ export class PageView {
           const size = this.getPageSize();
           return { width: size.width * this._view.scale, height: size.height * this._view.scale };
         },
-        ownsTouch: this._touch ? (point) => this._ownsTouch(point) : undefined,
-      }
+        ownsTouch: (point) => this._ownsTouch(point),
+      },
+      parts.touch
     );
 
     this._index = new SpatialIndex<DrawShape>(
@@ -637,8 +642,7 @@ export class PageView {
     }
     for (const off of this._unsubscribe) off();
     this._unsubscribe = [];
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
+    this._highlighter?.setLayer(null);
     this._render.destroy();
     VIEWS.get(this.document)?.delete(this);
   }
@@ -653,7 +657,7 @@ export class PageView {
     const k = this._view.scale / scale;
     this._lastPoint = { x: x * k, y: y * k }; // the pointer itself did not move on the canvas
     this._render.setScale(scale); // sets the shared view; also forces a full redraw
-    this._selectionDriver?.setScale(scale);
+    this._highlighter?.update();
     this._syncPage();
     this._updateCursor();
   }
@@ -744,49 +748,17 @@ export class PageView {
 
   /**
    * Set or clear the text layer: text read under a mark when it commits, and the
-   * text-highlight tools (this page's own selection driver, develop's, with touch
-   * when `touch` is on; the document-wide one for selections across pages is
-   * engine stage 7).
+   * text-highlight tools, when the view has the highlighter (this page's own
+   * selection driver, develop's, with touch when the view has it; the document-wide
+   * one for selections across pages is engine stage 7).
    */
   setTextLayer(textLayer: HTMLElement | null): void {
-    this._selectionDriver?.destroy();
-    this._selectionDriver = null;
     this._textLayer = textLayer;
-    if (textLayer) {
-      this._selectionDriver = new SelectionDriver(
-        this.canvas,
-        textLayer,
-        {
-          onSelectionChange: (rects) => this.setTextSelectionPreview(rects),
-          onSelectionEnd: (rects, text) => {
-            this.setTextSelectionPreview(null);
-            this.applyTextSelection(rects, text);
-          },
-          onSelectionCancel: () => this.setTextSelectionPreview(null),
-        },
-        {
-          scale: this._view.scale,
-          mergeHighlights: this._mergeHighlights,
-          ...this._selectionOptions,
-          touch: this._touch,
-        }
-      );
-      this._updateSelectionDriver();
-    }
+    this._highlighter?.setLayer(textLayer);
   }
 
   getTextLayer(): HTMLElement | null {
     return this._textLayer;
-  }
-
-  /** Enabled for the text-highlight tools while the document is editable. */
-  private _updateSelectionDriver(): void {
-    if (!this._selectionDriver) return;
-    if (TEXT_SELECTION_TOOLS.has(this.document.tool) && !this.document.readOnly) {
-      this._selectionDriver.enable();
-    } else {
-      this._selectionDriver.disable();
-    }
   }
 
   /**
@@ -794,96 +766,21 @@ export class PageView {
    * units), or clear it with null.
    */
   setTextSelectionPreview(rects: Bounds[] | null): void {
-    if (!rects || rects.length === 0) {
-      if (this._preview?.id !== "preview-text-highlight") return;
-      this._preview = null;
-      this._invalidate();
-      return;
-    }
-    const eraser = this.document.tool === "text-unhighlight";
-    this._preview = {
-      id: "preview-text-highlight",
-      type: "text-highlight",
-      rects,
-      text: "",
-      style: {
-        ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
-        fill: eraser ? "#ff6b6b" : (DEFAULT_TEXT_HIGHLIGHT_STYLE.fill ?? "#FFEB3B"),
-        fillOpacity: (DEFAULT_TEXT_HIGHLIGHT_STYLE.fillOpacity ?? 0.4) * 0.7,
-      },
-    } as DrawShape;
-    this._invalidate();
-  }
-
-  private _pageHighlights(): TextHighlightShape[] {
-    return this.document
-      .getPageShapes(this.pageId)
-      .filter((s): s is DocShape & TextHighlightShape => s.type === "text-highlight");
+    this._highlighter?.preview(rects);
   }
 
   /**
-   * Apply a finished text selection with the current tool, as one undoable
-   * transaction: `"text-unhighlight"` erases the rects from this page's
-   * highlights, any other tool adds a highlight (merged with the ones it
-   * overlaps). `rects` are in page units. Inside a `doc.transact` the change
-   * joins that transaction. (The text rules of a merge or an erase are develop's
-   * as they are; the ruled ones are engine stage 7.)
+   * Apply a finished text selection (rects in page units) with the current tool, as one
+   * undoable transaction: `"text-unhighlight"` erases the rects from this page's
+   * highlights, any other tool adds a highlight. See `text-highlighter.ts`.
    */
   applyTextSelection(rects: Bounds[], text: string): void {
-    if (rects.length === 0) return;
-    const doc = this.document;
-    if (doc.readOnly) return;
-    const pid = this.pageId;
+    this._highlighter?.apply(rects, text);
+  }
 
-    if (doc.tool === "text-unhighlight") {
-      const existing = this._pageHighlights();
-      if (existing.length === 0) return;
-      // Each piece left reads the whole words its rects still cover.
-      const layer = this._textLayer;
-      const scale = this._view.scale;
-      const result = subtractFromExistingHighlights(rects, existing, {
-        textOf: layer
-          ? (r) => extractWordsFromBounds(layer, r, scale, undefined, true)
-          : undefined,
-      });
-      if (
-        result.removedIds.length === 0 &&
-        result.modifiedShapes.length === 0 &&
-        result.splitShapes.length === 0
-      ) {
-        return;
-      }
-      doc.transact(
-        "Erase",
-        (tx) => {
-          for (const id of result.removedIds) tx.remove(id, pid);
-          for (const s of result.modifiedShapes) tx.update(s, pid);
-          for (const s of result.splitShapes) tx.add(pid, s);
-        },
-        { origin: "user" }
-      );
-      return;
-    }
-
-    let shape: DrawShape = createTextHighlightShape(rects, text, DEFAULT_TEXT_HIGHLIGHT_STYLE);
-    let mergedIds: string[] = [];
-    if (this._mergeHighlights) {
-      const existing = this._pageHighlights();
-      if (existing.length > 0) {
-        const result = mergeWithExistingHighlights(shape as TextHighlightShape, existing);
-        shape = result.shape;
-        mergedIds = result.mergedIds;
-      }
-    }
-    const added = shape;
-    doc.transact(
-      "Highlight",
-      (tx) => {
-        for (const id of mergedIds) tx.remove(id, pid);
-        tx.add(pid, added);
-      },
-      { origin: "user" }
-    );
+  /** A highlight about to be added, merged with the ones it overlaps (the highlighter's `mergeHighlights`). */
+  mergeHighlight(shape: TextHighlightShape): MergeWithExistingResult {
+    return this._highlighter?.merge(shape) ?? { shape, mergedIds: [] };
   }
 
   /**
@@ -1100,7 +997,7 @@ export class PageView {
     // Always written, and the tool's own: the pointer's next move says what it is over
     this._setToolCursor();
     this._updateTouchAction();
-    this._updateSelectionDriver();
+    this._highlighter?.update();
   }
 
   /**
@@ -1175,7 +1072,7 @@ export class PageView {
   private _onReadOnlyChange(): void {
     this.cancel();
     this._updateTouchAction();
-    this._updateSelectionDriver();
+    this._highlighter?.update();
     this._invalidate(true); // the selection's frame comes or goes
   }
 
@@ -1478,16 +1375,14 @@ export class PageView {
     this._hoverStale = false;
     const doc = this.document;
     const tool = this._toolNow();
-    const controller = this._controllers[tool];
-    if (!controller) return;
-    const style = this._styleFor(tool);
-
-    if (TEXT_SELECTION_TOOLS.has(tool)) {
-      // The selection driver owns text selection; the controller only passes through.
-      controller.onStart(point, style, mods, this._context());
+    if (selectsText(tool)) {
+      // The highlighter selects the text
       doc.setActivePage(this.pageId);
       return;
     }
+    const controller = this._controllers[tool];
+    if (!controller) return;
+    const style = this._styleFor(tool);
 
     if (tool === "select" || this._grabAt(point)) {
       // One gesture lock: while another page's gesture is under way, a press here
@@ -1852,7 +1747,10 @@ export function createPageView(
   doc: DocumentCore,
   pageId: PageIdInput,
   canvas: HTMLCanvasElement,
-  options?: PageViewOptions
+  options: PageViewOptions = {}
 ): PageView {
-  return new PageView(doc, pageId, canvas, options);
+  return new PageView(doc, pageId, canvas, options, {
+    touch: options.touch === false ? undefined : createTouchInput,
+    highlighter: makeTextHighlighter(options),
+  });
 }

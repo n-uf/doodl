@@ -74,6 +74,7 @@ value calculateScale
 value calculateTranslate
 value clearCanvas
 value cloneState
+value createCoreDoodl
 value createDoodl
 value createEllipseController
 value createEllipseShape
@@ -182,6 +183,7 @@ value isValidShape
 value isValidState
 value isValidStyle
 value isValidText
+value keyboardInput
 value mapBlendMode
 value markerSettings
 value measureTextWidth
@@ -218,6 +220,8 @@ value simplifyPath
 value simplifyPathWithMinPoints
 value smoothPath
 value sortShapesByBehavior
+value textHighlighter
+value touchInput
 value transformEllipse
 value transformFreehand
 value transformPolygon
@@ -240,9 +244,12 @@ type CanvasBounds
 type CanvasDrawTool
 type ControllerAction
 type ControllerContext
+type CoreDoodl
+type CoreDoodlOptions
 type CreateInkBracketShapesOptions
 type DoodlEvents
 type DoodlOptions
+type DoodlPart
 type DoodlRuntimeState
 type DrawModifiers
 type DrawShape

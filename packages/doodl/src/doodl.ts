@@ -14,15 +14,26 @@
  * release included), listeners isolated, undo by patches with the selection restored,
  * host syncs that keep the selection of surviving marks, an untracked add that makes no
  * step.
+ *
+ * `Doodl` is `DoodlBase` with every part (`parts.ts`) and the reader of saved drawings;
+ * `createCoreDoodl` (`core-doodl.ts`) makes a `DoodlBase` with the parts a host picks.
+ * One engine, built one way.
  */
 
 import { DocumentCore, reportListenerError } from "./document/document-core";
-import { bindSurfaceKeys } from "./document/key-binding";
 import type { DocShape, GestureEndReason, GestureInfo } from "./document/types";
 import type { SelectionDriverOptions } from "./drivers/selection-driver";
 import { makeEnvelope, readState, readStateJSON } from "./drivers/state-format";
 import type { ActivationAnimationType } from "./effects/activation-animation";
+import type { NotInCore } from "./core-doodl";
 import { PageView } from "./page-view";
+import {
+  keyboardInput,
+  textHighlighter,
+  touchInput,
+  type DoodlPart,
+  type EngineParts,
+} from "./parts";
 import {
   enforceShapeBounds,
   filterPersistedShapes,
@@ -31,7 +42,6 @@ import {
 } from "./shapes";
 import { generateShapeId } from "./shapes/common/registry";
 import type { TextHighlightShape } from "./shapes/text-highlight";
-import { mergeWithExistingHighlights } from "./shapes/text-highlight";
 import type { CanvasDrawTool } from "./tools";
 import type {
   DoodlPerformanceConfig,
@@ -253,21 +263,29 @@ function renameKey(shape: object, from: string, to: string): DrawShape {
 const HOST_PAGE = "__hostPageId";
 type HostPage = { [HOST_PAGE]?: unknown };
 
-export class Doodl {
+/**
+ * The doodl without its parts and without the reader of saved drawings: what `createCoreDoodl`
+ * makes, and what `Doodl` adds both to. It imports none of their code as a value.
+ * Internal: hosts see `CoreDoodl`.
+ */
+export class DoodlBase {
   private _doc: DocumentCore;
   private _view: PageView;
   private _unbindKeys: (() => void) | null;
   private _off: (() => void)[] = [];
   private _listeners = new Map<EventName, Set<Listener>>();
-  private _mergeHighlights: boolean;
   /** A Select drag showed its working copies (`shapesChange` per move): a cancel puts them back. */
   private _dragShown = false;
   /** What a document mark went out as, so an unchanged mark stays the same object */
   private _hosts = new WeakMap<DocShape, DrawShape>();
 
-  constructor(canvas: HTMLCanvasElement, options: DoodlOptions = {}) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    options: Omit<DoodlOptions, NotInCore>,
+    list: readonly DoodlPart[]
+  ) {
+    const parts: EngineParts = Object.assign({}, ...list);
     const readOnly = options.readOnly ?? false;
-    this._mergeHighlights = options.mergeHighlights ?? true;
     const doc = new DocumentCore({
       tool: readOnly ? "select" : (options.initialTool ?? "select"),
       style: options.initialStyle ?? { ...DEFAULT_SHAPE_STYLE },
@@ -277,36 +295,30 @@ export class Doodl {
       history: options.history === false ? false : { maxEntries: 50 },
     });
     this._doc = doc;
-    this._view = new PageView(doc, MAIN, canvas, {
-      scale: options.scale,
-      minStrokePx: options.minStrokePx,
-      textLayer: options.textLayer,
-      backgroundColor: options.backgroundColor,
-      performanceConfig: options.performanceConfig,
-      selectionOptions: options.selectionOptions,
-      mergeHighlights: options.mergeHighlights,
-      clampInput: options.clampInput,
-      boundsPolicy: options.boundsPolicy,
-      touch: options.touch,
-      enablePing: options.enablePing,
-      defaultActivationAnimation: options.defaultActivationAnimation,
-      // the page follows the canvas (size / scale)
-      syncPageSize: true,
-      onBeforePress: options.onBeforePress,
-      onDragPreview: () => {
-        this._dragShown = true;
-        this._emitShapes();
+    this._view = new PageView(
+      doc,
+      MAIN,
+      canvas,
+      {
+        scale: options.scale,
+        minStrokePx: options.minStrokePx,
+        textLayer: options.textLayer,
+        backgroundColor: options.backgroundColor,
+        performanceConfig: options.performanceConfig,
+        clampInput: options.clampInput,
+        boundsPolicy: options.boundsPolicy,
+        enablePing: options.enablePing,
+        defaultActivationAnimation: options.defaultActivationAnimation,
+        // the page follows the canvas (size / scale)
+        syncPageSize: true,
+        onBeforePress: options.onBeforePress,
+        onDragPreview: () => {
+          this._dragShown = true;
+          this._emitShapes();
+        },
       },
-    });
-
-    // Opening a saved state validates and migrates it but never applies the bounds
-    // policy; the option stays lenient (a missing `shapes` is an empty canvas). Only a
-    // state from a newer doodl throws StateError.
-    if (options.initialState) {
-      const { state, dropped } = readState(options.initialState, { lenient: true });
-      warnDroppedShapes(dropped);
-      this._load(state.shapes);
-    }
+      parts
+    );
 
     this._off.push(
       doc.on("shapesChange", () => this._emitShapes()),
@@ -322,8 +334,8 @@ export class Doodl {
     );
 
     // Keys: the surface rule on this canvas, with the key arbiter (a press on the canvas
-    // marks it). `keyboard: false` binds nothing at all.
-    this._unbindKeys = options.keyboard === false ? null : bindSurfaceKeys(doc, canvas);
+    // marks it). Without the keyboard part nothing is bound at all.
+    this._unbindKeys = parts.keyboard?.(doc, canvas) ?? null;
   }
 
   /** A drag that showed its working copies and was cancelled: the shapes went back. */
@@ -441,7 +453,7 @@ export class Doodl {
    * temporary ones stay (a loaded shape wins over a temporary one with its id). One
    * host sync: no step, no bounds policy, the `pageId` a shape carries kept as given.
    */
-  private _load(loaded: DrawShape[]): void {
+  protected _load(loaded: DrawShape[]): void {
     this._view.remeasureText();
     const ids = new Set(loaded.map((s) => s.id));
     const kept = this._page().filter((s) => !isPersisted(s.behavior) && !ids.has(s.id));
@@ -519,24 +531,16 @@ export class Doodl {
   addShape(shape: DrawShape): void {
     const held = this._enforce({ ...shape, id: shape.id || generateShapeId() }, "addShape rejected:");
     if (!held) return;
-    let final = this._view.readShapeText(this._in(held));
-    let merged: string[] = [];
-    if (this._mergeHighlights && final.type === "text-highlight") {
-      const existing = this._page().filter(
-        (s): s is DocShape & TextHighlightShape => s.type === "text-highlight"
-      );
-      if (existing.length > 0) {
-        const result = mergeWithExistingHighlights(final as TextHighlightShape, existing);
-        final = result.shape as DrawShape;
-        merged = result.mergedIds;
-      }
-    }
-    const add = final;
+    const read = this._view.readShapeText(this._in(held));
+    const { shape: added, mergedIds } =
+      read.type === "text-highlight"
+        ? this._view.mergeHighlight(read as TextHighlightShape)
+        : { shape: read, mergedIds: [] };
     this._doc.transact(
       "Add",
       (tx) => {
-        for (const id of merged) tx.remove(id, MAIN);
-        tx.add(MAIN, add);
+        for (const id of mergedIds) tx.remove(id, MAIN);
+        tx.add(MAIN, added);
       },
       { origin: "host", bypassReadOnly: true }
     );
@@ -816,48 +820,9 @@ export class Doodl {
     return makeEnvelope(this.getShapes(), { createdAt: now, modifiedAt: now });
   }
 
-  /**
-   * Set full drawing state.
-   *
-   * Reads it like `importJSON`: a state saved by an earlier doodl is converted,
-   * invalid shapes are dropped, and a state from a newer doodl throws a
-   * `StateError`. Shapes load exactly as stored; the bounds policy is not
-   * applied (it is for drawing and editing). `setShapes` still applies it.
-   * Temporary (non-persisted) shapes already on the canvas stay.
-   */
-  setState(state: DrawingState): void {
-    const { state: read, dropped } = readState(state);
-    warnDroppedShapes(dropped);
-    this._load(read.shapes);
-  }
-
   /** Export state as JSON string (a `doodl.state` document, persisted shapes only) */
   exportJSON(): string {
     return JSON.stringify(this.getState(), null, 2);
-  }
-
-  /**
-   * Import state from a JSON string.
-   *
-   * Accepts a `doodl.state` document, a file saved by an earlier release (with
-   * or without `format` and `version`), or just `{ "shapes": [...] }`. Earlier
-   * versions are converted, shapes that are not valid are dropped, and shapes
-   * load exactly as stored (the bounds policy is not applied). Fields that
-   * hand-written shapes may leave out (`closed`, `fontSize`, `fontFamily`, a
-   * highlight's `text`, `id`) are filled; geometry never is. Dropped shapes are
-   * also logged with `console.warn`. Temporary (non-persisted) shapes already
-   * on the canvas stay.
-   *
-   * @returns `version`, the version the file was written in, and `dropped`, how
-   * many invalid shapes were left out
-   * @throws StateError for text that is not JSON or not a drawing, and for a
-   * file made by a newer doodl ("made by a newer doodl")
-   */
-  importJSON(json: string): { version: number; dropped: number } {
-    const { state, version, dropped } = readStateJSON(json);
-    warnDroppedShapes(dropped);
-    this._load(state.shapes);
-    return { version, dropped };
   }
 
   // ===========================================================================
@@ -1009,6 +974,64 @@ export class Doodl {
   /** `shapesChange`, with the list built only when someone listens (it fires on every drag move). */
   private _emitShapes(): void {
     if (this._listeners.get("shapesChange")?.size) this._emit("shapesChange", this.getAllShapes());
+  }
+}
+
+export class Doodl extends DoodlBase {
+  constructor(canvas: HTMLCanvasElement, options: DoodlOptions = {}) {
+    super(canvas, options, [
+      ...(options.keyboard === false ? [] : [keyboardInput()]),
+      ...(options.touch === false ? [] : [touchInput()]),
+      textHighlighter(options),
+    ]);
+
+    // Opening a saved state validates and migrates it but never applies the bounds
+    // policy; the option stays lenient (a missing `shapes` is an empty canvas). Only a
+    // state from a newer doodl throws StateError.
+    if (options.initialState) {
+      const { state, dropped } = readState(options.initialState, { lenient: true });
+      warnDroppedShapes(dropped);
+      this._load(state.shapes);
+    }
+  }
+
+  /**
+   * Set full drawing state.
+   *
+   * Reads it like `importJSON`: a state saved by an earlier doodl is converted,
+   * invalid shapes are dropped, and a state from a newer doodl throws a
+   * `StateError`. Shapes load exactly as stored; the bounds policy is not
+   * applied (it is for drawing and editing). `setShapes` still applies it.
+   * Temporary (non-persisted) shapes already on the canvas stay.
+   */
+  setState(state: DrawingState): void {
+    const { state: read, dropped } = readState(state);
+    warnDroppedShapes(dropped);
+    this._load(read.shapes);
+  }
+
+  /**
+   * Import state from a JSON string.
+   *
+   * Accepts a `doodl.state` document, a file saved by an earlier release (with
+   * or without `format` and `version`), or just `{ "shapes": [...] }`. Earlier
+   * versions are converted, shapes that are not valid are dropped, and shapes
+   * load exactly as stored (the bounds policy is not applied). Fields that
+   * hand-written shapes may leave out (`closed`, `fontSize`, `fontFamily`, a
+   * highlight's `text`, `id`) are filled; geometry never is. Dropped shapes are
+   * also logged with `console.warn`. Temporary (non-persisted) shapes already
+   * on the canvas stay.
+   *
+   * @returns `version`, the version the file was written in, and `dropped`, how
+   * many invalid shapes were left out
+   * @throws StateError for text that is not JSON or not a drawing, and for a
+   * file made by a newer doodl ("made by a newer doodl")
+   */
+  importJSON(json: string): { version: number; dropped: number } {
+    const { state, version, dropped } = readStateJSON(json);
+    warnDroppedShapes(dropped);
+    this._load(state.shapes);
+    return { version, dropped };
   }
 }
 
