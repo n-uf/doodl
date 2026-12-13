@@ -12,6 +12,7 @@
 
 import type {
   ActivationAnimationType,
+  DoodlOptions,
   DrawShape,
   DrawTool,
   ShapeStyle,
@@ -84,6 +85,14 @@ export interface PdfAnnotationViewerProps {
   defaultActivationAnimation?: ActivationAnimationType;
   /** Merge overlapping text highlight rects (default: true) */
   mergeHighlights?: boolean;
+  /**
+   * The drawing tools that adjust the selection (the core's
+   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon",
+   * "text"]`): with one of these active, a press on a selected mark or its
+   * handles moves or resizes it instead of drawing. `[]`: every tool always
+   * draws. Every page takes it; see `PageAnnotationLayer`.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   /** Callback when PDF loads */
   onPdfLoad?: (numPages: number) => void;
   /** Callback when PDF load fails */
@@ -138,6 +147,7 @@ interface ScrollModePageProps {
   enablePing: boolean;
   defaultActivationAnimation: ActivationAnimationType;
   mergeHighlights: boolean;
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   onShapesChange: (shapes: DrawShape[]) => void;
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
   onDimensionsChange?: (dims: PageDimensions) => void;
@@ -157,6 +167,7 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
   enablePing,
   defaultActivationAnimation,
   mergeHighlights,
+  selectionAdjustingTools,
   onShapesChange,
   onHistoryChange,
   onDimensionsChange,
@@ -177,6 +188,7 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
         enablePing={enablePing}
         defaultActivationAnimation={defaultActivationAnimation}
         mergeHighlights={mergeHighlights}
+        selectionAdjustingTools={selectionAdjustingTools}
         onShapesChange={onShapesChange}
         onHistoryChange={onHistoryChange}
         onDimensionsChange={onDimensionsChange}
@@ -229,6 +241,7 @@ export const PdfAnnotationViewer = React.forwardRef<
       enablePing = true,
       defaultActivationAnimation = "ping",
       mergeHighlights = true,
+      selectionAdjustingTools,
       onPdfLoad,
       onPdfError,
       onDimensionsChange,
@@ -453,6 +466,7 @@ export const PdfAnnotationViewer = React.forwardRef<
                   enablePing={enablePing}
                   defaultActivationAnimation={defaultActivationAnimation}
                   mergeHighlights={mergeHighlights}
+                  selectionAdjustingTools={selectionAdjustingTools}
                   onShapesChange={(shapes) =>
                     handleShapesChangeForPage(pageNum, shapes)
                   }
@@ -485,6 +499,7 @@ export const PdfAnnotationViewer = React.forwardRef<
               enablePing={enablePing}
               defaultActivationAnimation={defaultActivationAnimation}
               mergeHighlights={mergeHighlights}
+              selectionAdjustingTools={selectionAdjustingTools}
               onShapesChange={handleShapesChange}
               onHistoryChange={onHistoryChange}
               onDimensionsChange={(dims) => {
