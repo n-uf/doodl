@@ -10,6 +10,7 @@ import {
   createDoodl,
   DEFAULT_SHAPE_STYLE,
   type ActivationAnimationType,
+  type CanvasDrawTool,
   type Doodl,
   type DrawShape,
   type DrawTool,
@@ -64,6 +65,8 @@ export class PageAnnotationController {
   // Canvas buffer pixel ratio cap and stroke floor; both read at attach
   private _maxDevicePixelRatio: number | undefined;
   private _minStrokePx: number | undefined;
+  // The tools that adjust the selection; undefined: the core's default list
+  private _selectionAdjustingTools: readonly CanvasDrawTool[] | undefined;
 
   // Flag to prevent feedback loops during transform
   private _isTransforming = false;
@@ -89,6 +92,20 @@ export class PageAnnotationController {
       options.defaultActivationAnimation ?? "ping";
     this._maxDevicePixelRatio = options.maxDevicePixelRatio;
     this._minStrokePx = options.minStrokePx;
+    this._selectionAdjustingTools = options.selectionAdjustingTools;
+  }
+
+  /**
+   * Which drawing tools adjust the selection (the core's
+   * `selectionAdjustingTools`): with one of them active a press on the
+   * selection's handles or on a selected mark resizes or moves it instead of
+   * drawing. An attached canvas takes it from the next press on, with the
+   * selection and the undo history kept; without one it is read at the next
+   * `attach`.
+   */
+  setSelectionAdjustingTools(tools: readonly CanvasDrawTool[]): void {
+    this._selectionAdjustingTools = [...tools];
+    this._doodl?.setSelectionAdjustingTools(tools);
   }
 
   /**
@@ -153,6 +170,7 @@ export class PageAnnotationController {
           ? { rendering: { maxDevicePixelRatio: this._maxDevicePixelRatio } }
           : undefined,
       minStrokePx: this._minStrokePx,
+      selectionAdjustingTools: this._selectionAdjustingTools,
     });
 
     // Load existing shapes (page → canvas coords)

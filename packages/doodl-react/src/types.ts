@@ -4,6 +4,7 @@
 
 import type {
   ActivationAnimationType,
+  DoodlOptions,
   DrawShape,
   DrawTool,
   ShapeStyle,
@@ -104,6 +105,14 @@ export interface PageAnnotationControllerOptions {
    * attach.
    */
   minStrokePx?: number;
+  /**
+   * The drawing tools that adjust the selection (the core's
+   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon", "text"]`).
+   * An attached canvas takes a new list at once (`setSelectionAdjustingTools`),
+   * with the selection and the undo history kept; without one it is read at
+   * the next attach.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
 }
 
 /**

@@ -37,6 +37,7 @@
 import {
   DEFAULT_SHAPE_STYLE,
   type ActivationAnimationType,
+  type DoodlOptions,
   type DrawShape,
   type DrawTool,
   type ShapeStyle,
@@ -149,6 +150,14 @@ export interface ImageAnnotationProps {
    * turns the floor off.
    */
   minStrokePx?: number;
+  /**
+   * The drawing tools that adjust the selection, as of `PageAnnotationLayer`
+   * (the core's `selectionAdjustingTools`; default `["rect", "ellipse",
+   * "polygon", "text"]`): with one of these active, a press on a selected mark
+   * or its handles moves or resizes it instead of drawing. `[]`: every tool
+   * always draws.
+   */
+  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   /** The text style for new text, as of `PageAnnotationLayer`. */
   textStyle?: Partial<TextStyle>;
   /** Called when the text style for new text changes. */
@@ -365,6 +374,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   shapeStyle,
   strokeScaling = "image",
   minStrokePx = 1,
+  selectionAdjustingTools,
   textStyle,
   onTextStyleChange,
   onHistoryChange,
@@ -828,6 +838,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               defaultActivationAnimation={defaultActivationAnimation}
               controllerRef={layerControllerRef}
               minStrokePx={minStrokePx}
+              selectionAdjustingTools={selectionAdjustingTools}
               maxDevicePixelRatio={maxRatio}
               // Never pooled: a pooled canvas is sized at the full device ratio
               // first, which a very large canvas may not survive, and whether
