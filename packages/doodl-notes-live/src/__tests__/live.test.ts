@@ -6,7 +6,7 @@ import type { Note } from "@n-uf/doodl-notes";
 import { live } from "../index";
 import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
 import type { RoomKey } from "../room";
-import { AGAIN_MS } from "../session";
+import { AGAIN_MS, GRACE_MS } from "../session";
 import { Network, Tab, note } from "./page";
 
 vi.mock("../pointers", async () => (await import("./page")).madeUpPointers);
@@ -284,6 +284,23 @@ describe("someone nobody heard coming in", () => {
     await settle(AGAIN_MS.at(-1)!);
     expect(net.again).toHaveLength(asked);
     expect([people(ann), people(bob)]).toEqual([["ann", "bob"], ["bob", "ann"]]);
+  });
+
+  it("someone whose connection is lost for long is not said to have left, and is back when it comes", async () => {
+    const { ann, bob } = await two();
+    net.cut("ann");
+    await settle(GRACE_MS + 1000);
+    expect(bob.said.at(-1)).toBe("The connection to ann, who started the session, is lost. It goes on, and the link still works.");
+    expect(ann.said.at(-1)).toBe("The connection to bob is lost.");
+    // (An open list shows who is there, and nothing is said.)
+    for (const one of [ann, bob]) one.panel?.close();
+    net.heal("ann");
+    await settle(AGAIN_MS.at(-1)!);
+    expect([ann.said.at(-1), bob.said.at(-1)]).toEqual(["bob is back.", "ann is back."]);
+    expect([people(ann), people(bob)]).toEqual([["ann", "bob"], ["bob", "ann"]]);
+    bob.pick(bob.panel ? "Leave" : (bob.press(), "Leave"));
+    await settle();
+    expect(ann.said.at(-1)).toBe("bob left.");
   });
 
   it("stops after a few times, and at once when they leave", async () => {
