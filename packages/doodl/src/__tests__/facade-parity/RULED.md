@@ -915,5 +915,5 @@ Frame times (`scripts/perf-engines.mjs --frames`; old class, before this slug, n
 | undo | 1.5 + 3.5 | 0.1 + 3.5 | 0.1 + 0.3 | 5.8 + 14.2 | 0.2 + 13.5 | 0.1 + 1.4 | 6.7 + 24.8 | 0.2 + 25.2 | 0.3 + 0.9 | 29.1 + 105.6 | 0.9 + 115.8 | 0.6 + 3.6 |
 | draw a rect | 0.1 + 3.5 | 0.1 + 3.5 | 0.1 + 0.4 | 0.1 + 13.9 | 0.1 + 14.1 | 0.1 + 1.7 | 0.1 + 25.0 | 0.1 + 23.5 | 0.1 + 1.9 | 0.3 + 98.8 | 0.2 + 102.7 | 0.2 + 6.6 |
 
-Drawing over 500 shapes: 0.1 + 1.9 before, 0.1 + 0.4 now. `createDoodl` 44,486 to 44,627 B, page notes' `embed.js` 99,525
-to 99,654 B.
+Drawing over 500 shapes: 0.1 + 1.9 before, 0.1 + 0.4 now. It adds 141 B to `createDoodl` (44,766 B with the touch marker's
+lines) and 118 B to page notes' `embed.js` (99,777 B).
