@@ -210,6 +210,9 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // size changed, or the layer was disabled and is enabled again) starts from
   // it, not from the shapes of the first render
   const shapesRef = useRef(shapes);
+  // The adjusting tools the controller has, as a key (set when it is made, and
+  // on each sync)
+  const appliedAdjustingToolsRef = useRef(selectionAdjustingTools?.join(","));
 
   // Refs to store latest callbacks (avoids stale closure issues)
   const onShapesChangeRef = useRef(onShapesChange);
@@ -361,6 +364,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     });
     // It starts from the prop: that is what the prop has been synced to
     syncedTextStyleRef.current = syncedOf(textStyleRef.current);
+    // It starts with the prop's tools: that is what they have been synced to
+    appliedAdjustingToolsRef.current = selectionAdjustingTools?.join(",");
 
     // Event listeners - use stable wrappers that call through refs
     controller.on("shapesChange", handleShapesChange);
@@ -464,13 +469,16 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
 
   // Sync the tools that adjust the selection, keyed by the tools the list has
   // (an inline array does nothing). The controller keeps the list for the next
-  // attach, and gives it to the engine at once when attached. A prop that is
-  // left out changes nothing: the engine has no way back to its default list.
+  // attach, and gives it to the engine at once when attached. Only a change is
+  // sent: a new controller already has the list it was made with, and the
+  // setter redraws. A prop that is left out changes nothing: the engine has no
+  // way back to its default list.
   const adjustingToolsKey = selectionAdjustingTools?.join(",");
   useEffect(() => {
-    if (selectionAdjustingTools) {
-      controllerRef.current?.setSelectionAdjustingTools(selectionAdjustingTools);
-    }
+    if (!selectionAdjustingTools) return;
+    if (appliedAdjustingToolsRef.current === adjustingToolsKey) return;
+    appliedAdjustingToolsRef.current = adjustingToolsKey;
+    controllerRef.current?.setSelectionAdjustingTools(selectionAdjustingTools);
     // The list is read through its key: a new array with the same tools does nothing
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adjustingToolsKey]);
