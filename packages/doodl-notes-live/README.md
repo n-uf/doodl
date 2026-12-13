@@ -72,9 +72,11 @@ browser is the same person, with what they shared.
   pass through a third person's browser.
 - **Somebody has to be there.** Two people who are never on the page at the same time never get each other's changes.
 - **Some networks block direct connections** (strict firewalls, some VPNs; the library's documentation says 10 to 15 %).
-  Two people whose browsers cannot connect don't see each other or each other's changes, also when someone else in the
-  session is connected to both: nothing passes on through a third browser. Each is told who it is, and the list shows the
-  other as "Not connected" (when someone else there names them). `live({ turn: [...] })` adds a TURN server, which cures it.
+  Two people whose browsers cannot connect don't see each other, and changes made while both are there don't reach each
+  other, also when someone else in the session is connected to both: nothing passes on through a third browser. (What was
+  there before one of them came does: everyone gives it to whoever joins.) Each is told who it is, and the list shows the
+  other as "Not connected" (when someone else there names them; the host's word goes before a guest's, but a guest can
+  name or hide that row when the host is not connected to them). `live({ turn: [...] })` adds a TURN server, which cures it.
 - **About ten people.** Tried with eight on one machine (2026-12-11): all connected within 5 seconds.
 - **The public relays are other people's.** A session uses twelve of them, because some are always down. Someone who comes
   in and finds nobody asks for the others again after 10 seconds, and four more times in the first minute and a half. For
