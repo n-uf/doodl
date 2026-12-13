@@ -42,6 +42,8 @@ let shapes: DrawShape[] = [];
 /** How often each page reported a change of its shapes */
 let changes = { 1: 0, 2: 0 };
 let file: { data: Uint8Array };
+/** The pages' scale: `SCALE`, or a phone's for one test */
+let scale = SCALE;
 
 function Harness({ tool }: { tool: DrawTool }) {
   const [own, setOwn] = useState<DrawShape[]>([]);
@@ -52,7 +54,7 @@ function Harness({ tool }: { tool: DrawTool }) {
         <PdfAnnotationPage
           key={n}
           pageNumber={n}
-          scale={SCALE}
+          scale={scale}
           tool={tool}
           shapes={n === 1 ? own : []}
           onShapesChange={(next) => {
@@ -95,7 +97,8 @@ const marks = (): DrawShape[] => shapes.filter((s) => s.type === "text-highlight
 const textOf = (s: DrawShape): string => (s as unknown as { text: string }).text;
 const rectsOf = (s: DrawShape): unknown => (s as unknown as { rects: unknown }).rects;
 
-async function mount(tool: DrawTool, box = BOX, data = makePdf(2)): Promise<void> {
+async function mount(tool: DrawTool, box = BOX, data = makePdf(2), zoom = SCALE): Promise<void> {
+  scale = zoom;
   shapes = [];
   changes = { 1: 0, 2: 0 };
   file = { data };
@@ -482,6 +485,20 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         const [, , end, offset] = select.mock.lastCall!;
         select.mockRestore();
         expect([end!.textContent, offset]).toEqual(["Last line", 9]);
+      });
+
+      it("on a phone, past the end of a line: its last letter too, a full stop or an l", async () => {
+        // (10 pt at half size: the full stop and the l are under 2 px wide)
+        const content = "BT /F1 10 Tf 40 150 Td (See the appendix.) Tj 0 -14 Td (A small detail) Tj 0 -14 Td (The end) Tj ET";
+        await mount("text-highlight", 700, makePdf(2, { content }), 0.5);
+        for (const [line, from, text] of [
+          ["See the appendix.", 4, /^the appendix\.$/],
+          ["A small detail", 2, /^small detail$/],
+        ] as const) {
+          const [x, y] = letter(line, from);
+          const [x2] = letter(line, line.length - 1);
+          for (const past of [1, 4, 20]) expect(await selected([x - 1, y], [x2 + past, y])).toMatch(text);
+        }
       });
     });
   }
