@@ -83,7 +83,7 @@ import { pinOf } from "./scroll";
 import { asCorner, loadSettings, saveSettings } from "./settings";
 import type { Corner } from "./settings";
 import { LIMIT_NOTE, LINK_KEY, MAX_LINK_CHARS, compactForLink, decodeLink, encodeLink, linkVerdict, takeFragment } from "./share";
-import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, storageKey, withoutStatus } from "./storage";
+import { AUTOSAVE_DELAY_MS, loadNotes, pagePath, saveNotes, withoutStatus } from "./storage";
 import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
 import { viewportToAnchor } from "./project";
@@ -684,12 +684,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     else win.addEventListener("pagehide", flushSave);
     saveTimer = win.setTimeout(flushSave, AUTOSAVE_DELAY_MS);
   };
-  // Another tab saved, or this page came back (from the back/forward cache or a tab brought to the front: it turns visible): take it in.
+  // Another tab saved (any change in storage: a pull that finds nothing new does nothing), or this page came back (from the back/forward cache or a tab brought to the front: it turns visible): take it in.
   const pull = (): void => reconcile(false);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === storageKey(path) || event.key === null) pull();
-  };
-  win.addEventListener("storage", onStorage);
+  win.addEventListener("storage", pull);
   doc.addEventListener("visibilitychange", pull);
 
   // ── Single-page apps: each path has its own notes ──
@@ -2158,7 +2155,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       flushTyping(true);
       flushSave();
       unmounted = true;
-      win.removeEventListener("storage", onStorage);
+      win.removeEventListener("storage", pull);
       doc.removeEventListener("visibilitychange", pull);
       win.clearTimeout(pullTimer);
       systemDark?.removeEventListener?.("change", onSystemTheme);
