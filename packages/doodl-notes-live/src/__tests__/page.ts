@@ -4,9 +4,17 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { AddonButton, AddonHost, AddonPointer, Note, NotesAddon, NotesChange, PagePlace } from "@n-uf/doodl-notes";
+import type { AddonButton, AddonHost, Note, NotesAddon, NotesChange } from "@n-uf/doodl-notes";
 import { vi } from "vitest";
+import type { Place, Pointer, Pointers } from "../pointers";
 import type { Connect, Room, RoomEvents, RoomKey } from "../room";
+
+/** Which tab a host is of. */
+const tabs = new WeakMap<object, Tab>();
+/** In place of `pointers.ts`: a page without a layout has no places. (What is drawn, and where: `pointers.browser.test.ts`.) */
+export const madeUpPointers = {
+  openPointers: (host: object, tell: (at: Place | undefined, pressed: boolean) => void): Pointers => tabs.get(host)!.openPointers(tell),
+};
 
 export const note = (id: string, comment = ""): Note => ({ id, comment, createdAt: "2026-12-11T00:00:00.000Z" }) as Note;
 
@@ -140,12 +148,13 @@ export class Tab {
   path = "/a";
   button: AddonButton | undefined;
   panel: { title: string; content: HTMLElement; close(): void } | undefined;
-  pointers: readonly AddonPointer[] = [];
+  /** The pointers on the page. Undefined: no session has any open. */
+  pointers: readonly Pointer[] | undefined;
   said: string[] = [];
   copied: string[] = [];
   private tell: ((change: NotesChange) => void) | undefined;
   private tellPath: (() => void) | undefined;
-  private tellPointer: ((at: PagePlace | undefined, pressed: boolean) => void) | undefined;
+  private tellPointer: ((at: Place | undefined, pressed: boolean) => void) | undefined;
   private off: (() => void) | undefined;
 
   constructor(readonly name: string) {}
@@ -225,8 +234,18 @@ export class Tab {
   press(): void {
     this.run(() => this.button?.run());
   }
-  point(at: PagePlace | undefined, pressed = false): void {
+  point(at: Place | undefined, pressed = false): void {
     this.run(() => this.tellPointer?.(at, pressed));
+  }
+  openPointers(tell: (at: Place | undefined, pressed: boolean) => void): Pointers {
+    if (this.pointers) throw new Error(`${this.name}: the pointers of the session before are still open`);
+    this.pointers = [];
+    this.tellPointer = tell;
+    return {
+      find: (place) => (typeof place === "string" ? { x: 0, y: 0 } : undefined),
+      show: (pointers) => void (this.pointers &&= pointers),
+      close: () => void (this.pointers = this.tellPointer = undefined),
+    };
   }
   /** Press a button in the panel, with this name in the name field if there is one. */
   pick(label: string, name?: string): void {
@@ -247,7 +266,7 @@ export class Tab {
     this.notes.set(this.path, [...kept, ...put.filter(({ id }) => !ids.has(id))]);
   }
   private host(fragment: string | undefined): AddonHost {
-    return {
+    const host: AddonHost = {
       linkPayload: fragment,
       path: () => this.path,
       getNotes: () => structuredClone(this.here()),
@@ -279,14 +298,11 @@ export class Tab {
         };
         return (this.panel = panel);
       },
-      onPointer: (listener) => {
-        this.tellPointer = listener;
-        return () => void (this.tellPointer = undefined);
-      },
-      showPointers: (pointers) => void (this.pointers = pointers),
-      findPlace: (place) => (typeof place === "string" ? { x: 0, y: 0 } : undefined),
+      showOverPage: () => () => undefined,
       notify: (message) => void this.said.push(message),
       copy: async (text) => (this.copied.push(text), true),
     };
+    tabs.set(host, this);
+    return host;
   }
 }

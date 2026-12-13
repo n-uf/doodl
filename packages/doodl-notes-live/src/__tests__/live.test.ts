@@ -9,6 +9,8 @@ import type { RoomKey } from "../room";
 import { AGAIN_MS } from "../session";
 import { Network, Tab, note } from "./page";
 
+vi.mock("../pointers", async () => (await import("./page")).madeUpPointers);
+
 let net: Network;
 const tabs: Tab[] = [];
 beforeEach(() => {
@@ -923,10 +925,22 @@ describe("pointers", () => {
     bob.point("0.5/0.5//1");
     expect(ann.pointers).toEqual([expect.objectContaining({ id: "bob", at: "0.5/0.5//1", label: "bob", presses: 0 })]);
     bob.point("0.5/0.5//1", true);
-    expect(ann.pointers[0]!.presses).toBe(1);
+    expect(ann.pointers![0]!.presses).toBe(1);
     expect(bob.pointers).toEqual([]);
     bob.point(undefined);
     expect(ann.pointers).toEqual([]);
+  });
+
+  it("are there for as long as the session is, and nothing listens to the pointer without one", async () => {
+    const cat = tab("cat");
+    cat.load(live({ connect: net.connect(cat) }));
+    expect(cat.pointers).toBeUndefined();
+    const { ann, bob } = await two();
+    expect([ann.pointers, bob.pointers]).toEqual([[], []]);
+    bob.pick("Leave");
+    expect(bob.pointers).toBeUndefined();
+    ann.close();
+    expect(ann.pointers).toBeUndefined();
   });
 
   it("are for the session's page, and only from someone who said who they are", async () => {

@@ -32,6 +32,7 @@
     "build": "rm -rf dist && tsup",
     "typecheck": "tsc --project tsconfig.json",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "try": "node scripts/try.mjs"
   },
   "dependencies": {
@@ -43,6 +44,7 @@
   "devDependencies": {
     "@n-uf/doodl-notes": "workspace:*",
     "@types/node": "^22.15.0",
+    "@vitest/browser": "^3.2.7",
     "jsdom": "^26.1.0",
     "pako": "^3.0.3",
     "playwright": "^1.58.2",

@@ -25,3 +25,15 @@ button.live-person:hover{background:rgba(128,128,128,.14)}
 .live-person input.live-name:hover{border-color:var(--doodl-notes-line)}
 .live-note{flex:none;font-size:12px;color:var(--doodl-notes-quiet)}
 `;
+
+/** The others' pointers. `--c` is the person's colour; `rest`: they have not moved for a while; `glide`: from the last place to the next. */
+export const POINTER_CSS = `
+.live-pointer{position:absolute;left:0;top:0;will-change:transform}
+.live-pointer svg{display:block;width:24px;height:24px;margin:-2.5px 0 0 -2.5px;fill:var(--c);stroke:#fff;stroke-width:1.5;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3));overflow:visible}
+.live-pointer span{position:absolute;left:16px;top:18px;max-width:160px;padding:3px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:4px 10px 10px 10px;background:var(--c);color:#fff;font:600 12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.live-pointer i{position:absolute;left:-12px;top:-12px;width:28px;height:28px;border-radius:50%;border:2px solid var(--c);opacity:0}
+.live-pointer.rest span{opacity:0}
+.live-pointer.rest svg{opacity:.6}
+@media (prefers-reduced-motion:no-preference){.live-pointer.glide{transition:transform .08s linear}.live-pointer span,.live-pointer svg{transition:opacity .3s}.live-pointer i{animation:live-press .5s ease-out}}
+@keyframes live-press{from{opacity:.9;transform:scale(.3)}to{opacity:0;transform:scale(1.3)}}
+`;

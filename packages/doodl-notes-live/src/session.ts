@@ -5,13 +5,15 @@
  * every browser has all the notes and is connected to every other, so anyone can leave, the host too, and the rest go on.
  */
 
-import type { AddonHost, AddonPanel, Note, NotesChange, PagePlace } from "@n-uf/doodl-notes";
+import type { AddonHost, AddonPanel, Note, NotesChange } from "@n-uf/doodl-notes";
 import { forgetKeys, keepInvitation, keptInvitation, makeRoom, random, readInvite, recall, remember, rememberMove, saidByHost, saveName, savedName, signAs, writeInvite } from "./memory";
 import type { Invitation, Remembered, Signed } from "./memory";
 import { joinCard, sessionPanel, startCard } from "./panels";
 import type { PersonRow, SessionPanel, SessionView } from "./panels";
 import { PEOPLE_COLORS, cleanName, initials, isGuest, namesOf, pickColor, pickName, readPerson } from "./people";
 import type { Person } from "./people";
+import { openPointers } from "./pointers";
+import type { Place, Pointers } from "./pointers";
 import type { Connect, Room, RoomKey } from "./room";
 import { LIVE_CSS } from "./styles";
 import { createSync, readEntries, textOf } from "./sync";
@@ -37,7 +39,7 @@ const JOINED_MS = 500;
 const UNNAMED = { name: "Someone", color: PEOPLE_COLORS.length - 1 };
 /** The most people shown as discs on the button. */
 const MAX_DISCS = 4;
-/** A place from another browser is dropped over this length. (What it says, the overlay checks.) */
+/** A place from another browser is dropped over this length. (What it says, `pointers.ts` checks.) */
 const MAX_PLACE_CHARS = 2000;
 
 /** What goes between the browsers. Each message has one of these. */
@@ -47,7 +49,7 @@ interface Message {
   me?: Person;
   /** The host's word that this connection is theirs. */
   host?: Signed;
-  at?: PagePlace | null;
+  at?: Place | null;
   pressed?: boolean;
   /** They pressed Leave (and are not reloading). */
   bye?: true;
@@ -131,7 +133,8 @@ interface Session {
   met: boolean;
   told: Set<string>;
   /** Where the others point, by their connection, and how often they pressed there. */
-  points: Map<string, { at: PagePlace; presses: number }>;
+  points: Map<string, { at: Place; presses: number }>;
+  pointers: Pointers;
   unwatch: () => void;
 }
 
@@ -203,11 +206,11 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   }
 
   /** Where in the window this person points now. */
-  const whereIs = (of: Session, peer: string): { x: number; y: number } | undefined => (here(of) ? host.findPlace(of.points.get(peer)?.at) : undefined);
+  const whereIs = (of: Session, peer: string): { x: number; y: number } | undefined => (here(of) ? of.pointers.find(of.points.get(peer)?.at) : undefined);
 
   function draw(of: Session): void {
     const names = namesIn(of);
-    host.showPointers(
+    of.pointers.show(
       [...of.points].flatMap(([id, { at, presses }]) => {
         const person = of.people.get(id);
         return person && here(of) ? [{ id, at, presses, label: names.get(person)!, color: PEOPLE_COLORS[person.color]! }] : [];
@@ -218,7 +221,6 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
   function show(): void {
     if (!session) {
       const invite = invited();
-      host.showPointers([]);
       host.setButton({
         icon: "people",
         text: invite ? "Join live" : "Live",
@@ -693,6 +695,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       met: false,
       told: new Set(),
       points: new Map(),
+      pointers: openPointers(host, (at, pressed) => {
+        if (of.people.size && here(of)) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });
+      }),
       unwatch: () => undefined,
     };
     session = of;
@@ -701,9 +706,6 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     // copies that were kept for them.)
     else if (was?.me.host) for (const { id } of host.getNotes()) if (!of.sync.has(id) && !of.copies.has(id)) of.unsent.add(id);
     save(of);
-    const unwatchPointer = host.onPointer((at, pressed) => {
-      if (of.people.size && here(of)) send(of, { at: at ?? null, ...(pressed ? { pressed } : {}) });
-    });
     const turn = (): void => {
       of.me = { ...of.me, away: document.hidden };
       send(of, { me: of.me });
@@ -716,7 +718,7 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
     };
     window.addEventListener("beforeunload", last, true);
     of.unwatch = () => {
-      unwatchPointer();
+      of.pointers.close();
       document.removeEventListener("visibilitychange", turn);
       window.removeEventListener("beforeunload", last, true);
     };
