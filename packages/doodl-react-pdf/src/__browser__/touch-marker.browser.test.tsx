@@ -452,6 +452,24 @@ describe("The text marker and the eraser by touch on a PDF page", () => {
         for (const word of ["Alpha", "beta"]) expect(await under("gamma", word, -60)).toMatch(/^Alpha beta gamma?$/);
         for (const word of ["One", "two"]) expect(await under("three", word, -60)).toMatch(/^One two three?$/);
       });
+
+      it("the box scrolls during the drag: the lines are where they are now", async () => {
+        await mount("text-highlight", BOX, makePdf(2, { content: LINES }));
+        const [x, y] = letter("First line", 6);
+        const [, last] = letter("Last line", 0);
+        // beside the first line, then, the page 50 px up, where the last line was
+        await touch("touchStart", toViewport(x, y));
+        await touch("touchMove", toViewport(x + 10, y));
+        await touch("touchMove", toViewport(x + 150, y));
+        const below = toViewport(x + 10, last);
+        host!.scrollTop = 50;
+        await nextFrames(2);
+        await touch("touchMove", below);
+        await nextFrames(2);
+        const text = window.getSelection()!.toString().replace(/\s+/g, " ").trim();
+        await touch("touchEnd");
+        expect(text).toMatch(/^l?ine Last line$/);
+      });
     });
   }
 
