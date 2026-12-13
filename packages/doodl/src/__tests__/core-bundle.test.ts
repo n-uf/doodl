@@ -86,6 +86,13 @@ describe("a bundle that imports createCoreDoodl", () => {
     expect(core.text).toContain("doodl.state");
   });
 
+  it("with importJSONInto has the reader, and no part", async () => {
+    const { reader, ...parts } = CODE;
+    const opens = await bundle("createCoreDoodl", "importJSONInto");
+    expect(found(opens, reader)).toEqual(reader);
+    expect(found(opens, Object.values(parts).flat())).toEqual([]);
+  });
+
   it.each(["keyboardInput", "touchInput", "textHighlighter"] as const)(
     "with %s has that part's code and no other's",
     async (part) => {
