@@ -29,27 +29,13 @@ pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
 ```
 
 ```tsx
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Doodl, type DoodlRef } from "@n-uf/doodl-react";
 import type { DrawShape } from "@n-uf/doodl";
 
 export function Board() {
   const ref = useRef<DoodlRef>(null);
   const [shapes, setShapes] = useState<DrawShape[]>([]);
-
-  // 26.11.1 leaves the canvas buffer at 300x150, so size it on the instance. The ref
-  // holds the instance only after the first state change: nudge one, then retry.
-  useEffect(() => {
-    let frame = 0;
-    const size = () => {
-      const doodl = ref.current?.doodl;
-      if (doodl) return doodl.setDimensions(800, 500);
-      ref.current?.setStyle({});
-      frame = requestAnimationFrame(size);
-    };
-    size();
-    return () => cancelAnimationFrame(frame);
-  }, []);
 
   return (
     <div>
@@ -72,13 +58,13 @@ export function Board() {
 }
 ```
 
-`width` and `height` set the size of the canvas box in pixels. In 26.11.1 they don't size the drawing buffer, so the effect calls `setDimensions` on the instance. Without React, the same thing is `createDoodl(canvasElement)` from `@n-uf/doodl`, followed by `setDimensions`.
+`width` and `height` set the size of the canvas box in pixels, and, times the device pixel ratio, the size of the drawing buffer, at mount and whenever they change. Without them the component fills its parent and a resize observer keeps the buffer at the parent's size. Without React, the same thing is `createDoodl(canvasElement)` from `@n-uf/doodl`, followed by `setDimensions`.
 
 ## Tools and style
 
 The tool ids are `select`, `rect`, `ellipse`, `polygon`, `freehand`, `highlight`, `text`, `text-highlight` and `text-unhighlight`. The studio on the home page labels them SELECT, RECT, ELLIPSE, POLY, DRAW, TEXT, MARK and ERASE, on the keys V, R, O, P, F, T, M and U. The core's `highlight` tool (H) is a freehand highlighter.
 
-`setStyle` takes a partial style: `fill`, `fillOpacity`, `stroke`, `strokeWidth`, `strokeOpacity`, `strokeDash`, `blendMode` and a few more. The style applies to the next shape you draw. To restyle a shape that exists, call `updateShape(id, ...)` on `ref.current.doodl`, which is `null` until the first state change, so check it first.
+`setStyle` takes a partial style: `fill`, `fillOpacity`, `stroke`, `strokeWidth`, `strokeOpacity`, `strokeDash`, `blendMode` and a few more. The style applies to the next shape you draw. To restyle shapes that exist, call `updateShapes([{ id, updates }])` on `ref.current.doodl`: several shapes change as one undo step and the selection stays. `ref.current.doodl` is the core instance, and it is there from the parent's first `useEffect`.
 
 ## Undo, redo and selection
 
@@ -116,7 +102,7 @@ When doodl fits: you want shapes and text you can select and resize as well as a
 ## FAQ
 
 **Q: How do I add a drawing canvas to a React app?**
-A (54 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref, and call `setDimensions(800, 500)` on its instance, because 26.11.1 doesn't size the canvas buffer itself. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and a finger or a pen draws as the mouse does.
+A (46 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref. The props size the canvas and its drawing buffer. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and a finger or a pen draws as the mouse does.
 
 **Q: Does the doodl canvas work on touch screens?**
 A (52 words): Yes, since 26.12.0. A finger or a pen draws rectangles, ellipses, polygons, freehand lines and highlights as the mouse does, and moves and resizes a selection. Only the primary pointer counts, so a second finger draws nothing. With a drawing tool the page does not scroll under the finger; with Select it does.
