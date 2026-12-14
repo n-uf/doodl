@@ -587,7 +587,7 @@ describe("dragging", () => {
       expect(await page.locator(".stack").evaluate((element) => getComputedStyle(element).direction)).toBe("ltr");
       // The order of the controls is the same, left to right, and the dock is still at the bottom right.
       const xs = await page.evaluate(() =>
-        [".grip", ".launcher", ".notes-list", ".share", ".copy", ".handoff"].map((selector) => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(`.dock ${selector}`)!.getBoundingClientRect().left),
+        [".grip", ".launcher", ".notes-list", ".share", ".handoff", ".copy"].map((selector) => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(`.dock ${selector}`)!.getBoundingClientRect().left),
       );
       expect([...xs].sort((a, b) => a - b)).toEqual(xs);
       const rect = await box(bar(page));
@@ -623,7 +623,7 @@ describe("dragging", () => {
   });
 
   describe("the compact dock", () => {
-    it("has icons only, in order: the grip, Add note, the list with its count, Copy share link, Copy for agent, and the arrow; share and copy wait for a note", async () => {
+    it("has icons only, in order: the grip, Add note, the list with its count, Copy share link, the arrow and Copy for agent last; share and copy wait for a note", async () => {
       const { page, errors } = await open();
       const names = () =>
         page.evaluate(() =>
@@ -635,7 +635,7 @@ describe("dragging", () => {
       expect(await page.locator(".dock .share").isVisible()).toBe(false);
       expect(await page.locator(".dock .copy").isVisible()).toBe(false);
       await addNote(page, testid(page, "pricing-cta"), "Compact");
-      expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Show note text", "Copy share link", "Copy for agent", "More ways to share"]);
+      expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Show note text", "Copy share link", "More ways to share", "Copy for agent"]);
       // No text in any of them: icons, and the count's number (the key tip under the icon is a caption, hidden from a screen reader).
       expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => Array.from(e.childNodes).filter((node) => !(node as Element).classList?.contains("key")).map((node) => node.textContent).join("")))).toEqual(["", "", ""]);
       // Copy for agent is the copy icon and the word "AI", which a screen reader does not hear (the name is "Copy for agent").
