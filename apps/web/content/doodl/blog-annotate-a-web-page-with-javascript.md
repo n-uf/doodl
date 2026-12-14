@@ -406,7 +406,7 @@ A (50 words): Chrome and Edge 105, Safari 17.2 and Firefox 140, according to MDN
 A (56 words): Store one record per note: an id, the note's body, the page URL, and a selector list. For text use a quote selector with exact, prefix and suffix. For drawings use a CSS selector for an element plus coordinates as fractions of its box. Wrap the records with a version number so you can migrate them.
 
 **Q: Is there a JavaScript annotation library for drawing on a page?**
-A (55 words): Yes. doodl draws rectangles, ellipses, polygons, freehand lines and highlights on a canvas you lay over your content, and saves the marks as JSON. A mouse, a finger or a pen draws. In 26.12.0 it keeps marks at the pixel positions where they were drawn, and doesn't re-anchor them when the page reflows. Its API is not final.
+A (58 words): Yes. doodl draws rectangles, ellipses, polygons, freehand lines and highlights on a canvas you lay over your content, and saves the marks as JSON. A mouse, a finger or a pen draws. In 26.12.0 it keeps marks at the pixel positions where they were drawn, and doesn't re-anchor them when the page reflows. Its API is not final.
 
 ## CTA
 

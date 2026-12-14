@@ -90,10 +90,10 @@ doodl is young and still changing. Its API and the saved-drawing JSON are not fi
 A (43 words): Start with the three-step quickstart above: install `@n-uf/doodl` and `@n-uf/doodl-react`, mount `<Doodl />`, and call `exportJSON()`. For PDFs, read the guide on highlighting text in a PDF in React next, then the one on annotating with shapes. Both add `@n-uf/doodl-react-pdf`, `react-pdf` and `pdfjs-dist`.
 
 **Q: Which doodl package do I install?**
-A (59 words): For a canvas in React, install `@n-uf/doodl` and `@n-uf/doodl-react`. For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.296, or `react-pdf` 11 with `pdfjs-dist` 6. Without React, install only `@n-uf/doodl`. Add `@n-uf/doodl-go` only if you want the ready-made toolbar and style bar, as in the studio on the home page. All four packages share one version number, so install matching versions.
+A (53 words): For a canvas in React, install `@n-uf/doodl` and `@n-uf/doodl-react`. For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.296, or `react-pdf` 11 with `pdfjs-dist` 6. Without React, install only `@n-uf/doodl`. Add `@n-uf/doodl-go` only if you want the ready-made toolbar and style bar. All four packages share one version number, so install matching versions.
 
 **Q: Which React version does doodl need?**
-A (43 words): React 19. Every React package lists `react` and `react-dom` `^19` as peer dependencies. The PDF packages also list `react-pdf` `^10 || ^11` and `pdfjs-dist` `^5 || ^6`: use 10 with 5 or 11 with 6. The vanilla core needs no framework and has no dependencies, so it works wherever you can get a canvas element.
+A (55 words): React 19. Every React package lists `react` and `react-dom` `^19` as peer dependencies. The PDF packages also list `react-pdf` `^10 || ^11` and `pdfjs-dist` `^5 || ^6`: use 10 with 5 or 11 with 6. The vanilla core needs no framework and has no dependencies, so it works wherever you can get a canvas element.
 
 **Q: Where do I report a bug or read the source?**
 A (46 words): The source is on GitHub at n-uf/doodl, and issues go to the repository's issue tracker. Each package ships a CHANGELOG that lists behaviour changes first. Because doodl is young, include the exact version number (for example 26.12.0) in a report, since any release can change behaviour.
