@@ -65,6 +65,34 @@ describe("the key captions' switch in the settings", () => {
   });
 });
 
+describe("the dock folded to a strip, in the settings", () => {
+  it("reads min: true beside the rest", () => {
+    expect(loadSettings(fakeWindow({ initial: '{"min":true,"hint":true}' }).win)).toEqual({ min: true, hint: true });
+  });
+
+  it("counts any other value of min as not folded, and keeps the rest", () => {
+    for (const bad of ["false", '"yes"', "1", "null", "[]", "{}"]) {
+      expect(loadSettings(fakeWindow({ initial: `{"min":${bad},"hint":true}` }).win)).toEqual({ hint: true });
+    }
+  });
+
+  it("is written over the rest, and set to undefined is removed (the dock is back)", () => {
+    const { win, data } = fakeWindow({ initial: '{"hint":true}' });
+    expect(saveSettings(win, { min: true })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true, min: true });
+    expect(saveSettings(win, { min: undefined })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ hint: true });
+  });
+
+  it("keeps the place of the dock while it is folded", () => {
+    const dock = { corner: "bottom-right", dx: 40, dy: 120, up: true };
+    const { win, data } = fakeWindow({ initial: JSON.stringify({ dock }) });
+    saveSettings(win, { min: true });
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ dock, min: true });
+    expect(loadSettings(win)).toEqual({ dock, min: true });
+  });
+});
+
 describe("the dock's place with the flag that it stands up", () => {
   const place = { corner: "top-left" as const, dx: 16, dy: 40 };
 
