@@ -35,6 +35,7 @@ const PARTS = {
   close: [path("M5 5l10 10M15 5L5 15")],
   chevron: [path("M6 8l4 4 4-4")],
   more: [dot(5, 10, 1.3), dot(10, 10, 1.3), dot(15, 10, 1.3)],
+  strip: [path("M16 4v12M4 10h8M9 7l3 3-3 3")],
   trash: [path("M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10")],
   download: [path("M10 3v10M6 9l4 4 4-4M4 17h12")],
   import: [path("M10 13V3M6 7l4-4 4 4M4 17h12")],

@@ -430,6 +430,26 @@ describe("key tips", () => {
     expect(await live.page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).tips)).toBe(false);
   });
 
+  it("keeps every shortcut working with the captions hidden: the toggle key, the tool and colour keys, undo and Esc", async () => {
+    const { page, errors } = await open({ tipsOff: true });
+    const state = () => page.evaluate(() => (window as unknown as W).overlay!.state);
+    await page.keyboard.press("Alt+Shift+D");
+    await expect.poll(state).toBe("drawing");
+    await page.keyboard.press("o");
+    expect(await page.locator('.dock [data-tool="ellipse"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("3");
+    expect(await page.locator('.dock [data-color]').nth(2).getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("v");
+    expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("Escape");
+    await expect.poll(state).toBe("idle");
+    // Only the person's "Keyboard shortcuts" switch turns them off.
+    const off = await open({ tipsOff: true, keysOff: true });
+    await off.page.keyboard.press("Alt+Shift+D");
+    expect(await off.page.evaluate(() => (window as unknown as W).overlay!.state)).toBe("idle");
+    expect([errors, off.errors].flat()).toEqual([]);
+  });
+
   it("moves the focus with a tool or a colour chosen by key, but only from a tool button or a colour dot", async () => {
     const { page, errors } = await open();
     await startAdding(page);

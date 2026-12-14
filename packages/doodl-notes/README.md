@@ -221,9 +221,17 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
 4. Once there are notes, "Copy for agent" copies the brief to the clipboard (its icon is a check, beside "AI", for a moment, and a
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
-   "Download notes file (.json)", "Import notes…", "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
+   "Download notes file (.json)", "Import notes…", "Minimize to a strip" (see below), "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
    "Keyboard shortcuts", "Show shortcut keys" and "Dark mode" switches (the latter says "Dark mode on" or "Dark mode off" to a screen reader).
 5. "Import notes…" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
+
+**Minimize to a strip.** The menu's "Minimize to a strip" folds the idle dock to a thin strip (12 px wide, as high as the
+bar) flush against the side edge of the window that the dock's corner is on (a top or bottom corner too: its left or
+right edge), at the dock's height there, inside the page's own scrollbar. Its one button is named "Show notes": a click, or
+Enter or Space on it, shows the dock again where it was (a standing dock stands again). It is remembered per site as `min`.
+Every shortcut works as with the whole dock, with the same focus rules, and the toggle key starts adding with the whole
+adding bar; Done folds it again. The marks, texts and boxes on the page do not change, and the strip has no animation of its
+own. A first-contact hint waits until the dock is shown.
 
 The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or
 starting a note) hides it for good on that origin.
