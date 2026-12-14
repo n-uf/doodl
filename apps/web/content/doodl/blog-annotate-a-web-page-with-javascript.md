@@ -3,7 +3,7 @@
 - url: `/blog/annotate-a-web-page-with-javascript`
 - main keyword: annotate web page javascript (supporting, in body and headings: javascript annotation library, draw on a web page javascript, highlight text on a web page javascript)
 - plan: `reports/2026-12-04/doodl-site-annotation-demand.md`, section 8, row T1 (topic article, written before any product page)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-04), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-13), FAQPage
 - title: Annotate a web page with JavaScript: keep marks in place [56]
 - description: Annotate a web page with JavaScript so marks survive scroll, reflow and edits: text-quote anchors, a canvas overlay, the Highlight API, JSON. [141]
 - h1: Annotate a web page with JavaScript
@@ -422,4 +422,4 @@ pnpm add @n-uf/doodl@26.12.0
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-05
+updated: 2026-12-13

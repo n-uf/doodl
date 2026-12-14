@@ -120,4 +120,4 @@ pnpm add @n-uf/doodl@26.12.0
 - [React drawing canvas](/docs/react-drawing-canvas)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
-updated: 2026-12-12
+updated: 2026-12-13
