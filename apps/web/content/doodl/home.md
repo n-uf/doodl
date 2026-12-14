@@ -57,7 +57,7 @@ Since 26.11.0 the text highlight tool also works on plain HTML, not only on PDF 
 
 - `@n-uf/doodl`: the core. Shapes, rendering, hit-testing, transforms, history and JSON. No dependencies.
 - `@n-uf/doodl-react`: the `<Doodl />` component, the `useDoodl` hook and the page annotation layer. Needs React 19.
-- `@n-uf/doodl-react-pdf`: `PdfAnnotationViewer`, `usePdfAnnotations` and a PDF.js worker helper. Needs `react-pdf` 10 and `pdfjs-dist` 5.
+- `@n-uf/doodl-react-pdf`: `PdfAnnotationViewer`, `usePdfAnnotations` and a PDF.js worker helper. Needs `react-pdf` 10 with `pdfjs-dist` 5, or `react-pdf` 11 with `pdfjs-dist` 6.
 - `@n-uf/doodl-go`: the ready-made UI with toolbar, style bar, and PDF and TEXT modes. It runs the studio on this page.
 
 All four share one version, currently 26.12.0. Versions are dates (year.month.release), not semantic versions.
