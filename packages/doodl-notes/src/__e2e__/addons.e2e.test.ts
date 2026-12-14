@@ -410,7 +410,7 @@ for (const [name, width, dock] of [
     await page.waitForFunction(() => (window as any).overlay.state === "drawing");
     expect(await names(), "while adding").toEqual([]);
     expect(await page.locator(".dock .addons").isVisible()).toBe(false);
-    expect(await page.locator(".dock .addons").evaluate((group) => group.hidden)).toBe(true);
+    expect(await page.locator(".dock .addons").evaluate((group) => (group as HTMLElement).hidden)).toBe(true);
     expect(await page.locator(".dock").evaluate((bar) => bar.classList.contains("with-addons"))).toBe(false);
     expect(await page.locator(".stack .panel").count(), "the add-on's panel").toBe(1);
     expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.getAttribute("data-tool"))).not.toBeNull();

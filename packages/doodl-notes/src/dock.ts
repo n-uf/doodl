@@ -21,6 +21,13 @@
  *   still on) there are no captions: the tooltips name the keys ("Box (B)", "Done (Esc)", "Undo (⌘Z)") and the line above
  *   the bar says "Esc to finish" again. The bar is 56 px high whether they show or not (see `KEY_TIPS` in
  *   `overlay-css.ts`);
+ * - minimized (the menu's "Minimize to a strip", remembered per site as `min`): while idle the bar is folded to a strip, 12 px
+ *   wide and as high as the bar, flush against the side edge of the corner it is in (a top or bottom corner too: the
+ *   left or the right edge) and at the bar's height there, inside the window's own scrollbar. One button, "Show notes",
+ *   fills it; pressing it (Enter and Space too) shows the bar again, where it was (the place and the turn are kept).
+ *   Adding shows the whole adding bar, by the toggle key as always, and Done folds it again, as it was before. The keys
+ *   work as with the whole idle bar (they never looked at the bar), the marks, labels and boxes on the page are not
+ *   touched, and a standing bar folds flat (and stands again when shown). No animation of its own;
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
@@ -90,6 +97,8 @@ export interface DockHandlers {
   tool(tool: AddTool): void;
   color(color: string): void;
   dismissHint(): void;
+  /** The strip a minimized dock folds to was pressed: show the dock again. */
+  show(): void;
 }
 
 /** What the bar shows. */
@@ -140,6 +149,10 @@ export interface Dock {
   readonly list: HTMLButtonElement;
   readonly handoff: HTMLButtonElement;
   readonly more: HTMLButtonElement;
+  /** The button of the strip a minimized dock folds to (shown only then). */
+  readonly strip: HTMLButtonElement;
+  /** Fold the idle dock to a strip at its side edge, or show it again; the adding bar is always whole. */
+  setMinimized(on: boolean): void;
   update(view: DockView): void;
   /** The add-ons' buttons (see `addons.ts`). */
   setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
@@ -270,14 +283,27 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let ownNotes = 0;
   /** The adding bar is the one shown (the tail is for the idle bar only). */
   let addingNow = false;
+  /** The person minimized the dock; it is folded to the strip while it is idle (the adding bar is whole whatever this says). */
+  let minimized = false;
+  const folded = (): boolean => minimized && !addingNow;
   /** The tail shows in the idle bar, when there is an add-on's button or a note to copy; `with-addons` lets an add-on's room wrap it to a second row. */
   const paintTail = (): void => {
     addons.hidden = addingNow || (addonCount === 0 && ownNotes === 0);
-    bar.classList.toggle("with-addons", addonCount > 0 && !addingNow);
+    bar.classList.toggle("with-addons", addonCount > 0 && !addingNow && !folded());
+  };
+  /** The bar is a strip, or whole. */
+  const paintFold = (): void => {
+    bar.classList.toggle("min", folded());
+    strip.hidden = !folded();
+    paintTail();
   };
 
   const grip = gripFor(doc, "Move the notes bar", true);
-  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, addons);
+  // Minimized, the idle bar is a strip at the side edge: its parts are hidden and this one button fills it (hidden otherwise).
+  const strip = button("strip", "Show notes", [], handlers.show);
+  strip.title = "Show notes";
+  strip.hidden = true;
+  const bar = el<HTMLDivElement>(doc, "div", { className: "dock" }, grip, idle, adding, addons, strip);
   bar.setAttribute("role", "toolbar");
 
   const tip = el<HTMLDivElement>(doc, "div", { className: "tip", hidden: true });
@@ -382,7 +408,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
   /** Stand the bar up or lay it down by `spot.up` and the room; the toolbar's `aria-orientation` follows. */
   const orient = (): void => {
-    upright = standsUp();
+    // (A strip is flat: the person's choice to stand the bar up is kept, and it stands again when the bar is shown.)
+    upright = !folded() && standsUp();
     bar.classList.toggle("up", upright);
     bar.setAttribute("aria-orientation", upright ? "vertical" : "horizontal");
     fit();
@@ -407,7 +434,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   /** Put the bar, and the column of panels that goes with it, at `spot`. */
   function apply(): void {
     // (The spot is the person's; what is drawn is kept on the screen, so a window that is small for a while does not move it for good.)
-    const shown = isHome(spot) ? spot : kept(spot);
+    // (A strip is flush against the side edge of the corner the bar is in, at the bar's height there.)
+    const placed = isHome(spot) ? spot : kept(spot);
+    const shown = folded() ? { ...placed, dx: 0 } : placed;
     const { top, left } = sides(shown);
     const px = (n: number): string => `${n}px`;
     Object.assign(bar.style, { top: top ? px(shown.dy) : "auto", bottom: top ? "auto" : px(shown.dy), left: left ? px(shown.dx) : "auto", right: left ? "auto" : px(shown.dx) });
@@ -579,6 +608,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     list,
     handoff,
     more,
+    strip,
+    setMinimized(on) {
+      if (on === minimized) return;
+      minimized = on;
+      paintFold();
+      // (No animation: the strip and the bar are one element, so it is the same for reduced motion.)
+      reclamp();
+    },
     update(view) {
       const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright };
       writing = view.busy;
@@ -595,7 +632,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       share.hidden = handoff.hidden = copy.hidden = view.own === 0;
       ownNotes = view.own;
       addingNow = view.adding;
-      paintTail();
+      paintFold();
       more.hidden = view.own > 0;
       for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
       for (const made of tools) {

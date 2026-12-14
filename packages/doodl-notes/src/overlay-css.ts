@@ -166,6 +166,24 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
 .dock.no-keys .group button:not(.swatch){height:36px}
 .dock.up.no-keys{height:auto}`;
 
+/**
+ * The dock minimized (`.dock.min`, set by dock.ts while the person folded it and it is idle): the bar is a strip, 12 px
+ * wide and as high as the idle bar, flush against the window's side edge (dock.ts puts it there, by the corner the bar is
+ * in; the viewport's edge is inside the page's own scrollbar, so that stays reachable), rounded on its inner side, in the
+ * bar's colours and shadow. Every part of the bar is hidden but one button (`.strip`), which fills it and draws a short
+ * quiet line, darker on hover. It has no animation of its own. Written after the rules above, at the same weight, so it
+ * wins over the narrow-window and key-tip rules.
+ */
+const MINI = `.dock.min{width:12px;height:44px;min-height:0;padding:0;gap:0;overflow:hidden;cursor:default;border-right-width:0;border-radius:12px 0 0 12px}
+.dock.min[data-side="left"]{border-left-width:0;border-right-width:1px;border-radius:0 12px 12px 0}
+.dock.min>:not(.strip){display:none}
+@media not all and (hover:none) and (pointer:coarse){.dock.min{height:56px}}
+.dock .strip{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border-radius:inherit;background:transparent}
+.dock .strip::after{content:"";width:3px;height:22px;border-radius:2px;background:var(--doodl-notes-quiet)}
+.dock .strip:hover{background:rgba(128,128,128,.2)}
+.dock .strip:hover::after{background:var(--doodl-notes-fg)}
+.dock .strip:focus-visible{outline-offset:-3px}`;
+
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
@@ -236,6 +254,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--doodl-notes-ring),0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
 ${KEY_TIPS}
 ${UPRIGHT}
+${MINI}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
 .hint button{padding:6px 12px}

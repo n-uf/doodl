@@ -288,6 +288,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let keysOn = !siteKeysOff && settings.keys !== false;
   /** "Show shortcut keys" (the menu's switch): the keys are written under the dock's icons. On unless the person turned it off; it matters only while the shortcuts are on. */
   let tipsOn = settings.tips !== false;
+  /** The idle dock is folded to a strip at the side edge (the menu's "Minimize to a strip"); remembered per site. Adding shows the whole bar, and Done folds it again. */
+  let minOn = settings.min === true;
   let hintSeen = settings.hint === true;
   /** "Show note text" (the dock's switch): the notes' comments are shown on the page. Off until the person turns it on; remembered per site. */
   let textOn = settings.text === true;
@@ -529,6 +531,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       tool: (next) => pickTool(next),
       color: (value) => pickColor(value),
       dismissHint: () => markHintSeen(),
+      show: () => showDock(),
     },
     {
       home: { corner: asCorner(options.position) ?? "bottom-right", dx: 16, dy: 16 },
@@ -539,6 +542,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     },
   );
   const { launcher, list: notesButton } = dock;
+  dock.setMinimized(minOn);
   /** What a note's box keeps clear of: the list of notes while it is open, and the bar while it stands (it covers a column of the window's edge). */
   const keepClear = (): DOMRect | undefined => {
     const rects = [listPanel?.rect(), dock.bar.classList.contains("up") && !dock.bar.hidden ? dock.bar.getBoundingClientRect() : undefined].filter((rect): rect is DOMRect => rect !== undefined);
@@ -701,7 +705,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     });
     dock.tip.hidden = hidden || !dock.tip.textContent;
     // First contact: a page with no notes, in a browser that has not seen the hint yet.
-    dock.hint.hidden = hidden || hintSeen || adding || state !== "idle" || total > 0 || menu !== undefined;
+    dock.hint.hidden = hidden || hintSeen || adding || state !== "idle" || total > 0 || menu !== undefined || minOn;
     sharedBar.hidden = !shared || (state !== "idle" && state !== "viewing");
     // (Undo and redo keys need the key listener while there is a step, with no toggle key too.)
     syncKeys();
@@ -1436,9 +1440,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // The focus goes back to where the view was opened from (the badge, the list button), or to the next of these that is shown.
     // (Not when the focus is in the list already: a note was deleted there, and the list has put it on the next row.)
     const inList = focusInList();
-    if (wasViewing && !inList) [opener, notesButton, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    if (wasViewing && !inList) [opener, notesButton, launcher, dock.strip].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
     // After adding: to what had it before the session (or, when that is gone, the Add note button).
-    else if (wasAdding && !inList) [returnFocus, launcher].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    else if (wasAdding && !inList) [returnFocus, launcher, dock.strip].find((e) => e?.isConnected && e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
     if (wasAdding) returnFocus = undefined;
   }
 
@@ -1629,6 +1633,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       );
     }
     items.push({ label: "Import notes…", icon: "import", name: "import-notes", run: () => openImport() });
+    items.push({ label: "Minimize to a strip", icon: "strip", name: "minimize", title: "Fold the dock to a thin strip at the side of the window", run: () => minimize() });
     items.push(...addons.menu().map((item) => ({ icon: "plus" as const, ...item, name: "addon" })));
     if (notes.length) items.push({ label: "Delete all notes…", icon: "trash", name: "delete-all", run: () => removeAll() });
     items.push({
@@ -1673,7 +1678,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     menu.destroy();
     menu = undefined;
     setState(state);
-    if (focus) [notes.length ? dock.handoff : dock.more].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    if (focus) [notes.length ? dock.handoff : dock.more, dock.strip].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
   }
 
   /** The person's switch for the keyboard shortcuts (the site's own `keys: false` wins over it). */
@@ -1691,6 +1696,28 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   /** "Show shortcut keys" has no keys to show while the shortcuts are off (the site's choice, or the person's): greyed out, with the reason. */
   function tipsGate(): { disabled: boolean; note?: string } {
     return keysOn ? { disabled: false } : { disabled: true, note: siteKeysOff ? "Turned off by this site" : "Needs keyboard shortcuts" };
+  }
+
+  /** Fold the idle dock to a strip at the side edge of its corner: the menu closed first, so the strip takes the focus its opener had. */
+  function minimize(): void {
+    if (unmounted || minOn) return;
+    minOn = true;
+    saveSettings(win, { min: true });
+    dock.setMinimized(true);
+    syncDock();
+    announce("Notes minimized to a strip");
+    dock.strip.focus({ preventScroll: true });
+  }
+
+  /** The strip was pressed: the dock is whole again where it was, and Add note has the focus. */
+  function showDock(): void {
+    if (unmounted || !minOn) return;
+    minOn = false;
+    saveSettings(win, { min: undefined });
+    dock.setMinimized(false);
+    syncDock();
+    announce("Notes shown");
+    launcher.focus({ preventScroll: true });
   }
 
   /** The person's switch for the key captions under the dock's icons (only the dock's: a note box's "esc to close" stays). */
