@@ -5,7 +5,9 @@
  * Done) do it, each checking its own fit to the window, so the bar never jumps when adding starts and ends; the
  * panels open beside it, towards the middle of the page, inside the window; the place is remembered with the flag
  * (a place stored before it reads flat); Home, Enter and a double click on the grip put it back flat in its default
- * corner; the arrow keys on the grip follow the same rule; `aria-orientation` follows the form. See
+ * corner; the arrow keys on the grip follow the same rule; `aria-orientation` follows the form; and the idle dock folds
+ * to a strip at the side edge of its corner (from the menu), is shown again where it was, keeps every shortcut, and
+ * leaves the page's marks and scrollbar alone. See
  * `vitest.e2e.config.ts` for how to run it.
  */
 import { chromium } from "playwright";
@@ -946,6 +948,197 @@ describe("the dock stands upright at a side edge", () => {
     expect(menu.right).toBeLessThanOrEqual(b.x);
     expect(menu.x).toBeGreaterThanOrEqual(0);
     expect(errors).toEqual([]);
+  });
+
+  // ── Minimized to a strip ──
+  /** Fold the idle dock from its menu ("Minimize to a strip"). */
+  async function minimize(page: Page): Promise<void> {
+    await page.locator(".dock .more:visible, .dock .handoff:visible").first().click();
+    await page.locator(".menu .minimize").click();
+    await page.waitForSelector(".dock.min");
+    await settled(page);
+  }
+  const noteCount = (page: Page) => page.evaluate(() => (window as unknown as { overlay: { getDocument(): { notes: unknown[] } } }).overlay.getDocument().notes.length);
+  const activeClass = (page: Page) => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? null);
+  const isStrip = (page: Page) => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.classList.contains("min"));
+
+  it("folds to a strip from the menu, flush at the window's edge inside a page scrollbar, and shows the dock again where it was", async () => {
+    const { page, errors } = await open({ scrollbar: 15, stored: { dock: { corner: "bottom-right", dx: 40, dy: 60 } } });
+    await addNote(page);
+    const [before, vp, notes] = [await bar(page), await viewport(page), await page.locator(".notes .note").count()];
+    expect(before.right).toBeCloseTo(vp.width - 40, 0);
+    await minimize(page);
+    const strip = await bar(page);
+    // A thin strip (8 to 12 px) as high as the bar, against the edge of the page (left of its scrollbar), at the bar's height.
+    expect(strip.width).toBeGreaterThanOrEqual(8);
+    expect(strip.width).toBeLessThanOrEqual(12);
+    near(strip.height, 56);
+    near(strip.right, vp.width, 0.5);
+    near(strip.bottom, vp.height - 60, 0.5);
+    expect(await page.locator(".dock .launcher").isVisible()).toBe(false);
+    expect(await page.locator(".dock .grip").isVisible()).toBe(false);
+    expect(await page.locator(".dock .copy").isVisible()).toBe(false);
+    const button = page.locator(".dock .strip");
+    expect(await button.isVisible()).toBe(true);
+    expect(await button.getAttribute("aria-label")).toBe("Show notes");
+    expect(await button.getAttribute("title")).toBe("Show notes");
+    expect(await page.getByRole("button", { name: "Show notes" }).count()).toBe(1);
+    expect(await activeClass(page)).toBe("strip");
+    expect(await page.locator(".sr[role=status]").textContent()).toBe("Notes minimized to a strip");
+    // Remembered, with the place kept; the marks on the page do not change.
+    expect(await stored(page)).toMatchObject({ min: true, dock: { corner: "bottom-right", dx: 40, dy: 60 } });
+    expect(await page.locator(".notes .note").count()).toBe(notes);
+    expect(notes).toBeGreaterThan(0);
+    // The page's own scrollbar stays reachable: the strip does not cover it.
+    expect(strip.right).toBeLessThanOrEqual(vp.width + 0.5);
+
+    await button.click();
+    expect(await isStrip(page)).toBe(false);
+    const after = await bar(page);
+    near(after.x, before.x);
+    near(after.y, before.y);
+    near(after.width, before.width);
+    expect(await activeClass(page)).toContain("launcher");
+    expect((await stored(page)).min).toBeUndefined();
+    expect((await stored(page)).dock).toEqual({ corner: "bottom-right", dx: 40, dy: 60 });
+    expect(await page.locator(".sr[role=status]").textContent()).toBe("Notes shown");
+    expect(errors).toEqual([]);
+  });
+
+  it("stays a strip when the page is loaded again, and Enter or Space on it shows the dock", async () => {
+    const { page, errors } = await open({ stored: { min: true } });
+    expect(await isStrip(page)).toBe(true);
+    for (const key of ["Enter", "Space"]) {
+      await page.locator(".dock .strip").focus();
+      await page.keyboard.press(key);
+      expect(await isStrip(page), key).toBe(false);
+      expect(await page.locator(".dock .launcher").isVisible(), key).toBe(true);
+      await minimize(page);
+      await page.reload();
+      await page.waitForFunction(() => (window as W).overlay !== undefined);
+      expect(await isStrip(page), `${key}: after a reload`).toBe(true);
+      expect((await stored(page)).min).toBe(true);
+    }
+    // The hint of first contact waits for the dock.
+    const first = await open({ stored: { hint: false, min: true } });
+    expect(await first.page.locator(".hint").isVisible()).toBe(false);
+    await first.page.locator(".dock .strip").click();
+    expect(await first.page.locator(".hint").isVisible()).toBe(true);
+    expect([errors, first.errors].flat()).toEqual([]);
+  });
+
+  for (const [corner, dx, dy] of [
+    ["top-left", 16, 120],
+    ["top-right", 16, 120],
+    ["bottom-left", 16, 120],
+    ["bottom-right", 16, 120],
+    ["bottom-right", 200, 50],
+  ] as const) {
+    for (const up of [false, true]) {
+      it(`goes to the ${corner.endsWith("left") ? "left" : "right"} edge, at the dock's height, for a dock in the ${corner} corner (${dx} px, ${dy} px${up ? ", standing" : ""})`, async () => {
+        const dock = { corner, dx, dy, ...(up ? { up } : {}) };
+        const { page, errors } = await open({ stored: { dock, min: true } });
+        const [vp, strip] = [await viewport(page), await bar(page)];
+        expect(await isStrip(page)).toBe(true);
+        expect(await form(page)).toMatchObject({ up: false });
+        expect(strip.width).toBeLessThanOrEqual(12);
+        if (corner.endsWith("left")) near(strip.x, 0, 0.5);
+        else near(strip.right, vp.width, 0.5);
+        if (corner.startsWith("top")) near(strip.y, dy, 0.5);
+        else near(strip.bottom, vp.height - dy, 0.5);
+        // Shown again, it is where it was: lying, or standing again.
+        await page.locator(".dock .strip").click();
+        expect(await form(page)).toMatchObject({ up });
+        const back = await bar(page);
+        if (!up) near(corner.endsWith("left") ? back.x : vp.width - back.right, dx, 0.5);
+        expect((await stored(page)).dock).toEqual(dock);
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+
+  it("every shortcut works while it is a strip: the toggle key from the page and from the strip, the tool keys, Esc, and undo by the same focus rule as the whole dock", async () => {
+    const { page, errors } = await open({ stored: { min: true }, platform: "Linux x86_64" });
+    // The toggle key with the focus on the page: adding starts with the whole adding bar.
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await isStrip(page)).toBe(false);
+    expect(await page.locator(".dock .done").isVisible()).toBe(true);
+    expect(await page.locator(".dock .strip").isVisible()).toBe(false);
+    // A tool key, as always.
+    await page.keyboard.press("b");
+    expect(await page.locator('.dock [data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("p");
+    expect(await page.locator('.dock [data-tool="freehand"]').getAttribute("aria-pressed")).toBe("true");
+    // Esc ends the session: back to the strip, as it was before.
+    await page.keyboard.press("Escape");
+    await waitState(page, "idle");
+    await settled(page);
+    expect(await isStrip(page)).toBe(true);
+    expect((await stored(page)).min).toBe(true);
+    // The toggle key with the focus on the strip itself; Done folds it again, and the focus is on the strip.
+    await page.locator(".dock .strip").focus();
+    await page.keyboard.press("Alt+Shift+D");
+    await waitState(page, "drawing");
+    expect(await isStrip(page)).toBe(false);
+    await page.locator(".dock .done").click();
+    await waitState(page, "idle");
+    await settled(page);
+    expect(await isStrip(page)).toBe(true);
+    expect(await activeClass(page)).toBe("strip");
+    // A note drawn from the strip with the keys alone, then undo: only with the focus inside the overlay, as at rest.
+    await addNote(page);
+    expect(await isStrip(page)).toBe(true);
+    expect(await noteCount(page)).toBe(1);
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Control+z");
+    expect(await noteCount(page), "the focus on the page").toBe(1);
+    await page.locator(".dock .strip").focus();
+    await page.keyboard.press("Control+z");
+    expect(await noteCount(page), "the focus on the strip").toBe(0);
+    await page.keyboard.press("Control+Shift+z");
+    expect(await noteCount(page)).toBe(1);
+    expect(await isStrip(page)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the shortcuts of the person's switch: with them off the strip has no toggle key, and the strip still shows the dock", async () => {
+    const { page, errors } = await open({ stored: { min: true, keys: false } });
+    await page.keyboard.press("Alt+Shift+D");
+    expect(await isStrip(page)).toBe(true);
+    await page.locator(".dock .strip").click();
+    await page.locator(".dock .launcher").click();
+    await waitState(page, "drawing");
+    await page.keyboard.press("b");
+    expect(await page.locator('.dock [data-tool="rect"]').getAttribute("aria-pressed")).not.toBe("true");
+    expect(errors).toEqual([]);
+  });
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`is drawn in the dock's colours, and its line reads at 3:1 (${scheme})`, async () => {
+      const { page, errors } = await open({ scheme, stored: { min: true } });
+      const look = await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        const [dock, strip] = [root.querySelector(".dock")!, root.querySelector(".strip")!];
+        return { back: getComputedStyle(dock).backgroundColor, line: getComputedStyle(strip, "::after").backgroundColor, border: getComputedStyle(dock).borderTopColor };
+      });
+      expect(contrast(look.line, look.back)).toBeGreaterThanOrEqual(3);
+      expect(look.back).toBe(scheme === "dark" ? "rgb(30, 32, 36)" : "rgb(255, 255, 255)");
+      const whole = await open({ scheme });
+      expect(await whole.page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!).backgroundColor)).toBe(look.back);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("has no animation of its own: nothing runs when it folds or is shown, with reduced motion or not", async () => {
+    for (const reducedMotion of [true, false]) {
+      const { page, errors } = await open({ reducedMotion });
+      await minimize(page);
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getAnimations().length), `folded, reduced ${reducedMotion}`).toBe(0);
+      await page.locator(".dock .strip").click();
+      expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getAnimations().length), `shown, reduced ${reducedMotion}`).toBe(0);
+      expect(errors).toEqual([]);
+    }
   });
 
   // ── Touch ──
