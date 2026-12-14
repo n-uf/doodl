@@ -3,7 +3,7 @@
 - url: `/blog/annotate-a-web-page-with-javascript`
 - main keyword: annotate web page javascript (supporting, in body and headings: javascript annotation library, draw on a web page javascript, highlight text on a web page javascript)
 - plan: `reports/2026-12-04/doodl-site-annotation-demand.md`, section 8, row T1 (topic article, written before any product page)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-13), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
 - title: Annotate a web page with JavaScript: keep marks in place [56]
 - description: Annotate a web page with JavaScript so marks survive scroll, reflow and edits: text-quote anchors, a canvas overlay, the Highlight API, JSON. [141]
 - h1: Annotate a web page with JavaScript
@@ -387,7 +387,7 @@ For the saved format field by field, see [Save a canvas drawing as JSON](/docs/d
 | Allowed properties, `background-image` ignored | MDN, `::highlight()`, `https://developer.mozilla.org/en-US/docs/Web/CSS/::highlight` | 2026-12-04 |
 | Chrome and Edge 105, Firefox 140, Safari 17.2 | MDN browser compatibility data, `api/Highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
 | Firefox `text-decoration` from 146, `text-shadow` from 149 | MDN browser compatibility data, `css/selectors/highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
-| doodl API, text highlight on plain HTML since 26.11.0, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react`: README, CHANGELOG and `.d.ts` of the November release (read 2026-12-04), and the README and CHANGELOG of 26.12.0 at the `v26.12.0` tag (read 2026-12-13) | 2026-12-04, 2026-12-13 |
+| doodl API, text highlight on plain HTML since 26.11.0, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react`: README, CHANGELOG and `.d.ts` of the November release (read 2026-12-04), and the README and CHANGELOG of 26.12.0 at the `v26.12.0` tag (read 2026-12-14) | 2026-12-04, 2026-12-14 |
 
 All code on this page ran in headless Chromium 159 on a small HTML fixture: the overlay at device pixel ratios 1 and 2, the doodl example with a real mouse drag. The TypeScript snippets type-check in strict mode against the definitions of the November release.
 
@@ -422,4 +422,4 @@ pnpm add @n-uf/doodl@26.12.0
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-13
+updated: 2026-12-14

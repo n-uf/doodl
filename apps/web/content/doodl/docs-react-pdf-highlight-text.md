@@ -2,7 +2,7 @@
 
 - url: `/docs/react-pdf-highlight-text`
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-13), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
 - description: Highlight text in a PDF in React with doodl: select with a mouse, finger or pen, read the marked words back, erase, and save the highlights as JSON. [148]
 - h1: React PDF highlight text: select, mark, export
@@ -178,4 +178,4 @@ pnpm add @n-uf/doodl-react-pdf@26.12.0 @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-13
+updated: 2026-12-14
