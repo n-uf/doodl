@@ -8,7 +8,7 @@
 - description: React PDF annotation with doodl: draw rectangles, ellipses, polygons and freehand lines over PDF pages, highlight text and save the marks as JSON. [146]
 - h1: React PDF annotation: shapes, highlights and JSON
 
-> Demo slot above the fold: studio in PDF mode with rect, ellipse, polygon, freehand and MARK tools (no text tool: it has no editor on PDF pages in 26.11.1), and a JSON panel showing the export. Snippet directly under the demo.
+> Demo slot above the fold: studio in PDF mode with rect, ellipse, polygon, freehand and MARK tools (the text tool has an inline editor on PDF pages since 26.12.0), and a JSON panel showing the export. Snippet directly under the demo.
 
 ## Intro
 
@@ -17,7 +17,7 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 ## Key takeaways
 
 - `PdfAnnotationViewer` takes a `tool`, a `style` and per-page `annotations`; `usePdfAnnotations` holds the state and exports it as JSON.
-- Tools: select, rect, ellipse, polygon, freehand, text-highlight.
+- Tools: select, rect, ellipse, polygon, freehand, text, text-highlight.
 - Marks are an overlay saved as JSON in page units (PDF points). doodl never modifies the PDF file.
 - Needs React 19, `react-pdf` 10 and `pdfjs-dist` 5. The API and the JSON are not final.
 
@@ -41,7 +41,7 @@ import { PdfAnnotationViewer } from "@n-uf/doodl-react-pdf/components";
 import { usePdfAnnotations } from "@n-uf/doodl-react-pdf/hooks";
 import type { DrawTool, ShapeStyle } from "@n-uf/doodl";
 
-const TOOLS: DrawTool[] = ["select", "rect", "ellipse", "polygon", "freehand", "text-highlight"];
+const TOOLS: DrawTool[] = ["select", "rect", "ellipse", "polygon", "freehand", "text", "text-highlight"];
 
 export function Annotator() {
   const { annotations, setPageAnnotations, exportAnnotations } = usePdfAnnotations();
@@ -79,6 +79,7 @@ export function Annotator() {
 | ellipse | O | `ellipse` | stores the words under it |
 | polygon | P | `polygon` | click points, close the shape |
 | freehand | F | `freehand` | stores the words under it |
+| text | T | `text` | a click opens an inline editor; Enter commits, Escape cancels; set the font with `textStyle` |
 | text-highlight | M | `text-highlight` | stores `rects` and the selected text |
 
 "Stores the words under it" means that, with a text layer attached, the shape's `text` field holds the whole words the mark covers (26.11.1). [Highlight text in a PDF in React](/docs/react-pdf-highlight-text) explains the rules.
@@ -116,8 +117,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 ## Limits
 
 - doodl does not write marks into the PDF file. A marked-up document is the original PDF plus your JSON, so if you need an annotated PDF to send to someone, another tool has to do that step.
-- In 26.11.1 the text tool has no editor on PDF pages, so text notes work on the canvas but not on PDF pages.
-- In 26.11.1, `createDoodl` and `<Doodl />` don't draw on touch out of the box.
+- A finger or a pen draws like the mouse, but only the primary pointer: a second finger draws nothing. With a drawing tool the page does not scroll under the finger. With Select it does, except over a selected mark or its handles.
 - The viewer places its drawing canvas over each page with the Tailwind classes `relative`, `absolute` and `inset-0`. Without Tailwind, define those three classes, or the marks land below the page.
 - The saved JSON may change between releases. Pin an exact version.
 
@@ -127,7 +127,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 A (56 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5.4.296, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
 
 **Q: Which annotation shapes does doodl support?**
-A (51 words): Rectangle, ellipse, polygon, freehand lines and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.11.1, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
+A (55 words): Rectangle, ellipse, polygon, freehand lines, text notes and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.12.0, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
 
 **Q: Where are the annotations stored?**
 A (54 words): Wherever you put them. doodl gives you a JSON string per document, grouped by page, and does not store anything itself. Keep it in a database, `localStorage` or a file next to the PDF. The marks are not written into the PDF file, so a viewer that ignores your JSON shows the plain PDF.

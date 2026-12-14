@@ -28,7 +28,7 @@ pnpm add @n-uf/doodl @n-uf/doodl-react react react-dom
 
 In 26.11.1 the React components position their canvases with three Tailwind utility classes: `relative`, `absolute` and `inset-0`. If your app doesn't use Tailwind, define those three classes yourself. Without them, the PDF overlay renders below the page instead of on it.
 
-**2. Mount a canvas.** `<Doodl />` renders a canvas with the tools attached. Drawing starts on mouse down.
+**2. Mount a canvas.** `<Doodl />` renders a canvas with the tools attached. Drawing starts on a mouse press or when a finger or a pen touches the canvas.
 
 ```tsx
 import { useEffect, useRef } from "react";
