@@ -1,6 +1,6 @@
 /**
  * The dock's menu: the ways to hand notes over (download the brief, copy a link, download the notes file), import,
- * delete all, and the switches for the keyboard shortcuts and dark mode. A `menu` with `menuitem`s (and `menuitemcheckbox`es);
+ * delete all, and the switches for the keyboard shortcuts, their captions and dark mode. A `menu` with `menuitem`s (and `menuitemcheckbox`es);
  * ↑ ↓ Home End move through it, Enter and Space act, Esc (read by the overlay) closes it. The listener sits on the
  * menu itself, inside the overlay's shadow root, so it works with the shortcuts turned off.
  */
@@ -29,6 +29,8 @@ export interface MenuItem {
 export interface Menu {
   /** Update a switch item after it changed. */
   setChecked(name: string, checked: boolean): void;
+  /** Grey an item out (with `note` saying why) or bring it back, after what it depends on changed. */
+  setDisabled(name: string, disabled: boolean, note?: string): void;
   destroy(): void;
 }
 
@@ -43,7 +45,7 @@ export function openMenu(options: { doc: Document; root: ParentNode; label: stri
     if (item.disabled) button.setAttribute("aria-disabled", "true");
     if (item.separated) button.classList.add("sep");
     button.onclick = () => {
-      if (!item.disabled) item.run();
+      if (button.getAttribute("aria-disabled") !== "true") item.run();
     };
     return button;
   });
@@ -66,6 +68,14 @@ export function openMenu(options: { doc: Document; root: ParentNode; label: stri
   return {
     setChecked(name, checked) {
       menu.querySelector(`.${name}`)?.setAttribute("aria-checked", String(checked));
+    },
+    setDisabled(name, disabled, note) {
+      const item = menu.querySelector(`.${name}`);
+      if (!item) return;
+      if (disabled) item.setAttribute("aria-disabled", "true");
+      else item.removeAttribute("aria-disabled");
+      item.querySelector("small.muted")?.remove();
+      if (disabled && note) item.append(el(doc, "small", { className: "muted", textContent: note }));
     },
     destroy: () => menu.remove(),
   };
