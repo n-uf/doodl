@@ -413,7 +413,7 @@ A (54 words): Yes. doodl draws rectangles, ellipses, polygons, freehand lines an
 Install the core and try the text highlight on your own page. Pin the version: the API and the saved JSON are not final. The [doodl documentation](/docs) has the rest.
 
 ```bash
-pnpm add @n-uf/doodl@26.11.1
+pnpm add @n-uf/doodl@26.12.0
 ```
 
 ## Related

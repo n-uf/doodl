@@ -59,7 +59,7 @@ Since 26.11.0 the text highlight tool also works on plain HTML, not only on PDF 
 - `@n-uf/doodl-react-pdf`: `PdfAnnotationViewer`, `usePdfAnnotations` and a PDF.js worker helper. Needs `react-pdf` 10 and `pdfjs-dist` 5.
 - `@n-uf/doodl-go`: the ready-made UI with toolbar, style bar, and PDF and TEXT modes. It runs the studio on this page.
 
-All four share one version, currently 26.11.1. Versions are dates (year.month.release), not semantic versions.
+All four share one version, currently 26.12.0. Versions are dates (year.month.release), not semantic versions.
 
 ## Install
 
@@ -109,7 +109,7 @@ A (51 words): No. Marks are shapes stored as JSON in page coordinates and drawn 
 Install `@n-uf/doodl` from npm, pin the exact version, and start with the [documentation](/docs). Source and issues are on [GitHub](https://github.com/n-uf/doodl).
 
 ```bash
-pnpm add @n-uf/doodl@26.11.1
+pnpm add @n-uf/doodl@26.12.0
 ```
 
 ## Related

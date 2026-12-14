@@ -18,7 +18,7 @@ const STRUCTURED_DATA = {
       name: "doodl",
       description: HOME_DESCRIPTION,
       license: "https://github.com/n-uf/doodl/blob/main/LICENSE",
-      version: "26.11.1",
+      version: "26.12.0",
       url: `${SITE_URL}/`,
       codeRepository: "https://github.com/n-uf/doodl",
       programmingLanguage: "TypeScript",
