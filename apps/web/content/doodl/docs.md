@@ -73,7 +73,7 @@ For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.2
 
 ## Versions and the changelog
 
-Versions follow the calendar (YY.M.R): 26.12.0 is the first release of December 2026, after 26.11.1. They are not semantic versions, so a release can change the API or the JSON format. Read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade.
+Versions follow the calendar (YY.M.R): 26.12.0 is the first release of December 2026, after the last one of November. They are not semantic versions, so a release can change the API or the JSON format. Read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade.
 
 What changed recently:
 
