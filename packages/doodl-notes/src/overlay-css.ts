@@ -18,7 +18,7 @@
  *   font are set !important too, or the reset would win over them.);
  * - the `@media print` rule comes after the display rule, so it wins at equal weight;
  * - `.dock` is the bar, by default at the bottom right (a `.grip`, then `.group`s of square icon buttons: `.launcher`,
- *   `.notes-list` with its `.count` and `.warn` dot, `.share`, the `.split` of `.copy` and `.handoff`, `.more`; while
+ *   `.notes-list` with its `.count` and `.warn` dot, `.share`, `.handoff`, `.more`, and in the `.addons` group at the end the add-ons' buttons and `.copy`; while
  *   adding the `.tool`s, the `.swatch`es and `.done`); `.grip` is the handle of the dock and of each box, `.head` a box's header,
  *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. Those, the list, the import panel and the toast are in `.stack`, one column 8 px above the dock (the toast on top), so none covers another; `--doodl-notes-ring` is the 1 px ring of a colour dot (it brings the yellow to 3:1 on the light dock);
  * - `.notes`: the layer sets the width to the page's own scroll width, so notes
@@ -127,8 +127,9 @@ const KEY_TIPS = `.dock .key{display:none}
  *   kept (`.keys` is on the bar only while they are on). The idle bar has one tip, the toggle key under "+", on every
  *   platform, so its column is as narrow as an icon (a key wider than that, "Alt+Shift+D", widens it); "esc"
  *   is under Done;
- * - the AI + arrow split button stands up too: the copy button above its arrow, joined (the arrow points to the middle of
- *   the page, where the menu opens: `data-side`), the count badge and the amber dot stay on the list button;
+ * - the arrow (▾) is a button of its own and points to the middle of the page, where the menu opens (`data-side`), the
+ *   count badge and the amber dot stay on the list button, and Copy for agent (the AI button) ends the column, below the
+ *   add-ons' buttons;
  * - the colour dots are one column, a dot lined up with the centre of an icon above it;
  * - an add-on's button with an icon is the icon alone (its name is in the tooltip); one with only a text keeps it, and
  *   people's discs are a column, with the text under them.
@@ -150,9 +151,7 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
 .dock.up.keys .swatch{margin-left:10px}
 .dock.up.keys .done,.dock.up.keys .launcher{margin-bottom:16px}
 }
-.dock.up .split{flex-direction:column;align-items:stretch;width:36px}
-.dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0;border-radius:8px 8px 0 0}
-.dock.up .split .handoff{width:36px;height:24px;border-radius:0 0 8px 8px}
+.dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
 .dock.up .more svg{transform:rotate(90deg)}
@@ -209,15 +208,10 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock button,.menu button,.hint button{border:0;border-radius:8px;font-weight:600}
 .dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
 .dock .quiet{color:var(--doodl-notes-fg)}
-.split{display:flex}
-.split .copy{border-radius:8px 0 0 8px}
-.dock .launcher,.dock .notes-list,.dock .show-text,.dock .share,.dock .more{width:36px;padding:0}
+.dock .launcher,.dock .notes-list,.dock .show-text,.dock .share,.dock .handoff,.dock .more{width:36px;padding:0}
 .dock .show-text[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
-.split{align-items:center}
-.split .copy,.split .handoff{height:34px}
-.dock .copy{gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+.dock .copy{height:34px;gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .copy:hover{background:color-mix(in srgb,var(--doodl-notes-ai-bg) 85%,var(--doodl-notes-ai-fg))}
-.split .handoff{width:32px;padding:0;border-radius:0 8px 8px 0}
 .count{position:absolute;right:1px;bottom:1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);font:700 10px/15px system-ui,sans-serif;text-align:center}
 .warn{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--doodl-notes-warn);box-shadow:0 0 0 2px var(--doodl-notes-bg)}
 .dock .tool{width:36px;padding:0;background:transparent;color:var(--doodl-notes-fg)}
