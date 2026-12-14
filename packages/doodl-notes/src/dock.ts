@@ -8,7 +8,9 @@
  *   icon: they do the same thing) and `[▾]` for the rest (replaced by `⋯` when there are no notes), then the add-ons'
  *   buttons, and last of all Copy for agent (the copy icon and "AI" on a tint, so it stands out as the hand-off
  *   without competing with the filled +; a check and "AI" for a moment after a click). It is the end of the bar, in the
- *   flat and the upright form alike, and so the last stop of the Tab order;
+ *   flat and the upright form alike, and so the last stop of the Tab order. The add-ons' buttons are for this idle bar
+ *   only: the adding bar never shows them (an add-on's panel and what it shows on the page stay as they are), and they
+ *   come back, in their place, when adding ends;
  * - "Show note text" (`[T]`, a switch with `aria-pressed`, off until the person turns it on; remembered per site) follows the
  *   list, for as long as there are notes: the comments are shown on the page beside the marks (see `note-label.ts`);
  * - key tips: while the shortcuts are on and so is the menu's "Show shortcut keys" (and the device has a pointer), the key
@@ -261,15 +263,17 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   colors.setAttribute("aria-label", "Colour");
   const adding = el<HTMLDivElement>(doc, "div", { className: "group adding" }, ...tools, rule(), colors, rule(), history[1].undo, history[1].redo, done);
 
-  // The tail of the bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
-  // replaced as they change, `copy` stays at the end).
+  // The tail of the idle bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
+  // replaced as they change, `copy` stays at the end). The adding bar has none of it.
   const addons = el<HTMLDivElement>(doc, "div", { className: "group addons", hidden: true }, copy);
   let addonCount = 0;
   let ownNotes = 0;
-  /** The tail shows when there is an add-on's button or a note to copy; `with-addons` lets an add-on's room wrap it to a second row. */
+  /** The adding bar is the one shown (the tail is for the idle bar only). */
+  let addingNow = false;
+  /** The tail shows in the idle bar, when there is an add-on's button or a note to copy; `with-addons` lets an add-on's room wrap it to a second row. */
   const paintTail = (): void => {
-    addons.hidden = addonCount === 0 && ownNotes === 0;
-    bar.classList.toggle("with-addons", addonCount > 0);
+    addons.hidden = addingNow || (addonCount === 0 && ownNotes === 0);
+    bar.classList.toggle("with-addons", addonCount > 0 && !addingNow);
   };
 
   const grip = gripFor(doc, "Move the notes bar", true);
@@ -590,6 +594,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // Sharing and copying need the person's own notes.
       share.hidden = handoff.hidden = copy.hidden = view.own === 0;
       ownNotes = view.own;
+      addingNow = view.adding;
       paintTail();
       more.hidden = view.own > 0;
       for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));

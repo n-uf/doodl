@@ -31,7 +31,7 @@ Dependencies point one way: an add-on knows the base's types, and the base never
 | | |
 | --- | --- |
 | Notes | `getNotes`, `onNotes` (what changed), `applyNotes((notes) => ({ put, remove }))` (put in, take out: see below), `path`, `onPath` |
-| Place in the dock | `setButton` (one button: an icon, a text or both, or small discs for people), `setMenu` (items in the menu) |
+| Place in the dock | `setButton` (one button: an icon, a text or both, or small discs for people; it stands in the idle dock only, between the arrow and Copy for agent, which ends the bar, and the adding bar never shows it), `setMenu` (items in the menu) |
 | A panel | `openPanel({ title, content, styles })` (one at a time, above the dock; the base draws the frame, moves it, and handles Esc and the focus) |
 | Over the page | `showOverPage(content, styles)`: a layer as large as the window, below the overlay's own boxes and bars. Presses go through it, and neither the focus nor a screen reader gets in, so it is for what helps and is not needed: a pointer, a guide line, a "look here" ring |
 | Talking | `notify` (the message line), `copy` |
