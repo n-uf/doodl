@@ -12,15 +12,15 @@
 
 ## Intro
 
-A React drawing canvas with doodl is the `<Doodl />` component from `@n-uf/doodl-react`: a canvas element with freehand, rectangle, ellipse, polygon and text tools, a style, undo and redo, and JSON export. It is a drawing component for marking things up, not a whiteboard, and it takes mouse input only in 26.11.1.
+A React drawing canvas with doodl is the `<Doodl />` component from `@n-uf/doodl-react`: a canvas element with freehand, rectangle, ellipse, polygon and text tools, a style, undo and redo, and JSON export. It is a drawing component for marking things up, not a whiteboard, and a mouse, a finger or a pen draws on it.
 
 ## Key takeaways
 
 - `<Doodl width height />` gives you a canvas with nine tool ids, undo and redo, and a ref API (`setTool`, `setStyle`, `undo`, `redo`, `exportJSON`).
 - The drawing is a list of shapes you can select, move, resize and delete, saved as JSON.
-- 26.11.1 takes mouse input only, so there is no touch drawing.
-- doodl 26.11.1 has no image export; drawings save as JSON.
-- For a plain pen with touch input and PNG or SVG export, react-sketch-canvas fits better. The table below has dated facts.
+- A mouse, a finger or a pen draws since 26.12.0. Only the primary pointer counts, so a second finger draws nothing.
+- doodl 26.12.0 has no image export; drawings save as JSON.
+- For a plain pen with PNG or SVG export, react-sketch-canvas fits better. The table below has dated facts.
 
 ## A drawing canvas in React
 
@@ -96,18 +96,17 @@ Facts below come from each project's own npm page or GitHub README, `checked: 20
 |---|---|---|---|
 | Draws with | canvas element | SVG | canvas element |
 | Tools | select, rect, ellipse, polygon, freehand, text | pen and eraser | brush |
-| Input | mouse (touch drawing not supported in the core) | mouse, touch and graphic tablets (README) | not stated in the README read |
+| Input | mouse, finger and pen (26.12.0 changelog) | mouse, touch and graphic tablets (README) | not stated in the README read |
 | Undo and redo | yes | yes | yes |
 | Save and export | JSON (`exportJSON`); no image export | PNG or JPEG data URL, SVG, paths you can reload | save data string, data URL |
 | Licence | PolyForm Perimeter 1.0.1 (source-available) | MIT | MIT |
 | Weekly downloads (2 Dec 2026) | 34 | 62,093 | 44,916 |
-| Latest npm release | 26.11.1, 13 Nov 2026 | 8.0.0, 27 May 2026 | 1.2.1, 8 Nov 2021 |
+| Latest release | 26.12.0, 14 Dec 2026 (changelog) | 8.0.0, 27 May 2026 | 1.2.1, 8 Nov 2021 |
 | Stability | README: API and JSON not final | not stated | repository archived on GitHub |
 | checked | 2026-12-04 | 2026-12-04 | 2026-12-04 |
 
 When not to choose doodl:
 
-- You need touch or pen drawing. react-sketch-canvas says it accepts them; doodl 26.11.1 does not draw on touch.
 - You need a PNG or SVG of the drawing. react-sketch-canvas exports both.
 - You want a stable API. doodl's README says its API is not final and recommends Excalidraw for a stable canvas.
 - You are building a product that competes with doodl. The PolyForm Perimeter licence forbids it.
@@ -117,16 +116,16 @@ When doodl fits: you want shapes and text you can select and resize as well as a
 ## FAQ
 
 **Q: How do I add a drawing canvas to a React app?**
-A (49 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref, and call `setDimensions(800, 500)` on its instance, because 26.11.1 doesn't size the canvas buffer itself. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and touch drawing is not supported yet.
+A (54 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref, and call `setDimensions(800, 500)` on its instance, because 26.11.1 doesn't size the canvas buffer itself. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and a finger or a pen draws as the mouse does.
 
 **Q: Does the doodl canvas work on touch screens?**
-A (53 words): Not for drawing in 26.11.1. `createDoodl` and `<Doodl />` don't draw on touch out of the box. If you need touch or pen input today, react-sketch-canvas says it accepts mouse, touch and graphic tablets, which makes it the safer choice for phones and tablets. Try it on a real device before you commit.
+A (52 words): Yes, since 26.12.0. A finger or a pen draws rectangles, ellipses, polygons, freehand lines and highlights as the mouse does, and moves and resizes a selection. Only the primary pointer counts, so a second finger draws nothing. With a drawing tool the page does not scroll under the finger; with Select it does.
 
 **Q: How many undo steps does it keep?**
 A (48 words): Fifty by default. When the limit is reached, the oldest step drops off. `onHistoryChange` reports whether undo and redo are available, so you can enable and disable your buttons. Clearing the canvas and deleting the selected shapes are history steps too, so a mistaken clear can be undone.
 
 **Q: Can I export the drawing as an image?**
-A (47 words): No. doodl 26.11.1 has no image export; drawings save as JSON. That JSON is a list of shapes with coordinates and styles, which doodl loads back onto the canvas. If you need a PNG or SVG file of the drawing, react-sketch-canvas has `exportImage` and `exportSvg` built in.
+A (47 words): No. doodl 26.12.0 has no image export; drawings save as JSON. That JSON is a list of shapes with coordinates and styles, which doodl loads back onto the canvas. If you need a PNG or SVG file of the drawing, react-sketch-canvas has `exportImage` and `exportSvg` built in.
 
 ## CTA
 

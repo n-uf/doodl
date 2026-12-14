@@ -24,7 +24,7 @@ Every row comes from the project's own pages, `checked: 2026-12-04`. Weekly down
 
 | Library | Licence | Writes marks into the PDF file | Shapes | Text highlight | Weekly downloads | Maintenance and API signals | checked |
 |---|---|---|---|---|---|---|---|
-| doodl (`@n-uf/doodl-react-pdf`) | PolyForm Perimeter 1.0.1 (source-available) | No, marks are JSON | rectangle, ellipse, polygon, freehand (text notes only on the canvas in 26.11.1) | Yes, on PDF.js text layers and plain HTML | 35 | 26.11.1 on 13 Nov 2026; README: API and JSON not final | 2026-12-04 |
+| doodl (`@n-uf/doodl-react-pdf`) | PolyForm Perimeter 1.0.1 (source-available) | No, marks are JSON | rectangle, ellipse, polygon, freehand, text notes (26.12.0 changelog) | Yes, on PDF.js text layers and plain HTML | 35 | 26.12.0 on 14 Dec 2026; README: API and JSON not final | 2026-12-04 (downloads), 2026-12-13 (rest of the row) |
 | react-pdf-highlighter | MIT | Not stated | Area (rectangle) highlights and image highlights | Yes | 89,204 | npm `latest` 8.0.0-rc.0 (14 Sep 2024); last GitHub push 22 Nov 2024 | 2026-12-04 |
 | react-pdf-highlighter-extended | MIT | Not stated | Rectangular highlights | Yes | 15,339 | 8.1.0 (5 Jul 2024); last GitHub push 22 Nov 2024 | 2026-12-04 |
 | react-pdf-highlighter-plus | MIT | Yes: README says "Export your annotated PDF with all highlights embedded" | Rectangles, circles, arrows, freehand, freetext notes, images and signatures | Yes | 3,762 | 1.3.1 (5 Jul 2026); first release Dec 2025 | 2026-12-04 |
@@ -50,7 +50,6 @@ If you want a JavaScript annotation library with no framework, the options here 
 - You need the marks written into the PDF file, for example to email a marked-up PDF. Look at react-pdf-highlighter-plus or Apryse WebViewer, which both say they do this.
 - You need a full PDF reader with forms, signatures and page tools. doodl draws marks over a page. The reader is `react-pdf`, plus a find bar and zoom controls from `@n-uf/doodl-react-pdf`. The rest is yours to build.
 - You need a stable API today. doodl's version numbers are dates, and its README says any release may break things.
-- You need touch drawing. The doodl core in 26.11.1 handles mouse input only.
 - You need an OSI-approved licence, or a commercial contract with support. doodl's PolyForm Perimeter terms allow any use except providing a competing product, and it is not an open source licence.
 - You need whiteboards, diagrams or an infinite canvas. For a stable drawing canvas, doodl's README recommends Excalidraw.
 
