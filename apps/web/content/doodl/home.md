@@ -16,6 +16,7 @@ doodl is a React annotation library with a vanilla TypeScript core. You draw sha
 ## Key takeaways
 
 - Tools: rectangle, ellipse, polygon, freehand and text notes on the canvas, and text highlighting over PDF.js text layers or plain HTML.
+- A mouse, a finger or a pen draws the shapes and marks the text, on a canvas and on PDF pages.
 - Marks are saved as JSON. doodl never writes them into the PDF file.
 - Highlight or box any part of a page, and doodl reads the text underneath, ready to copy. It needs a text layer, so a scanned page gives no text.
 - The core (`@n-uf/doodl`) has no dependencies. The React packages need React 19, and the PDF ones also need `react-pdf` and `pdfjs-dist`.
@@ -85,7 +86,7 @@ doodl.setDimensions(800, 500);
 
 ## How doodl compares
 
-doodl is one of several ways to annotate PDFs in React, and it doesn't fit every job. For a stable drawing canvas, the doodl README itself recommends Excalidraw. If you need the marks written into the PDF file, or touch drawing, look at the other libraries in [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries), which also says when not to pick doodl.
+doodl is one of several ways to annotate PDFs in React, and it doesn't fit every job. For a stable drawing canvas, the doodl README itself recommends Excalidraw. If you need the marks written into the PDF file, look at the other libraries in [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries), which also says when not to pick doodl.
 
 ## FAQ
 

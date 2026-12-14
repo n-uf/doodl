@@ -4,14 +4,14 @@
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
 - jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
-- description: Highlight text in a PDF in React with doodl: select with the mouse, read the marked words back, erase, and save the highlights as JSON. [135]
+- description: Highlight text in a PDF in React with doodl: select with a mouse, finger or pen, read the marked words back, erase, and save the highlights as JSON. [149]
 - h1: React PDF highlight text: select, mark, export
 
 > Demo slot above the fold: studio in PDF mode on the sample PDF, tools MARK (text-highlight) and ERASE (text-unhighlight), with a live list of the words under each mark next to it. Snippet goes directly under the demo.
 
 ## Intro
 
-For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/doodl-react-pdf`: set `tool="text-highlight"`, select text with the mouse, and read the highlights back as JSON. Each highlight keeps its rectangles and the text it covers. They're saved per page in the page's own units, so zooming doesn't move them.
+For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/doodl-react-pdf`: set `tool="text-highlight"`, select text with a mouse, a finger or a pen, and read the highlights back as JSON. Each highlight keeps its rectangles and the text it covers. They're saved per page in the page's own units, so zooming doesn't move them.
 
 ## Key takeaways
 
@@ -108,6 +108,10 @@ Text highlights keep character-precise extraction: select half a word and you ge
 
 If you want the text without writing code, the doodl studio does the same read for you: draw or select a mark on a PDF page and the "Text under the selection" card shows the words under it, with a Copy button.
 
+## Mark text with a finger or a pen
+
+Since 26.12.0 a finger or a pen drag across the text makes the same highlight a mouse drag makes, and the eraser works the same way. Only the primary pointer counts, so a second finger does nothing. While a text tool is active the text layer takes the touch, so the drag does not scroll the page; with Select or any other tool the page scrolls over the text as before. On a PDF page the mark keeps the last character of a line, even a narrow one such as a full stop.
+
 ## Erase part of a highlight
 
 The `text-unhighlight` tool (ERASE in the studio, key U) is a highlighter in reverse. Drag over highlighted text and the highlight goes away under your drag: a fully covered highlight is deleted, a partly covered one is trimmed, and erasing the middle of one splits it in two. Undo brings it back.
@@ -167,7 +171,7 @@ The studio's TEXT mode is built this way. For PDF-style text layers doodl checks
 ## FAQ
 
 **Q: How do I highlight selected text in React?**
-A (46 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<Doodl withTextLayer />` with your own content for plain HTML. Select text with the mouse and doodl stores a highlight with the covered text and its rectangles. Read them from `onAnnotationsChange` or `onShapesChange`, and export them as JSON.
+A (46 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<Doodl withTextLayer />` with your own content for plain HTML. Select text with a mouse, a finger or a pen and doodl stores a highlight with the covered text and its rectangles. Read them from `onAnnotationsChange` or `onShapesChange`, and export them as JSON.
 
 **Q: Can I get the highlighted text as a string?**
 A (49 words): Yes. A text highlight stores the selected string in its `text` field. Rectangle, ellipse, polygon and freehand marks store the whole words under them in the same field when a text layer is attached. Read it with `getAllShapesFlat()` from `usePdfAnnotations`, or from the shapes passed to your change callback.

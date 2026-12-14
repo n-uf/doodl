@@ -82,7 +82,7 @@ export default function DemoPdf(): ReactElement {
         }}
       />
       <div className="ds-demo-body">
-        <div ref={stageRef} className="ds-demo-pages" role="group" aria-label="Sample PDF, page 1. Drawing needs a mouse; touch drawing is not supported in 26.11.1.">
+        <div ref={stageRef} className="ds-demo-pages" role="group" aria-label="Sample PDF, page 1. Draw or mark text with a mouse, a finger or a pen.">
           {box && (
             <PdfDocument
               file={FILE}

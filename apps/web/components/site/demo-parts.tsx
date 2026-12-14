@@ -220,7 +220,7 @@ export function DoodlBoard({ onState, className }: { onState?: (json: string) =>
         onRedo={() => doodlRef.current?.redo()}
         onClear={() => doodlRef.current?.clear()}
       />
-      <div ref={stageRef} className="ds-demo-stage ds-demo-paper" role="group" aria-label="Drawing area. Drawing needs a mouse; touch drawing is not supported in 26.11.1.">
+      <div ref={stageRef} className="ds-demo-stage ds-demo-paper" role="group" aria-label="Drawing area. Draw with a mouse, a finger or a pen.">
         {box && (
           <Doodl
             ref={doodlRef}
