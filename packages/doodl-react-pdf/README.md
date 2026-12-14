@@ -18,13 +18,13 @@ PDF annotation components and hooks for React.
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
-The versions are the pair the published 26.11.1 supports (`pdfjs-dist` 5.4.296 is the one `react-pdf` 10.2 to 10.5 pin;
+The versions are the pair 26.11.1 supports (`pdfjs-dist` 5.4.296 is the one `react-pdf` 10.2 to 10.5 pin;
 5.6.83 up to 6.2.107 are in a security advisory). Without them `react-pdf` 11 with `pdfjs-dist` 6 is installed, which 26.11.1
-does not support: `npm` says nothing and `pnpm` prints a peer warning. The next release also takes `react-pdf` 11 with
-`pdfjs-dist` 6, so then `react-pdf pdfjs-dist` with no versions is right.
+does not support: `npm` says nothing and `pnpm` prints a peer warning. 26.12.0 also takes `react-pdf` 11 with
+`pdfjs-dist` 6, so with it `react-pdf pdfjs-dist` with no versions is right.
 
-From the next release two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with
-`pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6; the published 26.11.1 takes only the first.
+From 26.12.0 two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with
+`pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6; 26.11.1 takes only the first.
 The peer ranges also accept versions inside the advisory, so use `pdfjs-dist` 6.2.108 or newer, or
 5.4.296. Install the same `pdfjs-dist` that your `react-pdf` pins (with
 pnpm, an `overrides` entry keeps one copy), as the worker version has to match the API version.
@@ -186,7 +186,7 @@ not give you the legacy one. We have not tried this setup.
 
 Safari reads only `-webkit-user-select` until it supports unprefixed
 `user-select` (macOS Safari 27.3 per MDN, checked 2026-12-07; MDN lists only the
-prefixed property for iOS). In the next release the text
+prefixed property for iOS). From 26.12.0 the text
 marker sets `-webkit-user-select: text` on its container while it is enabled,
 and puts back the value the container had before when it is disabled. A host
 needs to do nothing.
