@@ -4,7 +4,7 @@
 - main keyword: react pdf highlight text (variants in body: react pdf highlight, highlight selected text react)
 - jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: React PDF highlight text: select, mark, export [46]
-- description: Highlight text in a PDF in React with doodl: select with a mouse, finger or pen, read the marked words back, erase, and save the highlights as JSON. [149]
+- description: Highlight text in a PDF in React with doodl: select with a mouse, finger or pen, read the marked words back, erase, and save the highlights as JSON. [148]
 - h1: React PDF highlight text: select, mark, export
 
 > Demo slot above the fold: studio in PDF mode on the sample PDF, tools MARK (text-highlight) and ERASE (text-unhighlight), with a live list of the words under each mark next to it. Snippet goes directly under the demo.
@@ -153,7 +153,7 @@ The studio's TEXT mode is built this way. For PDF-style text layers doodl checks
 ## FAQ
 
 **Q: How do I highlight selected text in React?**
-A (46 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<Doodl withTextLayer />` with your own content for plain HTML. Select text with a mouse, a finger or a pen and doodl stores a highlight with the covered text and its rectangles. Read them from `onAnnotationsChange` or `onShapesChange`, and export them as JSON.
+A (51 words): Render `PdfAnnotationViewer` with `tool="text-highlight"` for a PDF, or `<Doodl withTextLayer />` with your own content for plain HTML. Select text with a mouse, a finger or a pen and doodl stores a highlight with the covered text and its rectangles. Read them from `onAnnotationsChange` or `onShapesChange`, and export them as JSON.
 
 **Q: Can I get the highlighted text as a string?**
 A (49 words): Yes. A text highlight stores the selected string in its `text` field. Rectangle, ellipse, polygon and freehand marks store the whole words under them in the same field when a text layer is attached. Read it with `getAllShapesFlat()` from `usePdfAnnotations`, or from the shapes passed to your change callback.
