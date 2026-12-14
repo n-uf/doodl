@@ -133,7 +133,7 @@ A (47 words): No. doodl 26.11.1 has no image export; drawings save as JSON. That
 Install the two packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react react-dom
+pnpm add @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react react-dom
 ```
 
 ## Related

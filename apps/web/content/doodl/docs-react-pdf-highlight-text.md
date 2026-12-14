@@ -183,7 +183,7 @@ A (51 words): Only if the scan has a text layer. Text highlighting selects text 
 Install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.11.1 @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.0 @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 ## Related

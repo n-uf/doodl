@@ -4,16 +4,16 @@
 - main keyword: doodl documentation
 - jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-12), FAQPage
 - title: doodl documentation: React annotation and drawing guides [56]
-- description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate with shapes and save marks as JSON. For 26.11.1. [147]
+- description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate with shapes and save marks as JSON. For 26.12.0. [147]
 - h1: doodl documentation
 
 ## Intro
 
-The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and save the result as JSON. Everything here was checked against `@n-uf/doodl` 26.11.1, published on 13 November 2026. The API is not final.
+The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and save the result as JSON. Everything here was checked against `@n-uf/doodl` 26.12.0, published on 14 December 2026. The API is not final.
 
 ## Key takeaways
 
-- Four packages share one version (26.11.1): the core, React bindings, React with PDF, and a ready-made UI.
+- Four packages share one version (26.12.0): the core, React bindings, React with PDF, and a ready-made UI.
 - The quickstart below gets a canvas on screen and saved in three steps. The guides take it from there.
 - Pin an exact version. Versions are dates, and any release may break things, including saved drawings.
 - The licence is PolyForm Perimeter 1.0.1: source-available, not open source.
@@ -85,7 +85,7 @@ For PDFs, add `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5.4.296, 
 
 ## Versions and the changelog
 
-Versions follow the calendar (YY.M.R): 26.11.1 is the second release of November 2026, after 26.11.0. They are not semantic versions, so a release can change the API or the JSON format. Read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade.
+Versions follow the calendar (YY.M.R): 26.12.0 is the first release of December 2026, after 26.11.1. They are not semantic versions, so a release can change the API or the JSON format. Read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade.
 
 What changed recently:
 
@@ -108,14 +108,14 @@ A (54 words): For a canvas in React, install `@n-uf/doodl` and `@n-uf/doodl-reac
 A (43 words): React 19. Every React package lists `react` and `react-dom` `^19` as peer dependencies. The PDF packages also list `react-pdf` `^10` and `pdfjs-dist` `^5`. The vanilla core needs no framework and has no dependencies, so it works wherever you can get a canvas element.
 
 **Q: Where do I report a bug or read the source?**
-A (46 words): The source is on GitHub at n-uf/doodl, and issues go to the repository's issue tracker. Each package ships a CHANGELOG that lists behaviour changes first. Because doodl is young, include the exact version number (for example 26.11.1) in a report, since any release can change behaviour.
+A (46 words): The source is on GitHub at n-uf/doodl, and issues go to the repository's issue tracker. Each package ships a CHANGELOG that lists behaviour changes first. Because doodl is young, include the exact version number (for example 26.12.0) in a report, since any release can change behaviour.
 
 ## CTA
 
 Install with an exact version and work through the quickstart. Source and issues: [github.com/n-uf/doodl](https://github.com/n-uf/doodl).
 
 ```bash
-pnpm add @n-uf/doodl@26.11.1 @n-uf/doodl-react@26.11.1 react react-dom
+pnpm add @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react react-dom
 ```
 
 ## Related
