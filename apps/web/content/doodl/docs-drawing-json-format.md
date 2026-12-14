@@ -190,7 +190,7 @@ A (46 words): `deserializeState` throws a `StateError`: "Invalid JSON" when the 
 Install the core and try the round trip. Pin the version, since the format is not final.
 
 ```bash
-pnpm add @n-uf/doodl@26.11.1
+pnpm add @n-uf/doodl@26.12.0
 ```
 
 ## Related
