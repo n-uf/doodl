@@ -82,7 +82,7 @@ export function Annotator() {
 | text | T | `text` | a click opens an inline editor; Enter commits, Escape cancels; set the font with `textStyle` |
 | text-highlight | M | `text-highlight` | stores `rects` and the selected text |
 
-"Stores the words under it" means that, with a text layer attached, the shape's `text` field holds the whole words the mark covers (26.11.1). [Highlight text in a PDF in React](/docs/react-pdf-highlight-text) explains the rules.
+"Stores the words under it" means that, with a text layer attached, the shape's `text` field holds the whole words the mark covers. [Highlight text in a PDF in React](/docs/react-pdf-highlight-text) explains the rules.
 
 doodl draws the marks. The interface around the page, such as a toolbar and a list of marks, is yours to build. n-uf's kavun guide shows one way to lay out [the panels](https://n-uf.com/kavun/react-pdf-viewer-annotations/).
 
