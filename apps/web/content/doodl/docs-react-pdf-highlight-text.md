@@ -125,29 +125,11 @@ The `text-unhighlight` tool (ERASE in the studio, key U) is a highlighter in rev
 The same tool works without a PDF. Since 26.11.0, `<Doodl />` from `@n-uf/doodl-react` accepts your own markup as the text layer:
 
 ```tsx
-import { useEffect, useRef } from "react";
-import { Doodl, type DoodlRef } from "@n-uf/doodl-react";
+import { Doodl } from "@n-uf/doodl-react";
 
 export function Memo() {
-  const ref = useRef<DoodlRef>(null);
-
-  // 26.11.1 leaves the canvas buffer at 300x150, so size it on the instance. The ref
-  // holds the instance only after the first state change: nudge one, then retry.
-  useEffect(() => {
-    let frame = 0;
-    const size = () => {
-      const doodl = ref.current?.doodl;
-      if (doodl) return doodl.setDimensions(640, 360);
-      ref.current?.setStyle({});
-      frame = requestAnimationFrame(size);
-    };
-    size();
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
   return (
     <Doodl
-      ref={ref}
       width={640}
       height={360}
       initialTool="text-highlight"

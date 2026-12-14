@@ -118,7 +118,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 
 - doodl does not write marks into the PDF file. A marked-up document is the original PDF plus your JSON, so if you need an annotated PDF to send to someone, another tool has to do that step.
 - A finger or a pen draws like the mouse, but only the primary pointer: a second finger draws nothing. With a drawing tool the page does not scroll under the finger. With Select it does, except over a selected mark or its handles.
-- The viewer places its drawing canvas over each page with the Tailwind classes `relative`, `absolute` and `inset-0`. Without Tailwind, define those three classes, or the marks land below the page.
+- The viewer places its drawing canvas over each page with inline styles, so it needs no Tailwind. Before 26.12.0 it used the Tailwind classes `relative`, `absolute` and `inset-0`, and an app without Tailwind had to define them.
 - The saved JSON may change between releases. Pin an exact version.
 
 ## FAQ
