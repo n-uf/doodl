@@ -332,7 +332,7 @@ Use a selector you control, such as an `id` or a `data-` attribute. Selectors bu
 
 doodl is a JavaScript annotation library for the drawing half of this job. `@n-uf/doodl` draws rectangles, ellipses, polygons, freehand lines, text and highlights on a canvas you lay over your content, and saves the marks as JSON with `serializeState`. Since 26.11.0 its text highlight works on plain HTML: pass the element that holds the text as `textLayer`, select words with a mouse, a finger or a pen, and the mark stores its rectangles and the words under them. In React, `<Doodl withTextLayer textLayerContent={...} />` from `@n-uf/doodl-react` builds the same two layers; [Highlight text on a plain HTML page](/docs/react-pdf-highlight-text) shows how.
 
-Here it is without React. It was checked on 4 December 2026 against the type definitions of the November release and run once in headless Chromium: a real mouse drag across "within 30 days" created one `text-highlight` shape whose `text` was exactly those words, and the saved JSON, loaded with `setState` on a fresh page, put the mark back. The 26.12.0 changelog says every method, option, event and type of that release is still there, and that files saved by it open both ways.
+Here it is without React. It was checked on 4 December 2026 against the type definitions of the release before 26.12.0 and run once in headless Chromium: a real mouse drag across "within 30 days" created one `text-highlight` shape whose `text` was exactly those words, and the saved JSON, loaded with `setState` on a fresh page, put the mark back. The 26.12.0 changelog says every method, option, event and type of that release is still there, and that files saved by it open both ways.
 
 ```html
 <div id="memo" style="position: relative; width: 640px; height: 120px">
@@ -387,9 +387,9 @@ For the saved format field by field, see [Save a canvas drawing as JSON](/docs/d
 | Allowed properties, `background-image` ignored | MDN, `::highlight()`, `https://developer.mozilla.org/en-US/docs/Web/CSS/::highlight` | 2026-12-04 |
 | Chrome and Edge 105, Firefox 140, Safari 17.2 | MDN browser compatibility data, `api/Highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
 | Firefox `text-decoration` from 146, `text-shadow` from 149 | MDN browser compatibility data, `css/selectors/highlight.json` in `mdn/browser-compat-data` | 2026-12-04 |
-| doodl API, text highlight on plain HTML since 26.11.0, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react`: README, CHANGELOG and `.d.ts` of the November release (read 2026-12-04), and the README and CHANGELOG of 26.12.0 at the `v26.12.0` tag (read 2026-12-14) | 2026-12-04, 2026-12-14 |
+| doodl API, text highlight on plain HTML since 26.11.0, JSON with `serializeState` | `@n-uf/doodl` and `@n-uf/doodl-react`: README, CHANGELOG and `.d.ts` of the release before 26.12.0 (read 2026-12-04), and the README and CHANGELOG of 26.12.0 at the `v26.12.0` tag (read 2026-12-14) | 2026-12-04, 2026-12-14 |
 
-All code on this page ran in headless Chromium 159 on a small HTML fixture: the overlay at device pixel ratios 1 and 2, the doodl example with a real mouse drag. The TypeScript snippets type-check in strict mode against the definitions of the November release.
+All code on this page ran in headless Chromium 159 on a small HTML fixture: the overlay at device pixel ratios 1 and 2, the doodl example with a real mouse drag. The TypeScript snippets type-check in strict mode against the definitions of the release before 26.12.0.
 
 ## FAQ
 
