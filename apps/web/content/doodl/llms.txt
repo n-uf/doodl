@@ -1,6 +1,6 @@
 # doodl
 
-> doodl is a React annotation library with a vanilla TypeScript core. It draws rectangles, ellipses, polygons, freehand lines and text on a canvas, and highlights text on PDF pages (through react-pdf and PDF.js) and on plain HTML. Marks are saved as JSON; doodl does not write them into the PDF file. It is source-available under PolyForm Perimeter 1.0.1 (not open source), and its API and JSON format are not final: versions are dates (YY.M.R), so pin an exact version. Current version: 26.11.1. Packages: @n-uf/doodl, @n-uf/doodl-react, @n-uf/doodl-react-pdf, @n-uf/doodl-go.
+> doodl is a React annotation library with a vanilla TypeScript core. It draws rectangles, ellipses, polygons, freehand lines and text on a canvas, and highlights text on PDF pages (through react-pdf and PDF.js) and on plain HTML. Marks are saved as JSON; doodl does not write them into the PDF file. It is source-available under PolyForm Perimeter 1.0.1 (not open source), and its API and JSON format are not final: versions are dates (YY.M.R), so pin an exact version. Current version: 26.12.0. Packages: @n-uf/doodl, @n-uf/doodl-react, @n-uf/doodl-react-pdf, @n-uf/doodl-go.
 
 ## Docs
 

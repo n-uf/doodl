@@ -112,7 +112,7 @@ function MdTable({ table, heading }: { table: Tokens.Table; heading: string }) {
 /**
  * Splits inline tokens after their first sentence: the first period, in a plain text token, that is followed by
  * whitespace or the end of the token run. Periods inside `code`, links, bold and the like never end the lead, and
- * neither does one inside a word ("26.11.1"). Every character stays on one side: the period goes to the lead, the
+ * neither does one inside a word ("26.12.0"). Every character stays on one side: the period goes to the lead, the
  * whitespace after it to the rest. With no such period, the whole run is the lead.
  */
 export function splitFirstSentence(tokens: Token[]): { lead: Token[]; rest: Token[] } {
