@@ -368,26 +368,65 @@ it("on a phone-wide window the add-ons' buttons leave the bar's own on one row",
   await page.context().close();
 });
 
-it("in a window a little wider than a phone the add-ons' buttons go to a second row, and nothing sticks out", async () => {
+it("in a window a little wider than a phone the idle bar keeps the add-ons' buttons on its row, the adding bar has none, and nothing sticks out", async () => {
   for (const width of [601, 640, 700, 1100]) {
     const { page, seen, bare } = await withButtons({ width, height: 700 });
     const all = { left: 0, top: 0, right: width, bottom: 700 };
     const idle = await seen();
     expect(idle.bar.height).toBe(bare.bar.height);
+    expect(inside(idle.bar, all), `the idle bar at ${width}`).toBe(true);
+    expect(idle.buttons.filter((button) => !inside(button, idle.bar)), `idle buttons at ${width}`).toEqual([]);
+    // (The idle bar is short: its own buttons and theirs stand on one row from 601 px up.)
+    const [idleOwn, idleTheirs] = [idle.buttons.filter(({ addon }) => !addon), idle.buttons.filter(({ addon }) => addon)];
+    expect(idleTheirs.length).toBe(2);
+    expect(idleTheirs[0]!.top > Math.max(...idleOwn.map(({ bottom }) => bottom)), `a second row at ${width}`).toBe(false);
     await page.locator(".dock .launcher").click();
     const adding = await seen();
-    expect(inside(adding.bar, all), `the bar at ${width}`).toBe(true);
-    expect(adding.buttons.filter((button) => !inside(button, adding.bar)), `buttons at ${width}`).toEqual([]);
-    const [own, theirs] = [adding.buttons.filter(({ addon }) => !addon), adding.buttons.filter(({ addon }) => addon)];
-    const second = theirs[0]!.top > Math.max(...own.map(({ bottom }) => bottom));
-    expect(second, `a second row at ${width}`).toBe(width < 1100);
-    // (Under the key letters, where there are any, and not on them.)
-    const letters = await page.locator(".dock .adding .key").evaluateAll((keys) => Math.max(...keys.map((key) => key.getBoundingClientRect().bottom)));
-    if (second) expect(theirs[0]!.top).toBeGreaterThanOrEqual(letters);
-    else expect(adding.bar.height).toBe(bare.bar.height);
+    expect(inside(adding.bar, all), `the adding bar at ${width}`).toBe(true);
+    expect(adding.buttons.filter((button) => !inside(button, adding.bar)), `adding buttons at ${width}`).toEqual([]);
+    // The adding bar has none of the add-ons' buttons, so it has one row and no more.
+    expect(adding.buttons.filter(({ addon }) => addon), `add-on buttons while adding at ${width}`).toEqual([]);
+    expect(adding.bar.height, `the adding bar's height at ${width}`).toBe(bare.bar.height);
     await page.context().close();
   }
 });
+
+for (const [name, width, dock] of [
+  ["flat", 1100, undefined],
+  ["standing", 900, { corner: "bottom-right", dx: 16, dy: 16, up: true }],
+  ["in a phone-wide window", 375, undefined],
+] as const) {
+  it(`the add-ons' buttons are in the idle bar only, and come back in their place when Done is pressed (${name})`, async () => {
+    const { page, seen } = await withButtons({ width, height: 800, ...(dock ? { dock } : {}) });
+    const names = () => page.evaluate(() => [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock [data-addon]")].filter((button) => button.offsetWidth > 0).map((button) => button.dataset.addon));
+    const idle = await seen();
+    expect(await names()).toEqual(["both", "words"]);
+    // An add-on's panel is open when adding starts: it stays, and so does what the add-on shows on the page.
+    await page.locator(".dock .addon").first().click();
+    expect(await page.locator(".stack .panel").count()).toBe(1);
+    await page.locator(".dock .addon").nth(1).focus();
+    // The toggle key from the add-on's button: the focus goes to the tools, as from any other control.
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+    expect(await names(), "while adding").toEqual([]);
+    expect(await page.locator(".dock .addons").isVisible()).toBe(false);
+    expect(await page.locator(".dock .addons").evaluate((group) => group.hidden)).toBe(true);
+    expect(await page.locator(".dock").evaluate((bar) => bar.classList.contains("with-addons"))).toBe(false);
+    expect(await page.locator(".stack .panel").count(), "the add-on's panel").toBe(1);
+    expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.getAttribute("data-tool"))).not.toBeNull();
+    const adding = await seen();
+    expect(adding.buttons.filter(({ addon }) => addon)).toEqual([]);
+    expect(adding.up).toBe(idle.up);
+    // Done: they are back, in the same order and beside the same neighbours.
+    await page.locator(".dock .done").click();
+    await page.waitForFunction(() => (window as any).overlay.state === "idle");
+    const back = await seen();
+    expect(await names()).toEqual(["both", "words"]);
+    expect(back.buttons.map(({ addon }) => addon ?? null)).toEqual(idle.buttons.map(({ addon }) => addon ?? null));
+    expect(Math.round(back.bar.right)).toBe(Math.round(idle.bar.right));
+    await page.context().close();
+  });
+}
 
 it("people's discs fit the bar, lying and standing, and cover no initials", async () => {
   for (const up of [false, true]) {
