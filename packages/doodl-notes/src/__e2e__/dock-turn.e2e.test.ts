@@ -385,7 +385,7 @@ describe("the dock stands upright at a side edge", () => {
     expect(errors).toEqual([]);
   });
 
-  it("the buttons keep their size (36 px), the count badge stays on the list button and the AI + arrow button stays whole", async () => {
+  it("the buttons keep their size (36 px), the count badge stays on the list button, the arrow is a button of its own and the AI button ends the column", async () => {
     const { page, errors } = await open({ stored: { dock: LEFT } });
     await addNote(page);
     const sizes = await page.evaluate(() => {
@@ -397,23 +397,24 @@ describe("the dock stands upright at a side edge", () => {
         launcher: [r(".launcher").width, r(".launcher").height],
         list: [list.width, list.height],
         countInside: count.left >= list.left - 1 && count.right <= list.right + 1 && count.top >= list.top - 1 && count.bottom <= list.bottom + 1,
-        copy: r(".split .copy").toJSON(),
-        handoff: r(".split .handoff").toJSON(),
+        copy: r(".dock .copy").toJSON(),
+        handoff: r(".dock .handoff").toJSON(),
         bar: r(".dock").toJSON(),
-        aiVisible: getComputedStyle(root.querySelector(".split .copy .ai")!).display !== "none",
+        aiVisible: getComputedStyle(root.querySelector(".dock .copy .ai")!).display !== "none",
       };
     });
     expect(sizes.launcher).toEqual([36, 36]);
     expect(sizes.list).toEqual([36, 36]);
     expect(sizes.countInside).toBe(true);
-    // The split button: one above the other, the same width, touching, inside the bar.
+    // The arrow and the AI button: one above the other, the same width, the AI button last (below the arrow), inside the bar.
     near(sizes.copy.x, sizes.handoff.x);
     near(sizes.copy.width, sizes.handoff.width);
-    near(sizes.copy.bottom, sizes.handoff.top);
+    expect(sizes.copy.top).toBeGreaterThanOrEqual(sizes.handoff.bottom);
     expect(sizes.copy.right).toBeLessThanOrEqual(sizes.bar.right);
+    expect(sizes.copy.bottom).toBeLessThanOrEqual(sizes.bar.bottom);
     expect(sizes.aiVisible).toBe(true);
     // The arrow points to the middle of the page: towards the right at the left edge.
-    const arrow = await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".split .handoff svg")!).transform);
+    const arrow = await page.evaluate(() => getComputedStyle(document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock .handoff svg")!).transform);
     expect(arrow).not.toBe("none");
     expect(errors).toEqual([]);
   });
