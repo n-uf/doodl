@@ -550,7 +550,7 @@ what takes it off again.
   and runs it as a snippet in the browser's developer tools; nothing is installed on the other site.
 
 An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what changed, put in notes from elsewhere, add
-items to the dock's menu, one button to the dock and one panel above it, show an element over the page
+items to the dock's menu, one button to the dock (in the idle dock only, before Copy for agent: the adding bar never shows it) and one panel above it, show an element over the page
 (`host.showOverPage(content, styles)`: presses go through it, and screen readers and the focus pass it by), and say
 something in the message line; nothing else of the overlay is reachable. Notes it puts in are checked like an imported file, and are not steps of the person's
 undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in. While the person is pressing something (they may be

@@ -90,8 +90,9 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
  *   bar's own buttons keep the room); with a pointer its rows are the same with the tips on or off (30 px buttons,
  *   room for a caption under each row), so flipping the switch moves nothing;
- * - wider than that the add-ons' buttons (`.with-addons`) go to a second row, under the captions, only when the window
- *   has no room for them beside the rest.
+ * - wider than that the tail of the idle bar (the add-ons' buttons and Copy for agent, `.with-addons`) goes to a second
+ *   row, under the captions, only when the window has no room for it beside the rest. The adding bar has no add-ons'
+ *   buttons, and no tail, so it never wraps for them.
  */
 const KEY_TIPS = `.dock .key{display:none}
 @media not all and (hover:none) and (pointer:coarse){
