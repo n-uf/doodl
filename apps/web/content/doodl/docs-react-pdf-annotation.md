@@ -127,7 +127,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 A (56 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5.4.296, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
 
 **Q: Which annotation shapes does doodl support?**
-A (55 words): Rectangle, ellipse, polygon, freehand lines, text notes and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.12.0, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
+A (53 words): Rectangle, ellipse, polygon, freehand lines, text notes and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.12.0, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
 
 **Q: Where are the annotations stored?**
 A (54 words): Wherever you put them. doodl gives you a JSON string per document, grouped by page, and does not store anything itself. Keep it in a database, `localStorage` or a file next to the PDF. The marks are not written into the PDF file, so a viewer that ignores your JSON shows the plain PDF.

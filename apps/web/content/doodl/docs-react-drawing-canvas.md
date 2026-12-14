@@ -102,10 +102,10 @@ When doodl fits: you want shapes and text you can select and resize as well as a
 ## FAQ
 
 **Q: How do I add a drawing canvas to a React app?**
-A (46 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref. The props size the canvas and its drawing buffer. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and a finger or a pen draws as the mouse does.
+A (47 words): Install `@n-uf/doodl` and `@n-uf/doodl-react`, then render `<Doodl width={800} height={500} />` with a ref. The props size the canvas and its drawing buffer. The ref also has `setTool`, `setStyle`, `undo`, `redo` and `exportJSON`. It needs React 19, and a finger or a pen draws as the mouse does.
 
 **Q: Does the doodl canvas work on touch screens?**
-A (52 words): Yes, since 26.12.0. A finger or a pen draws rectangles, ellipses, polygons, freehand lines and highlights as the mouse does, and moves and resizes a selection. Only the primary pointer counts, so a second finger draws nothing. With a drawing tool the page does not scroll under the finger; with Select it does.
+A (53 words): Yes, since 26.12.0. A finger or a pen draws rectangles, ellipses, polygons, freehand lines and highlights as the mouse does, and moves and resizes a selection. Only the primary pointer counts, so a second finger draws nothing. With a drawing tool the page does not scroll under the finger; with Select it does.
 
 **Q: How many undo steps does it keep?**
 A (48 words): Fifty by default. When the limit is reached, the oldest step drops off. `onHistoryChange` reports whether undo and redo are available, so you can enable and disable your buttons. Clearing the canvas and deleting the selected shapes are history steps too, so a mistaken clear can be undone.
