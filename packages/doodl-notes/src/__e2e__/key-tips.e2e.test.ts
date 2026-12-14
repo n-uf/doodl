@@ -49,6 +49,8 @@ interface Options {
   touch?: boolean;
   /** The person's own switch for the shortcuts. */
   keysOff?: boolean;
+  /** The person's own "Show shortcut keys" switch, off. */
+  tipsOff?: boolean;
   /** Mount by hand with these options (on `/?nomount`) instead of the script tag. */
   mount?: object;
   path?: string;
@@ -81,11 +83,11 @@ describe("key tips", () => {
     });
     contexts.push(context);
     await context.addInitScript(
-      ([platform, keysOff]) => {
-        localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...(keysOff ? { keys: false } : {}) }));
+      ([platform, keysOff, tipsOff]) => {
+        localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...(keysOff ? { keys: false } : {}), ...(tipsOff ? { tips: false } : {}) }));
         Object.defineProperty(navigator, "platform", { get: () => platform });
       },
-      [options.platform ?? "MacIntel", options.keysOff ?? false] as const,
+      [options.platform ?? "MacIntel", options.keysOff ?? false, options.tipsOff ?? false] as const,
     );
     const page = await context.newPage();
     const errors: string[] = [];
@@ -298,6 +300,134 @@ describe("key tips", () => {
     await on.page.locator(".menu .keys-switch").click();
     expect(await toggleTip(on.page)).toEqual(["launcher=⌥⇧D"]);
     expect((await dockBox(on.page)).height).toBe(before.height);
+  });
+
+  /** What the tooltips of the bar's buttons say, by button. */
+  const titles = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const title = (selector: string) => root.querySelector<HTMLElement>(`.dock ${selector}`)!.title;
+      return {
+        launcher: root.querySelector<HTMLElement>(".dock .launcher")?.title,
+        select: title('[data-tool="select"]'),
+        box: title('[data-tool="rect"]'),
+        pen: title('[data-tool="freehand"]'),
+        yellow: root.querySelector<HTMLElement>('.dock [data-color]')?.title,
+        done: root.querySelector<HTMLElement>(".dock .done")?.title,
+        undo: root.querySelector<HTMLElement>(".dock .adding .undo")?.title,
+        redo: root.querySelector<HTMLElement>(".dock .adding .redo")?.title,
+      };
+    });
+
+  it("hides the captions with the menu's Show shortcut keys, names the keys in the tooltips and the line above instead, and keeps the bar's height", async () => {
+    const on = await open();
+    const onIdle = await dockBox(on.page);
+    await startAdding(on.page);
+    const onAdding = await dockBox(on.page);
+    expect((await shown(on.page)).length).toBeGreaterThan(10);
+
+    // Stored off: no caption in either bar, the same heights, the keys still announced, and named in the tooltips.
+    const off = await open({ tipsOff: true });
+    expect(await shown(off.page)).toEqual([]);
+    expect((await dockBox(off.page)).height).toBe(onIdle.height);
+    expect(await off.page.locator(".launcher").getAttribute("title")).toBe("Add note (⌥⇧D)");
+    expect(await off.page.locator(".launcher").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
+    await startAdding(off.page);
+    expect(await shown(off.page)).toEqual([]);
+    expect((await dockBox(off.page)).height).toBe(onAdding.height);
+    expect(await titles(off.page)).toMatchObject({
+      select: "Select (V, hold ⌘)",
+      box: "Box (B)",
+      pen: "Pen (P)",
+      yellow: expect.stringMatching(/\(1\)$/),
+      done: "Done (Esc)",
+      undo: "Undo (⌘Z)",
+      redo: "Redo (⇧⌘Z)",
+    });
+    expect(await off.page.locator('.dock [data-tool="rect"]').getAttribute("aria-keyshortcuts")).toBe("B");
+    expect(await off.page.locator(".dock .done").getAttribute("aria-keyshortcuts")).toBe("Escape");
+    expect(await off.page.locator(".tip").textContent()).toMatch(/^Draw around what should change · hold (⌘|Ctrl) to select · Esc to finish$/);
+    // The icons stay centred in the 56 px bar, as with the shortcuts off.
+    const centre = await off.page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const [dock, tool] = [root.querySelector(".dock")!.getBoundingClientRect(), root.querySelector(".tool")!.getBoundingClientRect()];
+      return { offset: Math.abs(tool.top + tool.height / 2 - (dock.top + dock.height / 2)), height: tool.height };
+    });
+    expect(centre.offset).toBeLessThan(1);
+    expect(centre.height).toBe(36);
+    // The keys still work with the captions hidden.
+    await off.page.keyboard.press("b");
+    expect(await off.page.locator('.dock [data-tool="rect"]').getAttribute("aria-pressed")).toBe("true");
+
+    // The note box's own footer is not the dock's: "esc to close" stays.
+    const box = (await off.page.locator("h1").boundingBox())!;
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    await off.page.keyboard.press("p");
+    await off.page.mouse.move(cx + box.width / 2 + 12, cy);
+    await off.page.mouse.down();
+    for (let i = 1; i <= 40; i++) await off.page.mouse.move(cx + (box.width / 2 + 12) * Math.cos((i / 40) * Math.PI * 2), cy + (box.height / 2 + 12) * Math.sin((i / 40) * Math.PI * 2));
+    await off.page.mouse.up();
+    await off.page.waitForSelector(".comment");
+    expect(await off.page.locator(".comment").textContent()).toContain("esc to close");
+
+    // Flipped live from the menu (idle): the captions and the names come and go, nothing moves, and the choice is stored.
+    await on.page.keyboard.press("Escape");
+    await on.page.waitForSelector(".dock .more");
+    const before = await dockBox(on.page);
+    await on.page.locator(".dock .more").click();
+    const item = on.page.locator(".menu .tips-switch");
+    expect(await item.textContent()).toContain("Show shortcut keys");
+    expect(await item.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(await item.getAttribute("aria-checked")).toBe("true");
+    expect(await item.getAttribute("aria-disabled")).toBeNull();
+    // (Right under "Keyboard shortcuts".)
+    expect(await on.page.evaluate(() => Array.from(document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".menu .item")).map((node) => node.classList[2]).slice(-3))).toEqual(["keys-switch", "tips-switch", "dark-switch"]);
+    await item.click();
+    expect(await item.getAttribute("aria-checked")).toBe("false");
+    expect(await shown(on.page)).toEqual([]);
+    expect(await on.page.locator(".launcher").getAttribute("title")).toBe("Add note (⌥⇧D)");
+    expect((await dockBox(on.page)).height).toBe(before.height);
+    expect(await on.page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).tips)).toBe(false);
+    expect(await on.page.locator(".sr[role=status]").textContent()).toBe("Shortcut keys hidden");
+    await item.click();
+    expect(await item.getAttribute("aria-checked")).toBe("true");
+    expect(await toggleTip(on.page)).toEqual(["launcher=⌥⇧D"]);
+    expect(await on.page.locator(".launcher").getAttribute("title")).toBe("Add note");
+    expect((await dockBox(on.page)).height).toBe(before.height);
+    expect(await on.page.locator(".sr[role=status]").textContent()).toBe("Shortcut keys shown");
+  });
+
+  it("greys out Show shortcut keys, with a note, while the shortcuts are off: the person's switch, the site's option, and live", async () => {
+    // Stored off.
+    const stored = await open({ keysOff: true });
+    await stored.page.locator(".dock .more").click();
+    const item = stored.page.locator(".menu .tips-switch");
+    expect(await item.getAttribute("aria-disabled")).toBe("true");
+    expect(await item.textContent()).toContain("Needs keyboard shortcuts");
+    await item.click({ force: true });
+    expect(await item.getAttribute("aria-checked")).toBe("true");
+    expect(await stored.page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).tips)).toBeUndefined();
+
+    // The site's `keys: false`.
+    const site = await open({ mount: { keys: false } });
+    await site.page.locator(".dock .more").click();
+    expect(await site.page.locator(".menu .tips-switch").getAttribute("aria-disabled")).toBe("true");
+    expect(await site.page.locator(".menu .tips-switch").textContent()).toContain("Turned off by this site");
+
+    // Live: the shortcuts switch greys it, and turning them on again brings it back, with the choice kept (off).
+    const live = await open({ tipsOff: true });
+    await live.page.locator(".dock .more").click();
+    const [keys, tips] = [live.page.locator(".menu .keys-switch"), live.page.locator(".menu .tips-switch")];
+    expect(await tips.getAttribute("aria-disabled")).toBeNull();
+    await keys.click();
+    expect(await tips.getAttribute("aria-disabled")).toBe("true");
+    expect(await tips.textContent()).toContain("Needs keyboard shortcuts");
+    expect(await tips.getAttribute("aria-checked")).toBe("false");
+    await keys.click();
+    expect(await tips.getAttribute("aria-disabled")).toBeNull();
+    expect(await tips.textContent()).not.toContain("Needs keyboard shortcuts");
+    expect(await shown(live.page)).toEqual([]);
+    expect(await live.page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).tips)).toBe(false);
   });
 
   it("moves the focus with a tool or a colour chosen by key, but only from a tool button or a colour dot", async () => {
