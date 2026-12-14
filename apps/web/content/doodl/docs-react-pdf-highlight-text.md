@@ -16,7 +16,7 @@ For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/
 ## Key takeaways
 
 - Set `tool="text-highlight"` and select text: the viewer stores a `text-highlight` shape with `rects` and the highlighted `text`.
-- Area marks (rectangle, ellipse, polygon, freehand) over text store the whole words under them in `shape.text` (26.11.1).
+- Area marks (rectangle, ellipse, polygon, freehand) over text store the whole words under them in `shape.text`.
 - Highlights are an overlay kept as JSON. doodl never modifies the PDF file.
 - Text highlight needs a text layer, so a PDF that is only scanned images has nothing to select.
 
@@ -97,7 +97,7 @@ Coordinates are in the page's native units (PDF points at 72 DPI), not screen pi
 
 ## Get the highlighted words back
 
-For a text highlight, `shape.text` is the selected string. For the area tools (rectangle, ellipse, polygon, freehand), doodl stores the words under the mark in the same `text` field when a text layer is attached. Since 26.11.1 those marks take whole words:
+For a text highlight, `shape.text` is the selected string. For the area tools (rectangle, ellipse, polygon, freehand), doodl stores the words under the mark in the same `text` field when a text layer is attached. Those marks take whole words:
 
 - A word is taken whole when at least half of its width lies inside the mark. Otherwise it is left out. "FTWARE DEVELOPMENT" became "SOFTWARE DEVELOPMENT".
 - If no word qualifies, the mark takes the words it touches on the one line it covers, provided it covers at least half the line height or its centre is on the line. A mark that only grazes a line takes nothing.
