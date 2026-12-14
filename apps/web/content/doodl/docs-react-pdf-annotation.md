@@ -19,7 +19,7 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 - `PdfAnnotationViewer` takes a `tool`, a `style` and per-page `annotations`; `usePdfAnnotations` holds the state and exports it as JSON.
 - Tools: select, rect, ellipse, polygon, freehand, text, text-highlight.
 - Marks are an overlay saved as JSON in page units (PDF points). doodl never modifies the PDF file.
-- Needs React 19, `react-pdf` 10 and `pdfjs-dist` 5. The API and the JSON are not final.
+- Needs React 19, and `react-pdf` 10 with `pdfjs-dist` 5 or `react-pdf` 11 with `pdfjs-dist` 6. The API and the JSON are not final.
 
 ## Set up
 
@@ -27,7 +27,7 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
 ```
 
-doodl 26.11.1 works with `react-pdf` 10, which uses `pdfjs-dist` 5.4.296. Install that exact version. `react-pdf` 11 is out, but doodl 26.11.1 does not support it.
+doodl 26.12.0 works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` with the `pdfjs-dist` it pins, 6.2.108 or newer. Versions of pdf.js from 5.6.83 up to 6.2.107 have a security advisory: a crafted PDF could run JavaScript where scripting is enabled, which `react-pdf` does not enable. Keep one `pdfjs-dist` copy, because the worker version has to match.
 
 Call `configureDefaultPdfWorker()` once before the first render. It sets PDF.js's worker to a version-pinned file on jsDelivr, unless you already set one. Import the components with a dynamic import in a server-rendered app, since they run only in the browser.
 
