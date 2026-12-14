@@ -1,6 +1,6 @@
 /**
  * The dock and the adding session, in real Chromium with real input: several notes in a row, Esc one level at a time,
- * the tool and colour memory, the hand-off split button and its menu, the first-contact hint, a page click in idle,
+ * the tool and colour memory, the hand-off arrow and its menu, Copy for agent at the end of the bar, the first-contact hint, a page click in idle,
  * and the names and keys the bar carries. With `DOODL_SHOTS_DIR` set it also saves screenshots of the idle, adding,
  * menu and first-contact states, light and dark. See `vitest.e2e.config.ts` for how to run it.
  */
@@ -42,12 +42,12 @@ describe("the dock and the adding session", () => {
     await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
   });
 
-  async function open(colorScheme: "light" | "dark" = "light", seen = true) {
+  async function open(colorScheme: "light" | "dark" = "light", seen = true, stored: object = {}) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
     contexts.push(context);
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
     // Most checks are not about the first-contact hint: it is marked seen, as a returning person would have it.
-    if (seen) await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+    if (seen) await context.addInitScript((settings) => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...settings })), stored);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
@@ -311,12 +311,89 @@ describe("the dock and the adding session", () => {
     expect(errors).toEqual([]);
   });
 
+  /** The idle bar's visible buttons in the order they stand (their class or add-on name), and where each is. */
+  const idleButtons = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      const bar = root.querySelector(".dock")!.getBoundingClientRect();
+      const buttons = [...root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")].filter((button) => button.offsetWidth);
+      return {
+        bar: { left: bar.left, top: bar.top, right: bar.right, bottom: bar.bottom },
+        buttons: buttons.map((button) => {
+          const { left, top, right, bottom } = button.getBoundingClientRect();
+          return { name: button.dataset.addon ? `addon:${button.dataset.addon}` : button.classList[button.classList.length - 1]!, left, top, right, bottom };
+        }),
+      };
+    });
+
+  it("puts Copy for agent last in the idle bar, after the arrow and the add-ons' buttons: flat, standing and in narrow windows", async () => {
+    for (const [width, height, up] of [
+      [1440, 900, false],
+      [1440, 900, true],
+      [640, 700, false],
+      [375, 700, false],
+    ] as const) {
+      const { page, errors } = await open("light", true, up ? { dock: { corner: "bottom-right", dx: 16, dy: 16, up: true } } : {});
+      await page.keyboard.press("Alt+Shift+D");
+      await addNext(page, testid(page, "pricing-cta"), "Make this button stand out");
+      await page.keyboard.press("Escape");
+      await waitState(page, "idle");
+      await page.evaluate(() => {
+        for (const [name, label, icon, text] of [["live", "Live", undefined, "Live"], ["anywhere", "Use on another site", "globe", undefined]] as const) {
+          (window as any).overlay.use({ name, setup: (host: any) => host.setButton({ label, icon, text, run() {} }) });
+        }
+      });
+      await page.setViewportSize({ width, height });
+      // (After the bar has grown into its idle form, and what sits by it was put again.)
+      await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getAnimations().length === 0);
+      await page.waitForTimeout(150);
+      const where = `${width} x ${height}${up ? ", standing" : ""}`;
+      const now = await idleButtons(page);
+      const names = now.buttons.map((button) => button.name);
+      expect(names.slice(-5), where).toEqual(["share", "handoff", "addon:live", "addon:anywhere", "copy"]);
+      expect(names.indexOf("copy"), where).toBe(names.length - 1);
+      // Every button is inside the bar, and the bar inside the window.
+      for (const button of now.buttons) {
+        expect(button.left, `${button.name} at ${where}`).toBeGreaterThanOrEqual(now.bar.left - 1);
+        expect(button.right, `${button.name} at ${where}`).toBeLessThanOrEqual(now.bar.right + 1);
+        expect(button.top, `${button.name} at ${where}`).toBeGreaterThanOrEqual(now.bar.top - 1);
+        expect(button.bottom, `${button.name} at ${where}`).toBeLessThanOrEqual(now.bar.bottom + 1);
+      }
+      expect(now.bar.left, where).toBeGreaterThanOrEqual(0);
+      expect(now.bar.right, where).toBeLessThanOrEqual(width);
+      expect(now.bar.bottom, where).toBeLessThanOrEqual(height);
+      // It stands after the last add-on button: below it, or on the same row and to its right.
+      const [last, copy] = [now.buttons.at(-2)!, now.buttons.at(-1)!];
+      expect(copy.top >= last.bottom - 1 || (Math.abs(copy.top - last.top) < 6 && copy.left >= last.right - 1), where).toBe(true);
+      if (up) expect(copy.top, where).toBeGreaterThanOrEqual(last.bottom - 1);
+      else if (width === 1440) expect(Math.abs(copy.top - last.top), where).toBeLessThan(6);
+      if (width === 1440 && !up) {
+        // The focus order follows: the arrow, the add-ons' buttons, then Copy for agent.
+        await page.locator(".dock .handoff").focus();
+        const order: Array<string | null> = [];
+        for (let i = 0; i < 3; i++) {
+          await page.keyboard.press("Tab");
+          order.push(await dockFocus(page));
+        }
+        expect(order).toEqual(["button.quiet addon", "button.quiet addon bare", "button.quiet copy"]);
+        // Its copied state (a check and "AI") stays at the end.
+        await page.keyboard.press("Enter");
+        await page.locator(".dock .copy[data-copied]").waitFor();
+        const copied = await idleButtons(page);
+        expect(copied.buttons.at(-1)!.name).toBe("copy");
+        expect(await page.locator(".dock .copy[data-copied]").textContent()).toBe("AI");
+        expect(await page.locator(".dock .copy[data-copied] path").getAttribute("d")).toBe("M5 10.5l3 3 7-7");
+      }
+      expect(errors, where).toEqual([]);
+    }
+  });
+
   it("holds the hand-off in a menu: the notes file, the brief, a link, import, delete all with Undo, and the keyboard switch", async () => {
     const { page, errors } = await open();
     // No notes: the arrow is a "⋯" with the import and the switch only.
     await page.locator(".dock .more").click();
     const empty = await page.locator(".menu [role^=menuitem]").allTextContents();
-    expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Keyboard shortcuts", "Dark mode"]);
+    expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Keyboard shortcuts", "Show shortcut keys", "Dark mode"]);
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("Alt+Shift+D");
@@ -334,7 +411,7 @@ describe("the dock and the adding session", () => {
     expect(await arrow.getAttribute("aria-expanded")).toBe("true");
     expect(await page.getByRole("menu", { name: "More ways to share" }).count()).toBe(1);
     const labels = (await page.locator(".menu [role^=menuitem]").allTextContents()).map((text) => text.replace(/(On|Off)$/, "").trim());
-    expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Delete all notes…", "Keyboard shortcuts", "Dark mode"]);
+    expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Delete all notes…", "Keyboard shortcuts", "Show shortcut keys", "Dark mode"]);
     expect(await dockFocus(page)).toBe("button.item quiet download-brief");
     await page.keyboard.press("ArrowDown");
     expect(await dockFocus(page)).toBe("button.item quiet copy-link");
@@ -743,7 +820,7 @@ describe("the dock and the adding session", () => {
       // The small count is text: 4.5:1 on its own pill, and the pill (a shape) 3:1 on the bar.
       expect(contrast(channels(idle_.count[0]!), channels(idle_.count[1]!)), "the count").toBeGreaterThanOrEqual(4.5);
       expect(contrast(channels(idle_.count[1]!), channels(idle_.bar)), "the count's pill").toBeGreaterThanOrEqual(3);
-      // Every control is a square of 32 to 36 px (the arrow of the split button is 32 by 36), and takes a visible focus ring.
+      // Every control is a square of 32 to 36 px, and takes a visible focus ring (in the order of the bar, Copy for agent last).
       const sizes = await page.evaluate(() => {
         const root = document.querySelector("doodl-notes")!.shadowRoot!;
         return [".launcher", ".notes-list", ".show-text", ".share", ".copy", ".handoff"].map((selector) => {
@@ -761,7 +838,7 @@ describe("the dock and the adding session", () => {
       // (30 px with the key tips, which shrink the row of controls to make room for them; 34 px without.)
       expect(sizes.find(([selector]) => selector === ".copy")![2]).toBe(30);
       await page.locator(".dock .grip").focus();
-      for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".show-text", ".share", ".copy", ".handoff"]) {
+      for (const selector of [".grip", ".launcher", ".undo", ".redo", ".notes-list", ".show-text", ".share", ".handoff", ".copy"]) {
         const ring = await page.evaluate(() => {
           const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement;
           const style = getComputedStyle(active);

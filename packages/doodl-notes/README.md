@@ -87,8 +87,8 @@ only, each one a square button with its name as its tooltip and its accessible n
 dots) that moves it; **+** (Add note, the one filled button; its key is written under it); **↶** and **↷** (Undo and Redo,
 see "Undo and redo"); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
-notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link), **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) and
-**▾** for the rest (a "⋯" menu when there are none).
+notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link) and
+**▾** for the rest (a "⋯" menu when there are none). An add-on's buttons come next, and **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) is always the last control of the bar, flat or standing, so the last stop of the Tab order too.
 
 **Key tips.** While the shortcuts are on, the key of a control is written under its icon, always, in quiet 11 px type (the active tool's and colour's in the accent): the toggle key under **+** (as `data-key` sets it: ⌥⇧D on a Mac), V H B O P under the tools, 1 to 6 under the colours, "esc" under Done, and, in the adding bar on a Mac, ⌘Z and ⇧⌘Z under Undo and Redo (the idle bar's keys work only with the focus inside the overlay, and Ctrl+Z is too wide for its button, so there the key is in the tooltip: "Undo (⌘Z)"). The tooltips then give the name only, and the line above the bar drops "Esc to finish". The menu's "Show shortcut keys" switch (on by default, remembered per site as `tips`) hides only these captions: every shortcut keeps working, the tooltips name the keys instead ("Box (B)", "Done (Esc)", "Undo (⌘Z)"), the line above the bar says "Esc to finish" again, `aria-keyshortcuts` is unchanged and the bar keeps its height; the note box's own "esc to close" stays. It is greyed out, with a note, while "Keyboard shortcuts" is off (the person's switch, or the site's `data-keys="off"`). With the shortcuts off (the person's switch, or `data-keys="off"`) or on a touch-only device there are no tips and the icons are centred again; the bar keeps its height when the switch is flipped, and wraps under 600 px wide so Done is always reachable.
 
@@ -280,7 +280,7 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   the adding one, each by its own fit, so starting or ending a note never moves the edge it stands at or the end it is
   anchored by (the column grows towards the middle). Upright, the buttons keep their size and order, the dividers
   run across, the key letters stand beside the icons (under the Add note button and Done, as they do flat), the count
-  badge stays on the list button and the AI button and its arrow are one piece, one above the other; the arrow points
+  badge stays on the list button and the AI button ends the column, below the arrow and the add-ons' buttons; the arrow points
   to the middle of the page. The tip, the hint, the menu, the list, the import panel and the messages open **beside**
   the bar, towards the middle of the page, inside the window; a window under 460 px wide has no room for them, so the
   bar lies flat there. A bar that does not fit the window's height (the adding bar is about 570 px tall, the idle one
