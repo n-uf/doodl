@@ -15,13 +15,12 @@ PDF annotation components and hooks for React.
 ## Install
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf @n-uf/doodl @n-uf/doodl-react react react-dom react-pdf pdfjs-dist
 ```
 
-The versions are the pair 26.11.1 supports (`pdfjs-dist` 5.4.296 is the one `react-pdf` 10.2 to 10.5 pin;
-5.6.83 up to 6.2.107 are in a security advisory). Without them `react-pdf` 11 with `pdfjs-dist` 6 is installed, which 26.11.1
-does not support: `npm` says nothing and `pnpm` prints a peer warning. 26.12.0 also takes `react-pdf` 11 with
-`pdfjs-dist` 6, so with it `react-pdf pdfjs-dist` with no versions is right.
+For 26.11.1, pin the pair it supports: `react-pdf@10 pdfjs-dist@5.4.296` (`pdfjs-dist` 5.4.296 is the one
+`react-pdf` 10.2 to 10.5 pin; 5.6.83 up to 6.2.107 are in a security advisory). Without them `react-pdf` 11 with
+`pdfjs-dist` 6 is installed, which 26.11.1 does not support: `npm` says nothing and `pnpm` prints a peer warning.
 
 From 26.12.0 two pairs of `react-pdf` and `pdfjs-dist` work: `react-pdf` 10 with
 `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6; 26.11.1 takes only the first.
