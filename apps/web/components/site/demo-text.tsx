@@ -11,7 +11,7 @@ export default function DemoText(): ReactElement {
       <DoodlBoard />
       <p className="ds-demo-cap">
         Draw with the tools above. This is a live <code>{"<Doodl />"}</code> instance.{" "}
-        <span className="ds-demo-note">Draw with a mouse, a finger or a pen.</span>
+        <span className="ds-demo-note">Mouse, finger and pen all work.</span>
       </p>
     </div>
   );
