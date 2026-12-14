@@ -73,7 +73,8 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
  * the button's hit area; the active tool's and colour's in the accent; a colour's digit a lighter 400). The dock is
  * 56 px high on a device with a pointer (44 px, as before, on a touch-only one, which has no keys), whether the
  * shortcuts are on or not, so flipping the switch moves nothing:
- * - off: the buttons are 36 px and centred in the bar, as always;
+ * - off (the shortcuts are off, or the person's "Show shortcut keys" is): the buttons are 36 px and centred in the bar,
+ *   as always;
  * - on (`.keys`): the buttons shrink to a 30 px row at the top of the bar and the captions run below it, 4 px under
  *   each button (a colour dot's 11 px under, clear of the ring of the chosen one), with the focus ring of a button
  *   drawn tight (offset 0) so it stays clear of its caption. The captions are never inside a filled or tinted

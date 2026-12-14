@@ -10,12 +10,14 @@
  *   by `⋯` when there are no notes);
  * - "Show note text" (`[T]`, a switch with `aria-pressed`, off until the person turns it on; remembered per site) follows the
  *   list, for as long as there are notes: the comments are shown on the page beside the marks (see `note-label.ts`);
- * - key tips: while the shortcuts are on (and the device has a pointer), the key of a control is written under its icon,
- *   always: the toggle key under `[+]` (as `comboLabel` writes it: ⌥⇧D on a Mac), the tool letters, the colour digits,
+ * - key tips: while the shortcuts are on and so is the menu's "Show shortcut keys" (and the device has a pointer), the key
+ *   of a control is written under its icon, always: the toggle key under `[+]` (as `comboLabel` writes it: ⌥⇧D on a Mac), the tool letters, the colour digits,
  *   "esc" under Done, and Undo and Redo's keys where they fit the button (⌘Z; elsewhere they are in the tooltip). The
  *   tooltips then keep the name only, and the line above the bar drops "Esc to finish" and says "hold ⌘ to select" (or
- *   "hold Ctrl"; Select's tooltip says "Select (hold ⌘)": see `hold.ts`). The bar is 56 px high whether
- *   they show or not (see `KEY_TIPS` in `overlay-css.ts`);
+ *   "hold Ctrl"; Select's tooltip says "Select (hold ⌘)": see `hold.ts`). With "Show shortcut keys" off (the shortcuts
+ *   still on) there are no captions: the tooltips name the keys ("Box (B)", "Done (Esc)", "Undo (⌘Z)") and the line above
+ *   the bar says "Esc to finish" again. The bar is 56 px high whether they show or not (see `KEY_TIPS` in
+ *   `overlay-css.ts`);
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
@@ -138,8 +140,12 @@ export interface Dock {
   update(view: DockView): void;
   /** The add-ons' buttons (see `addons.ts`). */
   setButtons(buttons: readonly (AddonButton & { name: string })[]): void;
-  /** Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and as `aria-keyshortcuts` writes it. */
-  setKeys(on: boolean, toggle?: { label: string; aria: string }, switchable?: boolean): void;
+  /**
+   * Tooltips and `aria-keyshortcuts`: with the shortcuts off they say no key. `toggle` is the toggle key as written and
+   * as `aria-keyshortcuts` writes it. `tips` (default true) writes the keys under the icons; false names them in the
+   * tooltips instead (and the bar keeps its height).
+   */
+  setKeys(on: boolean, toggle?: { label: string; aria: string }, switchable?: boolean, tips?: boolean): void;
   /** The pressed tool button takes the focus (the keys work from there). */
   focusTool(tool: AddTool): void;
   /** "Copy for agent" says "Copied" for a moment. */
@@ -277,7 +283,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const showTip = (): void => {
     const touchOnly = win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
     // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
-    const tail = shortcuts ? (touchOnly || tipKind === "select" ? "" : ` · hold ${holdKey} to select`) : touchOnly ? "" : ESC_TAIL;
+    // (With the keys on but no captions under the icons, "Esc to finish" is said here again: nothing else names it.)
+    const hold = shortcuts && tipKind !== "select" ? ` · hold ${holdKey} to select` : "";
+    const tail = touchOnly ? "" : hold + (captions() ? "" : ESC_TAIL);
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
@@ -289,12 +297,15 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const apple = isApple(win);
   const historyLabels = { undo: apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", redo: apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z" };
   const historyNames = { undo: "Undo", redo: "Redo" };
+  /** The shortcuts are on; and whether the person wants their keys written under the icons (`tips`: they are named in the tooltips when not). */
   let shortcuts = false;
+  let tips = true;
+  const captions = (): boolean => shortcuts && tips;
   const paintHistory = (): void => {
     for (const kind of ["undo", "redo"] as const) {
       const label = historyLabels[kind];
       (kind === "undo" ? undoButtons : redoButtons).forEach((made, at) => {
-        const inline = shortcuts && at === 1 && label.length <= 4;
+        const inline = captions() && at === 1 && label.length <= 4;
         showKey(historyKeys[kind][at] as HTMLSpanElement, inline ? label : "");
         made.title = shortcuts && !inline ? `${historyNames[kind]} (${label})` : historyNames[kind];
       });
@@ -675,33 +686,38 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       bar.classList.toggle("with-addons", shown.length > 0);
       if (!growing) reclamp();
     },
-    setKeys(on, toggle, switchable = true) {
+    setKeys(on, toggle, switchable = true, shown = true) {
       // The keys are written under the icons (the `key` captions), so the tooltips keep the name only; the bar's `keys`
       // class sets the icons up for the captions (and, with none, centres them again at the same bar height). A
       // person's switch can turn them on again, so the bar keeps its height whether they show or not; where the site
-      // turned them off for good (`switchable` false: `no-keys`) there is nothing to keep room for.
+      // turned them off for good (`switchable` false: `no-keys`) there is nothing to keep room for. With the shortcuts
+      // on and the captions off (`shown` false: the person's "Show shortcut keys") the keys are named in the tooltips
+      // instead, and the line above the bar says "Esc to finish" again, so they can still be found.
       shortcuts = on;
-      bar.classList.toggle("keys", on);
+      tips = shown;
+      const written = captions();
+      const named = (name: string, keys: string): string => (on && !written ? `${name} (${keys})` : name);
+      bar.classList.toggle("keys", written);
       bar.classList.toggle("no-keys", !switchable);
       showTip();
-      launcher.title = "Add note";
-      showKey(launcherKey, on && toggle ? toggle.label : "");
+      launcher.title = toggle ? named("Add note", toggle.label) : "Add note";
+      showKey(launcherKey, written && toggle ? toggle.label : "");
       launcherKey.classList.toggle("long", launcherKey.textContent.length > 11);
       if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
       else launcher.removeAttribute("aria-keyshortcuts");
       ADD_TOOLS.forEach(({ tool, label, key }, at) => {
         const made = tools[at] as HTMLButtonElement;
         // Select is also what any tool becomes while ⌘ (Ctrl) is held: the tooltip says so (the key under the icon is V).
-        made.title = on && tool === "select" ? `${label} (hold ${holdKey})` : label;
-        showKey(toolKeys[at] as HTMLSpanElement, on ? key.toUpperCase() : "");
+        made.title = on && tool === "select" ? (written ? `${label} (hold ${holdKey})` : `${label} (${key.toUpperCase()}, hold ${holdKey})`) : named(label, key.toUpperCase());
+        showKey(toolKeys[at] as HTMLSpanElement, written ? key.toUpperCase() : "");
         made.setAttribute("aria-label", label);
         if (on) made.setAttribute("aria-keyshortcuts", key.toUpperCase());
         else made.removeAttribute("aria-keyshortcuts");
       });
       COLORS.forEach(({ name }, at) => {
         const made = dots[at] as HTMLButtonElement;
-        made.title = name;
-        showKey(dotKeys[at] as HTMLSpanElement, on ? String(at + 1) : "");
+        made.title = named(name, String(at + 1));
+        showKey(dotKeys[at] as HTMLSpanElement, written ? String(at + 1) : "");
         made.setAttribute("aria-label", name);
         if (on) made.setAttribute("aria-keyshortcuts", String(at + 1));
         else made.removeAttribute("aria-keyshortcuts");
@@ -719,8 +735,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
           else made.removeAttribute("aria-keyshortcuts");
         }
       }
-      done.title = "Done";
-      showKey(doneKey, on ? "esc" : "");
+      done.title = named("Done", "Esc");
+      showKey(doneKey, written ? "esc" : "");
       if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
       else done.removeAttribute("aria-keyshortcuts");
       // (A narrow bar wraps, and a standing one is as wide as its letters: the tips change its size, so the panels' places are worked out again.)

@@ -44,6 +44,27 @@ describe("the dark / light choice in the settings", () => {
   });
 });
 
+describe("the key captions' switch in the settings", () => {
+  it("reads a boolean, true or false, beside the shortcuts' switch", () => {
+    expect(loadSettings(fakeWindow({ initial: '{"tips":false}' }).win)).toEqual({ tips: false });
+    expect(loadSettings(fakeWindow({ initial: '{"tips":true,"keys":false}' }).win)).toEqual({ tips: true, keys: false });
+  });
+
+  it("counts a value of another kind as none, and keeps the rest", () => {
+    for (const bad of ['"off"', "0", "null", "[]", "{}"]) {
+      expect(loadSettings(fakeWindow({ initial: `{"tips":${bad},"hint":true}` }).win)).toEqual({ hint: true });
+    }
+  });
+
+  it("is written over the rest, and set to undefined is removed (the captions are on again)", () => {
+    const { win, data } = fakeWindow({ initial: '{"keys":true,"tips":false}' });
+    expect(saveSettings(win, { tips: undefined })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true });
+    expect(saveSettings(win, { tips: false })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true, tips: false });
+  });
+});
+
 describe("the dock's place with the flag that it stands up", () => {
   const place = { corner: "top-left" as const, dx: 16, dy: 40 };
 

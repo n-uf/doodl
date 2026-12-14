@@ -393,12 +393,15 @@ describe("the Dark mode switch", () => {
       await page.locator(".dock .more").focus();
       await page.keyboard.press("Enter");
       await row(page).waitFor();
-      // The menu has Import, Keyboard shortcuts, Dark mode (no notes yet): End is the last.
+      // The menu has Import, Keyboard shortcuts, Show shortcut keys, Dark mode (no notes yet): End is the last.
       await page.keyboard.press("End");
       const focusedClass = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? null);
       expect(await focusedClass()).toContain("dark-switch");
       await page.keyboard.press("ArrowUp");
+      expect(await focusedClass()).toContain("tips-switch");
+      await page.keyboard.press("ArrowUp");
       expect(await focusedClass()).toContain("keys-switch");
+      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       expect(await focusedClass()).toContain("dark-switch");
       await page.keyboard.press("Space");
