@@ -1,6 +1,8 @@
 # @n-uf/doodl-react-pdf
 
-## Unreleased
+## 26.12.0 — 2026-12-14
+
+- Fix: marking PDF text with a finger or a pen is steadier, through the core's touch marker (see the `@n-uf/doodl` changelog). The mark keeps the last character of a line and follows a right-to-left line the right way round; it ends at the line's end where a PDF cuts one line into pieces; on pages turned by 90, 180 or 270 degrees, beside a watermark and under columns the end of the mark goes to the nearest text of the page.
 
 - Change: `PdfAnnotationPage`, `PdfAnnotationViewer` (single and scroll view) and `PdfAnnotationBaseProps` take `selectionAdjustingTools`, named and behaving as the core's option and as on `PageAnnotationLayer` of `@n-uf/doodl-react`: the drawing tools with which a press on a selected mark or its handles moves or resizes it instead of drawing (default `["rect", "ellipse", "polygon", "text"]`; `[]`: every tool always draws). Every page takes it, and a change is applied in place, with the selection and the undo history kept.
 
