@@ -44,24 +44,17 @@ describe("the dark / light choice in the settings", () => {
   });
 });
 
-describe("the key captions' switch in the settings", () => {
-  it("reads a boolean, true or false, beside the shortcuts' switch", () => {
-    expect(loadSettings(fakeWindow({ initial: '{"tips":false}' }).win)).toEqual({ tips: false });
-    expect(loadSettings(fakeWindow({ initial: '{"tips":true,"keys":false}' }).win)).toEqual({ tips: true, keys: false });
-  });
-
-  it("counts a value of another kind as none, and keeps the rest", () => {
-    for (const bad of ['"off"', "0", "null", "[]", "{}"]) {
-      expect(loadSettings(fakeWindow({ initial: `{"tips":${bad},"hint":true}` }).win)).toEqual({ hint: true });
+describe("the `tips` of the earlier key captions' switch, in the settings", () => {
+  it("is ignored on reading, whatever it holds, and the rest is kept", () => {
+    for (const old of ["false", "true", '"off"', "0", "null", "[]", "{}"]) {
+      expect(loadSettings(fakeWindow({ initial: `{"tips":${old},"keys":false,"hint":true}` }).win)).toEqual({ keys: false, hint: true });
     }
   });
 
-  it("is written over the rest, and set to undefined is removed (the captions are on again)", () => {
+  it("is dropped by the next write, and the rest is kept", () => {
     const { win, data } = fakeWindow({ initial: '{"keys":true,"tips":false}' });
-    expect(saveSettings(win, { tips: undefined })).toBe(true);
-    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true });
-    expect(saveSettings(win, { tips: false })).toBe(true);
-    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true, tips: false });
+    expect(saveSettings(win, { hint: true })).toBe(true);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ keys: true, hint: true });
   });
 });
 
