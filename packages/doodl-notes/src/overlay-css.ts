@@ -126,7 +126,7 @@ const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-co
  * wide and as high as the idle bar, flush against the window's side edge (dock.ts puts it there, by the corner the bar is
  * in; the viewport's edge is inside the page's own scrollbar, so that stays reachable), rounded on its inner side, in the
  * bar's colours and shadow. Every part of the bar is hidden but one button (`.strip`), which fills it and draws a short
- * quiet line, darker on hover. It has no animation of its own. Written after the rules above, at the same weight, so it
+ * quiet line, darker on hover. It has no animation of its own (dock.ts animates the bar's width when adding starts or ends, strip included). Written after the rules above, at the same weight, so it
  * wins over the narrow-window rules. Its height is the bar's (44 px, one number: see `SIZE`).
  */
 const MINI = `.dock.min{width:12px;height:44px;min-height:0;padding:0;gap:0;overflow:hidden;cursor:default;border-right-width:0;border-radius:12px 0 0 12px}
