@@ -687,9 +687,8 @@ describe("hold the modifier for Select", () => {
         await page.locator('.dock [data-tool="select"]').click();
         await waitPressed(page, "select");
         const own = await lines();
-        expect(own.text).toBe("Drag a mark to move its note · drag a number to move only the number · Esc to finish");
-        // (With "Esc to finish" after it, a wide font such as Verdana takes the 520 px cap's second line for Select's long sentence.)
-        expect(own.lines, `select: ${own.text}`).toBeLessThanOrEqual(font ? 2 : 1);
+        expect(own.text).toBe("Drag a mark to move its note, or a number to move it alone · Esc to finish");
+        expect(own.lines, `select: ${own.text}`).toBe(1);
         expect(await page.locator('.dock [data-tool="select"]').getAttribute("title")).toBe(`Select (V, hold ${key})`);
       });
     }

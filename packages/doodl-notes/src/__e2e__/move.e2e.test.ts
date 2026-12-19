@@ -256,7 +256,7 @@ describe("moving a note: the mark moves the note, the number moves alone", () =>
     await page.keyboard.press("v");
     await frames(page);
     // The line above the bar says the rule, and how to finish.
-    expect(await page.locator(".tip").textContent()).toBe("Drag a mark to move its note · drag a number to move only the number · Esc to finish");
+    expect(await page.locator(".tip").textContent()).toBe("Drag a mark to move its note, or a number to move it alone · Esc to finish");
     const before = (await notes(page))[0]!;
     const pin0 = centre(await box(pinOf(page)));
     // The number alone.
