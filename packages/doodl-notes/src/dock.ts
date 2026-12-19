@@ -172,7 +172,7 @@ export interface Dock {
 const TIPS: Record<"draw" | "highlight" | "select", string> = {
   draw: "Draw around what should change",
   highlight: "Select text to highlight",
-  select: "Drag a mark to move its note · drag a number to move only the number",
+  select: "Drag a mark to move its note, or a number to move it alone",
 };
 /** Said after the tip, on a device with a keyboard (a touch-only one has no Esc to press). */
 const ESC_TAIL = " · Esc to finish";

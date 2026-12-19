@@ -770,7 +770,7 @@ describe("the dock stands upright at a side edge", () => {
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     await page.waitForTimeout(80);
   }
-  const LONG_TIP = "Drag a mark to move its note · drag a number to move only the number";
+  const LONG_TIP = "Drag a mark to move its note, or a number to move it alone · Esc to finish";
   for (const [side, spot] of [["left", LEFT], ["right", RIGHT]] as const) {
     for (const width of [1100, 700, 520]) {
       it(`a wide tip in a wide font stands beside the bar at the ${side} edge, inside the window, clear of the bar and of the panels' own column (${width} px wide)`, async () => {
