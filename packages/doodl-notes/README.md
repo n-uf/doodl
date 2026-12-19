@@ -84,13 +84,13 @@ a staging build, use the script tag (`embed.js`) or call `mount()` from the main
 
 The overlay is one small bar, the **dock**, at the bottom right of the page (it can be moved, see below). It is icons
 only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
-dots) that moves it; **+** (Add note, the one filled button; its key is written under it); **↶** and **↷** (Undo and Redo,
+dots) that moves it; **+** (Add note, the one filled button; its tooltip names its key); **↶** and **↷** (Undo and Redo,
 see "Undo and redo"); the notes list, a list icon
 with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
 notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link) and
 **▾** for the rest (a "⋯" menu when there are none). An add-on's buttons come next, and **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) is always the last control of the bar, flat or standing, so the last stop of the Tab order too.
 
-**Key tips.** While the shortcuts are on, the key of a control is written under its icon, always, in quiet 11 px type (the active tool's and colour's in the accent): the toggle key under **+** (as `data-key` sets it: ⌥⇧D on a Mac), V H B O P under the tools, 1 to 6 under the colours, "esc" under Done, and, in the adding bar on a Mac, ⌘Z and ⇧⌘Z under Undo and Redo (the idle bar's keys work only with the focus inside the overlay, and Ctrl+Z is too wide for its button, so there the key is in the tooltip: "Undo (⌘Z)"). The tooltips then give the name only, and the line above the bar drops "Esc to finish". The menu's "Show shortcut keys" switch (on by default, remembered per site as `tips`) hides only these captions: every shortcut keeps working, the tooltips name the keys instead ("Box (B)", "Done (Esc)", "Undo (⌘Z)"), the line above the bar says "Esc to finish" again, `aria-keyshortcuts` is unchanged and the bar keeps its height; the note box's own "esc to close" stays. It is greyed out, with a note, while "Keyboard shortcuts" is off (the person's switch, or the site's `data-keys="off"`). With the shortcuts off (the person's switch, or `data-keys="off"`) or on a touch-only device there are no tips and the icons are centred again; the bar keeps its height when the switch is flipped, and wraps under 600 px wide so Done is always reachable.
+**Shortcut keys are in the tooltips only.** Nothing is written under the icons. While the shortcuts are on, every button whose action has a key names it in its tooltip: "Add note (⌥⇧D)" (the toggle key as `data-key` sets it: ⌥⇧D on a Mac), "Select (V, hold ⌘)", "Box (B)", "Yellow (3)", "Done (Esc)", "Undo (⌘Z)" and "Redo (⇧⌘Z)" (Ctrl+Z, Ctrl+Shift+Z elsewhere; the same in the idle bar, where the keys work only with the focus inside the overlay). The line above the adding bar says "Esc to finish" and "hold ⌘ to select" (on a touch-only device, neither); the note box's own "esc to close" stays. `aria-keyshortcuts` carries the keys for a screen reader. With the shortcuts off (the person's "Keyboard shortcuts" switch, or the site's `data-keys="off"`) the tooltips name no key. The bar is one height, 44 px, whatever the device and the switch, and wraps under 600 px wide so Done is always reachable.
 
 1. Press Alt+Shift+D (or "Add note"). This starts an **adding session**: the dock turns into
    the drawing bar, with the tools **Select** (an arrow; V), **Highlight** (H), **Box** (B), **Oval** (O) and **Pen** (P), in
@@ -222,7 +222,7 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    screen reader is told), and the share button copies the share link at once (see "Share by a link"; the same
    messages as the menu item, which stays). The arrow opens the rest: "Download brief (.md)", "Copy share link",
    "Download notes file (.json)", "Import notes…", "Minimize to a strip" (see below), "Delete all notes…" (at once, with an "Undo" for ten seconds) and the
-   "Keyboard shortcuts", "Show shortcut keys" and "Dark mode" switches (the latter says "Dark mode on" or "Dark mode off" to a screen reader).
+   "Keyboard shortcuts" and "Dark mode" switches (the latter says "Dark mode on" or "Dark mode off" to a screen reader).
 5. "Import notes…" takes such a file back (choose it, or paste the JSON), on this page or another copy of it.
 
 **Minimize to a strip.** The menu's "Minimize to a strip" folds the idle dock to a thin strip (12 px wide, as high as the
@@ -287,7 +287,7 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   does not stand it up (and stores nothing that says so). Both bars do it, the idle one and
   the adding one, each by its own fit, so starting or ending a note never moves the edge it stands at or the end it is
   anchored by (the column grows towards the middle). Upright, the buttons keep their size and order, the dividers
-  run across, the key letters stand beside the icons (under the Add note button and Done, as they do flat), the count
+  run across, the column is as narrow as an icon (the keys are in the tooltips), the count
   badge stays on the list button and the AI button ends the column, below the arrow and the add-ons' buttons; the arrow points
   to the middle of the page. The tip, the hint, the menu, the list, the import panel and the messages open **beside**
   the bar, towards the middle of the page, inside the window; a window under 460 px wide has no room for them, so the
@@ -300,8 +300,7 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   lays it flat); dropped near a margin a standing bar is pulled to 16 px from the edge and from its end, per axis,
   and the arrow keys never snap. The toolbar's `aria-orientation` is `vertical` while it stands. With reduced motion
   nothing animates, and the turn is instant otherwise too. On a right-to-left page left and right are the window's own.
-  A site with `keys: false` keeps no room for key tips: its flat bar is 44 px high and its standing column is narrow
-  (a person's own "Keyboard shortcuts" switch keeps the bar's height, so flipping it moves nothing).
+  The flat bar is 44 px high, with the shortcuts on or off, and the minimized strip is as high.
   A note's box (a new note's field, an open note) stays clear of the standing bar, as it does of the list: it opens on
   the side of the bar with room, and follows when the bar moves.
   The column of panels is never taller than the room the bar leaves (flat: the window less the bar and the margins;

@@ -286,8 +286,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   const siteKeysOff = options.keys === false;
   const settings = loadSettings(win);
   let keysOn = !siteKeysOff && settings.keys !== false;
-  /** "Show shortcut keys" (the menu's switch): the keys are written under the dock's icons. On unless the person turned it off; it matters only while the shortcuts are on. */
-  let tipsOn = settings.tips !== false;
   /** The idle dock is folded to a strip at the side edge (the menu's "Minimize to a strip"); remembered per site. Adding shows the whole bar, and Done folds it again. */
   let minOn = settings.min === true;
   let hintSeen = settings.hint === true;
@@ -552,7 +550,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   };
   const toggleLabel = combo ? { label: comboLabel(toggleKey as string, isApple(win)), aria: ariaKeys(toggleKey as string) } : undefined;
   /** Tooltips and `aria-keyshortcuts` name a key only while the shortcuts are on. */
-  const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel, !siteKeysOff, tipsOn);
+  const syncKeyHints = (): void => dock.setKeys(keysOn, toggleLabel);
   syncKeyHints();
   stack.append(dock.tip, dock.hint);
   root.append(dock.bar, stack);
@@ -1646,14 +1644,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       ...(siteKeysOff ? { note: "Turned off by this site" } : {}),
       run: () => setKeys(!keysOn),
     });
-    items.push({
-      label: "Show shortcut keys",
-      icon: "keyboard",
-      name: "tips-switch",
-      checked: tipsOn,
-      ...tipsGate(),
-      run: () => setTips(!tipsOn),
-    });
     items.push({ label: "Dark mode", icon: "moon", name: "dark-switch", checked: darkOn(), run: () => setDark(!darkOn()) });
     // Each item closes the menu first (the focus goes back to its opener), then does its work. The switch stays open.
     menu = openMenu({
@@ -1689,13 +1679,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncKeyHints();
     syncKeys();
     menu?.setChecked("keys-switch", on);
-    menu?.setDisabled("tips-switch", tipsGate().disabled, tipsGate().note);
     announce(on ? "Keyboard shortcuts on" : "Keyboard shortcuts off");
-  }
-
-  /** "Show shortcut keys" has no keys to show while the shortcuts are off (the site's choice, or the person's): greyed out, with the reason. */
-  function tipsGate(): { disabled: boolean; note?: string } {
-    return keysOn ? { disabled: false } : { disabled: true, note: siteKeysOff ? "Turned off by this site" : "Needs keyboard shortcuts" };
   }
 
   /** Fold the idle dock to a strip at the side edge of its corner: the menu closed first, so the strip takes the focus its opener had. */
@@ -1718,16 +1702,6 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     syncDock();
     announce("Notes shown");
     launcher.focus({ preventScroll: true });
-  }
-
-  /** The person's switch for the key captions under the dock's icons (only the dock's: a note box's "esc to close" stays). */
-  function setTips(on: boolean): void {
-    if (!keysOn || on === tipsOn) return;
-    tipsOn = on;
-    saveSettings(win, { tips: on });
-    syncKeyHints();
-    menu?.setChecked("tips-switch", on);
-    announce(on ? "Shortcut keys shown" : "Shortcut keys hidden");
   }
 
   /** The person's switch for the overlay's look: pressing what is already in effect does nothing; choosing what the default says clears the choice. */

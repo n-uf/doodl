@@ -393,15 +393,12 @@ describe("the Dark mode switch", () => {
       await page.locator(".dock .more").focus();
       await page.keyboard.press("Enter");
       await row(page).waitFor();
-      // The menu has Import, Keyboard shortcuts, Show shortcut keys, Dark mode (no notes yet): End is the last.
+      // The menu has Import, Minimize to a strip, Keyboard shortcuts, Dark mode (no notes yet): End is the last.
       await page.keyboard.press("End");
       const focusedClass = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? null);
       expect(await focusedClass()).toContain("dark-switch");
       await page.keyboard.press("ArrowUp");
-      expect(await focusedClass()).toContain("tips-switch");
-      await page.keyboard.press("ArrowUp");
       expect(await focusedClass()).toContain("keys-switch");
-      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       expect(await focusedClass()).toContain("dark-switch");
       await page.keyboard.press("Space");
@@ -436,7 +433,7 @@ describe("the Dark mode switch", () => {
 
   describe("contrast of what is read, when the choice goes against the system", () => {
     for (const [scheme, choice] of [["light", "dark"], ["dark", "light"]] as const) {
-      it(`system ${scheme}, choice ${choice}: text, quiet text, key letters, the tip and the On/Off word read at 4.5:1 or better`, async () => {
+      it(`system ${scheme}, choice ${choice}: text, quiet text, the tip and the On/Off word read at 4.5:1 or better`, async () => {
         const { page, errors } = await open({ scheme, stored: { dark: choice === "dark" } });
         await page.keyboard.press("Alt+Shift+D");
         await waitState(page, "drawing");
@@ -448,7 +445,6 @@ describe("the Dark mode switch", () => {
             tipText: css(".tip").color,
             tipBg: css(".tip").backgroundColor,
             tipLabel: root.querySelector(".tip")!.textContent,
-            keyText: css(".dock .key").color,
             dockBg: css(".dock").backgroundColor,
             dockText: css(".dock").color,
             quiet: getComputedStyle(document.querySelector("doodl-notes")!).getPropertyValue("--doodl-notes-quiet").trim(),
@@ -456,7 +452,6 @@ describe("the Dark mode switch", () => {
         });
         expect(colours.tipLabel).not.toBe("");
         expect(contrast(colours.tipText, colours.tipBg)).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(colours.keyText, colours.dockBg)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(colours.dockText, colours.dockBg)).toBeGreaterThanOrEqual(4.5);
         // The dark tokens are the dark ones, the light tokens the light ones, whatever the system says.
         expect(colours.dockBg === "rgb(30, 32, 36)").toBe(choice === "dark");
