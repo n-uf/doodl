@@ -69,65 +69,33 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
   .join(",");
 
 /**
- * The key tips: the key of a control, 11 px in the quiet colour, under its icon (`.key`, a caption of the button, in
- * the button's hit area; the active tool's and colour's in the accent; a colour's digit a lighter 400). The dock is
- * 56 px high on a device with a pointer (44 px, as before, on a touch-only one, which has no keys), whether the
- * shortcuts are on or not, so flipping the switch moves nothing:
- * - off (the shortcuts are off, or the person's "Show shortcut keys" is): the buttons are 36 px and centred in the bar,
- *   as always;
- * - on (`.keys`): the buttons shrink to a 30 px row at the top of the bar and the captions run below it, 4 px under
- *   each button (a colour dot's 11 px under, clear of the ring of the chosen one), with the focus ring of a button
- *   drawn tight (offset 0) so it stays clear of its caption. The captions are never inside a filled or tinted
- *   button, so nothing has to be legible on those. A long toggle key (`.long`) starts at the button's left edge
- *   and runs on under the next ones, which have no caption in the idle bar.
- * - a site with `keys: false` has no tips to make room for: its bar is 44 px high (`.no-keys`), and its upright column
- *   has nothing beside the icons; the person's own switch keeps the 56 px, so flipping it moves nothing;
- * - standing at a side edge (`.up`, see `UPRIGHT`) the captions of the adding column are beside the icons, those of the
- *   idle column under their buttons (so the column stays narrow), and the column is as wide as its letters
- *   are (dock.ts `fit` sets the group's `min-width` from the measured letters: the font and the platform's key labels
- *   differ), with no room kept for them on a touch-only device;
+ * The bar's size: the shortcut keys are in the tooltips only (never written under the icons: see dock.ts), so the bar is
+ * one height whatever the device and the shortcuts, 44 px (36 px buttons in a 34 px row, which the bar's padding and
+ * border leave: the buttons stand 1 px into the padding):
  * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
  *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
- *   bar's own buttons keep the room); with a pointer its rows are the same with the tips on or off (30 px buttons,
- *   room for a caption under each row), so flipping the switch moves nothing;
+ *   bar's own buttons keep the room), its rows 4 px apart; it sizes itself, and with one row it is 44 px too (3 px
+ *   of padding above and below, as the buttons leave in the flat bar);
  * - wider than that the tail of the idle bar (the add-ons' buttons and Copy for agent, `.with-addons`) goes to a second
- *   row, under the captions, only when the window has no room for it beside the rest. The adding bar has no add-ons'
- *   buttons, and no tail, so it never wraps for them.
+ *   row only when the window has no room for it beside the rest (on one row it is 44 px too: 3 px of padding as above). The adding bar has no add-ons' buttons, and no tail,
+ *   so it never wraps for them.
  */
-const KEY_TIPS = `.dock .key{display:none}
-@media not all and (hover:none) and (pointer:coarse){
-.dock{height:56px}
-.dock .key{display:block;position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);font:500 11px/12px system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--doodl-notes-quiet);white-space:nowrap}
-.dock .key.long{left:0;transform:none}
-.dock .swatch .key{top:calc(100% + 11px);font-weight:400}
-.dock [aria-pressed="true"] .key{color:var(--doodl-notes-accent)}
-.dock.keys{align-items:flex-start}
-.dock.keys .group,.dock.keys .grip{height:30px}
-.dock.keys .group button:not(.swatch){height:30px}
-.dock.keys .group button:not(.swatch):focus-visible{outline-offset:0}
-}
-@media (max-width:600px){
-.dock,.dock.keys{width:max-content;height:auto;align-items:flex-start}
-.dock .group,.dock.keys .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto;row-gap:4px}
-.dock .addons,.dock.keys .addons{flex:none}
+const SIZE = `@media (max-width:600px){
+.dock{width:max-content;height:auto;padding-block:3px;align-items:flex-start}
+.dock .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto}
+.dock .addons{flex:none}
 .dock .addon svg+span,.dock .rule{display:none}
-@media not all and (hover:none) and (pointer:coarse){.dock .group,.dock.keys .group{row-gap:18px;padding-bottom:16px}.dock .group button:not(.swatch){height:30px}}
 }
 @media (min-width:601px){
-.dock.with-addons:not(.up){flex-wrap:wrap;height:auto;min-height:44px}
+.dock.with-addons:not(.up){flex-wrap:wrap;height:auto;min-height:44px;padding-block:3px}
 .dock.with-addons:not(.up) .addons{margin-left:auto}
-@media not all and (hover:none) and (pointer:coarse){.dock.with-addons:not(.up,.no-keys){min-height:56px;row-gap:18px}}
 }`;
 
 /**
  * The bar standing up (`.dock.up`, set by dock.ts while the person wants it so, at a side edge, and the column fits the
  * window): one column in the same order, the buttons the same size, the dividers across, the grip across the top with
  * its dots turned.
- * - the key tips (`.key`) of the adding bar go beside the icon (to its right: the bar is as wide as an icon and a few
- *   glyphs) and not under it, which would make the column much taller; with the shortcuts off the space for them is not
- *   kept (`.keys` is on the bar only while they are on). The idle bar has one tip, the toggle key under "+", on every
- *   platform, so its column is as narrow as an icon (a key wider than that, "Alt+Shift+D", widens it); "esc"
- *   is under Done;
+ * - the column is as narrow as an icon: there are no key captions to make room for (the keys are in the tooltips);
  * - the arrow (▾) is a button of its own and points to the middle of the page, where the menu opens (`data-side`), the
  *   count badge and the amber dot stay on the list button, and Copy for agent (the AI button) ends the column, below the
  *   add-ons' buttons;
@@ -136,22 +104,13 @@ const KEY_TIPS = `.dock .key{display:none}
  *   people's discs are a column, with the text under them.
  * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
  */
-const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none}
-.dock.up .group,.dock.up.keys .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;height:auto;padding:0}
-.dock.up .grip,.dock.up.keys .grip{width:auto;height:16px;align-self:stretch}
+const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none;padding-block:4px}
+.dock.up .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;height:auto;padding:0}
+.dock.up .grip{width:auto;height:16px;align-self:stretch}
 .dock.up .grip svg{transform:rotate(90deg)}
-.dock.up .group button:not(.swatch),.dock.up.keys .group button:not(.swatch){height:36px}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
 .dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
 .dock.up .done{align-self:stretch;width:auto}
-.dock.up .key{left:calc(100% + 4px);top:50%;transform:translateY(-50%)}
-.dock.up .swatch .key{left:calc(100% + 14px);top:50%}
-.dock.up .done .key,.dock.up .launcher .key{top:calc(100% + 4px);left:50%;transform:translateX(-50%)}
-@media not all and (hover:none) and (pointer:coarse){
-.dock.up.keys .adding{align-items:flex-start}
-.dock.up.keys .swatch{margin-left:10px}
-.dock.up.keys .done,.dock.up.keys .launcher{margin-bottom:16px}
-}
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
@@ -160,11 +119,7 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
 .dock.up .addon svg+span{display:none}
 .dock.up .addons button.addon.people{flex-direction:column;height:auto;padding:7px 4px}
 .dock.up .discs{flex-direction:column}
-.dock.up .discs .disc+.disc{margin:-4px 0 0}
-@media (min-width:601px){.dock.no-keys{height:44px}}
-.dock.no-keys .group,.dock.no-keys.keys .group{row-gap:4px;padding-bottom:0}
-.dock.no-keys .group button:not(.swatch){height:36px}
-.dock.up.no-keys{height:auto}`;
+.dock.up .discs .disc+.disc{margin:-4px 0 0}`;
 
 /**
  * The dock minimized (`.dock.min`, set by dock.ts while the person folded it and it is idle): the bar is a strip, 12 px
@@ -172,12 +127,11 @@ const UPRIGHT = `.dock.up,.dock.up.keys{flex-direction:column;align-items:stretc
  * in; the viewport's edge is inside the page's own scrollbar, so that stays reachable), rounded on its inner side, in the
  * bar's colours and shadow. Every part of the bar is hidden but one button (`.strip`), which fills it and draws a short
  * quiet line, darker on hover. It has no animation of its own. Written after the rules above, at the same weight, so it
- * wins over the narrow-window and key-tip rules.
+ * wins over the narrow-window rules. Its height is the bar's (44 px, one number: see `SIZE`).
  */
 const MINI = `.dock.min{width:12px;height:44px;min-height:0;padding:0;gap:0;overflow:hidden;cursor:default;border-right-width:0;border-radius:12px 0 0 12px}
 .dock.min[data-side="left"]{border-left-width:0;border-right-width:1px;border-radius:0 12px 12px 0}
 .dock.min>:not(.strip){display:none}
-@media not all and (hover:none) and (pointer:coarse){.dock.min{height:56px}}
 .dock .strip{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:0;border-radius:inherit;background:transparent}
 .dock .strip::after{content:"";width:3px;height:22px;border-radius:2px;background:var(--doodl-notes-quiet)}
 .dock .strip:hover{background:rgba(128,128,128,.2)}
@@ -252,7 +206,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .swatches{gap:10px;padding:0 4px}
 .dock .swatch{width:16px;height:16px;padding:0;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--doodl-notes-ring)}
 .dock .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--doodl-notes-ring),0 0 0 2px var(--doodl-notes-bg),0 0 0 4px var(--doodl-notes-fg)}
-${KEY_TIPS}
+${SIZE}
 ${UPRIGHT}
 ${MINI}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
