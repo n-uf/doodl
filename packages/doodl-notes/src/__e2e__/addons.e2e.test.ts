@@ -541,3 +541,64 @@ it("Copy for agent keeps the focus (and the same element) when the add-ons' butt
   expect(await focusedPart(page)).toBe("quiet addon|one");
   await context.close();
 });
+
+for (const how of ["its close button", "Esc"] as const) {
+  it(`an add-on's panel closed while adding leaves the focus on the active tool, not on the page (${how})`, async () => {
+    const { page } = await withButtons({ width: 1100, height: 800 });
+    await page.locator(".dock .addon").first().click();
+    expect(await page.locator(".stack .panel").count()).toBe(1);
+    // The panel has the focus; adding starts with the panel still open (the add-on's button is not in the adding bar).
+    await page.locator(".dock .launcher").click();
+    await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+    await page.keyboard.press("o");
+    expect(await page.locator(".stack .panel").count()).toBe(1);
+    await page.locator(".stack .panel .close-panel").focus();
+    if (how === "its close button") await page.keyboard.press("Enter");
+    else await page.keyboard.press("Escape");
+    expect(await page.locator(".stack .panel").count()).toBe(0);
+    // Still adding (Esc closes the panel first, one level at a time), with the focus on the tool chosen.
+    expect(await page.evaluate(() => (window as any).overlay.state)).toBe("drawing");
+    expect(await focusedPart(page)).toBe("tool|ellipse");
+    // The keys go on working from there: P picks the pen and the focus follows.
+    await page.keyboard.press("p");
+    expect(await focusedPart(page)).toBe("tool|freehand");
+    await page.context().close();
+  });
+}
+
+it("an add-on's panel whose button went away leaves the focus on Add note when idle, and on the strip when the dock is folded", async () => {
+  for (const folded of [false, true]) {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+    const page = await context.newPage();
+    await page.goto(tryout.url);
+    await page.waitForFunction(() => (window as any).overlay !== undefined);
+    await page.evaluate(() => {
+      (window as any).overlay.use({
+        name: "gone",
+        setup(host: any) {
+          (window as any).gone = host;
+          host.setButton({ label: "Gone", text: "Gone", run: () => host.openPanel({ title: "Gone", content: document.createElement("p") }) });
+        },
+      });
+    });
+    await page.locator('.dock [data-addon="gone"]').click();
+    expect(await page.locator(".stack .panel").count()).toBe(1);
+    // The add-on takes its button away while its panel is open (and the dock may be folded meanwhile).
+    await page.evaluate(() => (window as any).gone.setButton(undefined));
+    if (folded) {
+      await page.evaluate(() => {
+        const root = document.querySelector("doodl-notes")!.shadowRoot!;
+        (root.querySelector(".dock .more") as HTMLElement).click();
+      });
+      await page.locator(".menu .minimize").click();
+      await page.waitForSelector(".dock.min");
+      // (Minimizing took the focus out of the panel to the strip; put it back in the panel to close it from there.)
+      await page.locator(".stack .panel .close-panel").focus();
+    }
+    await page.locator(".stack .panel .close-panel").press("Enter");
+    expect(await page.locator(".stack .panel").count()).toBe(0);
+    expect(await focusedPart(page)).toBe(folded ? "strip|" : "primary launcher|");
+    await context.close();
+  }
+});
