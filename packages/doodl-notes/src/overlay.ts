@@ -638,8 +638,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         unstyle?.();
         syncKeys();
         options.onClose?.();
-        // (Back to the add-on's button, unless closing it opened something else that took the focus.)
-        if (focused && !root.activeElement && opened?.isConnected) opened.focus({ preventScroll: true });
+        // (Back to the add-on's button, unless closing it opened something else that took the focus. The button is not
+        // there while adding (the adding bar has none) or when its add-on took it away, and a hidden button takes no
+        // focus: then the active tool has it, or the Add note button when idle (the strip when the dock is folded).)
+        if (focused && !root.activeElement) {
+          const shown = (element: HTMLElement | null | undefined): element is HTMLElement => element?.isConnected === true && element.checkVisibility?.() !== false;
+          if (shown(opened)) opened.focus({ preventScroll: true });
+          else if (adding) dock.focusTool(tool);
+          else [dock.launcher, dock.strip].find(shown)?.focus({ preventScroll: true });
+        }
       };
       const opened = root.activeElement as HTMLElement | null;
       const panel = openAddonPanel(doc, stack, options, closing);
