@@ -146,7 +146,7 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
    page moves because the key is down**. The keys of Select are not part of it: Esc does not cancel a drag while ⌘ is held,
    and Delete deletes nothing (a key with ⌘ on it is a shortcut, which the overlay leaves alone). The focus is not moved
    either: a field of the page keeps its caret (⌘A, ⌘C and ⌘V work in it), and an edit on the page goes on. The line above
-   the bar and the tooltip say it ("hold ⌘ to select", "Select (hold ⌘)"). The key alone for about 120 ms makes the switch, so
+   the bar and the tooltip say it ("hold ⌘ to select", "Select (V, hold ⌘)"). The key alone for about 120 ms makes the switch, so
    ⌘Z, ⌘C and other shortcuts do not flicker the bar (nor is it made while a text is being selected on the page with
    Highlight); a **press with the key on it acts at once**, also when the key went down where the page did not see it,
    and when the focus is in the comment field (the comment's text is kept). A gesture begun that way stays a Select gesture

@@ -683,13 +683,14 @@ describe("hold the modifier for Select", () => {
           expect(seen.text, tool).toContain(`hold ${key} to select`);
           expect(seen.lines, `${tool}: ${seen.text}`).toBe(1);
         }
-        // Select's own line says what it does (also on one line); its tooltip says the key.
+        // Select's own line says what it does and how to finish (also on one line); its tooltip says the keys.
         await page.locator('.dock [data-tool="select"]').click();
         await waitPressed(page, "select");
         const own = await lines();
-        expect(own.text).toBe("Drag a mark to move its note · drag a number to move only the number");
-        expect(own.lines, `select: ${own.text}`).toBe(1);
-        expect(await page.locator('.dock [data-tool="select"]').getAttribute("title")).toBe(`Select (hold ${key})`);
+        expect(own.text).toBe("Drag a mark to move its note · drag a number to move only the number · Esc to finish");
+        // (With "Esc to finish" after it, a wide font such as Verdana takes the 520 px cap's second line for Select's long sentence.)
+        expect(own.lines, `select: ${own.text}`).toBeLessThanOrEqual(font ? 2 : 1);
+        expect(await page.locator('.dock [data-tool="select"]').getAttribute("title")).toBe(`Select (V, hold ${key})`);
       });
     }
   }
