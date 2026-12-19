@@ -235,7 +235,7 @@ describe("shortcut keys in the tooltips", () => {
     expect(await page.locator(".tip").textContent()).toBe("Select text to highlight · hold ⌘ to select · Esc to finish");
     // (Select's own line is what it does; there is nothing to hold.)
     await page.keyboard.press("v");
-    expect(await page.locator(".tip").textContent()).toBe("Drag a mark to move its note · drag a number to move only the number · Esc to finish");
+    expect(await page.locator(".tip").textContent()).toBe("Drag a mark to move its note, or a number to move it alone · Esc to finish");
     const win = await open({ platform: "Win32" });
     await startAdding(win.page);
     expect(await win.page.locator(".tip").textContent()).toBe("Draw around what should change · hold Ctrl to select · Esc to finish");
