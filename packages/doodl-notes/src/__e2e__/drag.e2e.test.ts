@@ -636,8 +636,8 @@ describe("dragging", () => {
       expect(await page.locator(".dock .copy").isVisible()).toBe(false);
       await addNote(page, testid(page, "pricing-cta"), "Compact");
       expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Show note text", "Copy share link", "More ways to share", "Copy for agent"]);
-      // No text in any of them: icons, and the count's number (the key tip under the icon is a caption, hidden from a screen reader).
-      expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => Array.from(e.childNodes).filter((node) => !(node as Element).classList?.contains("key")).map((node) => node.textContent).join("")))).toEqual(["", "", ""]);
+      // No text in any of them: icons, and the count's number (the keys are in the tooltips, nothing is written under the icons).
+      expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", ""]);
       // Copy for agent is the copy icon and the word "AI", which a screen reader does not hear (the name is "Copy for agent").
       expect(await page.locator(".dock .copy").textContent()).toBe("AI");
       expect(await page.locator(".dock .copy .ai").getAttribute("aria-hidden")).toBe("true");
