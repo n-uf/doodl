@@ -88,7 +88,7 @@ describe("the dock stands upright at a side edge", () => {
     platform?: string;
     /** The script tag's `data-key` (the toggle key; the default is Alt+Shift+D). */
     toggleKey?: string;
-    /** A phone-like device: touch only (no hover, a coarse pointer), where there are no key tips. */
+    /** A phone-like device: touch only (no hover, a coarse pointer), which has no keys to press. */
     mobile?: boolean;
     /** Mount by hand with these options (on `/?nomount`) instead of the script tag. */
     mount?: object;
@@ -807,7 +807,7 @@ describe("the dock stands upright at a side edge", () => {
     }
   }
 
-  it("the idle and the adding bars stay at their edge, and the toggle key stays under +, in a wide font", async () => {
+  it("the idle and the adding bars stay at their edge, and every button stays inside the column, in a wide font", async () => {
     const { page, errors } = await open({ stored: { dock: RIGHT } });
     await widen(page, LONG_TIP);
     await page.locator(".tip").evaluate((element) => ((element as HTMLElement).hidden = true));
@@ -818,11 +818,12 @@ describe("the dock stands upright at a side edge", () => {
     near(adding.right, idle.right);
     near(adding.y, idle.y);
     expect(await form(page)).toMatchObject({ up: true });
+    // Every button of the adding column is whole and inside the bar.
     expect(await page.evaluate(() => {
       const root = document.querySelector("doodl-notes")!.shadowRoot!;
       const dock = root.querySelector(".dock")!.getBoundingClientRect();
-      return Array.from(root.querySelectorAll<HTMLElement>(".dock .key")).filter((k) => !k.hidden && k.getBoundingClientRect().width > 0).every((k) => {
-        const r = k.getBoundingClientRect();
+      return Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).every((b) => {
+        const r = b.getBoundingClientRect();
         return r.left >= dock.left - 0.5 && r.right <= dock.right + 0.5;
       });
     })).toBe(true);
@@ -972,7 +973,8 @@ describe("the dock stands upright at a side edge", () => {
     // A thin strip (8 to 12 px) as high as the bar, against the edge of the page (left of its scrollbar), at the bar's height.
     expect(strip.width).toBeGreaterThanOrEqual(8);
     expect(strip.width).toBeLessThanOrEqual(12);
-    near(strip.height, 56);
+    near(strip.height, before.height, 0.5);
+    near(strip.height, 44, 0.5);
     near(strip.right, vp.width, 0.5);
     near(strip.bottom, vp.height - 60, 0.5);
     expect(await page.locator(".dock .launcher").isVisible()).toBe(false);
@@ -1166,52 +1168,45 @@ describe("the dock stands upright at a side edge", () => {
     expect(errors).toEqual([]);
   });
 
-  // ── The key tips ──
-  for (const platform of ["MacIntel", "Linux x86_64", "Win32"]) {
-  it(`the toggle key is under + in the idle column on every platform; the adding column has the letters beside the icons, with room on both sides (${platform})`, async () => {
-    const { page, errors } = await open({ stored: { dock: LEFT }, platform });
-    const idle = await page.evaluate(() => {
-      const root = document.querySelector("doodl-notes")!.shadowRoot!;
-      const key = root.querySelector(".launcher .key")!.getBoundingClientRect();
-      const btn = root.querySelector(".launcher")!.getBoundingClientRect();
-      const dock = root.querySelector(".dock")!.getBoundingClientRect();
-      return { keyTop: key.top, btnBottom: btn.bottom, keyCentre: key.left + key.width / 2, btnCentre: btn.left + btn.width / 2, width: dock.width, keyInside: key.left >= dock.left && key.right <= dock.right };
-    });
-    expect(idle.keyTop).toBeGreaterThanOrEqual(idle.btnBottom);
-    near(idle.keyCentre, idle.btnCentre, 1.5);
-    expect(idle.keyInside).toBe(true);
-    // (Narrow where the toggle key is the short ⌥⇧D; "Alt+Shift+D" widens the column to its own width, still well under the adding one's.)
-    expect(idle.width).toBeLessThan(platform === "MacIntel" ? 70 : 96);
-    await startAdding(page);
-    const adding = await page.evaluate(() => {
-      const root = document.querySelector("doodl-notes")!.shadowRoot!;
-      const dock = root.querySelector(".dock")!.getBoundingClientRect();
-      const keys = Array.from(root.querySelectorAll<HTMLElement>(".adding .key")).filter((k) => !k.hidden);
-      const rects = keys.map((k) => k.getBoundingClientRect());
-      const firstButton = root.querySelector(".adding .tool")!.getBoundingClientRect();
-      return {
-        count: keys.length,
-        beside: keys.map((k, i) => ({ text: k.textContent, left: rects[i]!.left, top: rects[i]!.top })),
-        widestRight: Math.max(...rects.map((r) => r.right)),
-        dockRight: dock.right,
-        dockLeft: dock.left,
-        buttonLeft: firstButton.left,
-        inside: rects.every((r) => r.left >= dock.left && r.right <= dock.right),
-      };
-    });
-    // V H B O P, 1-6 and esc (and, where the key is short enough for the button, undo and redo: ⌘Z on a Mac).
-    expect(adding.count).toBeGreaterThanOrEqual(12);
-    expect(adding.inside).toBe(true);
-    // The margin right of the widest letters is about the margin left of the buttons (a few px either way).
-    const left = adding.buttonLeft - adding.dockLeft;
-    const right = adding.dockRight - adding.widestRight;
-    expect(right).toBeGreaterThanOrEqual(left);
-    expect(right).toBeLessThanOrEqual(left + 20);
-    expect(errors).toEqual([]);
+  // ── The keys are in the tooltips, never beside the icons ──
+  it("the standing columns are as narrow as their buttons on every platform: no key letters beside or under the icons, the keys in the tooltips", async () => {
+    const widths: { idle: number; adding: number }[] = [];
+    for (const platform of ["MacIntel", "Linux x86_64", "Win32"]) {
+      const { page, errors } = await open({ stored: { dock: LEFT }, platform });
+      const read = () =>
+        page.evaluate(() => {
+          const root = document.querySelector("doodl-notes")!.shadowRoot!;
+          const dock = root.querySelector(".dock")!.getBoundingClientRect();
+          const wider = Array.from(root.querySelectorAll<HTMLElement>(".dock .group:not([hidden]) button")).filter((b) => b.offsetWidth > 0 && (b.getBoundingClientRect().right > dock.right + 0.5 || b.getBoundingClientRect().left < dock.left - 0.5)).length;
+          return { width: dock.width, wider, keys: root.querySelectorAll(".dock .key").length, text: root.querySelector(".dock .launcher")!.textContent };
+        });
+      const idle = await read();
+      expect(await form(page), platform).toMatchObject({ up: true });
+      expect(idle.keys).toBe(0);
+      expect(idle.text).toBe("");
+      expect(idle.wider).toBe(0);
+      // An icon column: 36 px, the bar's padding and its border.
+      expect(idle.width, `idle width on ${platform}`).toBeLessThan(56);
+      expect(await page.locator(".dock .launcher").getAttribute("title")).toMatch(/^Add note \(.+\)$/);
+      await startAdding(page);
+      const adding = await read();
+      expect(await form(page), platform).toMatchObject({ up: true });
+      expect(adding.keys).toBe(0);
+      expect(adding.wider).toBe(0);
+      expect(await page.locator(".dock .adding").textContent()).toBe("Done");
+      expect(await page.locator(".dock .adding .done").getAttribute("title")).toBe("Done (Esc)");
+      expect(await page.locator('.dock .adding [data-tool="rect"]').getAttribute("title")).toBe("Box (B)");
+      widths.push({ idle: idle.width, adding: adding.width });
+      expect(errors).toEqual([]);
+    }
+    // The same on every platform: no label's width is in it.
+    for (const w of widths) {
+      near(w.idle, widths[0]!.idle, 0.5);
+      near(w.adding, widths[0]!.adding, 0.5);
+    }
   });
-  }
 
-  it("a touch-only device keeps no room for key letters: the standing bar is as wide with the shortcuts on as with them off", async () => {
+  it("a touch-only device: the standing bar is as wide with the shortcuts on as with them off", async () => {
     const on = await open({ mobile: true, width: 900, height: 900, stored: { dock: LEFT } });
     const off = await open({ mobile: true, width: 900, height: 900, stored: { dock: LEFT, keys: false } });
     expect(await on.page.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)).toBe(true);
@@ -1228,75 +1223,42 @@ describe("the dock stands upright at a side edge", () => {
   });
 
   for (const key of ["Alt+Shift+D", "Ctrl+Alt+Shift+D"]) {
-    it(`a long toggle key (${key}) sets the width of the idle column, and its letters stay inside the bar`, async () => {
+    it(`a long toggle key (${key}) does not widen the standing column: it is in the tooltip only`, async () => {
       const { page, errors } = await open({ stored: { dock: RIGHT }, platform: "Linux x86_64", toggleKey: key });
-      const read = () =>
-        page.evaluate(() => {
-          const root = document.querySelector("doodl-notes")!.shadowRoot!;
-          const dock = root.querySelector(".dock")!.getBoundingClientRect();
-          const k = root.querySelector(".launcher .key")!.getBoundingClientRect();
-          return { text: root.querySelector(".launcher .key")!.textContent, keyLeft: k.left - dock.left, keyRight: dock.right - k.right, width: dock.width, keyWidth: k.width };
-        });
-      const idle = await read();
-      expect(idle.text).toBe(key);
-      expect(idle.keyLeft, "room left of the key").toBeGreaterThanOrEqual(0);
-      expect(idle.keyRight, "room right of the key").toBeGreaterThanOrEqual(0);
-      expect(idle.width).toBeGreaterThanOrEqual(idle.keyWidth);
-      // The bar stays at its edge as it grows.
-      const k = await bar(page);
-      expect(k.right).toBeLessThanOrEqual(1100 - 8);
-      expect(errors).toEqual([]);
-    });
-  }
-
-  for (const scheme of ["light", "dark"] as const) {
-    it(`the key letters read at 4.5:1 or better on the standing bar (${scheme})`, async () => {
-      const { page, errors } = await open({ scheme, stored: { dock: RIGHT } });
-      const read = () =>
-        page.evaluate(() => {
-          const root = document.querySelector("doodl-notes")!.shadowRoot!;
-          const bg = getComputedStyle(root.querySelector(".dock")!).backgroundColor;
-          return Array.from(root.querySelectorAll<HTMLElement>(".dock .key"))
-            .filter((k) => !k.hidden && k.getBoundingClientRect().width > 0)
-            .map((k) => ({ text: k.textContent, colour: getComputedStyle(k).color, bg }));
-        });
-      const idle = await read();
-      expect(idle.length).toBeGreaterThan(0);
-      await startAdding(page);
-      const adding = await read();
-      expect(adding.length).toBeGreaterThan(10);
-      for (const k of [...idle, ...adding]) expect(contrast(k.colour, k.bg), `${k.text} ${k.colour} on ${k.bg}`).toBeGreaterThanOrEqual(4.5);
+      const idle = await bar(page);
+      expect(await form(page)).toMatchObject({ up: true });
+      expect(await page.locator(".dock .launcher").getAttribute("title")).toBe(`Add note (${key})`);
+      expect(await page.locator(".dock .launcher").textContent()).toBe("");
+      // An icon column, whatever the key is called; and at its edge.
+      expect(idle.width).toBeLessThan(56);
+      expect(idle.right).toBeLessThanOrEqual(1100 - 8);
       expect(errors).toEqual([]);
     });
   }
 
   // ── Keys off ──
-  it("a site's keys: false keeps no room for key tips: the flat bar is 44 px high, the standing column has nothing beside its icons", async () => {
-    const off = await open({ siteKeysOff: true });
-    const flat = await bar(off.page);
-    near(flat.height, 44, 1);
-    const on = await open();
-    near((await bar(on.page)).height, 56, 1);
-    // (On a Mac's labels: where the Done button, not the letters, would set the width of a column with the letters on.)
-    const up = await open({ siteKeysOff: true, stored: { dock: LEFT }, platform: "MacIntel" });
-    await startAdding(up.page);
-    const col = await bar(up.page);
-    const keysOn = await open({ stored: { dock: LEFT }, platform: "MacIntel" });
-    await startAdding(keysOn.page);
-    expect(col.width).toBeLessThan((await bar(keysOn.page)).width - 10);
-    expect([off.errors, on.errors, up.errors, keysOn.errors].flat()).toEqual([]);
-  });
-
-  it("with the person's shortcuts off the flat bar keeps its 56 px (flipping the switch moves nothing) and the standing column loses the room beside the icons", async () => {
-    const { page, errors } = await open({ stored: { keys: false, dock: LEFT }, platform: "MacIntel" });
-    await startAdding(page);
-    const narrow = await bar(page);
-    const withKeys = await open({ stored: { dock: LEFT }, platform: "MacIntel" });
-    await startAdding(withKeys.page);
-    expect(narrow.width).toBeLessThan((await bar(withKeys.page)).width - 10);
-    const flat = await open({ stored: { keys: false } });
-    near((await bar(flat.page)).height, 56, 1);
-    expect([errors, withKeys.errors, flat.errors].flat()).toEqual([]);
+  it("the flat bar is 44 px high with the shortcuts on, off by the person's switch and off by the site's `keys: false`, and the standing column is as wide in all three", async () => {
+    const opened = [
+      await open(),
+      await open({ stored: { keys: false } }),
+      await open({ siteKeysOff: true }),
+    ];
+    for (const { page } of opened) near((await bar(page)).height, 44, 0.5);
+    const columns = [
+      await open({ stored: { dock: LEFT }, platform: "MacIntel" }),
+      await open({ stored: { keys: false, dock: LEFT }, platform: "MacIntel" }),
+      await open({ siteKeysOff: true, stored: { dock: LEFT }, platform: "MacIntel" }),
+    ];
+    for (const { page } of columns) await startAdding(page);
+    const widths = [];
+    for (const { page } of columns) widths.push((await bar(page)).width);
+    near(widths[1]!, widths[0]!, 0.5);
+    near(widths[2]!, widths[0]!, 0.5);
+    // With them off the tooltips drop the keys.
+    expect(await columns[0]!.page.locator('.dock .adding [data-tool="rect"]').getAttribute("title")).toBe("Box (B)");
+    expect(await columns[1]!.page.locator('.dock .adding [data-tool="rect"]').getAttribute("title")).toBe("Box");
+    expect(await columns[2]!.page.locator('.dock .adding [data-tool="rect"]').getAttribute("title")).toBe("Box");
+    expect([...opened, ...columns].flatMap(({ errors }) => errors)).toEqual([]);
   });
 
   it("the theme does not change the form: dark and light stand alike", async () => {

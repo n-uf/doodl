@@ -151,9 +151,9 @@ describe("Select, reshaping marks, undo and redo", () => {
     ]);
 
     const select = page.locator('.dock [data-tool="select"]');
-    // (The key is written under the icon, so the tooltip is the name, and for Select the key that holds it.)
-    expect(await select.getAttribute("title")).toMatch(/^Select \(hold (⌘|Ctrl)\)$/);
-    expect(await select.locator(".key").textContent()).toBe("V");
+    // (The tooltip names the key, and for Select the key that holds it too; nothing is written under the icon.)
+    expect(await select.getAttribute("title")).toMatch(/^Select \(V, hold (⌘|Ctrl)\)$/);
+    expect(await select.textContent()).toBe("");
     expect(await select.getAttribute("aria-keyshortcuts")).toBe("V");
     expect(await select.getAttribute("aria-label")).toBe("Select");
     // (A new session starts with the pen, as before.)
