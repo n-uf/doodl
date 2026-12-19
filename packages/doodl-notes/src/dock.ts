@@ -679,7 +679,15 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         );
         return each;
       });
-      if (next.length !== made.length || next.some((each, at) => each !== made[at])) addons.replaceChildren(...next, copy);
+      // (Stale buttons go, and the new ones are put before `copy`, which is never taken out, so the focus on it is kept.
+      // From the end, so a button that is already where it belongs is not moved, and keeps the focus it has.)
+      for (const gone of made) if (!next.includes(gone)) gone.remove();
+      let following: ChildNode = copy;
+      for (let at = next.length - 1; at >= 0; at--) {
+        const each = next[at] as HTMLButtonElement;
+        if (each.nextSibling !== following) following.before(each);
+        following = each;
+      }
       addonCount = shown.length;
       paintTail();
       if (!growing) reclamp();
