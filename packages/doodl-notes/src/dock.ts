@@ -24,7 +24,9 @@
  *   fills it; pressing it (Enter and Space too) shows the bar again, where it was (the place and the turn are kept).
  *   Adding shows the whole adding bar, by the toggle key as always, and Done folds it again, as it was before. The keys
  *   work as with the whole idle bar (they never looked at the bar), the marks, labels and boxes on the page are not
- *   touched, and a standing bar folds flat (and stands again when shown). No animation of its own;
+ *   touched, and a standing bar folds flat (and stands again when shown). The menu's fold and the strip's button have no
+ *   animation of their own; Done into the strip and the toggle key out of it fold and unfold with the bar's usual width
+ *   change (200 ms, `update` below; none with reduced motion);
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
@@ -559,7 +561,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (on === minimized) return;
       minimized = on;
       paintFold();
-      // (No animation: the strip and the bar are one element, so it is the same for reduced motion.)
+      // (No animation here: the menu's fold and the strip's button change the bar in one step. Adding and Done are the
+      // bar's usual width change in `update`, strip included.)
       reclamp();
     },
     update(view) {

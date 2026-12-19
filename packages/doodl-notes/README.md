@@ -230,8 +230,9 @@ bar) flush against the side edge of the window that the dock's corner is on (a t
 right edge), at the dock's height there, inside the page's own scrollbar. Its one button is named "Show notes": a click, or
 Enter or Space on it, shows the dock again where it was (a standing dock stands again). It is remembered per site as `min`.
 Every shortcut works as with the whole dock, with the same focus rules, and the toggle key starts adding with the whole
-adding bar; Done folds it again. The marks, texts and boxes on the page do not change, and the strip has no animation of its
-own. A first-contact hint waits until the dock is shown.
+adding bar; Done folds it again. The marks, texts and boxes on the page do not change. Folding from the menu and showing
+the dock with the strip's button are instant; Done into the strip and the toggle key out of it fold and unfold with the bar's
+usual width change (200 ms, none with reduced motion). A first-contact hint waits until the dock is shown.
 
 The first time on a site, with no notes on the page, a hint above the dock says what the overlay is for; "Got it" (or
 starting a note) hides it for good on that origin.

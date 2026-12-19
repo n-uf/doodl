@@ -1132,6 +1132,40 @@ describe("the dock stands upright at a side edge", () => {
     });
   }
 
+  it("folds with the bar's usual width change: Done into the strip and the toggle key out of it run the 200 ms change, none with reduced motion", async () => {
+    for (const reducedMotion of [false, true]) {
+      const { page, errors } = await open({ reducedMotion });
+      await minimize(page);
+      /** The bar's animations right after `act`, with their duration. */
+      const running = async (act: () => Promise<unknown>) => {
+        await page.evaluate(() => {
+          const bar = document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!;
+          const seen: number[] = ((window as any).__seen = []);
+          const watch = (): void => void seen.push(...bar.getAnimations().map((a) => Number(a.effect?.getTiming().duration)));
+          (window as any).__watch = setInterval(watch, 16);
+        });
+        await act();
+        await page.waitForTimeout(80);
+        const seen = await page.evaluate(() => {
+          clearInterval((window as any).__watch);
+          return [...new Set<number>((window as any).__seen)];
+        });
+        await settled(page);
+        return seen;
+      };
+      // The toggle key out of the strip: the whole adding bar, by the bar's width change.
+      const out = await running(() => page.keyboard.press("Alt+Shift+D"));
+      await waitState(page, "drawing");
+      expect(out, `toggle key out of the strip, reduced ${reducedMotion}`).toEqual(reducedMotion ? [] : [200]);
+      // Done: the bar folds to the strip the same way.
+      const back = await running(() => page.locator(".dock .done").click());
+      await waitState(page, "idle");
+      expect(await isStrip(page)).toBe(true);
+      expect(back, `Done into the strip, reduced ${reducedMotion}`).toEqual(reducedMotion ? [] : [200]);
+      expect(errors).toEqual([]);
+    }
+  });
+
   it("has no animation of its own: nothing runs when it folds or is shown, with reduced motion or not", async () => {
     for (const reducedMotion of [true, false]) {
       const { page, errors } = await open({ reducedMotion });
