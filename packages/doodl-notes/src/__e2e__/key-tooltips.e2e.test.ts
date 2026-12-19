@@ -319,7 +319,7 @@ describe("shortcut keys in the tooltips", () => {
     expect(await page.locator(".comment").textContent()).toContain("esc to close");
   });
 
-  it("keeps every shortcut working: the toggle key, the tool and colour keys, and Esc", async () => {
+  it("keeps every shortcut working: the toggle key, the tool and colour keys, Esc, and undo and redo pressed for real", async () => {
     const { page, errors } = await open();
     await page.keyboard.press("Alt+Shift+D");
     await expect.poll(() => state(page)).toBe("drawing");
@@ -329,8 +329,25 @@ describe("shortcut keys in the tooltips", () => {
     expect(await page.locator(".dock [data-color]").nth(2).getAttribute("aria-pressed")).toBe("true");
     await page.keyboard.press("v");
     expect(await page.locator('.dock [data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("p");
+    // A note is a step; Ctrl+Z takes it back, Ctrl+Shift+Z brings it again.
+    await addNote(page, "One");
+    expect(await noteCount(page)).toBe(1);
+    expect(await page.locator(".dock .adding .undo").getAttribute("aria-label")).toBe("Undo: add note 1");
+    await page.keyboard.press("Control+z");
+    expect(await noteCount(page)).toBe(0);
+    expect(await page.locator(".dock .adding .undo").getAttribute("aria-disabled")).toBe("true");
+    expect(await page.locator(".dock .adding .redo").getAttribute("aria-label")).toBe("Redo: add note 1");
+    await page.keyboard.press("Control+Shift+z");
+    expect(await noteCount(page)).toBe(1);
     await page.keyboard.press("Escape");
     await expect.poll(() => state(page)).toBe("idle");
+    // The same keys with the focus on the dock's button, now that the bar is idle.
+    await page.locator(".launcher").focus();
+    await page.keyboard.press("Control+z");
+    expect(await noteCount(page)).toBe(0);
+    await page.keyboard.press("Control+Shift+z");
+    expect(await noteCount(page)).toBe(1);
     // Only the person's "Keyboard shortcuts" switch turns them off.
     const off = await open({ keysOff: true });
     await off.page.keyboard.press("Alt+Shift+D");
