@@ -3,7 +3,7 @@
  * colour picked while its box is open, and what is typed in it. See `vitest.e2e.config.ts`.
  */
 import { chromium } from "playwright";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 let tryout: { url: string; close(): Promise<void> };
@@ -466,4 +466,78 @@ it("people's discs fit the bar, lying and standing, and cover no initials", asyn
     }
     await page.context().close();
   }
+});
+
+/** The page has one note of its own (a box round a button), and the dock is idle again. */
+async function withNote(page: Page): Promise<void> {
+  const target = page.locator('[data-testid="free-cta"]');
+  await target.scrollIntoViewIfNeeded();
+  await page.keyboard.press("Alt+Shift+D");
+  await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+  await page.locator('.dock [data-tool="rect"]').click();
+  const at = (await target.boundingBox())!;
+  await page.mouse.move(at.x - 12, at.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width + 12, at.y + at.height + 12, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => (window as any).overlay.state === "commenting");
+  await page.keyboard.type("A note");
+  await page.keyboard.press("Control+Enter");
+  await page.waitForFunction(() => (window as any).overlay.state === "drawing");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => (window as any).overlay.state === "idle");
+}
+/** What has the focus in the overlay: its class and its `data-tool` or `data-addon`. */
+const focusedPart = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.querySelector("doodl-notes")!.shadowRoot!.activeElement as HTMLElement | null;
+    return active ? `${active.className}|${active.dataset.tool ?? active.dataset.addon ?? ""}` : null;
+  });
+
+it("Copy for agent keeps the focus (and the same element) when the add-ons' buttons change, and an add-on's button keeps its own", async () => {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  await context.addInitScript(() => localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true })));
+  const page = await context.newPage();
+  await page.goto(tryout.url);
+  await page.waitForFunction(() => (window as any).overlay !== undefined);
+  await page.evaluate(() => {
+    const host: Record<string, any> = ((window as any).hosts = {});
+    for (const name of ["one", "two", "three"]) {
+      (window as any).overlay.use({
+        name,
+        setup(each: any) {
+          host[name] = each;
+          each.setButton({ label: `Add-on ${name}`, text: name, run() {} });
+        },
+      });
+    }
+  });
+  await withNote(page);
+  const order = () => page.evaluate(() => [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".dock .addons > button")].map((button) => (button as HTMLElement).dataset.addon ?? "copy"));
+  expect(await order()).toEqual(["one", "two", "three", "copy"]);
+
+  // The focus is on Copy for agent: the set of buttons changes (one goes, one is new, the label of one changes) and it stays.
+  await page.locator(".dock .copy").focus();
+  await page.evaluate(() => {
+    document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock .copy")!.setAttribute("data-same", "yes");
+    const { hosts } = window as any;
+    hosts.two.setButton(undefined);
+    hosts.three.setButton({ label: "Add-on three, renamed", text: "three", run() {} });
+    (window as any).overlay.use({ name: "four", setup: (each: any) => each.setButton({ label: "Add-on four", text: "four", run() {} }) });
+  });
+  await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".dock .addons > button").length === 4);
+  expect(await order()).toEqual(["one", "three", "four", "copy"]);
+  expect(await focusedPart(page)).toBe("quiet copy|");
+  expect(await page.locator(".dock .copy").getAttribute("data-same")).toBe("yes");
+
+  // The focus is on an add-on's button, one before it goes and another is added: the button that stays keeps it.
+  await page.locator('.dock [data-addon="one"]').focus();
+  await page.evaluate(() => {
+    (window as any).hosts.three.setButton(undefined);
+    (window as any).overlay.use({ name: "five", setup: (each: any) => each.setButton({ label: "Add-on five", text: "five", run() {} }) });
+  });
+  await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector('.dock [data-addon="five"]') !== null);
+  expect(await order()).toEqual(["one", "four", "five", "copy"]);
+  expect(await focusedPart(page)).toBe("quiet addon|one");
+  await context.close();
 });
