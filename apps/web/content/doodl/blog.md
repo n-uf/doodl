@@ -14,9 +14,10 @@ Articles on drawing and annotating in the browser: where a mark belongs when the
 ## Articles
 
 - [Annotate a web page with JavaScript](/blog/annotate-a-web-page-with-javascript): pixel, CSS-selector and W3C text-quote anchors, a canvas overlay that follows scroll, the CSS Custom Highlight API, saving annotations as JSON, and where doodl stops.
+- [How to annotate a website](/blog/how-to-annotate-a-website): four ways (browser extension, paste-a-URL viewer, screenshot markup, a script on your own site), compared from each tool's own pages, with what each keeps and who sees the notes.
 
 ## Related
 
 - [doodl documentation](/docs)
 
-updated: 2026-12-04
+updated: 2026-12-19
