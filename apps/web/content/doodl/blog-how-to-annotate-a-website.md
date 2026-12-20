@@ -66,7 +66,7 @@ If you run the site, a script on your pages lets visitors annotate the real thin
 
 Feedback services work this way. Marker.io collects feedback through a widget (a script tag or JavaScript SDK), a Chrome extension or a JavaScript snippet. A click captures a screenshot, the reporter adds arrows, shapes and text, and the browser, OS, page and screen size are added automatically. It connects to trackers such as Jira, Linear, ClickUp, Asana and GitHub. It is built for web teams, agencies and developers, with a free 15-day trial and no credit card.
 
-The other kind keeps notes in the visitor's browser. doodl-notes, in development at [n-uf/doodl](https://github.com/n-uf/doodl), works this way. Add one script tag, press Alt+Shift+D or the + button, and draw a highlight, box, oval or pen stroke over the live page. The mark is the note: a comment box opens beside it and saves as you type. Notes stay in the browser, per page path, and nothing is uploaded; a share link carries them in the URL. It works in desktop browsers only, since drawing needs a mouse or trackpad, and it is neither an extension nor a hosted service with accounts. Its API and notes format are marked "Not yet stable", and it is source-available under PolyForm Perimeter 1.0.1.
+The other kind keeps notes in the visitor's browser. doodl-notes, in development at [n-uf/doodl](https://github.com/n-uf/doodl), works this way. Add one script tag, press Alt+Shift+D or the + button, and draw a highlight, box, oval or pen stroke over the live page. The mark is the note: a comment box opens beside it and saves as you type. Notes stay in the browser, per page path, and nothing is uploaded; a share link carries them in the URL. It works in desktop browsers only, since drawing needs a mouse or trackpad, and it is neither an extension nor a hosted service with accounts. Its API and notes format are marked "Not yet stable", and it is source-available under PolyForm Perimeter 1.0.1. To build the drawing layer yourself instead, the doodl library draws shapes and text highlights on a canvas over your page and [saves them as JSON](/docs/drawing-json-format).
 
 ## What happens to the notes when the page changes?
 
@@ -82,7 +82,7 @@ A note whose text is gone should be flagged, not drawn somewhere wrong.
 - **A one-off review of a public page:** a paste-a-URL viewer, exporting a PNG if the note matters.
 - **A quick note to a colleague:** a screenshot and the built-in markup.
 - **Client or tester feedback on your site, as tickets:** a feedback service.
-- **Notes on your own pages, kept in the browser, no accounts:** a small embed script.
+- **Notes on your own pages, kept in the browser, no accounts:** a small embed script, or the [doodl library](/docs) if you build the drawing yourself.
 
 ## Sources
 
