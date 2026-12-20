@@ -3,7 +3,7 @@
 - url: `/blog/annotate-a-web-page-with-javascript`
 - main keyword: annotate web page javascript (supporting, in body and headings: javascript annotation library, draw on a web page javascript, highlight text on a web page javascript)
 - plan: `reports/2026-12-04/doodl-site-annotation-demand.md`, section 8, row T1 (topic article, written before any product page)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-19), FAQPage
 - title: Annotate a web page with JavaScript: keep marks in place [56]
 - description: Annotate a web page with JavaScript so marks survive scroll, reflow and edits: text-quote anchors, a canvas overlay, the Highlight API, JSON. [141]
 - h1: Annotate a web page with JavaScript
@@ -14,7 +14,7 @@
 
 To annotate a web page with JavaScript, you draw over the page and record where each mark belongs. The drawing is the easy part. The page keeps moving under the mark: the reader scrolls, resizes the window, a web font loads, someone edits a paragraph. A mark saved as "x 340, y 120" is wrong after the first of those.
 
-This article compares three anchors, gives two pieces of plain JavaScript (a canvas overlay and a text-quote anchor) and shows where doodl stops. Both pieces ran in headless Chromium, and each is followed by what the test page showed.
+This article compares three anchors, gives two pieces of plain JavaScript (a canvas overlay and a text-quote anchor) and shows where doodl stops. Both pieces ran in headless Chromium, and each is followed by what the test page showed. If you only want to mark up a page and aren't building anything, [4 ways, and what each keeps](/blog/how-to-annotate-a-website) is the shorter read.
 
 ## Key takeaways
 
@@ -422,4 +422,4 @@ pnpm add @n-uf/doodl@26.12.0
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [doodl documentation](/docs)
 
-updated: 2026-12-14
+updated: 2026-12-19
