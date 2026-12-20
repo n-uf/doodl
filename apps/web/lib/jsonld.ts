@@ -57,6 +57,7 @@ function breadcrumbJsonLd(route: string) {
 /** The day a blog article went live (set when its page merges); `dateModified` is the copy's own `updated`. */
 const BLOG_PUBLISHED: Readonly<Record<string, string>> = {
   "/blog/annotate-a-web-page-with-javascript": "2026-12-05",
+  "/blog/how-to-annotate-a-website": "2026-12-19",
 };
 
 function techArticleJsonLd(page: PageContent, route: string) {
