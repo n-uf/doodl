@@ -14,7 +14,7 @@
 
 To annotate a web page with JavaScript, you draw over the page and record where each mark belongs. The drawing is the easy part. The page keeps moving under the mark: the reader scrolls, resizes the window, a web font loads, someone edits a paragraph. A mark saved as "x 340, y 120" is wrong after the first of those.
 
-This article compares three anchors, gives two pieces of plain JavaScript (a canvas overlay and a text-quote anchor) and shows where doodl stops. Both pieces ran in headless Chromium, and each is followed by what the test page showed. If you only want to mark up a page and aren't building anything, [4 ways, and what each keeps](/blog/how-to-annotate-a-website) is the shorter read.
+This article compares three anchors, gives two pieces of plain JavaScript (a canvas overlay and a text-quote anchor) and shows where doodl stops. Both pieces ran in headless Chromium, and each is followed by what the test page showed. If you only want to mark up a page and aren't building anything, [a comparison of 4 ways to do it, and what each keeps](/blog/how-to-annotate-a-website) is the shorter read.
 
 ## Key takeaways
 
