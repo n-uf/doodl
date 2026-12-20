@@ -28,6 +28,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   // the blog is linked from the footer of the left panel and from /docs, not listed in the panel's groups
   { href: "/blog", file: "blog.md", label: "doodl blog", kind: "blog" },
   { href: "/blog/annotate-a-web-page-with-javascript", file: "blog-annotate-a-web-page-with-javascript.md", label: "Annotate a web page with JavaScript", kind: "blog" },
+  { href: "/blog/how-to-annotate-a-website", file: "blog-how-to-annotate-a-website.md", label: "How to annotate a website", kind: "blog" },
 ];
 
 /** Reserved by the SEO plan: never built, never linked, never in the sitemap. Documentation only: no code reads this list. */
