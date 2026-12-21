@@ -1,0 +1,283 @@
+{
+  "format": "doodl.notes",
+  "version": 1,
+  "shapeVersion": 1,
+  "page": {
+    "url": "https://doodl-notes.n-uf.com/demo/",
+    "title": "Try doodl-notes: draw notes on a web page",
+    "exportedAt": "2026-12-21T02:38:11.058Z"
+  },
+  "notes": [
+    {
+      "id": "598e66f3-0374-41b3-bc5c-c80ec3938b58",
+      "kind": "highlight",
+      "comment": "Can the time be changed? 9:00 is too early for clients in other time zones.",
+      "createdAt": "2026-12-21T02:38:08.400Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollY": 527
+      },
+      "mode": "document",
+      "target": {
+        "selectors": [
+          {
+            "type": "CssSelector",
+            "value": "article.card:nth-of-type(2) > p"
+          },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Reminders go out at 9:00 on the day an invoice is due",
+            "prefix": "ils for you. Friendly reminders ",
+            "suffix": ", and again after a week. Every"
+          }
+        ],
+        "fingerprint": "t:e63a59",
+        "box": {
+          "x": 490,
+          "y": 906.3,
+          "width": 197,
+          "height": 173.58
+        },
+        "element": {
+          "tag": "p",
+          "path": "section#features > div.cards > article.card:nth-of-type(2) > p",
+          "nearbyText": "Reminders go out at 9:00 on the day an invoice is due, and again after a week. E"
+        }
+      },
+      "shapes": [],
+      "words": "Reminders go out at 9:00 on the day an invoice is due",
+      "status": "exact"
+    },
+    {
+      "id": "74f5c8c5-38ef-417d-9fa9-516ba340d53e",
+      "kind": "drawing",
+      "comment": "Is this per person or per account? Say so right here.",
+      "createdAt": "2026-12-21T02:38:08.928Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollY": 858
+      },
+      "mode": "scroller",
+      "target": {
+        "selectors": [
+          {
+            "type": "CssSelector",
+            "value": "table"
+          }
+        ],
+        "fingerprint": "t:ca5e03",
+        "box": {
+          "x": 205,
+          "y": 1281.67,
+          "width": 1030,
+          "height": 375.58
+        },
+        "element": {
+          "tag": "table",
+          "role": "table",
+          "path": "section#pricing > div.table-wrap > table",
+          "nearbyText": "Quillfern plans compared Plan Solo Studio Agency Price per month $9 $24 $59 Invo"
+        }
+      },
+      "shapes": [
+        {
+          "id": "shape-1797820688919-ef9v05",
+          "type": "rect",
+          "x": 581,
+          "y": -8.670000000000073,
+          "width": 251,
+          "height": 123,
+          "style": {
+            "fill": "none",
+            "stroke": "#e5484d",
+            "strokeWidth": 3,
+            "strokeOpacity": 1,
+            "blendMode": "normal"
+          }
+        }
+      ],
+      "words": "Studio $24",
+      "status": "exact"
+    },
+    {
+      "id": "686ff1d4-fd77-4954-92ec-0b8edc2a4931",
+      "kind": "drawing",
+      "comment": "Say what happens after the 14 days, right under the button.",
+      "createdAt": "2026-12-21T02:38:09.297Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollY": 139
+      },
+      "mode": "document",
+      "target": {
+        "selectors": [
+          {
+            "type": "CssSelector",
+            "value": "a.button:nth-of-type(1)"
+          },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Start free for 14 days",
+            "prefix": "work. It writes the reminders. ",
+            "suffix": " See how it works No card needed"
+          }
+        ],
+        "fingerprint": "t:6d37d4",
+        "box": {
+          "x": 204,
+          "y": 563.63,
+          "width": 203.19,
+          "height": 50.8
+        },
+        "element": {
+          "tag": "a",
+          "role": "link",
+          "name": "Start free for 14 days",
+          "path": "main#top > section.hero:nth-of-type(1) > div.hero-text:nth-of-type(1) > p.cta-row:nth-of-type(3) > a.button:nth-of-type(1)",
+          "classes": [
+            "button"
+          ],
+          "nearbyText": "lows up politely until it is paid. You write the work. It writes the reminders."
+        }
+      },
+      "shapes": [
+        {
+          "id": "shape-1797820689294-0qwg41",
+          "type": "ellipse",
+          "cx": 101.5,
+          "cy": 24.870000000000005,
+          "rx": 115.5,
+          "ry": 37.5,
+          "style": {
+            "fill": "none",
+            "stroke": "#e5484d",
+            "strokeWidth": 3,
+            "strokeOpacity": 1,
+            "blendMode": "normal"
+          }
+        }
+      ],
+      "words": "Start free for 14 days",
+      "status": "exact"
+    },
+    {
+      "id": "1136b507-672d-4612-8c40-d7a2cfb36333",
+      "kind": "drawing",
+      "comment": "The answer is one line. Add the file formats.",
+      "createdAt": "2026-12-21T02:38:11.030Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "scrollY": 1478
+      },
+      "mode": "document",
+      "target": {
+        "selectors": [
+          {
+            "type": "CssSelector",
+            "value": "div.faq"
+          }
+        ],
+        "fingerprint": "t:d26c6f",
+        "box": {
+          "x": 204,
+          "y": 1799.25,
+          "width": 736,
+          "height": 367.14
+        },
+        "element": {
+          "tag": "div",
+          "path": "section#faq > div.faq",
+          "classes": [
+            "faq"
+          ],
+          "nearbyText": "What happens after the 14 days? You pick a plan, or you do nothing. Your invoice"
+        }
+      },
+      "shapes": [
+        {
+          "id": "shape-1797820691028-gcjpu6",
+          "type": "freehand",
+          "points": [
+            {
+              "x": 0,
+              "y": 141.75
+            },
+            {
+              "x": 16,
+              "y": 147.75
+            },
+            {
+              "x": 32,
+              "y": 141.75
+            },
+            {
+              "x": 49,
+              "y": 147.75
+            },
+            {
+              "x": 65,
+              "y": 141.75
+            },
+            {
+              "x": 82,
+              "y": 147.75
+            },
+            {
+              "x": 98,
+              "y": 141.75
+            },
+            {
+              "x": 115,
+              "y": 147.75
+            },
+            {
+              "x": 131,
+              "y": 141.75
+            },
+            {
+              "x": 147,
+              "y": 147.75
+            },
+            {
+              "x": 164,
+              "y": 141.75
+            },
+            {
+              "x": 180,
+              "y": 147.75
+            },
+            {
+              "x": 197,
+              "y": 141.75
+            },
+            {
+              "x": 213,
+              "y": 147.75
+            },
+            {
+              "x": 230,
+              "y": 141.75
+            }
+          ],
+          "closed": false,
+          "style": {
+            "fill": "none",
+            "stroke": "#e5484d",
+            "strokeWidth": 3,
+            "strokeOpacity": 1,
+            "blendMode": "normal"
+          }
+        }
+      ],
+      "status": "exact"
+    }
+  ]
+}
