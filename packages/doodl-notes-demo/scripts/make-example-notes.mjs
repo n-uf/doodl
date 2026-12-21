@@ -2,9 +2,10 @@
 //
 //   pnpm --filter @n-uf/doodl-notes-demo example-notes [-- --out path.json]
 //
-// It builds the demo, opens it in headless Chromium and draws the notes with the real overlay and real mouse input (a
-// highlight, a box, an oval and a pen mark), then writes the overlay's own "Download notes file" output, so the anchors
-// are the ones the overlay makes. Run it again when the sample page's text or layout changes: the notes anchor to it.
+// It builds the demo, opens it in headless Chromium and draws the notes with the real overlay (a highlight, a box, an
+// oval and a pen mark), then writes the overlay's own "Download notes file" output, so the anchors are the ones the
+// overlay makes. The box, oval and pen mark are drawn with real mouse input; the highlight is a scripted text selection
+// followed by a mouseup (the way the overlay's own tests make one), not a mouse drag. Run it again when the sample page's text or layout changes: the notes anchor to it.
 // `DOODL_CHROMIUM` names a browser to use instead of Playwright's own. Only the demo's own server is contacted.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
