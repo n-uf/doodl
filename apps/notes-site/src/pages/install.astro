@@ -1,5 +1,5 @@
 ---
-// DRAFT: the copy waits for the SEO hub's final words. Every claim is from the libraries hub's facts file (2026-12-19)
+// The copy is the SEO hub's final words (2026-12-20). Every claim is from the libraries hub's facts file (2026-12-19)
 // or packages/doodl-notes*/README.md on develop. Main keyword: "add notes to a website".
 // The embed address is not decided, so the examples load the files from the reader's own site, as the README does. The
 // npm names are planned, not published: say so wherever they appear.
@@ -109,7 +109,7 @@ const react = `import { DoodlNotes } from "@n-uf/doodl-notes/react";
       <ul>
         <li>Drawing works in desktop browsers, with a mouse or trackpad.</li>
         <li>doodl-notes reads the page it is on. It doesn't look inside iframes or web components.</li>
-        <li>If your router reads the address on load, put the tag first in <code>&lt;head&gt;</code>. A share link keeps its notes after the <code>#</code>, and doodl-notes has to take them off before the router looks.</li>
+        <li>If your router reads <code>location.hash</code> on load, put the tag first in <code>&lt;head&gt;</code>. A share link keeps its notes after the <code>#</code>, and doodl-notes has to take them off before the router looks.</li>
         <li>The API and the notes JSON are marked “Not yet stable”. Version numbers are dates, and any version may break things, so keep to an exact one.</li>
       </ul>
       <p>doodl-notes is built on <Ext href="https://doodl.n-uf.com/docs">@n-uf/doodl</Ext>, the drawing engine, which is on npm on its own. Both are source-available under PolyForm Perimeter 1.0.1.</p>

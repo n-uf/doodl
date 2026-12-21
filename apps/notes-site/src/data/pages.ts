@@ -1,5 +1,5 @@
 // Every indexable page: its head text, and its line in llms.txt and the sitemap.
-// DRAFT: the titles and descriptions wait for the SEO hub's final words. Titles stay within 60 characters,
+// The titles and descriptions are the SEO hub's final words (2026-12-20). Titles stay within 60 characters,
 // descriptions between 120 and 155.
 import { SITE_URL } from "./site.mjs";
 
@@ -28,7 +28,7 @@ export const INSTALL: PageInfo = {
 export const LIVE: PageInfo = {
   path: "/live/",
   label: "Live",
-  title: "Live sharing for page notes",
+  title: "Live sharing for page notes | doodl-notes",
   description: "Work on one page's notes together, browser to browser: start a Live session in doodl-notes, send the link, and see who can read and change the notes.",
 };
 
