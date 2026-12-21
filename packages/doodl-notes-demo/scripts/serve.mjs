@@ -8,7 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
-import { buildDemo } from "./build.mjs";
+import { buildDemo, isMain } from "./build.mjs";
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -28,13 +28,19 @@ export async function startDemo({ port, base = "/", build = true } = {}) {
   const dist = build ? await buildDemo() : join(import.meta.dirname, "../dist");
   const requests = [];
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
     requests.push(req.url ?? "");
-    if (!url.pathname.startsWith(base)) return void res.writeHead(404).end("not found");
-    let path = normalize(decodeURIComponent(url.pathname.slice(base.length)));
-    if (path.startsWith("..")) return void res.writeHead(404).end("not found");
-    if (path === "." || path.endsWith("/")) path = join(path, "index.html");
     try {
+      const url = new URL(req.url ?? "/", "http://x");
+      if (!url.pathname.startsWith(base)) return void res.writeHead(404).end("not found");
+      let path;
+      try {
+        path = normalize(decodeURIComponent(url.pathname.slice(base.length)));
+      } catch {
+        // A bad percent escape: the request is wrong, the server goes on.
+        return void res.writeHead(400).end("bad request");
+      }
+      if (path.startsWith("..")) return void res.writeHead(404).end("not found");
+      if (path === "." || path.endsWith("/")) path = join(path, "index.html");
       const body = await readFile(join(dist, path));
       res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream", "cache-control": "no-store" }).end(body);
     } catch {
@@ -59,7 +65,7 @@ export async function startDemo({ port, base = "/", build = true } = {}) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const value = (flag) => (process.argv.includes(flag) ? process.argv[process.argv.indexOf(flag) + 1] : undefined);
   const { url } = await startDemo({ port: value("--port") ? Number(value("--port")) : undefined, base: value("--base") ?? "/" });
   console.log(`doodl-notes demo: ${url}`);

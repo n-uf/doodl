@@ -95,6 +95,14 @@ async function open(
 const noteCount = (page: Page) => page.evaluate(() => window.doodlNotes!.getDocument().notes.length);
 const waitState = (page: Page, state: string) => page.waitForFunction((want) => window.doodlNotes?.state === want, state);
 
+describe("the demo server", () => {
+  it("answers a bad percent escape with 400 and goes on serving", async () => {
+    expect((await fetch(`${demo.url}%E0%A4%A`)).status).toBe(400);
+    expect((await fetch(`${demo.url}no-such-file`)).status).toBe(404);
+    expect((await fetch(demo.url)).status).toBe(200);
+  });
+});
+
 describe("the demo page", () => {
   it("is static HTML with the site's marker, one h1, relative paths, and the right words", async () => {
     const html = await readFile(join(import.meta.dirname, "../../dist/index.html"), "utf8");
