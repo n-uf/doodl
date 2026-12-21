@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try doodl-notes: draw notes on a web page</title>
+<meta name="description" content="Try doodl-notes on a sample page: draw a mark, type a note, copy it for your coding agent, or share the page's notes live. Nothing to install.">
+<!-- site-head -->
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<aside class="strip" data-strip aria-label="How to try this demo">
+  <div class="strip-text">
+    <p class="strip-title">How to try it</p>
+    <p class="desk-line">Press <kbd>+</kbd> in the dock at the bottom right, or <kbd>⌥⇧D</kbd> / <kbd>Alt+Shift+D</kbd>, then draw a mark on the page below and type a note. <strong>Copy for agent</strong> hands your notes to a coding agent. <strong>Live</strong> shares this page's notes with someone else. <strong>Use on another site</strong> shows how to run the notes on a page of your own.</p>
+    <p class="touch-line">Drawing needs a mouse or trackpad. On a touch screen you can read this page and load the example notes, but not draw.</p>
+    <p class="relay-line">Live sharing connects browsers through public Nostr relays, and the link is the key: anyone who has it can read and change the notes. Nothing else is uploaded; your notes stay in this browser.</p>
+  </div>
+  <div class="strip-actions">
+    <button type="button" class="load" data-load-notes disabled>Load example notes</button>
+    <span class="status" role="status" data-status></span>
+  </div>
+  <button type="button" class="strip-close" data-dismiss hidden aria-label="Dismiss these instructions">&times;</button>
+</aside>
+
+<header class="top">
+  <a class="brand" href="#top">Quillfern</a>
+  <nav aria-label="Sample page">
+    <a href="#features">Features</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Invoicing for one-person studios</p>
+      <h1>Invoices that chase themselves.</h1>
+      <p class="lead">Quillfern turns a finished job into an invoice in two minutes, sends it from your own address, and follows up politely until it is paid. You write the work. It writes the reminders.</p>
+      <p class="cta-row">
+        <a class="button" href="#pricing">Start free for 14 days</a>
+        <a class="button quiet" href="#features">See how it works</a>
+      </p>
+      <p class="fine">No card needed. Cancel from the settings page, no email required.</p>
+    </div>
+    <div class="invoice" aria-hidden="true">
+      <p class="invoice-head"><span>Invoice 0042</span><span class="badge">Due in 6 days</span></p>
+      <p class="invoice-to">Harbour Street Bakery</p>
+      <ul>
+        <li><span>Menu redesign</span><span>$1,200.00</span></li>
+        <li><span>Two rounds of changes</span><span>$300.00</span></li>
+        <li><span>Print-ready files</span><span>$150.00</span></li>
+      </ul>
+      <p class="invoice-total"><span>Total</span><span>$1,650.00</span></p>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <h2>Everything between "done" and "paid"</h2>
+    <p class="section-lead">Four small tools, built to stay out of your way.</p>
+    <div class="cards">
+      <article class="card">
+        <h3>Two-minute invoices</h3>
+        <p>Pick the client, add the lines from your last quote, and send. Quillfern fills in the numbering, the due date and your payment details for you.</p>
+      </article>
+      <article class="card">
+        <h3>Friendly reminders</h3>
+        <p>Reminders go out at 9:00 on the day an invoice is due, and again after a week. Every message is written in your voice and stops the moment the client pays.</p>
+      </article>
+      <article class="card">
+        <h3>One tidy ledger</h3>
+        <p>See what is paid, what is late and what is coming in one list. Export it as a spreadsheet at the end of the quarter and hand it to your accountant.</p>
+      </article>
+      <article class="card">
+        <h3>Works in your currency</h3>
+        <p>Invoice in dollars, euros or pounds, and show the total in the currency your client actually pays with. Rates are fixed on the day you send.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="pricing" class="section">
+    <h2>Pricing</h2>
+    <p class="section-lead">Pay monthly, leave any time. Every plan starts with a 14-day trial.</p>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Quillfern plans compared</caption>
+        <thead>
+          <tr><th scope="col">Plan</th><th scope="col">Solo</th><th scope="col">Studio</th><th scope="col">Agency</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Price per month</th><td>$9</td><td>$24</td><td>$59</td></tr>
+          <tr><th scope="row">Invoices per month</th><td>20</td><td>Unlimited</td><td>Unlimited</td></tr>
+          <tr><th scope="row">Automatic reminders</th><td>One</td><td>Up to three</td><td>Up to five</td></tr>
+          <tr><th scope="row">People on the account</th><td>1</td><td>3</td><td>12</td></tr>
+          <tr><th scope="row">Spreadsheet export</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><th scope="row">Your own logo and colours</th><td>No</td><td>Yes</td><td>Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="faq" class="section">
+    <h2>Questions people ask</h2>
+    <div class="faq">
+      <h3>What happens after the 14 days?</h3>
+      <p>You pick a plan, or you do nothing. Your invoices stay readable and exportable, but Quillfern stops sending new ones until you choose.</p>
+      <h3>Can I export my data?</h3>
+      <p>Yes, at any time, as a spreadsheet or a folder of PDFs.</p>
+      <h3>Do my clients need an account?</h3>
+      <p>No. They get an ordinary email with the invoice attached and a link to a page where they can see it and say it is paid.</p>
+      <h3>Is my payment information safe?</h3>
+      <p>Quillfern never sees your clients' card numbers. Payments go straight to the account you connect, and we keep only the amount and the date.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p><strong>Quillfern</strong> is a made-up product. This page exists only to be annotated.</p>
+  <p>The notes tool on it, doodl-notes, is source-available under the PolyForm Perimeter licence.</p>
+</footer>
+
+<!-- The notes overlay first, as a classic script, before the page's own scripts; then live sharing (a module) and
+     "Use on another site". The theme follows the system's light or dark setting. -->
+<script src="./embed.js" data-theme="auto"></script>
+<script type="module" src="./live.js"></script>
+<script src="./anywhere.js"></script>
+<script src="./page.js"></script>
+</body>
+</html>
