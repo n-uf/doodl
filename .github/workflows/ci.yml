@@ -94,3 +94,8 @@ jobs:
       # tests are skipped here (DOODL_PERF unset); the scheduled perf.yml runs them.
       - name: End-to-end tests (doodl-notes)
         run: pnpm --filter @n-uf/doodl-notes test:e2e
+
+      # The hosted demo of doodl-notes: builds its dist, serves it and uses the page (about 10 s; the site copies the
+      # folder at build time).
+      - name: End-to-end test (doodl-notes-demo)
+        run: pnpm --filter @n-uf/doodl-notes-demo test:e2e
