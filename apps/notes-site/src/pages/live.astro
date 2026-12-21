@@ -1,0 +1,79 @@
+---
+// DRAFT: the copy waits for the SEO hub's final words. Every claim is from packages/doodl-notes-live/README.md on develop
+// and the Live wording of 2026-12-21. No keyword.
+// Wording rules here: the relays only introduce the browsers (never "shared over Nostr relays"); never say that the
+// notes stay in this browser; never "private" or "secure".
+import Note from "../components/Note.astro";
+import Site from "../layouts/Site.astro";
+import { LIVE } from "../data/pages";
+import { pageSchema } from "../data/schema";
+
+const h1 = "Live sharing for page notes";
+---
+
+<Site title={LIVE.title} description={LIVE.description} path={LIVE.path} schema={pageSchema(LIVE, h1)}>
+  <section class="row">
+    <div class="text">
+      <h1>{h1}</h1>
+      <p class="lead">Several people can work on one page's notes at the same time, browser to browser. What one person adds, types, moves or deletes shows up for the others, and so do their pointer and their clicks.</p>
+      <p class="actions"><a class="button" href="/demo/">Try Live in the demo</a><a class="button plain" href="/install/">Add it to your site</a></p>
+    </div>
+    <div class="notes">
+      <Note n={1} color="green"><p>To try it alone, start a session in the demo and open its link in a second browser.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>How a session works</h2>
+      <ol>
+        <li>Press <strong>Live</strong> in the dock and give a name. <strong>Start and copy link</strong> starts the session with the notes of the page. You are the Host.</li>
+        <li>Send the link. Whoever opens it sees who invites them, gives a name and presses <strong>Join</strong>. Nothing connects before that.</li>
+        <li>The dock shows who is there. Click it to change your name, go to where someone is pointing, copy the link again or <strong>Leave</strong>. After you leave, the notes are still on your page.</li>
+      </ol>
+      <p>The session goes on without its Host. Everyone in it has all the notes, and the link lets people in for as long as anyone is there.</p>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>Who can see and change the notes</h2>
+      <p><span class="hl" data-n="2">The link is the key.</span> Anyone who has it can read the notes, change them and delete them. There are no accounts and no read-only guests, and a name is only what someone typed.</p>
+      <p>The Host can press <strong>Remove</strong> next to a person. The others move to a new session with a new link, and the person who was removed is not told it. What they have already seen, they keep.</p>
+      <p>A note holds the words it is on and some of the text nearby. On a page behind a sign-in, everyone in the session gets that text.</p>
+    </div>
+    <div class="notes">
+      <Note n={2} color="yellow"><p>Send it the way you would send the notes themselves.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>What the public servers do</h2>
+      <p>No server stores the notes, but public servers help the browsers find each other:</p>
+      <ul>
+        <li><strong>Nostr relays</strong> introduce the browsers to each other, and the browsers then connect directly. The relays <span class="pen" data-n="3">never carry the notes</span>. Each relay sees the IP address of everyone who joins and the address of the site, but not which page.</li>
+        <li><strong>STUN servers</strong>, Google's and Cloudflare's by default, tell a browser its own address, so they see its IP address.</li>
+        <li><strong>The people in the session</strong> can see each other's IP addresses. That is how a direct connection works.</li>
+      </ul>
+      <p>You can name your own relays with <code>data-relays</code> on the script tag. That doesn't change the STUN servers.</p>
+    </div>
+    <div class="notes">
+      <Note n={3} color="purple"><p>The introduction itself is encrypted with the key in the link.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>Limits</h2>
+      <ul>
+        <li>A session is for about ten people and for one page.</li>
+        <li>Two people have to be there at the same time to get each other's changes.</li>
+        <li>Some strict firewalls and VPNs block direct connections. A TURN server, set in code, gets around that.</li>
+        <li>If two people change the same note at the same moment, one version is kept, the same one for everyone.</li>
+        <li>If your site has a Content-Security-Policy, its <code>connect-src</code> has to allow the relays.</li>
+        <li>Drawing needs a desktop browser with a mouse or trackpad.</li>
+      </ul>
+    </div>
+  </section>
+</Site>
