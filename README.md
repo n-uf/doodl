@@ -74,6 +74,7 @@ packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF + React bindings
 packages/doodl-go/         UI shell
 apps/web/                  Showcase / docs site (Next.js)
+apps/notes-site/           Product site of doodl-notes (Astro)
 _agent/                    Contributor architecture notes
 ```
 
