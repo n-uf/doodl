@@ -1,0 +1,30 @@
+{
+  "name": "@n-uf/doodl-notes-demo",
+  "version": "26.11.1",
+  "private": true,
+  "description": "The hosted demo of doodl-notes: a sample page with the overlay, live sharing and \"Use on another site\", as a static folder (never published).",
+  "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n-uf/doodl.git",
+    "directory": "packages/doodl-notes-demo"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "try": "node scripts/serve.mjs",
+    "typecheck": "tsc --project tsconfig.json",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "example-notes": "node scripts/make-example-notes.mjs"
+  },
+  "devDependencies": {
+    "@n-uf/doodl-notes": "workspace:*",
+    "@n-uf/doodl-notes-live": "workspace:*",
+    "@types/node": "^22.15.0",
+    "playwright": "^1.58.2",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
