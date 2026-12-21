@@ -62,8 +62,11 @@ const COUNT_SHIFTS = () => {
   }).observe({ type: "layout-shift", buffered: true });
 };
 
-async function open(size = { width: 1440, height: 900 }): Promise<{ page: Page; errors: string[]; foreign: string[]; urls: string[] }> {
-  const context = await browser.newContext({ viewport: size });
+async function open(
+  size = { width: 1440, height: 900 },
+  device: { isMobile?: boolean; hasTouch?: boolean } = {},
+): Promise<{ page: Page; errors: string[]; foreign: string[]; urls: string[] }> {
+  const context = await browser.newContext({ viewport: size, ...device });
   contexts.push(context);
   const origin = new URL(demo.url).origin;
   const foreign: string[] = [];
@@ -189,10 +192,15 @@ describe("the demo page", () => {
     expect(await page.locator("[data-strip]").isHidden()).toBe(true);
   });
 
-  it("says that drawing needs a mouse on a narrow screen, and reads at 375 px without sideways scrolling", async () => {
+  it("says that drawing needs a mouse on a touch device, keeps the instructions for a mouse in a narrow window, and reads at 375 px without sideways scrolling", async () => {
+    const touch = await open({ width: 375, height: 812 }, { isMobile: true, hasTouch: true });
+    expect(await touch.page.locator(".touch-line").isVisible()).toBe(true);
+    expect(await touch.page.locator(".desk-line").isVisible()).toBe(false);
+    expect(await touch.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // A mouse or trackpad in a narrow window: the desktop instructions stay.
     const narrow = await open({ width: 375, height: 812 });
-    expect(await narrow.page.locator(".touch-line").isVisible()).toBe(true);
-    expect(await narrow.page.locator(".desk-line").isVisible()).toBe(false);
+    expect(await narrow.page.locator(".touch-line").isVisible()).toBe(false);
+    expect(await narrow.page.locator(".desk-line").isVisible()).toBe(true);
     expect(await narrow.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const wide = await open();
     expect(await wide.page.locator(".touch-line").isVisible()).toBe(false);
