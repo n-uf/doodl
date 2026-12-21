@@ -26,13 +26,16 @@ const plain = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace
 export function injectHead(html) {
   const count = html.split(MARKER).length - 1;
   if (count !== 1) throw new Error(`copy-demo: expected one ${MARKER} in the demo's index.html, found ${count}`);
-  const head = html.slice(0, html.indexOf("</head>"));
+  const end = html.indexOf("</head>");
+  if (end < 0) throw new Error("copy-demo: the demo's index.html has no </head>");
+  const head = html.slice(0, end);
   if (!head.includes(MARKER)) throw new Error(`copy-demo: ${MARKER} is not inside the demo's <head>`);
   for (const [what, pattern] of /** @type {[string, RegExp][]} */ ([
-    ["a canonical link", /<link[^>]+rel="?canonical/i],
-    ["a robots tag", /<meta[^>]+name="?robots/i],
-    ["Open Graph tags", /<meta[^>]+property="?og:/i],
-    ["an icon", /<link[^>]+rel="?(shortcut )?icon/i],
+    ["a canonical link", /<link[^>]+rel=["']?canonical/i],
+    ["a robots tag", /<meta[^>]+name=["']?robots/i],
+    ["Open Graph tags", /<meta[^>]+property=["']?og:/i],
+    ["Twitter tags", /<meta[^>]+name=["']?twitter:/i],
+    ["an icon", /<link[^>]+rel=["']?(shortcut )?icon/i],
   ])) {
     if (pattern.test(head)) throw new Error(`copy-demo: the demo already has ${what}; the site adds its own`);
   }
