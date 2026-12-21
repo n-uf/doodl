@@ -10,7 +10,7 @@
 //   split, so the code that connects to the relays is a chunk that loads only when a session starts.
 // Then the page itself, from `site/`, is copied next to them.
 import { existsSync, realpathSync } from "node:fs";
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "tsup";
@@ -50,14 +50,23 @@ export async function buildDemo() {
   await bundle({ live: join(packages, "doodl-notes-live/src/live.ts") }, "esm", { splitting: true });
   await cp(site, dist, { recursive: true });
   // Fail loudly rather than leave a folder the site would copy half-empty.
-  for (const file of ["index.html", "embed.js", "live.js", "anywhere.js", "example-notes.json"]) {
+  for (const file of ["index.html", "styles.css", "page.js", "embed.js", "live.js", "anywhere.js", "example-notes.json"]) {
     if (!existsSync(join(dist, file))) throw new Error(`doodl-notes-demo build: dist/${file} is missing`);
   }
+  // live.js is split: the code that connects is a chunk next to it, and without it a session could not start.
+  if (!(await readdir(dist)).some((name) => /^room-.+\.js$/.test(name))) throw new Error("doodl-notes-demo build: dist has no room-*.js chunk");
   return dist;
 }
 
 /** Is this file the one `node` was started with? Also through a symlink, and with spaces or other characters that a path writes differently from a URL. */
-export const isMain = (url) => !!process.argv[1] && url === pathToFileURL(realpathSync(process.argv[1])).href;
+export const isMain = (url) => {
+  try {
+    return !!process.argv[1] && url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    // argv[1] is not a file (a REPL, `-e`, a test runner's name): this module was imported.
+    return false;
+  }
+};
 
 if (isMain(import.meta.url)) {
   await buildDemo();
