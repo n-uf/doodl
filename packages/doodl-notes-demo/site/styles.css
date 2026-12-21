@@ -40,9 +40,10 @@ a { color: var(--accent); }
 .strip-text { flex: 1 1 520px; display: flex; flex-direction: column; gap: 6px; max-width: 880px; }
 .strip-title { font-weight: 650; }
 .strip p + p { color: var(--quiet); }
-.strip kbd { padding: 0 5px; border: 1px solid var(--strip-line); border-radius: 5px; background: var(--panel); font: 500 12px/1.5 inherit; white-space: nowrap; }
+.strip kbd { padding: 0 5px; border: 1px solid var(--strip-line); border-radius: 5px; background: var(--panel); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .touch-line { display: none; }
-@media (max-width: 599px), (hover: none) and (pointer: coarse) {
+/* The line is picked by the device, not the window: a narrow window with a mouse or trackpad keeps the instructions. */
+@media (pointer: coarse), (hover: none) {
   .desk-line { display: none; }
   .touch-line { display: block; }
 }
@@ -51,7 +52,7 @@ a { color: var(--accent); }
 .strip .load:disabled { opacity: 0.55; cursor: default; }
 .strip .status { min-height: 21px; color: var(--quiet); }
 /* Out of the flow: showing it with a script moves nothing. */
-.strip-close { position: absolute; top: 8px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--quiet); font: 24px/1 inherit; cursor: pointer; }
+.strip-close { position: absolute; top: 8px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--quiet); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
 .strip-close:hover { background: var(--tint); }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1080px; margin: 0 auto; padding: 18px 24px; }
