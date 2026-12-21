@@ -34,6 +34,14 @@ jobs:
       - name: Build packages
         run: pnpm build:packages
 
+      # The doodl-notes site (apps/notes-site). Its build first builds the hosted demo and copies it in, so this also
+      # fails when the demo no longer fits the site. Without it, a broken site would first show in its Vercel deploy.
+      - name: doodl-notes site (lint, test, build)
+        run: |
+          pnpm --filter doodl-notes-site lint
+          pnpm --filter doodl-notes-site test
+          pnpm --filter doodl-notes-site build
+
       - name: Typecheck (packages + web)
         run: pnpm typecheck
 
