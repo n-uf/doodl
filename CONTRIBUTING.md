@@ -10,6 +10,7 @@ packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF annotation components
 packages/doodl-go/         Ready-to-use UI shell
 apps/web/                  Showcase / docs site
+apps/notes-site/           Product site of doodl-notes
 _agent/                    Contributor architecture notes
 ```
 

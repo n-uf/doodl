@@ -1,0 +1,5 @@
+.astro/
+.vercel
+.env*.local
+# copied from packages/doodl-notes-demo at build time (scripts/copy-demo.mjs)
+public/demo/
