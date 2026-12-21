@@ -1,0 +1,9 @@
+---
+// A link to another host: it opens in a new tab and says so to a screen reader. Not for use inside a heading.
+interface Props {
+  href: string;
+}
+const { href } = Astro.props;
+---
+
+<a href={href} target="_blank" rel="noopener"><slot /><span class="sr-only"> (opens in a new tab)</span></a>
