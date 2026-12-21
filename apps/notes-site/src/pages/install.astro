@@ -1,0 +1,119 @@
+---
+// DRAFT: the copy waits for the SEO hub's final words. Every claim is from the libraries hub's facts file (2026-12-19)
+// or packages/doodl-notes*/README.md on develop. Main keyword: "add notes to a website".
+// The embed address is not decided, so the examples load the files from the reader's own site, as the README does. The
+// npm names are planned, not published: say so wherever they appear.
+import Ext from "../components/Ext.astro";
+import Note from "../components/Note.astro";
+import Snippet from "../components/Snippet.astro";
+import Site from "../layouts/Site.astro";
+import { INSTALL } from "../data/pages";
+import { pageSchema } from "../data/schema";
+
+const h1 = "Add notes to a website with doodl-notes";
+
+const build = `git clone https://github.com/n-uf/doodl.git
+cd doodl
+pnpm install
+pnpm --filter "@n-uf/doodl-notes-live..." build`;
+const tag = `<script src="/embed.js" data-key="Alt+Shift+D" data-theme="auto"></script>`;
+const live = `<script src="/embed.js"></script>
+<script type="module" src="/live.js"></script>`;
+const anywhere = `<script src="/embed.js"></script>
+<script src="/anywhere.js"></script>`;
+const bundler = `import { mount } from "@n-uf/doodl-notes";
+
+const notes = mount({ toggleKey: "Alt+Shift+D", theme: "auto" });
+// notes.unmount() takes it off again`;
+const react = `import { DoodlNotes } from "@n-uf/doodl-notes/react";
+
+<DoodlNotes />; // once, anywhere in the tree; it renders nothing`;
+---
+
+<Site title={INSTALL.title} description={INSTALL.description} path={INSTALL.path} schema={pageSchema(INSTALL, h1)}>
+  <section class="row">
+    <div class="text">
+      <h1>{h1}</h1>
+      <p class="lead">To add notes to a website you run, put one script tag on its pages. It mounts at once: press <kbd>Alt+Shift+D</kbd>, or the + button in the dock, and draw.</p>
+      <div class="code box" data-n="1"><Snippet code={tag} lang="html" /></div>
+    </div>
+    <div class="notes">
+      <Note n={1} color="red"><p>Put it before the page's own scripts. Both attributes are optional.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>1. Get the files</h2>
+      <p>doodl-notes is <span class="hl" data-n="2">not on npm yet</span>. Until it is, build it from the public repository with Node 22 and pnpm:</p>
+      <Snippet code={build} lang="sh" />
+      <p>Then copy the files you need to your site:</p>
+      <ul>
+        <li><code>packages/doodl-notes/dist/embed.js</code>: the notes, with the drawing engine inside. This one is enough.</li>
+        <li><code>packages/doodl-notes/dist/anywhere.js</code>: the “Use on another site” add-on.</li>
+        <li><code>packages/doodl-notes-live/dist/live.js</code> and the <code>room-*.js</code> file next to it: the Live add-on.</li>
+      </ul>
+    </div>
+    <div class="notes">
+      <Note n={2} color="yellow"><p>The planned names are <code>@n-uf/doodl-notes</code> and <code>@n-uf/doodl-notes-live</code>.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>2. Set the options</h2>
+      <p>Each option is an attribute on the script tag.</p>
+      <div class="table" tabindex="0" role="region" aria-label="Script tag options">
+        <table>
+          <thead><tr><th scope="col">Attribute</th><th scope="col">What it sets</th><th scope="col">Default</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>data-key</code></th><td>The key that starts and ends adding notes. <code>off</code> turns off this key only.</td><td><code>Alt+Shift+D</code></td></tr>
+            <tr><th scope="row"><code>data-keys</code></th><td><code>off</code> turns off every keyboard shortcut for everyone on the site.</td><td>on</td></tr>
+            <tr><th scope="row"><code>data-theme</code></th><td><code>light</code>, <code>dark</code>, or <code>auto</code> to follow the visitor's colour scheme.</td><td><code>auto</code></td></tr>
+            <tr><th scope="row"><code>data-position</code></th><td>The corner the dock starts in: <code>bottom-right</code>, <code>bottom-left</code>, <code>top-right</code> or <code>top-left</code>.</td><td><code>bottom-right</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A person can move the dock, switch dark mode and turn the shortcuts off for themselves. Their browser remembers it for your site.</p>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>3. Add what you need</h2>
+      <h3>Live sharing</h3>
+      <p>Load <code>live.js</code> after <code>embed.js</code>, and the dock gets a Live button. <a href="/live/">Read who can see what</a> before you put it on an internal site.</p>
+      <Snippet code={live} lang="html" />
+      <h3>Use on another site</h3>
+      <p>With <code>anywhere.js</code>, the dock can hand out the script for a page that doesn't have doodl-notes. You run it there as a snippet from the browser's developer tools.</p>
+      <Snippet code={anywhere} lang="html" />
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>With a bundler or React</h2>
+      <p>These imports use the planned npm name, so they work once the package is published.</p>
+      <Snippet code={bundler} lang="ts" />
+      <p>In a React app, a component does the mounting. It is for <span class="oval" data-n="3">development</span>:</p>
+      <Snippet code={react} lang="tsx" />
+    </div>
+    <div class="notes">
+      <Note n={3} color="blue"><p>A production build keeps about 0.2 kB and no overlay. To add notes to a staging site, use the script tag.</p></Note>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="text">
+      <h2>Before you add notes to a website</h2>
+      <ul>
+        <li>Drawing works in desktop browsers, with a mouse or trackpad.</li>
+        <li>doodl-notes reads the page it is on. It doesn't look inside iframes or web components.</li>
+        <li>If your router reads the address on load, put the tag first in <code>&lt;head&gt;</code>. A share link keeps its notes after the <code>#</code>, and doodl-notes has to take them off before the router looks.</li>
+        <li>The API and the notes JSON are marked “Not yet stable”. Version numbers are dates, and any version may break things, so keep to an exact one.</li>
+      </ul>
+      <p>doodl-notes is built on <Ext href="https://doodl.n-uf.com/docs">@n-uf/doodl</Ext>, the drawing engine, which is on npm on its own. Both are source-available under PolyForm Perimeter 1.0.1.</p>
+      <p class="actions"><a class="button" href="/demo/">Try the demo first</a></p>
+    </div>
+  </section>
+</Site>
