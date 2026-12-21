@@ -30,11 +30,13 @@ test("a missing, doubled or misplaced marker fails", () => {
   assert.throws(() => injectHead(page("")), /found 0/);
   assert.throws(() => injectHead(page(MARKER + MARKER)), /found 2/);
   assert.throws(() => injectHead(page("").replace("<body>", `<body>${MARKER}`)), /not inside/);
+  assert.throws(() => injectHead(page().replace("</head>", "")), /no <\/head>/);
 });
 
 test("a page that already has one of the site's tags fails", () => {
   assert.throws(() => injectHead(page(`${MARKER}<link rel="canonical" href="/x">`)), /canonical/);
   assert.throws(() => injectHead(page(`${MARKER}<meta name="robots" content="noindex">`)), /robots/);
+  assert.throws(() => injectHead(page(`${MARKER}<meta name='twitter:card' content='summary'>`)), /Twitter/);
 });
 
 test("the copy replaces an old one, and a bad page leaves the old one alone", async (t) => {

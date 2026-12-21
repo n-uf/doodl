@@ -14,7 +14,7 @@ pnpm --filter doodl-notes-site test     # the demo copy and what analytics may s
 | `src/data/site.mjs` | the address, the share card, the icons, the n-uf node and the analytics snippet, for the pages and the demo |
 | `src/data/pages.ts` | each page's title and description, which also feed `sitemap.xml` and `llms.txt` |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
-| `src/pages/` | the copy. Lines marked `DRAFT` wait for the SEO hub's final words |
+| `src/pages/` | the copy, in the SEO hub's final words (2026-12-20) |
 | `scripts/copy-demo.mjs` | copies the built demo to `public/demo/` (not committed) and puts the site's head tags at its `<!-- site-head -->` marker |
 | `scripts/render-assets.mjs` | redraws the committed icons, share card and pictures, by hand |
 

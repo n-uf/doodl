@@ -1,4 +1,4 @@
-// The home's questions. DRAFT: waits for the SEO hub's final words. One list feeds the visible section and the FAQPage
+// The home's questions, in the SEO hub's final words (2026-12-20). One list feeds the visible section and the FAQPage
 // JSON-LD, so the two can't differ. Plain text only; each answer is 40 to 60 words and starts with the answer.
 export interface Question {
   q: string;
@@ -16,7 +16,7 @@ export const HOME_FAQ: readonly Question[] = [
   },
   {
     q: "Does a website annotation tool need accounts or a server?",
-    a: "Not this one. There are no accounts, and doodl-notes saves the notes in the browser, one set for each page path. A share link carries a copy of the notes inside the link itself. In a Live session, the browsers send each other the notes directly, and no server stores them.",
+    a: "Not this one. There are no accounts, and doodl-notes saves the notes in the browser, one set for each page path. A share link carries a copy of the notes inside the link itself. In a Live session the browsers connect directly: public servers help them find each other, but none of them stores the notes.",
   },
   {
     q: "How do I give page notes to an AI coding agent?",
