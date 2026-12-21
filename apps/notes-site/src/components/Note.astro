@@ -8,7 +8,7 @@ interface Props {
 const { n, color } = Astro.props;
 ---
 
-<aside class:list={["note", `c-${color}`]} aria-label={`Note ${n}`}>
+<aside role="note" class:list={["note", `c-${color}`]} aria-label={`Note ${n}`}>
   <p class="note-head" aria-hidden="true"><span class="note-n">{n}</span>Note {n}</p>
   <div class="note-text"><slot /></div>
 </aside>
