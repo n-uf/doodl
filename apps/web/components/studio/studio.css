@@ -998,7 +998,8 @@
 .dl .card>.bar .brow select{height:36px}
 .dl .card>.bar[data-note] .brow>.bg:is(:nth-child(1),:nth-child(3),:nth-child(4)){display:none}
 
-.dl .mtop{z-index:4;top:var(--side-t);right:var(--side-r);bottom:var(--side-b);container:side-rail/size}
+/* (off the upright phone's grid row: in one, the insets would count from the row instead of the window's edge) */
+.dl .mtop{grid-area:auto;z-index:4;top:var(--side-t);right:var(--side-r);bottom:var(--side-b);container:side-rail/size}
 .dl .mtop .addr{display:none}
 .dl .mtop #undoM{margin-top:auto}
 .dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;padding:0;border-radius:12px;color:inherit}
@@ -1031,7 +1032,7 @@
 }
 
 /* the line of the selected mark: it comes up between the rails, and its opened part grows upwards */
-.dl .tray{display:block;position:absolute;z-index:12;left:calc(var(--side-l) + 52px);right:calc(var(--side-r) + 52px);bottom:var(--side-b);height:0;color:var(--ink)}
+.dl .tray{grid-area:auto;display:block;position:absolute;z-index:12;left:calc(var(--side-l) + 52px);right:calc(var(--side-r) + 52px);bottom:var(--side-b);height:0;color:var(--ink)}
 .dl .tbox{min-height:0;padding:0;border-radius:16px;overflow:hidden;box-shadow:0 -4px 22px rgba(40,16,56,.16),0 2px 10px rgba(40,16,56,.12),inset 0 0 0 1px rgba(255,255,255,.35);visibility:hidden;translate:0 calc(100% + var(--side-b) + 6px);transition:translate .32s var(--ease),visibility 0s .32s}
 .dl .tbox:has(>.mside.on){visibility:visible;translate:0 0;transition:translate .32s var(--ease),visibility 0s}
 .dl .mside{display:flex;align-items:center;height:44px;padding:0 4px}
