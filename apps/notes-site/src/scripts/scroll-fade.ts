@@ -12,11 +12,14 @@ for (const el of document.querySelectorAll<HTMLElement>(".code > pre, .table")) 
     // a pixel of play: scrollLeft is fractional on zoomed pages, the widths are not
     el.toggleAttribute("data-more-start", before > 1);
     el.toggleAttribute("data-more-end", room - before > 1);
-    if (room > 1) el.tabIndex = 0;
+    // a box that has the focus stays a stop, or the focus would fall back to the page; it is looked at again on blur
+    if (room > 1 || document.activeElement === el) el.tabIndex = 0;
     else el.removeAttribute("tabindex");
   };
   const ro = new ResizeObserver(update); // calls back once on observe, so this is the first update too
   ro.observe(el);
   for (const child of el.children) ro.observe(child);
+  // for the life of the page: every link here loads a new one, so there is nothing to take off again
   el.addEventListener("scroll", update, { passive: true });
+  el.addEventListener("blur", update);
 }
