@@ -12,11 +12,11 @@ export const HOME_FAQ: readonly Question[] = [
   },
   {
     q: "Is doodl-notes open source?",
-    a: "No, it is source-available. The code is in a public GitHub repository, n-uf/doodl, under the PolyForm Perimeter License 1.0.1. It is free to use in your own sites and apps, and you can read all of it before you add it to a page. The exact terms are in the repository's LICENSE file.",
+    a: "No, it is source-available. The code is in a public GitHub repository, n-uf/doodl, under the PolyForm Perimeter License 1.0.1, so you can read all of it before you add it to a page. The licence sets what you may do with it, and its exact terms are in the repository's LICENSE file.",
   },
   {
-    q: "Does a website annotation tool need accounts or a server?",
-    a: "Not this one. There are no accounts, and doodl-notes saves the notes in the browser, one set for each page path. A share link carries a copy of the notes inside the link itself. In a Live session the browsers connect directly: public servers help them find each other, but none of them stores the notes.",
+    q: "Is doodl-notes free to use?",
+    a: "Yes, doodl-notes is free to use in your own sites and apps. There is no account to make and no hosted service: you add one script tag, and the notes are saved in the browser. The code is public and source-available under the PolyForm Perimeter License 1.0.1.",
   },
   {
     q: "How do I give page notes to an AI coding agent?",
