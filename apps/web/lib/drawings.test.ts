@@ -176,6 +176,7 @@ describe("a write that fails", () => {
       throw new DOMException("no", "SecurityError");
     };
     expect(readDrawings(none)).toEqual({ drawings: [], problem: "blocked" });
+    expect([readDrawing(none, "a"), readDrawing(browser().get, "a")]).toEqual([undefined, null]); // not known, and none
     expect(deleteDrawing(none, "a")).toEqual({ ok: false, reason: "blocked" });
   });
 });

@@ -4,14 +4,15 @@
  *
  * - A document has at most one open drawing, and its marks are saved into that one, also while another document is on
  *   screen.
- * - A drawing that is no longer stored is open nowhere (`check`, `remove`). Marks of it that are still on a document are
- *   that document's own from then on: unsaved.
+ * - A drawing that is no longer stored, or no longer holds the marks on a document, is not open there (`check`, `remove`).
+ *   Marks of it that are still on the document are the document's own from then on: unsaved. One that only got more
+ *   marks in another tab stays open: all that is on the document is in it.
  * - A write that failed counts as long as the marks differ from what is stored.
  * - Marks that are in no saved drawing are never thrown away when a drawing opens on their document: they are set aside,
  *   one lot per document, and come back when the visitor chooses the document itself, which closes the drawing.
  */
 
-import { documentKey, type DrawingDocument, type PlacedShape, type WriteProblem } from "@/lib/drawings";
+import { documentKey, type Drawing, type DrawingDocument, type PlacedShape, type WriteProblem } from "@/lib/drawings";
 
 export interface OpenDrawing {
   id: string;
@@ -26,8 +27,11 @@ interface Sheet {
   /** the text of `marks`, once it was asked for */
   text: string | null;
   open: OpenDrawing | null;
-  /** The marks last opened, saved or written here, and the drawing that has them. `null`: the visitor deleted it, and them. */
-  safe: { id: string | null; text: string } | null;
+  /**
+   * The marks last opened, saved or written here, and the drawing that has them (`seen`: its `updatedAt` then). No id: the
+   * visitor deleted it, and them.
+   */
+  safe: { id: string | null; seen: number; text: string } | null;
   /** why the last write into the open drawing failed */
   problem: WriteProblem | null;
   aside: PlacedShape[];
@@ -45,15 +49,29 @@ export interface SheetState {
   problem: WriteProblem | null;
   /** some of its marks, on it or set aside, are in no drawing and will not get into one by themselves */
   unsaved: boolean;
+  /** what Save has to do: make a new drawing of the marks on it, or try the open one again; `null`: nothing */
+  toSave: "new" | "again" | null;
   /** its own marks are not (all) on it: a drawing or a copy of one is, or some were set aside */
   covered: boolean;
 }
 
 /** Where a drawing was when it was deleted, for `bringBack`. */
-export type ClosedOn = { key: string; open: OpenDrawing | null; text: string }[];
+export type ClosedOn = { key: string; open: OpenDrawing | null; seen: number; text: string }[];
 
 /** Equal for the same marks on the same pages. */
 const textOf = (marks: readonly PlacedShape[]) => JSON.stringify(marks.map(({ page, shape }) => [page ?? 0, shape]));
+
+/** Equal for the same mark on the same page, whatever the order of its fields: another tab wrote it. */
+const markText = ({ page, shape }: PlacedShape) =>
+  JSON.stringify([page ?? 0, shape], (_, value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
+  );
+
+/** Every one of the marks is in the drawing, as it is. */
+function holds(drawing: Pick<Drawing, "shapes">, marks: readonly PlacedShape[]): boolean {
+  const has = new Set(drawing.shapes.map(markText));
+  return marks.every((mark) => has.has(markText(mark)));
+}
 
 /** A mark that is in both lots is kept as the first has it. */
 function together(first: readonly PlacedShape[], second: readonly PlacedShape[]): PlacedShape[] {
@@ -81,15 +99,17 @@ export function createDrawingSession() {
 
     state(key: string): SheetState {
       const sheet = at(key);
-      const { document, marks, open, safe, problem, aside } = sheet;
+      const { document, marks, open, safe, aside } = sheet;
+      const problem = sheet.problem && edited(sheet) ? sheet.problem : null;
       return {
         document,
         marks,
         open,
         edited: edited(sheet),
-        problem: problem && edited(sheet) ? problem : null,
+        problem,
         // (what an open drawing could not take is told on the drawing itself)
         unsaved: aside.length > 0 || (!open && loose(sheet)),
+        toSave: open ? (problem ? "again" : null) : marks.length > 0 ? "new" : null,
         covered: safe !== null || aside.length > 0,
       };
     },
@@ -109,12 +129,12 @@ export function createDrawingSession() {
     /** The marks on the document are that drawing: just opened, just saved, or just written by an edit. */
     follow(key: string, open: OpenDrawing): void {
       const sheet = at(key);
-      Object.assign(sheet, { open, problem: null, safe: { id: open.id, text: text(sheet) } });
+      Object.assign(sheet, { open, problem: null, safe: { id: open.id, seen: open.seen, text: text(sheet) } });
     },
 
     /** The marks on the document are a copy of a stored drawing that is never written: they are safe until they change. */
-    copy(key: string, id: string): void {
-      close(at(key), { id, text: text(at(key)) });
+    copy(key: string, id: string, seen: number): void {
+      close(at(key), { id, seen, text: text(at(key)) });
     },
 
     /** The open drawing could not take the marks; one that is gone, or has other marks by now, closes. True when it is news. */
@@ -134,13 +154,26 @@ export function createDrawingSession() {
       return true;
     },
 
-    /** Looks each drawing up where they are stored: one that is gone is open nowhere, and has no marks any more. */
-    check(read: (id: string) => { name: string } | null): void {
+    /**
+     * Looks each drawing up where they are stored: one that is gone, or that another tab took marks of this document out of,
+     * has these no more and closes. `undefined`: it cannot be looked up now, so nothing is known to have changed.
+     */
+    check(read: (id: string, seen: number) => Pick<Drawing, "name" | "updatedAt" | "shapes"> | null | undefined): void {
       for (const sheet of sheets.values()) {
         if (!sheet.safe?.id) continue;
-        const found = read(sheet.safe.id);
-        if (!found) close(sheet);
-        else if (sheet.open) sheet.open = { ...sheet.open, name: found.name };
+        const found = read(sheet.safe.id, sheet.safe.seen);
+        if (found === undefined) continue;
+        const changed = found?.updatedAt !== sheet.safe.seen;
+        if (!found || (changed && !holds(found, sheet.marks))) {
+          close(sheet);
+          continue;
+        }
+        if (sheet.open) sheet.open = { ...sheet.open, name: found.name };
+        // it has these marks and no others: this is it, as it is stored now
+        if (changed && found.shapes.length === sheet.marks.length) {
+          sheet.safe = { ...sheet.safe, seen: found.updatedAt, text: text(sheet) };
+          if (sheet.open) sheet.open.seen = found.updatedAt;
+        }
       }
     },
 
@@ -153,18 +186,18 @@ export function createDrawingSession() {
       for (const [key, sheet] of sheets) {
         const { open, safe } = sheet;
         if (safe?.id !== id) continue;
-        closed.push({ key, open, text: safe.text });
-        close(sheet, open && key === shown ? { id: null, text: safe.text } : null);
+        closed.push({ key, open, seen: safe.seen, text: safe.text });
+        close(sheet, open && key === shown ? { ...safe, id: null } : null);
       }
       return closed;
     },
 
     /** It is stored again, `updatedAt` as it says: it is open again where the marks still are the stored ones, if nothing else is. */
     bringBack(id: string, updatedAt: number, closed: ClosedOn): void {
-      for (const { key, open, text: was } of closed) {
+      for (const { key, open, seen, text: was } of closed) {
         const sheet = sheets.get(key);
-        if (open && open.seen !== updatedAt) continue; // another tab had put other marks into it
-        if (sheet && !sheet.safe?.id && text(sheet) === was) Object.assign(sheet, { open, problem: null, safe: { id, text: was } });
+        if (seen !== updatedAt) continue; // another tab had put other marks into it
+        if (sheet && !sheet.safe?.id && text(sheet) === was) Object.assign(sheet, { open, problem: null, safe: { id, seen, text: was } });
       }
     },
 
