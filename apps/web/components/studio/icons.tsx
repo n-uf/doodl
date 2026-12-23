@@ -49,7 +49,8 @@ export type IconName =
   | "rows"
   | "right"
   | "x"
-  | "fit";
+  | "fit"
+  | "more";
 
 /** Plain line icon. */
 const I = (d: ReactNode): ((className?: string) => ReactElement) => (className) => (
@@ -244,6 +245,7 @@ const ICONS: Record<IconName, (className?: string) => ReactElement> = {
   ),
   x: I(<path d="M7 7l10 10M17 7L7 17" />),
   fit: I(<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />),
+  more: I(<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={2.8} />),
 };
 
 /** The bare 24 x 24 `<svg>` of an icon, sized by the surrounding CSS (`.gb svg{width:19px}` ...). */

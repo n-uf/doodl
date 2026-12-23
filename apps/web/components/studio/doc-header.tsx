@@ -2,14 +2,15 @@
 
 import type { KeyboardEvent } from "react";
 import { Icon } from "./icons";
-import { useMediaQuery } from "./use-media-query";
+import { PdfRail } from "./pdf-bar";
+import { NARROW_QUERY, useMediaQuery } from "./use-media-query";
 import type { StudioApi } from "./types";
 
 const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The `.ovl` block of the card's `.ov` row: the address pill and the document actions. */
 export function DocHeader({ api }: { api: StudioApi }) {
-  const narrow = useMediaQuery("(max-width:900px)");
+  const narrow = useMediaQuery(NARROW_QUERY);
   const toggle = () => api.setDrawer(!api.drawer);
   const narrowProps = narrow
     ? {
@@ -65,14 +66,15 @@ export function DocHeader({ api }: { api: StudioApi }) {
   );
 }
 
-/** Phone top row (`.mtop`). */
-export function MobileTop({ api }: { api: StudioApi }) {
+/** The phone's top row (`.mtop`); on a phone held `sideways` its right rail, which has the PDF's controls too. */
+export function MobileTop({ api, sideways = false }: { api: StudioApi; sideways?: boolean }) {
   const toggle = () => api.setDrawer(!api.drawer);
   return (
-    <div className="mtop">
-      <button className="gb" id="menu" aria-label="Open sidebar" onClick={toggle}>
+    <div className="mtop" id="mtop" role={sideways ? "toolbar" : undefined} aria-label={sideways ? "Document actions" : undefined}>
+      <button className="gb" id="menu" aria-label={sideways ? "Documents and marks" : "Open sidebar"} onClick={toggle}>
         <Icon name="marks" />
       </button>
+      {sideways && api.doc === "pdf" && <PdfRail api={api} />}
       <button className="addr" id="addrM" onClick={toggle}>
         <span className="ic">
           <Icon name="file" />

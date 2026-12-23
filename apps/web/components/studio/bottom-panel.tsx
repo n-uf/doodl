@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float-layout";
 import { Icon } from "./icons";
 import { FONT_FAMILIES, INKS, TOOLS, type StudioApi } from "./types";
+import { HANDHELD_QUERY, SIDEWAYS_QUERY } from "./use-media-query";
 
 /** Space kept between the colour popover and the screen edge. */
 const POPUP_MARGIN = 8;
@@ -74,7 +75,8 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const anchors = useRef<Record<PalFor, HTMLButtonElement | null>>({ stroke: null, fill: null });
 
   // Desktop: the bar is one compact row (tools + a style chip); the style controls open in a popover of their own.
-  // On a phone the same controls are the tray's always-visible row (CSS), and the chip is hidden.
+  // On a phone the same controls are the tray's always-visible row (CSS), and the chip is hidden; sideways the bar is the
+  // left rail, with the chip at its foot and the controls in a strip beside it.
   const [styleOpen, setStyleOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -96,6 +98,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   // slid and cut to the card by @n-uf/placement). Re-placed every frame while open, so it follows a dragged bar.
   useEffect(() => {
     if (!open) return;
+    const sideways = window.matchMedia(SIDEWAYS_QUERY);
     let raf = 0;
     let lastKey = "";
     const place = () => {
@@ -105,6 +108,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       const chip = chipRef.current;
       const card = bar?.closest<HTMLElement>(".card");
       if (!bar || !pop || !chip || !card || chip.offsetParent === null) return;
+      if (sideways.matches) return; // a strip beside the rail, placed by the CSS
       const vert = bar.hasAttribute("data-vert");
       const cr = card.getBoundingClientRect();
       const a = chip.getBoundingClientRect();
@@ -169,15 +173,17 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     pal.style.maxHeight = capped;
     // above its swatch, centred; flips below near the top, slides at the sides, shrinks on a small screen
     // a vertical dock has its palette beside the swatch (left, flipped right), a horizontal bar above it (flipped below)
-    // inside the card on a desktop (where the bar floats), inside the window on a phone (where it is the tray, never a dock)
-    const card = window.matchMedia("(max-width:640px)").matches ? null : anchor.closest<HTMLElement>(".card");
+    // inside the card on a desktop (where the bar floats), inside the window on a phone (where it is the tray or the rail)
+    const phone = window.matchMedia(HANDHELD_QUERY).matches;
+    const card = phone ? null : anchor.closest<HTMLElement>(".card");
     const vert = !!card && !!anchor.closest("#bar")?.hasAttribute("data-vert");
     const cb = card?.getBoundingClientRect();
     const bounds = cb
       ? { x: cb.left + POPUP_MARGIN, y: cb.top + POPUP_MARGIN, w: cb.width - 2 * POPUP_MARGIN, h: cb.height - 2 * POPUP_MARGIN }
       : { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN };
-    // on a phone it opens above the whole panel (the text line and the opened text stand above the swatches)
-    const top = anchor.closest(".tbox")?.getBoundingClientRect().top ?? a.top;
+    // on a phone it opens above the whole panel (the text line and the opened text stand above the swatches), or strip
+    const under = phone ? (anchor.closest(".tbox") ?? anchor.closest(".brow")) : null;
+    const top = under?.getBoundingClientRect().top ?? a.top;
     const r = popupRect({ x: a.left, y: top, w: a.width, h: a.bottom - top }, natural, bounds, vert ? LEFT_CENTRE : ABOVE_CENTRE);
     setPos({ left: r.x, top: r.y, maxHeight: r.h < natural.h ? r.h : undefined });
     // keyboard users land on the current colour; the popover is visible by the next frame
@@ -229,6 +235,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls="stylepop"
+        disabled={noStyle}
         onClick={() => setStyleOpen((o) => !o)}
       >
         <i className={lined ? "d" : "d none"} style={{ "--c": lined ? stroke : "transparent" } as CSSProperties} />
