@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { studioStorage } from "@/lib/preview-frame";
 
 const PREFS_KEY = "doodl-studio-prefs";
 const MIN = 220;
@@ -12,10 +13,11 @@ const clamp = (w: number) => Math.round(Math.max(MIN, Math.min(MAX, w)));
 /** Saves the width next to the other studio preferences (the inline script in studio.tsx applies it before the first paint). */
 function save(width: number | null): void {
   try {
-    const cur = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Record<string, unknown>;
+    const storage = studioStorage();
+    const cur = JSON.parse(storage.getItem(PREFS_KEY) ?? "{}") as Record<string, unknown>;
     if (width === null) delete cur.sbw;
     else cur.sbw = width;
-    localStorage.setItem(PREFS_KEY, JSON.stringify(cur));
+    storage.setItem(PREFS_KEY, JSON.stringify(cur));
   } catch {
     /* private mode: the width simply does not stick */
   }
@@ -45,7 +47,7 @@ export function SidebarGrip(): React.ReactElement {
   // the saved width (the inline script in studio.tsx has already applied it to the first paint)
   useEffect(() => {
     try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { sbw?: unknown };
+      const p = JSON.parse(studioStorage().getItem(PREFS_KEY) ?? "{}") as { sbw?: unknown };
       if (typeof p.sbw === "number") apply(clamp(p.sbw)); // eslint-disable-line react-hooks/set-state-in-effect
     } catch {
       /* ignore */

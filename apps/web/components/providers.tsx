@@ -2,6 +2,7 @@
 
 import type { DrawShape } from "@n-uf/doodl";
 import React, { createContext, useCallback, useContext, useState } from "react";
+import { studioStorage } from "@/lib/preview-frame";
 
 // =============================================================================
 // TYPES
@@ -60,7 +61,7 @@ export function StudioProvider({
   const loadDrawings = useCallback(() => {
     if (typeof window === "undefined") return;
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      const stored = studioStorage().getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored) as Drawing[];
         setDrawings(parsed);
@@ -74,7 +75,7 @@ export function StudioProvider({
   const persistDrawings = useCallback((newDrawings: Drawing[]) => {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newDrawings));
+      studioStorage().setItem(STORAGE_KEY, JSON.stringify(newDrawings));
     } catch {
       console.error("Failed to persist drawings");
     }
