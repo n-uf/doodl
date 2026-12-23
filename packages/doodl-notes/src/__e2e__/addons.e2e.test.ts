@@ -335,7 +335,8 @@ for (const dark of [false, true]) {
     expect(idle.up).toBe(true);
     // (The icon alone, so it is as wide as the bar's own; a text with no icon stays.)
     expect(idle.texts).toEqual([false, true]);
-    const [both, words] = idle.buttons.slice(-2);
+    // (Copy for agent, off with no notes, is the last one, below them.)
+    const [both, words] = idle.buttons.slice(-3);
     expect([both!.addon, both!.width, both!.height, words!.addon, words!.height]).toEqual(["both", 36, 36, "words", 36]);
     // (In the middle of the column, like the bar's own.)
     const middle = (box: Box): number => (box.left + box.right) / 2;
