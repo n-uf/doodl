@@ -21,6 +21,7 @@ import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, pressSwatch, swatches } from "./palette";
 import { action, placeNear } from "./ui";
+import type { Span } from "./ui";
 
 export interface NoteViewOptions {
   doc: Document;
@@ -36,6 +37,8 @@ export interface NoteViewOptions {
   near(): { x: number; y: number; width: number; height: number } | undefined;
   /** Where the list of notes is, while it is open (viewport px): the box does not sit on it. */
   avoid?(): DOMRect | undefined;
+  /** The part of the window's height for a box this high: all of it or, on a small screen, what the bars leave free. */
+  span?(height: number): Span;
   /** The comment as it is typed (a moment after the last key): not a step of the history, see `history.retext`. */
   onSave(comment: string, leaving: boolean): void;
   /** The comment was changed elsewhere while it is edited here, and the person typed: see `CommentFormOptions.onElsewhere`. */
@@ -150,9 +153,10 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     if (!list || shifted.x || shifted.y || !overlapsList(list)) return;
     const { width: vw, height: vh } = viewportSize(doc);
     const h = card.offsetHeight;
+    const [from, to] = options.span?.(h) ?? [0, vh];
     const put = (left: number, top: number): void => {
       card.style.left = `${clampTo(left, SCREEN_MARGIN, vw - WIDTH - SCREEN_MARGIN)}px`;
-      card.style.top = `${clampTo(top, SCREEN_MARGIN, vh - h - SCREEN_MARGIN)}px`;
+      card.style.top = `${clampTo(top, from + SCREEN_MARGIN, to - h - SCREEN_MARGIN)}px`;
     };
     const here = card.getBoundingClientRect();
     if (near?.width) {
@@ -197,7 +201,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // again whenever the box changes its height, the page scrolls, the list moves or changes, or the window is resized.
   const place = (): void => {
     const near = options.near();
-    placeNear(doc, card, near, WIDTH);
+    placeNear(doc, card, near, WIDTH, options.span?.(card.offsetHeight));
     clearOfList(near);
     move.clamp();
     pushOffList();

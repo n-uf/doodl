@@ -56,8 +56,10 @@ import { colorOf, inkOn } from "./palette";
 import { anchorScale, anchorToViewport, crossesBreakpoint } from "./project";
 import { pinOf, resolvable } from "./scroll";
 import type { Pin } from "./scroll";
+import type { Point } from "./project";
 import { marksExtent, placeShape } from "./shape-geometry";
-
+import { smallScreen } from "./ui";
+import type { Span } from "./ui";
 
 /** Browsers cap a canvas; stay well under the common 16k limit. */
 const MAX_BUFFER = 8192;
@@ -87,6 +89,21 @@ const PIN_RADIUS = 9;
 const PIN_SNAP = 8;
 /** A pin with no offset of its own sits this far (px) out from the corner of a mark in hand, clear of its top-left handle (see `.placed` in the style sheet). */
 const PIN_SIT_OUT = -12;
+/**
+ * A highlight's pin and tag sit this far (px) up while the tag is shown: on top of the words, not on them. (They reach 2 px
+ * into the line's box, the empty room over its letters, so that the line above is covered less.)
+ */
+const PIN_LIFT = -7;
+/** On a small screen a tag is kept this far (px) from the edge of what can be seen, and a pin's centre this far. */
+const EDGE = 2;
+const PIN_ROOM = PIN_RADIUS + EDGE;
+/** Where the tag begins, from the pin's centre. */
+const TAG_LEFT = 14;
+/** How far (px) from a pin's centre a finger may land on each side: 40 px in all, less towards another pin that is near. */
+const TAP_REACH = 20;
+/** On a small screen a note picked in the list is brought this far (px) below what covers the window's top, unless it is in view with this much room below it, for its box. */
+const SPAN_MARGIN = 14;
+const BOX_ROOM = 130;
 
 /** What the layer asks of the overlay about the pins it draws. */
 export interface PinHooks {
@@ -128,6 +145,11 @@ interface Entry {
   number: number;
   /** What the note's text is told of the note (see `note-label.ts`). */
   target: LabelTarget;
+  /** Where the mark's top-left is, in the note's space (see `put`), and what can be seen of that space, counted from there: left, top, right, bottom. */
+  at: Point;
+  seen: [number, number, number, number];
+  /** Where the badge is shown, from its default corner (px; see `seatOf`). */
+  seat: Point;
   /** The badge is being dragged: a placement leaves it where the pointer has it. */
   dragging?: boolean;
   /** The badge's drag: taking the note away (or the layer) cancels a drag in progress. */
@@ -197,6 +219,8 @@ export function createNotesLayer(
   pins?: PinHooks,
   /** What the notes' texts ask of the overlay (without it they are not moved or edited). */
   texts?: LabelHooks,
+  /** The part of the window's height a note is brought to: all of it or, on a small screen, what the bars and the list leave free. */
+  span: () => Span = () => [0, viewportSize(doc).height],
 ): NotesLayer {
   const win = doc.defaultView as Window & typeof globalThis;
   const container = el<HTMLElement>(doc, "div", { className: "notes" });
@@ -225,6 +249,9 @@ export function createNotesLayer(
   /** Where the host sits in the document, as of the last placement. */
   let originX = 0;
   let originY = 0;
+  /** The page's own scroll size, and whether the screen is a small one, as of the last placement. */
+  let pageSize = { width: 0, height: 0 };
+  let small = false;
   /** What has a `scroll` listener of ours: the scrollers that hold a pinned note, and the window for a sticky one. */
   let followed = new Set<EventTarget>();
   let followFrame = 0;
@@ -367,12 +394,11 @@ export function createNotesLayer(
   function inView(entry: Entry): boolean {
     const r = entry.canvas.getBoundingClientRect();
     if (entry.element.hidden || (!r.width && !r.height)) return false;
-    const { width, height } = viewportSize(doc);
-    if (r.left < 0 || r.top < 0 || r.right > width || r.bottom > height) return false;
-    const holder = entry.pin?.scrollers[0];
-    if (!holder) return true;
-    const h = holder.getBoundingClientRect();
-    return r.left >= h.left + holder.clientLeft && r.top >= h.top + holder.clientTop && r.right <= h.left + holder.clientLeft + holder.clientWidth && r.bottom <= h.top + holder.clientTop + holder.clientHeight;
+    const [top, bottom] = span();
+    if (r.left < 0 || r.top < top || r.right > viewportSize(doc).width || r.bottom > bottom - (small ? BOX_ROOM : 0)) return false;
+    // (A pixel of rounding is not a mark that is cut off.)
+    const { seen } = entry;
+    return seen[0] < 1 && seen[1] < 1 && r.width < seen[2] + 1 && r.height < seen[3] + 1;
   }
 
   /**
@@ -443,8 +469,9 @@ export function createNotesLayer(
     if (entry.note.mode === "fixed" && !entry.pin?.sticky) return true;
     const box = markBox(entry);
     if (!box) return true;
-    const { width, height } = viewportSize(doc);
-    win.scrollBy({ left: scrollDelta(box.left, box.right, 0, width, true), top: scrollDelta(box.top, box.bottom, 0, height), behavior });
+    const [top, bottom] = span();
+    // (Where there is little room the mark goes to the top of it, and its box has the rest below.)
+    win.scrollBy({ left: scrollDelta(box.left, box.right, 0, viewportSize(doc).width, true), top: small ? box.top - top - SPAN_MARGIN : scrollDelta(box.top, box.bottom, top, bottom), behavior });
     return true;
   }
 
@@ -458,18 +485,53 @@ export function createNotesLayer(
       y: clampTo(pin.dy * scale, -PIN_ZONE, entry.bounds.height * scale + PIN_ZONE),
     };
   }
-  /** The badge, and the tag that sits beside it, moved by (x, y) from their default place. */
-  function paintPin(entry: Entry, x: number, y: number): void {
-    const value = x || y ? `${x}px ${y}px` : "";
-    entry.badge.style.translate = value;
-    entry.tag.style.translate = value;
+  /** The badge, and the tag that sits beside it, moved by (x, y) from their default place (the tag by (dx, dy) more). */
+  function paintPin(entry: Entry, x: number, y: number, dx = 0, dy = 0): void {
+    entry.badge.style.translate = `${x}px ${y}px`;
+    entry.tag.style.translate = `${x + dx}px ${y + dy}px`;
     // A pin with an offset of its own (or being dragged) sits where it was put; only the default one sits out from the handle.
     entry.badge.classList.toggle("placed", entry.dragging || entry.note.pin !== undefined);
   }
   /** Where a pin with no offset is shown, from its default corner: out from the handle of a mark in hand, else on the corner. */
   function homeOf(entry: Entry): { x: number; y: number } {
-    const out = entry.element.classList.contains("hand") || container.classList.contains("select");
+    // (On a small screen it stays on the corner, so that it is not cut off: the style sheet says so too.)
+    const out = !small && (entry.element.classList.contains("hand") || container.classList.contains("select"));
     return out ? { x: PIN_SIT_OUT, y: PIN_SIT_OUT } : { x: 0, y: 0 };
+  }
+
+  /**
+   * Where the badge goes, from its default corner: the note's own offset (`pinned`), or its resting place, which is the corner,
+   * and on top of a highlight's words while the tag is shown. On a small screen it is whole in sight, if any of the mark is.
+   */
+  function seatOf(entry: Entry, pinned = entry.note.pin !== undefined): Point {
+    const scale = entry.drawn?.scale ?? 1;
+    const { x, y } = pinned ? pinOffset(entry, scale) : { x: 0, y: entry.rects && !entry.tag.hidden ? PIN_LIFT : 0 };
+    if (!small) return { x, y };
+    const { seen, bounds } = entry;
+    // (No further than the mark's own box: a mark that is out of sight takes its pin along.)
+    const keep = (n: number, from: number, to: number, size: number): number => clampTo(n, Math.min(from + PIN_ROOM, size), Math.max(to - PIN_ROOM, 0));
+    return { x: keep(x, seen[0], seen[2], bounds.width * scale), y: keep(y, seen[1], seen[3], bounds.height * scale) };
+  }
+
+  /** Put the badges and the tags where they go now: after a placement, and on a small screen after a scroll of what holds a note. */
+  function seatPins(): void {
+    const shown = [...entries.values()].filter((entry) => !entry.element.hidden && !entry.dragging);
+    for (const entry of shown) {
+      const { x, y } = (entry.seat = seatOf(entry));
+      // On a small screen the tag is at the badge's right, or at its left where that is cut off, or above it where both are.
+      const width = entry.tag.offsetWidth;
+      const [lo, hi] = [entry.seen[0] + EDGE - x, entry.seen[2] - EDGE - width - x];
+      const left = small && TAG_LEFT > hi ? clampTo(-TAG_LEFT - width, lo, hi) : TAG_LEFT;
+      paintPin(entry, x, y, left - TAG_LEFT, left < 0 && left + width > -PIN_RADIUS ? -20 : 0);
+    }
+    if (!small) return;
+    // By touch a badge takes a tap this far from its centre, and no further than halfway to another one, so that no two areas overlap.
+    // (`--tap` is counted from the inside of its 1 px border.)
+    for (const a of shown) {
+      let reach = TAP_REACH;
+      for (const b of shown) if (a !== b) reach = Math.min(reach, Math.max(Math.abs(a.at.x + a.seat.x - b.at.x - b.seat.x), Math.abs(a.at.y + a.seat.y - b.at.y - b.seat.y)) / 2);
+      a.badge.style.setProperty("--tap", `${PIN_RADIUS - 1 - Math.max(PIN_RADIUS, reach)}px`);
+    }
   }
 
   /** Make the badge draggable (see `PinHooks`): within the zone around the mark, on screen; a press that moves under 4 px is a click. */
@@ -483,9 +545,8 @@ export function createNotesLayer(
       begin() {
         entry.dragging = true;
         // (Where the pin is shown now: the default one sits out from the handle, and goes on from there with no jump.)
-        const shown = pinOffset(entry, entry.drawn?.scale ?? 1);
         const sat = entry.note.pin ? { x: 0, y: 0 } : homeOf(entry);
-        start = now = { x: shown.x + sat.x, y: shown.y + sat.y };
+        start = now = { x: entry.seat.x + sat.x, y: entry.seat.y + sat.y };
         paintPin(entry, start.x, start.y);
         const mark = entry.canvas.getBoundingClientRect();
         const { width, height } = viewportSize(doc);
@@ -507,19 +568,17 @@ export function createNotesLayer(
       end() {
         const scale = entry.drawn?.scale ?? 1;
         // Dropped close to its default place (where it sits with no offset), the pin goes back there (no offset is kept).
-        const at = homeOf(entry);
-        const home = Math.hypot(now.x - at.x, now.y - at.y) <= PIN_SNAP;
+        const [rest, out] = [seatOf(entry, false), homeOf(entry)];
+        const home = Math.hypot(now.x - rest.x - out.x, now.y - rest.y - out.y) <= PIN_SNAP;
         const [dx, dy] = home ? [0, 0] : [Math.round(now.x / scale), Math.round(now.y / scale)];
         entry.dragging = false;
         pins.set(entry.note.id, dx || dy ? { dx, dy } : undefined);
         // (A drop that changes nothing, or snaps to where the pin already was, leaves no placement to put it right.)
-        const shown = pinOffset(entry, scale);
-        paintPin(entry, shown.x, shown.y);
+        seatPins();
       },
       cancel() {
         entry.dragging = false;
-        const shown = pinOffset(entry, entry.drawn?.scale ?? 1);
-        paintPin(entry, shown.x, shown.y);
+        seatPins();
       },
     });
   }
@@ -529,10 +588,14 @@ export function createNotesLayer(
     const [dx, dy] = offset(entry);
     const [ox, oy] = entry.note.mode === "fixed" ? [0, 0] : [originX, originY];
     const { style } = entry.element;
+    entry.at = { x, y };
     style.left = `${x - ox}px`;
     style.top = `${y - oy}px`;
     // The innermost scroller's visible box (inside its borders and scrollbars), in the note's space, as `clip` wants
     // it: top, right, bottom, left, counted from the note's own top-left. (`clip` is the old way, and the shorter.)
+    // (What is in sight is that, inside the page or, for `fixed`, the window.)
+    const all = entry.note.mode === "fixed" ? viewportSize(doc) : pageSize;
+    entry.seen = [-x, -y, all.width - x, all.height - y];
     const s = entry.pin?.scrollers[0];
     if (!s) {
       style.clip = "";
@@ -540,7 +603,9 @@ export function createNotesLayer(
     }
     const r = s.getBoundingClientRect();
     const [l, t] = [r.left + s.clientLeft + dx - x, r.top + s.clientTop + dy - y];
-    style.clip = `rect(${t}px ${l + s.clientWidth}px ${t + s.clientHeight}px ${l}px)`;
+    const [right, bottom] = [l + s.clientWidth, t + s.clientHeight];
+    style.clip = `rect(${t}px ${right}px ${bottom}px ${l}px)`;
+    entry.seen = [Math.max(l, -x), Math.max(t, -y), Math.min(right, all.width - x), Math.min(bottom, all.height - y)];
   }
 
   /** A scroller (or the page) that holds a pinned note scrolled: move those notes, without resolving anything. */
@@ -552,6 +617,7 @@ export function createNotesLayer(
       const at = spot(entry, entry.subject!.getBoundingClientRect(), entry.drawn!.scale);
       put(entry, at.x, at.y);
     }
+    if (small) seatPins();
   }
 
   /** Listen to the scrollers of the pinned notes that are placed, and to nothing else. */
@@ -619,6 +685,8 @@ export function createNotesLayer(
     const pageHeight = doc.documentElement.scrollHeight;
     container.style.width = `${pageWidth}px`;
     container.hidden = false;
+    pageSize = { width: pageWidth, height: pageHeight };
+    small = smallScreen(win);
 
     // Read everything first, then write.
     const highlights = list.map((entry) => entry.note.kind === "highlight");
@@ -653,16 +721,10 @@ export function createNotesLayer(
       entry.element.hidden = false;
       draw(entry, scale, lost);
       put(entry, x, y);
-      if (!entry.dragging) {
-        const moved = pinOffset(entry, scale);
-        paintPin(entry, moved.x, moved.y);
-      }
       // The note's text: right of the mark if there is room to its right (to the end of the page, of the window for a
       // fixed note, of the box of the scroller the note sits in: it is clipped to that), else below it.
-      const holder = entry.pin?.scrollers[0];
-      const end = note.mode === "fixed" ? viewportSize(doc).width : pageWidth;
-      const clipped = holder ? holder.getBoundingClientRect().left + holder.clientLeft + holder.clientWidth + offset(entry)[0] : end;
-      labels.place(note.id, Math.min(end, clipped) - x);
+      // (On a small screen a mark may begin left of the page: its text is still whole.)
+      labels.place(note.id, entry.seen[2], small ? entry.seen[0] + EDGE : undefined);
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
@@ -723,6 +785,7 @@ export function createNotesLayer(
       if (result.status === "moved") states.set(note.id, "moved");
       show(entry, at.x, at.y, scale, false, result.status === "moved");
     });
+    seatPins();
     // The texts' halos, read together now that every text is placed: one layout for all of them. Not while the root or
     // the body fades between two backgrounds: the colour read would be one on the way. The look at the theme, which is
     // already waiting for the end of the transition (or is asked to now), reads them then.
@@ -785,6 +848,9 @@ export function createNotesLayer(
             born: Date.now(),
             bounds,
             number: index + 1,
+            at: { x: 0, y: 0 },
+            seen: [0, 0, 0, 0],
+            seat: { x: 0, y: 0 },
             target: {
               element,
               canvas,
@@ -796,16 +862,9 @@ export function createNotesLayer(
               },
               visible: () => {
                 const { width, height } = viewportSize(doc);
-                const holder = made.pin?.scrollers[0];
-                if (!holder) return { left: 0, top: 0, right: width, bottom: height };
-                const r = holder.getBoundingClientRect();
-                const [left, top] = [r.left + holder.clientLeft, r.top + holder.clientTop];
-                return {
-                  left: Math.max(0, left),
-                  top: Math.max(0, top),
-                  right: Math.min(width, left + holder.clientWidth),
-                  bottom: Math.min(height, top + holder.clientHeight),
-                };
+                const { x, y } = canvas.getBoundingClientRect();
+                const [left, top, right, bottom] = made.seen;
+                return { left: Math.max(0, x + left), top: Math.max(0, y + top), right: Math.min(width, x + right), bottom: Math.min(height, y + bottom) };
               },
             },
           };
@@ -846,6 +905,7 @@ export function createNotesLayer(
     async reveal(id, { smooth = false } = {}) {
       const entry = entries.get(id);
       if (!entry) return false;
+      follow();
       // Already fully on screen: nothing to scroll.
       if (!inView(entry)) {
         // The mark and its pin are what is brought into view and centred, not the anchor: an anchor can be far taller than

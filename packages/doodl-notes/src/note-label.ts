@@ -66,8 +66,8 @@ export interface NoteLabels {
   want(on: boolean, skip: ReadonlySet<string>): void;
   /** Make, update or take off a note's text, after the note changed (`number` is its badge's). */
   sync(target: LabelTarget, number: number): void;
-  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window, or the scroller's visible box). Its halo is marked to be read (`halos`). */
-  place(id: string, room: number): void;
+  /** Put a note's text where it goes: `room` is the space from the mark's left edge to the end of the page (or window, or the scroller's visible box). `from` is where it may begin at the earliest (from the mark's left edge), if anywhere. Its halo is marked to be read (`halos`). */
+  place(id: string, room: number, from?: number): void;
   /** Read the page behind the texts that were marked (all of them with `all`) and set their halos: after a batch of placements, and when the page's theme changed. */
   halos(all?: boolean): void;
   /** The note is gone: its text goes (an edit of it is dropped). */
@@ -97,6 +97,8 @@ interface Label {
   size: Size;
   /** The space to the end of the page, as of the last placement. */
   room: number;
+  /** Where the box may begin at the earliest, as of the last placement (see `place`). */
+  from?: number | undefined;
   /** Where the box's top-left is now, in the note's element's space. */
   at: Spot;
   /** The size factor shown (the person's resize is shown at once, before it is stored). */
@@ -166,7 +168,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
     const off = { x: (stored?.dx ?? 0) * mark.scale, y: (stored?.dy ?? 0) * mark.scale };
     // (Kept in the zone, and from running past the end of the room: a text below a mark at the edge is lined up with it.)
     const inZone = keepIn({ x: home.x + off.x, y: home.y + off.y }, zone(mark, label.size));
-    return { home, at: keepRoom(inZone, mark, label.size, label.room) };
+    return { home, at: keepRoom(inZone, mark, label.size, label.room, label.from) };
   }
   function paint(label: Label, at: Spot): void {
     label.at = at;
@@ -198,7 +200,8 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
   function setScale(label: Label, scale: number): void {
     label.scale = scale;
     label.box.style.fontSize = `${LABEL_FONT * scale}px`;
-    label.box.style.maxWidth = `${wrapWidth(scale)}px`;
+    // (Never wider than the window: a large text on a phone wraps sooner.)
+    label.box.style.maxWidth = `min(${wrapWidth(scale)}px, 100vw - 16px)`;
     if (editing?.label === label) editing.area.style.width = `${wrapWidth(scale)}px`;
   }
 
@@ -272,7 +275,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
         const mark = label.target.mark();
         // Kept in the zone at its new size.
         const size = { width: label.box.offsetWidth, height: label.box.offsetHeight };
-        const kept = keepRoom(keepIn(at, zone(mark, size)), mark, size, label.room);
+        const kept = keepRoom(keepIn(at, zone(mark, size)), mark, size, label.room, label.from);
         paint(label, kept);
         hooks?.set(label.id, stored(label, kept, to), "resize");
       },
@@ -470,10 +473,11 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       }
       if (!label.live) setScale(label, note.label?.scale ?? 1);
     },
-    place(id, room) {
+    place(id, room, from) {
       const label = labels.get(id);
       if (!label) return;
       label.room = room;
+      label.from = from;
       apply(label);
       // (The text is laid out again: the page behind it may have changed. The layer reads it after the batch.)
       stale.add(label);

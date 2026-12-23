@@ -26,6 +26,9 @@ describe("where a note's text goes", () => {
     expect(keepRoom({ x: 40, y: 66 }, mark, text, 100)).toEqual({ x: -120, y: 66 });
     // Never further left than the zone allows (48 px past the mark's left edge, by the text's width).
     expect(keepRoom({ x: 0, y: 66 }, mark, text, -500).x).toBe(-LABEL_ZONE - 220);
+    // A mark that begins 10 px left of a small screen: the text begins on the screen, also when it does not fit.
+    expect(keepRoom({ x: 0, y: 66 }, mark, text, 400, 12).x).toBe(12);
+    expect(keepRoom({ x: 0, y: 66 }, mark, text, 200, 12).x).toBe(12);
   });
 
   it("is kept within 48 px of the mark's box on every side, whatever its size", () => {
