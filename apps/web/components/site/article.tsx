@@ -16,7 +16,7 @@ export interface ArticleProps {
   intro: ReactNode;
   /** a `<ul>`; wrapped here in the "Key takeaways" box. Left out when the page has none: no box then */
   takeaways?: ReactNode;
-  /** a live demo; the slot reserves its height so nothing shifts when it loads */
+  /** a live demo; it reserves its own height (LazyDemo), so nothing shifts when it loads */
   demo?: ReactNode;
   toc: TocItem[];
   /** the h2 sections */
