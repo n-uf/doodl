@@ -738,7 +738,7 @@
 /* the word count gives way first: an item that does not fit goes to a second line, which is cut off */
 .dl .mwc{flex:1;min-width:0;height:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;overflow:hidden;padding-right:4px;font-size:13px;line-height:18px;color:var(--soft2);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .14s}
 .dl .mwc i{width:0;height:18px}
-.dl :is(.mrow,.mside).lst .mwc{opacity:0}
+.dl .mrow.lst .mwc{opacity:0}
 .dl .mtgl{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
 .dl .mtgl svg{width:17px;height:17px;transition:rotate .32s var(--ease)}
 .dl :is(.mrow,.mside).up .mtgl svg{rotate:180deg}
@@ -1060,7 +1060,7 @@
 .dl .mside :is(.mln,.mopen){height:40px}
 .dl .mside .mopen{padding:0 8px;border-radius:12px}
 .dl .mside .mopen .t1{line-height:40px}
-.dl .mside .mwc{justify-content:flex-start;padding:0 8px}
+.dl .mside .mwc{justify-content:flex-start;padding:0 8px;animation:dl-mt-in .2s ease-out}
 .dl .mside .mtgl:disabled{opacity:.3;cursor:default}
 .dl .msep{flex:none;width:1px;height:20px;margin:0 5px;background:var(--line2)}
 /* with the line at most half of the window */
