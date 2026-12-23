@@ -95,6 +95,11 @@ async function web(run, width, height, theme) {
   ok(`${name} first paint = final layout`, near(first, settled), `${first} -> ${settled}`);
   const wrong = await faults(page);
   ok(`${name} rails and sheet`, !wrong.length, wrong.join("; "));
+  const takeaways = await page.evaluate(() => {
+    const heading = document.querySelector(".ds-takeaways h2");
+    return { over: heading.getBoundingClientRect().top - heading.parentElement.getBoundingClientRect().top, size: parseFloat(getComputedStyle(heading).fontSize) };
+  });
+  ok(`${name} the takeaways' heading stands at the top of its box`, takeaways.over <= 18 && takeaways.size <= 18, JSON.stringify(takeaways));
   await shot("0");
 
   await drawMarks(context, page);
