@@ -46,7 +46,7 @@ export interface AddonButton {
   text?: string;
   /** Small discs in place of the icon: a letter or two on a colour (the people in a session). */
   discs?: readonly { text: string; color: string }[];
-  /** The add-on is doing something the person should know of: the button is tinted. */
+  /** The add-on is doing something the person should know of: the button is tinted, and stays in the bar of a window up to 500 px wide (the others are in its menu there). */
   on?: boolean;
 }
 
