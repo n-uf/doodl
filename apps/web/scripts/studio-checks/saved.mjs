@@ -299,6 +299,9 @@ async function onOwnPdf({ browser, url, picture, ok }) {
   ok("saved own PDF: another file is refused", toast === "That is not the “lease.pdf” this drawing was made on" && (await gone.count()) === 1, toast);
   await picture(page, "saved-own-refused");
   ok("saved own PDF: and nothing is written", (await raw(page)) === text);
+  await page.waitForTimeout(6000);
+  await choose(drawing, other); // the very same file once more: the field must have been emptied
+  ok("saved own PDF: refused again", (await page.locator(".toast.on").innerText()) === toast);
   await choose(drawing, { ...lease, name: "renamed.pdf" });
   ok("saved own PDF: the same file under another name opens it", (await counts(page, 1)) && (await gone.count()) === 0 && (await current(page)).startsWith("Lease check"));
   await page.locator(TEXT).first().waitFor({ state: "attached", timeout: 20000 });
