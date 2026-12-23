@@ -108,7 +108,7 @@ export function MarkLine({ mark, on }: { mark: MarkText; on: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const { up, moving, toggle } = useExpand(on, button);
+  const { up, moving, toggle } = useExpand(on, button, { inside: wrap });
   const [measure, height] = useHeight();
   useEffect(() => {
     if (box.current) box.current.scrollTop = 0;

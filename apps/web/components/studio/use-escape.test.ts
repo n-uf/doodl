@@ -2,7 +2,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { waitForEscape, type EscapeOptions } from "./use-escape";
 
 /** A window whose document knows what has the focus, and what is open above the studio. */
-const page = { activeElement: null as unknown, above: "", querySelector: (selectors: string) => (page.above && selectors.includes(page.above) ? {} : null) };
+const page = {
+  activeElement: null as unknown,
+  above: "",
+  tool: "select",
+  marks: 0,
+  querySelector(selectors: string) {
+    if (selectors === "#bar") return { dataset: { t: page.tool } };
+    if (selectors === "#count") return { textContent: String(page.marks) };
+    return page.above && selectors.includes(page.above) ? {} : null;
+  },
+};
 const win = Object.assign(new EventTarget(), { document: page }) as unknown as Window;
 /** A press of Escape; whether the studio used it. */
 const escape = (more: object = {}) => {
@@ -16,16 +26,19 @@ const ends: (() => void)[] = [];
 function open(name: string, closed: string[], options: EscapeOptions = {}) {
   const field = {};
   const element = { contains: (other: unknown) => other === field } as unknown as Element;
-  const end = waitForEscape(win, () => (closed.push(name), end()), { place: () => element, ...options });
+  const end = waitForEscape(win, () => (closed.push(name), end()), { places: () => [null, element], ...options });
   ends.push(end);
   return field;
 }
+/** A press on the document, and its release. */
+const down = () => win.dispatchEvent(Object.defineProperty(new Event("pointerdown"), "target", { value: { closest: (s: string) => (s === "#desk" ? {} : null) } }));
+const up = () => win.dispatchEvent(new Event("pointerup"));
+const click = () => (down(), up());
 const openFind = (closed: string[]) => open("find", closed, { focusedOnly: true });
 
 afterEach(() => {
   while (ends.length) ends.pop()!();
-  page.activeElement = null;
-  page.above = "";
+  Object.assign(page, { activeElement: null, above: "", tool: "select", marks: 0 });
 });
 
 describe("Escape", () => {
@@ -75,6 +88,62 @@ describe("Escape", () => {
     page.activeElement = field;
     escape();
     expect(closed).toEqual(["find"]);
+  });
+
+  it("stays with a text that is written elsewhere, but not with a slider", () => {
+    const closed: string[] = [];
+    open("text", closed);
+    page.activeElement = { tagName: "TEXTAREA", type: "textarea" };
+    expect(escape()).toBe(false);
+    page.activeElement = { tagName: "INPUT", type: "range" };
+    expect(escape()).toBe(true);
+    expect(closed).toEqual(["text"]);
+  });
+
+  it("stays with a press on the canvas that is not let go yet", () => {
+    const closed: string[] = [];
+    open("text", closed);
+    down();
+    expect(escape()).toBe(false);
+    up();
+    expect(escape()).toBe(true);
+  });
+
+  it("stays with a half-drawn polygon once, and not with a finished one", () => {
+    const closed: string[] = [];
+    const chevron = open("text", closed);
+    page.tool = "polygon";
+    click();
+    click();
+    // (the focus may still be on the button that opened the text)
+    page.activeElement = chevron;
+    expect(escape()).toBe(false);
+    for (let corner = 0; corner < 3; corner++) click();
+    page.marks = 1;
+    expect(escape()).toBe(true);
+    expect(closed).toEqual(["text"]);
+  });
+
+  it("in Find closes Find, and the half-drawn polygon keeps the next one", () => {
+    const closed: string[] = [];
+    open("text", closed);
+    page.tool = "polygon";
+    click();
+    page.activeElement = Object.assign(openFind(closed), { tagName: "INPUT", type: "text" });
+    expect(escape()).toBe(true);
+    page.activeElement = null;
+    expect(escape()).toBe(false);
+    expect(closed).toEqual(["find"]);
+  });
+
+  it("still goes to the others when one was ended twice", () => {
+    const closed: string[] = [];
+    const end = waitForEscape(win, () => {});
+    open("text", closed);
+    end();
+    end();
+    expect(escape()).toBe(true);
+    expect(closed).toEqual(["text"]);
   });
 
   it("closes nothing under the phone view, nor while a word is composed", () => {

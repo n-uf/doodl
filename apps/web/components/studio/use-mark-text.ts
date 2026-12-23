@@ -256,18 +256,17 @@ export function useExpand(
     return () => clearTimeout(t);
   }, [up]);
 
-  /** The opened text. */
-  const place = () => document.getElementById(button.current?.getAttribute("aria-controls") ?? "");
+  /** The opened text, and the row of buttons that goes with it. */
+  const places = () => [document.getElementById(button.current?.getAttribute("aria-controls") ?? ""), inside?.current];
   useEscape(
     up,
     () => {
       if (first?.()) return;
       // focus in the text that is about to close goes to the button that opened it
-      const focused = document.activeElement;
-      if (place()?.contains(focused) || inside?.current?.contains(focused)) button.current?.focus({ preventScroll: true });
+      if (places().some((place) => place?.contains(document.activeElement))) button.current?.focus({ preventScroll: true });
       setOpen(false);
     },
-    { place },
+    { places },
   );
 
   return { up, moving, toggle: () => setOpen((o) => !o), open: () => setOpen(true) };

@@ -151,7 +151,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
       setStyleOpen(false);
     },
-    { place: () => popRef.current },
+    { places: () => [popRef.current] },
   );
 
   const cur = palFor === "stroke" ? stroke : fill;
