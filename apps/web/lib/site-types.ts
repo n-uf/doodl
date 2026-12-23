@@ -25,7 +25,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   { href: "/docs/react-drawing-canvas", file: "docs-react-drawing-canvas.md", label: "React drawing canvas", kind: "guide" },
   { href: "/docs/drawing-json-format", file: "docs-drawing-json-format.md", label: "Save a canvas drawing as JSON", kind: "guide" },
   { href: "/compare/react-pdf-annotation-libraries", file: "compare-react-pdf-annotation-libraries.md", label: "React PDF annotation libraries compared", kind: "compare" },
-  // the blog is linked from the footer of the left panel and from /docs, not listed in the panel's groups
+  // the left panel lists the blog's index in a group of its own; the articles are linked from there and from /docs
   { href: "/blog", file: "blog.md", label: "doodl blog", kind: "blog" },
   { href: "/blog/annotate-a-web-page-with-javascript", file: "blog-annotate-a-web-page-with-javascript.md", label: "Annotate a web page with JavaScript", kind: "blog" },
   { href: "/blog/how-to-annotate-a-website", file: "blog-how-to-annotate-a-website.md", label: "How to annotate a website", kind: "blog" },

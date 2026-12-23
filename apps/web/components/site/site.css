@@ -139,10 +139,10 @@
   padding: 0 6px;
 }
 .ds .ds-nav-group + .ds-nav-group {
-  margin-top: 18px;
+  margin-top: 16px; /* the four groups and the notice fit a 900px high window without scrolling */
 }
 .ds .ds-nav-h {
-  padding: 0 8px;
+  padding: 0 10px; /* as the entries: heading and entries share one left edge */
   margin-bottom: 6px;
   font: 600 12.5px/1.3 var(--ui);
   color: var(--nv-dim);
@@ -174,10 +174,6 @@
   font-weight: 600;
   opacity: 1;
 }
-.ds .ds-nav-foot {
-  padding-top: 8px;
-  border-top: 1px solid var(--nv-line);
-}
 .ds .ds-theme {
   display: flex;
   align-items: center;
@@ -186,7 +182,7 @@
 .ds .ds-dots {
   display: flex;
   gap: 4px;
-  margin: 0 auto;
+  margin: 0 auto 0 0; /* the first dot stands 10px into its button: under the text of the entries */
 }
 .ds .ds-dot {
   position: relative;
@@ -1004,10 +1000,10 @@
   line-height: 1.5;
 }
 .ds .ds-nav .ds-notice-flag {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 6px;
+  gap: 8px;
+  margin: 0;
   padding: 0;
   border-radius: 0;
   background: none;
@@ -1022,8 +1018,13 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  margin-left: 3px; /* room for the halo, so it does not stand out of the text's edge */
   background: #f5b800;
   box-shadow: 0 0 0 3px rgba(245, 184, 0, 0.28);
+}
+/* the flag has ended its line, so the sentence after it starts with a capital */
+.ds .ds-nav .ds-notice-text::first-letter {
+  text-transform: uppercase;
 }
 .ds .ds-nav .ds-notice p {
   max-width: none;
@@ -1270,6 +1271,9 @@
     left: 15px;
     top: 15px;
   }
+  .ds .ds-dots {
+    margin-left: -5px; /* the dot stands 15px into the larger button */
+  }
   .ds .ds-nav-foot .ds-gb {
     width: 44px;
     height: 44px;
@@ -1359,7 +1363,6 @@
     transition: none !important;
   }
 }
-.ds .ds-nav-blog{margin:0 0 6px}
 
 /* touch screens: link lists and the callout's links get a 36px+ tap height (links inside a sentence keep their size) */
 @media (pointer: coarse) {
