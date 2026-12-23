@@ -10,7 +10,7 @@
     "build": "turbo run build",
     "build:packages": "turbo run build --filter=./packages/*",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test --filter=./packages/* --filter=doodl-web",
+    "test": "turbo run test --filter=./packages/* --filter=doodl-web --filter=phone-pocket",
     "check": "turbo run typecheck test",
     "lint": "turbo run lint && eslint scripts eslint.config.mjs --max-warnings 0",
     "api:update": "node ./scripts/api-report.mjs --write --all",

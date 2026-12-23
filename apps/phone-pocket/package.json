@@ -1,0 +1,30 @@
+{
+  "name": "phone-pocket",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A small phone on a page that flies out on a click, grows into a real phone frame (@n-uf/phone-sim) with a live page inside, and goes back into its place. Framework-free; for the sites of this workspace, never published.",
+  "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./src/stage.ts"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./stage": "./src/stage.ts",
+    "./small.css": "./src/small.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@n-uf/phone-sim": "26.12.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
