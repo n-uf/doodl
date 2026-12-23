@@ -1,5 +1,9 @@
 # @n-uf/doodl-go
 
+## 26.12.1 — 2026-12-23
+
+- No changes of its own; follows `@n-uf/doodl` 26.12.1 (freehand strokes are clicked along the curve you see, the text marker works on large type in a PDF).
+
 ## 26.12.0 — 2026-12-14
 
 - Change: the optional peer ranges are now `pdfjs-dist` `^5.0.0 || ^6.0.0` and `react-pdf` `^10.0.0 || ^11.0.0`, as in `@n-uf/doodl-react-pdf` (see its changelog). Nothing changes for an app on `react-pdf` 10 and `pdfjs-dist` 5.

@@ -1,5 +1,9 @@
 # @n-uf/doodl-react
 
+## 26.12.1 — 2026-12-23
+
+- No changes of its own; follows `@n-uf/doodl` 26.12.1 (freehand strokes are clicked along the curve you see, the text marker works on large type in a PDF).
+
 ## 26.12.0 — 2026-12-14
 
 - Fix: `<Doodl>` and `useDoodl` now pass `selectionAdjustingTools`, `history` and `onBeforePress` to the core's `createDoodl`. Their prop types accepted them (they come from the core's `DoodlOptions`) but nothing forwarded them, so setting one did nothing, silently. `selectionAdjustingTools` is applied at mount, and a later change (compared by the tools the list has, so an inline array does nothing) goes to the live instance through the core's `setSelectionAdjustingTools`, from the next press on; the instance is not re-created and a prop that is dropped keeps the list the instance has (the core has no way back to its default list). `history` (`false`: no undo history) is read when the instance is created, not synced afterwards: the core reads it once and has no setter, which its prop doc now says. `onBeforePress` is the core's press hook, also taken once: the hook is given a stable wrapper that calls the latest function you pass, so a new function on each render, or one set after mount, works like the other callbacks. A page that passed one of them and saw no effect will now see it: for example `history={false}` now really keeps no history. A type test now fails when an option of the core's `DoodlOptions` is neither passed on nor deliberately left out of the props, so a new core option cannot be accepted and dropped again.
