@@ -62,7 +62,7 @@ Optional PDF / UI shells:
 pnpm add @n-uf/doodl-react-pdf @n-uf/doodl-go react-pdf pdfjs-dist
 ```
 
-26.12.0 takes `react-pdf` 10 with `pdfjs-dist` 5, or `react-pdf` 11 with `pdfjs-dist` 6. For 26.11.1, pin `react-pdf@10 pdfjs-dist@5.4.296`.
+From 26.12.0 `react-pdf` 10 with `pdfjs-dist` 5 and `react-pdf` 11 with `pdfjs-dist` 6 both work. For 26.11.1, pin `react-pdf@10 pdfjs-dist@5.4.296`.
 
 `react` and `react-dom` are peer dependencies (version `^19`).
 
