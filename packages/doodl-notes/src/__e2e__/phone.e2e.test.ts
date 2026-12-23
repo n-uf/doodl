@@ -122,6 +122,22 @@ const boxes = (page: Page, selector: string): Promise<Box[]> =>
         .map(({ left, top, right, bottom, width, height }) => ({ left, top, right, bottom, width, height })),
     selector,
   );
+/** The notes' texts, once all of them are where they go: a text is made first, placed in the next frame, and once more when its size is known. */
+async function texts(page: Page, count: number): Promise<Box[]> {
+  const settled = () =>
+    page.evaluate(async (want) => {
+      const read = () =>
+        [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".label")].map((label) => {
+          const { left, top, width, height } = label.getBoundingClientRect();
+          return label.style.left && width > 0 ? [left, top, width, height].join() : "not placed";
+        });
+      const before = read();
+      for (let frame = 0; frame < 3; frame++) await new Promise((done) => requestAnimationFrame(done));
+      return before.length === want && !before.includes("not placed") && before.join("|") === read().join("|");
+    }, count);
+  await expect.poll(settled).toBe(true);
+  return boxes(page, ".label");
+}
 const box = async (page: Page, selector: string): Promise<Box> => (await boxes(page, selector))[0]!;
 const apart = (a: Box, b: Box): boolean => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
 
@@ -289,8 +305,7 @@ for (const [width, height] of [
       expect(top.tag.top).toBeGreaterThan(top.pin.bottom);
 
       await page.locator(".dock .show-text").tap();
-      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(notes.length);
-      for (const text of await boxes(page, ".label")) {
+      for (const text of await texts(page, notes.length)) {
         expect(text.left).toBeGreaterThanOrEqual(-ROUNDING);
         expect(text.right).toBeLessThanOrEqual(width + ROUNDING);
       }
@@ -304,7 +319,7 @@ for (const [width, height] of [
       await page.addStyleTag({ content: ".grid{display:flex!important;overflow-x:auto}.plan{flex:none;width:300px}" });
       await page.locator(".grid").evaluate((grid) => grid.scrollIntoView({ block: "center", behavior: "instant" }));
       await page.locator(".dock .show-text").tap();
-      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(2);
+      await texts(page, 2);
       const seen = (await page.locator(".grid").boundingBox())!;
       const [from, to] = [seen.x - ROUNDING, seen.x + seen.width + ROUNDING];
       /** The number, the label and the text of one note. */
@@ -366,10 +381,10 @@ for (const [width, height] of [
       const before = await boxes(page, ".dock button");
       expect(before).toHaveLength(READING.length);
       await page.locator(".dock .show-text").tap();
-      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(4);
+      const shown = await texts(page, 4);
       expect(await boxes(page, ".dock button")).toEqual(before);
       // The note text is whole too.
-      for (const text of await boxes(page, ".label")) {
+      for (const text of shown) {
         expect(text.left).toBeGreaterThanOrEqual(-ROUNDING);
         expect(text.right).toBeLessThanOrEqual(width + ROUNDING);
       }
@@ -504,9 +519,13 @@ for (const [width, height] of [
         expect(close.height).toBeGreaterThanOrEqual(44);
         // It stays clear of them while the page scrolls under it.
         await page.evaluate(() => scrollBy({ top: 300, behavior: "instant" }));
-        await page.waitForTimeout(100);
-        const later = await box(page, ".card");
-        expect(apart(later, bar) && apart(later, dock)).toBe(true);
+        // (The card follows in the next frame.)
+        await expect
+          .poll(async () => {
+            const later = await box(page, ".card");
+            return apart(later, bar) && apart(later, dock);
+          })
+          .toBe(true);
         await page.locator(".card .head-action").tap();
         await page.locator(".card").waitFor({ state: "detached" });
       }
@@ -514,10 +533,12 @@ for (const [width, height] of [
       await page.locator(".dock .notes-list").tap();
       await page.locator(".list .pick").nth(2).tap();
       await page.locator(".card").waitFor();
-      await page.waitForTimeout(200);
-      const [card, list, bar] = [await box(page, ".card"), await box(page, ".list"), await box(page, ".bar")];
-      expect(apart(card, list) && apart(card, bar) && apart(card, (await boxes(page, ".badge"))[2]!)).toBe(true);
-      expect(apart((await boxes(page, ".badge"))[2]!, list)).toBe(true);
+      await expect
+        .poll(async () => {
+          const [card, list, bar, pin] = [await box(page, ".card"), await box(page, ".list"), await box(page, ".bar"), (await boxes(page, ".badge"))[2]!];
+          return [apart(card, list), apart(card, bar), apart(card, pin), apart(pin, list)];
+        })
+        .toEqual([true, true, true, true]);
       expect(errors).toEqual([]);
     });
 
@@ -527,17 +548,18 @@ for (const [width, height] of [
       expect(height - dock.bottom).toBe(16);
       // The address bar folds away: the window gets taller, and the dock keeps its distance from the bottom.
       await page.setViewportSize({ width, height: height + 60 });
-      await page.waitForTimeout(100);
-      const taller = await box(page, ".dock");
-      expect([taller.left, height + 60 - taller.bottom, taller.width, taller.height]).toEqual([dock.left, 16, dock.width, dock.height]);
+      await expect
+        .poll(async () => {
+          const taller = await box(page, ".dock");
+          return [taller.left, height + 60 - taller.bottom, taller.width, taller.height];
+        })
+        .toEqual([dock.left, 16, dock.width, dock.height]);
       expect(await box(page, ".bar")).toEqual(bar);
       await page.setViewportSize({ width, height });
       // A page that fills the whole screen (`viewport-fit=cover`) has these insets.
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top: 47, bottom: 34 } } as never);
-      await page.waitForTimeout(200);
-      expect(height - (await box(page, ".dock")).bottom).toBe(34 + 8);
-      expect((await box(page, ".bar")).top).toBe(bar.top + 47);
+      await expect.poll(async () => [height - (await box(page, ".dock")).bottom, (await box(page, ".bar")).top]).toEqual([34 + 8, bar.top + 47]);
       // Its panels go with it, and a nudge moves it from where it is.
       await page.locator(".dock .notes-list").tap();
       expect((await box(page, ".list")).bottom).toBeLessThanOrEqual((await box(page, ".dock")).top);
@@ -556,7 +578,7 @@ it("keeps the panels of a phone on its side below the notch", async () => {
   await expect.poll(() => page.locator(".stack").evaluate((stack) => Math.round(parseFloat(getComputedStyle(stack).maxHeight)))).toBe(300 - 52 - 29 - 8 - 40);
 });
 
-it("follows a tablet that gets a mouse, and loses it again", async () => {
+it.each([0, 1])("follows a tablet that gets a mouse, and loses it again (notes of the person's own: %i)", async (own) => {
   // (The browser has no way to change the pointer while a page is open: the question the overlay asks is answered here.)
   const { page, errors } = await open(link, { viewport: { width: 820, height: 1180 }, ...PHONE }, () => {
     const query = "(hover: none) and (pointer: coarse)";
@@ -569,6 +591,11 @@ it("follows a tablet that gets a mouse, and loses it again", async () => {
     };
   });
   await placed(page);
+  if (own) {
+    const file = fileOf([craft("own", "header.site", 820, [400, 10, 60, 30])]);
+    expect(await page.evaluate((text) => (window as W).overlay!.importNotes(text), file)).toMatchObject({ ok: true, added: 1 });
+    await placed(page, 5);
+  }
   const pointer = (touchOnly: boolean) => page.evaluate((only) => (window as W).__pointer!(only), touchOnly);
   /** The number of the box that begins left of the page: whole on a small screen, on its corner elsewhere. */
   const pin = async () => (await boxes(page, ".badge"))[1]!.left;
@@ -579,7 +606,8 @@ it("follows a tablet that gets a mouse, and loses it again", async () => {
 
   await pointer(false);
   expect(await page.locator(".menu").count()).toBe(0);
-  await expect.poll(() => dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", "more"]);
+  // (One button opens the menu: the arrow beside the share button with notes of one's own, "More" without.)
+  await expect.poll(() => dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", ...(own ? ["share", "handoff", "copy"] : ["more"])]);
   await expect.poll(pin).toBeLessThan(-9);
 
   await pointer(true);
