@@ -46,10 +46,33 @@ export function fileStem(win: Window): string {
   return stem || "page";
 }
 
-/** Copy text to the clipboard. Returns false when the browser refuses. */
-export async function copyText(win: Window, doc: Document, root: ShadowRoot, text: string): Promise<boolean> {
+/**
+ * Copy text to the clipboard. Returns false when the browser refuses.
+ *
+ * Safari takes a copy only within the click, and waiting for a text to be made ends that. So a text that is not ready is
+ * given as a promise, and the clipboard is asked at once, with the promise. When it rejects (there is nothing to copy)
+ * nothing is written, and the answer is false. A browser that does not take a promise gets the text when it is there.
+ */
+export async function copyText(win: Window & typeof globalThis, doc: Document, root: ShadowRoot, text: string | Promise<string>): Promise<boolean> {
+  const { clipboard } = win.navigator;
+  if (typeof text !== "string") {
+    try {
+      // (As a blob: not every browser that takes a promise takes one of a string.)
+      const blob = text.then((made) => new Blob([made], { type: "text/plain" }));
+      // (A text that is not made is told below, also when nobody took the blob.)
+      blob.catch(() => {});
+      await clipboard.write([new win.ClipboardItem({ "text/plain": blob })]);
+      return true;
+    } catch {
+      // Not taken, or there is no text: see which.
+    }
+    try {
+      text = await text;
+    } catch {
+      return false;
+    }
+  }
   try {
-    const clipboard = win.navigator.clipboard;
     if (clipboard?.writeText) {
       await clipboard.writeText(text);
       return true;

@@ -982,6 +982,23 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // Goes by itself like the rest, after a longer window for its button: a file is the way to share this many notes.
     notify(verdict.message, { act: { label: "Download notes", run: () => overlay.downloadNotes() }, ms: SHARE_LIMIT_TOAST_MS });
   }
+  /** Copy the share link, and say so. The clipboard is asked before the link is made (see `copyText`): nothing is awaited until then. */
+  async function shareLink(): Promise<boolean> {
+    if (unmounted) return false;
+    if (notes.length === 0) {
+      notify("There are no notes to copy yet.");
+      return false;
+    }
+    flushTyping(true);
+    const making = makeLink();
+    // (No link, no text: the promise rejects, and nothing is copied. `makeLink` has said why.)
+    const copied = await copyText(win, doc, root, making.then((made) => made!.link));
+    const made = await making;
+    if (made) notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.", { kind: copied ? "info" : "error" });
+    return copied;
+  }
+  /** The copy of the share link that is under way. */
+  let copying: Promise<boolean> | undefined;
   // ── Viewing: one open note (the `viewing` state), and the list of notes, which is open on its own until it is closed on purpose ──
   function closeView(): void {
     viewer?.destroy();
@@ -2476,19 +2493,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     async getLink() {
       return unmounted || notes.length === 0 ? undefined : (await makeLink())?.link;
     },
-    async copyLink() {
-      if (unmounted) return false;
-      if (notes.length === 0) {
-        notify("There are no notes to copy yet.");
-        return false;
-      }
-      flushTyping(true);
-      const made = await makeLink();
-      if (!made) return false;
-      const copied = await copyText(win, doc, root, made.link);
-      notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.", { kind: copied ? "info" : "error" });
-      return copied;
-    },
+    // (A second press while the first is under way is the same copy: in Safari a new one would cancel it.)
+    copyLink: () => (copying ??= shareLink().finally(() => (copying = undefined))),
     importNotes,
     use: (addon) => (unmounted ? () => {} : addons.use(addon)),
     save() {
