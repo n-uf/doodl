@@ -225,6 +225,8 @@ describe("SelectionDriver on plain HTML text", () => {
 
     expect(h.onSelectionEnd).not.toHaveBeenCalled();
     expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
+    // and it stays: it is not ours
+    expect(window.getSelection()!.toString()).toBe("elsewhere");
   });
 
   test("validateAgainstSpans: true keeps the span-validated path", () => {
@@ -315,6 +317,39 @@ describe("SelectionDriver on a PDF.js text layer", () => {
     h.select(range, 60, 140);
     expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
     expect(window.getSelection()!.rangeCount).toBe(1);
+
+    multiNodeRangeRects = [rect(10, 100, 80, LINE_H)];
+    h.select(range, 60, 140);
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(window.getSelection()!.rangeCount).toBe(1);
+  });
+
+  test.each([
+    ["under way", false],
+    ["over within the frame", true],
+  ])("does not clear the selection of a next press, %s", (_, lifted) => {
+    const h = setupTextLayer();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    const range = document.createRange();
+    range.setStart(h.s1.firstChild!, 0);
+    range.setEnd(h.s1.firstChild!, 10);
+    h.select(range, 105, 105);
+    frames.shift()!(0); // marked; the clearing waits for the next frame
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+
+    const next = document.createRange();
+    next.selectNodeContents(h.s2.firstChild!);
+    if (lifted) h.select(next, 130, 130);
+    else {
+      h.container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientY: 130 }));
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(next);
+    }
+    frames.shift()!(0);
+    expect(window.getSelection()!.toString()).toBe("Jane");
+    // (lifted: this driver listens on the document into the next test)
+    document.dispatchEvent(new MouseEvent("mouseup"));
   });
 
   test("drops phantom rects that start off the text spans", () => {
