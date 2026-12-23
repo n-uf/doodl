@@ -10,6 +10,9 @@
  * After a reload the step to go back to may be another document, which takes as long as it takes to load. The
  * Navigation API says when a step back was refused, so nothing is timed there. A browser without it can't tell a slow
  * one from a refused one, so it goes back only within one page load, and replaces the address otherwise.
+ *
+ * WebKit 26 has the Navigation API but leaves `pushState` out of it: on our step the current entry is still the one the
+ * view was opened from, or none after Forward, and going to it does nothing. There the way without the API is taken.
  */
 
 import { PHONE_VIEW_PATH, isPhoneViewPath } from "./phone-view";
@@ -74,8 +77,10 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
    */
   const goBack = (mark: Mark, refused: () => void): boolean => {
     const { navigation } = win;
-    if (navigation) {
-      if (!mark.key || !navigation.entries().some((e) => e.key === mark.key)) return false;
+    const current = navigation?.currentEntry;
+    // the API is of use only where it knows our own step
+    if (navigation && mark.key && current && current.key !== mark.key) {
+      if (!navigation.entries().some((e) => e.key === mark.key)) return false;
       const { committed, finished } = navigation.traverseTo(mark.key);
       committed.catch(refused);
       finished.catch(() => {});

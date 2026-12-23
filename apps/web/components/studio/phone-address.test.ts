@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createPhoneAddress, type AddressWindow } from "./phone-address";
 
+/** The Navigation API: whole, as WebKit 26 has it (it knows only the entry the page was loaded with), or none. */
+type Api = "full" | "webkit" | "none";
+
 /** A browser's history: traversals end later (`settle`), as the real ones do. `frame()` is a link followed in the framed page. */
-function browser(start: string, { api = true, refuse = false } = {}) {
+function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
   let keys = 0;
   const entry = (url: string, state: unknown = null) => ({ url, state, key: `k${keys++}` });
   let entries = [entry("https://elsewhere.example/"), entry(start)];
@@ -19,6 +22,32 @@ function browser(start: string, { api = true, refuse = false } = {}) {
     at = entries.length - 1;
   };
   const go = (to: number) => !refuse && to >= 0 && to < entries.length && pending.push(to);
+  const full: AddressWindow["navigation"] = {
+    get currentEntry() {
+      return entries[at]!;
+    },
+    entries: () => entries,
+    traverseTo: (key) => {
+      go(entries.findIndex((e) => e.key === key));
+      // a refusal is told; a step to another document is told nothing, as this one is gone by then
+      const told = refuse ? Promise.reject(new Error("AbortError")) : new Promise<void>(() => {});
+      return { committed: told, finished: told };
+    },
+  };
+  // as measured in WebKit 26.0: a step made by pushState is no entry, and until the next Back or Forward the current one
+  // stays what it was; then it is none on such a step. Going to the current entry ends well and moves nothing.
+  let loaded = { key: entries[at]!.key };
+  let current: { key: string } | null = loaded;
+  const webkit: AddressWindow["navigation"] = {
+    get currentEntry() {
+      return current;
+    },
+    entries: () => [loaded],
+    traverseTo: (key) => {
+      const told = key === loaded.key ? Promise.resolve() : Promise.reject(new Error("InvalidStateError"));
+      return { committed: told, finished: told };
+    },
+  };
   const win: AddressWindow = {
     history: {
       get state() {
@@ -42,20 +71,7 @@ function browser(start: string, { api = true, refuse = false } = {}) {
         return part(2);
       },
     },
-    navigation: api
-      ? {
-          get currentEntry() {
-            return entries[at]!;
-          },
-          entries: () => entries,
-          traverseTo: (key) => {
-            go(entries.findIndex((e) => e.key === key));
-            // a refusal is told; a step to another document is told nothing, as this one is gone by then
-            const told = refuse ? Promise.reject(new Error("AbortError")) : new Promise<void>(() => {});
-            return { committed: told, finished: told };
-          },
-        }
-      : undefined,
+    navigation: { full, webkit, none: undefined }[api],
     setTimeout: (run) => {
       timers.set(++timerId, run);
       return timerId;
@@ -71,7 +87,8 @@ function browser(start: string, { api = true, refuse = false } = {}) {
     /** The page is loaded anew: the history stays, the page's own memory does not. */
     reload: () => {
       timers.clear();
-      address = createPhoneAddress(win, `load ${++loads}`);
+      current = loaded = { key: `loaded anew ${++loads}` };
+      address = createPhoneAddress(win, `load ${loads}`);
     },
     waits: () => timers.size,
     /** Ends the traversals under way; the last answer of `popped`. */
@@ -79,11 +96,14 @@ function browser(start: string, { api = true, refuse = false } = {}) {
       let on: boolean | undefined;
       while (pending.length) {
         at = pending.shift()!;
+        current = entries[at]!.key === loaded.key ? loaded : null;
         on = address.popped();
       }
       return on;
     },
     move: (by: number) => go(at + by),
+    /** The page's own router goes to an address. */
+    go: (url: string) => push(url, null),
     frame: () => push(entries[at]!.url, entries[at]!.state),
     timeUp: () => {
       for (const run of [...timers.values()]) run();
@@ -95,9 +115,10 @@ function browser(start: string, { api = true, refuse = false } = {}) {
   };
 }
 
-describe.each([
-  ["with the Navigation API", true],
-  ["without it", false],
+describe.each<[string, Api]>([
+  ["with the Navigation API", "full"],
+  ["with WebKit's", "webkit"],
+  ["without it", "none"],
 ])("the phone view in the browser's history, %s", (_name, api) => {
   it("leaves no step behind, however often it is opened", () => {
     const b = browser("/?a=1#top", { api });
@@ -115,6 +136,19 @@ describe.each([
     b.address.leave();
     b.settle();
     expect(b.steps()).toBe(1);
+  });
+
+  it("leaves no step behind when it is opened on a step of the page's own", () => {
+    const b = browser("/docs", { api });
+    b.go("/");
+    b.move(-1);
+    b.settle();
+    b.move(1);
+    b.settle();
+    b.address.open();
+    b.address.leave();
+    expect(b.settle()).toBe(false);
+    expect([b.url(), b.steps()]).toEqual(["/", 2]);
   });
 
   it("replaces the address of a visitor who landed on /phone", () => {
@@ -188,8 +222,8 @@ describe.each([
     b.reload();
     b.address.leave();
     expect(b.waits()).toBe(0);
-    // with the API the way back is under way, however slow; without it the address is replaced at once
-    expect(b.url()).toBe(api ? "/phone" : "/?a=1");
+    // with the whole API the way back is under way, however slow; else the address is replaced at once
+    expect(b.url()).toBe(api === "full" ? "/phone" : "/?a=1");
     b.settle();
     expect(b.url()).toBe("/?a=1");
   });
@@ -206,8 +240,8 @@ describe("pages followed inside the phone", () => {
     expect([b.url(), b.steps()]).toEqual(["/", 1]);
   });
 
-  it("never make a browser without the Navigation API go back inside the phone", () => {
-    const b = browser("/", { api: false });
+  it.each<Api>(["webkit", "none"])("never make a browser that can't name its steps go back inside the phone (%s)", (api) => {
+    const b = browser("/", { api });
     b.address.open();
     b.frame();
     b.address.leave();
