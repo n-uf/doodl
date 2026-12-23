@@ -770,7 +770,7 @@ export function createNotesLayer(
           // A highlight has no marks: its box is the range's, set at every placement.
           const bounds = note.kind === "highlight" ? { x: 0, y: 0, width: 0, height: 0 } : marksExtent(note.shapes);
           if (!bounds) return;
-          const canvas = el<HTMLCanvasElement>(doc, "canvas");
+          const canvas = el<HTMLCanvasElement>(doc, "canvas", { className: note.kind });
           const badge = el<HTMLButtonElement>(doc, "button", { type: "button", className: "badge", onclick: () => onOpen(note.id) });
           const tag = el<HTMLElement>(doc, "span", { className: "tag", hidden: true });
           const element = el<HTMLElement>(doc, "div", { className: note.mode === "fixed" ? "note fix" : "note", hidden: true }, canvas, badge, tag);
@@ -869,14 +869,9 @@ export function createNotesLayer(
       const entry = entries.get(id);
       if (!entry || destroyed || win.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !entry.canvas.animate) return;
       const glow = colorOf(entry.note);
-      entry.canvas.animate(
-        [
-          { filter: "drop-shadow(0 0 0 transparent)" },
-          { filter: `drop-shadow(0 0 6px ${glow}) drop-shadow(0 0 2px ${glow})`, offset: 0.4 },
-          { filter: "drop-shadow(0 0 0 transparent)" },
-        ],
-        { duration: FLASH_MS, easing: "ease-out" },
-      );
+      // (A highlight gets darker, as under the mouse: a shadow would show through its fill and hide the words.)
+      const pulse = entry.rects ? "brightness(.6)" : `drop-shadow(0 0 6px ${glow}) drop-shadow(0 0 2px ${glow})`;
+      entry.canvas.animate({ filter: ["none", pulse, "none"], offset: [0, 0.4, 1] }, { duration: FLASH_MS, easing: "ease-out" });
     },
     refresh: schedule,
     settle() {
