@@ -395,6 +395,71 @@ describe("edits go only into the open drawing", () => {
   });
 });
 
+describe("two things done before React has drawn the first", () => {
+  /** Runs them in one go: `act` draws only when it ends. */
+  const atOnce = async (run: () => unknown) => {
+    await act(async () => void (await run()));
+    await wait(REST);
+  };
+  /** G (1:g) is open on the guide and R (1:r) on the review; the guide is shown. */
+  async function twoPdfs() {
+    await start();
+    await openPdf("review");
+    await draw("r", 1);
+    await save("R");
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  }
+  const both = () => [marksOf("G"), marksOf("R")];
+
+  it("to another PDF and back: both keep their marks", async () => {
+    await twoPdfs();
+    await atOnce(() => {
+      studio.api.openPdf("review");
+      studio.api.openPdf("guide");
+    });
+    expect([onPage(), both()]).toEqual([["1:g"], [["1:g"], ["1:r"]]]);
+    await go(() => studio.api.openPdf("review"));
+    expect([onPage(), both()]).toEqual([["1:r"], [["1:g"], ["1:r"]]]);
+  });
+
+  it("a file opened and another closed: the list has the one and not the other", async () => {
+    await start();
+    await openFile("x.pdf", "%PDF x");
+    const x = studio.api.activePdfId;
+    await atOnce(async () => {
+      await studio.internal.onFile(new File(["%PDF y"], "y.pdf", { type: "application/pdf" }));
+      studio.api.closePdf(x);
+    });
+    expect(studio.api.docName).toBe("y.pdf");
+    expect(studio.api.pdfDocs.filter((d) => d.own).map((d) => d.name)).toEqual(["y.pdf"]);
+  });
+
+  it("a drawing about to be put on a document that is left: it goes nowhere", async () => {
+    await twoPdfs();
+    await save("G2");
+    await go(() => add("h", 1)); // G2 is 1:g 1:h
+    await act(async () => void studio.api.openDrawing(idOf("G")));
+    await atOnce(async () => {
+      studio.api.openPdf("review");
+      await vi.advanceTimersByTimeAsync(5);
+    });
+    expect([onPage(), both(), marksOf("G2")]).toEqual([["1:r"], [["1:g"], ["1:r"]], ["1:g", "1:h"]]);
+  });
+
+  it("a change from a page of the PDF just left is not the new one's", async () => {
+    await twoPdfs();
+    const page = studio.internal.getPageRef(1).current!;
+    await atOnce(() => {
+      studio.api.openPdf("review");
+      page.addShape(rect("late"), { asEdit: true });
+    });
+    expect([onPage(), both()]).toEqual([["1:r"], [["1:g"], ["1:r"]]]);
+  });
+});
+
 describe("when edits are written", () => {
   const writes = () => vi.mocked(Storage.prototype.setItem).mock.calls.length;
   async function withDrawing() {
@@ -637,18 +702,67 @@ describe("the save message", () => {
     expect(marksOf("A")).toEqual(["-:a", "-:b", "-:c"]);
   });
 
+  const turn = (state: "hidden" | "visible") =>
+    step(() => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
   it("waits for the visitor when the page is hidden", async () => {
     await start();
     await draw("a");
     await save("A");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     refuse("QuotaExceededError");
     await step(() => add("b"));
-    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    await step(() => document.dispatchEvent(new Event("visibilitychange")));
+    await turn("hidden");
     expect(studio.api.toastMessage).toBe("Saved “A”");
-    visibility.mockReturnValue("visible");
-    await step(() => document.dispatchEvent(new Event("visibilitychange")));
+    await turn("visible");
     expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
+  });
+
+  it("of a failure stays while the page is hidden, whatever is saved on another document", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const full = refuse("QuotaExceededError");
+    await go(() => add("h", 1)); // G has something to say once it is saved after all
+    await step(() => studio.api.openDoc("memo"));
+    full.mockRestore();
+    const write = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (value.includes('"late"')) throw new DOMException("no", "QuotaExceededError");
+      write.call(this, key, value);
+    });
+    await step(() => add("late"));
+    await turn("hidden");
+    expect([marksOf("A"), marksOf("G")]).toEqual([["-:a"], ["1:g", "1:h"]]);
+    await turn("visible");
+    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
+  });
+
+  it("from before is not told after the marks were saved under a name or a drawing was opened", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    for (const [then, message] of [
+      [() => studio.api.saveDrawing("B"), "Saved “B”"],
+      [() => studio.api.openDrawing(idOf("A")), "Opened “A”. Choose the document again for your unsaved marks"],
+    ] as const) {
+      const full = refuse("QuotaExceededError");
+      await step(() => add(message));
+      await turn("hidden");
+      if (message.startsWith("Saved")) full.mockRestore();
+      await step(then);
+      await turn("visible");
+      expect(studio.api.toastMessage).toBe(message);
+      full.mockRestore();
+    }
   });
 
   it("says when the browser blocks storage", async () => {
