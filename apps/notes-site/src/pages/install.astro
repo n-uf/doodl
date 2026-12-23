@@ -63,16 +63,18 @@ const react = `import { DoodlNotes } from "@n-uf/doodl-notes/react";
     <div class="text">
       <h2>2. Set the options</h2>
       <p>Each option is an attribute on the script tag.</p>
-      <div class="table" tabindex="0" role="region" aria-label="Script tag options">
-        <table>
-          <thead><tr><th scope="col">Attribute</th><th scope="col">What it sets</th><th scope="col">Default</th></tr></thead>
-          <tbody>
-            <tr><th scope="row"><code>data-key</code></th><td>The key that starts and ends adding notes. <code>off</code> turns off this key only.</td><td><code>Alt+Shift+D</code></td></tr>
-            <tr><th scope="row"><code>data-keys</code></th><td><code>off</code> turns off every keyboard shortcut for everyone on the site.</td><td>on</td></tr>
-            <tr><th scope="row"><code>data-theme</code></th><td><code>light</code>, <code>dark</code>, or <code>auto</code> to follow the visitor's colour scheme.</td><td><code>auto</code></td></tr>
-            <tr><th scope="row"><code>data-position</code></th><td>The corner the dock starts in: <code>bottom-right</code>, <code>bottom-left</code>, <code>top-right</code> or <code>top-left</code>.</td><td><code>bottom-right</code></td></tr>
-          </tbody>
-        </table>
+      <div class="table-frame">
+        <div class="table" tabindex="0" role="region" aria-label="Script tag options">
+          <table>
+            <thead><tr><th scope="col">Attribute</th><th scope="col">What it sets</th><th scope="col">Default</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>data-key</code></th><td>The key that starts and ends adding notes. <code>off</code> turns off this key only.</td><td><code>Alt+Shift+D</code></td></tr>
+              <tr><th scope="row"><code>data-keys</code></th><td><code>off</code> turns off every keyboard shortcut for everyone on the site.</td><td>on</td></tr>
+              <tr><th scope="row"><code>data-theme</code></th><td><code>light</code>, <code>dark</code>, or <code>auto</code> to follow the visitor's colour scheme.</td><td><code>auto</code></td></tr>
+              <tr><th scope="row"><code>data-position</code></th><td>The corner the dock starts in: <code>bottom-right</code>, <code>bottom-left</code>, <code>top-right</code> or <code>top-left</code>.</td><td><code>bottom-right</code></td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
       <p>A person can move the dock, switch dark mode and turn the shortcuts off for themselves. Their browser remembers it for your site.</p>
     </div>
