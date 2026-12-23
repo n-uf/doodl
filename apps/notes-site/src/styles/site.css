@@ -120,7 +120,7 @@ h2 { font-size: clamp(25px, 3vw, 33px); font-weight: 670; line-height: 1.18; let
 h3 { font-size: 19px; font-weight: 650; line-height: 1.35; letter-spacing: -0.012em; }
 .lead { margin-top: 22px; font-size: clamp(18px, 1.7vw, 20px); line-height: 1.58; }
 .text h2 + *, .text h3 + * { margin-top: 12px; }
-.text p + p, .text p + ul, .text p + ol, .text ul + p, .text ol + p, .text .code + p, .text .table + p { margin-top: 16px; }
+.text p + p, .text p + ul, .text p + ol, .text ul + p, .text ol + p, .text .code + p, .text .table-frame + p { margin-top: 16px; }
 .text h3 { margin-top: 32px; }
 .text ul, .text ol { padding-left: 1.25em; }
 .text li + li { margin-top: 8px; }
@@ -162,8 +162,11 @@ kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; backg
 @media (prefers-reduced-motion: reduce) { .code > pre, .table { transition: none; } }
 
 /* ===== tables ===== */
-.table { margin-top: 18px; overflow-x: auto; }
-.table:focus-visible { outline-offset: -2px; }
+.table-frame { margin-top: 18px; }
+.table { overflow-x: auto; }
+/* the focus ring goes on the frame: the mask would cut it on the scroller */
+.table:focus-visible { outline: none; }
+.table-frame:has(> .table:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; text-align: left; }
 th, td { padding: 11px 16px 11px 0; border-top: 1px solid var(--line); vertical-align: top; }
 thead th { border-top: 0; color: var(--soft); font-weight: 600; }
