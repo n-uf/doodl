@@ -103,6 +103,8 @@ export interface DockHandlers {
   dismissHint(): void;
   /** The strip a minimized dock folds to was pressed: show the dock again. */
   show(): void;
+  /** Tell a screen reader. */
+  announce(text: string): void;
 }
 
 /** What the bar shows. */
@@ -122,10 +124,10 @@ export interface DockView {
   /** How many are not found on the page. */
   lost: number;
   menuOpen: boolean;
-  /** "Show note text" is on: the notes' comments are shown on the page. */
-  text: boolean;
   /** The list is open: its button closes it, also when there is no note left. */
   listOpen: boolean;
+  /** "Show note text" is on: the notes' comments are shown on the page. */
+  text: boolean;
   /** The step Undo would undo and the step Redo would redo, named ("delete note 3"); undefined when there is none, or when it cannot be done now. */
   undo: string | undefined;
   redo: string | undefined;
@@ -174,8 +176,8 @@ export interface Dock {
   focusTool(tool: AddTool): void;
   /** "Copy for agent" says "Copied" for a moment. */
   flashCopied(): void;
-  /** Say something above the bar for `ms`. */
-  message(text: string, ms?: number): void;
+  /** Say something above the bar for a while, and to a screen reader. */
+  message(text: string): void;
   destroy(): void;
 }
 
@@ -197,7 +199,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // press does nothing. One that says what it is waiting for (see `need`) says it above the bar then.
     made.onclick = () => {
       if (made.ariaDisabled !== "true") onclick();
-      else if (made.dataset.off) say(made.title);
+      else if (made.dataset.off) {
+        say(made.title);
+        why = made;
+      }
     };
     if (label) made.ariaLabel = label;
     return made;
@@ -294,27 +299,33 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   hint.append(action(doc, "Got it", { name: "got-it", onclick: handlers.dismissHint }));
 
   let said: string | undefined;
+  /** The button whose reason for being off is what is said now. */
+  let why: HTMLButtonElement | undefined;
   let messageTimer: number | undefined;
   let copiedTimer: number | undefined;
   let tipKind: keyof typeof TIPS | undefined;
   /** The key that makes any tool Select while it is held (`hold.ts`): ⌘ on a Mac, Ctrl elsewhere. */
   const holdKey = isApple(win) ? "⌘" : "Ctrl";
   const showTip = (): void => {
+    // (The reason goes as soon as it is not true any more, or its button is not there: while adding, or in a strip.)
+    if (why && !(why.dataset.off && why.offsetWidth)) said = why = undefined;
     // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
     const hold = shortcuts && tipKind !== "select" ? ` · hold ${holdKey} to select` : "";
     const tail = touchOnly(win) ? "" : hold + ESC_TAIL;
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
-  /** Say something above the bar for a while. */
-  function say(text: string, ms = 4000): void {
+  /** Say something above the bar for a while, and to a screen reader. */
+  function say(text: string): void {
+    why = undefined;
     said = text;
     showTip();
-    if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+    handlers.announce(text);
+    win.clearTimeout(messageTimer);
     messageTimer = win.setTimeout(() => {
       said = undefined;
       showTip();
-    }, ms);
+    }, 4000);
   }
 
   // Undo and redo name their key in the tooltip, in both bars ("Undo: delete note 3 (Ctrl+Z)"; ⌘Z, ⇧⌘Z on a Mac). At
@@ -452,7 +463,17 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     orient();
     measure();
     apply();
+    // The button with the focus went into a narrow bar's menu, or its add-on took it away: the menu's button has it now.
+    // (A browser takes the focus off a hidden button before or after this, or not at all. Not when something else has it.)
+    if (focused && !focused.offsetWidth) {
+      if ([null, focused].includes((bar.getRootNode() as ShadowRoot).activeElement as HTMLElement | null)) handoff.focus({ preventScroll: true });
+      focused = undefined;
+    }
   };
+  /** The control of the bar with the focus, also when it lost it by being hidden. */
+  let focused: HTMLElement | undefined;
+  bar.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
+  bar.addEventListener("focusout", () => focused?.offsetWidth && (focused = undefined));
   // A resize can leave the screen (a bar that was put near an edge), wrap the bar into two rows (a narrow window: it gets
   // taller, and the panels beside it must follow) and take or give the room a standing bar needs.
   win.addEventListener("resize", reclamp, { passive: true });
@@ -463,17 +484,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     ? new Observer(() => {
         if (!growing) reclamp();
       })
-    // The button with the focus went into a narrow bar's menu, or its add-on took it away: the menu's button has it now.
-    // (A browser takes the focus off a hidden button before or after this, or not at all. Not when something else has it.)
-    if (focused && !focused.offsetWidth) {
-      if ([null, focused].includes((bar.getRootNode() as ShadowRoot).activeElement as HTMLElement | null)) handoff.focus({ preventScroll: true });
-      focused = undefined;
-    }
     : undefined;
-  /** The control of the bar with the focus, also when it lost it by being hidden. */
-  let focused: HTMLElement | undefined;
-  bar.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
-  bar.addEventListener("focusout", () => focused?.offsetWidth && (focused = undefined));
   sized?.observe(bar);
   /** Slide from where the bar was to where it is now (a snap), unless the person asks for less motion. */
   const glide = (from: DOMRect): void => {
@@ -754,17 +765,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // The button's icon is a check for a moment (the name stays "Copy for agent"; the live region says it was copied).
       copy.replaceChildren(icon(doc, "check"), ai);
       copy.dataset.copied = "";
-      if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
+      win.clearTimeout(copiedTimer);
       copiedTimer = win.setTimeout(() => {
         copy.replaceChildren(icon(doc, "copy"), ai);
         delete copy.dataset.copied;
-        copiedTimer = undefined;
       }, 1500);
     },
     message: say,
     destroy() {
-      if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
-      if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+      win.clearTimeout(copiedTimer);
+      win.clearTimeout(messageTimer);
       drag.destroy();
       win.removeEventListener("resize", reclamp);
       sized?.disconnect();
