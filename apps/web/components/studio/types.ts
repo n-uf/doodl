@@ -7,7 +7,7 @@
 
 import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
 import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
-import type { DrawingDocument } from "@/lib/drawings";
+import type { DeletedDrawing, DrawingDocument } from "@/lib/drawings";
 
 export type ThemeMode = "light" | "dark";
 /** The three colour themes (the dots in the sidebar footer). */
@@ -108,6 +108,8 @@ export interface StudioApi {
   toast: (message: string) => void;
   /** The toast showing right now (auto-clears after about 2.4 s), or `null` */
   toastMessage: string | null;
+  /** It is about marks that are saved nowhere, so it offers Export JSON */
+  toastKeep: boolean;
 
   // ── documents ───────────────────────────────────────────────────────────
   doc: DocKind;
@@ -193,26 +195,51 @@ export interface StudioApi {
   importJson: (text: string) => ImportResult;
   /** Copy the state JSON to the clipboard and toast */
   exportJson: () => void;
-  /** Save button shows only when shapes exist */
+  /** There is something to save: marks that are in no drawing, or an open drawing that could not take the last edit */
   canSave: boolean;
-  saveOpen: boolean;
-  setSaveOpen: (v: boolean) => void;
-  /** Save the open document's marks as a new drawing, which is then open: later edits go into it. The toast says how it went */
-  saveDrawing: (name: string) => void;
+  /** The marks on screen are in the open drawing, and so is each further edit */
+  kept: boolean;
+  /**
+   * The Save button and Ctrl/⌘+S: saves the marks as a new drawing named after them, which is then open, shows the list and
+   * lets the visitor type another name in place. A failure is told in the toast
+   */
+  save: () => void;
+  /** Save the open document's marks as a new drawing, also beside one that is open. Returns its id; `null`: not saved */
+  saveDrawing: (name?: string) => string | null;
+  /** The drawing whose name is being typed in the list; `fresh`: it has just been saved */
+  naming: { id: string; fresh: boolean } | null;
+  setNaming: (naming: { id: string; fresh: boolean } | null) => void;
+  renameDrawing: (id: string, name: string) => void;
+  /** Delete a drawing; `restoreDrawing` brings back what this returns. `null`: it was not deleted */
+  deleteDrawing: (id: string) => RemovedDrawing | null;
+  restoreDrawing: (removed: RemovedDrawing) => boolean;
   /**
    * Open a saved drawing on its document. An old one that did not record it is shown on the web document as a copy: no
    * drawing is open then. Marks that are in no drawing are set aside, and come back when the visitor chooses that
-   * document. Rename, delete and restore are `useStudio()`'s (components/providers.tsx).
+   * document. For the visitor's own PDF that is not open, the file picker opens.
    */
   openDrawing: (id: string) => OpenOutcome;
-  /** The drawing that edits of the document on screen are saved into, or `null`. Each document keeps its own */
+  /** The drawing that edits of the document on screen are saved into, or `null` */
   openDrawingId: string | null;
+  openDrawingName: string | null;
+  /** `documentKey` of the documents with marks that are in no drawing */
+  unsavedKeys: ReadonlySet<string>;
+  /** Drawings that could not take the last edit */
+  failingIds: ReadonlySet<string>;
+}
+
+/** A deleted drawing, to be brought back. */
+export interface RemovedDrawing {
+  id: string;
+  deleted: DeletedDrawing;
+  /** the document it was open on, on screen */
+  openOn: string | null;
 }
 
 /**
  * What `openDrawing` did: `opening` (it shows once the document can take marks), or why not. `needs-file`: its PDF is
- * the visitor's own and not open; the drawing opens when they choose that file. `unknown-document`: a sample that is no
- * longer on the site. The studio toasts each refusal.
+ * the visitor's own and not open; the drawing opens when they choose that file, and any other is refused.
+ * `unknown-document`: a sample that is no longer on the site. The studio toasts each refusal.
  */
 export type OpenOutcome = "opening" | "needs-file" | "unknown-document" | "unreadable" | "missing";
 
@@ -248,7 +275,8 @@ export const SHORTCUTS: [string, string][] = [
   ["Esc", "Deselect"],
   ["⌘Z", "Undo"],
   ["⇧⌘Z", "Redo"],
-  ["\\", "Hide or show the sidebar"],
+  ["⌘S", "Save"],
+  ["\\","Hide or show the sidebar"],
 ];
 export const PDF_SHORTCUTS: [string, string][] = [
   ["← →", "Previous / next page"],

@@ -120,15 +120,6 @@
 .dl .fxh b{font-size:12px;font-weight:600}
 .dl .fxh button{font-size:12px;color:var(--mute);padding:4px 8px;border-radius:6px}
 .dl .fxh button:hover{color:var(--ink);background:var(--hover)}
-.dl .modalw{position:fixed;inset:0;z-index:150;display:grid;place-items:center;background:rgba(10,8,16,.42);padding:calc(var(--edge-t) + 8px) calc(var(--edge-r) + 8px) calc(var(--edge-b) + 8px) calc(var(--edge-l) + 8px)}
-.dl .modalw[hidden]{display:none}
-.dl .modal{width:min(380px,100%);padding:20px;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.35)}
-.dl .modal h4{font-size:15px;margin-bottom:12px}
-.dl .modal input{width:100%;height:40px;padding:0 12px;border:0;border-radius:9px;background:var(--hover);color:var(--ink);font:inherit}
-.dl .modal input:focus{outline:2px solid var(--sel)}
-.dl .modal .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-.dl .modal .row button{height:36px;padding:0 16px;border-radius:9px;background:var(--hover);font-size:13px}
-.dl .modal .row .pri{background:var(--ink);color:var(--paper)}
 .dl .rh{position:absolute;width:16px;height:16px;z-index:6;touch-action:none}
 .dl .rh::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--ink);opacity:0;transition:opacity .15s}
 .dl #memo:hover .rh::after,.dl .rh.act::after{opacity:.35}
@@ -187,7 +178,6 @@
 .dl .expb:hover{background:rgba(0,0,0,.3)}
 .dl .expb.sv{flex:none;padding:0 13px;background:rgba(255,255,255,.2);color:#fff}.dl .expb.sv:hover{background:rgba(255,255,255,.3)}
 .dl .expb.sv span:not(.ic){flex:none}
-.dl .expb[hidden]{display:none}
 .dl .pins{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .dl .pn{position:relative;aspect-ratio:1.04;border-radius:13px;background:rgba(255,255,255,.14);display:grid;place-items:center;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
 .dl .pn svg{width:21px;height:21px}
@@ -195,24 +185,9 @@
 .dl .pn.on{background:#fff;color:#2a1c33;box-shadow:0 4px 14px rgba(30,10,40,.28)}
 .dl .pn kbd{position:absolute;right:5px;bottom:3px;font:500 9px var(--ui);background:none;box-shadow:none;color:inherit;opacity:.55;padding:0}
 .dl .pn[data-tip]:hover::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(20,10,28,.92);color:#fff;font-size:12px;padding:5px 9px;border-radius:8px;z-index:30;pointer-events:none}
-.dl .sh{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:rgba(255,255,255,.7);padding:0 6px;margin-bottom:6px}
+.dl .sh{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:rgba(255,255,255,.92);padding:0 6px;margin-bottom:6px}
 .dl .sh b{font-weight:500;background:rgba(255,255,255,.18);color:#fff;border-radius:9px;padding:1px 7px;font-size:11px}
-.dl .docs button,.dl .docs a{width:100%;display:flex;align-items:center;gap:11px;height:40px;padding:0 10px;border-radius:11px;color:rgba(255,255,255,.88);font-size:13.5px;text-align:left;text-decoration:none}
-.dl .docs button svg,.dl .docs a svg{width:17px;height:17px;opacity:.8;flex:none}
-.dl .docs button:hover,.dl .docs a:hover{background:rgba(255,255,255,.12)}
-.dl .docs a:focus-visible{outline-color:#fff}
-.dl .docs button.on{background:rgba(255,255,255,.22);color:#fff;font-weight:500}
-.dl .docs .add{color:rgba(255,255,255,.7)}
-.dl .docs .tag{margin-left:auto;font:600 9.5px var(--ui);letter-spacing:.04em;opacity:.6;flex:none}
-/* the list of open documents: about four rows, then it scrolls; a long name is cut, the full name is the tooltip */
-.dl .docs .dlist{max-height:228px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent;margin-right:-6px;padding-right:6px}
-.dl .docs .dn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dl .docs .dprow{position:relative}
-.dl .docs .dx{position:absolute;right:6px;top:8px;width:24px;height:24px;padding:0;gap:0;justify-content:center;border-radius:12px;opacity:0;color:#fff}
-.dl .docs .dx svg{width:12px;height:12px}
-.dl .docs .dprow:hover .dx,.dl .docs .dx:focus-visible{opacity:1;background:rgba(255,255,255,.18)}
-.dl .docs .dprow:hover .tag{opacity:0}
-@media (pointer:coarse){.dl .docs .dx{opacity:.8}.dl .docs .dprow .tag{opacity:0}}
+/* (the documents and their saved drawings: documents.css) */
 /* the Shapes section and the text under the mark share what the rest of the sidebar leaves (sidebar-text.tsx) */
 .dl .sbsplit{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
 .dl .msec{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
@@ -346,7 +321,7 @@
   .dl.app{grid-template-columns:minmax(0,1fr)}
   /* the drawer is a floating panel on the same 8px inset as the card behind it, rounded on every corner, so the two
      rounded shapes never meet in a seam */
-  .dl .sb{position:absolute;left:var(--edge-l);top:var(--edge-t);bottom:var(--edge-b);width:min(310px,calc(88% - 8px));z-index:30;background:linear-gradient(rgba(30,16,40,.5),rgba(30,16,40,.62));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(calc(-100% - var(--edge-l) - 24px));transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 1px rgba(255,255,255,.16),0 18px 50px rgba(20,8,30,.34);border-radius:20px;padding-top:12px}
+  .dl .sb{position:absolute;left:var(--edge-l);top:var(--edge-t);bottom:var(--edge-b);width:min(310px,calc(88% - 8px));z-index:30;background:linear-gradient(color-mix(in srgb,color-mix(in srgb,var(--g0) 42%,#1e1028) 88%,transparent),color-mix(in srgb,color-mix(in srgb,var(--g0) 28%,#1e1028) 90%,transparent));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(calc(-100% - var(--edge-l) - 24px));transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 1px rgba(255,255,255,.16),0 18px 50px rgba(20,8,30,.34);border-radius:20px;padding-top:12px}
   .dl.app.dr .sb{transform:none}
   .dl .scrim{display:block;position:absolute;inset:0;z-index:25;background:rgba(20,8,30,.3);opacity:0;pointer-events:none;transition:.25s}
   .dl.app.dr .scrim{opacity:1;pointer-events:auto}
@@ -377,7 +352,7 @@
 /* floating panels: the same gradient seen through frosted glass; tools live in the bottom panel */
 .dl[data-theme=light]{--glass:rgba(255,255,255,.5);--glassline:rgba(255,255,255,.7)}
 .dl[data-theme=dark]{--glass:rgba(34,24,48,.5);--glassline:rgba(255,255,255,.16)}
-.dl .addr,.dl .pdfbar,.dl .fb,.dl .bar,.dl .chip,.dl .pal,.dl .panel,.dl .modal{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline)}
+.dl .addr,.dl .pdfbar,.dl .fb,.dl .bar,.dl .chip,.dl .pal,.dl .panel{backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline)}
 .dl .bar{flex-direction:column;align-items:stretch;height:auto;padding:5px 6px 0;border-radius:26px}
 .dl .bar .brow{display:flex;align-items:center;height:50px}
 .dl .bar .pins{display:flex;gap:3px;justify-content:center;padding:2px 4px 6px;border-bottom:1px solid var(--line)}
@@ -391,7 +366,7 @@
 .dl .dact .ab{display:flex;align-items:center;justify-content:center;gap:7px;min-width:32px;height:30px;padding:0 6px;border-radius:15px;font-size:12.5px;color:var(--ink)}
 .dl .dact .ab svg{width:17px;height:17px}.dl .dact .ab.wide{padding:0 11px 0 9px}
 .dl .dact .ab:hover:not(:disabled){background:var(--hover2)}.dl .dact .ab:disabled{opacity:.32;cursor:default}
-.dl .dact .ab[hidden]{display:none}.dl .dact .vs{width:1px;height:16px;background:var(--line2);margin:0 4px}
+.dl .dact .vs{width:1px;height:16px;background:var(--line2);margin:0 4px}
 .dl .sbbot .sp{flex:1}
 .dl .dact #expand{display:none}
 /* tool icons: crisp stroke over the marker's soft glow */
@@ -416,7 +391,7 @@
 .dl .pdfbar .fit.on{color:var(--pick)}.dl .pdfbar .fit.on .led{background:var(--pick);box-shadow:0 0 0 3px color-mix(in srgb,var(--pick) 22%,transparent)}
 @media (max-width:640px){.dl .pdfbar .fit.on{color:var(--pick);box-shadow:inset 0 0 0 1.5px var(--pick)}}
 /* inputs: no blue frame, the field just lifts a little when focused */
-.dl .fb input:focus,.dl .fb input:focus-visible,.dl .modal input:focus,.dl .pal input:focus,.dl .panel textarea:focus,.dl .panel textarea:focus-visible{outline:0;background:var(--hover2);box-shadow:none}
+.dl .fb input:focus,.dl .fb input:focus-visible,.dl .pal input:focus,.dl .panel textarea:focus,.dl .panel textarea:focus-visible{outline:0;background:var(--hover2);box-shadow:none}
 .dl .fb input{transition:background .15s}
 @media (min-width:960.02px),(min-width:900.02px) and (min-height:500.02px){
   .dl .sbtop #undo,.dl .sbtop #redo,.dl .exrow{display:none}
@@ -472,12 +447,6 @@
 .dl .drow button:hover{background:var(--hover2)}
 .dl .krow{display:grid;grid-template-columns:78px 1fr;gap:6px}
 .dl .toast{border-radius:14px;bottom:84px;background:rgba(24,16,32,.92);color:#fff;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.dl .modalw{background:rgba(24,10,34,.5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.dl .modal{border-radius:20px;background:var(--glass);backdrop-filter:blur(26px) saturate(1.4);-webkit-backdrop-filter:blur(26px) saturate(1.4);box-shadow:var(--shadow),0 0 0 1px rgba(255,255,255,.22)}
-.dl .modal h4{font-size:16px}
-.dl .modal input{border-radius:12px;height:42px}
-.dl .modal .row button{border-radius:12px;height:38px}
-.dl .modal .row button:hover{background:var(--hover2)}.dl .modal .row .pri:hover{background:var(--ink);opacity:.88}
 .dl .rh::after{inset:3px;background:#fff;box-shadow:0 0 0 2px var(--sel),0 2px 6px rgba(0,0,0,.25)}
 /* the drawing canvas covers the page, so the handles must sit above it: no stacking context on the memo, and show them while the pointer is over the stage */
 .dl #memo.doc{z-index:auto}
@@ -517,8 +486,6 @@
 .dl .addr,.dl .pdfbar,.dl .fb,.dl .bar,.dl .chip,.dl .pal,.dl .panel,.dl .dact{backdrop-filter:blur(24px) saturate(1.6)}
 .dl .tbox{backdrop-filter:blur(22px) saturate(1.4)}
 .dl .tray .bar,.dl .mtop .addr{backdrop-filter:none}
-.dl .modal{backdrop-filter:blur(26px) saturate(1.4);background:color-mix(in srgb,var(--card) 88%,transparent)}
-.dl .modalw{backdrop-filter:blur(6px)}
 .dl .toast{backdrop-filter:blur(14px)}
 @media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .sb{backdrop-filter:blur(28px) saturate(1.5)}.dl .bar .seld #selname{display:none}.dl .bar .bg{padding:0 9px}}
 /* a closed drawer is out of the tab order, and still slides out */
@@ -542,8 +509,8 @@
 .dl[data-theme=light]{--sheet:color-mix(in srgb,var(--pick) 6%,rgba(255,255,255,.92));--glass:rgba(255,255,255,.64);--soft2:color-mix(in srgb,var(--pick) 24%,#6c6676)}
 .dl[data-theme=dark]{--sheet:rgba(30,22,44,.9);--glass:rgba(34,24,48,.66);--soft2:color-mix(in srgb,var(--pick) 30%,#aaa5b4)}
 .dl[data-theme=dark][data-space=dusk]{--pick:#b35fa8}.dl[data-theme=dark][data-space=ocean]{--pick:#3f8cd0}.dl[data-theme=dark][data-space=sage]{--pick:#4f9d72}
-/* sheets (panels, palette, dialogs) are denser than the pills */
-.dl .panel,.dl .pal,.dl .modal{background:var(--sheet);backdrop-filter:blur(34px) saturate(1.5);--mute:var(--soft2)}
+/* sheets (panels, palette) are denser than the pills */
+.dl .panel,.dl .pal{background:var(--sheet);backdrop-filter:blur(34px) saturate(1.5);--mute:var(--soft2)}
 .dl .panel{box-shadow:0 18px 50px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline)}
 .dl .ptabs button{color:var(--soft2);font-weight:500}
 .dl .ptabs button.on{background:color-mix(in srgb,var(--pick) 14%,transparent);color:var(--pick);font-weight:600}
@@ -558,7 +525,6 @@
 .dl .krow{align-items:center;color:var(--soft2)}
 .dl .krow kbd{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:26px;padding:0 8px;border-radius:8px;font:600 12px var(--ui);letter-spacing:.04em;background:#fff;color:var(--ink);box-shadow:0 1px 0 var(--line2),inset 0 0 0 1px var(--line);justify-self:start}
 .dl[data-theme=dark] .krow kbd{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--line2)}
-.dl .modal .row .pri{background:var(--pick);color:#fff}.dl .modal .row .pri:hover{background:var(--pick);opacity:.9}
 /* status chip: small caps labels, quiet values */
 .dl .chip{height:30px;padding:0 3px;gap:0;color:var(--soft2);font-size:11.5px}
 .dl .chip>span{padding:0 11px;gap:6px}
@@ -624,9 +590,9 @@
 /* where the list or the text goes on, a soft edge instead of a line cut in half; on the words, not on the panel */
 @property --mt-fade-top{syntax:"<length>";inherits:false;initial-value:0px}
 @property --mt-fade-bottom{syntax:"<length>";inherits:false;initial-value:0px}
-.dl :is(.mlist,.mt-scroll){-webkit-mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);transition:--mt-fade-top .2s,--mt-fade-bottom .2s}
-.dl :is(.mlist,.mt-scroll)[data-above]{--mt-fade-top:14px}
-.dl :is(.mlist,.mt-scroll)[data-below]{--mt-fade-bottom:14px}
+.dl :is(.dlist,.mlist,.mt-scroll){-webkit-mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);transition:--mt-fade-top .2s,--mt-fade-bottom .2s}
+.dl :is(.dlist,.mlist,.mt-scroll)[data-above]{--mt-fade-top:14px}
+.dl :is(.dlist,.mlist,.mt-scroll)[data-below]{--mt-fade-bottom:14px}
 @media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .sbtext{display:none}}
 /* the floating line: bottom centre, clear of the tools dock and the status chip; it opens upwards. In a low window the
    chip can stand in its row: use-floating-layout.ts moves the line aside, and cuts it at the right where the card ends */
@@ -1092,7 +1058,6 @@
 .dl .sb>*{flex:none}
 .dl :is(.sbsplit,.msec,.mlist){flex:none;overflow:visible}
 .dl .mlist{-webkit-mask-image:none;mask-image:none}
-.dl .docs .dlist{max-height:none}
 }
 /* a turn between the two phone layouts, or into one of them (use-keep-place.ts): what stands anew comes in from its edge */
 @media (max-width:640px){

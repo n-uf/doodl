@@ -56,7 +56,7 @@ describe("which windows are a phone held sideways", () => {
 
 describe("the notch and the home bar", () => {
   it("are read in one place of the CSS", () => {
-    for (const file of ["studio.css", "phone-view.css"]) {
+    for (const file of ["studio.css", "documents.css", "phone-view.css"]) {
       const rules = readFileSync(join(__dirname, file), "utf8").split("\n").filter((line) => line.includes("env(safe-area-inset"));
       expect(rules.filter((line) => !line.startsWith(".dl{--safe-t:"))).toEqual([]);
     }

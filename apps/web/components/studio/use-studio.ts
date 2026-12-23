@@ -32,12 +32,14 @@ import {
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { flushSync } from "react-dom";
-import { documentKey, fileFingerprint, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
+import { useStudio } from "@/components/providers";
+import { documentKey, fileFingerprint, whyNot, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
 import { followDesktopLook, studioStorage } from "@/lib/preview-frame";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { leastScroll } from "./mark-nav";
 import { mergePrefs, readShowText } from "./mark-text";
+import { fadeIn } from "./motion";
 import { NARROW_QUERY, PHONE_QUERY, SIDEWAYS_QUERY, useMediaQuery } from "./use-media-query";
 import { useSavedDrawings } from "./use-saved-drawings";
 import {
@@ -190,13 +192,15 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const [drawer, setDrawer] = useState(false);
   const [showText, setShowTextState] = useState(true);
   const [panel, setPanel] = useState<PanelTab | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastShown, setToastShown] = useState<{ message: string; keep: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toast = useCallback((m: string) => {
-    setToastMessage(m);
+  /** `keep`: with the Export JSON button, which takes longer to reach */
+  const toastWith = useCallback((message: string, keep = false) => {
+    setToastShown({ message, keep });
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMessage(null), Math.max(2400, m.length * 60)); // time to read a longer one
+    toastTimer.current = setTimeout(() => setToastShown(null), Math.max(keep ? 6000 : 2400, message.length * 60)); // time to read a longer one
   }, []);
+  const toast = useCallback((message: string) => toastWith(message), [toastWith]);
 
   // Saved preferences load after hydration so the server HTML and the first client render agree. A layout effect, so
   // they apply before the browser paints: on a client-side navigation back to the home the inline script in
@@ -981,7 +985,6 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(json).then(done, fallback);
     else fallback();
   }, [entries.length, json, toast]);
-  const [saveOpen, setSaveOpen] = useState(false);
 
   // ── doc switching / opening a PDF ───────────────────────────────────────
   /**
@@ -1013,7 +1016,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     },
     [find, settle],
   );
-  const openPicker = useCallback(() => fileInputRef.current?.click(), []);
+  const pickFile = useCallback(() => fileInputRef.current?.click(), []);
   // ── the open PDFs ───────────────────────────────────────────────────────
   // One viewer shows one PDF at a time; every opened PDF keeps its marks and page in a snapshot while another is shown.
   // The list is capped (MAX_PDFS): opening one more closes the least recently shown, never the one on screen or the sample.
@@ -1100,9 +1103,13 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const [pdfMarksKey, setPdfMarksKey] = useState(0);
   const activeDocument = pdfDocs.find((d) => d.id === activePdfId)!.document; // it is always in the list
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
+  const listedPdfs = useMemo(() => pdfDocs.map(({ id, name, own, label, document }) => ({ id, name, own, label, document })), [pdfDocs]);
+  const { renameDrawing: renameStored } = useStudio();
+  const activePdfNow = () => pdfDocsRef.current.find((d) => d.id === activePdfRef.current)!.document;
+  const chosen = () => (docNow.current === "pdf" ? activePdfNow() : WEB);
   const saved = useSavedDrawings({
     document: doc === "pdf" ? activeDocument : WEB,
-    chosen: () => (docNow.current === "pdf" ? pdfDocsRef.current.find((d) => d.id === activePdfRef.current)!.document : WEB),
+    chosen,
     webMarks: memoEntries,
     pdf: activeDocument,
     pdfMarks: pdfEntries,
@@ -1111,6 +1118,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     ready: doc === "memo" || pageCount > 0,
     show: (target) => {
       const key = documentKey(target);
+      if (documentKey(chosen()) === key) {
+        setDrawer(false); // it is there, where the visitor scrolled it to
+        return true;
+      }
       const entry = pdfDocsRef.current.find((d) => documentKey(d.document) === key);
       if (target.kind === "web") openDoc("memo");
       else if (entry) openPdf(entry.id);
@@ -1123,6 +1134,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         stopWork(canvas);
         canvas.setState(createFromShapes(marks.map((m) => m.shape))); // exactly as stored: setShapes would move marks onto the canvas
         canvas.clearHistory();
+        fadeIn(doodlRef.current?.canvas, 260);
         return canvas.getShapes().map((shape) => ({ shape }));
       }
       pageRefs.current.forEach((r) => r.current && stopWork(r.current));
@@ -1135,12 +1147,23 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       if (pdfCanUndo || pdfCanRedo) {
         setPageHist({});
         setPdfMarksKey((k) => k + 1);
-      }
+      } else pageRefs.current.forEach((r) => fadeIn(r.current?.getCanvas(), 260));
       return [...next.keys()].sort((a, b) => a - b).flatMap((p) => next.get(p)!.map((shape) => ({ shape, page: p })));
     },
-    toast,
+    toast: toastWith,
+    dropOffer: () => setToastShown((shown) => (shown?.keep ? null : shown)),
   });
   const { documentChosen, fileChosen } = saved;
+
+  // The name of a drawing is typed in its row of the sidebar's list, so saving shows the list.
+  const [naming, setNaming] = useState<{ id: string; fresh: boolean } | null>(null);
+  const save = () => {
+    const id = saved.save();
+    if (id === null) return;
+    if (isNarrow) setDrawer(true);
+    else if (collapsed) setCollapsedSaved(false);
+    setNaming({ id, fresh: true });
+  };
 
   const lastPick = useRef(0);
   const onFile = useCallback(
@@ -1159,7 +1182,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         return;
       }
       const document: DrawingDocument = { kind: "file", name: file.name, fingerprint };
-      fileChosen(document);
+      if (!fileChosen(document)) return;
       const open = pdfDocsRef.current.find((d) => documentKey(d.document) === documentKey(document));
       if (open) {
         openPdf(open.id);
@@ -1232,12 +1255,20 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   // Every Doodl instance (the hidden memo, each mounted PDF page) listens for Undo / Redo / Delete on the window, so a
   // key press would act on all of them. The studio takes these keys first, in the capture phase, and runs them on the
   // open document only.
-  const actions = useRef({ undo, redo, deleteSelected });
+  const actions = useRef({ undo, redo, deleteSelected, save });
   useEffect(() => {
-    actions.current = { undo, redo, deleteSelected };
+    actions.current = { undo, redo, deleteSelected, save };
   });
   useEffect(() => {
     const onCapture = (e: KeyboardEvent) => {
+      // Save works from a text being typed on the document too (it is part of what is saved), and never opens the browser's
+      // own dialog. While a drawing is named, the name takes the key.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+        if ((e.target as Element | null)?.closest?.(".docs .ni")) return;
+        e.preventDefault();
+        if (!e.repeat && !keyState.current.covered) actions.current.save();
+        return;
+      }
       if (e.defaultPrevented || e.isComposing || isEditableKeyboardTarget(e.composedPath?.()[0] ?? e.target)) return;
       const key = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
@@ -1291,20 +1322,21 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     panel,
     setPanel,
     toast,
-    toastMessage,
+    toastMessage: toastShown?.message ?? null,
+    toastKeep: toastShown?.keep ?? false,
     doc,
     docName: isPdf ? pdfName : "doodl.n-uf.com",
     openDoc: (d) => {
-      documentChosen(d === "pdf" ? pdfDocsRef.current.find((one) => one.id === activePdfRef.current)!.document : WEB);
+      documentChosen(d === "pdf" ? activePdfNow() : WEB);
       openDoc(d);
     },
     pdfIsOwn,
     pdfName,
-    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own, label: d.label, document: d.document })),
+    pdfDocs: listedPdfs,
     activePdfId,
     openPdf: (id) => {
-      const chosen = pdfDocsRef.current.find((d) => d.id === id);
-      if (chosen) documentChosen(chosen.document);
+      const entry = pdfDocsRef.current.find((d) => d.id === id);
+      if (entry) documentChosen(entry.document);
       openPdf(id);
     },
     closePdf,
@@ -1354,7 +1386,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       zoomOut,
       zoomReset,
       goToPage,
-      openPicker,
+      openPicker: () => {
+        saved.anyFile();
+        pickFile();
+      },
       shapeCounts,
     },
     find,
@@ -1367,12 +1402,27 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     json,
     importJson,
     exportJson,
-    canSave: entries.length > 0,
-    saveOpen,
-    setSaveOpen,
+    canSave: entries.length > 0 && !saved.kept,
+    kept: saved.kept,
+    save,
     saveDrawing: saved.saveDrawing,
-    openDrawing: saved.openDrawing,
+    naming,
+    setNaming,
+    renameDrawing: (id, name) => {
+      const renamed = renameStored(id, name);
+      if (!renamed.ok) toast(`Not renamed: ${whyNot(renamed.reason)}`);
+    },
+    deleteDrawing: saved.removeDrawing,
+    restoreDrawing: saved.bringBack,
+    openDrawing: (id) => {
+      const outcome = saved.openDrawing(id);
+      if (outcome === "needs-file") pickFile(); // in the same press, or the browser refuses
+      return outcome;
+    },
     openDrawingId: saved.openDrawingId,
+    openDrawingName: saved.openDrawingName,
+    unsavedKeys: saved.unsavedKeys,
+    failingIds: saved.failingIds,
   };
 
   const internal: StudioInternal = {

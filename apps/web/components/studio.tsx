@@ -15,7 +15,6 @@ import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
 import { PdfDoc } from "./studio/pdf-doc";
 import { PhonePanel } from "./studio/phone-panel";
-import { SaveDialog } from "./studio/save-dialog";
 import { Sidebar } from "./studio/sidebar";
 import { StatusChip } from "./studio/status-chip";
 import { StudioPanel } from "./studio/studio-panel";
@@ -30,6 +29,7 @@ import type { PhoneStageProps } from "./studio/phone-stage";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "phone-pocket/small.css";
 import "./studio/studio.css";
+import "./studio/documents.css";
 import "./studio/phone-view.css";
 
 /** The phone frame and its CSS load with the first opening of the phone view. A load that fails leaves the view. */
@@ -180,7 +180,6 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       </div>
 
       <StudioPanel api={api} />
-      <SaveDialog api={api} />
       <Toast api={api} />
       <input
         ref={internal.fileInputRef}

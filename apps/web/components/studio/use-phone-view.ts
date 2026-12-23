@@ -132,6 +132,10 @@ export function useLeaveOnChoice(view: PhoneView, api: StudioApi): StudioApi {
       leave();
       api.openPdf(id);
     },
+    openDrawing: (id) => {
+      leave();
+      return api.openDrawing(id);
+    },
     pdf: {
       ...api.pdf,
       goToPage: (n) => {
