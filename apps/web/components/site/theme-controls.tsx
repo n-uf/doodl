@@ -10,6 +10,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/studio/icons";
 import { SPACES, type SpaceId, type ThemeMode } from "@/components/studio/types";
+import { studioStorage } from "@/lib/preview-frame";
 
 const PREFS_KEY = "doodl-studio-prefs";
 
@@ -22,7 +23,7 @@ function isTheme(v: unknown): v is ThemeMode {
 
 function readPrefs(): { theme?: ThemeMode; space?: SpaceId } {
   try {
-    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as { theme?: unknown; space?: unknown };
+    const p = JSON.parse(studioStorage().getItem(PREFS_KEY) ?? "{}") as { theme?: unknown; space?: unknown };
     return { theme: isTheme(p.theme) ? p.theme : undefined, space: isSpace(p.space) ? p.space : undefined };
   } catch {
     return {}; // private mode: the choice simply does not stick
@@ -31,8 +32,9 @@ function readPrefs(): { theme?: ThemeMode; space?: SpaceId } {
 
 function savePrefs(patch: { theme?: ThemeMode; space?: SpaceId }): void {
   try {
-    const cur = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as object;
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
+    const storage = studioStorage();
+    const cur = JSON.parse(storage.getItem(PREFS_KEY) ?? "{}") as object;
+    storage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
   } catch {
     /* ignore */
   }

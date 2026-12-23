@@ -20,6 +20,7 @@
  */
 
 import { useLayoutEffect, type RefObject } from "react";
+import { studioStorage } from "@/lib/preview-frame";
 import {
   FLOAT_IDS,
   FLOAT_PRIORITY,
@@ -82,13 +83,13 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
 
     let anchors: Partial<Record<FloatId, Anchor>> = {};
     try {
-      anchors = parseStore(JSON.parse(localStorage.getItem(KEY) ?? "null")).anchors;
+      anchors = parseStore(JSON.parse(studioStorage().getItem(KEY) ?? "null")).anchors;
     } catch {
       /* no or unreadable store: every float starts at home */
     }
     let rot: Partial<Record<FloatId, 0 | 1>> = {};
     try {
-      const raw = JSON.parse(localStorage.getItem(ROT_KEY) ?? "null") as Record<string, unknown> | null;
+      const raw = JSON.parse(studioStorage().getItem(ROT_KEY) ?? "null") as Record<string, unknown> | null;
       for (const f of ROTATABLE) if (raw && (raw[f] === 1 || raw[f] === 0)) rot[f] = raw[f] as 0 | 1;
       // a visitor who placed floats before orientation existed placed horizontal ones: keep them lying
       if (raw === null) for (const f of ROTATABLE) if (anchors[f]) rot[f] = 0;
@@ -97,12 +98,13 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     }
     const persist = () => {
       try {
-        if (Object.keys(anchors).length) localStorage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
-        else localStorage.removeItem(KEY);
+        const storage = studioStorage();
+        if (Object.keys(anchors).length) storage.setItem(KEY, JSON.stringify(serializeStore(anchors)));
+        else storage.removeItem(KEY);
         // The orientation store is written whenever there is anything stored, even `{}`: its absence next to a layout
         // store marks a layout saved before orientation existed (those floats were placed lying down).
-        if (Object.keys(rot).length || Object.keys(anchors).length) localStorage.setItem(ROT_KEY, JSON.stringify(rot));
-        else localStorage.removeItem(ROT_KEY);
+        if (Object.keys(rot).length || Object.keys(anchors).length) storage.setItem(ROT_KEY, JSON.stringify(rot));
+        else storage.removeItem(ROT_KEY);
       } catch {
         /* private mode: positions simply do not stick */
       }
