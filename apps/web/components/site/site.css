@@ -687,7 +687,7 @@
   color: var(--ds-soft);
 }
 /* in the copy the description goes on after a colon; on its own it starts a line, so it starts with a capital */
-.ds .ds-card-d::first-letter {
+.ds .ds-cap::first-letter {
   text-transform: uppercase;
 }
 .ds .ds-art .ds-card-link {

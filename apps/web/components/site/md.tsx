@@ -101,6 +101,12 @@ function MdList({ list }: { list: Tokens.List }) {
   return list.ordered ? <ol start={list.start === "" ? undefined : list.start}>{items}</ol> : <ul>{items}</ul>;
 }
 
+/** May the text's first letter become a capital? Not when it is code, nor the product's name, which is always lower case. */
+function startsWithWord(tokens: Token[]): boolean {
+  const first = tokens[0];
+  return first?.type === "text" && !/^doodl\b/.test((first as Tokens.Text).text);
+}
+
 /**
  * A list of `[title](href): description` items as cards (the blog index). The title is an h3 (the list stands under an h2)
  * that holds the card's one link and nothing else; CSS stretches the link over the whole card. A list with an item of
@@ -124,7 +130,7 @@ function MdCards({ list }: { list: Tokens.List }) {
             </span>
           </div>
           {description.length > 0 ? (
-            <p className="ds-card-d">
+            <p className={startsWithWord(description) ? "ds-card-d ds-cap" : "ds-card-d"}>
               <MdInline tokens={description} />
             </p>
           ) : null}
