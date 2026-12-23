@@ -56,6 +56,12 @@
   --ds-nav-on: rgba(255, 255, 255, 0.14);
 }
 
+/* docs only: the colour the light reading panel (--sheet, 92.5% opaque) has over the gradient's base, as a solid colour. In
+   dark --ds-solid already is that colour, to a step or two */
+.dl.ds[data-theme="light"] {
+  --ds-ground: color-mix(in srgb, var(--g0) 7.5%, var(--ds-solid));
+}
+
 /* docs only (the studio keeps its own violet panels): the dark reading panel takes a little of the chosen colour set, so dark Sage is not violet */
 .dl.ds[data-theme="dark"] {
   --sheet: color-mix(in srgb, var(--pick) 9%, rgba(17, 16, 21, 0.94));
@@ -568,25 +574,22 @@
 .ds .ds-table tr:last-child > :is(th, td) {
   border-bottom: 0;
 }
-/* the first column stays in view while the rest scrolls; it gets its ground when something goes under it */
+/* the first column stays in view while the rest scrolls under it: its ground is solid from the start, in the sheet's own
+   colour, so it shows no box at rest; a line sets it off once something is under it */
 .ds .ds-table :is(th, td):first-child {
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 1;
-  box-shadow: inset -1px 0 0 transparent;
-  transition: background-color 0.15s, box-shadow 0.15s;
+  border-inline-end: 1px solid transparent;
+  transition: border-color 0.15s;
+}
+.ds .ds-table tbody :is(th, td):first-child {
+  background: var(--ds-ground, var(--ds-solid));
 }
 .ds .ds-table[data-more-start] :is(th, td):first-child {
-  background: var(--ds-solid);
-  box-shadow: inset -1px 0 0 var(--line2);
+  border-inline-end-color: var(--line2);
 }
-@media (scripting: none) {
-  .ds .ds-table tbody :is(th, td):first-child {
-    background: var(--ds-solid);
-  }
-}
-.ds .ds-table thead th,
-.ds .ds-table[data-more-start] thead th:first-child {
+.ds .ds-table thead th {
   font-weight: 650;
   white-space: nowrap;
   background: color-mix(in srgb, var(--pick) 8%, var(--ds-solid));
