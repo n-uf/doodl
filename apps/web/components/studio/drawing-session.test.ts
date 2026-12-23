@@ -29,8 +29,9 @@ describe("writing", () => {
     s.follow("web", drawing("x"), [mark("a")]);
     s.follow("p", drawing("y"), [mark("b", 1)]);
     expect([s.toWrite("web", [])?.id, s.toWrite("p", [])?.id]).toEqual(["x", "y"]);
+    s.setAside("p", [mark("mine", 1)], [], yes);
     s.keepOnly(["web"]);
-    expect([s.toWrite("web", [])?.id, s.toWrite("p", [])]).toEqual(["x", null]);
+    expect([s.toWrite("web", [])?.id, s.toWrite("p", []), s.hasAside("p")]).toEqual(["x", null, false]);
   });
 
   it("never into a drawing that is only shown as a copy", () => {
