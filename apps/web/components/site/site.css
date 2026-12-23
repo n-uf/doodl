@@ -1221,8 +1221,17 @@
 
 /* ===================== phones and small tablets: top bar and slide-over ===================== */
 @media (max-width: 900px) {
+  /* the window is at least as tall as the screen: on a short page the sheet takes what is left, not the bar */
   .dl.ds.app {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .ds .ds-main {
+    display: flex;
+    flex-direction: column;
+  }
+  .ds .ds-main > .ds-sheet {
+    flex: 1 0 auto;
   }
   .ds .ds-top {
     grid-column: 1;
@@ -1450,6 +1459,9 @@
   .ds .ds-body {
     height: auto;
     overflow: visible;
+  }
+  .ds .ds-main {
+    display: block;
   }
   .ds .ds-art > .ds-toc-side,
   .ds .ds-table :is(th, td):first-child {
