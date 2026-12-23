@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeForText, revealScroll, roomForText, splitSidebar, textHeight } from "./sidebar-split";
+import { DOCUMENTS_MIN, documentsHeight, placeForText, revealScroll, roomForText, SHAPES_MIN, SPLIT_GAP, splitSidebar, textHeight } from "./sidebar-split";
 
 /*
  * Real heights of the sidebar (studio.css), 288px wide, shapes of one type:
@@ -107,6 +107,46 @@ describe("the Shapes list and the text share the sidebar", () => {
     expect(split(900, 1, 40, { expanded: true })).toEqual(split(900, 1, 40));
     // the whole of a text that is shorter than that
     expect(split(1070, 30, 12, { expanded: true }).text).toBe(Math.ceil(textHeight(12)));
+  });
+});
+
+describe("the Documents list shares the sidebar with the sections below it", () => {
+  /*
+   * Five documents (200 px) are in the heights above, so what the list shares with the sections below is their room and
+   * those 200 px (and the gap to the text, which the sections share).
+   */
+  const shared = (windowHeight: number, pdf = false) => room(windowHeight, pdf) + SPLIT_GAP + 200;
+  const MANY = 200 + 20 * 34 + 30; // 20 drawings, all shown
+
+  it("is as high as its rows while there is room", () => {
+    expect(documentsHeight({ rows: 200, room: shared(900), text: true })).toBe(200);
+    expect(documentsHeight({ rows: 302, room: shared(900), text: true })).toBe(302);
+  });
+
+  it.each([
+    [1070, false],
+    [900, false],
+    [1070, true],
+  ])("with 20 drawings the shapes keep three rows and the text three lines: window %i, PDF %s", (windowHeight, pdf) => {
+    const all = shared(windowHeight, pdf);
+    const documents = documentsHeight({ rows: MANY, room: all, text: true });
+    expect(documents).toBeLessThan(MANY);
+    expect(documents).toBeGreaterThan(DOCUMENTS_MIN);
+    const s = splitSidebar({ room: all - documents - SPLIT_GAP, list: list(30, pdf), listMin: listMin(30, pdf), text: textHeight(40) });
+    expect(s.list).toBeGreaterThanOrEqual(listMin(30, pdf));
+    expect(s.text).toBeGreaterThanOrEqual(Math.floor(textHeight(3)));
+  });
+
+  it("takes more than it always had in an ordinary window, and never less in a low one", () => {
+    const at = (windowHeight: number, pdf = false) => documentsHeight({ rows: MANY, room: shared(windowHeight, pdf), text: true });
+    expect([at(1070), at(900), at(1070, true)]).toEqual([512, 342, 327]);
+    for (const [windowHeight, pdf] of [[640, false], [500, false], [900, true], [640, true]] as const) expect(at(windowHeight, pdf)).toBe(DOCUMENTS_MIN);
+    expect(documentsHeight({ rows: MANY, room: -40, text: true })).toBe(DOCUMENTS_MIN);
+  });
+
+  it("the drawer has no text to leave room for", () => {
+    expect(documentsHeight({ rows: MANY, room: 600, text: false })).toBe(600 - SHAPES_MIN);
+    expect(SHAPES_MIN).toBeGreaterThanOrEqual(listMin(3, true));
   });
 });
 
