@@ -75,16 +75,16 @@ async function place(run, width, height) {
     // in a low window the dock lies flat at the bottom
     if (height > 620) run.ok(`${name} sidebar ${sidebar}: centred over the dock`, !!small && Math.abs(small.x + small.width / 2 - dock.x - dock.width / 2) < 1.5);
   }
-  await page.screenshot({ path: `${run.out}/phone-place-${width}x${height}.png` });
+  await run.picture(page, `phone-place-${width}x${height}`);
   await close();
 }
 
 /** Opens it, draws in it, turns it into its four shapes, puts it back, and opens it again. */
 async function ride(run, width, height, theme) {
-  const { ok, out } = run;
+  const { ok, picture } = run;
   const { page, errors, close } = await visit(run, width, height, { theme });
   const name = `phone ride ${width}x${height}`;
-  const shot = (suffix) => page.screenshot({ path: `${out}/phone-ride-${width}-${suffix}.png` });
+  const shot = (suffix) => picture(page, `phone-ride-${width}-${suffix}`);
   const steps = await page.evaluate(() => history.length);
   const small = text(await box(page, SMALL));
   const dock = text(await box(page, "#bar"));
@@ -173,7 +173,7 @@ async function ride(run, width, height, theme) {
 
 /** In the framed page the mouse is a finger: a drag scrolls where a finger's would, and draws where it would draw. */
 async function finger(run) {
-  const { ok, out } = run;
+  const { ok, picture } = run;
   const { page, errors, close } = await visit(run, 1440, 900);
   await page.locator(SMALL).click();
   await has(page, `${STAGE}[data-unlocked]`, LOADED);
@@ -215,7 +215,7 @@ async function finger(run) {
   ok("finger: a drag scrolls the page as far as it goes", by > 225 && by < 260, `${by.toFixed(0)} px of 250`);
   ok("finger: it makes no mark, selects no text and follows no link", scrolled.marks === start.marks && scrolled.selected === 0 && scrolled.address === start.address, JSON.stringify(scrolled));
   ok("finger: the pointer is the spot, not the arrow", await frame.evaluate(() => !!document.querySelector(".pp-finger[data-on]") && getComputedStyle(document.querySelector("#desk")).cursor === "none"));
-  await page.screenshot({ path: `${out}/finger-scrolled.png` });
+  await picture(page, "finger-scrolled");
 
   // Let go in motion, it runs on; a press stops it, and is no click.
   await drag(190, 560, 0, -180, 0);
@@ -263,7 +263,7 @@ async function finger(run) {
     listed.more > 20 && moved.top > Math.min(listed.more, 60) - 2 && (await read()).top === desk && (await frame.locator("#mlistall[aria-pressed=true]").count()) === 1,
     JSON.stringify({ rows: listed.rows, more: listed.more, from: listed.top, to: moved.top }),
   );
-  await page.screenshot({ path: `${out}/finger-list.png` });
+  await picture(page, "finger-list");
 
   // Escape in the middle of a drag ends the drag, not the phone view; let go outside the frame is let go.
   await page.keyboard.press("Escape");
@@ -332,11 +332,11 @@ async function haste(run) {
 
 /** The bubble shows by itself on a first visit only. */
 async function firstVisit(run) {
-  const { ok, out } = run;
+  const { ok, picture } = run;
   const { page, close } = await visit(run, 1440, 900, { firstVisit: true });
   const hint = `${SMALL}[data-hint]`;
   ok("phone first visit: the bubble shows by itself", await has(page, hint));
-  await page.screenshot({ path: `${out}/phone-hint.png` });
+  await picture(page, "phone-hint");
   ok("phone first visit: and goes", await comes(page, (s) => !document.querySelector(s), hint, 9000));
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(2600);
@@ -365,7 +365,7 @@ async function address(run) {
 
 /** The bars at the top left start at its right; one dropped on it stays on top, and the phone fades. */
 async function bars(run) {
-  const { ok, out } = run;
+  const { ok, picture } = run;
   const { page, close } = await visit(run, 1280, 640);
   await openPdf(page);
   await page.keyboard.press("ControlOrMeta+f");
@@ -375,7 +375,7 @@ async function bars(run) {
     const b = await box(page, bar);
     ok(`phone with a PDF: clear of ${bar}`, !!b && !hit(small, b), text(b));
   }
-  await page.screenshot({ path: `${out}/phone-pdf.png` });
+  await picture(page, "phone-pdf");
   await close();
 
   const other = await visit(run, 1440, 900);
@@ -394,7 +394,7 @@ async function bars(run) {
 
 /** In a low window the dock pushes the status chip into the floating line's row: the line stands beside it. */
 async function lowWindow(run, pdf) {
-  const { ok, out } = run;
+  const { ok, picture } = run;
   const { page, close } = await visit(run, 1280, 600);
   const name = `line 1280x600${pdf ? " PDF" : ""}`;
   if (pdf) {
@@ -420,20 +420,14 @@ async function lowWindow(run, pdf) {
     await page.waitForTimeout(700);
     ok(`${name} opened, its buttons stay`, near(before, await copy()));
   }
-  await page.screenshot({ path: `${out}/line-1280x600${pdf ? "-pdf" : ""}.png` });
+  await picture(page, `line-1280x600${pdf ? "-pdf" : ""}`);
   await close();
 }
 
 export default async function phone(run) {
-  for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await place(run, width, height);
-  await ride(run, 1440, 900, "light");
-  await ride(run, 1280, 640, "dark");
-  await finger(run);
-  await haste(run);
-  await firstVisit(run);
-  await reducedMotion(run);
-  await address(run);
-  await bars(run);
-  await lowWindow(run, false);
-  await lowWindow(run, true);
+  for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await run.scene(() => place(run, width, height));
+  await run.scene(() => ride(run, 1440, 900, "light"));
+  await run.scene(() => ride(run, 1280, 640, "dark"));
+  for (const part of [finger, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
+  for (const pdf of [false, true]) await run.scene(() => lowWindow(run, pdf));
 }

@@ -56,7 +56,7 @@ async function drawShapes(page, height) {
   return rows.count();
 }
 
-async function atSize({ browser, url, out, ok }, width, height) {
+async function atSize({ browser, url, picture, ok }, width, height) {
   const context = await themedContext(browser, "light", { viewport: { width, height } });
   const page = await context.newPage();
   const errors = collectErrors(page);
@@ -66,7 +66,7 @@ async function atSize({ browser, url, out, ok }, width, height) {
   const count = await drawShapes(page, height);
   // Without the ten shapes the layout can't be judged: this is a failure of the drawing, not of the split.
   if (count !== SHAPES) {
-    await page.screenshot({ path: `${out}/split-${height}-drawing.png` });
+    await picture(page, `split-${height}-drawing`);
     ok(`${name} drawing: ${SHAPES} shapes drawn`, false, `the sidebar lists ${count}; the layout was not judged`);
     await context.close();
     return;
@@ -90,7 +90,7 @@ async function atSize({ browser, url, out, ok }, width, height) {
     }, i);
     seen.push(split.heights);
     if (!split.inside) cut.push(i + 1);
-    if (i === 1) await page.screenshot({ path: `${out}/split-${height}.png` });
+    if (i === 1) await picture(page, `split-${height}`);
   }
   console.log(`  ${name}: list/text px per selected shape:`, seen.join("  "));
   ok(`${name} selected row never cut`, cut.length === 0, cut.join(" "));
@@ -99,5 +99,5 @@ async function atSize({ browser, url, out, ok }, width, height) {
 }
 
 export default async function split(run) {
-  for (const [width, height] of [[1512, 1070], [1440, 900], [1280, 640]]) await atSize(run, width, height);
+  for (const [width, height] of [[1512, 1070], [1440, 900], [1280, 640]]) await run.scene(() => atSize(run, width, height));
 }
