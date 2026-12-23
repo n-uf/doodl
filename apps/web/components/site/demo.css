@@ -1,7 +1,7 @@
 /*
  * The live demos (loaded with the demo chunks only). Everything is scoped under `.ds-demo`, classes are prefixed
- * `ds-demo`. Colours come from the root's tokens (--sheet, --glass, --ink, --mute, --line, --line2, --hover, --bg2,
- * --paper, --sel), with light-theme fallbacks. The demo fills the fixed-size box of lazy-demo.css (height:100%), so
+ * `ds-demo`. Colours come from the root's tokens (--ds-solid, --pick, --sheet, --ink, --mute, --line, --line2, --hover,
+ * --sel), with light-theme fallbacks. The demo fills the fixed-size box of lazy-demo.css (height:100%), so
  * the columns and rows below are sized from that box and nothing depends on the loaded content.
  * Layout switches on the width of the `ds-lazy` container (two columns from 640px), not on the viewport.
  */
@@ -16,6 +16,13 @@
   color: var(--ink, #1c1a1e);
   font: 13.5px/1.4 ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* the demo's own grounds, mixed from the page's surface and its colour, so they follow both themes and all three colours */
+  --dm-base: var(--ds-solid, var(--card, #fbfaf8));
+  --dm-bar: color-mix(in srgb, #fff 60%, var(--dm-base));
+  --dm-well: color-mix(in srgb, var(--pick, #8a3f8a) 9%, var(--dm-base));
+}
+[data-theme="dark"] .ds-demo {
+  --dm-bar: color-mix(in srgb, #fff 7%, var(--dm-base));
 }
 .ds-demo *,
 .ds-demo *::before,
@@ -36,10 +43,8 @@
   min-width: 0;
   min-height: 48px;
   border-radius: 24px;
-  background: var(--glass, rgba(255, 255, 255, 0.78));
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 6px 20px rgba(40, 16, 56, 0.1), inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
+  background: var(--dm-bar);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08), inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
 }
 /* the tools in the bar: they scroll when they do not fit, and fade at the edge they go on at (ds-fade, site.css) */
 .ds-demo .ds-demo-tools {
@@ -245,7 +250,7 @@
   padding: 10px 12px;
   overflow: auto;
   border-radius: 10px;
-  background: var(--bg2, #efece9);
+  background: var(--dm-well);
   color: var(--ink, #1c1a1e);
   font: 11.5px/1.5 ui-monospace, "JetBrains Mono", Menlo, monospace;
   white-space: pre;
@@ -302,7 +307,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--pick, #8a3f8a) 9%, var(--bg2, #efece9));
+  background: color-mix(in srgb, var(--pick, #8a3f8a) 6%, var(--dm-well));
   box-shadow: inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
 }
 .ds-demo .ds-demo-pcont {
