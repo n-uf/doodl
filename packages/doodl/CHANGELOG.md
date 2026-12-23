@@ -1,5 +1,9 @@
 # @n-uf/doodl
 
+## Unreleased
+
+- Change: freehand strokes are now clicked along the curve you see.
+
 ## 26.12.0 — 2026-12-14
 
 Behaviour changes first.
