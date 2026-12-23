@@ -304,6 +304,37 @@ describe("share links", () => {
     expect(errors).toEqual([]);
   });
 
+  it("asks the clipboard within the click, as Safari wants it, and once for two quick clicks", async () => {
+    const { page } = await makeLink();
+    await page.evaluate(() => navigator.clipboard.writeText("nothing copied"));
+    // Safari's rule, played here: only what is asked for while the click is handled is granted.
+    await page.evaluate(() => {
+      const { clipboard } = navigator;
+      const [write, writeText] = [clipboard.write.bind(clipboard), clipboard.writeText.bind(clipboard)];
+      let inClick = false;
+      addEventListener("click", () => ((inClick = true), setTimeout(() => (inClick = false))), true);
+      const log = ((window as unknown as { __asked: string[] }).__asked = []) as string[];
+      const only = <A extends unknown[]>(name: string, real: (...args: A) => Promise<void>) => (...args: A) => {
+        log.push(`${name} ${inClick ? "in the click" : "too late"}`);
+        return inClick ? real(...args) : Promise.reject(new DOMException("not in a click", "NotAllowedError"));
+      };
+      clipboard.write = only("write", write);
+      clipboard.writeText = only("writeText", writeText);
+      document.execCommand = () => false;
+    });
+    await page.evaluate(() => {
+      const share = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock .share")!;
+      share.click();
+      share.click();
+    });
+    await toast(page).filter({ hasText: "Copied the link" }).waitFor();
+    expect(await page.evaluate(() => (window as unknown as { __asked: string[] }).__asked)).toEqual(["write in the click"]);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("#doodl=");
+    // And again, once the first copy is done.
+    await page.locator(".dock .share").click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __asked: string[] }).__asked.length)).toBe(2);
+  });
+
   it("copies a link that is near the limit, and says how near", async () => {
     const { page, errors } = await open("");
     // The fewest notes of the fixture whose link is over 6,000 characters (the address and the status add a little).
