@@ -76,7 +76,7 @@ Undo history keeps 50 steps by default. `undo()`, `redo()`, `clear()` and `delet
 
 ## How doodl compares with other React drawing components
 
-Facts below come from each project's own npm page or GitHub README, `checked: 2026-12-04`. Weekly downloads are npm's last-week figures for 26 November to 2 December 2026, and include CI and mirror installs.
+Facts below come from each project's own npm page or GitHub README, `checked: 2026-12-04`; doodl's, except its downloads, were checked again on 2026-12-23. Weekly downloads are npm's last-week figures for 26 November to 2 December 2026, and include CI and mirror installs.
 
 | | doodl (`@n-uf/doodl-react`) | react-sketch-canvas | react-canvas-draw |
 |---|---|---|---|
@@ -89,7 +89,7 @@ Facts below come from each project's own npm page or GitHub README, `checked: 20
 | Weekly downloads (2 Dec 2026) | 34 | 62,093 | 44,916 |
 | Latest release | 26.12.1, 23 Dec 2026 (changelog) | 8.0.0, 27 May 2026 | 1.2.1, 8 Nov 2021 |
 | Stability | README: API and JSON not final | not stated | repository archived on GitHub |
-| checked | 2026-12-04 (downloads), 2026-12-14 (rest) | 2026-12-04 | 2026-12-04 |
+| checked | 2026-12-04 (downloads), 2026-12-23 (rest) | 2026-12-04 | 2026-12-04 |
 
 When not to choose doodl:
 
