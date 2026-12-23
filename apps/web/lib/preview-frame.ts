@@ -9,14 +9,26 @@ export const PREVIEW_FRAME_NAME = "doodl-phone-preview";
 /** What the frame loads. */
 export const PREVIEW_FRAME_SRC = "/?preview=phone";
 
-/** A framed copy is a frame with our name or our marker. At top level a hand-typed `?preview=phone` means nothing. */
-export function isPreviewFrame(win: { framed: boolean; name: string; search: string }): boolean {
-  return win.framed && (win.name === PREVIEW_FRAME_NAME || new URLSearchParams(win.search).get("preview") === "phone");
+/**
+ * A framed copy is a frame with our name or our marker, in a page of our own. Any site that may embed this one can give
+ * its frame the name or the marker, and there they mean nothing; nor does a hand-typed `?preview=phone` at top level.
+ */
+export function isPreviewFrame(win: { inOwnPage: boolean; name: string; search: string }): boolean {
+  return win.inOwnPage && (win.name === PREVIEW_FRAME_NAME || new URLSearchParams(win.search).get("preview") === "phone");
+}
+
+/** The page around this one has the same origin. A window tells its frame element to nobody else (null, or it throws). */
+export function hasOwnParent(win: { readonly frameElement: unknown }): boolean {
+  try {
+    return win.frameElement != null;
+  } catch {
+    return false;
+  }
 }
 
 export function inPreviewFrame(): boolean {
   if (typeof window === "undefined") return false;
-  return isPreviewFrame({ framed: window.self !== window.top, name: window.name, search: window.location.search });
+  return isPreviewFrame({ inOwnPage: hasOwnParent(window), name: window.name, search: window.location.search });
 }
 
 export type StudioStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;

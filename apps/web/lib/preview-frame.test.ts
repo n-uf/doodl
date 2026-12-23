@@ -1,17 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { PREVIEW_FRAME_NAME, PREVIEW_FRAME_SRC, isPreviewFrame, lookFrom, visitStorage, type StudioStorage } from "./preview-frame";
+import { PREVIEW_FRAME_NAME, PREVIEW_FRAME_SRC, hasOwnParent, isPreviewFrame, lookFrom, visitStorage, type StudioStorage } from "./preview-frame";
 
 describe("which page is the framed copy", () => {
   const search = PREVIEW_FRAME_SRC.slice(1);
 
   it("is a frame with the marker or with the frame's name (kept while links are followed inside)", () => {
-    expect(isPreviewFrame({ framed: true, name: "", search })).toBe(true);
-    expect(isPreviewFrame({ framed: true, name: PREVIEW_FRAME_NAME, search: "" })).toBe(true);
+    expect(isPreviewFrame({ inOwnPage: true, name: "", search })).toBe(true);
+    expect(isPreviewFrame({ inOwnPage: true, name: PREVIEW_FRAME_NAME, search: "" })).toBe(true);
   });
 
-  it("is not another embedding, nor a hand-typed marker at top level", () => {
-    expect(isPreviewFrame({ framed: true, name: "", search: "" })).toBe(false);
-    expect(isPreviewFrame({ framed: false, name: PREVIEW_FRAME_NAME, search })).toBe(false);
+  it("is not another frame of ours, nor a hand-typed marker at top level", () => {
+    expect(isPreviewFrame({ inOwnPage: true, name: "", search: "" })).toBe(false);
+    expect(isPreviewFrame({ inOwnPage: false, name: PREVIEW_FRAME_NAME, search })).toBe(false);
+  });
+
+  it("is never switched on by a page of another origin, whatever name and address it gives the frame", () => {
+    // the browser gives null there, and at top level
+    expect(hasOwnParent({ frameElement: null })).toBe(false);
+    const closed = {
+      get frameElement(): unknown {
+        throw new DOMException("Blocked a frame", "SecurityError");
+      },
+    };
+    expect(hasOwnParent(closed)).toBe(false);
+    expect(hasOwnParent({ frameElement: {} })).toBe(true);
   });
 });
 
