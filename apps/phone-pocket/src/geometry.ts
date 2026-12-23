@@ -30,33 +30,61 @@ export function phoneSize(model: PhoneModel, turn: Turn): Size {
   return { w: g.width, h: g.height };
 }
 
+/** The card's two parts: the code, and what is under it (the words, if any, and the link). Measured; both of one width. */
+export interface CardParts {
+  code: Size;
+  more: Size;
+  /** The parts may stand side by side where the room is low. */
+  mayWiden: boolean;
+}
+
+/** The card's padding, and the space between its parts, one under the other and side by side. */
+export const CARD = { padX: 15, padY: 13, under: 9, beside: 24 };
+
+/** The card with its second part's place in it. The code always starts at the padding. */
+export interface CardShape extends Size {
+  more: { x: number; y: number };
+}
+
+export function cardShape({ code, more }: CardParts, wide: boolean): CardShape {
+  const { padX, padY, under, beside } = CARD;
+  if (!wide) return { w: 2 * padX + Math.max(code.w, more.w), h: 2 * padY + code.h + under + more.h, more: { x: padX, y: padY + code.h + under } };
+  const h = Math.max(code.h, more.h);
+  return { w: 2 * padX + code.w + beside + more.w, h: 2 * padY + h, more: { x: padX + code.w + beside, y: padY + (h - more.h) / 2 } };
+}
+
 export interface StageLayout {
   scale: number;
   phone: { x: number; y: number };
-  card: { x: number; y: number };
+  card: Box & { wide: boolean; more: { x: number; y: number } };
 }
 
 /**
  * The phone and the card, centred together in `room`: side by side for an upright phone, the card under a lying one.
- * The phone is never larger than life; without the room it is scaled down, never cut.
+ * The phone is never larger than life; without the room it is scaled down, never cut. A card under the phone goes wide
+ * where that leaves the phone larger.
  */
-export function stageLayout(room: Size, phone: Size, card: Size, turn: Turn): StageLayout {
+export function stageLayout(room: Size, phone: Size, parts: CardParts, turn: Turn): StageLayout {
   const outer = { w: phone.w + 2 * CASE, h: phone.h + 2 * CASE };
   const free = { w: Math.max(0, room.w - 2 * PAD), h: Math.max(0, room.h - 2 * PAD) };
   const beside = turn === "portrait";
-  const scale = Math.max(
-    0.1,
-    Math.min(1, (free.w - (beside ? card.w + GAP : 0)) / outer.w, (free.h - (beside ? 0 : card.h + GAP)) / outer.h),
-  );
+  const scaleWith = (card: Size) =>
+    Math.max(0.1, Math.min(1, (free.w - (beside ? card.w + GAP : 0)) / outer.w, (free.h - (beside ? 0 : card.h + GAP)) / outer.h));
+
+  const tall = cardShape(parts, false);
+  const broad = cardShape(parts, true);
+  const wide = !beside && parts.mayWiden && broad.w <= free.w && scaleWith(broad) > scaleWith(tall);
+  const { more, ...card } = wide ? broad : tall;
+  const scale = scaleWith(card);
   const w = outer.w * scale;
   const h = outer.h * scale;
   const rim = CASE * scale;
   if (beside) {
     const x = (room.w - (w + GAP + card.w)) / 2;
-    return { scale, phone: { x: x + rim, y: (room.h - h) / 2 + rim }, card: { x: x + w + GAP, y: (room.h - card.h) / 2 } };
+    return { scale, phone: { x: x + rim, y: (room.h - h) / 2 + rim }, card: { ...card, wide, more, x: x + w + GAP, y: (room.h - card.h) / 2 } };
   }
   const y = (room.h - (h + GAP + card.h)) / 2;
-  return { scale, phone: { x: (room.w - w) / 2 + rim, y: y + rim }, card: { x: (room.w - card.w) / 2, y: y + h + GAP } };
+  return { scale, phone: { x: (room.w - w) / 2 + rim, y: y + rim }, card: { ...card, wide, more, x: (room.w - card.w) / 2, y: y + h + GAP } };
 }
 
 const n = (v: number): number => Math.round(v * 1000) / 1000;
