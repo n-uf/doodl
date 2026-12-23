@@ -106,7 +106,8 @@ function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
     },
     move: (by: number) => go(at + by),
     /** The page's own router goes to an address. */
-    go: (url: string) => push(url, null),
+    go: (url: string, state: unknown = null) => push(url, state),
+    key: () => entries[at]!.key,
     // WebKit does not keep the page's own state on such a step
     frame: () => push(entries[at]!.url, api === "webkit" ? null : entries[at]!.state),
     timeUp: () => {
@@ -252,6 +253,17 @@ describe.each<[string, Api]>([
     b.address.open();
     b.reload();
     b.frame();
+    b.address.leave();
+    b.settle();
+    expect(b.url()).toBe("/?a=1");
+  });
+
+  it("takes only the address from an older version's mark, whose key may be another page's", () => {
+    const b = browser("/docs", { api });
+    const key = b.key();
+    b.go("/?a=1");
+    b.go("/phone", { phoneView: { home: "/?a=1", key, load: "an older load" } });
+    b.reload();
     b.address.leave();
     b.settle();
     expect(b.url()).toBe("/?a=1");
