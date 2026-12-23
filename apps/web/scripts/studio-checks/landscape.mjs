@@ -545,6 +545,22 @@ async function pdf(run, width, height, theme) {
   }
   ok(`${name} Escape closes the strip, then the text under it`, order.join(" ") === "true,true true,false false,false", order.join(" "));
 
+  // with both open and the focus in Find, Find closes first
+  const opened = () => page.evaluate(() => ["#findhost .fb", ".pstrip.on", ".mfull.up"].filter((s) => document.querySelector(s)).join(" "));
+  await page.locator("#mside .mopen").tap();
+  await page.waitForTimeout(500);
+  await page.locator("#pdfmore").tap();
+  await page.waitForTimeout(400);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.waitForTimeout(400);
+  const closing = [await opened()];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    closing.push(await opened());
+  }
+  ok(`${name} Escape in Find closes Find, then the strip, then the text`, closing.join(" | ") === "#findhost .fb .pstrip.on .mfull.up | .pstrip.on .mfull.up | .mfull.up | ", closing.join(" | "));
+
   await turn(page, height, width);
   ok(`${name} upright the PDF is still open`, await page.locator("#pdfbar").isVisible());
   ok(`${name} no page errors`, errors.length === 0, errors[0]);
