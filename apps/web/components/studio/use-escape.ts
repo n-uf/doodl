@@ -3,7 +3,7 @@
 /**
  * Escape, for what opens inside the studio: the text of a mark, the strips and popovers of the bars, Find. One press
  * closes one thing and does nothing else: the one with the focus in it, else the one opened last. What the visitor has in
- * hand keeps the key: a text being written elsewhere, a gesture on the canvas.
+ * hand keeps the key: a text being written elsewhere, a half-drawn polygon.
  */
 
 import { isEditableKeyboardTarget } from "@n-uf/doodl";
@@ -42,6 +42,7 @@ function next(win: Window, e: Event): Waiting | undefined {
 export function waitForEscape(win: Window, close: () => void, options: EscapeOptions = {}): () => void {
   const own: Waiting = { ...options, close };
   open.push(own);
+  canvasGesture(win); // hears of each press before any that waits
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     if (next(win, e) !== own) return;
