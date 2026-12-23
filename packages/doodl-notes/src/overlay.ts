@@ -618,6 +618,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   function closeShared(): void {
     shared = undefined;
+    // (The menu's items were for the notes as they were.)
+    closeMenu();
     // An open shared note (or the list, which names them) goes with them; a note being edited stays.
     if (state === "viewing" && !viewer?.editing) stop();
     else showNotes();
@@ -2235,7 +2237,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
    */
   function historyKey(event: KeyboardEvent, origin: EventTarget | undefined): boolean {
     const kind = historyKeyOf(event);
-    if (!kind || event.repeat || !stepAllowed() || !focusIsOurs(doc, host, root) || isEditable(doc, origin)) return false;
+    if (!kind || event.repeat || reading() || !stepAllowed() || !focusIsOurs(doc, host, root) || isEditable(doc, origin)) return false;
     if (!adding && deepActive(doc)?.getRootNode() !== root) return false;
     if (!(kind === "undo" ? history.peekUndo() : history.peekRedo())) return false;
     handled.add(event);
@@ -2301,8 +2303,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       }
     }
     // The toggle (read from the physical key: Option+Shift+D types a letter on a Mac). Never into a field of the page;
-    // from a link or a button of the page it works.
-    if (combo && !event.repeat && matches(event, combo) && !isEditable(doc, origin, false)) {
+    // from a link or a button of the page it works. (Not while shared notes are only read, by touch: nor do undo and redo.)
+    if (combo && !reading() && !event.repeat && matches(event, combo) && !isEditable(doc, origin, false)) {
       event.preventDefault();
       event.stopPropagation();
       toggle();
@@ -2506,9 +2508,9 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       doc.removeEventListener("visibilitychange", pull);
       win.clearTimeout(pullTimer);
       systemDark?.removeEventListener?.("change", onSystemTheme);
+      touch?.removeEventListener?.("change", onTouch);
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
-      touch?.removeEventListener?.("change", onTouch);
       toast.destroy();
       state = "idle";
       adding = false;
