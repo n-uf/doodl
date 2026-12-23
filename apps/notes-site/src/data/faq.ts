@@ -1,4 +1,4 @@
-// The home's questions, in the SEO hub's final words (2026-12-20). One list feeds the visible section and the FAQPage
+// The home's questions, in the SEO hub's final words (2026-12-20; "Is doodl-notes free to use?" 2026-12-22). One list feeds the visible section and the FAQPage
 // JSON-LD, so the two can't differ. Plain text only; each answer is 40 to 60 words and starts with the answer.
 export interface Question {
   q: string;
