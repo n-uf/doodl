@@ -409,21 +409,22 @@ export class SelectionDriver {
     }
     this._hasPendingFinalization = false;
 
-    // Capture selection
+    // Capture selection. One outside our container is not ours to mark or to
+    // clear: a right click here leaves what is selected elsewhere on the page
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed) {
+    if (
+      !selection ||
+      selection.isCollapsed ||
+      !isSelectionWithinContainer(selection, this._textContainer)
+    ) {
       this._endSelection(true);
       return;
     }
 
-    // Filtered selection rectangles: none if the selection is not within our
-    // container, or is too short
+    // Filtered selection rectangles: none if the selection is too short
     const text = selection.toString();
     let rects =
-      isSelectionWithinContainer(selection, this._textContainer) &&
-      text.length >= this._minSelectionLength
-        ? this._getSelectionRects(selection)
-        : [];
+      text.length < this._minSelectionLength ? [] : this._getSelectionRects(selection);
 
     // Merge overlapping/adjacent rects if enabled
     if (this._mergeHighlights) {
@@ -434,10 +435,11 @@ export class SelectionDriver {
     if (rects.length > 0) this._callbacks.onSelectionEnd(rects, text);
     this._endSelection(rects.length === 0);
 
-    // Clear native selection, also when nothing in it could be marked
+    // Clear native selection, also when nothing in it could be marked (but not
+    // the one of a press that began, or also ended, in the meantime)
     if (this._clearNativeSelection) {
       requestAnimationFrame(() => {
-        selection.removeAllRanges();
+        if (!this._isSelecting && !this._hasPendingFinalization) selection.removeAllRanges();
       });
     }
   }
