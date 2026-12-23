@@ -15,14 +15,21 @@ export function reporter() {
   };
 }
 
-/** A new context that starts in `theme`. A choice the page saves later survives a reload. */
-export async function themedContext(browser, theme, options) {
+/** Set once the small phone's bubble has shown by itself, which it does on a first visit. */
+const HINT_KEY = "doodl-phone-hint";
+
+/**
+ * A new context that starts in `theme`. A choice the page saves later survives a reload. It is not a first visit, so the
+ * small phone's bubble does not come up over the page in the middle of a check; `firstVisit` makes it one.
+ */
+export async function themedContext(browser, theme, { firstVisit = false, ...options } = {}) {
   const context = await browser.newContext(options);
   await context.addInitScript(
-    ([key, value]) => {
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ theme: value }));
+    ([prefs, value, hint]) => {
+      if (!localStorage.getItem(prefs)) localStorage.setItem(prefs, JSON.stringify({ theme: value }));
+      if (hint) localStorage.setItem(hint, "1");
     },
-    [PREFS_KEY, theme],
+    [PREFS_KEY, theme, firstVisit ? null : HINT_KEY],
   );
   return context;
 }
