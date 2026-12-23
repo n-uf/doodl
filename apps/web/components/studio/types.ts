@@ -98,6 +98,9 @@ export interface StudioApi {
   /** Narrow screens (<= 900 px): the sidebar is a slide-over drawer */
   drawer: boolean;
   setDrawer: (v: boolean) => void;
+  /** Phones: whether the text under the mark has its line in the bottom panel (remembered) */
+  showText: boolean;
+  setShowText: (v: boolean) => void;
   /** Data / Marker FX / Shortcuts floating panel; `null` = closed */
   panel: PanelTab | null;
   setPanel: (p: PanelTab | null) => void;

@@ -9,7 +9,7 @@
 import { extractShapeText } from "@n-uf/doodl";
 import { getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { cleanText, countWords, nextRecent, shownMark } from "./mark-text";
+import { cleanText, countWords, keepOpen, nextRecent, shownMark } from "./mark-text";
 import { useMediaQuery } from "./use-media-query";
 import type { ShapeEntry, StudioApi } from "./types";
 
@@ -159,7 +159,7 @@ export function useExpand(
 ): { up: boolean; moving: boolean; toggle: () => void } {
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
-  const up = open && active;
+  const up = keepOpen(open, active);
 
   useEffect(() => {
     if (!active) setOpen(false); // eslint-disable-line react-hooks/set-state-in-effect
