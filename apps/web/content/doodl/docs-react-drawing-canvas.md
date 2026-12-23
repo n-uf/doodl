@@ -3,7 +3,7 @@
 - url: `/docs/react-drawing-canvas`
 - main keyword: react drawing canvas (variants in body: react canvas draw, react drawing canvas library, react drawing component)
 - do not use: "canvas smooth lines" (n-uf.com article's), "canvas annotation" (Canvas LMS)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
 - title: React drawing canvas: freehand, shapes, undo [44]
 - description: A React drawing canvas in one component: freehand, rectangles, ellipses, polygons and text, undo and redo, JSON export. Compared with two others. [145]
 - h1: React drawing canvas: freehand, shapes and undo
@@ -127,4 +127,4 @@ pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 - [Annotate a PDF in React](/docs/react-pdf-annotation)
 - [doodl documentation](/docs)
 
-updated: 2026-12-14
+updated: 2026-12-23
