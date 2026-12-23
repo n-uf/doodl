@@ -1,7 +1,7 @@
 // The sidebar's split between the list of marks and the text of the selected one, with 10 shapes of different text
 // lengths: the selected row must stay inside the list.
 
-import { collectErrors } from "./lib.mjs";
+import { collectErrors, themedContext } from "./lib.mjs";
 
 const SHAPES = 10;
 
@@ -57,7 +57,8 @@ async function drawShapes(page, height) {
 }
 
 async function atSize({ browser, url, out, ok }, width, height) {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const context = await themedContext(browser, "light", { viewport: { width, height } });
+  const page = await context.newPage();
   const errors = collectErrors(page);
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForTimeout(800);
@@ -67,7 +68,7 @@ async function atSize({ browser, url, out, ok }, width, height) {
   if (count !== SHAPES) {
     await page.screenshot({ path: `${out}/split-${height}-drawing.png` });
     ok(`${name} drawing: ${SHAPES} shapes drawn`, false, `the sidebar lists ${count}; the layout was not judged`);
-    await page.close();
+    await context.close();
     return;
   }
   ok(`${name} drawing: ${SHAPES} shapes drawn`, true);
@@ -94,7 +95,7 @@ async function atSize({ browser, url, out, ok }, width, height) {
   console.log(`  ${name}: list/text px per selected shape:`, seen.join("  "));
   ok(`${name} selected row never cut`, cut.length === 0, cut.join(" "));
   ok(`${name} no page errors`, errors.length === 0, errors.slice(0, 2).join(" | "));
-  await page.close();
+  await context.close();
 }
 
 export default async function split(run) {
