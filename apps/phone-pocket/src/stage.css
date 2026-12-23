@@ -84,7 +84,7 @@
 .pp-teaser :is(.pp-faces,.pp-icons)>*{grid-area:1/1;transition:opacity .16s}
 .pp-teaser .pp-icons{flex:none;width:24px;height:24px;justify-items:center}
 .pp-teaser .pp-icons svg{width:16px;height:16px;stroke-width:1.8}
-.pp-teaser .pp-done{font-size:13.5px;font-weight:600}
+.pp-teaser .pp-done{font-size:13.5px;font-weight:600;white-space:nowrap}
 .pp-teaser .pp-install:not([data-copied]) :is(.pp-done,.pp-yes),.pp-teaser .pp-install[data-copied] :is(code,.pp-no){opacity:0}
 .pp-teaser :is(.pp-get,.pp-install):focus-visible{outline:2px solid var(--pp-text,currentColor);outline-offset:3px}
 /* what a low room leaves out folds away, with its space */

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TEASER } from "./geometry";
 import { createTeaser } from "./teaser";
 import type { TeaserWords } from "./stage";
 
@@ -55,7 +56,83 @@ describe("the teaser", () => {
   });
 });
 
+describe("what folds away", () => {
+  const at = { x: 0, y: 0, w: 300, h: 200, headline: 30 };
+  it("can't be used from that moment on, and hands its focus to the button that stays", () => {
+    const { root, place } = teaser();
+    document.body.append(root);
+    const button = root.querySelector<HTMLButtonElement>(".pp-install")!;
+    const inert = () => [...root.querySelectorAll(".pp-fold")].map((f) => f.hasAttribute("inert"));
+    button.focus();
+    place({ ...at, shown: { text: true, install: true } });
+    expect(document.activeElement).toBe(button);
+    place({ ...at, shown: { text: false, install: false } });
+    expect(inert()).toEqual([true, true]);
+    expect(document.activeElement).toBe(root.querySelector(".pp-get"));
+    place({ ...at, shown: { text: true, install: true } });
+    expect(inert()).toEqual([false, false]);
+    root.remove();
+  });
+  it("leaves a focus elsewhere where it is", () => {
+    const { root, place } = teaser();
+    document.body.append(root);
+    place({ ...at, shown: { text: false, install: false } });
+    expect(document.activeElement).toBe(document.body);
+    root.remove();
+  });
+});
+
+describe("the measures", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("are taken at sizes the headline may have, and hold at each", () => {
+    // a font that is wider, for its size, the smaller it is
+    const width = (size: number) => size * (8 - size / 100);
+    const seen: number[] = [];
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      const size = parseFloat(this.style.fontSize);
+      if (!size) return this.className === "pp-done" ? 120 : 90;
+      seen.push(size);
+      return Math.round(width(size));
+    });
+    const { ratio, least } = teaser().parts();
+    expect(Math.min(...seen)).toBe(TEASER.fewest);
+    expect(Math.max(...seen)).toBe(TEASER.most);
+    for (let size = TEASER.fewest; size <= TEASER.most; size++) expect(ratio * size).toBeGreaterThanOrEqual(width(size));
+    // the button is as wide as the wider of its two faces needs
+    expect(least).toBeGreaterThan(120);
+  });
+  it.each([["empty words", ""], ["no lines", [] as string[]], ["an empty line", [""]]])("do without a headline: %s", (_name, title) => {
+    const { root, parts } = teaser({ ...words, title });
+    expect(parts()).toMatchObject({ ratio: 0, lines: 0 });
+    expect(root.querySelector("h2")).toBeNull();
+  });
+});
+
 describe("the install command", () => {
+  it("says nothing more once the teaser is put away", async () => {
+    const { root, reset } = teaser();
+    const button = root.querySelector<HTMLButtonElement>(".pp-install")!;
+    button.click();
+    await settle();
+    expect(button.hasAttribute("data-copied")).toBe(true);
+    reset();
+    expect(button.hasAttribute("data-copied")).toBe(false);
+    // a copy that ends after that, one way or the other
+    for (const may of [true, false]) {
+      allowed = may;
+      button.click();
+      reset();
+      await settle();
+      expect(button.hasAttribute("data-copied")).toBe(false);
+    }
+    expect(told).toEqual(["Copied"]);
+    // and the old timer does not cut the next one short
+    allowed = true;
+    button.click();
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(button.hasAttribute("data-copied")).toBe(true);
+  });
+
   it("is copied by a click, which the button says for a moment and a screen reader is told once", async () => {
     const button = teaser().root.querySelector<HTMLButtonElement>(".pp-install")!;
     expect(button.getAttribute("aria-label")).toBe("Copy the command");

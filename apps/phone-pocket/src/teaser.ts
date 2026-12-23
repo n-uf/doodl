@@ -3,7 +3,7 @@
  * (stage.ts, `TeaserWords`); where it goes, how large its headline is and what a low room leaves of it is geometry.ts's.
  */
 
-import type { StageLayout, TeaserParts } from "./geometry";
+import { TEASER, type StageLayout, type TeaserParts } from "./geometry";
 import type { TeaserWords } from "./stage";
 
 export interface Teaser {
@@ -11,12 +11,14 @@ export interface Teaser {
   /** Its measures, for the layout. They don't depend on how it is laid out now. */
   parts: () => TeaserParts;
   place: (at: NonNullable<StageLayout["teaser"]>) => void;
+  /** It is put away: what the button says ends at once, and a copy still under way is not told of. */
+  reset: () => void;
 }
 
 /** How long the button says that the command was copied. */
 const COPIED_MS = 1400;
-/** The headline is measured at this size (px): its width goes with it, but for a hair a font may change between sizes. */
-const MEASURED_AT = 100;
+/** The headline is measured at sizes it may have: a system font has other shapes and spaces at each. */
+const MEASURED_AT = [TEASER.fewest, (TEASER.fewest + TEASER.most) / 2, TEASER.most];
 
 /** Beside the command in its button: the padding, the gap and the icon (stage.css). */
 const AROUND = 14 + 8 + 24 + 8;
@@ -37,7 +39,7 @@ export function createTeaser(doc: Document, words: TeaserWords, homeUrl: string,
   /** A part that folds away; its space goes with it. */
   const fold = (className: string, child: HTMLElement) => make("div", "pp-fold", make("div", "", make("div", className, child)));
 
-  const lines = typeof words.title === "string" ? [words.title] : words.title;
+  const lines = (typeof words.title === "string" ? [words.title] : words.title).filter((line) => line.trim());
   const titleLines = () => lines.flatMap((line, i) => (i ? [" ", make("span", "", line)] : [make("span", "", line)]));
   const textParts = () => words.text.map((part) => (typeof part === "string" ? part : make("b", "", part.bold)));
 
@@ -50,6 +52,9 @@ export function createTeaser(doc: Document, words: TeaserWords, homeUrl: string,
 
   const { install } = words;
   let copy: HTMLElement | null = null;
+  /** Goes up each time the teaser is put away. */
+  let visit = 0;
+  let reset = () => {};
   if (install) {
     const button = make("button", "pp-install");
     button.type = "button";
@@ -60,9 +65,16 @@ export function createTeaser(doc: Document, words: TeaserWords, homeUrl: string,
     button.append(make("span", "pp-faces", make("code", "", install.command), make("span", "pp-done", install.copied)), icons);
     copy = fold("pp-copy", button);
     let timer = 0;
+    reset = () => {
+      visit++;
+      view.clearTimeout(timer);
+      button.removeAttribute("data-copied");
+    };
     button.addEventListener("click", () => {
-      void write(view, install.command).then((done) => {
-        if (!done) return;
+      const now = visit;
+      const current = () => visit === now;
+      void write(view, install.command, current).then((done) => {
+        if (!done || !current()) return;
         // once for a run of clicks
         if (!button.hasAttribute("data-copied")) announce(install.copied);
         button.setAttribute("data-copied", "");
@@ -71,14 +83,17 @@ export function createTeaser(doc: Document, words: TeaserWords, homeUrl: string,
       });
     });
   }
-  const root = make("div", "pp-teaser", title, quiet, get, ...(copy ? [copy] : []));
+  const root = make("div", "pp-teaser", ...(lines.length ? [title] : []), quiet, get, ...(copy ? [copy] : []));
 
   // The measures are taken from copies out of sight, so a change that is under way does not show in them.
-  const wide = make("span", "pp-title", ...titleLines());
-  wide.style.fontSize = `${MEASURED_AT}px`;
+  const titles = MEASURED_AT.map((size) => {
+    const wide = make("span", "pp-title", ...titleLines());
+    wide.style.fontSize = `${size}px`;
+    return { wide, size };
+  });
   const tall = make("p", "", ...textParts());
-  const command = make("code", "", install?.command ?? "");
-  const ruler = make("div", "pp-ruler", wide, tall, command);
+  const faces = install ? [make("code", "", install.command), make("span", "pp-done", install.copied)] : [];
+  const ruler = make("div", "pp-ruler", ...titles.map((t) => t.wide), tall, ...faces);
   ruler.setAttribute("aria-hidden", "true");
   root.append(ruler);
   const heights = new Map<number, number>();
@@ -95,27 +110,42 @@ export function createTeaser(doc: Document, words: TeaserWords, homeUrl: string,
 
   return {
     root,
-    parts: () => ({ ratio: Math.ceil(wide.offsetWidth * 1.01) / MEASURED_AT, lines: lines.length, least: install ? command.offsetWidth + 1 + AROUND : 0, textHeight, install: !!install }),
+    reset: () => reset(),
+    // (a px more than measured: `offsetWidth` is rounded)
+    parts: () => ({
+      ratio: lines.length ? Math.max(...titles.map(({ wide, size }) => (wide.offsetWidth + 1) / size)) : 0,
+      lines: lines.length,
+      least: install ? Math.max(...faces.map((face) => face.offsetWidth)) + 1 + AROUND : 0,
+      textHeight,
+      install: !!install,
+    }),
     place({ x, y, w, headline, shown }) {
       // whole px, or the text's own rounding would wrap it differently from the ruler's
       Object.assign(root.style, { width: `${Math.floor(w)}px`, transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` });
       title.style.fontSize = `${headline}px`;
-      quiet.toggleAttribute("data-off", !shown.text);
-      copy?.toggleAttribute("data-off", !shown.install);
+      // what folds away can't be used from the start of the fold; a focus in it goes to the button that stays
+      if (!shown.install && copy?.contains(doc.activeElement)) get.focus({ preventScroll: true });
+      for (const [part, on] of [[quiet, shown.text], [copy, shown.install]] as const) {
+        part?.toggleAttribute("data-off", !on);
+        part?.toggleAttribute("inert", !on);
+      }
     },
   };
 }
 
-/** Copies `text`; whether it did. Where the page may not use the clipboard, the older way. */
-async function write(view: Window, text: string): Promise<boolean> {
+/** Copies `text`; whether it did. Where the page may not use the clipboard, the older way, if it is still `wanted` then. */
+async function write(view: Window, text: string, wanted: () => boolean): Promise<boolean> {
   try {
     await view.navigator.clipboard.writeText(text);
     return true;
   } catch {
+    if (!wanted()) return false;
     const doc = view.document;
     const field = doc.createElement("textarea");
     field.value = text;
-    field.style.cssText = "position:fixed;opacity:0";
+    // no keyboard comes up for it, and nothing scrolls to it
+    field.readOnly = true;
+    field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
     const focused = doc.activeElement as HTMLElement | null;
     doc.body.append(field);
     field.select();
