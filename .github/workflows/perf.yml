@@ -2,7 +2,7 @@ name: Perf
 
 # The e2e tests whose titles start with "perf: " (doodl-notes: the idle cost of the animated page, at DPR 1 and 2).
 # They time a page that repaints by itself and flaked on shared runners, so they do not gate pull requests: the PR
-# browser job skips them (they need DOODL_PERF=1) and this job runs them every day instead. A red run here is the
+# end-to-end job skips them (they need DOODL_PERF=1) and this job runs them every day instead. A red run here is the
 # signal (the failed step and its annotation); it opens no issue and sends nothing.
 # Locally: `pnpm --filter @n-uf/doodl-notes test:perf`.
 #
@@ -47,7 +47,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # No build step: the e2e config reads the core from its source, as in the browser job.
+      # No build step: the e2e config reads the core from its source, as in the end-to-end job of ci.yml.
       - name: Install Chromium (headless shell)
         run: pnpm --filter @n-uf/doodl-react exec playwright install --with-deps --only-shell chromium
 
