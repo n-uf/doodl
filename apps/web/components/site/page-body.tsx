@@ -26,13 +26,16 @@ function Faq({ page }: { page: PageContent }) {
   );
 }
 
-function Sections({ sections, notice = false }: { sections: PageSection[]; notice?: boolean }) {
+/** The pages whose lists are lists of articles: shown as cards. */
+const CARD_PAGES: readonly string[] = ["/blog"];
+
+function Sections({ sections, notice = false, cards = false }: { sections: PageSection[]; notice?: boolean; cards?: boolean }) {
   return sections.map((s) => (
     <Fragment key={s.id}>
       {/* the stability notice belongs with the install steps: it sits right above them */}
       {notice && s.id === "install" ? <SiteNotice /> : null}
       <section className="ds-section" aria-labelledby={s.id}>
-        <Md tokens={s.tokens} />
+        <Md tokens={s.tokens} cards={cards} />
       </section>
     </Fragment>
   ));
@@ -74,7 +77,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
         ) : undefined
       }
     >
-      <Sections sections={page.sections} notice={variant === "doc"} />
+      <Sections sections={page.sections} notice={variant === "doc"} cards={CARD_PAGES.includes(page.url)} />
     </Article>
   );
 }
