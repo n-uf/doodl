@@ -269,7 +269,10 @@ export function useExpand(
   return { up, moving, toggle: () => setOpen((o) => !o), open: () => setOpen(true) };
 }
 
-/** While `active`, Escape runs `close` and nothing else (the mark stays selected). */
+/** What is open now and waits for Escape, in the order it was opened. */
+const waiting: object[] = [];
+
+/** While `active`, Escape runs `close` and nothing else (the mark stays selected). What was opened last closes first. */
 export function useEscape(active: boolean, close: () => void): void {
   const latest = useRef(close);
   useEffect(() => {
@@ -277,8 +280,10 @@ export function useEscape(active: boolean, close: () => void): void {
   });
   useEffect(() => {
     if (!active) return;
+    const own = {};
+    waiting.push(own);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || waiting.at(-1) !== own) return;
       // something opened above the text takes Escape first; under the phone view the text is out of sight and takes none
       if (document.querySelector(`#studio[data-pv], ${ABOVE_STUDIO}`)) return;
       e.preventDefault();
@@ -286,7 +291,10 @@ export function useEscape(active: boolean, close: () => void): void {
       latest.current();
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      waiting.splice(waiting.indexOf(own), 1);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [active]);
 }
 
