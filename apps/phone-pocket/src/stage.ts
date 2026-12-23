@@ -339,6 +339,21 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     if (win && sameOrigin(win)) listenIn(win);
   }
   frame.addEventListener("load", onLoad);
+  /**
+   * Tells the browser which page the frame shows at this step of its history. The frame is older than the step when the
+   * phone was put back and taken out again; the step then knows nothing of it, and going back to it from a link followed
+   * in the phone would leave the frame where it is. (The same address over itself: no step is added.)
+   */
+  function noteFrame(): void {
+    const win = frame.contentWindow as (Window & typeof globalThis) | null;
+    if (!win || !frame.hasAttribute("data-ready") || !sameOrigin(win)) return;
+    try {
+      // the browser's own function: a router in the page may have put its own in its place
+      win.History.prototype.replaceState.call(win.history, win.history.state, "");
+    } catch {
+      // the page is on its way out
+    }
+  }
 
   // ── the lock screen ──
   let waited = false;
@@ -465,6 +480,9 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
           unlock();
         });
       }
+      // the site has changed the address by now; or a moment later, if it was still on its way back from the last time
+      noteFrame();
+      flow.later(SETTLED_MS, noteFrame);
       flow.later(still ? 0 : SETTLED_MS, () => stage.setAttribute("data-settled", ""));
     },
 
