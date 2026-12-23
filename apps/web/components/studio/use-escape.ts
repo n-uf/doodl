@@ -16,6 +16,8 @@ export interface EscapeOptions {
   places?: () => readonly (Element | null | undefined)[];
   /** It closes only with the focus in it (Find, which stays open beside the work in the document). */
   focusedOnly?: boolean;
+  /** It stays in sight beside the phone view (the sidebar's list), which has the others under it. */
+  besidePhone?: boolean;
 }
 interface Waiting extends EscapeOptions {
   close: () => void;
@@ -48,7 +50,8 @@ export function waitForEscape(win: Window, close: () => void, options: EscapeOpt
     if (next(win, e) !== own) return;
     // something opened above takes Escape first, but for a field that has the focus; under the phone view these are out
     // of sight and take none
-    if (win.document.querySelector(own.focusedOnly ? "#studio[data-pv]" : `#studio[data-pv], ${ABOVE_STUDIO}`)) return;
+    const above = [...(own.besidePhone ? [] : ["#studio[data-pv]"]), ...(own.focusedOnly ? [] : [ABOVE_STUDIO])].join(", ");
+    if (above && win.document.querySelector(above)) return;
     canvasGesture(win).goesOn(e);
     e.preventDefault();
     e.stopPropagation();
@@ -63,7 +66,7 @@ export function waitForEscape(win: Window, close: () => void, options: EscapeOpt
 }
 
 /** The same while `active`. */
-export function useEscape(active: boolean, close: () => void, { places, focusedOnly }: EscapeOptions = {}): void {
+export function useEscape(active: boolean, close: () => void, { places, focusedOnly, besidePhone }: EscapeOptions = {}): void {
   const latest = useRef({ close, places });
   useEffect(() => {
     latest.current = { close, places };
@@ -72,6 +75,6 @@ export function useEscape(active: boolean, close: () => void, { places, focusedO
   useEffect(() => void canvasGesture(window), []);
   useEffect(() => {
     if (!active) return;
-    return waitForEscape(window, () => latest.current.close(), { places: () => latest.current.places?.() ?? [], focusedOnly });
-  }, [active, focusedOnly]);
+    return waitForEscape(window, () => latest.current.close(), { places: () => latest.current.places?.() ?? [], focusedOnly, besidePhone });
+  }, [active, focusedOnly, besidePhone]);
 }

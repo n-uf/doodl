@@ -9,8 +9,11 @@ export const PHONE_VIEW_PATH = "/phone";
 export const PHONE_VIEW_MIN_WIDTH = 1280;
 export const PHONE_VIEW_QUERY = `(min-width:${PHONE_VIEW_MIN_WIDTH}px)`;
 
-/** What sits above the desktop studio and takes Escape before the phone view does. */
-export const ABOVE_STUDIO = "#pal, #studio.dr, #studio .panel.on";
+/**
+ * What sits above the desktop studio and takes Escape before the phone view does; so does a name being typed in the
+ * sidebar, which stays beside the phone.
+ */
+export const ABOVE_STUDIO = "#pal, #studio.dr, #studio .panel.on, #studio .docs .ni:focus";
 /**
  * The same inside the framed page, which has the phone layout's opened text, the popover of the tools bar and, lying, the
  * strip with a PDF's controls. The small phone's hint stays away from these too.
