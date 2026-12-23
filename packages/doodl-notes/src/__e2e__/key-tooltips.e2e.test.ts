@@ -592,6 +592,8 @@ describe("shortcut keys in the tooltips", () => {
     await page.mouse.move(690, 495, { steps: 8 });
     await page.mouse.move(2000, 2000, { steps: 3 });
     await page.mouse.up();
+    // (The drag can be over before the bar has grown into the adding one, in 200 ms: until then its end is cut off.)
+    await page.waitForFunction(() => document.querySelector("doodl-notes")!.shadowRoot!.querySelector(".dock")!.getAnimations().length === 0);
     const box = await dockBox(page);
     expect(box.right).toBeLessThanOrEqual(700);
     expect(box.bottom).toBeLessThanOrEqual(500);
