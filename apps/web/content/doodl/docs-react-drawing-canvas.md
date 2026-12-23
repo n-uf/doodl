@@ -19,7 +19,7 @@ A React drawing canvas with doodl is the `<Doodl />` component from `@n-uf/doodl
 - `<Doodl width height />` gives you a canvas with nine tool ids, undo and redo, and a ref API (`setTool`, `setStyle`, `undo`, `redo`, `exportJSON`).
 - The drawing is a list of shapes you can select, move, resize and delete, saved as JSON.
 - A mouse, a finger or a pen draws since 26.12.0. Only the primary pointer counts, so a second finger draws nothing.
-- doodl 26.12.0 has no image export; drawings save as JSON.
+- doodl 26.12.1 has no image export; drawings save as JSON.
 - For a plain pen with PNG or SVG export, react-sketch-canvas fits better. The table below has dated facts.
 
 ## A drawing canvas in React
@@ -111,7 +111,7 @@ A (53 words): Yes, since 26.12.0. A finger or a pen draws rectangles, ellipses, 
 A (48 words): Fifty by default. When the limit is reached, the oldest step drops off. `onHistoryChange` reports whether undo and redo are available, so you can enable and disable your buttons. Clearing the canvas and deleting the selected shapes are history steps too, so a mistaken clear can be undone.
 
 **Q: Can I export the drawing as an image?**
-A (47 words): No. doodl 26.12.0 has no image export; drawings save as JSON. That JSON is a list of shapes with coordinates and styles, which doodl loads back onto the canvas. If you need a PNG or SVG file of the drawing, react-sketch-canvas has `exportImage` and `exportSvg` built in.
+A (47 words): No. doodl 26.12.1 has no image export; drawings save as JSON. That JSON is a list of shapes with coordinates and styles, which doodl loads back onto the canvas. If you need a PNG or SVG file of the drawing, react-sketch-canvas has `exportImage` and `exportSvg` built in.
 
 ## CTA
 
