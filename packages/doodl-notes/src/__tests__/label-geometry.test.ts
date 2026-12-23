@@ -29,6 +29,8 @@ describe("where a note's text goes", () => {
     // A mark that begins 10 px left of a small screen: the text begins on the screen, also when it does not fit.
     expect(keepRoom({ x: 0, y: 66 }, mark, text, 400, 12).x).toBe(12);
     expect(keepRoom({ x: 0, y: 66 }, mark, text, 200, 12).x).toBe(12);
+    // A mark (100 px wide) that has gone off to the left takes its text along: it does not stay at the edge.
+    expect(keepRoom({ x: 0, y: 66 }, mark, text, 900, 500).x).toBe(100);
   });
 
   it("is kept within 48 px of the mark's box on every side, whatever its size", () => {

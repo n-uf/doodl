@@ -99,6 +99,8 @@ const EDGE = 2;
 const PIN_ROOM = PIN_RADIUS + EDGE;
 /** Where the tag begins, from the pin's centre. */
 const TAG_LEFT = 14;
+/** How far above or below its usual place the tag goes, clear of the pin. */
+const TAG_STEP = 20;
 /** How far (px) from a pin's centre a finger may land on each side: 40 px in all, less towards another pin that is near. */
 const TAP_REACH = 20;
 /** On a small screen a note picked in the list is brought this far (px) below what covers the window's top, unless it is in view with this much room below it, for its box. */
@@ -145,8 +147,7 @@ interface Entry {
   number: number;
   /** What the note's text is told of the note (see `note-label.ts`). */
   target: LabelTarget;
-  /** Where the mark's top-left is, in the note's space (see `put`), and what can be seen of that space, counted from there: left, top, right, bottom. */
-  at: Point;
+  /** What can be seen of the note's space, counted from the mark's top-left (see `put`): left, top, right, bottom. */
   seen: [number, number, number, number];
   /** Where the badge is shown, from its default corner (px; see `seatOf`). */
   seat: Point;
@@ -508,8 +509,8 @@ export function createNotesLayer(
     const { x, y } = pinned ? pinOffset(entry, scale) : { x: 0, y: entry.rects && !entry.tag.hidden ? PIN_LIFT : 0 };
     if (!small) return { x, y };
     const { seen, bounds } = entry;
-    // (No further than the mark's own box: a mark that is out of sight takes its pin along.)
-    const keep = (n: number, from: number, to: number, size: number): number => clampTo(n, Math.min(from + PIN_ROOM, size), Math.max(to - PIN_ROOM, 0));
+    // (No further than just past the mark's own box: a mark that is out of sight takes its pin along.)
+    const keep = (n: number, from: number, to: number, size: number): number => clampTo(n, Math.min(from, size) + PIN_ROOM, Math.max(to, 0) - PIN_ROOM);
     return { x: keep(x, seen[0], seen[2], bounds.width * scale), y: keep(y, seen[1], seen[3], bounds.height * scale) };
   }
 
@@ -518,20 +519,28 @@ export function createNotesLayer(
     const shown = [...entries.values()].filter((entry) => !entry.element.hidden && !entry.dragging);
     for (const entry of shown) {
       const { x, y } = (entry.seat = seatOf(entry));
-      // On a small screen the tag is at the badge's right, or at its left where that is cut off, or above it where both are.
+      const { seen } = entry;
+      // On a small screen the tag is at the badge's right, or at its left where that is cut off, or above it where both
+      // are (below it, where there is no room above).
       const width = entry.tag.offsetWidth;
-      const [lo, hi] = [entry.seen[0] + EDGE - x, entry.seen[2] - EDGE - width - x];
+      // (A mark that is out of sight takes its tag along, too.)
+      const [lo, hi] = [seen[0] + EDGE - x, Math.max(seen[2], 0) - EDGE - width - x];
       const left = small && TAG_LEFT > hi ? clampTo(-TAG_LEFT - width, lo, hi) : TAG_LEFT;
-      paintPin(entry, x, y, left - TAG_LEFT, left < 0 && left + width > -PIN_RADIUS ? -20 : 0);
+      paintPin(entry, x, y, left - TAG_LEFT, left < 0 && left + width > -PIN_RADIUS ? (y - PIN_RADIUS - TAG_STEP < seen[1] ? TAG_STEP : -TAG_STEP) : 0);
     }
+    // The note's text: right of the mark if there is room to its right (to the end of the page, of the window for a fixed
+    // note, of the box of the scroller the note sits in: it is clipped to that), else below it.
+    // (On a small screen a mark may begin left of the page: its text is still whole.)
+    for (const { note, seen } of shown) labels.place(note.id, seen[2], small ? seen[0] + EDGE : undefined);
     if (!small) return;
     // By touch a badge takes a tap this far from its centre, and no further than halfway to another one, so that no two areas overlap.
-    // (`--tap` is counted from the inside of its 1 px border.)
-    for (const a of shown) {
+    // (`--tap` is counted from the inside of its 1 px border. All as they are in the window now, whatever each is placed in.)
+    const rects = shown.map(({ badge }) => badge.getBoundingClientRect());
+    rects.forEach((a, index) => {
       let reach = TAP_REACH;
-      for (const b of shown) if (a !== b) reach = Math.min(reach, Math.max(Math.abs(a.at.x + a.seat.x - b.at.x - b.seat.x), Math.abs(a.at.y + a.seat.y - b.at.y - b.seat.y)) / 2);
-      a.badge.style.setProperty("--tap", `${PIN_RADIUS - 1 - Math.max(PIN_RADIUS, reach)}px`);
-    }
+      for (const b of rects) if (a !== b) reach = Math.min(reach, Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / 2);
+      shown[index]!.badge.style.setProperty("--tap", `${PIN_RADIUS - 1 - Math.max(PIN_RADIUS, reach)}px`);
+    });
   }
 
   /** Make the badge draggable (see `PinHooks`): within the zone around the mark, on screen; a press that moves under 4 px is a click. */
@@ -588,7 +597,6 @@ export function createNotesLayer(
     const [dx, dy] = offset(entry);
     const [ox, oy] = entry.note.mode === "fixed" ? [0, 0] : [originX, originY];
     const { style } = entry.element;
-    entry.at = { x, y };
     style.left = `${x - ox}px`;
     style.top = `${y - oy}px`;
     // The innermost scroller's visible box (inside its borders and scrollbars), in the note's space, as `clip` wants
@@ -721,10 +729,6 @@ export function createNotesLayer(
       entry.element.hidden = false;
       draw(entry, scale, lost);
       put(entry, x, y);
-      // The note's text: right of the mark if there is room to its right (to the end of the page, of the window for a
-      // fixed note, of the box of the scroller the note sits in: it is clipped to that), else below it.
-      // (On a small screen a mark may begin left of the page: its text is still whole.)
-      labels.place(note.id, entry.seen[2], small ? entry.seen[0] + EDGE : undefined);
     };
     list.forEach((entry, index) => {
       const result = resolved[index];
@@ -848,7 +852,6 @@ export function createNotesLayer(
             born: Date.now(),
             bounds,
             number: index + 1,
-            at: { x: 0, y: 0 },
             seen: [0, 0, 0, 0],
             seat: { x: 0, y: 0 },
             target: {
