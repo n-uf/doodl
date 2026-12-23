@@ -4,7 +4,7 @@
 - main keyword: doodl documentation
 - jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
 - title: doodl documentation: React annotation and drawing guides [56]
-- description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate with shapes and save marks as JSON. For 26.12.0. [147]
+- description: The doodl documentation: install it, draw on a React canvas, highlight text on PDF pages, annotate with shapes and save marks as JSON. For 26.12.1. [147]
 - h1: doodl documentation
 
 ## Intro
