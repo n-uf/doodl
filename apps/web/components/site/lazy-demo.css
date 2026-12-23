@@ -33,15 +33,16 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px;
+  gap: 8px;
+  padding: 8px;
 }
 .ds-lazy-skel i {
   display: block;
   border-radius: 12px;
   background: var(--hover, rgba(28, 26, 30, 0.06));
 }
-.ds-lazy-skel i:first-child { height: 44px; flex: none; }
+/* the toolbar's own height and shape, so the bar is already where it will be */
+.ds-lazy-skel i:first-child { height: 48px; flex: none; border-radius: 24px; }
 .ds-lazy-skel i:last-child { flex: 1; min-height: 0; }
 .ds-lazy-skel span {
   position: absolute;

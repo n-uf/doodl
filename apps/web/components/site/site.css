@@ -777,17 +777,11 @@
   display: none;
 }
 
-/* demo slot: reserves its height, so the page does not jump when the live demo arrives */
+/* demo slot: only the place in the page. The frame and the height, fixed from the first paint so nothing jumps when the
+   live demo arrives, are the demo's own box (lazy-demo.css); a second height here would stick out under it */
 .ds .ds-demo-slot {
   margin: 28px auto 8px;
-  min-height: clamp(340px, 52vw, 460px);
   max-width: 760px;
-  position: relative;
-  border-radius: 18px;
-  overflow: hidden;
-  contain: layout;
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line2);
 }
 
 /* FAQ, call to action, related */
@@ -1370,10 +1364,6 @@
   }
   .ds .ds-art .ds-table :is(th, td):first-child wbr {
     display: inline;
-  }
-  .ds .ds-demo-slot {
-    min-height: 360px;
-    border-radius: 16px;
   }
   .ds .ds-cta {
     padding: 20px 18px 14px;
