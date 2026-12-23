@@ -7,6 +7,12 @@ export function isApple(win: Window): boolean {
   return /Mac|iPhone|iPad/.test(win.navigator.platform);
 }
 
+/** A device with a finger and nothing finer (a phone, a tablet). A laptop with a touch screen has a mouse or a trackpad too, and is not one. */
+export const touchOnly = (win: Window): boolean => win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
+
+/** The window is phone-sized (the style sheet's narrow width), or the device has touch only: what is shown keeps to the little room there is. */
+export const smallScreen = (win: Window): boolean => touchOnly(win) || win.matchMedia?.("(max-width: 600px)").matches === true;
+
 const SYMBOLS: Record<string, string> = { alt: "⌥", option: "⌥", shift: "⇧", ctrl: "⌃", control: "⌃", meta: "⌘", cmd: "⌘", command: "⌘" };
 
 /** A key combination such as "Alt+Shift+D" as a person reads it: `⌥⇧D` on a Mac, as written elsewhere. */
@@ -74,15 +80,20 @@ export function clearOf(doc: Document, box: HTMLElement, rect: DOMRect | undefin
  * Put a floating box (`position: fixed`, already on the page, so its height is known) beside `rect` (viewport px):
  * below it, or above when there is no room, and always inside the window. With no rectangle, or an empty one at the
  * corner (a hidden badge), the box goes in the middle of the upper half of the window instead of the top-left.
+ * `span`: the part of the window's height to keep to (all of it, unless said).
  */
-export function placeNear(doc: Document, box: HTMLElement, rect: { x: number; y: number; width: number; height: number } | undefined, width: number): void {
+export function placeNear(doc: Document, box: HTMLElement, rect: { x: number; y: number; width: number; height: number } | undefined, width: number, span?: Span): void {
   const win = doc.defaultView as Window;
   const vw = doc.documentElement.clientWidth || win.innerWidth;
   const vh = doc.documentElement.clientHeight || win.innerHeight;
   const height = box.offsetHeight;
+  const [from, to] = span ?? [0, vh];
   const at = rect?.width ? rect : { x: (vw - width) / 2, y: vh / 3 - height / 2, width: 0, height: 0 };
   const below = at.y + at.height + GAP;
-  const top = below + height <= vh ? below : at.y - GAP - height;
+  const top = below + height <= to ? below : at.y - GAP - height;
   box.style.left = `${Math.max(GAP, Math.min(vw - width - GAP, at.x))}px`;
-  box.style.top = `${Math.max(GAP, Math.min(vh - height - GAP, top))}px`;
+  box.style.top = `${Math.max(from + GAP, Math.min(to - height - GAP, top))}px`;
 }
+
+/** A part of the window's height: its top and its bottom (viewport px). */
+export type Span = readonly [number, number];

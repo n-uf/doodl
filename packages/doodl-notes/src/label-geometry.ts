@@ -47,10 +47,11 @@ export function defaultSpot(mark: Size, scale: number, room: number): Spot {
  * The place kept from running past the end of the room (the page, the window, or the scroller's visible box: `room` is
  * the space from the mark's left edge to it): a text below its mark that is wider than what is left of the room is
  * moved left until its right edge is at the end, and no further than the zone's left limit. Only the horizontal place
- * changes, and what is stored stays the offset from the default place.
+ * changes, and what is stored stays the offset from the default place. `from`: where the text may begin at the earliest
+ * (a mark that begins left of a small screen's edge).
  */
-export function keepRoom(at: Spot, mark: Size, text: Size, room: number): Spot {
-  const least = zone(mark, text).x[0];
+export function keepRoom(at: Spot, mark: Size, text: Size, room: number, from = -Infinity): Spot {
+  const least = Math.max(from, zone(mark, text).x[0]);
   return { x: Math.max(least, Math.min(at.x, room - text.width)), y: at.y };
 }
 
