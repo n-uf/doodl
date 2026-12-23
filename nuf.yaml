@@ -1,0 +1,62 @@
+# Settings for nuf (the agent-burst tool), which runs this repository's checks on a rented Linux machine. The sets mirror
+# the three jobs of .github/workflows/ci.yml; keep the two in step.
+#
+# `runtime` names what the runner brings: Node, pnpm and Chromium's headless shell (the one the lockfile's Playwright
+# drives, found through PLAYWRIGHT_BROWSERS_PATH), so no step installs a tool and `env` sets no HOME or PATH. The full
+# Chromium is not there, and DOODL_CHROMIUM stays unset. No step installs system libraries or fonts: the browser sets
+# rely on what the runner's Ubuntu 24.04 image already has. Every dependency is public on npmjs.org, so there is no
+# `packages` block. Every set runs on fixtures and local servers only and needs no secrets.
+#
+# `runtime`, `ceilings` and `base_branch` are read from the base branch's copy of this file, so a change to them takes
+# effect once it has landed there.
+#
+# Check sets a request can name:
+#   - `verify`: the `verify` job: lint, package build, the doodl-notes site, typecheck and the test suite.
+#   - `browser`: the five `test:browser` suites of the `browser` job.
+#   - `e2e-1`, `e2e-2`: the `e2e` job, split in two halves that can run side by side (one half each of the doodl-notes
+#     suite; the second also runs the doodl-notes-demo test).
+# The timing tests ("perf: ", perf.yml) are not here: they flake on shared machines.
+# In each set the step timeouts add up to 19 minutes or less.
+version: 1
+
+base_branch: develop
+
+ceilings: { total: 19m }
+
+runtime:
+  node: "22.23.5"
+  pnpm: "10.12.1"
+  playwright_shell: true
+
+env:
+  CI: "1"
+  pnpm_config_manage_package_manager_versions: "false"
+
+checks:
+  verify:
+    - { name: install, run: [pnpm, install, --frozen-lockfile], timeout: 2m, proving: false }
+    - { name: lint-packages, run: [pnpm, --filter, "./packages/*", lint], timeout: 2m, proving: true }
+    - { name: lint-scripts, run: [pnpm, exec, eslint, scripts, eslint.config.mjs, --max-warnings, "0"], timeout: 1m, proving: true }
+    - { name: build-packages, run: [pnpm, build:packages], timeout: 2m, proving: true }
+    - { name: site-lint, run: [pnpm, --filter, doodl-notes-site, lint], timeout: 1m, proving: true }
+    - { name: site-test, run: [pnpm, --filter, doodl-notes-site, test], timeout: 1m, proving: true }
+    - { name: site-build, run: [pnpm, --filter, doodl-notes-site, build], timeout: 2m, proving: true }
+    - { name: typecheck, run: [pnpm, typecheck], timeout: 2m, proving: true }
+    - { name: test, run: [pnpm, test], timeout: 6m, proving: true }
+
+  browser:
+    - install
+    - { name: browser-doodl-react, run: [pnpm, --filter, "@n-uf/doodl-react", "test:browser"], timeout: 5m, proving: true }
+    - { name: browser-doodl-react-pdf, run: [pnpm, --filter, "@n-uf/doodl-react-pdf", "test:browser"], timeout: 6m, proving: true }
+    - { name: browser-doodl-go, run: [pnpm, --filter, "@n-uf/doodl-go", "test:browser"], timeout: 2m, proving: true }
+    - { name: browser-doodl-notes, run: [pnpm, --filter, "@n-uf/doodl-notes", "test:browser"], timeout: 2m, proving: true }
+    - { name: browser-doodl-notes-live, run: [pnpm, --filter, "@n-uf/doodl-notes-live", "test:browser"], timeout: 2m, proving: true }
+
+  e2e-1:
+    - install
+    - { name: e2e-doodl-notes-1, run: [pnpm, --filter, "@n-uf/doodl-notes", "test:e2e", "--shard=1/2"], timeout: 17m, proving: true }
+
+  e2e-2:
+    - install
+    - { name: e2e-doodl-notes-2, run: [pnpm, --filter, "@n-uf/doodl-notes", "test:e2e", "--shard=2/2"], timeout: 15m, proving: true }
+    - { name: e2e-doodl-notes-demo, run: [pnpm, --filter, "@n-uf/doodl-notes-demo", "test:e2e"], timeout: 2m, proving: true }
