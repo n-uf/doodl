@@ -9,7 +9,7 @@
  * says, at the canvas's own resolution.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { flushSync } from "react-dom";

@@ -7,7 +7,7 @@
  * follows an update, not one render later.
  */
 
-import { page as browserPage } from "@vitest/browser/context";
+import { page as browserPage } from "vitest/browser";
 import type { DrawShape } from "@n-uf/doodl";
 import { createRectShape } from "@n-uf/doodl";
 import React from "react";

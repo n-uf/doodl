@@ -3,7 +3,7 @@
  * drives Chromium through Playwright), written against `MultiPageHarness` only.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import type { MultiPageHarness, PageNumber } from "./adapter";
 
 export interface Point {

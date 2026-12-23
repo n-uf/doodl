@@ -1,4 +1,4 @@
-import type {} from "@vitest/browser/providers/playwright";
+import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -15,9 +15,9 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: "playwright",
       // (The frames of one page connect to each other by their own addresses, not by names a network has to resolve.)
-      instances: [{ browser: "chromium", launch: { args: ["--disable-features=WebRtcHideLocalIpsWithMdns"] } }],
+      provider: playwright({ launchOptions: { args: ["--disable-features=WebRtcHideLocalIpsWithMdns"] } }),
+      instances: [{ browser: "chromium" }],
       viewport: { width: 800, height: 900 },
       screenshotFailures: false,
     },

@@ -14,7 +14,7 @@
  *   an inline literal.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createDoodl,
   createTextShape,

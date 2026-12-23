@@ -9,7 +9,7 @@
  * `shapes`, `onShapesChange` written back to host state).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createRectShape,
   registerBuiltinShapes,

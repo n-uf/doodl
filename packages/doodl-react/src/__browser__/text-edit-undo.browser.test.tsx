@@ -6,7 +6,7 @@
  * lengthened text is still held to the page.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createRectShape,
   createTextShape,
