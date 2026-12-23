@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { afterDelete, stepMark } from "./mark-nav";
-import { phoneRows, wordsLabel } from "./mark-text";
+import { phoneRows, pressToggle, wordsLabel, type PanelView } from "./mark-text";
 import { CopyButton, cx, TITLE, useEndRoom, useLift } from "./mark-text-views";
 import { GROUP_ICONS } from "./shapes-explorer";
 import { revealScroll } from "./sidebar-split";
@@ -48,7 +48,9 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
   const lister = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const [listing, setListing] = useState(false);
-  const { up, toggle } = useExpand(api.showText && mark.hasMark, opener, {
+  // what the show / hide button hid, for its next press
+  const hidden = useRef<PanelView | null>(null);
+  const { up, toggle, open } = useExpand(api.showText && mark.hasMark, opener, {
     inside: row,
     // Escape closes the list first, then the text
     first: () => {
@@ -138,6 +140,14 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
   };
   const openLabel = up ? "Show one line" : "Show the whole text";
   const listLabel = "All marks";
+  const showOrHide = () => {
+    const next = pressToggle(api.showText, { open: up, list }, hidden.current, mark.hasText);
+    hidden.current = next.hidden;
+    asked.current = 0;
+    api.setShowText(next.showText);
+    if (next.open) open();
+    setListing(next.list);
+  };
 
   return (
     <>
@@ -261,7 +271,7 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
           title={TITLE}
           aria-pressed={api.showText}
           disabled={!rows.toggle}
-          onClick={() => api.setShowText(!api.showText)}
+          onClick={showOrHide}
         >
           <Icon name="textframe" />
         </button>
