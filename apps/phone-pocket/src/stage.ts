@@ -346,7 +346,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
    */
   function noteFrame(): void {
     const win = frame.contentWindow as (Window & typeof globalThis) | null;
-    if (!win || !frame.hasAttribute("data-ready") || !sameOrigin(win)) return;
+    if (!on || !win || !frame.hasAttribute("data-ready") || !sameOrigin(win)) return;
     try {
       // the browser's own function: a router in the page may have put its own in its place
       win.History.prototype.replaceState.call(win.history, win.history.state, "");
@@ -354,6 +354,12 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       // the page is on its way out
     }
   }
+  /**
+   * The page went a step: taken out again before the way back had ended, the phone gets its own step only now. The site
+   * makes it as it hears of this too, so a turn later it is there, whoever heard first.
+   */
+  const onStep = () => flow.later(0, noteFrame);
+  view.addEventListener("popstate", onStep);
 
   // ── the lock screen ──
   let waited = false;
@@ -362,7 +368,10 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     stage.setAttribute("data-unlocked", "");
     play("open");
   }
-  const ready = new MutationObserver(unlock);
+  const ready = new MutationObserver(() => {
+    noteFrame();
+    unlock();
+  });
   ready.observe(frame, { attributes: true, attributeFilter: ["data-ready"] });
   lock.addEventListener("click", () => {
     waited = true;
@@ -480,9 +489,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
           unlock();
         });
       }
-      // the site has changed the address by now; or a moment later, if it was still on its way back from the last time
+      // the site has changed the address by now, unless it is still on its way back from the last time (`onStep`)
       noteFrame();
-      flow.later(SETTLED_MS, noteFrame);
       flow.later(still ? 0 : SETTLED_MS, () => stage.setAttribute("data-settled", ""));
     },
 
@@ -522,6 +530,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       resized.disconnect();
       ready.disconnect();
       frame.removeEventListener("load", onLoad);
+      view.removeEventListener("popstate", onStep);
       teaser?.reset();
       letGo();
       land();
