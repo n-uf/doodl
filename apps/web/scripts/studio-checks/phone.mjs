@@ -339,69 +339,148 @@ async function finger(run) {
 }
 
 /**
- * Escape in the middle of a drag ends the drag and nothing else, wherever the focus was before it, and so it does in a
- * press that has not moved, with the focus in the phone; the next one is for what is open in the phone, and the last for
- * the phone.
+ * Escape while the finger is down gives up its press, moved or not, and does nothing else, wherever the focus was; the
+ * lift afterwards is no click. The next one is for what is open in the phone, one thing at a time, and the last for the
+ * phone.
  */
-async function escapeInDrag(run) {
+async function escapeInPress(run) {
   const { ok } = run;
   const { page, errors, close } = await visit(run, 1440, 900);
-  await page.locator(SMALL).click();
-  await has(page, `${STAGE}[data-unlocked]`, LOADED);
-  await page.waitForTimeout(1500);
+  const takeOut = async () => {
+    await page.locator(SMALL).click();
+    await has(page, `${STAGE}[data-unlocked]`, LOADED);
+    await page.waitForTimeout(1500);
+  };
+  await takeOut();
   const { frame, point, press, drag } = await framedFinger(page);
   const isOut = async () => (await page.locator(`${STAGE}[data-on]`).count()) === 1;
-  const read = () => frame.evaluate(() => ({ top: document.querySelector("#desk").scrollTop, marks: document.querySelector("#count").textContent, list: !!document.querySelector("#mlistall[aria-pressed=true]") }));
+  await frame.evaluate(() => {
+    window.__clicks = 0;
+    document.addEventListener("click", (e) => (window.__clicks += e.isTrusted ? 1 : 0), true);
+  });
+  const read = () =>
+    frame.evaluate(() => ({
+      top: document.querySelector("#desk").scrollTop,
+      marks: Number(document.querySelector("#count").textContent),
+      list: !!document.querySelector("#mlistall[aria-pressed=true]"),
+      text: !!document.querySelector("#mfull.up"),
+      clicks: window.__clicks,
+    }));
   // (chosen by script: a click in the phone would take the focus into it)
   const tool = (name) => frame.locator("#tray").getByRole("button", { name }).first().evaluate((b) => b.click());
-  /** Drags, presses Escape, drags on and lets go. */
-  const interrupted = async (from, to, on) => {
-    await press([from, to]);
+  const toTop = () => frame.evaluate(() => (document.querySelector("#desk").scrollTop = 0));
+  /** Presses and moves through the points, presses Escape, moves on and lets go. `during` is asked before the key. */
+  const interrupted = async (points, on, during) => {
     const before = await read();
+    await press(points);
+    await page.waitForTimeout(100);
+    const under = { ...(await read()), ...(await during?.()) };
     await page.keyboard.press("Escape");
     await page.waitForTimeout(100);
     await page.mouse.move(...point(...on), { steps: 4 });
     await page.waitForTimeout(100);
-    const after = await read();
     await page.mouse.up();
     await page.waitForTimeout(600);
-    return { before, after, rests: await read() };
+    return { before, under, rests: await read(), out: await isOut() };
+  };
+  const told = (s) => JSON.stringify(s);
+  /** After one that put the phone away, and so has failed: the next part needs it. */
+  const again = async () => {
+    if (!(await isOut())) await takeOut();
   };
 
-  for (const [what, name] of [["scrolls", /^select/i], ["draws", /^rectangle/i]]) {
-    await tool(name);
-    await page.locator(SMALL).focus();
-    const s = await interrupted([190, 520], [190, 400], [190, 260]);
-    ok(`Escape in a drag that ${what}, the focus outside: the drag ends`, s.after.top === s.before.top && s.rests.top === s.before.top && s.rests.marks === "0", JSON.stringify(s));
-    ok(`Escape in a drag that ${what}, the focus outside: the phone stays`, await isOut());
-  }
+  await tool(/^select/i);
+  await page.locator(SMALL).focus();
+  let s = await interrupted([[190, 520], [190, 400]], [190, 260]);
+  ok("Escape in a drag that scrolls, the focus outside: it had begun to scroll", s.under.top > 50, told(s));
+  ok("Escape in a drag that scrolls, the focus outside: it ends there, and the phone stays", s.rests.top === s.under.top && s.out, told(s));
+  await again();
 
-  // With the list of marks open, over the page.
-  await frame.evaluate(() => (document.querySelector("#desk").scrollTop = 0));
-  await drag([[60, 420], [170, 220]]);
+  // A mark under way is seen on the page only: here its left edge, far from the fingertip.
+  await toTop();
+  await tool(/^rectangle/i);
+  await page.locator(SMALL).focus();
+  const aside = async () => {
+    await page.mouse.move(...point(330, 560));
+    await page.waitForTimeout(400);
+  };
+  const [x, y] = point(66, 330);
+  const [right, bottom] = point(96, 390);
+  const edge = () => page.screenshot({ clip: { x, y, width: right - x, height: bottom - y } });
+  await aside();
+  const blank = await edge();
+  s = await interrupted([[80, 300], [220, 420]], [240, 440], async () => ({ drawing: !(await edge()).equals(blank) }));
+  ok("Escape in a drag that draws, the focus outside: a mark was under way", s.under.drawing, told(s));
+  await aside();
+  ok("Escape in a drag that draws, the focus outside: it is gone, and the phone stays", s.rests.marks === 0 && (await edge()).equals(blank) && s.out, told(s));
+  await again();
+
+  // Less than the way at which a press becomes a drag: the canvas draws already.
+  const short = [[100, 300], [110, 310]];
+  await page.locator(SMALL).focus();
+  s = await interrupted(short, short[1]);
+  ok("Escape in a mark of 10 px, the focus outside: no mark, and the phone stays", s.rests.marks === 0 && s.out, told(s));
+  await again();
+  const marks = (await read()).marks;
+  await drag(short, 80);
+  await page.waitForTimeout(400);
+  ok("without Escape the same one is a mark", (await read()).marks === marks + 1);
+
+  await tool(/^select/i);
+  await page.locator(SMALL).focus();
+  s = await interrupted([[190, 400]], [190, 400]);
+  ok("Escape in a press that has not moved, the focus outside: the phone stays, and it is no click", s.out && s.rests.clicks === s.before.clicks, told(s));
+  await again();
+
+  // With the text of a mark open, and the list of all marks in its place.
+  await toTop();
+  await tool(/^rectangle/i);
+  await drag([[60, 420], [170, 220]], 80);
   await page.waitForTimeout(500);
-  await frame.locator(".mtgl").click();
-  await page.waitForTimeout(500);
-  await frame.locator("#mlistall").click();
-  await page.waitForTimeout(600);
-  const list = await frame.evaluate(() => {
+  const openList = async () => {
+    if (!(await read()).text) await frame.locator(".mtgl").click();
+    await page.waitForTimeout(500);
+    if (!(await read()).list) await frame.locator("#mlistall").click();
+    await page.waitForTimeout(600);
+  };
+  const row = () =>
+    frame.evaluate(() => {
+      const r = document.querySelector(".mall li").getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    });
+  await openList();
+  let at = await row();
+  s = await interrupted([at, [at[0], at[1] - 30]], [at[0], at[1] - 60]);
+  ok("Escape in a drag over the open list: list, text and phone stay", s.before.list && s.rests.list && s.rests.text && s.out, told(s));
+  await again();
+  await openList();
+  at = await frame.evaluate(() => {
     const r = document.querySelector(".mall").closest(".mfull-scroll").getBoundingClientRect();
     return [r.x + r.width / 2, r.y + r.height / 2];
   });
-  const s = await interrupted(list, [list[0], list[1] - 30], [list[0], list[1] - 60]);
-  ok("Escape in a drag over the open list: the list and the phone stay", s.before.list && s.rests.list && (await isOut()), JSON.stringify(s));
-  const still = await interrupted(list, list, list);
-  ok("Escape in a press on the open list that has not moved: the list and the phone stay", still.before.list && still.rests.list && (await isOut()), JSON.stringify(still));
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(500);
-  ok("the next Escape closes the list, not the phone", !(await read()).list && (await isOut()));
-  // (the text it opened from is closed first)
-  for (let i = 0; i < 2 && (await isOut()); i++) {
+  s = await interrupted([at], at);
+  ok("Escape in a press on the open list that has not moved: list, text and phone stay", s.before.list && s.rests.list && s.rests.text && s.out, told(s));
+  await again();
+  await openList();
+  at = await row();
+  s = await interrupted([at], at);
+  ok("Escape in a press on a row of it: they stay, and the row is not chosen", s.before.list && s.rests.list && s.rests.text && s.out && s.rests.clicks === s.before.clicks, told(s));
+  await again();
+  await openList();
+
+  const next = async () => {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(700);
-  }
-  ok("then Escape puts the phone back", await isBack(page));
-  ok("Escape in a drag: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
+    const { list, text: words } = await read();
+    return { list, words, out: await isOut() };
+  };
+  let left = await next();
+  ok("the next Escape closes the list only", !left.list && left.words && left.out, told(left));
+  left = await next();
+  ok("the one after it the text only", !left.words && left.out, told(left));
+  await page.keyboard.press("Escape");
+  ok("and the last puts the phone back", await isBack(page));
+  ok("Escape while the finger is down: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   await close();
 }
 
@@ -592,7 +671,7 @@ export default async function phone(run) {
   for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await run.scene(() => place(run, width, height));
   await run.scene(() => ride(run, 1440, 900, "light"));
   await run.scene(() => ride(run, 1280, 640, "dark"));
-  for (const part of [finger, escapeInDrag, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
+  for (const part of [finger, escapeInPress, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
   for (const hasty of [false, true]) await run.scene(() => backInside(run, hasty));
   for (const pdf of [false, true]) await run.scene(() => lowWindow(run, pdf));
 }

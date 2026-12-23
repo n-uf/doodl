@@ -11,7 +11,8 @@
 // on a wrong command line. Every picture goes to the output folder; with --failed-only a few of the failed checks do, and none when all passed
 // (pictures.mjs). It uses Playwright's own headless Chromium (PLAYWRIGHT_BROWSERS_PATH where set); DOODL_CHROMIUM names
 // another browser to use. DOODL_ENGINE=webkit or firefox runs in that engine of Playwright's instead: `tools` is written for
-// all three, the others count on Chromium. scripts/nuf-studio.sh starts the server and runs it.
+// all three, the others count on Chromium. With DOODL_FINGER=off `tools` has to fail (see there). scripts/nuf-studio.sh
+// starts the server and runs it.
 
 import * as playwright from "playwright-core";
 import landscape from "./landscape.mjs";
