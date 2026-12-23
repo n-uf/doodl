@@ -3,12 +3,20 @@
  * device preset (@n-uf/phone-sim), and `scale` fits it into the room there is.
  */
 
-import { resolvePhoneGeometry, type PhoneOrientation } from "@n-uf/phone-sim";
+import { DEVICE_PRESETS, defineDevicePreset, resolvePhoneGeometry, type DevicePreset, type PhoneGeometry } from "@n-uf/phone-sim";
 
 export type PhoneModel = "iphone" | "android";
-export type Turn = PhoneOrientation;
+export type Turn = "portrait" | "landscape";
 export const PHONES: readonly PhoneModel[] = ["iphone", "android"];
 export const TURNS: readonly Turn[] = ["portrait", "landscape"];
+
+/**
+ * The library's phones, but lying as the framed pages are laid out for: with a status bar, and a margin at the cutout's
+ * side only. A preset that says nothing of `landscape` lies like that.
+ */
+const lying = ({ landscape: _, ...preset }: DevicePreset): DevicePreset => defineDevicePreset(preset);
+export const PRESETS: Readonly<Record<PhoneModel, DevicePreset>> = { iphone: lying(DEVICE_PRESETS.iphone), android: lying(DEVICE_PRESETS.android) };
+export const phoneGeometry = (model: PhoneModel, turn: Turn): PhoneGeometry => resolvePhoneGeometry(PRESETS[model], { orientation: turn });
 
 export interface Size {
   w: number;
@@ -27,7 +35,7 @@ export const GAP = 28;
 export const CLEAR = 8;
 
 export function phoneSize(model: PhoneModel, turn: Turn): Size {
-  const g = resolvePhoneGeometry(model, { orientation: turn });
+  const g = phoneGeometry(model, turn);
   return { w: g.width, h: g.height };
 }
 
@@ -246,7 +254,7 @@ const LYING = { wider: 2, least: 26, more: 20, ends: 20 };
  * of the line it says (px), or null while it says nothing.
  */
 export function islandBox(model: PhoneModel, turn: Turn, words: number | null): Box & { radius: number } {
-  const g = resolvePhoneGeometry(model, { orientation: turn });
+  const g = phoneGeometry(model, turn);
   const c = g.cutout;
   if (words === null && c) return { x: c.left + g.bezelWidth, y: c.top + g.bezelWidth, w: c.width, h: c.height, radius: c.radius };
   if (turn === "portrait" || !c) return { x: (g.width - SPEAKING.w) / 2, y: SPEAKING.top + g.bezelWidth, w: SPEAKING.w, h: SPEAKING.h, radius: SPEAKING.h / 2 };
