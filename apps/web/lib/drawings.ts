@@ -216,13 +216,13 @@ function backUp(to: StudioStorage, damaged: string): () => void {
  * Reads the store, lets `edit` change it and writes it back. A damaged store is refused, or, with `replaceDamaged`,
  * backed up and started afresh.
  */
-function change(storage: GetStorage, edit: (store: Store) => Store | WriteProblem, replaceDamaged = false): Written {
+function change(storage: GetStorage, edit: (store: Store, damaged: boolean) => Store | WriteProblem, replaceDamaged = false): Written {
   try {
     const to = storage();
     const text = to.getItem(DRAWINGS_KEY);
     const store = parseStore(text);
     if (!store && !replaceDamaged) return failed("damaged");
-    const next = edit(store ?? EMPTY);
+    const next = edit(store ?? EMPTY, !store);
     if (typeof next === "string") return failed(next);
     const undoBackUp = store ? null : backUp(to, text!);
     try {
@@ -256,8 +256,8 @@ export function createDrawing(
   let damagedKept = false;
   const written = change(
     storage,
-    (store) => {
-      damagedKept = store === EMPTY && storage().getItem(DRAWINGS_KEY) !== null;
+    (store, damaged) => {
+      damagedKept = damaged;
       return { ...store, drawings: [...store.drawings, { id, name, ...content({ document, shapes }), ...times }] };
     },
     true,
