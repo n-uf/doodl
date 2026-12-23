@@ -284,11 +284,51 @@ async function contentsRow({ browser, url, picture, ok }) {
   await page.close();
 }
 
+/** Escape in Find closes Find, whatever is open behind it; elsewhere it closes that, and Find stays. */
+async function escapeInFind({ browser, url, picture, ok }) {
+  const context = await themedContext(browser, "light", { viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForTimeout(900);
+  await openPdf(page);
+  await page.keyboard.press("r");
+  const opened = () => page.evaluate(() => ["#findhost .fb", "#bar.open"].filter((s) => document.querySelector(s)).join(" "));
+  const press = async (key) => {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(400);
+    return opened();
+  };
+  const style = async () => {
+    await page.locator("#schip").click();
+    await page.waitForTimeout(400);
+    return opened();
+  };
+
+  const over = [await style(), await press("ControlOrMeta+f")];
+  await picture(page, "find-over-style");
+  over.push(await press("Escape"), await press("Escape"));
+  ok("Escape in Find leaves the popover opened before it", over.join(" | ") === "#bar.open | #findhost .fb #bar.open | #bar.open | ", over.join(" | "));
+
+  // the popover opened after it, first with the focus on its button, then back in Find
+  const under = [await press("ControlOrMeta+f"), await style(), await press("Escape"), await style()];
+  await page.locator("#findhost input").focus();
+  under.push(await press("Escape"), await press("Escape"));
+  ok(
+    "Escape beside Find closes the popover, and in Find closes Find",
+    under.join(" | ") === "#findhost .fb | #findhost .fb #bar.open | #findhost .fb | #findhost .fb #bar.open | #bar.open | ",
+    under.join(" | "),
+  );
+  ok("Escape in Find: no page errors", errors.length === 0, errors[0]);
+  await context.close();
+}
+
 export default async function markText(run) {
   for (const theme of ["light", "dark"]) {
     for (const [width, height] of [[1440, 900], [1280, 640], [820, 1100]]) await run.scene(() => desktop(run, theme, width, height));
     for (const width of [390, 360, 320]) await run.scene(() => phone(run, theme, width));
   }
   await run.scene(() => pdfInLowWindow(run));
+  await run.scene(() => escapeInFind(run));
   await run.scene(() => contentsRow(run));
 }
