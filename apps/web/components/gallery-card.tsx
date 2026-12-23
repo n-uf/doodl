@@ -39,8 +39,9 @@ export function GalleryCard({
         <p className="text-[10px] text-zinc-600">
           {drawing.unreadable
             ? "Can’t be read"
-            : `${drawing.shapes.length} shape${drawing.shapes.length !== 1 ? "s" : ""}`}{" "}
-          • {formatDate(drawing.updatedAt)}
+            : `${drawing.shapes.length} shape${drawing.shapes.length !== 1 ? "s" : ""}`}
+          {/* 0: the record has no date */}
+          {drawing.updatedAt > 0 && ` • ${formatDate(drawing.updatedAt)}`}
         </p>
       </div>
 
