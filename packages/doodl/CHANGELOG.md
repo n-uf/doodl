@@ -4,7 +4,7 @@
 
 - Change: freehand strokes are now clicked along the curve you see. The click was tested against straight lines from point to point, so where the points are far apart a click on the stroke could miss, and one beside it could hit. A stroke with `pathMode: "linear"` is clicked as before.
 - Change: `hitTestFreehandStroke`, if you call it yourself, follows that curve too. For a path drawn with straight lines pass `"linear"` as its new last argument, `pathMode`; left out, the path counts as smooth, as on a shape.
-- Fix: the text marker and its eraser work on large type in a PDF: a title, or ordinary text on a page zoomed in. A line whose letters reach more than 2 px over their PDF.js span (type of about 30 px and more on the screen, less where the browser's fallback font has tall letters) was left out of the mark, unless a line close above it covered for it. In a drag over several lines it could be marked, but less high than its letters.
+- Fix: the text marker and its eraser work on large type in a PDF: a title, or ordinary text on a page zoomed in. A line whose letters reach more than 2 px over their PDF.js span (type of about 30 px and more on the screen, less where the browser's fallback font has tall letters) was left out of the mark, unless a line close above it covered for it. In a drag over several lines it could be marked, but less high than its letters. If your tests make a mark in jsdom with `Range.prototype.getClientRects` mocked, mock `Range.prototype.getBoundingClientRect` too.
 - Fix: a drag with the text marker that marks nothing no longer leaves the browser's own selection on the text (unless `clearNativeSelection` is `false`).
 
 ## 26.12.0 — 2026-12-14
