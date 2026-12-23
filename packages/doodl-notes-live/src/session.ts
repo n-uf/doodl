@@ -898,8 +898,9 @@ export function setupLive(host: AddonHost, connect: Connect, privacy: string): (
       room.send({ v: 1, bye: true } satisfies Message);
       window.setTimeout(() => room.leave(), 200);
     } else room?.leave();
-    panel?.close();
+    // (The button first: in a narrow window it goes into the menu now, and the focus must not go back to it from the panel.)
     show();
+    panel?.close();
   }
   function leave(): void {
     close();
