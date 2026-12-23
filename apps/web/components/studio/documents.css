@@ -33,7 +33,7 @@
 /* a document */
 .dl .docs .dc>.o{gap:11px;padding:0 46px 0 10px}
 .dl .docs .dc.kids>.o{padding-right:52px}
-.dl .docs .dc.own.kids>.o{padding-right:104px}
+.dl .docs .dc:is(.own,.gone).kids>.o{padding-right:104px}
 .dl .docs .dc .i{position:relative;flex:none}
 .dl .docs .dc.gone .i path{stroke-dasharray:2.2 2.6}
 /* it has marks that are in no drawing */
@@ -55,6 +55,8 @@
 /* a drawing: its picture, its name and when it was last changed */
 .dl .docs .dw,.dl .docs .dmo{margin-left:28px}
 .dl .docs .dw>.o{gap:9px;padding:0 54px 0 10px;font-size:13px}
+/* ("not saved", "Dec 2025") */
+.dl .docs .dw.wide>.o{padding-right:72px}
 .dl .docs .th{flex:none;width:30px;height:22px;border-radius:4px;background:#fbf7fb;color:#2f6df6;overflow:hidden;transition:opacity .2s}
 .dl .docs .th svg{width:30px;height:22px}
 .dl .docs .gone .th{opacity:.72}

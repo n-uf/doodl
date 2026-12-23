@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // The Documents list with the real store of drawings; the rest of the studio is played by `Page`.
-import { act, createElement as h, useState } from "react";
+import { act, createElement as h, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioProvider, useStudio } from "@/components/providers";
 import { DRAWINGS_KEY, type DrawingDocument } from "@/lib/drawings";
 import { Documents } from "./documents";
+import { MobileTop } from "./doc-header";
 import type { StudioApi } from "./types";
+import { usePhoneView, type PhoneView } from "./use-phone-view";
 
 const LEASE: DrawingDocument = { kind: "file", name: "lease.pdf", fingerprint: "1" };
 const record = (id: string, document: DrawingDocument = { kind: "web" }) => ({ id, name: id, version: 2, document, shapes: [], createdAt: 1, updatedAt: 1 });
@@ -15,11 +17,15 @@ const stored = (): string[] => JSON.parse(localStorage.getItem(DRAWINGS_KEY)!).d
 
 let root: Root;
 let api: StudioApi;
-const calls = { picker: vi.fn(), openDrawing: vi.fn(), openDoc: vi.fn(), setDrawer: vi.fn() };
+const calls = { picker: vi.fn(), openDrawing: vi.fn(), openDoc: vi.fn(), setDrawer: vi.fn(), toast: vi.fn() };
+
+let phone: PhoneView;
 
 /** What the studio does for the list. */
-function Page({ pdfs, unsaved }: { pdfs: string[]; unsaved: string[] }) {
+function Page({ pdfs, unsaved, failing }: { pdfs: string[]; unsaved: string[]; failing: string[] }) {
   const { renameDrawing, deleteDrawing, restoreDrawing } = useStudio();
+  const smallPhone = useRef<HTMLAnchorElement>(null);
+  phone = usePhoneView(smallPhone);
   const [naming, setNaming] = useState<StudioApi["naming"]>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [open, setOpen] = useState(pdfs);
@@ -31,7 +37,8 @@ function Page({ pdfs, unsaved }: { pdfs: string[]; unsaved: string[] }) {
     naming,
     setNaming,
     unsavedKeys: new Set(unsaved),
-    failingIds: new Set<string>(),
+    failingIds: new Set(failing),
+    toast: calls.toast,
     textScale: 1,
     setDrawer: calls.setDrawer,
     openDoc: calls.openDoc,
@@ -43,12 +50,17 @@ function Page({ pdfs, unsaved }: { pdfs: string[]; unsaved: string[] }) {
     renameDrawing,
     deleteDrawing: (id: string) => {
       const gone = deleteDrawing(id);
-      return gone.ok ? { id, deleted: gone.deleted, openOn: null } : null;
+      return gone.ok ? { id, deleted: gone.deleted, closedOn: [] } : null;
     },
     restoreDrawing: ({ deleted }: { deleted: Parameters<typeof restoreDrawing>[0] }) => restoreDrawing(deleted).ok,
     pdf: { openPicker: calls.picker },
   } as unknown as StudioApi;
-  return h("section", { id: "studio" }, h("aside", { className: "sb" }, h(Documents, { api }), h("div", { className: "sbsplit" })));
+  return h(
+    "section",
+    { id: "studio", "data-pv": phone.on ? "" : undefined },
+    h("a", { ref: smallPhone, href: "/phone" }),
+    h("aside", { className: "sb" }, h(Documents, { api }), h("div", { className: "sbsplit" })),
+  );
 }
 
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)!;
@@ -68,9 +80,9 @@ const rename = async (id: string, to: string) => {
 };
 const remove = (id: string) => press(row(id).querySelector('[title="Delete"]')!);
 
-async function start({ pdfs = [] as string[], unsaved = [] as string[] } = {}) {
+async function start({ pdfs = [] as string[], unsaved = [] as string[], failing = [] as string[] } = {}) {
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root.render(h(StudioProvider, null, h(Page, { pdfs, unsaved }))));
+  await act(async () => root.render(h(StudioProvider, null, h(Page, { pdfs, unsaved, failing }))));
 }
 
 beforeEach(() => {
@@ -122,6 +134,34 @@ describe("the list", () => {
   it("says which document has unsaved marks", async () => {
     await start({ unsaved: ["web"] });
     expect($(".dc.loose .o").getAttribute("aria-label")).toBe("doodl.n-uf.com, unsaved marks");
+  });
+
+  it("says to who cannot see it that a PDF is not open, and that a drawing is not saved", async () => {
+    store(record("l", LEASE), record("a"));
+    await start({ failing: ["a"] });
+    expect($(".dc.gone .o").getAttribute("aria-label")).toBe("lease.pdf, not open");
+    expect(row("a").querySelector(".o")!.textContent).toBe("a, not saved");
+    // what is not in sight is not in the way of the Tab key
+    const tabs = [...document.querySelectorAll<HTMLElement>("#docs :is(button, input)")].filter((el) => el.tabIndex === 0);
+    expect(tabs.map((el) => el.getAttribute("aria-label") ?? el.textContent)).toEqual([
+      "doodl.n-uf.com", "1 saved drawing of doodl.n-uf.com", "a, not saved", "Rename a", "Delete a", "lease.pdf, not open", "1 saved drawing of lease.pdf", "Open PDF…",
+    ]);
+  });
+
+  it("does not ask for a file for a sample that is no longer on the site", async () => {
+    store(record("s", { kind: "sample", id: "retired" }));
+    await start();
+    await press($(".dc.gone .o"));
+    expect([calls.picker.mock.calls.length, calls.toast.mock.calls]).toEqual([0, [["This document is no longer on this site"]]]);
+  });
+
+  it("the phone's top row has the dot and its words only for marks that are not saved", async () => {
+    await start();
+    const show = (unsaved: boolean) => act(async () => root.render(h(MobileTop, { api: { doc: "memo", docName: "Page", openDrawingName: null, openDrawingId: null, count: 2, unsaved } as unknown as StudioApi })));
+    await show(false); // a copy of an old drawing
+    expect([$("#addrM").className, $("#addrM").textContent]).toEqual(["addr", "Page2 shapes"]);
+    await show(true);
+    expect([$("#addrM").className, $("#addrM").textContent]).toEqual(["addr loose", "Page, not saved2 shapes"]);
   });
 
   it("shows the newest of many, and all on request", async () => {
@@ -246,6 +286,18 @@ describe("a deleted drawing", () => {
     await act(async () => void vi.advanceTimersByTime(6100));
     expect([names(), document.activeElement]).toEqual([[], $('[data-key="web"] .o')]);
     vi.restoreAllMocks();
+  });
+
+  it("goes in its time though its document was folded meanwhile, and a closed PDF with it", async () => {
+    store(record("l", LEASE));
+    await start();
+    await press($(".gone .tw"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await remove("l");
+    await press($(".gone .tw"));
+    expect([names(), document.querySelectorAll(".gone").length]).toEqual([[], 1]);
+    await act(async () => void vi.advanceTimersByTime(6100));
+    expect(document.querySelectorAll(".gone")).toHaveLength(0);
   });
 
   it("stays while the pointer or the keyboard is on it", async () => {

@@ -84,6 +84,41 @@ function useClock(on: boolean): number {
   return now;
 }
 
+/**
+ * Calls `end` for each deleted drawing when its time for Undo is over, also when its document was folded meanwhile. It
+ * waits longer while the pointer or the keyboard is on the row; `focused`: the focus is on it all the same.
+ */
+function useUndoTime(dead: readonly Dead[], list: RefObject<HTMLElement | null>, end: (id: string, focused: boolean) => void): void {
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const latest = useRef(end);
+  useEffect(() => {
+    latest.current = end;
+  });
+  useEffect(() => {
+    const running = timers.current;
+    const ids = dead.map((d) => d.drawing.id);
+    for (const [id, timer] of running) {
+      if (ids.includes(id)) continue;
+      clearTimeout(timer);
+      running.delete(id);
+    }
+    const over = (id: string) => {
+      const row = list.current?.querySelector(by("data-id", id));
+      if (row?.matches(":focus-within:has(:focus-visible)") || (row?.matches(":hover") && window.matchMedia("(hover:hover)").matches)) wait(id, 900);
+      else latest.current(id, !!row?.contains(document.activeElement));
+    };
+    const wait = (id: string, ms: number) => running.set(id, setTimeout(() => over(id), ms));
+    for (const id of ids) if (!running.has(id)) wait(id, UNDO_MS);
+  }, [dead, list]);
+  useEffect(() => {
+    const running = timers.current;
+    return () => {
+      for (const timer of running.values()) clearTimeout(timer);
+      running.clear();
+    };
+  }, []);
+}
+
 // ── one row ──────────────────────────────────────────────────────────────────
 
 /** The box of a row: it opens when the row comes (not with the page) and closes before it goes. */
@@ -132,7 +167,7 @@ function DocumentView({
   if (count && count !== shown) setShown(count);
   return (
     <div className={cx("dc", doc.own && "own", count > 0 && "kids", doc.gone && "gone", expanded && "xp", unsaved && "loose")} data-key={doc.key}>
-      <button type="button" className="o" title={doc.title} aria-label={unsaved ? `${doc.name}, unsaved marks` : undefined} aria-current={current || undefined} onClick={onOpen}>
+      <button type="button" className="o" title={doc.title} aria-label={[doc.name, ...(doc.gone ? ["not open"] : []), ...(unsaved ? ["unsaved marks"] : [])].join(", ")} aria-current={current || undefined} onClick={onOpen}>
         <span className="i">
           <Icon name="file" />
           <i className="dot" />
@@ -145,7 +180,7 @@ function DocumentView({
           <Icon name="close" />
         </button>
       )}
-      <button type="button" className="tw" aria-expanded={expanded} aria-label={`${shown} saved ${shown === 1 ? "drawing" : "drawings"} of ${doc.name}`} onClick={onFold}>
+      <button type="button" className="tw" tabIndex={count ? 0 : -1} aria-expanded={expanded} aria-label={`${shown} saved ${shown === 1 ? "drawing" : "drawings"} of ${doc.name}`} onClick={onFold}>
         <span>{shown}</span>
         <Icon name="chev" />
       </button>
@@ -164,7 +199,6 @@ function DrawingView({
   onNamed,
   onDelete,
   onUndo,
-  onForget,
 }: {
   row: DrawingRowData;
   current: boolean;
@@ -177,11 +211,9 @@ function DrawingView({
   onNamed: (name: string | null, back: boolean) => void;
   onDelete: () => void;
   onUndo: () => void;
-  onForget: (focused: boolean) => void;
 }) {
   const { drawing, dead, document: doc } = row;
   const { name } = drawing;
-  const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const time = useRef<HTMLSpanElement>(null);
   const picture = useRef<HTMLSpanElement>(null);
@@ -215,25 +247,8 @@ function DrawingView({
     done(true, true);
   };
 
-  // Undo waits longer while the pointer or the keyboard is on the row.
-  const forget = useRef(onForget);
-  useEffect(() => {
-    forget.current = onForget;
-  });
-  useEffect(() => {
-    if (!dead) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const end = () => {
-      const el = box.current;
-      if (el?.matches(":focus-within:has(:focus-visible)") || (el?.matches(":hover") && window.matchMedia("(hover:hover)").matches)) timer = setTimeout(end, 900);
-      else forget.current(!!el?.contains(document.activeElement));
-    };
-    timer = setTimeout(end, UNDO_MS);
-    return () => clearTimeout(timer);
-  }, [dead]);
-
   return (
-    <div ref={box} className={cx("dw", current && "cur", dead && "dead", naming && "nam", doc.gone && "gone")} data-id={drawing.id}>
+    <div className={cx("dw", current && "cur", dead && "dead", naming && "nam", doc.gone && "gone", when.length > 6 && "wide")} data-id={drawing.id}>
       <button
         type="button"
         className="o"
@@ -252,6 +267,7 @@ function DrawingView({
           <DrawingThumb marks={drawing.shapes} />
         </span>
         <span className="nm">{name}</span>
+        {failing && <span className="sr">, not saved</span>}
       </button>
       <span className="tm" ref={time}>
         {when}
@@ -260,6 +276,7 @@ function DrawingView({
         ref={field}
         className="ni"
         type="text"
+        tabIndex={naming ? 0 : -1}
         aria-label="Name of the drawing"
         maxLength={60}
         spellCheck={false}
@@ -279,7 +296,7 @@ function DrawingView({
       <button type="button" className="sq ok" aria-label="Done" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => done(true, true)}>
         <Icon name="check" />
       </button>
-      <button type="button" className="un" aria-label={`Undo: bring back ${name}`} onClick={onUndo}>
+      <button type="button" className="un" tabIndex={dead ? 0 : -1} aria-label={`Undo: bring back ${name}`} onClick={onUndo}>
         Undo
       </button>
     </div>
@@ -435,6 +452,7 @@ export function Documents({ api }: { api: StudioApi }) {
   const toggle = (set: ReadonlySet<string>, key: string) => (set.has(key) ? new Set([...set].filter((k) => k !== key)) : new Set([...set, key]));
 
   const openDocument = ({ document: doc }: DocumentRow) => {
+    if (doc.gone && !doc.own) return api.toast("This document is no longer on this site");
     if (doc.gone) api.pdf.openPicker();
     else if (doc.pdfId) api.openPdf(doc.pdfId);
     else api.openDoc("memo");
@@ -472,10 +490,10 @@ export function Documents({ api }: { api: StudioApi }) {
     setDead((was) => was.filter((d) => d !== one));
     wanted.current = rowButton(row);
   };
-  const forget = (row: DrawingRowData, focused: boolean) => {
-    if (focused) wanted.current = rowButton(beside(row.key));
-    setDead((was) => forgetDead(was, row.key) as Dead[]);
-  };
+  useUndoTime(dead, box, (id, focused) => {
+    if (focused) wanted.current = rowButton(beside(id));
+    setDead((was) => forgetDead(was, id) as Dead[]);
+  });
 
   const current = openRow(rows, openId, here);
   return (
@@ -509,7 +527,6 @@ export function Documents({ api }: { api: StudioApi }) {
                     onNamed={(name, back) => named(row, name, back)}
                     onDelete={() => remove(row)}
                     onUndo={() => undo(row)}
-                    onForget={(focused) => forget(row, focused)}
                   />
                 ) : (
                   <div className="dmo">
