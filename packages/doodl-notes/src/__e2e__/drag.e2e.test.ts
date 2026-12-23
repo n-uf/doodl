@@ -623,7 +623,7 @@ describe("dragging", () => {
   });
 
   describe("the compact dock", () => {
-    it("has icons only, in order: the grip, Add note, the list with its count, Copy share link, the arrow and Copy for agent last; share and copy wait for a note", async () => {
+    it("has icons only, in order: the grip, Add note, undo and redo, the list with its count, the notes' text, Copy share link, the arrow and Copy for agent last; what needs a note is there and off", async () => {
       const { page, errors } = await open();
       const names = () =>
         page.evaluate(() =>
@@ -631,11 +631,20 @@ describe("dragging", () => {
             .filter((element) => (element as HTMLElement).checkVisibility())
             .map((element) => element.getAttribute("aria-label")),
         );
-      // No notes: the grip, Add note and the "⋯".
-      expect(await page.locator(".dock .share").isVisible()).toBe(false);
-      expect(await page.locator(".dock .copy").isVisible()).toBe(false);
+      // No notes: the same controls, and the ones that need a note say so.
+      expect(await names()).toEqual([
+        "Move the notes bar",
+        "Add note",
+        "Undo",
+        "Redo",
+        "Notes on this page: no notes yet",
+        "Show note text: no notes yet",
+        "Copy share link: no notes of your own yet",
+        "More",
+        "Copy for agent: no notes of your own yet",
+      ]);
       await addNote(page, testid(page, "pricing-cta"), "Compact");
-      expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Show note text", "Copy share link", "More ways to share", "Copy for agent"]);
+      expect(await names()).toEqual(["Move the notes bar", "Add note", "Undo: add note 1", "Redo", "1 note", "Show note text", "Copy share link", "More", "Copy for agent"]);
       // No text in any of them: icons, and the count's number (the keys are in the tooltips, nothing is written under the icons).
       expect(await page.locator(".dock .launcher, .dock .share, .dock .handoff").evaluateAll((all) => all.map((e) => e.textContent))).toEqual(["", "", ""]);
       // Copy for agent is the copy icon and the word "AI", which a screen reader does not hear (the name is "Copy for agent").
@@ -1068,7 +1077,7 @@ describe("dragging", () => {
 
     it("moves the import panel by its header and back on Esc, and a press in its field or on Close is not a drag", async () => {
       const { page, errors } = await open();
-      await page.locator(".dock .more").click();
+      await page.locator(".dock .handoff").click();
       await page.locator(".menu .import-notes").click();
       const panel = page.locator(".import");
       await panel.waitFor();

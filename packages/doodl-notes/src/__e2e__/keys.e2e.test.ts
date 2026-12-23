@@ -554,7 +554,7 @@ describe("the overlay's keys and the site's inputs", () => {
       const base = await baseline("/inputs.html?nomount");
       const { page, errors } = await open();
       expect(await listeners(page), "on by default: the toggle's listener").toBe(base + 1);
-      await page.locator(".dock .more").click();
+      await page.locator(".dock .handoff").click();
       const switchItem = page.locator(".menu .keys-switch");
       expect(await switchItem.getAttribute("role")).toBe("menuitemcheckbox");
       expect(await switchItem.getAttribute("aria-checked")).toBe("true");
@@ -582,7 +582,7 @@ describe("the overlay's keys and the site's inputs", () => {
       await waitState(page, "idle");
 
       // Turned on again: the keys work at once.
-      await page.locator(".dock .more").click();
+      await page.locator(".dock .handoff").click();
       await page.locator(".menu .keys-switch").click();
       await page.keyboard.press("Escape");
       expect(await listeners(page), "turned on again").toBe(base + 1);
@@ -593,7 +593,7 @@ describe("the overlay's keys and the site's inputs", () => {
 
       // Another origin has its own switch (localhost is not 127.0.0.1): there the keys are on.
       const other = await open("/inputs.html", { origin: tryout.url.replace("127.0.0.1", "localhost") });
-      await other.page.locator(".dock .more").click();
+      await other.page.locator(".dock .handoff").click();
       expect(await other.page.locator(".menu .keys-switch").getAttribute("aria-checked")).toBe("true");
     });
 
