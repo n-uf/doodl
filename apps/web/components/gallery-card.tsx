@@ -37,7 +37,9 @@ export function GalleryCard({
           {drawing.name}
         </h3>
         <p className="text-[10px] text-zinc-600">
-          {drawing.shapes.length} shape{drawing.shapes.length !== 1 ? "s" : ""}{" "}
+          {drawing.unreadable
+            ? "Can’t be read"
+            : `${drawing.shapes.length} shape${drawing.shapes.length !== 1 ? "s" : ""}`}{" "}
           • {formatDate(drawing.updatedAt)}
         </p>
       </div>

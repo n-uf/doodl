@@ -7,6 +7,7 @@
  */
 
 import {
+  createFromShapes,
   DEFAULT_MARKER_SETTINGS,
   DEFAULT_SHAPE_STYLE,
   DEFAULT_TEXT_HIGHLIGHT_STYLE,
@@ -30,13 +31,14 @@ import {
   type PdfSource,
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { useStudio } from "@/components/providers";
+import { documentKey, fileFingerprint, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
 import { followDesktopLook, studioStorage } from "@/lib/preview-frame";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { leastScroll } from "./mark-nav";
 import { mergePrefs, readShowText } from "./mark-text";
 import { NARROW_QUERY, PHONE_QUERY, SIDEWAYS_QUERY, useMediaQuery } from "./use-media-query";
+import { useSavedDrawings } from "./use-saved-drawings";
 import {
   type DocKind,
   FONT_FAMILIES,
@@ -60,6 +62,8 @@ interface PdfDocEntry {
   id: string;
   name: string;
   source: PdfSource;
+  /** what a drawing saved from it remembers */
+  document: DrawingDocument;
   /** opened by the user (can be closed); the sample cannot */
   own: boolean;
   /** the marks while another PDF is shown */
@@ -70,6 +74,7 @@ interface PdfDocEntry {
   /** size label of a sample (tooltip) */
   label?: string;
 }
+const WEB: DrawingDocument = { kind: "web" };
 const PREFS_KEY = "doodl-studio-prefs";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const MEMO_SELECTOR = "[data-text-layer]";
@@ -120,6 +125,8 @@ export interface StudioInternal {
   pdfMounted: boolean;
   pdfSource: PdfSource;
   pdfFileKey: number;
+  /** changes when the marks are replaced and the pages must forget their undo history */
+  pdfMarksKey: number;
   pdfScale: number;
   pdfDims: { width: number; height: number } | null;
   onPdfDims: (d: { width: number; height: number }) => void;
@@ -145,8 +152,6 @@ function clampScale(s: number): number {
 
 /** `covered`: the phone view is over the document, so the keys that act on it (tools, pages, undo, delete) do nothing. */
 export function useStudioController({ covered = false }: { covered?: boolean } = {}): { api: StudioApi; internal: StudioInternal } {
-  const { currentDrawingId, updateDrawing, saveDrawing: persistDrawing } = useStudio();
-
   // ── refs ────────────────────────────────────────────────────────────────
   const doodlRef = useRef<DoodlRef | null>(null);
   const deskRef = useRef<HTMLDivElement | null>(null);
@@ -181,7 +186,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const toast = useCallback((m: string) => {
     setToastMessage(m);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMessage(null), 2400);
+    toastTimer.current = setTimeout(() => setToastMessage(null), Math.max(2400, m.length * 60)); // time to read a longer one
   }, []);
 
   // Saved preferences load after hydration so the server HTML and the first client render agree. A layout effect, so
@@ -598,23 +603,6 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     return c;
   }, [annotations]);
 
-  // A saved drawing keeps saving while you edit the document it was saved from (as the previous studio did).
-  // It runs from the edit callbacks only, never on mount or on a document switch, so opening a drawing never wipes it.
-  const flatShapes = useMemo(() => entries.map((e) => e.shape), [entries]);
-  const autosave = useRef<{ id: string | null; doc: DocKind | null }>({ id: currentDrawingId, doc: null });
-  useEffect(() => {
-    autosave.current.id = currentDrawingId;
-  }, [currentDrawingId]);
-  const autosaveShapes = useCallback(
-    (from: DocKind, shapes: DrawShape[]) => {
-      const a = autosave.current;
-      if (a.id && (a.doc === null || a.doc === from)) {
-        a.doc = from;
-        updateDrawing(a.id, shapes);
-      }
-    },
-    [updateDrawing],
-  );
   const annotationsRef = useRef(annotations);
   useEffect(() => {
     annotationsRef.current = annotations;
@@ -623,11 +611,9 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   // ── surface callbacks ───────────────────────────────────────────────────
   const onMemoShapes = useCallback(
     (raw: DrawShape[]) => {
-      const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
-      setMemoShapes(shapes);
-      autosaveShapes("memo", shapes);
+      setMemoShapes(raw.filter((s) => resolveBehavior(s.behavior).persisted));
     },
-    [autosaveShapes],
+    [],
   );
   const onMemoSelection = useCallback((ids: string[]) => setMemoSel(ids), []);
   const onMemoHistory = useCallback((h: { canUndo: boolean; canRedo: boolean }) => setMemoHist(h), []);
@@ -649,9 +635,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       else next.delete(p);
       annotationsRef.current = next;
       setPageAnnotations(p, shapes);
-      autosaveShapes("pdf", [...next.keys()].sort((a, b) => a - b).flatMap((k) => next.get(k) ?? []));
     },
-    [setPageAnnotations, autosaveShapes],
+    [setPageAnnotations],
   );
   const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
     setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
@@ -970,7 +955,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     [doc, importAnnotations],
   );
   const exportJson = useCallback(() => {
-    const n = flatShapes.length;
+    const n = entries.length;
     const done = () => toast(`Copied ${n} object${n === 1 ? "" : "s"} to the clipboard`);
     const fallback = () => {
       const a = document.createElement("a");
@@ -981,16 +966,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(json).then(done, fallback);
     else fallback();
-  }, [flatShapes.length, json, toast]);
+  }, [entries.length, json, toast]);
   const [saveOpen, setSaveOpen] = useState(false);
-  const saveDrawing = useCallback(
-    (name: string) => {
-      persistDrawing(name, flatShapes);
-      autosave.current.doc = doc; // later edits of this document keep the saved drawing current
-      toast(`Saved “${name}”`);
-    },
-    [persistDrawing, flatShapes, toast, doc],
-  );
 
   // ── doc switching / opening a PDF ───────────────────────────────────────
   const openDoc = useCallback(
@@ -1015,7 +992,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   // One viewer shows one PDF at a time; every opened PDF keeps its marks and page in a snapshot while another is shown.
   // The list is capped (MAX_PDFS): opening one more closes the least recently shown, never the one on screen or the sample.
   const [pdfDocs, setPdfDocs] = useState<PdfDocEntry[]>(() =>
-    SAMPLE_PDFS.map((sp) => ({ id: sp.id, name: sp.name, source: sp.path, own: false, marks: null, page: 1, used: 0, label: sp.label })),
+    SAMPLE_PDFS.map((sp) => ({ id: sp.id, name: sp.name, source: sp.path, document: { kind: "sample", id: sp.id }, own: false, marks: null, page: 1, used: 0, label: sp.label })),
   );
   const [activePdfId, setActivePdfId] = useState(DEFAULT_SAMPLE.id);
   const pdfDocsRef = useRef(pdfDocs);
@@ -1090,15 +1067,68 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     },
     [showPdf],
   );
+
+  // ── saved drawings ──────────────────────────────────────────────────────
+  const [pdfMarksKey, setPdfMarksKey] = useState(0);
+  const activeDocument = pdfDocs.find((d) => d.id === activePdfId)?.document ?? WEB;
+  const saved = useSavedDrawings({
+    document: doc === "pdf" ? activeDocument : WEB,
+    marks: entries,
+    ready: doc === "memo" || pageCount > 0,
+    show: (target) => {
+      const key = documentKey(target);
+      const entry = pdfDocsRef.current.find((d) => documentKey(d.document) === key);
+      if (target.kind === "web") openDoc("memo");
+      else if (entry) openPdf(entry.id);
+      return target.kind === "web" || !!entry;
+    },
+    put: (marks): PlacedShape[] => {
+      if (doc === "memo") {
+        const canvas = doodlRef.current?.doodl;
+        if (!canvas) return [];
+        canvas.select([]);
+        canvas.setState(createFromShapes(marks.map((m) => m.shape))); // exactly as stored: setShapes would move marks onto the canvas
+        canvas.clearHistory();
+        return canvas.getShapes().map((shape) => ({ shape }));
+      }
+      const next = new Map<number, DrawShape[]>();
+      for (const { shape, page: p = 1 } of marks) next.set(p, [...(next.get(p) ?? []), shape]);
+      clearAllAnnotations();
+      next.forEach((shapes, p) => setPageAnnotations(p, shapes));
+      annotationsRef.current = next;
+      setPdfSel([]);
+      if (pdfCanUndo || pdfCanRedo) {
+        setPageHist({});
+        setPdfMarksKey((k) => k + 1);
+      }
+      return [...next.keys()].sort((a, b) => a - b).flatMap((p) => next.get(p)!.map((shape) => ({ shape, page: p })));
+    },
+    webText: () => cardRef.current?.querySelector(`#memo ${MEMO_SELECTOR}`)?.textContent ?? "",
+    toast,
+  });
+  const { documentChosen } = saved;
+
   const onFile = useCallback(
-    (file: File | undefined) => {
+    async (file: File | undefined) => {
       if (fileInputRef.current) fileInputRef.current.value = "";
       if (!file) return;
       if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
         toast("That is not a PDF file");
         return;
       }
-      const entry: PdfDocEntry = { id: `pdf-${++pdfSeq.current}`, name: file.name, source: file, own: true, marks: null, page: 1, used: Date.now() };
+      const fingerprint = await fileFingerprint(file).catch(() => null);
+      if (fingerprint === null) {
+        toast("That file could not be read");
+        return;
+      }
+      const document: DrawingDocument = { kind: "file", name: file.name, fingerprint };
+      documentChosen(document);
+      const open = pdfDocsRef.current.find((d) => documentKey(d.document) === documentKey(document));
+      if (open) {
+        openPdf(open.id);
+        return;
+      }
+      const entry: PdfDocEntry = { id: `pdf-${++pdfSeq.current}`, name: file.name, source: file, document, own: true, marks: null, page: 1, used: Date.now() };
       let docs = pdfDocsRef.current;
       // at the cap (of the visitor's own PDFs: the samples are not counted), drop the least recently shown one that is not on screen
       if (docs.filter((d) => d.own).length >= MAX_PDFS) {
@@ -1110,7 +1140,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       }
       showPdf([...docs, entry], entry);
     },
-    [showPdf, toast],
+    [showPdf, openPdf, documentChosen, toast],
   );
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -1227,12 +1257,19 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     toastMessage,
     doc,
     docName: isPdf ? pdfName : "doodl.n-uf.com",
-    openDoc,
+    openDoc: (d) => {
+      documentChosen(d === "pdf" ? activeDocument : WEB);
+      openDoc(d);
+    },
     pdfIsOwn,
     pdfName,
-    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own, label: d.label })),
+    pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own, label: d.label, document: d.document })),
     activePdfId,
-    openPdf,
+    openPdf: (id) => {
+      const chosen = pdfDocs.find((d) => d.id === id);
+      if (chosen) documentChosen(chosen.document);
+      openPdf(id);
+    },
     closePdf,
     tool,
     setTool,
@@ -1296,7 +1333,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     canSave: entries.length > 0,
     saveOpen,
     setSaveOpen,
-    saveDrawing,
+    saveDrawing: saved.saveDrawing,
+    openDrawing: saved.openDrawing,
+    openDrawingId: saved.openDrawingId,
+    documentOf: saved.documentOf,
   };
 
   const internal: StudioInternal = {
@@ -1316,6 +1356,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     pdfMounted,
     pdfSource,
     pdfFileKey,
+    pdfMarksKey,
     pdfScale: scale,
     pdfDims,
     onPdfDims,
