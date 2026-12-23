@@ -1,58 +1,87 @@
 /**
- * The curve a freehand path is hit-tested along: the path the renderer draws,
- * flattened into straight pieces.
+ * The path of a freehand shape, one source for drawing and for hit testing:
+ * `traceFreehand` writes it into a canvas, `freehandOutline` into straight
+ * pieces.
  */
 
 import type { Point } from "../../types/geometry";
 
-/** Pieces each quadratic curve is cut into */
-const CURVE_STEPS = 8;
+interface OutlineShape {
+  points: Point[];
+  closed: boolean;
+  pathMode?: "smooth" | "linear";
+}
+
+/** The path calls of a canvas that a freehand path is made of */
+type PathSink = Pick<
+  CanvasRenderingContext2D,
+  "moveTo" | "lineTo" | "quadraticCurveTo" | "closePath"
+>;
+
+/**
+ * Trace a freehand path (two points at least) into `path`. A smooth path is
+ * quadratic curves, each through a vertex to the mid-point after it, then a
+ * straight run to the last vertex; a linear path is its vertices, in order.
+ * A closed one goes back to the first.
+ */
+export function traceFreehand(path: PathSink, shape: OutlineShape): void {
+  const { points } = shape;
+  const smooth = shape.pathMode !== "linear";
+  path.moveTo(points[0]!.x, points[0]!.y);
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!;
+    if (smooth && i < points.length - 1) {
+      const next = points[i + 1]!;
+      path.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2);
+    } else {
+      path.lineTo(p.x, p.y);
+    }
+  }
+  if (shape.closed) path.closePath();
+}
+
+/** How far the straight pieces may be from the curve, in shape units */
+const FLATNESS = 0.25;
+/** The most pieces one curve is cut into, whatever its size */
+const MAX_STEPS = 1024;
 
 /** The outline's x, y, x, y … (reused by every call) */
 const buffer: number[] = [];
 
-/**
- * The path `renderFreehand` draws, flattened: x, y pairs in a buffer that is
- * overwritten by the next call (so a caller reads it before it calls again).
- * A smooth path is the renderer's quadratic curves, each through a vertex to
- * the mid-point after it, a straight run to the last vertex and, when closed,
- * back to the first; a linear path is its vertices, in order.
- */
-export function freehandOutline(shape: {
-  points: Point[];
-  closed: boolean;
-  pathMode?: "smooth" | "linear";
-}): number[] {
-  const { points } = shape;
-  const smooth = shape.pathMode !== "linear";
-  let n = 0;
-  // Where the current piece starts (a curve starts at the last mid-point)
-  let x0 = points[0]!.x;
-  let y0 = points[0]!.y;
-  buffer[n++] = x0;
-  buffer[n++] = y0;
-  for (let i = 1; i < points.length; i++) {
-    const p = points[i]!;
-    if (smooth && i < points.length - 1) {
-      const x1 = (p.x + points[i + 1]!.x) / 2;
-      const y1 = (p.y + points[i + 1]!.y) / 2;
-      for (let k = 1; k <= CURVE_STEPS; k++) {
-        const t = k / CURVE_STEPS;
-        buffer[n++] = quadraticAt(x0, p.x, x1, t);
-        buffer[n++] = quadraticAt(y0, p.y, y1, t);
-      }
-      x0 = x1;
-      y0 = y1;
-    } else {
-      buffer[n++] = p.x;
-      buffer[n++] = p.y;
+function addPoint(x: number, y: number): void {
+  buffer.push(x, y);
+}
+
+/** Collects a traced path as straight pieces */
+const flattener: PathSink = {
+  moveTo(x, y) {
+    buffer.length = 0;
+    addPoint(x, y);
+  },
+  lineTo: addPoint,
+  quadraticCurveTo(cx, cy, x, y) {
+    const x0 = buffer[buffer.length - 2]!;
+    const y0 = buffer[buffer.length - 1]!;
+    // n equal steps of t stay within |start - 2 control + end| / (4 n²)
+    const bend = Math.hypot(x0 - 2 * cx + x, y0 - 2 * cy + y);
+    const steps = Math.min(MAX_STEPS, Math.ceil(Math.sqrt(bend / (4 * FLATNESS))));
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      addPoint(quadraticAt(x0, cx, x, t), quadraticAt(y0, cy, y, t));
     }
-  }
-  if (shape.closed) {
-    buffer[n++] = points[0]!.x;
-    buffer[n++] = points[0]!.y;
-  }
-  buffer.length = n;
+    addPoint(x, y);
+  },
+  closePath() {
+    addPoint(buffer[0]!, buffer[1]!);
+  },
+};
+
+/**
+ * The path `renderFreehand` strokes, flattened: x, y pairs in a buffer that is
+ * overwritten by the next call (so a caller reads it before it calls again).
+ */
+export function freehandOutline(shape: OutlineShape): number[] {
+  traceFreehand(flattener, shape);
   return buffer;
 }
 
