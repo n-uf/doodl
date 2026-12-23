@@ -598,8 +598,12 @@
 .ds .ds-table tbody th {
   font-weight: 600;
 }
-.ds .ds-table code {
-  white-space: nowrap;
+/* code in the cells breaks as in the text (ds-nb), so a long address does not set a column's width; only the names in the
+   first column stay whole where there is room for them */
+@media (min-width: 641px) {
+  .ds .ds-table :is(th, td):first-child code {
+    white-space: nowrap;
+  }
 }
 
 /* takeaways */
