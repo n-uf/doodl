@@ -282,15 +282,14 @@ describe("the dock and the adding session", () => {
 
   it("copies for agent the same brief the overlay builds, and says Copied for a moment", async () => {
     const { page, errors } = await open();
-    expect(await page.locator(".dock .copy").isVisible()).toBe(false);
+    expect(await page.locator(".dock .copy").getAttribute("aria-disabled")).toBe("true");
     await page.keyboard.press("Alt+Shift+D");
     await addNext(page, testid(page, "pricing-cta"), "Make this button stand out");
     await addNext(page, testid(page, "team-cta"), "Rename it");
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
 
-    expect(await page.locator(".dock .copy").isVisible()).toBe(true);
-    expect(await page.locator(".dock .more").isVisible()).toBe(false);
+    expect(await page.locator(".dock .copy").getAttribute("aria-disabled")).toBe("false");
     await page.locator(".dock .copy").click();
     // The icon turns into a check (the name stays the same).
     await page.locator(".dock .copy[data-copied]").waitFor();
@@ -350,7 +349,8 @@ describe("the dock and the adding session", () => {
       const where = `${width} x ${height}${up ? ", standing" : ""}`;
       const now = await idleButtons(page);
       const names = now.buttons.map((button) => button.name);
-      expect(names.slice(-5), where).toEqual(["share", "handoff", "addon:live", "addon:anywhere", "copy"]);
+      // (Up to 500 px the add-ons' buttons are in the menu.)
+      expect(names.slice(-5), where).toEqual(width === 375 ? ["launcher", "notes-list", "show-text", "handoff", "copy"] : ["share", "handoff", "addon:live", "addon:anywhere", "copy"]);
       expect(names.indexOf("copy"), where).toBe(names.length - 1);
       // Every button is inside the bar, and the bar inside the window.
       for (const button of now.buttons) {
@@ -390,8 +390,8 @@ describe("the dock and the adding session", () => {
 
   it("holds the hand-off in a menu: the notes file, the brief, a link, import, delete all with Undo, and the keyboard switch", async () => {
     const { page, errors } = await open();
-    // No notes: the arrow is a "⋯" with the import and the switch only.
-    await page.locator(".dock .more").click();
+    // No notes: the import and the switches only.
+    await page.locator(".dock .handoff").click();
     const empty = await page.locator(".menu [role^=menuitem]").allTextContents();
     expect(empty.map((text) => text.replace(/(On|Off)$/, "").trim())).toEqual(["Import notes…", "Minimize to a strip", "Keyboard shortcuts", "Dark mode"]);
     await page.keyboard.press("Escape");
@@ -404,12 +404,12 @@ describe("the dock and the adding session", () => {
 
     // The arrow: a menu button with its state, and a menu whose first item has the focus.
     const arrow = page.locator(".dock .handoff");
-    expect(await arrow.getAttribute("aria-label")).toBe("More ways to share");
+    expect(await arrow.getAttribute("aria-label")).toBe("More");
     expect(await arrow.getAttribute("aria-haspopup")).toBe("menu");
     expect(await arrow.getAttribute("aria-expanded")).toBe("false");
     await arrow.click();
     expect(await arrow.getAttribute("aria-expanded")).toBe("true");
-    expect(await page.getByRole("menu", { name: "More ways to share" }).count()).toBe(1);
+    expect(await page.getByRole("menu", { name: "More", exact: true }).count()).toBe(1);
     const labels = (await page.locator(".menu [role^=menuitem]").allTextContents()).map((text) => text.replace(/(On|Off)$/, "").trim());
     expect(labels).toEqual(["Download brief (.md)", "Copy share link", "Download notes file (.json)", "Import notes…", "Minimize to a strip", "Delete all notes…", "Keyboard shortcuts", "Dark mode"]);
     expect(await dockFocus(page)).toBe("button.item quiet download-brief");
@@ -443,10 +443,11 @@ describe("the dock and the adding session", () => {
     await page.locator(".menu .delete-all").click();
     expect(await notes(page)).toEqual([]);
     expect((await page.locator(".toast").textContent())!).toContain("All notes deleted.");
-    expect(await page.locator(".dock .more").isVisible()).toBe(true);
-    // The arrow went with the notes: the focus is on the "⋯" that took its place, not lost on a hidden button.
-    expect(await dockFocus(page)).toBe("button.quiet more");
-    // (The next stop is the toast's Undo.)
+    // The arrow is there without notes, too, and has the focus.
+    expect(await dockFocus(page)).toBe("button.quiet handoff");
+    // (The next stops are Copy for agent, which is off now, and the toast's Undo.)
+    await page.keyboard.press("Tab");
+    expect(await dockFocus(page)).toBe("button.quiet copy");
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement!.closest(".toast") !== null)).toBe(true);
     await page.locator(".toast button", { hasText: "Undo" }).click();
@@ -552,9 +553,10 @@ describe("the dock and the adding session", () => {
     expect(await page.locator('.sr[role="status"]').textContent()).toBe("Note 1 added");
   });
 
-  it("shows the notes count with an amber dot when a note is not found, and nothing at 0 notes", async () => {
+  it("shows the notes count with an amber dot when a note is not found, and no number at 0 notes", async () => {
     const { page } = await open();
-    expect(await page.locator(".dock .notes-list").isVisible()).toBe(false);
+    expect(await page.locator(".dock .notes-list").isVisible()).toBe(true);
+    expect(await page.locator(".dock .count").isVisible()).toBe(false);
     await page.keyboard.press("Alt+Shift+D");
     await addNext(page, testid(page, "pricing-cta"), "Will be lost");
     await page.keyboard.press("Escape");

@@ -196,7 +196,9 @@ describe("share links", () => {
     expect(await notes(page)).toHaveLength(0);
     await page.waitForTimeout(700);
     expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("doodl-notes:notes:")))).toEqual([]);
-    expect(await page.locator(".dock .copy").isHidden()).toBe(true);
+    expect(await page.locator(".dock .copy").getAttribute("aria-label")).toBe("Copy for agent: no notes of your own yet");
+    expect(await page.locator(".dock .share").getAttribute("aria-disabled")).toBe("true");
+    expect(await page.locator(".dock .notes-list").getAttribute("aria-label")).toBe("1 note");
 
     // "Import to edit" goes through the import path: now they are this page's own notes, saved.
     await bar(page).locator(".import-shared").click();

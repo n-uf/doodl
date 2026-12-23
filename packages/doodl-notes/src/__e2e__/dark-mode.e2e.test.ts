@@ -142,7 +142,7 @@ describe("the Dark mode switch", () => {
   const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
 
   async function openMenu(page: Page): Promise<void> {
-    if (!(await row(page).count())) await page.locator(".dock .more:visible, .dock .handoff:visible").first().click();
+    if (!(await row(page).count())) await page.locator(".dock .handoff").click();
     await row(page).waitFor();
   }
   /** The row's state as the person reads it: `aria-checked` and the word after the label. */
@@ -390,7 +390,7 @@ describe("the Dark mode switch", () => {
   describe("keyboard", () => {
     it("the row is reached with the arrow keys and works with Space and with Enter, announced, with the focus staying on it", async () => {
       const { page, errors } = await open({ scheme: "light" });
-      await page.locator(".dock .more").focus();
+      await page.locator(".dock .handoff").focus();
       await page.keyboard.press("Enter");
       await row(page).waitFor();
       // The menu has Import, Minimize to a strip, Keyboard shortcuts, Dark mode (no notes yet): End is the last.
@@ -421,7 +421,7 @@ describe("the Dark mode switch", () => {
 
     it("works with the keyboard shortcuts turned off", async () => {
       const { page, errors } = await open({ scheme: "light", stored: { keys: false } });
-      await page.locator(".dock .more").focus();
+      await page.locator(".dock .handoff").focus();
       await page.keyboard.press("Enter");
       await row(page).waitFor();
       await page.keyboard.press("End");

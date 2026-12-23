@@ -152,10 +152,11 @@ describe("the notes' text on the page", () => {
 
   it("has a switch in the dock, off by default, and shows no text until it is on; remembered per site", async () => {
     const { page, errors } = await open();
-    // No notes: nothing to switch.
-    expect(await toggle(page).isHidden()).toBe(true);
+    // No notes: nothing to switch, and it says so.
+    expect(await toggle(page).getAttribute("aria-disabled")).toBe("true");
+    expect(await toggle(page).getAttribute("aria-label")).toBe("Show note text: no notes yet");
     await addNote(page, cta(page), "Make this clearer");
-    expect(await toggle(page).isVisible()).toBe(true);
+    expect(await toggle(page).getAttribute("aria-disabled")).toBe("false");
     expect(await toggle(page).getAttribute("aria-pressed")).toBe("false");
     expect(await toggle(page).getAttribute("aria-label")).toBe("Show note text");
     expect(await label(page).count()).toBe(0);

@@ -359,12 +359,22 @@ for (const dark of [false, true]) {
   });
 }
 
-it("on a phone-wide window the add-ons' buttons leave the bar's own on one row", async () => {
+it("on a phone-wide window the add-ons' buttons are in the bar's menu, and the bar is the one without them; one that is on stays in the bar", async () => {
   const { page, seen, bare } = await withButtons({ width: 375, height: 700 });
   const idle = await seen();
-  expect(idle.bar.height).toBe(bare.bar.height);
-  expect(idle.texts).toEqual([false, true]);
-  expect(idle.buttons.every((button) => inside(button, idle.bar))).toBe(true);
+  expect(idle.bar).toEqual(bare.bar);
+  expect(idle.buttons).toEqual(bare.buttons);
+  await page.locator(".dock .handoff").click();
+  expect((await page.locator(".menu .from-bar").allTextContents()).map((text) => text.trim())).toEqual(["Undo", "Redo", "Copy share link: no notes of your own yet", "Use on another site", "Share these notes"]);
+  await page.locator(".menu .from-bar").nth(3).click();
+  expect(await page.locator(".menu").count()).toBe(0);
+  expect(await page.locator(".stack .panel").count(), "the add-on's panel").toBe(1);
+  // Something that goes on must be seen: its button is in the bar then, on the same row.
+  await page.evaluate(() => (window as any).overlay.use({ name: "going", setup: (host: any) => host.setButton({ label: "Live", text: "Live", on: true, run() {} }) }));
+  const going = await seen();
+  expect(going.buttons.filter(({ addon }) => addon).map(({ addon }) => addon)).toEqual(["going"]);
+  expect(going.bar.height).toBe(bare.bar.height);
+  expect(going.buttons.every((button) => inside(button, going.bar))).toBe(true);
   await page.context().close();
 });
 
@@ -394,7 +404,7 @@ it("in a window a little wider than a phone the idle bar keeps the add-ons' butt
 for (const [name, width, dock] of [
   ["flat", 1100, undefined],
   ["standing", 900, { corner: "bottom-right", dx: 16, dy: 16, up: true }],
-  ["in a phone-wide window", 375, undefined],
+  ["in a narrow window that still has room for them", 560, undefined],
 ] as const) {
   it(`the add-ons' buttons are in the idle bar only, and come back in their place when Done is pressed (${name})`, async () => {
     const { page, seen } = await withButtons({ width, height: 800, ...(dock ? { dock } : {}) });
@@ -411,7 +421,6 @@ for (const [name, width, dock] of [
     expect(await names(), "while adding").toEqual([]);
     expect(await page.locator(".dock .addons").isVisible()).toBe(false);
     expect(await page.locator(".dock .addons").evaluate((group) => (group as HTMLElement).hidden)).toBe(true);
-    expect(await page.locator(".dock").evaluate((bar) => bar.classList.contains("with-addons"))).toBe(false);
     expect(await page.locator(".stack .panel").count(), "the add-on's panel").toBe(1);
     expect(await page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.getAttribute("data-tool"))).not.toBeNull();
     const adding = await seen();
@@ -589,7 +598,7 @@ it("an add-on's panel whose button went away leaves the focus on Add note when i
     if (folded) {
       await page.evaluate(() => {
         const root = document.querySelector("doodl-notes")!.shadowRoot!;
-        (root.querySelector(".dock .more") as HTMLElement).click();
+        (root.querySelector(".dock .handoff") as HTMLElement).click();
       });
       await page.locator(".menu .minimize").click();
       await page.waitForSelector(".dock.min");
