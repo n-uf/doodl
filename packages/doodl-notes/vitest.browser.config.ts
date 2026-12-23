@@ -27,8 +27,9 @@ export default defineConfig({
       headless: true,
       provider: playwright(),
       instances: [
-        { browser: "chromium", name: "dpr1", provider: playwright({ contextOptions: { deviceScaleFactor: 1 } }) },
-        { browser: "chromium", name: "dpr2", provider: playwright({ contextOptions: { deviceScaleFactor: 2 } }) },
+        // `provide` tells the tests which ratio their instance asked for (`inject("devicePixelRatio")`).
+        { browser: "chromium", name: "dpr1", provide: { devicePixelRatio: 1 }, provider: playwright({ contextOptions: { deviceScaleFactor: 1 } }) },
+        { browser: "chromium", name: "dpr2", provide: { devicePixelRatio: 2 }, provider: playwright({ contextOptions: { deviceScaleFactor: 2 } }) },
       ],
       viewport: { width: 800, height: 900 },
       screenshotFailures: false,
