@@ -124,7 +124,7 @@ export function PdfRail({ api }: { api: StudioApi }) {
     if (strip.current?.contains(document.activeElement)) more.current?.focus({ preventScroll: true });
     setOpen(false);
   };
-  useEscape(open, close, { place: () => strip.current });
+  useEscape(open, close, { places: () => [strip.current] });
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -214,7 +214,7 @@ export function FindBar({ api }: { api: StudioApi }) {
       api.setFindOpen(false);
       find.clear();
     },
-    { place: () => bar.current, focusedOnly: true },
+    { places: () => [bar.current], focusedOnly: true },
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
