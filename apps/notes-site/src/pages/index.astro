@@ -11,6 +11,7 @@ import { HOME_FAQ } from "../data/faq";
 import { HOME } from "../data/pages";
 import { homeSchema } from "../data/schema";
 import { REPO_URL } from "../data/site.mjs";
+import NotesPhone from "../phone/NotesPhone.astro";
 
 const tag = `<script src="/embed.js"></script>`;
 ---
@@ -28,6 +29,7 @@ const tag = `<script src="/embed.js"></script>`;
         <Snippet code={tag} lang="html" />
         <p>The drawing engine is in the same file. Nothing else to load.</p>
       </Note>
+      <NotesPhone style="--phone-margin: 14px 0 0 14px" />
     </div>
   </section>
 
