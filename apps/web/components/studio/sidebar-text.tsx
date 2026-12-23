@@ -184,7 +184,7 @@ export function SidebarSplit({
   useEdges(box, ".mlist");
   useEdges(box, ".mt-scroll");
   useReveal(box, selected, sizes.box - (height ? height + GAP : 0) - sizes.head);
-  useEscape(expanded && canExpand, () => setExpanded(false));
+  useEscape(expanded && canExpand, () => setExpanded(false), { places: () => [more.current?.closest("#sbtext")] });
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
   }, [mark.text]);

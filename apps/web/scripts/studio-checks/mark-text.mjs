@@ -323,6 +323,37 @@ async function escapeInFind({ browser, url, picture, ok }) {
   await context.close();
 }
 
+/** With the text of a mark open, Escape first ends a half-drawn polygon, then closes the text. */
+async function escapeInHand({ browser, url, ok }) {
+  const context = await themedContext(browser, "light", { viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForTimeout(900);
+  await page.keyboard.press("\\");
+  await page.waitForTimeout(700);
+  await page.keyboard.press("r");
+  const [x, y, right] = await paragraphBox(page, false);
+  await page.mouse.move(x - 8, y - 5);
+  await page.mouse.down();
+  await page.mouse.move(Math.min(right, x + 400), y + 50, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  await page.locator(".mline-cv").click();
+  await page.waitForTimeout(500);
+  const text = async () => ((await page.locator(".mline-bar.up").count()) ? "open" : "closed");
+  await page.keyboard.press("p");
+  for (const dx of [40, 160]) await page.mouse.click(x + dx, y + 120);
+  await page.waitForTimeout(200);
+  const seen = [await text()];
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+    seen.push(await text());
+  }
+  ok("Escape ends a half-drawn polygon, then closes the text", seen.join() === "open,open,closed", seen.join());
+  await context.close();
+}
+
 export default async function markText(run) {
   for (const theme of ["light", "dark"]) {
     for (const [width, height] of [[1440, 900], [1280, 640], [820, 1100]]) await run.scene(() => desktop(run, theme, width, height));
@@ -330,5 +361,6 @@ export default async function markText(run) {
   }
   await run.scene(() => pdfInLowWindow(run));
   await run.scene(() => escapeInFind(run));
+  await run.scene(() => escapeInHand(run));
   await run.scene(() => contentsRow(run));
 }
