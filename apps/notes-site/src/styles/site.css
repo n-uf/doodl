@@ -238,6 +238,11 @@ h1 [data-n]::after { min-width: var(--d); height: var(--d); margin: 0; border-ra
 /* ===== footer ===== */
 .foot { max-width: 1160px; margin: 12px auto 0; padding: 14px 18px; border-radius: 18px; background: var(--glass); font-size: 15px; line-height: 1.6; }
 .foot div + div { margin-top: 4px; }
+/* under a finger: the links are taller than their words, and the lines stand far enough apart that they do not overlap */
+@media (pointer: coarse) {
+  .foot { line-height: 1.9; }
+  .foot a { padding-block: 5px; }
+}
 
 @media (max-width: 560px) {
   .bar { padding: 2px 4px 2px 10px; gap: 4px; }
