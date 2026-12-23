@@ -6,19 +6,16 @@
 
 import React from "react";
 import Link from "next/link";
-import { useStudio, type Drawing } from "@/components/providers";
+import { useStudio } from "@/components/providers";
 import { GalleryCard } from "@/components/gallery-card";
 
 export default function GalleryPage(): React.ReactElement {
-  const { drawings, deleteDrawing, setCurrentDrawingId } = useStudio();
-
-  const handleOpen = (drawing: Drawing) => {
-    setCurrentDrawingId(drawing.id);
-  };
+  const { drawings, problem, deleteDrawing, openDrawing } = useStudio();
 
   const handleDelete = (id: string) => {
     if (confirm("Delete this drawing?")) {
-      deleteDrawing(id);
+      const result = deleteDrawing(id);
+      if (!result.ok && result.reason !== "deleted") alert("This drawing could not be deleted.");
     }
   };
 
@@ -52,7 +49,7 @@ export default function GalleryPage(): React.ReactElement {
           <div className="flex flex-col items-center justify-center py-20">
             <div className="text-zinc-700 text-6xl mb-4">◇</div>
             <p className="text-zinc-600 text-xs tracking-wider">
-              NO DRAWINGS YET
+              {problem ? "THE SAVED DRAWINGS CAN’T BE READ" : "NO DRAWINGS YET"}
             </p>
             <Link
               href="/"
@@ -67,7 +64,7 @@ export default function GalleryPage(): React.ReactElement {
               <GalleryCard
                 key={drawing.id}
                 drawing={drawing}
-                onOpen={() => handleOpen(drawing)}
+                onOpen={() => openDrawing(drawing.id)}
                 onDelete={() => handleDelete(drawing.id)}
               />
             ))}

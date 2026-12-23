@@ -7,6 +7,7 @@
 
 import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
 import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
+import type { Drawing, DrawingDocument } from "@/lib/drawings";
 
 export type ThemeMode = "light" | "dark";
 /** The three colour themes (the dots in the sidebar footer). */
@@ -117,8 +118,8 @@ export interface StudioApi {
   pdfIsOwn: boolean;
   /** Name the PDF row shows in the Documents list */
   pdfName: string;
-  /** The open PDFs (the sample first); the one in the viewer is `activePdfId` */
-  pdfDocs: { id: string; name: string; own: boolean; label?: string }[];
+  /** The open PDFs (the sample first); the one in the viewer is `activePdfId`. `document` matches a drawing's (`documentKey`) */
+  pdfDocs: { id: string; name: string; own: boolean; label?: string; document: DrawingDocument }[];
   activePdfId: string;
   /** Show an open PDF (its marks and page come back) */
   openPdf: (id: string) => void;
@@ -196,9 +197,24 @@ export interface StudioApi {
   canSave: boolean;
   saveOpen: boolean;
   setSaveOpen: (v: boolean) => void;
-  /** Persist through `useStudio().saveDrawing` (gallery / localStorage) */
+  /** Save the open document's marks as a new drawing, which is then open: later edits go into it. The toast says how it went */
   saveDrawing: (name: string) => void;
+  /**
+   * Open a saved drawing on its document. Marks that are in no drawing are set aside, and come back when the visitor
+   * chooses that document. Rename, delete and restore are `useStudio()`'s (components/providers.tsx).
+   */
+  openDrawing: (id: string) => OpenOutcome;
+  /** The drawing that edits are saved into, or `null`: leaving its document closes it */
+  openDrawingId: string | null;
+  /** A saved drawing's document; `null` for an old drawing whose document is not known */
+  documentOf: (drawing: Drawing) => DrawingDocument | null;
 }
+
+/**
+ * What `openDrawing` did: `opening` (it shows once the document can take marks), or why not. `needs-file`: its PDF is
+ * the visitor's own and not open; the drawing opens when they next choose that file. The studio toasts each refusal.
+ */
+export type OpenOutcome = "opening" | "needs-file" | "unknown-document" | "unreadable" | "missing";
 
 /** Label/icon/key of the eight tools, in toolbar order. */
 export const TOOLS: { id: DrawTool; name: string; key: string; icon: ToolIconName; hint: string }[] = [

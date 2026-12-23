@@ -110,7 +110,8 @@ export function PdfDoc({ api, internal }: { api: StudioApi; internal: StudioInte
             loading={<Note>Loading PDF…</Note>}
             error={<Note>Could not open this PDF.</Note>}
           >
-            <div className="pages" style={{ "--z": pdf.scale } as CSSProperties}>
+            {/* a new key makes the pages afresh: the only way to drop their undo history */}
+            <div className="pages" key={internal.pdfMarksKey} style={{ "--z": pdf.scale } as CSSProperties}>
               {pdf.view === "single" ? (
                 <PdfPage key={pdf.page} n={pdf.page} api={api} internal={internal} eager />
               ) : (
