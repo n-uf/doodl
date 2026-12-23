@@ -140,7 +140,7 @@ A (43 words): Yes. Pass `readOnly` to `PdfAnnotationViewer`. Drawing, editing, d
 Install the PDF packages and pin the exact version.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.0 @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@10 pdfjs-dist@5.4.296
 ```
 
 ## Related
