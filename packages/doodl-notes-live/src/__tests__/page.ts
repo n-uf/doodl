@@ -21,6 +21,9 @@ export const note = (id: string, comment = ""): Note => ({ id, comment, createdA
 /**
  * A room per key. `cut` takes a tab's connection away; `heal` gives it back, and everyone meets again.
  *
+ * As with the real one, a message, and `left`, only reaches a browser one is connected to: one it met and has not parted
+ * from.
+ *
  * As with the real one, a tab's connection has the same name in every room, and another after each load: the tab's own
  * ("bob"), then "bob~2" and so on.
  */
@@ -46,6 +49,22 @@ export class Network {
   blocks = (_a: string, _b: string): boolean => false;
   private meets = (a: string, b: string): boolean =>
     a !== b && !this.cuts.has(this.tabOf(a)) && !this.cuts.has(this.tabOf(b)) && !this.blocks(this.tabOf(a), this.tabOf(b));
+
+  /** Who each connection, in one room, is connected to. */
+  private peers = new WeakMap<RoomEvents, Set<RoomEvents>>();
+  private peersOf = (one: RoomEvents): Set<RoomEvents> => this.peers.get(one) ?? this.peers.set(one, new Set()).get(one)!;
+  /** Both are connected before either is told: what one says inside its `joined` arrives. */
+  private introduce(a: RoomEvents, aName: string, b: RoomEvents, bName: string): void {
+    this.peersOf(a).add(b);
+    this.peersOf(b).add(a);
+    a.joined(bName);
+    b.joined(aName);
+  }
+  /** Were they connected? Now they are not. */
+  private part(a: RoomEvents, b: RoomEvents): boolean {
+    this.peersOf(b).delete(a);
+    return this.peersOf(a).delete(b);
+  }
 
   /** A browser with a client of its own in this room: it gets what everyone gets, and says only what it is made to say. */
   stranger(name: string, key: RoomKey, greeting?: unknown): { heard: Record<string, unknown>[]; say(data: unknown): void; leave(): void } {
@@ -77,8 +96,7 @@ export class Network {
         for (const [other, theirs] of met) {
           if (room.get(name) !== events) return;
           if (room.get(other) !== theirs) continue;
-          theirs.joined(name);
-          events.joined(other);
+          this.introduce(theirs, other, events, name);
         }
       };
       let times = 0;
@@ -106,7 +124,8 @@ export class Network {
         send: (data, to) => {
           const text = JSON.stringify(data);
           if (room.get(name) !== events) return;
-          for (const [other, theirs] of room) if (this.meets(name, other) && (to === undefined || to === other) && !this.loses(data as Record<string, unknown>, other)) theirs.message(JSON.parse(text), name);
+          for (const [other, theirs] of room)
+            if (this.peersOf(events).has(theirs) && this.meets(name, other) && (to === undefined || to === other) && !this.loses(data as Record<string, unknown>, other)) theirs.message(JSON.parse(text), name);
         },
         again: () => {
           this.again.push(tab.name);
@@ -118,7 +137,7 @@ export class Network {
           gone = true;
           if (room.get(name) !== events) return;
           room.delete(name);
-          for (const [other, theirs] of room) if (this.meets(name, other)) theirs.left(name);
+          for (const theirs of room.values()) if (this.part(events, theirs)) theirs.left(name);
         },
       };
     };
@@ -128,14 +147,14 @@ export class Network {
     for (const room of this.rooms.values()) for (const events of room.values()) events.message(JSON.parse(JSON.stringify(data)), "stranger");
   }
   cut(tab: string): void {
-    this.eachPair(tab, (id, mine, other, theirs) => (theirs.left(id), mine.left(other)));
+    this.eachPair(tab, (id, mine, other, theirs) => this.part(mine, theirs) && (theirs.left(id), mine.left(other)));
     this.cuts.add(tab);
   }
   heal(tab: string): void {
     this.cuts.delete(tab);
-    this.eachPair(tab, (id, mine, other, theirs) => (theirs.joined(id), mine.joined(other)));
+    this.eachPair(tab, (id, mine, other, theirs) => this.introduce(theirs, other, mine, id));
   }
-  private eachPair(tab: string, run: (id: string, mine: RoomEvents, other: string, theirs: RoomEvents) => void): void {
+  private eachPair(tab: string, run: (id: string, mine: RoomEvents, other: string, theirs: RoomEvents) => unknown): void {
     for (const room of this.rooms.values()) {
       for (const [id, mine] of [...room]) if (this.tabOf(id) === tab) for (const [other, theirs] of [...room]) if (this.meets(id, other)) run(id, mine, other, theirs);
     }
