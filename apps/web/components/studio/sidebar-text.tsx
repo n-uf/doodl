@@ -9,17 +9,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "./icons";
 import { CopyButton, cx, TITLE } from "./mark-text-views";
-import { placeForText, revealScroll, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
+import { glide } from "./motion";
+import { placeForText, revealScroll, SPLIT_GAP as GAP, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
 import { useEscape } from "./use-escape";
 import type { MarkText } from "./use-mark-text";
-import { useMediaQuery } from "./use-media-query";
 
-/** The space between the two sections (studio.css `.sbtext.on`). */
-const GAP = 14;
-/** The soft edge where the list or the text goes on (studio.css `--mt-fade-*`). */
-const FADE = 14;
-/** A little longer than the divider's move, so the list ends where it should. */
-const GLIDE_MS = 320;
+/** The soft edge where a list or the text goes on (studio.css `--mt-fade-*`). */
+export const FADE = 14;
 /** The margins above and below a row's opened text (studio.css `.xtext`). */
 const XTEXT_MARGIN = 10;
 
@@ -85,7 +81,7 @@ function useSizes(box: RefObject<HTMLDivElement | null>): Sizes {
 }
 
 /** Marks a scroller that goes on above or below, for the soft edges (studio.css `[data-above]`, `[data-below]`). */
-function useEdges(box: RefObject<HTMLDivElement | null>, selector: string): void {
+export function useEdges(box: RefObject<HTMLDivElement | null>, selector: string): void {
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>(selector);
     if (!el) return;
@@ -110,9 +106,8 @@ function useEdges(box: RefObject<HTMLDivElement | null>, selector: string): void
  * list alone, along with the divider.
  */
 function useReveal(box: RefObject<HTMLDivElement | null>, selected: string | null, viewport: number): void {
-  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const was = useRef({ selected: null as string | null, viewport: 0 });
-  const frame = useRef(0);
+  const stop = useRef<() => void>(() => {});
   useEffect(() => {
     const before = was.current;
     was.current = { selected, viewport };
@@ -129,23 +124,10 @@ function useReveal(box: RefObject<HTMLDivElement | null>, selected: string | nul
       content: list.firstElementChild?.getBoundingClientRect().height ?? 0,
       fade: FADE,
     });
-    cancelAnimationFrame(frame.current);
-    if (to === from) return;
-    if (reduced) {
-      // the list takes its new height at once
-      frame.current = requestAnimationFrame(() => (list.scrollTop = to));
-      return;
-    }
-    let start: number | null = null;
-    const step = (now: number) => {
-      start ??= now;
-      const t = Math.min(1, (now - start) / GLIDE_MS);
-      list.scrollTop = from + (to - from) * (1 - (1 - t) ** 3);
-      if (t < 1) frame.current = requestAnimationFrame(step);
-    };
-    frame.current = requestAnimationFrame(step);
-  }, [box, selected, viewport, reduced]);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+    stop.current();
+    stop.current = glide(list, to);
+  }, [box, selected, viewport]);
+  useEffect(() => () => stop.current(), []);
 }
 
 export function SidebarSplit({
