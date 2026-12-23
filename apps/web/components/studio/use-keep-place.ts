@@ -64,8 +64,11 @@ export function scrollToPlace(block: Span, { part, gap }: Pick<Place, "part" | "
   return block.top + part * (block.bottom - block.top) - gap - line;
 }
 
-/** What the visitor scrolls with: the first of these after a turn ends it. */
-const HANDS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+/**
+ * What a visitor's scroll begins with: the first of these after a turn ends it. Not a `touchmove`, nor a key held down:
+ * a drag or a pinch may be under way while the phone turns, and is no wish to be elsewhere.
+ */
+const HANDS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 /** Keeps the place of the document in `desk` over the turns of a phone. Returns its end. */
 export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
@@ -118,8 +121,8 @@ export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
     look();
     if (!turning()) note();
   };
-  const onHand = () => {
-    turnedAt = -Infinity;
+  const onHand = (e: Event) => {
+    if (!(e as KeyboardEvent).repeat) turnedAt = -Infinity;
   };
   // after layout and before paint, so the place never jumps
   const sizes = new win.ResizeObserver(() => {
