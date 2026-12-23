@@ -661,6 +661,13 @@
   font: 650 18px/1.35 var(--ui);
   letter-spacing: -0.014em;
 }
+/* a heading for the outline only: the type is the title row's, not the prose h3's */
+.ds .ds-art .ds-card h3 {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-wrap: inherit;
+}
 .ds .ds-art .ds-card .ds-card-d {
   margin-top: 6px;
   font-size: 15.5px;
