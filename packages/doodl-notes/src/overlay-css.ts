@@ -88,7 +88,7 @@ const SIZE = `@media (max-width:600px){
 .dock .addons{flex:none}
 .dock .addon svg+span,.dock .rule{display:none}
 }
-@media (max-width:500px){.idle :is(.undo,.redo,.share),.addon:not(.on){display:none!important}}`;
+@media (max-width:500px){.idle :is(.undo,.redo,.share),.dock .addon:not(.on){display:none}}`;
 
 /**
  * The bar standing up (`.dock.up`, set by dock.ts while the person wants it so, at a side edge, and the column fits the
