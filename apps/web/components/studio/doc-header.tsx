@@ -1,14 +1,14 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Icon } from "./icons";
 import { useMediaQuery } from "./use-media-query";
 import type { StudioApi } from "./types";
 
 const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The `.ovl` block of the card's `.ov` row: address pill + document actions. */
-export function DocHeader({ api }: { api: StudioApi }) {
+/** The `.ovl` block of the card's `.ov` row: `lead` (the phone view's button), the address pill and the document actions. */
+export function DocHeader({ api, lead }: { api: StudioApi; lead?: ReactNode }) {
   const narrow = useMediaQuery("(max-width:900px)");
   const toggle = () => api.setDrawer(!api.drawer);
   const narrowProps = narrow
@@ -27,6 +27,7 @@ export function DocHeader({ api }: { api: StudioApi }) {
     : {};
   return (
     <div className="ovl">
+      {lead}
       <div className="addr" id="addrD" data-vert="" {...narrowProps}>
         <span className="ic mi">
           <Icon name="marks" />
