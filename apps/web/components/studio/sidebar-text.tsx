@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "./icons";
 import { CopyButton, cx, TITLE } from "./mark-text-views";
-import { revealScroll, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
+import { revealScroll, roomForText, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
 import { useEscape, type MarkText } from "./use-mark-text";
 import { useMediaQuery } from "./use-media-query";
 
@@ -19,6 +19,8 @@ const GAP = 14;
 const FADE = 14;
 /** A little longer than the divider's move, so the list ends where it should. */
 const GLIDE_MS = 320;
+/** The margins above and below a row's opened text (studio.css `.xtext`). */
+const XTEXT_MARGIN = 10;
 
 interface Sizes {
   /** the box of both sections */
@@ -43,11 +45,21 @@ function readSizes(box: HTMLElement): Sizes {
   const inner = content.getBoundingClientRect();
   const rows = content.querySelectorAll<HTMLElement>(".xr");
   const third = rows[Math.min(3, rows.length) - 1];
+  // three rows as they are with their texts shut: opening a row's text must not move the text under the mark
+  let threeRows = inner.height;
+  if (third) {
+    const end = third.getBoundingClientRect().bottom;
+    threeRows = end - inner.top;
+    for (const open of content.querySelectorAll<HTMLElement>(".xtext")) {
+      const r = open.getBoundingClientRect();
+      if (r.top < end - 1) threeRows -= r.height + XTEXT_MARGIN;
+    }
+  }
   return {
     box: box.clientHeight,
     head,
     list: head + inner.height,
-    listMin: head + (third ? third.getBoundingClientRect().bottom - inner.top : inner.height),
+    listMin: head + threeRows,
     text: Math.ceil(TEXT_HEAD + TEXT_PAD + words.getBoundingClientRect().height),
   };
 }
@@ -134,7 +146,21 @@ function useReveal(box: RefObject<HTMLDivElement | null>, selected: string | nul
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 }
 
-export function SidebarSplit({ mark, on, selected, children }: { mark: MarkText; on: boolean; selected: string | null; children: ReactNode }) {
+export function SidebarSplit({
+  mark,
+  open,
+  onRoom,
+  selected,
+  children,
+}: {
+  mark: MarkText;
+  /** the sidebar is open (not hidden, not a drawer) */
+  open: boolean;
+  /** told whether there is room for the text here; without, the floating line shows it */
+  onRoom: (room: boolean) => void;
+  selected: string | null;
+  children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -142,8 +168,15 @@ export function SidebarSplit({ mark, on, selected, children }: { mark: MarkText;
   const sizes = useSizes(box);
 
   const share = { room: sizes.box - GAP, list: sizes.list, listMin: sizes.listMin, text: sizes.text };
+  const fits = roomForText(share.room, share.listMin);
+  const measured = sizes.box > 0;
+  useLayoutEffect(() => {
+    // while the sidebar is shut its sizes say nothing: the last answer stands
+    if (open && measured) onRoom(fits);
+  }, [open, measured, fits, onRoom]);
   const normal = splitSidebar(share).text;
   const wide = splitSidebar({ ...share, expanded: true }).text;
+  const on = open && mark.hasText;
   const height = on ? (expanded ? wide : normal) : 0;
   const canExpand = on && wide > normal;
   const cut = height > 0 && height < sizes.text;

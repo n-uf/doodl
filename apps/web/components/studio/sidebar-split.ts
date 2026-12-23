@@ -27,25 +27,27 @@ export interface SplitInput {
 }
 
 /**
+ * Whether the sidebar has a place for the text at all: its heading and three lines beside the list's three rows. It is
+ * a matter of heights alone, not of the text, so the text keeps its place from mark to mark.
+ */
+export const roomForText = (room: number, listMin: number): boolean => room >= listMin + textHeight(3);
+
+/**
  * Both in full when they fit. Else the list comes first: the text gets what the list leaves, but at least its heading
- * and a third of the room (5 to 10 lines). In a short window the list keeps three rows and the text three lines while
- * there is room for both; below that the text keeps its heading and one line. Expanded, the text may take two thirds.
+ * and a third of the room (5 to 10 lines), and the list keeps three rows. Expanded, the text may take two thirds.
+ * Without room for the text (`roomForText`) the list takes it all; the floating line shows the text then.
  */
 export function splitSidebar({ room, list, listMin, text, expanded = false }: SplitInput): { list: number; text: number } {
   const space = Math.max(0, room);
-  const textMin = Math.min(text, textHeight(3));
-  const both = space >= listMin + textMin;
+  if (!roomForText(space, listMin)) return { list: space, text: 0 };
 
   let height = text;
   if (list + text > space) {
     const cap = TEXT_HEAD + clamp(space / 3, textHeight(5) - TEXT_HEAD, textHeight(10) - TEXT_HEAD);
-    height = Math.min(text, Math.max(space - list, cap));
-    height = both ? Math.min(height, space - listMin) : Math.max(space - listMin, Math.min(text, textHeight(1)));
-    if (expanded) height = Math.max(height, Math.min(text, (space * 2) / 3, both ? space - listMin : space));
+    height = Math.min(text, Math.max(space - list, cap), space - listMin);
+    if (expanded) height = Math.max(height, Math.min(text, (space * 2) / 3, space - listMin));
   }
   height = Math.floor(Math.min(height, space));
-  // not even the heading fits: leave the room to the list
-  if (height < TEXT_HEAD) height = 0;
   return { list: space - height, text: height };
 }
 
