@@ -31,6 +31,7 @@ import {
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useStudio } from "@/components/providers";
+import { followDesktopLook, studioStorage } from "@/lib/preview-frame";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { leastScroll } from "./mark-nav";
@@ -139,7 +140,8 @@ function clampScale(s: number): number {
   return Math.max(0.25, Math.min(3, s));
 }
 
-export function useStudioController(): { api: StudioApi; internal: StudioInternal } {
+/** `covered`: the phone view is over the document, so the keys that act on it (tools, pages, undo, delete) do nothing. */
+export function useStudioController({ covered = false }: { covered?: boolean } = {}): { api: StudioApi; internal: StudioInternal } {
   const { currentDrawingId, updateDrawing, saveDrawing: persistDrawing } = useStudio();
 
   // ── refs ────────────────────────────────────────────────────────────────
@@ -183,11 +185,11 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   // studio.tsx does not run again, and this is what keeps a dark-theme visitor from seeing a light frame.
   useLayoutEffect(() => {
     try {
-      const raw = localStorage.getItem(PREFS_KEY);
+      const raw = studioStorage().getItem(PREFS_KEY);
       if (!raw) return;
       setShowTextState(readShowText(raw)); // eslint-disable-line react-hooks/set-state-in-effect
       const p = JSON.parse(raw) as { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean };
-      if (typeof p.collapsed === "boolean") setCollapsed(p.collapsed); // eslint-disable-line react-hooks/set-state-in-effect
+      if (typeof p.collapsed === "boolean") setCollapsed(p.collapsed);
       if (p.theme === "light" || p.theme === "dark") setTheme(p.theme);
       if (p.space === "dusk" || p.space === "ocean" || p.space === "sage") {
         manualSpace.current = true;
@@ -199,11 +201,24 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   }, []);
   const savePrefs = useCallback((patch: { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean; showText?: boolean }) => {
     try {
-      localStorage.setItem(PREFS_KEY, mergePrefs(localStorage.getItem(PREFS_KEY), patch));
+      const storage = studioStorage();
+      storage.setItem(PREFS_KEY, mergePrefs(storage.getItem(PREFS_KEY), patch));
     } catch {
       /* ignore */
     }
   }, []);
+  // The phone view's framed copy takes the desktop studio's theme and colour, live (after the stored ones above).
+  useLayoutEffect(
+    () =>
+      followDesktopLook((look) => {
+        if (look.theme) setTheme(look.theme);
+        if (look.space) {
+          manualSpace.current = true;
+          setSpaceState(look.space);
+        }
+      }),
+    [],
+  );
   const setShowText = useCallback(
     (v: boolean) => {
       setShowTextState(v);
@@ -1077,9 +1092,9 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   );
 
   // ── keyboard ────────────────────────────────────────────────────────────
-  const keyState = useRef({ doc, view, page, pageCount, isNarrow, collapsed });
+  const keyState = useRef({ doc, view, page, pageCount, isNarrow, collapsed, covered });
   useEffect(() => {
-    keyState.current = { doc, view, page, pageCount, isNarrow, collapsed };
+    keyState.current = { doc, view, page, pageCount, isNarrow, collapsed, covered };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1090,7 +1105,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         setDrawer(false);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && k.doc === "pdf") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && k.doc === "pdf" && !k.covered) {
         e.preventDefault();
         setFindOpenState(true);
         return;
@@ -1101,6 +1116,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         setCollapsedSaved(!k.collapsed);
         return;
       }
+      if (k.covered) return; // the sidebar stays in the phone view; the document's keys do not act
       if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !e.isComposing) {
         const t = TOOL_KEYS[e.key.toLowerCase()];
         if (t) {
@@ -1148,6 +1164,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       // action (Backspace, Cmd+Y) is cancelled only when the studio's command acted (develop's "cancel a key only when
       // its command acted").
       e.stopPropagation();
+      if (keyState.current.covered) return; // still kept from the hidden instances
       if (run()) e.preventDefault();
     };
     window.addEventListener("keydown", onCapture, true);
