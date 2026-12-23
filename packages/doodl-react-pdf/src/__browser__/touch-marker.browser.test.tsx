@@ -117,14 +117,6 @@ async function mount(tool: DrawTool, box = BOX, data = makePdf(2), zoom = SCALE)
       pageEl(2)!.querySelector(".textLayer span")
   );
   await nextFrames(6);
-  // PDF.js text-layer spans use the fallback font (the PDF's own font is not
-  // used for the text), whose glyph box is taller than the span's line box
-  // (line-height 1): a selection rect starts 3 px above its span, and the
-  // selection validation drops it (`SELECTION_OVERLAP_TOLERANCE` = 2 px,
-  // selection-rect-validation.ts), mouse drag or touch alike. That is an
-  // existing tolerance issue, tracked separately; here the span box is made as
-  // tall as the glyphs so the test is about the touch path.
-  for (const s of host.querySelectorAll<HTMLElement>(".textLayer span")) s.style.lineHeight = "normal";
 }
 
 async function setTool(tool: DrawTool): Promise<void> {
