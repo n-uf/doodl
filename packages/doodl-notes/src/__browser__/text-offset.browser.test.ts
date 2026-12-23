@@ -14,9 +14,15 @@
 
 import { extractShapeText } from "@n-uf/doodl";
 import type { DrawShape } from "@n-uf/doodl";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 import { boxOf, loadPage, type LoadedPage } from "./harness";
 import baseHtml from "./fixtures/fixture.html?raw";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    devicePixelRatio: number;
+  }
+}
 
 let page: LoadedPage | undefined;
 afterEach(() => {
@@ -82,7 +88,7 @@ for (const [width, height] of [
 }
 
 describe("the device pixel ratio", () => {
-  it("is 1 or 2 here (the config runs every test at both)", () => {
-    expect([1, 2]).toContain(window.devicePixelRatio);
+  it("is the one this instance asked for: 1 in dpr1, 2 in dpr2", () => {
+    expect(window.devicePixelRatio).toBe(inject("devicePixelRatio"));
   });
 });
