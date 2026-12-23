@@ -107,6 +107,7 @@ describe("the demo page", () => {
   it("is static HTML with the site's marker, one h1, relative paths, and the right words", async () => {
     const html = await readFile(join(import.meta.dirname, "../../dist/index.html"), "utf8");
     expect(html.match(/<!-- site-head -->/g)).toHaveLength(1);
+    expect(html.match(/<!-- site-home -->/g)).toHaveLength(1);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
     expect(html).not.toMatch(/open[- ]source/i);
     expect(html).not.toMatch(/<link[^>]+rel="(canonical|icon)"|<meta[^>]+name="robots"|property="og:/i);
