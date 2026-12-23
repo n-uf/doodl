@@ -49,16 +49,15 @@ jobs:
         run: pnpm test
 
   # Real-browser checks of doodl-react (Vitest browser mode, headless Chromium
-  # through Playwright). A separate job: the browser download and system
-  # libraries would slow `verify`, and the two run side by side. The browser
+  # through Playwright). A separate job: the browser download would slow
+  # `verify`, and the two run side by side. The browser
   # config resolves @n-uf/doodl to its source, so no build step is needed.
   browser:
     name: browser tests (doodl-react)
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.58 cannot install
     # a browser on. Unpin once Playwright supports it.
     runs-on: ubuntu-24.04
-    # Measured on 23 December 2026, with the end-to-end tests still in this job: 16 to 18 min in all, the doodl-notes
-    # e2e step about 12, the Chromium install 13 to 157 s; a slow runner was cancelled at 20. Hence the `e2e` job.
+    # Measured on 23 December 2026: about 5 min in all.
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -99,12 +98,17 @@ jobs:
         run: pnpm --filter @n-uf/doodl-notes-live test:browser
 
   # The end-to-end tests (Playwright driving built pages). A job of their own, beside `browser`: the doodl-notes
-  # suite is long enough to push that job past its time limit. No package build is needed first.
+  # suite is long enough to push that job past its time limit. No package build is needed first. Two shards side by
+  # side, each with half of the doodl-notes test files; the first also tests the demo.
   e2e:
-    name: end-to-end tests (doodl-notes)
+    name: end-to-end tests (doodl-notes, ${{ matrix.shard }}/2)
     # Same runner as the browser job (see the pin note there).
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
