@@ -14,7 +14,7 @@
 # Check sets a request can name:
 #   - `verify`: the `verify` job: lint, package build, the doodl-notes site, typecheck and the test suite.
 #   - `browser`: the five `test:browser` suites of the `browser` job.
-#   - `e2e-1`, `e2e-2`: the `e2e` job, split in two halves that can run side by side (one half each of the doodl-notes
+#   - `e2e-1`, `e2e-2`: the two shards of the `e2e` job, which can run side by side (one half each of the doodl-notes
 #     suite; the first, the quicker one, also runs the doodl-notes-demo test).
 #   - `mutants`: find's host-test mutants (packages/doodl/scripts/find-accept-mutants.mjs). Not part of CI.
 #   - `studio`: the web app's build, then the studio's layout checks against `next start` (scripts/nuf-studio.sh). Not
