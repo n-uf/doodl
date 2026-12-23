@@ -129,16 +129,21 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   phone.time = words.lock.time;
   phone.overscroll = "none";
 
-  const ask = el(doc, "button", "pp-ask", el(doc, "span", "pp-hello", words.hello), el(doc, "span", "pp-nice", words.nice));
+  const homeWords = () => el(doc, "span", "pp-words", words.home.before, el(doc, "b", "", words.home.name), words.home.after);
+  const ask = el(doc, "button", "pp-ask", el(doc, "span", "pp-words pp-hello", words.hello), el(doc, "span", "pp-words pp-nice", words.nice));
   ask.type = "button";
   ask.setAttribute("aria-label", words.island);
-  const home = el(doc, "a", "pp-home", words.home.before, el(doc, "b", "", words.home.name), words.home.after);
+  const home = el(doc, "a", "pp-home", homeWords());
   home.href = options.homeUrl;
   home.target = "_blank";
   home.rel = "noopener";
   const island = el(doc, "div", "pp-island", ask, home);
+  // the lines once more, out of sight: the island of a lying phone is as long as its words
+  const measured: Record<Line, HTMLElement> = { hello: el(doc, "span", "pp-words", words.hello), nice: el(doc, "span", "pp-words", words.nice), home: homeWords() };
+  const measure = el(doc, "div", "pp-measure", ...Object.values(measured));
+  measure.setAttribute("aria-hidden", "true");
   const lock = el(doc, "div", "pp-lockscreen", el(doc, "span", "", words.lock.time), el(doc, "b", "", words.lock.text));
-  const fly = el(doc, "div", "pp-fly", phone, el(doc, "div", "pp-clip", lock), island);
+  const fly = el(doc, "div", "pp-fly", phone, el(doc, "div", "pp-clip", lock), island, measure);
 
   const value = (text: string) => {
     const b = el(doc, "button", "pp-value", el(doc, "span", "", `"${text}"`));
@@ -203,7 +208,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
 
   // ── layout ──
   function placeIsland(): void {
-    const b = islandBox(shape.model, shape.turn, speaking !== null);
+    const b = islandBox(shape.model, shape.turn, speaking && measured[speaking].offsetWidth);
+    island.toggleAttribute("data-lying", shape.turn === "landscape");
     Object.assign(island.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, borderRadius: `${b.radius}px` });
   }
   /** How it was laid out last: another arrangement is moved to, never jumped to. */
