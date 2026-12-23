@@ -68,7 +68,7 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
   );
 });
 
-export function Sidebar({ api, mark, markOn }: { api: StudioApi; mark: MarkText; markOn: boolean }) {
+export function Sidebar({ api, mark, open, onTextRoom }: { api: StudioApi; mark: MarkText; open: boolean; onTextRoom: (room: boolean) => void }) {
   const isPdf = api.doc === "pdf";
   // the list of documents scrolls: keep the one in the viewer in sight
   useEffect(() => {
@@ -231,7 +231,7 @@ export function Sidebar({ api, mark, markOn }: { api: StudioApi; mark: MarkText;
         )}
       </div>
 
-      <SidebarSplit mark={mark} on={markOn} selected={api.selected?.shape.id ?? null}>
+      <SidebarSplit mark={mark} open={open} onRoom={onTextRoom} selected={api.selected?.shape.id ?? null}>
         <div className="msec">
           <div className="sh">
             <span className="sl">
