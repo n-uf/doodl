@@ -1,0 +1,4 @@
+# A pointer only: the check sets live in nuf.yaml on `develop`.
+version: 1
+base_branch: develop
+checks: {}
