@@ -1105,7 +1105,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const activeDocument = pdfDocs.find((d) => d.id === activePdfId)!.document; // it is always in the list
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const listedPdfs = useMemo(() => pdfDocs.map(({ id, name, own, label, document }) => ({ id, name, own, label, document })), [pdfDocs]);
-  const { renameDrawing: renameStored, readDrawing: readStored } = useStudio();
+  const { renameDrawing: renameStored } = useStudio();
   const activePdfNow = () => pdfDocsRef.current.find((d) => d.id === activePdfRef.current)!.document;
   const chosen = () => (docNow.current === "pdf" ? activePdfNow() : WEB);
   const saved = useSavedDrawings({
@@ -1157,9 +1157,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const [naming, setNaming] = useState<{ id: string; fresh: boolean } | null>(null);
   /** `inField`: the visitor is typing elsewhere in the studio, so the focus stays there and the message says what was saved. */
   const save = (inField = false) => {
-    const id = saved.save();
-    if (id === null) return;
-    if (inField) return toast(`Saved “${readStored(id)?.name}”`);
+    const id = saved.save(inField);
+    if (id === null || inField) return;
     if (isNarrow) setDrawer(true);
     else if (collapsed) setCollapsedSaved(false);
     setNaming({ id, fresh: true });
@@ -1407,8 +1406,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     json,
     importJson,
     exportJson,
-    // (a page that was cleared while the storage was full can be tried again too)
-    canSave: !saved.kept && (entries.length > 0 || saved.unsavedHere),
+    canSave: saved.canSave,
     kept: saved.kept,
     save: () => save(),
     saveDrawing: saved.saveDrawing,

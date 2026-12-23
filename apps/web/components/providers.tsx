@@ -17,8 +17,8 @@ interface StudioContextValue {
   drawings: Drawing[];
   /** Why drawings could not be read (`drawings` has those that could) */
   problem: ReadProblem | null;
-  /** A drawing as it is stored now */
-  readDrawing: (id: string) => Drawing | null;
+  /** A drawing as it is stored now; `undefined`: the browser does not let the site look */
+  readDrawing: (id: string) => Drawing | null | undefined;
   createDrawing: (name: string, content: DrawingContent) => { ok: true; drawing: Drawing; damagedKept: boolean } | Failed;
   /** `seen`: the drawing's `updatedAt` as the caller last read or wrote it */
   updateDrawing: (id: string, content: DrawingContent, seen: number) => { ok: true; drawing: Drawing } | Failed;

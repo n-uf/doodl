@@ -115,8 +115,8 @@ describe("the list", () => {
     await press(row("a").querySelector(".o")!);
     expect(calls.openDrawing).toHaveBeenCalledWith("a");
     expect(current()).toEqual(["a"]);
-    await press(row("a").querySelector(".o")!); // it is open
-    expect(calls.openDrawing).toHaveBeenCalledTimes(1);
+    await press(row("a").querySelector(".o")!); // the studio knows whether it is open as it is stored
+    expect(calls.openDrawing).toHaveBeenCalledTimes(2);
   });
 
   it("choosing a drawing or a document closes the drawer; renaming, deleting and Undo do not", async () => {
