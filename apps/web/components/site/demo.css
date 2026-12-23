@@ -134,6 +134,17 @@
     width: 40px;
     height: 40px;
   }
+  /* the eight tools of the canvas share the bar of a phone from 375px up: 40px high, and as near to 40px wide as the bar
+     allows (37px at 375, 39px at 390). The PDF demo's nine keep their width and scroll */
+  @container ds-lazy (max-width: 420px) {
+    .ds-demo .ds-demo-board .ds-demo-btn {
+      flex: 0 1 40px;
+      min-width: 36px;
+    }
+    .ds-demo .ds-demo-board .ds-demo-sep {
+      margin: 0;
+    }
+  }
 }
 
 /* ── the canvas board (text and json demos) ── */
