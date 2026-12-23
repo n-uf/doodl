@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The phone itself (phone-pocket's stage): the flight, the frame with the live site inside, the island and the code
- * card. Loaded on the first opening of the phone view (studio.tsx imports it lazily) and kept from then on, so marks
+ * The phone itself (phone-pocket's stage): the flight, the frame with the live site inside, the island, the settings and
+ * the teaser. Loaded on the first opening of the phone view (studio.tsx imports it lazily) and kept from then on, so marks
  * drawn in the phone stay. The frame's page is the site with a marker query (lib/preview-frame.ts).
  */
 

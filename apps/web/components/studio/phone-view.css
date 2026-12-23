@@ -28,8 +28,10 @@
 .dl .pp-small[data-covered]{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s .2s}
 .dl.app[data-pv] .pp-small[data-covered]{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .25s ease,visibility 0s}
 
-/* ---- the stage: the document area right of that column; the flight may leave it ---- */
-.dl .pv-stage{position:absolute;z-index:10;top:0;bottom:0;left:76px;right:8px;pointer-events:none}
+/* ---- the stage: the whole document area, so the phone stands in its middle; phone-pocket keeps off the small phone's
+   place. The teaser's words lie on the sky as the area shows it (phone-colours.test.ts measures them). ---- */
+.dl .pv-stage{--pp-text:#1c1a1e;--pp-on-text:#fff;position:absolute;z-index:10;inset:0;pointer-events:none}
+.dl[data-theme=dark] .pv-stage{--pp-text:#fff;--pp-on-text:#1c1a1e}
 /* studio.css gives every svg its 1.6 line; the status bar's battery outline is drawn for 1 */
 .dl .pp-phone{--phone-sim-bg:var(--pv-sky);--phone-sim-ink:#fff}
 .dl .pp-phone [data-phone-sim-indicators] svg{stroke-width:1}
