@@ -244,9 +244,12 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     });
     mo.observe(root, { childList: true, subtree: true });
     window.addEventListener("resize", schedule);
+    let abortDrag: (() => void) | null = null;
     const onPhone = () => {
-      if (phone.matches) clearAll();
-      else schedule();
+      if (!phone.matches) return schedule();
+      // nothing floats there: a drag under way ends, and leaves nothing to remember
+      abortDrag?.();
+      clearAll();
     };
     phone.addEventListener("change", onPhone);
     tall.addEventListener("change", schedule);
@@ -263,7 +266,6 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       if ((h && !t!.closest(h)) || t!.closest(SKIP)) return null;
       return { f, e };
     };
-    let abortDrag: (() => void) | null = null;
     const down = (ev: PointerEvent) => {
       if (ev.button !== 0 || !ev.isPrimary || phone.matches || abortDrag) return;
       const hit = target(ev);
@@ -276,6 +278,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       const sy = ev.clientY;
       const start = toRect(e.getBoundingClientRect());
       let home = homeOf(e);
+      const rotBefore = rot;
       const threshold = DRAG_THRESHOLD[ev.pointerType as keyof typeof DRAG_THRESHOLD] ?? DRAG_THRESHOLD.mouse;
       let moved = false;
       let rafMove = 0;
@@ -357,6 +360,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       abortDrag = () => {
         end();
         dragging = false;
+        rot = rotBefore;
         e.removeAttribute("data-dragging");
       };
       window.addEventListener("pointermove", move);
