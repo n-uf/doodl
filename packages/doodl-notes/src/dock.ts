@@ -30,6 +30,8 @@
  * - undo and redo (`[↶] [↷]`, icon buttons) follow the `[+]` in the idle bar and come before `[Done]` in the adding one:
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
+ * - reading: while a share link's notes are shown on a device with touch only (drawing needs a mouse), the idle bar has
+ *   the list, "Show note text" and `⋯` alone; what still makes sense there is in the `⋯` menu;
  * - adding: the tools Select, Highlight, Box, Oval and Pen (icon buttons, one pressed), the six colour dots (one
  *   pressed, the colour of the tool chosen), undo and redo, and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
@@ -57,7 +59,7 @@ import { icon } from "./icons";
 import type { IconName } from "./icons";
 import { COLORS } from "./palette";
 import type { DockSpot } from "./settings";
-import { ESCAPE_KEY, action, comboLabel, isApple } from "./ui";
+import { ESCAPE_KEY, action, comboLabel, isApple, touchOnly } from "./ui";
 
 /** The default margin of a corner (px), and how near to it a dropped bar is pulled to it. */
 const MARGIN = 16;
@@ -103,6 +105,8 @@ export interface DockHandlers {
 /** What the bar shows. */
 export interface DockView {
   adding: boolean;
+  /** Shared notes are only read here (a device with touch only, where drawing needs a mouse): the idle bar has the list, "Show note text" and `⋯`, and nothing else. */
+  reading: boolean;
   /** A comment box is open: the tools and colours wait. */
   busy: boolean;
   tool: AddTool;
@@ -297,10 +301,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   /** The key that makes any tool Select while it is held (`hold.ts`): ⌘ on a Mac, Ctrl elsewhere. */
   const holdKey = isApple(win) ? "⌘" : "Ctrl";
   const showTip = (): void => {
-    const touchOnly = win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
     // (With the keys on, a drawing tool's line says the spring-loaded Select; Select's own line is what it does.)
     const hold = shortcuts && tipKind !== "select" ? ` · hold ${holdKey} to select` : "";
-    const tail = touchOnly ? "" : hold + ESC_TAIL;
+    const tail = touchOnly(win) ? "" : hold + ESC_TAIL;
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
@@ -387,7 +390,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const shown = folded() ? { ...placed, dx: 0 } : placed;
     const { top, left } = sides(shown);
     const px = (n: number): string => `${n}px`;
-    Object.assign(bar.style, { top: top ? px(shown.dy) : "auto", bottom: top ? "auto" : px(shown.dy), left: left ? px(shown.dx) : "auto", right: left ? "auto" : px(shown.dx) });
+    // (Clear of a phone's notch and home indicator, on a page that fills the screen: the insets are 0 elsewhere.)
+    const rise = `max(${px(shown.dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
+    /** This far from the two edges of the corner, and free of the other two. */
+    const from = (dy: string, dx: number) => ({ top: top ? dy : "auto", bottom: top ? "auto" : dy, left: left ? px(dx) : "auto", right: left ? "auto" : px(dx) });
+    Object.assign(bar.style, from(rise, shown.dx));
+    Object.assign(stack.style, { flexDirection: top ? "column" : "column-reverse", alignItems: left ? "flex-start" : "flex-end" });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
     const { width, height } = viewportSize(doc);
@@ -399,30 +407,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // the other end, and no wider than the window leaves room for.
       const beside = shown.dx + size.width + 8;
       Object.assign(stack.style, {
-        top: top ? px(shown.dy) : "auto",
-        bottom: top ? "auto" : px(shown.dy),
-        left: left ? px(beside) : "auto",
-        right: left ? "auto" : px(beside),
+        ...from(rise, beside),
         maxWidth: px(Math.max(0, width - beside - SCREEN_MARGIN)),
         maxHeight: roomFor(shown.dy),
-        flexDirection: top ? "column" : "column-reverse",
-        alignItems: left ? "flex-start" : "flex-end",
       });
     } else {
       // The panels: beside the bar on its inner side (above a bar at the bottom, below one at the top), lined up with its
       // outer edge, and no wider than the window leaves room for.
       const reach = Math.min(340, width - 32);
       const edge = clampTo(shown.dx, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, width - SCREEN_MARGIN - reach));
-      const gap = `${shown.dy + size.height + 8}px`;
+      const gap = size.height + 8;
       Object.assign(stack.style, {
-        top: top ? gap : "auto",
-        bottom: top ? "auto" : gap,
-        left: left ? px(edge) : "auto",
-        right: left ? "auto" : px(edge),
+        ...from(`calc(${rise} + ${px(gap)})`, edge),
         maxWidth: "",
-        maxHeight: roomFor(shown.dy + size.height + 8),
-        flexDirection: top ? "column" : "column-reverse",
-        alignItems: left ? "flex-start" : "flex-end",
+        maxHeight: roomFor(shown.dy + gap),
       });
     }
     place.moved?.();
@@ -581,8 +579,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       share.hidden = handoff.hidden = copy.hidden = view.own === 0;
       ownNotes = view.own;
       addingNow = view.adding;
+      // (The style sheet leaves out what is not for reading; `⋯` has the rest.)
+      const turned = bar.classList.contains("reading") !== view.reading || view.adding !== lastAdding;
+      bar.classList.toggle("reading", view.reading);
       paintFold();
-      more.hidden = view.own > 0;
+      more.hidden = view.own > 0 && !view.reading;
       for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
       for (const made of tools) {
         // (Also while a note's box is open: the tool is the next mark's. The colours wait, the open note's is its own.)
@@ -625,7 +626,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const after = { width: bar.offsetWidth, height: bar.offsetHeight };
       const [from, to] = upright ? [before, after] : [{ width: before.width }, { width: after.width }];
       const changed = upright ? before.width !== after.width || before.height !== after.height : before.width !== after.width;
-      if (view.adding !== lastAdding && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
+      if (turned && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
         // The panels beside the bar are put by the size it will have, not by the one it passes through.
         reclamp();
         // (And the add-ons' buttons go to a second row, if they do, only at that size.)
