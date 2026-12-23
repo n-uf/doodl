@@ -10,7 +10,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
 import { DocHeader, MobileTop } from "./studio/doc-header";
-import { MarkLine } from "./studio/mark-text-views";
+import { MarkLine, PhonePanel } from "./studio/mark-text-views";
 import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
 import { PdfDoc } from "./studio/pdf-doc";
@@ -75,7 +75,8 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
   const { api, internal } = useStudioController();
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
-  // the text under the mark has one place at a time: the open sidebar, else a line over the document (phones: below)
+  // the text under the mark has one place at a time: the open sidebar, else a line over the document; a phone has its
+  // own row in the bottom panel
   const mark = useMarkText(api);
   const sidebarOpen = !internal.isNarrow && !api.collapsed;
 
@@ -122,12 +123,8 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
           {!internal.isPhone && bar}
         </div>
         <div className="tray" id="tray">
-          {internal.isPhone && (
-            <>
-              {bar}
-              <ToolRow api={api} />
-            </>
-          )}
+          {/* the box grows upwards out of the tray's fixed height, so the document never resizes */}
+          <div className="tbox">{internal.isPhone && <PhonePanel api={api} mark={mark} styles={bar} tools={<ToolRow api={api} />} />}</div>
         </div>
       </div>
 

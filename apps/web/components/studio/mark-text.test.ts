@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, countWords, nextRecent, shownMark } from "./mark-text";
+import { cleanText, countWords, keepOpen, mergePrefs, nextRecent, phoneRows, readShowText, shownMark, wordsLabel } from "./mark-text";
 import type { ShapeEntry } from "./types";
 
 const mark = (id: string, page?: number) => ({ shape: { id, type: "rect" }, page }) as unknown as ShapeEntry;
@@ -51,5 +51,87 @@ describe("the word count", () => {
     expect(countWords("   \n ")).toBe(0);
     expect(countWords("one")).toBe(1);
     expect(countWords("  marks are saved\nas JSON. ")).toBe(5);
+    expect(wordsLabel(1)).toBe("1 word");
+    expect(wordsLabel(43)).toBe("43 words");
+  });
+});
+
+describe("the show text preference", () => {
+  it("is on by default", () => {
+    expect(readShowText(null)).toBe(true);
+    expect(readShowText("")).toBe(true);
+    expect(readShowText("{}")).toBe(true);
+    expect(readShowText('{"theme":"dark"}')).toBe(true);
+  });
+
+  it("is off only when it was stored off", () => {
+    expect(readShowText('{"showText":false}')).toBe(false);
+    expect(readShowText('{"showText":true}')).toBe(true);
+  });
+
+  it("falls back to the default on a bad stored value", () => {
+    for (const raw of ["not json", "null", "false", '"showText"', "[false]", '{"showText":"false"}', '{"showText":0}', '{"showText":null}'])
+      expect(readShowText(raw), raw).toBe(true);
+  });
+
+  it("is stored beside the other preferences, also over a bad stored value", () => {
+    expect(JSON.parse(mergePrefs('{"theme":"dark","sbw":300}', { showText: false }))).toEqual({ theme: "dark", sbw: 300, showText: false });
+    expect(readShowText(mergePrefs("not json", { showText: false }))).toBe(false);
+  });
+});
+
+describe("the phone panel's text rows", () => {
+  /** The panel as the studio drives it: the stored preference, and the open state that lives only while the line does. */
+  function panel(stored: string | null = null) {
+    let raw = stored;
+    let open = false;
+    const rows = () => phoneRows(true, readShowText(raw), open);
+    return {
+      rows,
+      toggle: () => {
+        raw = mergePrefs(raw, { showText: !readShowText(raw) });
+        open = keepOpen(open, rows().line);
+      },
+      expand: () => {
+        open = !open;
+      },
+      reload: () => panel(raw),
+    };
+  }
+  const shown = { line: true, full: false, toggle: true };
+  const hidden = { line: false, full: false, toggle: true };
+
+  it("turns off and on, any number of times, with the button always there to press", () => {
+    const p = panel();
+    expect(p.rows()).toEqual(shown);
+    for (const want of [hidden, shown, hidden, shown]) {
+      p.toggle();
+      expect(p.rows()).toEqual(want);
+    }
+  });
+
+  it("does the same while the text is open, and the text comes back closed", () => {
+    const p = panel();
+    for (let i = 0; i < 2; i++) {
+      p.expand();
+      expect(p.rows()).toEqual({ line: true, full: true, toggle: true });
+      p.toggle();
+      expect(p.rows()).toEqual(hidden);
+      p.toggle();
+      expect(p.rows()).toEqual(shown);
+    }
+  });
+
+  it("remembers the choice across a reload", () => {
+    let p = panel();
+    for (const want of [hidden, shown, hidden, shown]) {
+      p.toggle();
+      p = p.reload();
+      expect(p.rows()).toEqual(want);
+    }
+  });
+
+  it("has no line and a dimmed button when the mark has no text", () => {
+    expect(phoneRows(false, true, true)).toEqual({ line: false, full: false, toggle: false });
   });
 });
