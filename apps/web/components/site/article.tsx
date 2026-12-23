@@ -14,8 +14,8 @@ export interface ArticleProps {
   /** ISO yyyy-mm-dd; shown as "Updated 4 December 2026" */
   updated: string;
   intro: ReactNode;
-  /** a `<ul>`; wrapped here in the "Key takeaways" box */
-  takeaways: ReactNode;
+  /** a `<ul>`; wrapped here in the "Key takeaways" box. Left out when the page has none: no box then */
+  takeaways?: ReactNode;
   /** a live demo; the slot reserves its height so nothing shifts when it loads */
   demo?: ReactNode;
   toc: TocItem[];
@@ -48,7 +48,8 @@ function TocList({ toc }: { toc: TocItem[] }): React.ReactElement {
 }
 
 function ArticleBody(p: ArticleProps): React.ReactElement {
-  const hasToc = p.variant === "docs" && p.toc.length > 0;
+  // a contents list of one entry points at the only section there is: it is left out
+  const hasToc = p.variant === "docs" && p.toc.length > 1;
   return (
     <div className="ds-sheet" data-variant={p.variant}>
       <article className="ds-art">
@@ -62,11 +63,13 @@ function ArticleBody(p: ArticleProps): React.ReactElement {
         </header>
         <div className="ds-intro">{p.intro}</div>
         {p.demo ? <div className="ds-demo-slot">{p.demo}</div> : null}
-        <aside className="ds-takeaways" aria-labelledby="ds-takeaways-h">
-          <h2 id="ds-takeaways-h">Key takeaways</h2>
-          {p.takeaways}
-        </aside>
-        {p.variant === "doc" && p.toc.length > 0 ? (
+        {p.takeaways ? (
+          <aside className="ds-takeaways" aria-labelledby="ds-takeaways-h">
+            <h2 id="ds-takeaways-h">Key takeaways</h2>
+            {p.takeaways}
+          </aside>
+        ) : null}
+        {p.variant === "doc" && p.toc.length > 1 ? (
           <nav className="ds-contents" aria-label="Contents">
             <span className="ds-contents-h">Contents</span>
             <TocList toc={p.toc} />
