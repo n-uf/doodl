@@ -77,7 +77,8 @@ function Studio() {
   );
 }
 
-const wait = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)));
+const wait = (ms: number) =>
+  act(async () => void (await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(ms) : new Promise((done) => setTimeout(done, ms)))));
 /** Runs something as the visitor would, and what follows from it at once. */
 async function step(run: () => unknown) {
   await act(async () => {
@@ -160,6 +161,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -402,39 +404,91 @@ describe("when edits are written", () => {
     await go(() => studio.api.setTool("select"));
     await go(() => canvas().select(["a"])); // a drag moves what is selected
     vi.spyOn(Storage.prototype, "setItem");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); // the rest is counted, not waited for
   }
+  const escape = () => step(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  const placeOf = (name: string) => (stored().find((d) => d.name === name)!.shapes[0]!.shape as unknown as { x: number }).x;
 
-  it("once for a drag, after it has ended", async () => {
+  it("not at each step of a drag: when it pauses, and when it has ended", async () => {
     await withDrawing();
     await pointer("pointerdown", 20, 20);
-    for (const x of [40, 60, 80, 100]) await pointer("pointermove", x, 20, window);
-    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 90 }); // the drag shows at once
-    await wait(REST + 50); // a pause with the button down is not its end
+    for (const x of [40, 60, 80]) await pointer("pointermove", x, 20, window);
+    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 70 }); // the drag shows at once
     expect(writes()).toBe(0);
+    await wait(REST);
+    expect([writes(), placeOf("A")]).toEqual([1, 70]);
+    await pointer("pointermove", 100, 20, window);
     await pointer("pointerup", 100, 20, window);
-    await wait(REST + 50);
-    expect(writes()).toBe(1);
-    expect(stored()[0]!.shapes[0]!.shape).toMatchObject({ x: 90 });
+    await wait(REST);
+    expect([writes(), placeOf("A")]).toEqual([2, 90]);
   });
 
-  it("not at all for a drag that Escape takes back, even when the page was hidden meanwhile", async () => {
+  it("not at all for a drag that Escape takes back at once, and back again after a pause", async () => {
     await withDrawing();
+    for (const pause of [0, REST]) {
+      await pointer("pointerdown", 20, 20);
+      await pointer("pointermove", 100, 20, window);
+      await wait(pause);
+      expect(placeOf("A")).toBe(pause ? 90 : 10);
+      await escape();
+      await pointer("pointerup", 100, 20, window);
+      await wait(REST);
+      expect(placeOf("A")).toBe(10);
+      expect(writes()).toBe(pause ? 2 : 0);
+    }
+  });
+
+  /** A is open on the web page and G on the guide, and a drag of A's mark is under way while the guide is shown. */
+  async function dragOverTheChange() {
+    await withDrawing();
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    await go(() => studio.api.openDoc("memo"));
+    await go(() => canvas().select(["a"])); // showing the PDF let go of it
     await pointer("pointerdown", 20, 20);
+    await pointer("pointermove", 60, 20, window);
+    await step(() => studio.api.openPdf("guide"));
+  }
+
+  it("on the document now shown, while a pointer is still down from the one before", async () => {
+    await dragOverTheChange();
+    await step(() => add("h", 1));
+    await wait(REST);
+    expect(marksOf("G")).toEqual(["1:g", "1:h"]);
+  });
+
+  it("on the document before, for a drag that ends after another one is shown", async () => {
+    await dragOverTheChange();
+    expect(placeOf("A")).toBe(50);
     await pointer("pointermove", 100, 20, window);
-    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 90 });
-    await go(() => {});
-    await step(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await pointer("pointerup", 100, 20, window);
-    await wait(REST + 50);
-    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 10 });
-    expect(writes()).toBe(0);
+    await wait(REST);
+    expect(placeOf("A")).toBe(90);
+    expect(marksOf("G")).toEqual(["1:g"]);
+  });
+
+  it("the drawing just opened, not the marks before it, when the page is hidden at that moment", async () => {
+    await withDrawing();
+    await save("B");
+    await draw("b");
+    for (const [name, marks] of [["A", ["-:a"]], ["B", ["-:a", "-:b"]]] as const) {
+      await act(async () => void studio.api.openDrawing(idOf(name)));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5);
+        window.dispatchEvent(new Event("pagehide")); // the marks are placed, and React has not drawn yet
+      });
+      expect(onPage()).toEqual(marks);
+      expect([marksOf("A"), marksOf("B")]).toEqual([["-:a"], ["-:a", "-:b"]]);
+    }
   });
 
   it("once for changes that follow each other", async () => {
     await withDrawing();
     for (const id of ["b", "c", "d"]) await step(() => add(id));
+    await wait(REST - 10);
     expect(writes()).toBe(0);
-    await wait(REST + 50);
+    await wait(10);
     expect(writes()).toBe(1);
     expect(marksOf("A")).toHaveLength(4);
   });
@@ -448,13 +502,14 @@ describe("when edits are written", () => {
     expect([marksOf("A"), marksOf("B")]).toEqual([["-:a"], ["-:a", "-:b"]]);
   });
 
-  it("a release the page was not told of does not hold them back", async () => {
+  it("also after a press whose end the page was never told of", async () => {
     await withDrawing();
-    await pointer("pointerdown", 300, 300, document.body); // a context menu took the release
-    await step(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0 })));
+    await pointer("pointerdown", 300, 300, document.body); // a context menu or the system took the rest
     await step(() => add("b"));
-    await wait(REST + 50);
+    await wait(REST);
     expect(marksOf("A")).toHaveLength(2);
+    await go(() => add("c"));
+    expect(marksOf("A")).toHaveLength(3);
   });
 
   it("at once on leaving the document, opening another drawing, hiding the page and leaving the studio", async () => {
@@ -497,7 +552,7 @@ describe("marks that are in no drawing", () => {
     await draw("mine");
     await open("A");
     expect(onPage()).toEqual(["-:a"]);
-    expect(studio.api.toastMessage).toMatch(/unsaved marks are kept/);
+    expect(studio.api.toastMessage).toBe("Opened “A”. Choose the document again for your unsaved marks");
     await go(() => studio.api.openDoc("memo"));
     expect(onPage()).toEqual(["-:mine"]);
     await draw("more");
@@ -582,6 +637,20 @@ describe("the save message", () => {
     expect(marksOf("A")).toEqual(["-:a", "-:b", "-:c"]);
   });
 
+  it("waits for the visitor when the page is hidden", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    refuse("QuotaExceededError");
+    await step(() => add("b"));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await step(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(studio.api.toastMessage).toBe("Saved “A”");
+    visibility.mockReturnValue("visible");
+    await step(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
+  });
+
   it("says when the browser blocks storage", async () => {
     await start();
     await draw("a");
@@ -613,7 +682,7 @@ describe("old drawings", () => {
   it("open on the web page as a copy: no edit goes into them, and the copy can be saved under a name", async () => {
     await openOld();
     expect([studio.api.doc, onPage(), studio.api.openDrawingId]).toEqual(["memo", ["-:a"], null]);
-    expect(studio.api.toastMessage).toBe("Its document wasn’t recorded, so its marks are shown here. The saved drawing stays as it is");
+    expect(studio.api.toastMessage).toBe("Its document wasn’t recorded, so this is a copy of its marks");
     await draw("b");
     expect(localStorage.getItem(DRAWINGS_KEY)).toBeNull();
     await save("Mine");

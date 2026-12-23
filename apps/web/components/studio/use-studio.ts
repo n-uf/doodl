@@ -1089,11 +1089,13 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
 
   // ── saved drawings ──────────────────────────────────────────────────────
   const [pdfMarksKey, setPdfMarksKey] = useState(0);
-  const activeDocument = pdfDocs.find((d) => d.id === activePdfId)?.document ?? WEB;
+  const activeDocument = pdfDocs.find((d) => d.id === activePdfId)!.document; // it is always in the list
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const saved = useSavedDrawings({
     document: doc === "pdf" ? activeDocument : WEB,
-    marks: entries,
+    webMarks: memoEntries,
+    pdf: activeDocument,
+    pdfMarks: pdfEntries,
     openKeys,
     settle,
     ready: doc === "memo" || pageCount > 0,
