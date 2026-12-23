@@ -3,16 +3,19 @@
  * place while notes are being added.
  *
  * - idle, icons only (each control a square with its name as the accessible name and the tooltip): the grip, `[+]`
- *   (Add note, the one filled button), `[≡ N]` (the list, the count a small number on the icon; hidden at 0, with an
- *   amber dot when a note is not found), then, once there are notes, share (Copy share link, with the menu item's link
- *   icon: they do the same thing) and `[▾]` for the rest (replaced by `⋯` when there are no notes), then the add-ons'
- *   buttons, and last of all Copy for agent (the copy icon and "AI" on a tint, so it stands out as the hand-off
- *   without competing with the filled +; a check and "AI" for a moment after a click). It is the end of the bar, in the
- *   flat and the upright form alike, and so the last stop of the Tab order. The add-ons' buttons are for this idle bar
- *   only: the adding bar never shows them (an add-on's panel and what it shows on the page stay as they are), and they
- *   come back, in their place, when adding ends;
+ *   (Add note, the one filled button), undo and redo, `[≡ N]` (the list, the count a small number on the icon, none at 0,
+ *   with an amber dot when a note is not found), "Show note text", share (Copy share link, with the menu item's link
+ *   icon: they do the same thing) and `[▾]` for the rest, then the add-ons' buttons, and last of all Copy for agent (the
+ *   copy icon and "AI" on a tint, so it stands out as the hand-off without competing with the filled +; a check and "AI"
+ *   for a moment after a click). It is the end of the bar, in the flat and the upright form alike, and so the last stop
+ *   of the Tab order. The add-ons' buttons are for this idle bar only: the adding bar never shows them (an add-on's panel
+ *   and what it shows on the page stay as they are), and they come back, in their place, when adding ends;
+ * - all of them are there from the start, so nothing moves when the first note comes or the last one goes: what needs a
+ *   note is off (greyed) until there is one, and its name and tooltip say why ("Show note text: no notes yet"). Up to
+ *   500 px wide the bar is one row of the grip, `[+]`, the list, "Show note text", `[▾]` and Copy for agent, and its
+ *   menu has the rest (`overflow`); an add-on's button that is on stays, for something goes on that must be seen;
  * - "Show note text" (`[T]`, a switch with `aria-pressed`, off until the person turns it on; remembered per site) follows the
- *   list, for as long as there are notes: the comments are shown on the page beside the marks (see `note-label.ts`);
+ *   list: the comments are shown on the page beside the marks (see `note-label.ts`);
  * - shortcut keys are in the tooltips only, never written under the icons: while the shortcuts are on, every button whose
  *   action has a key names it ("Add note (⌥⇧D)", as `comboLabel` writes the toggle key; "Box (B)", "Yellow (3)", "Done
  *   (Esc)", "Undo (⌘Z)", "Select (V, hold ⌘)": see `hold.ts`), and with them off (the person's switch, or the site's
@@ -31,7 +34,7 @@
  *   greyed (`aria-disabled`, still focusable, so their tooltip can be read) when there is nothing to undo or redo,
  *   and named for the step they act on ("Undo: delete note 3");
  * - reading: while a share link's notes are shown on a device with touch only (drawing needs a mouse), the idle bar has
- *   the list, "Show note text" and `⋯` alone; what still makes sense there is in the `⋯` menu;
+ *   the list, "Show note text" and `[▾]` alone; what still makes sense there is in its menu;
  * - adding: the tools Select, Highlight, Box, Oval and Pen (icon buttons, one pressed), the six colour dots (one
  *   pressed, the colour of the tool chosen), undo and redo, and `[Done]`; the hint above says what to do.
  * - At its left is the grip (2 x 3 dots). The bar moves by the grip or by any empty part of it (padding, gaps,
@@ -92,7 +95,7 @@ export interface DockHandlers {
   copy(): void;
   /** The share button: copy the share link (the menu item does the same). */
   share(): void;
-  /** The arrow (or the `⋯`) was pressed: open or close the hand-off menu. */
+  /** The arrow was pressed: open or close the bar's menu. */
   menu(): void;
   done(): void;
   tool(tool: AddTool): void;
@@ -105,7 +108,7 @@ export interface DockHandlers {
 /** What the bar shows. */
 export interface DockView {
   adding: boolean;
-  /** Shared notes are only read here (a device with touch only, where drawing needs a mouse): the idle bar has the list, "Show note text" and `⋯`, and nothing else. */
+  /** Shared notes are only read here (a device with touch only, where drawing needs a mouse): the idle bar has the list, "Show note text" and the arrow, and nothing else. */
   reading: boolean;
   /** A comment box is open: the tools and colours wait. */
   busy: boolean;
@@ -151,9 +154,10 @@ export interface Dock {
   readonly launcher: HTMLButtonElement;
   readonly list: HTMLButtonElement;
   readonly handoff: HTMLButtonElement;
-  readonly more: HTMLButtonElement;
   /** The button of the strip a minimized dock folds to (shown only then). */
   readonly strip: HTMLButtonElement;
+  /** The buttons that a narrow bar has no room for now: they are in its menu, each by its name, with its icon's (`data-icon`). */
+  overflow(): HTMLButtonElement[];
   /** Fold the idle dock to a strip at its side edge, or show it again; the adding bar is always whole. */
   setMinimized(on: boolean): void;
   update(view: DockView): void;
@@ -186,19 +190,29 @@ const count = (n: number): string => `${n} ${n === 1 ? "note" : "notes"}`;
 export function createDock(doc: Document, handlers: DockHandlers, place: DockPlace): Dock {
   const win = doc.defaultView as Window;
   const button = (className: string, label: string, children: Node[], onclick: () => void): HTMLButtonElement => {
-    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className, onclick }, ...children);
+    const made = el<HTMLButtonElement>(doc, "button", { type: "button", className }, ...children);
+    // A button that is off is greyed with `aria-disabled` (not `disabled`): it stays focusable and keeps its tooltip, and a
+    // press does nothing. One that says what it is waiting for (see `need`) says it above the bar then.
+    made.onclick = () => {
+      if (made.ariaDisabled !== "true") onclick();
+      else if (made.dataset.off) say(made.title);
+    };
     if (label) made.setAttribute("aria-label", label);
     return made;
+  };
+  /** A button of the idle bar that needs a note: it is always there, in its place, and `off` says why it does nothing yet ("" when it works). */
+  const need = (made: HTMLButtonElement, name: string, off: string): void => {
+    made.dataset.off = off;
+    made.ariaDisabled = String(off !== "");
+    made.ariaLabel = made.title = name + off;
   };
 
   // ── Idle: icons only, each a square button with its name as the accessible name and the tooltip (which names the key, see `setKeys`) ──
   const launcher = button("primary launcher", "Add note", [icon(doc, "plus")], handlers.add);
-  // Undo and redo, one pair in the idle bar and one in the adding bar. Greyed with `aria-disabled` (not `disabled`): they
-  // stay focusable and keep their tooltip, and a press does nothing.
+  // Undo and redo, one pair in the idle bar and one in the adding bar.
   const historyButton = (name: "undo" | "redo", press: () => void): HTMLButtonElement => {
-    const made: HTMLButtonElement = button(`quiet ${name}`, "", [icon(doc, name)], () => {
-      if (made.getAttribute("aria-disabled") !== "true") press();
-    });
+    const made = button(`quiet ${name}`, "", [icon(doc, name)], press);
+    made.dataset.icon = name;
     return made;
   };
   const history = [
@@ -211,27 +225,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const listText = el<HTMLSpanElement>(doc, "span", { className: "count" });
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
   const list = button("quiet notes-list", "", [icon(doc, "list"), listText, warn], handlers.list);
-  list.title = "Notes on this page";
-  // "Show note text": a switch (pressed while the comments are on the page), next to the list, for as long as there are notes.
-  const showText = button("quiet show-text", "Show note text", [icon(doc, "text")], handlers.text);
-  showText.title = "Show note text";
+  // "Show note text": a switch (pressed while the comments are on the page), next to the list.
+  const showText = button("quiet show-text", "", [icon(doc, "text")], handlers.text);
   // The same icon as the menu's "Copy share link": the two do the same thing.
-  const share = button("quiet share", "Copy share link", [icon(doc, "link")], handlers.share);
-  share.title = "Copy share link";
+  const share = button("quiet share", "", [icon(doc, "link")], handlers.share);
+  share.dataset.icon = "link";
   // Copy for agent: the copy icon and the word "AI" (hidden from a screen reader: the name says it) on a tint.
   const ai = el<HTMLSpanElement>(doc, "span", { className: "ai", textContent: "AI" });
   ai.setAttribute("aria-hidden", "true");
-  const copy = button("quiet copy", "Copy for agent", [icon(doc, "copy"), ai], handlers.copy);
-  copy.title = "Copy for agent";
-  const handoff = button("quiet handoff", "More ways to share", [icon(doc, "chevron")], handlers.menu);
-  handoff.title = "More ways to share";
-  const more = button("quiet more", "More", [icon(doc, "more")], handlers.menu);
-  more.title = "More";
-  for (const opener of [handoff, more]) {
-    opener.setAttribute("aria-haspopup", "menu");
-    opener.setAttribute("aria-expanded", "false");
-  }
-  const idle = el<HTMLDivElement>(doc, "div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, handoff, more);
+  const copy = button("quiet copy", "", [icon(doc, "copy"), ai], handlers.copy);
+  // The one button of the menu, with and without notes.
+  const handoff = button("quiet handoff", "More", [icon(doc, "chevron")], handlers.menu);
+  handoff.title = "More";
+  handoff.ariaHasPopup = "menu";
+  const idle = el<HTMLDivElement>(doc, "div", { className: "group idle" }, launcher, history[0].undo, history[0].redo, list, showText, share, handoff);
 
   // ── Adding ──
   /** A note's box is open (the view's `busy`): a click on a tool takes no focus, so the caret stays in the box's field. */
@@ -260,24 +267,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
 
   // The tail of the idle bar: the add-ons' buttons, then Copy for agent, the very last control (the add-ons' buttons are
   // replaced as they change, `copy` stays at the end). The adding bar has none of it.
-  const addons = el<HTMLDivElement>(doc, "div", { className: "group addons", hidden: true }, copy);
-  let addonCount = 0;
-  let ownNotes = 0;
+  const addons = el<HTMLDivElement>(doc, "div", { className: "group addons" }, copy);
   /** The adding bar is the one shown (the tail is for the idle bar only). */
   let addingNow = false;
   /** The person minimized the dock; it is folded to the strip while it is idle (the adding bar is whole whatever this says). */
   let minimized = false;
   const folded = (): boolean => minimized && !addingNow;
-  /** The tail shows in the idle bar, when there is an add-on's button or a note to copy; `with-addons` lets an add-on's room wrap it to a second row. */
-  const paintTail = (): void => {
-    addons.hidden = addingNow || (addonCount === 0 && ownNotes === 0);
-    bar.classList.toggle("with-addons", addonCount > 0 && !addingNow && !folded());
-  };
   /** The bar is a strip, or whole. */
   const paintFold = (): void => {
     bar.classList.toggle("min", folded());
     strip.hidden = !folded();
-    paintTail();
   };
 
   const grip = gripFor(doc, "Move the notes bar", true);
@@ -307,6 +306,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     tip.textContent = said ?? (tipKind ? TIPS[tipKind] + tail : "");
     tip.hidden = !tip.textContent;
   };
+  /** Say something above the bar for a while. */
+  function say(text: string, ms = 4000): void {
+    said = text;
+    showTip();
+    if (messageTimer !== undefined) win.clearTimeout(messageTimer);
+    messageTimer = win.setTimeout(() => {
+      said = undefined;
+      showTip();
+    }, ms);
+  }
 
   // Undo and redo name their key in the tooltip, in both bars ("Undo: delete note 3 (Ctrl+Z)"; ⌘Z, ⇧⌘Z on a Mac). At
   // rest the keys work only with the focus inside the overlay; the tooltip still says them (they are the same keys).
@@ -553,8 +562,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     launcher,
     list,
     handoff,
-    more,
     strip,
+    // (With notes of one's own the menu has "Copy share link" at any width.)
+    overflow: () =>
+      [history[0].undo, history[0].redo, share, ...addons.querySelectorAll<HTMLButtonElement>(".addon")].filter(
+        (made) => !made.offsetWidth && (made !== share || made.dataset.off),
+      ),
     setMinimized(on) {
       if (on === minimized) return;
       minimized = on;
@@ -566,25 +579,27 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     update(view) {
       const before = { width: bar.offsetWidth, height: bar.offsetHeight, up: upright };
       writing = view.busy;
-      idle.hidden = view.adding;
+      idle.hidden = addons.hidden = view.adding;
       adding.hidden = !view.adding;
       bar.setAttribute("aria-label", view.adding ? "Add a note" : "Notes");
       listText.textContent = view.total > 99 ? "99+" : String(view.total);
-      list.hidden = view.total === 0;
-      list.setAttribute("aria-label", `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`);
+      listText.hidden = view.total === 0;
+      const none = view.total ? "" : ": no notes yet";
+      need(list, "Notes on this page", none);
+      if (view.total) list.ariaLabel = `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`;
       warn.hidden = view.lost === 0;
-      showText.hidden = view.total === 0;
+      need(showText, "Show note text", none);
       showText.setAttribute("aria-pressed", String(view.text));
       // Sharing and copying need the person's own notes.
-      share.hidden = handoff.hidden = copy.hidden = view.own === 0;
-      ownNotes = view.own;
+      const noneOwn = view.own ? "" : ": no notes of your own yet";
+      need(share, "Copy share link", noneOwn);
+      need(copy, "Copy for agent", noneOwn);
       addingNow = view.adding;
-      // (The style sheet leaves out what is not for reading; `⋯` has the rest.)
+      // (The style sheet leaves out what is not for reading.)
       const turned = bar.classList.contains("reading") !== view.reading || view.adding !== lastAdding;
       bar.classList.toggle("reading", view.reading);
       paintFold();
-      more.hidden = view.own > 0 && !view.reading;
-      for (const opener of [handoff, more]) opener.setAttribute("aria-expanded", String(view.menuOpen));
+      handoff.ariaExpanded = String(view.menuOpen);
       for (const made of tools) {
         // (Also while a note's box is open: the tool is the next mark's. The colours wait, the open note's is its own.)
         made.setAttribute("aria-pressed", String(made.dataset.tool === view.tool));
@@ -656,9 +671,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const next = shown.map(({ name, label, run, icon: drawn, text, discs = [], on = false }) => {
         const each = made.find((child) => child.dataset.addon === name) ?? button("quiet addon", "", [], run);
         each.dataset.addon = name;
+        each.dataset.icon = drawn ?? "plus";
         each.onclick = run;
-        each.title = label;
-        each.setAttribute("aria-label", label);
+        each.ariaLabel = each.title = label;
         each.classList.toggle("on", on);
         each.classList.toggle("bare", text === undefined && discs.length === 0);
         each.classList.toggle("people", discs.length > 0);
@@ -692,8 +707,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         if (each.nextSibling !== following) following.before(each);
         following = each;
       }
-      addonCount = shown.length;
-      paintTail();
       if (!growing) reclamp();
     },
     setKeys(on, toggle) {
@@ -703,22 +716,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const named = (name: string, keys: string): string => (on ? `${name} (${keys})` : name);
       showTip();
       launcher.title = toggle ? named("Add note", toggle.label) : "Add note";
-      if (on && toggle) launcher.setAttribute("aria-keyshortcuts", toggle.aria);
-      else launcher.removeAttribute("aria-keyshortcuts");
+      // (Null takes the attribute off.)
+      launcher.ariaKeyShortcuts = on && toggle ? toggle.aria : null;
       ADD_TOOLS.forEach(({ tool, label, key }, at) => {
         const made = tools[at] as HTMLButtonElement;
         // Select is also what any tool becomes while ⌘ (Ctrl) is held: the tooltip says so.
         made.title = on && tool === "select" ? `${label} (${key.toUpperCase()}, hold ${holdKey})` : named(label, key.toUpperCase());
         made.setAttribute("aria-label", label);
-        if (on) made.setAttribute("aria-keyshortcuts", key.toUpperCase());
-        else made.removeAttribute("aria-keyshortcuts");
+        made.ariaKeyShortcuts = on ? key.toUpperCase() : null;
       });
       COLORS.forEach(({ name }, at) => {
         const made = dots[at] as HTMLButtonElement;
         made.title = named(name, String(at + 1));
         made.setAttribute("aria-label", name);
-        if (on) made.setAttribute("aria-keyshortcuts", String(at + 1));
-        else made.removeAttribute("aria-keyshortcuts");
+        made.ariaKeyShortcuts = on ? String(at + 1) : null;
       });
       paintHistory();
       // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
@@ -728,14 +739,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         [undoButtons, undoKeys],
         [redoButtons, redoKeys],
       ] as const) {
-        for (const made of buttons) {
-          if (on) made.setAttribute("aria-keyshortcuts", keys);
-          else made.removeAttribute("aria-keyshortcuts");
-        }
+        for (const made of buttons) made.ariaKeyShortcuts = on ? keys : null;
       }
       done.title = named("Done", "Esc");
-      if (on) done.setAttribute("aria-keyshortcuts", ESCAPE_KEY);
-      else done.removeAttribute("aria-keyshortcuts");
+      done.ariaKeyShortcuts = on ? ESCAPE_KEY : null;
     },
     focusTool(tool) {
       tools.find((made) => made.dataset.tool === tool)?.focus({ preventScroll: true });
@@ -751,15 +758,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         copiedTimer = undefined;
       }, 1500);
     },
-    message(text, ms = 4000) {
-      said = text;
-      showTip();
-      if (messageTimer !== undefined) win.clearTimeout(messageTimer);
-      messageTimer = win.setTimeout(() => {
-        said = undefined;
-        showTip();
-      }, ms);
-    },
+    message: say,
     destroy() {
       if (copiedTimer !== undefined) win.clearTimeout(copiedTimer);
       if (messageTimer !== undefined) win.clearTimeout(messageTimer);
