@@ -197,7 +197,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (made.ariaDisabled !== "true") onclick();
       else if (made.dataset.off) say(made.title);
     };
-    if (label) made.setAttribute("aria-label", label);
+    if (label) made.ariaLabel = label;
     return made;
   };
   /** A button of the idle bar that needs a note: it is always there, in its place, and `off` says why it does nothing yet ("" when it works). */
@@ -219,8 +219,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
     { undo: historyButton("undo", handlers.undo), redo: historyButton("redo", handlers.redo) },
   ] as const;
-  const undoButtons = history.map((pair) => pair.undo);
-  const redoButtons = history.map((pair) => pair.redo);
   // The count is a small number on the list icon; the amber dot at the other corner says a note is not found.
   const listText = el<HTMLSpanElement>(doc, "span", { className: "count" });
   const warn = el<HTMLElement>(doc, "i", { className: "warn" });
@@ -320,13 +318,26 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   // Undo and redo name their key in the tooltip, in both bars ("Undo: delete note 3 (Ctrl+Z)"; ⌘Z, ⇧⌘Z on a Mac). At
   // rest the keys work only with the focus inside the overlay; the tooltip still says them (they are the same keys).
   const apple = isApple(win);
-  const historyLabels = { undo: apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", redo: apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z" };
-  const historyNames = { undo: "Undo", redo: "Redo" };
+  // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
+  const historyKeys = [
+    ["undo", "Undo", apple ? comboLabel("Meta+Z", true) : "Ctrl+Z", "Control+Z Meta+Z"],
+    ["redo", "Redo", apple ? comboLabel("Shift+Meta+Z", true) : "Ctrl+Shift+Z", `Control+Shift+Z Meta+Shift+Z${apple ? "" : " Control+Y"}`],
+  ] as const;
+  /** The step each would act on, named; none when it is off. */
+  let steps: Partial<Pick<DockView, "undo" | "redo">> = {};
   /** The shortcuts are on: the tooltips name the keys. */
   let shortcuts = false;
   const paintHistory = (): void => {
-    for (const kind of ["undo", "redo"] as const) {
-      for (const made of kind === "undo" ? undoButtons : redoButtons) made.title = shortcuts ? `${historyNames[kind]} (${historyLabels[kind]})` : historyNames[kind];
+    for (const [kind, verb, label, keys] of historyKeys) {
+      const step = steps[kind];
+      const name = step ? `${verb}: ${step}` : verb;
+      for (const { [kind]: made } of history) {
+        made.ariaDisabled = String(!step);
+        made.ariaLabel = name;
+        made.title = shortcuts ? `${name} (${label})` : name;
+        // (Null takes the attribute off.)
+        made.ariaKeyShortcuts = shortcuts ? keys : null;
+      }
     }
   };
 
@@ -620,17 +631,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       }
       lastTool = view.tool;
       lastColor = view.color;
-      for (const [buttons, step, verb] of [
-        [undoButtons, view.undo, "Undo"],
-        [redoButtons, view.redo, "Redo"],
-      ] as const) {
-        const name = step ? `${verb}: ${step}` : verb;
-        historyNames[verb === "Undo" ? "undo" : "redo"] = name;
-        for (const made of buttons) {
-          made.setAttribute("aria-disabled", String(!step));
-          made.setAttribute("aria-label", name);
-        }
-      }
+      steps = view;
       paintHistory();
       tipKind = view.adding && !view.busy ? (view.tool === "highlight" ? "highlight" : view.tool === "select" ? "select" : "draw") : undefined;
       showTip();
@@ -639,8 +640,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // nowhere, it is simply drawn in its new form.)
       orient();
       const after = { width: bar.offsetWidth, height: bar.offsetHeight };
-      const [from, to] = upright ? [before, after] : [{ width: before.width }, { width: after.width }];
-      const changed = upright ? before.width !== after.width || before.height !== after.height : before.width !== after.width;
+      const changed = before.width !== after.width || (upright && before.height !== after.height);
       if (turned && changed && before.width && after.width && before.up === upright && !reduced() && bar.animate) {
         // The panels beside the bar are put by the size it will have, not by the one it passes through.
         reclamp();
@@ -648,8 +648,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         bar.style.overflow = "hidden";
         bar.style.flexWrap = "nowrap";
         growing = true;
-        const px = (size: { width?: number; height?: number }) => ({ ...(size.width === undefined ? {} : { width: `${size.width}px` }), ...(size.height === undefined ? {} : { height: `${size.height}px` }) });
-        const animation = bar.animate([px(from), px(to)], { duration: 200, easing: "ease-out" });
+        const frames = [before, after].map(({ width, height }): Keyframe => ({ width: `${width}px`, ...(upright && { height: `${height}px` }) }));
+        const animation = bar.animate(frames, { duration: 200, easing: "ease-out" });
         // The bar's size is read once it has grown (while it grows, its width is the animation's), and only then a bar
         // that was put near an edge is brought back on screen.
         const grown = (): void => {
@@ -722,25 +722,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
         const made = tools[at] as HTMLButtonElement;
         // Select is also what any tool becomes while ⌘ (Ctrl) is held: the tooltip says so.
         made.title = on && tool === "select" ? `${label} (${key.toUpperCase()}, hold ${holdKey})` : named(label, key.toUpperCase());
-        made.setAttribute("aria-label", label);
+        made.ariaLabel = label;
         made.ariaKeyShortcuts = on ? key.toUpperCase() : null;
       });
       COLORS.forEach(({ name }, at) => {
         const made = dots[at] as HTMLButtonElement;
         made.title = named(name, String(at + 1));
-        made.setAttribute("aria-label", name);
+        made.ariaLabel = name;
         made.ariaKeyShortcuts = on ? String(at + 1) : null;
       });
       paintHistory();
-      // Undo: Ctrl or ⌘ with Z; redo: with Shift too, and Ctrl+Y where that is not a Mac.
-      const undoKeys = "Control+Z Meta+Z";
-      const redoKeys = `Control+Shift+Z Meta+Shift+Z${isApple(win) ? "" : " Control+Y"}`;
-      for (const [buttons, keys] of [
-        [undoButtons, undoKeys],
-        [redoButtons, redoKeys],
-      ] as const) {
-        for (const made of buttons) made.ariaKeyShortcuts = on ? keys : null;
-      }
       done.title = named("Done", "Esc");
       done.ariaKeyShortcuts = on ? ESCAPE_KEY : null;
     },
