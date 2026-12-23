@@ -1,0 +1,69 @@
+import type { DrawShape } from "@n-uf/doodl";
+import { describe, expect, it } from "vitest";
+import { createDrawingSession } from "./drawing-session";
+
+const mark = (id: string, page?: number, x = 0) => ({ shape: { id, type: "rect", x } as unknown as DrawShape, page });
+const drawing = (id: string, key = "web") => ({ id, name: id, key, seen: 1 });
+const yes = () => true;
+const no = () => false;
+
+describe("writing", () => {
+  it("only an edit, only into the open drawing, only on its document", () => {
+    const s = createDrawingSession();
+    expect(s.toWrite("web", [mark("a")])).toBeNull();
+    s.follow(drawing("x"), [mark("a")]);
+    expect(s.toWrite("web", [mark("a")])).toBeNull();
+    expect(s.toWrite("sample:guide", [mark("b")])).toBeNull();
+    expect(s.toWrite("web", [mark("a"), mark("b")])?.id).toBe("x");
+    expect(s.toWrite("web", [])?.id).toBe("x"); // clearing the page is an edit too
+  });
+
+  it("the same mark on another page is an edit", () => {
+    const s = createDrawingSession();
+    s.follow(drawing("x", "p"), [mark("a", 1)]);
+    expect(s.toWrite("p", [mark("a", 2)])?.id).toBe("x");
+  });
+
+  it("nothing after leaving", () => {
+    const s = createDrawingSession();
+    s.follow(drawing("x"), [mark("a")]);
+    s.leave();
+    expect(s.toWrite("web", [mark("b")])).toBeNull();
+  });
+});
+
+describe("marks that are in no drawing", () => {
+  it("are set aside per document and come back once", () => {
+    const s = createDrawingSession();
+    expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(true);
+    expect([s.hasAside("web"), s.hasAside("p")]).toEqual([true, false]);
+    s.follow(drawing("x"), [mark("n")]);
+    expect(s.takeBack("web", [mark("n")], yes)).toEqual([mark("a")]);
+    expect(s.hasAside("web")).toBe(false);
+  });
+
+  it("saved marks, an empty page and the very marks that open are not set aside", () => {
+    const s = createDrawingSession();
+    s.follow(drawing("x"), [mark("a")]);
+    s.leave();
+    expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(false);
+    expect(s.setAside("web", [], [mark("n")], yes)).toBe(false);
+    expect(s.setAside("web", [mark("n")], [mark("n")], yes)).toBe(false);
+  });
+
+  it("marks of a drawing that was deleted, changed after leaving, or refused by the storage are", () => {
+    const s = createDrawingSession();
+    s.follow(drawing("x"), [mark("a")]);
+    expect(s.setAside("web", [mark("a")], [mark("n")], no)).toBe(true);
+    expect(s.setAside("web", [mark("a", undefined, 5)], [mark("n")], yes)).toBe(true);
+    s.drop();
+    expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(true);
+  });
+
+  it("two lots are kept together, a mark in both as it was last", () => {
+    const s = createDrawingSession();
+    s.setAside("web", [mark("a"), mark("b")], [], yes);
+    s.setAside("web", [mark("b", undefined, 9), mark("c")], [mark("n")], yes);
+    expect(s.takeBack("web", [mark("d")], yes)).toEqual([mark("d"), mark("b", undefined, 9), mark("c"), mark("a")]);
+  });
+});
