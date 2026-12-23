@@ -114,6 +114,19 @@ async function standsClear(page, ok, name) {
   return parts;
 }
 
+/** On a lying phone the island speaks at the short edge, beside the framed page, with all of its words in it. */
+async function speaksAtItsEdge(page, ok, name) {
+  // it may still be saying who it is
+  if (!(await page.locator(".pp-island[data-line=home]").count())) await page.locator(".pp-ask").click();
+  await says(page, "home");
+  await page.waitForTimeout(700);
+  const [phone, island, words, framed] = [await box(page, ".pp-phone"), await box(page, ".pp-island"), await box(page, ".pp-home .pp-words"), await box(page, ".pp-frame")];
+  ok(`${name}: the speaking island is off the page`, !hit(island, framed) && inside(island, phone), `${text(island)} | ${text(framed)}`);
+  const middle = (b) => b.y + b.height / 2;
+  ok(`${name}: it is long, not wide, and at the middle of the edge`, island.height > 4 * island.width && Math.abs(middle(island) - middle(phone)) < 1, text(island));
+  ok(`${name}: its words fit`, inside(words, island), `${text(words)} | ${text(island)}`);
+}
+
 /** Opens it, draws in it, turns it into its four shapes, puts it back, and opens it again. */
 async function ride(run, width, height, theme) {
   const { ok, picture } = run;
@@ -181,6 +194,7 @@ async function ride(run, width, height, theme) {
     const now = await valueBoxes();
     const gap = now[1].y - now[0].y - now[0].height;
     ok(`${name} ${shape}: the values keep their size, 4 px apart`, sizes(now) === valueSizes && Math.abs(gap - 4) < 1.5, gap.toFixed(1));
+    if (phone.width > phone.height) await speaksAtItsEdge(page, ok, `${name} ${shape}`);
     await shot(shape);
     await page.locator("#collapse").click();
     await page.waitForTimeout(900);
