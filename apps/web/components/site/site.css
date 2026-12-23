@@ -1054,10 +1054,6 @@
   background: #f5b800;
   box-shadow: 0 0 0 3px rgba(245, 184, 0, 0.28);
 }
-/* the flag has ended its line, so the sentence after it starts with a capital */
-.ds .ds-nav .ds-notice-text::first-letter {
-  text-transform: uppercase;
-}
 .ds .ds-nav .ds-notice p {
   max-width: none;
   margin: 0 0 4px;
