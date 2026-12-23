@@ -43,9 +43,10 @@ afterAll(async () => {
 const STANDING = { corner: "bottom-right", dx: 16, dy: 16, up: true };
 
 /** The page with two add-ons' buttons in the bar, as the demo has them. */
-async function open(options: BrowserContextOptions, settings: object = {}, hash = ""): Promise<{ page: Page; errors: string[] }> {
+async function open(options: BrowserContextOptions, settings: object = {}, hash = "", init?: () => void): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext(options);
   contexts.push(context);
+  if (init) await context.addInitScript(init);
   await context.addInitScript((stored) => localStorage.setItem("doodl-notes:settings", stored), JSON.stringify({ hint: true, ...settings }));
   const page = await context.newPage();
   const errors: string[] = [];
@@ -456,6 +457,86 @@ describe("a button with the focus that goes into the narrow bar's menu", () => {
     await live(false);
     await settled(page);
     expect(await page.evaluate(() => document.activeElement!.id)).toBe("own-field");
+    expect(errors).toEqual([]);
+  });
+
+  /** A field of the page's own. */
+  const ownField = (page: Page) =>
+    page.evaluate(() => {
+      document.body.appendChild(document.createElement("input")).id = "own-field";
+    });
+
+  it("leaves the focus to a page that took it for its own field when the window got narrow", async () => {
+    // (The page listens before the overlay does.)
+    const { page, errors } = await open({ viewport: { width: 900, height: 800 } }, {}, "", () => window.addEventListener("resize", () => document.getElementById("own-field")?.focus()));
+    await ownField(page);
+    await page.locator(".dock .share").focus();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.locator(".dock .share").waitFor({ state: "hidden" });
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe("own-field");
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves the focus to a page that took it while the bar was still growing", async () => {
+    const { page, errors } = await open({ viewport: { width: 390, height: 800 } });
+    await ownField(page);
+    await page.evaluate(() => (window as W).__hosts!.live!.setButton({ label: "Live session", text: "Live", on: true, run() {} }));
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => (window as W).overlay!.state === "drawing");
+    await settled(page);
+    // All of it in one go, so that it is within the 200 ms.
+    const growing = await page.evaluate(() => {
+      const root = document.querySelector("doodl-notes")!.shadowRoot!;
+      root.querySelector<HTMLElement>(".dock .done")!.click();
+      const live = root.querySelector<HTMLElement>(".dock [data-addon=live]")!;
+      live.focus();
+      const had = root.activeElement === live;
+      (window as W).__hosts!.live!.setButton({ label: "Live session", text: "Live", on: false, run() {} });
+      const hidden = live.offsetWidth === 0;
+      document.getElementById("own-field")!.focus();
+      return had && hidden && root.querySelector(".dock")!.getAnimations().length > 0;
+    });
+    expect(growing).toBe(true);
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe("own-field");
+    expect(errors).toEqual([]);
+  });
+
+  it("does not pass through the menu's button on its way from Done, a tool or the strip", async () => {
+    const { page, errors } = await open({ viewport: { width: 900, height: 800 } });
+    await page.evaluate(() => {
+      const w = window as W;
+      w.__ran = [];
+      document.querySelector("doodl-notes")!.shadowRoot!.addEventListener("focusin", (event) => w.__ran!.push((event.target as HTMLElement).className));
+    });
+    const passed = () => page.evaluate(() => (window as W).__ran!.splice(0));
+    const adding = async () => {
+      await page.keyboard.press("Alt+Shift+D");
+      await page.waitForFunction(() => (window as W).overlay!.state === "drawing");
+      await settled(page);
+    };
+    const idle = async () => {
+      await page.waitForFunction(() => (window as W).overlay!.state === "idle");
+      await settled(page);
+      expect(await focused(page)).toBe("primary launcher");
+      expect(await passed()).not.toContain("quiet handoff");
+    };
+    await adding();
+    await page.locator(".dock .done").focus();
+    await page.keyboard.press("Enter");
+    await idle();
+    // (The tool chosen has the focus when adding starts.)
+    await adding();
+    await page.keyboard.press("Escape");
+    await idle();
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu .minimize").click();
+    await page.waitForSelector(".dock.min");
+    await passed();
+    await page.locator(".dock .strip").focus();
+    await page.keyboard.press("Enter");
+    await idle();
     expect(errors).toEqual([]);
   });
 });
