@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Change: freehand strokes are now clicked along the curve you see.
+- Fix: the text marker and its eraser work on large type in a PDF: a title, or ordinary text on a page zoomed in. A line whose letters reach more than 2 px over their PDF.js span (type of about 30 px and more on the screen, less where the browser's fallback font has tall letters) was left out of the mark, unless a line close above it covered for it.
+- Fix: a drag with the text marker that marks nothing no longer leaves the browser's own selection on the text (unless `clearNativeSelection` is `false`).
 
 ## 26.12.0 — 2026-12-14
 
