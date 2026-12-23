@@ -493,6 +493,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       flow.clear();
       speech.clear();
       finger?.rest();
+      teaser?.reset();
       const at = view.getComputedStyle(fly).transform;
       stopFlight();
       hush();
@@ -521,6 +522,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       resized.disconnect();
       ready.disconnect();
       frame.removeEventListener("load", onLoad);
+      teaser?.reset();
       letGo();
       land();
       stage.remove();
