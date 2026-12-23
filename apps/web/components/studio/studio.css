@@ -786,6 +786,9 @@
 .dl .addr[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:9px 0;gap:7px;border-radius:15px;justify-content:center}
 .dl .addr[data-vert] .an{display:none}
 .dl .addr[data-vert] i{font-size:11px;writing-mode:vertical-rl;transform:rotate(180deg)}
+/* the count has the room of "999 shapes" from the start, standing or lying, so the actions beside it stay when it changes */
+.dl #addrD .ac{text-align:center;font-variant-numeric:tabular-nums}
+.dl #addrD .ac::after{content:"999 shapes";display:block;block-size:0;overflow:hidden;visibility:hidden}
 .dl .dact[data-vert]{flex-direction:column;height:auto;width:var(--pill);padding:3px 0;border-radius:15px}
 .dl .dact[data-vert] .ab{width:24px;min-width:24px;padding:0;font-size:0;gap:0}
 .dl .dact[data-vert] .ab.wide{padding:0}
