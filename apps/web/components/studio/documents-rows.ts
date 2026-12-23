@@ -44,7 +44,8 @@ export function documentsOf(pdfDocs: StudioApi["pdfDocs"], drawings: readonly Pi
   for (const { document } of drawings) {
     if (!document || document.kind === "web" || listed.some((d) => d.key === documentKey(document))) continue;
     const name = document.kind === "file" ? document.name : document.id;
-    listed.push({ key: documentKey(document), name, title: name, tag: "NOT OPEN", own: true, gone: true, pdfId: null });
+    // (a sample that is no longer on the site cannot be opened from a file)
+    listed.push({ key: documentKey(document), name, title: name, tag: "NOT OPEN", own: document.kind === "file", gone: true, pdfId: null });
   }
   return listed;
 }
