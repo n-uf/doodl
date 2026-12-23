@@ -25,8 +25,12 @@ export const STAGE_WORDS: StageWords = {
   home: { before: "I'm ", name: "phone-sim", after: ". Take me home →" },
   island: "What the phone says",
   code: "// click the code",
-  get: "Get phone-sim",
-  tease: { title: "Your site would look good in here.", text: "One component, zero dependencies." },
+  tease: {
+    title: ["Like this phone?", "Take it."],
+    text: ["It's ", { bold: "phone-sim" }, ", a free component. Your page goes inside."],
+    get: "Get phone-sim",
+    install: { command: "npm i @n-uf/phone-sim", copy: "Copy the install command", copied: "Copied" },
+  },
 };
 
 // Change to https://phone-sim.n-uf.com/ once that site answers.

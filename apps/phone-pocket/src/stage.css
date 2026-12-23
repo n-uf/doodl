@@ -1,7 +1,8 @@
 /*
  * The stage (stage.ts). The site gives it a positioned box and may set the colours: `--pp-case`, `--pp-case-line` (a
- * hairline round the case, for a dark page), `--pp-lock` (the lock screen), `--pp-accent` (the name in the island), and
- * the frame's own `--phone-sim-*`.
+ * hairline round the case, for a dark page), `--pp-lock` (the lock screen), `--pp-accent` (the name in the island),
+ * `--pp-text` (the teaser, on the page's own background) and `--pp-on-text` (the words on a button of that colour), and the
+ * frame's own `--phone-sim-*`.
  */
 .pp-stage{--pp-soft:cubic-bezier(.2,.8,.2,1);--pp-pop:cubic-bezier(.3,1.35,.5,1);--pp-case-w:6px;position:absolute;inset:0;pointer-events:none;text-align:left}
 .pp-stage *{box-sizing:border-box;margin:0}
@@ -11,7 +12,7 @@
 /* the phone: laid out at its real size, scaled into the room (geometry.ts) */
 .pp-fly{position:absolute;left:0;top:0;transform-origin:0 0;visibility:hidden}
 .pp-stage:is([data-on],[data-back]) .pp-fly{visibility:visible}
-.pp-stage[data-on] :is(.pp-fly,.pp-code){pointer-events:auto}
+.pp-stage[data-on] :is(.pp-fly,.pp-code,.pp-teaser){pointer-events:auto}
 .pp-phone[data-phone-sim="active"]{width:100%;height:100%;max-width:none;max-height:none;--phone-sim-border-color:var(--pp-case,#17141a);--phone-sim-cutout-bg:transparent;--phone-sim-cutout-ring:transparent;box-shadow:0 0 0 var(--pp-case-w) var(--pp-case,#17141a),0 0 0 calc(var(--pp-case-w) + 1.5px) var(--pp-case-line,transparent),0 14px 34px rgba(20,10,30,.28)}
 .pp-frame{display:block;width:100%;flex:1;min-height:0;border:0;border-radius:0 0 calc(var(--phone-sim-radius,40px) - 3px) calc(var(--phone-sim-radius,40px) - 3px);opacity:0;transition:opacity .25s}
 .pp-frame[data-ready]{opacity:1}
@@ -41,14 +42,16 @@
 .pp-island[data-line=home] .pp-ask{visibility:hidden}
 .pp-island :is(.pp-ask,.pp-home):focus-visible{outline:2px solid #fff;outline-offset:-5px}
 
-/* the code card. Its size and the places of its two parts are geometry.ts's (`cardShape`): the parts keep their width, so
-   nothing wraps anew when the card goes from narrow to wide */
-.pp-code{position:absolute;left:0;top:0;border-radius:16px;background:rgba(24,17,32,.88);color:#e9e2f0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(30,10,50,.32),inset 0 0 0 1px rgba(255,255,255,.1);font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace;opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
-.pp-stage[data-on] .pp-code{opacity:1;visibility:visible;translate:0 0;transition:opacity .3s .62s,translate .5s var(--pp-soft) .58s,visibility 0s}
-.pp-stage[data-on][data-settled] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),visibility 0s}
-.pp-stage[data-on][data-turning=""] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),transform .5s var(--pp-soft),width .5s var(--pp-soft),height .5s var(--pp-soft),visibility 0s}
-.pp-code .pp-part{position:absolute;left:0;top:0;width:210px;display:flow-root}
-.pp-stage[data-turning=""] .pp-part{transition:transform .5s var(--pp-soft)}
+/* the two sides come out from behind the phone, the settings first; from then on they only move with it */
+.pp-stage :is(.pp-code,.pp-teaser){opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
+.pp-stage .pp-teaser{translate:14px 0}
+.pp-stage[data-on] :is(.pp-code,.pp-teaser){opacity:1;visibility:visible;translate:0 0;transition:opacity .3s .62s,translate .5s var(--pp-soft) .58s,visibility 0s}
+.pp-stage[data-on] .pp-teaser{transition-delay:.72s,.68s,0s}
+.pp-stage[data-on][data-settled] :is(.pp-code,.pp-teaser){transition:opacity .3s,translate .5s var(--pp-soft),visibility 0s}
+.pp-stage[data-on][data-turning=""] :is(.pp-code,.pp-teaser){transition:opacity .3s,translate .5s var(--pp-soft),transform .5s var(--pp-soft),width .5s var(--pp-soft),visibility 0s}
+
+/* the settings: a card of code */
+.pp-code{position:absolute;left:0;top:0;width:240px;padding:13px 15px;border-radius:16px;background:rgba(24,17,32,.88);color:#e9e2f0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(30,10,50,.32),inset 0 0 0 1px rgba(255,255,255,.1);font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 .pp-code pre{margin:3px 0 0;font:inherit;white-space:pre}
 .pp-code :is(.pp-note,.pp-mark){color:#a797b8}
 .pp-code .pp-note{font-size:11.5px}
@@ -60,13 +63,41 @@
 .pp-code .pp-value:hover{background:rgba(255,195,138,.26)}
 .pp-code .pp-value span{display:inline-block;transition:opacity .13s,translate .2s var(--pp-soft)}
 .pp-code .pp-value[data-swap] span{opacity:0;translate:0 -5px}
-.pp-code .pp-tease{padding:3px 0 12px;font:12.5px/18px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#a797b8}
-.pp-code .pp-tease :is(b,span){display:block}
-.pp-code .pp-tease b{margin-bottom:4px;font-size:14.5px;line-height:19px;font-weight:650;letter-spacing:-.01em;color:#fff;text-wrap:balance}
-.pp-code .pp-get{display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 12px;border-radius:10px;background:#fff;color:#3a2340;text-decoration:none;font:650 13px ui-sans-serif,-apple-system,"Segoe UI",sans-serif}
-.pp-code .pp-get i{font-style:normal;transition:translate .2s var(--pp-soft)}
-.pp-code .pp-get:hover i{translate:4px 0}
-.pp-code :is(.pp-value,.pp-get):focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pp-code .pp-value:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* the teaser: words on the page's own background. Its sizes and spaces are geometry.ts's too (`TEASER`; a test compares them) */
+.pp-teaser{position:absolute;left:0;top:0;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif;color:var(--pp-text,currentColor)}
+.pp-teaser .pp-title{font-size:38px;line-height:1.05;letter-spacing:-.04em;font-weight:640;white-space:nowrap}
+.pp-teaser .pp-title span{display:block}
+.pp-teaser p{color:color-mix(in srgb,var(--pp-text,currentColor) 84%,transparent)}
+.pp-teaser p b{font-weight:640;color:var(--pp-text,currentColor)}
+.pp-teaser .pp-quiet{padding-top:14px}
+.pp-teaser :is(.pp-get,.pp-install){height:40px;width:100%;border-radius:11px;font-size:14px;line-height:1.4}
+.pp-teaser .pp-get{margin-top:20px;display:flex;align-items:center;justify-content:center;background:var(--pp-text,#1c1a1e);color:var(--pp-on-text,#fff);font-weight:600;text-decoration:none;transition:background-color .2s}
+.pp-teaser .pp-get:hover{background:color-mix(in srgb,var(--pp-text,#1c1a1e) 86%,transparent)}
+.pp-teaser .pp-copy{padding-top:8px}
+.pp-teaser .pp-install{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 0 14px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pp-text,currentColor) 36%,transparent);text-align:left;transition:background-color .2s}
+.pp-teaser .pp-install:hover{background:color-mix(in srgb,var(--pp-text,currentColor) 8%,transparent)}
+.pp-teaser code{font:12.5px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace;white-space:nowrap}
+/* what the button shows and what it says after a click lie on each other, so it keeps its size */
+.pp-teaser :is(.pp-faces,.pp-icons){display:grid;align-items:center}
+.pp-teaser :is(.pp-faces,.pp-icons)>*{grid-area:1/1;transition:opacity .16s}
+.pp-teaser .pp-icons{flex:none;width:24px;height:24px;justify-items:center}
+.pp-teaser .pp-icons svg{width:16px;height:16px;stroke-width:1.8}
+.pp-teaser .pp-done{font-size:13.5px;font-weight:600}
+.pp-teaser .pp-install:not([data-copied]) :is(.pp-done,.pp-yes),.pp-teaser .pp-install[data-copied] :is(code,.pp-no){opacity:0}
+.pp-teaser :is(.pp-get,.pp-install):focus-visible{outline:2px solid var(--pp-text,currentColor);outline-offset:3px}
+/* what a low room leaves out folds away, with its space */
+.pp-teaser .pp-fold{display:grid;grid-template-rows:1fr}
+.pp-teaser .pp-fold>*{min-height:0}
+.pp-teaser .pp-fold[data-off]{grid-template-rows:0fr;opacity:0;visibility:hidden}
+.pp-teaser .pp-fold[data-off]>*,.pp-stage[data-turning] .pp-fold>*{overflow:hidden}
+.pp-stage[data-turning=""] .pp-title{transition:font-size .5s var(--pp-soft)}
+.pp-stage[data-turning=""] .pp-fold{transition:grid-template-rows .5s var(--pp-soft),opacity .3s,visibility 0s}
+.pp-stage[data-turning=""] .pp-fold[data-off]{transition:grid-template-rows .5s var(--pp-soft),opacity .2s,visibility 0s .3s}
+/* copies of its texts, to measure them by */
+.pp-teaser .pp-ruler{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden}
+.pp-teaser .pp-ruler>*{position:absolute;left:0;top:0;transition:none!important}
 
 .pp-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.pp-stage,.pp-stage *{transition:none!important;animation:none!important}}

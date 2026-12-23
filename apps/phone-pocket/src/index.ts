@@ -2,4 +2,4 @@
 export { smallPhoneHtml, startHint, startNodding, type HintOptions, type SmallPhoneWords } from "./small";
 export { PHONES, TURNS, flightFrom, islandBox, phoneSize, stageLayout, type Box, type PhoneModel, type Size, type StageLayout, type Turn } from "./geometry";
 export { ASKED, cuesFor, type Cue, type Line, type Moment } from "./messages";
-export type { PhoneStage, PhoneStageOptions, StageWords } from "./stage";
+export type { PhoneStage, PhoneStageOptions, StageWords, TeaserWords } from "./stage";

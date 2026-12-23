@@ -7,7 +7,7 @@ inside; another click, or Escape, flies it back into its place. Private to this 
 |---|---|---|
 | `phone-pocket` | the small phone's HTML (`smallPhoneHtml`), its nodding and first-visit hint, and the pure rules | with the page |
 | `phone-pocket/small.css` | the small phone | with the page |
-| `phone-pocket/stage` | `createPhoneStage`: the flight, the frame, the lock screen, the island, the code card, with their CSS | on the first click |
+| `phone-pocket/stage` | `createPhoneStage`: the flight, the frame, the lock screen, the island, the settings and the teaser, with their CSS | on the first click |
 
 In the frame **the mouse is a finger** (`finger.ts`, attached by the stage on every load; `finger-rules.ts` has the rules):
 the framed page gets touch input in place of the mouse's, so each part of it does what it does on a phone, and the module
