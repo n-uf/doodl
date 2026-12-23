@@ -225,4 +225,6 @@ h1 [data-n]::after { min-width: var(--d); height: var(--d); margin: 0; border-ra
   .bar nav a { padding: 0 8px; }
   .brand { font-size: 15px; gap: 7px; }
   .wide { display: none; }
+  /* buttons share a line while they fit on it; each on its own line, they are equally wide */
+  .button { flex: 1 1 auto; justify-content: center; }
 }
