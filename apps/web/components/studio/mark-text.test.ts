@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, countWords, keepOpen, mergePrefs, nextRecent, phoneRows, readShowText, shownMark, wordsLabel } from "./mark-text";
+import { cleanText, countWords, mergePrefs, nextRecent, phoneRows, pressToggle, readShowText, shownMark, wordsLabel } from "./mark-text";
 import type { ShapeEntry } from "./types";
 
 const mark = (id: string, page?: number) => ({ shape: { id, type: "rect" }, page }) as unknown as ShapeEntry;
@@ -81,55 +81,106 @@ describe("the show text preference", () => {
 });
 
 describe("the phone panel's text rows", () => {
-  /** The panel as the studio drives it: the stored preference, and the open state that lives only while the line does. */
-  const withText = { hasMark: true, hasText: true };
+  /**
+   * The panel as the studio drives it: the stored preference, what stands open over the style row, what the button hid,
+   * and a mark with or without text.
+   */
   function panel(stored: string | null = null) {
     let raw = stored;
-    let open = false;
-    const rows = () => phoneRows(withText, readShowText(raw), open);
+    let view = { open: false, list: false };
+    let hid: { open: boolean; list: boolean } | null = null;
+    const mark = { hasMark: true, hasText: true };
+    const state = () => ({ ...phoneRows(mark, readShowText(raw), view.open), list: view.list });
     return {
-      rows,
-      toggle: () => {
-        raw = mergePrefs(raw, { showText: !readShowText(raw) });
-        open = keepOpen(open, readShowText(raw));
+      state,
+      mark,
+      press: () => {
+        expect(state().toggle, "the button can be pressed").toBe(true);
+        const next = pressToggle(readShowText(raw), view, hid, mark.hasText);
+        raw = mergePrefs(raw, { showText: next.showText });
+        view = { open: next.open, list: next.list };
+        hid = next.hidden;
       },
       expand: () => {
-        open = !open;
+        view = { open: true, list: false };
+      },
+      listAll: () => {
+        view = { open: true, list: true };
       },
       reload: () => panel(raw),
     };
   }
-  const shown = { line: true, full: false, toggle: true };
-  const hidden = { line: false, full: false, toggle: true };
+  const line = { line: true, full: false, toggle: true, list: false };
+  const opened = { line: true, full: true, toggle: true, list: false };
+  const listed = { line: true, full: true, toggle: true, list: true };
+  const off = { line: false, full: false, toggle: true, list: false };
 
-  it("turns off and on, any number of times, with the button always there to press", () => {
-    const p = panel();
-    expect(p.rows()).toEqual(shown);
-    for (const want of [hidden, shown, hidden, shown]) {
-      p.toggle();
-      expect(p.rows()).toEqual(want);
+  /** Off and on twice: each time the same thing has to be back. */
+  function offAndOn(p: ReturnType<typeof panel>, want: typeof line) {
+    expect(p.state()).toEqual(want);
+    for (let i = 0; i < 2; i++) {
+      p.press();
+      expect(p.state()).toEqual(off);
+      p.press();
+      expect(p.state()).toEqual(want);
     }
+  }
+
+  it("brings the closed line back", () => {
+    offAndOn(panel(), line);
   });
 
-  it("does the same while the text is open, and the text comes back closed", () => {
+  it("brings the opened text back", () => {
     const p = panel();
-    for (let i = 0; i < 2; i++) {
-      p.expand();
-      expect(p.rows()).toEqual({ line: true, full: true, toggle: true });
-      p.toggle();
-      expect(p.rows()).toEqual(hidden);
-      p.toggle();
-      expect(p.rows()).toEqual(shown);
-    }
+    p.expand();
+    offAndOn(p, opened);
+  });
+
+  it("brings the list back", () => {
+    const p = panel();
+    p.listAll();
+    offAndOn(p, listed);
+  });
+
+  it("brings the opened panel back on a mark without text", () => {
+    const p = panel();
+    p.expand();
+    p.mark.hasText = false;
+    offAndOn(p, opened);
+    p.listAll();
+    offAndOn(p, listed);
+  });
+
+  it("turns on for a mark without text when it was turned off elsewhere, with something to show", () => {
+    const p = panel();
+    p.press(); // off at the closed line of a mark with text
+    p.mark.hasText = false;
+    expect(p.state()).toEqual(off);
+    p.press();
+    expect(p.state()).toEqual(opened);
   });
 
   it("remembers the choice across a reload", () => {
     let p = panel();
-    for (const want of [hidden, shown, hidden, shown]) {
-      p.toggle();
+    for (const want of [off, line, off, line]) {
+      p.press();
       p = p.reload();
-      expect(p.rows()).toEqual(want);
+      expect(p.state()).toEqual(want);
     }
+  });
+
+  it("can be turned on again after a reload, on a mark without text too", () => {
+    const first = panel();
+    first.press();
+    const p = first.reload();
+    p.mark.hasText = false;
+    expect(p.state()).toEqual(off);
+    p.press();
+    expect(p.state()).toEqual(opened);
+  });
+
+  it("is dimmed with no mark, on or off", () => {
+    for (const show of [true, false]) expect(phoneRows({ hasMark: false, hasText: false }, show, false).toggle).toBe(false);
   });
 
   it("has no line and a dimmed button when the mark has no text and the panel is closed", () => {
