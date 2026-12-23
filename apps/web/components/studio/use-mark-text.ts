@@ -11,7 +11,7 @@ import { getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doo
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { afterDelete, readingOrder } from "./mark-nav";
 import { cleanText, countWords, keepOpen, nextRecent, shownMark } from "./mark-text";
-import { ABOVE_STUDIO } from "./phone-view";
+import { useEscape } from "./use-escape";
 import { useMediaQuery } from "./use-media-query";
 import type { ShapeEntry, StudioApi } from "./types";
 
@@ -256,46 +256,21 @@ export function useExpand(
     return () => clearTimeout(t);
   }, [up]);
 
-  useEscape(up, () => {
-    if (first?.()) return;
-    // focus in the text that is about to close goes to the button that opened it
-    const controlled = button.current?.getAttribute("aria-controls");
-    const focused = document.activeElement;
-    if ((controlled && document.getElementById(controlled)?.contains(focused)) || inside?.current?.contains(focused))
-      button.current?.focus({ preventScroll: true });
-    setOpen(false);
-  });
+  /** The opened text. */
+  const place = () => document.getElementById(button.current?.getAttribute("aria-controls") ?? "");
+  useEscape(
+    up,
+    () => {
+      if (first?.()) return;
+      // focus in the text that is about to close goes to the button that opened it
+      const focused = document.activeElement;
+      if (place()?.contains(focused) || inside?.current?.contains(focused)) button.current?.focus({ preventScroll: true });
+      setOpen(false);
+    },
+    { place },
+  );
 
   return { up, moving, toggle: () => setOpen((o) => !o), open: () => setOpen(true) };
-}
-
-/** What is open now and waits for Escape, in the order it was opened. */
-const waiting: object[] = [];
-
-/** While `active`, Escape runs `close` and nothing else (the mark stays selected). What was opened last closes first. */
-export function useEscape(active: boolean, close: () => void): void {
-  const latest = useRef(close);
-  useEffect(() => {
-    latest.current = close;
-  });
-  useEffect(() => {
-    if (!active) return;
-    const own = {};
-    waiting.push(own);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || waiting.at(-1) !== own) return;
-      // something opened above the text takes Escape first; under the phone view the text is out of sight and takes none
-      if (document.querySelector(`#studio[data-pv], ${ABOVE_STUDIO}`)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      latest.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      waiting.splice(waiting.indexOf(own), 1);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [active]);
 }
 
 /** The height of an element, kept up to date. Set the returned ref on it. */

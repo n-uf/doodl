@@ -6,7 +6,7 @@ import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float
 import { Icon } from "./icons";
 import { safeBounds, safeInsets } from "./safe-area";
 import { FONT_FAMILIES, INKS, TOOLS, type StudioApi } from "./types";
-import { useEscape } from "./use-mark-text";
+import { useEscape } from "./use-escape";
 import { HANDHELD_QUERY, SIDEWAYS_QUERY } from "./use-media-query";
 
 /** Space kept between the colour popover and the screen edge. */
@@ -144,11 +144,15 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
   // (the palette over it takes Escape first)
-  useEscape(open, () => {
-    // the popover is about to disappear: keep the keyboard user on the chip that opened it
-    if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
-    setStyleOpen(false);
-  });
+  useEscape(
+    open,
+    () => {
+      // the popover is about to disappear: keep the keyboard user on the chip that opened it
+      if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
+      setStyleOpen(false);
+    },
+    { place: () => popRef.current },
+  );
 
   const cur = palFor === "stroke" ? stroke : fill;
 
