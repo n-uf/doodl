@@ -54,7 +54,8 @@
 .pp-code .pp-note{font-size:11.5px}
 .pp-code .pp-tag{color:#7fc4ff}
 .pp-code .pp-attr{color:#d7b8f0}
-.pp-code .pp-value{width:96px;margin-left:1px;padding:0 5px;border-radius:6px;text-align:left;color:#ffc38a;background:rgba(255,195,138,.14);box-shadow:inset 0 0 0 1px rgba(255,195,138,.3);transition:background-color .16s}
+/* 2 px above and below: their two lines are 4 px taller than the others, and the values that much apart */
+.pp-code .pp-value{width:96px;margin:2px 0 2px 1px;padding:0 5px;border-radius:6px;text-align:left;color:#ffc38a;background:rgba(255,195,138,.14);box-shadow:inset 0 0 0 1px rgba(255,195,138,.3);transition:background-color .16s}
 .pp-code .pp-value.pp-preset{width:80px}
 .pp-code .pp-value:hover{background:rgba(255,195,138,.26)}
 .pp-code .pp-value span{display:inline-block;transition:opacity .13s,translate .2s var(--pp-soft)}
