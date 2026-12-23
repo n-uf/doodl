@@ -71,12 +71,13 @@ export function MobileTop({ api, sideways = false }: { api: StudioApi; sideways?
         <Icon name="marks" />
       </button>
       {sideways && api.doc === "pdf" && <PdfRail api={api} />}
-      <button className={"addr" + (api.openDrawingId === null && api.count > 0 ? " loose" : "")} id="addrM" onClick={toggle}>
+      <button className={"addr" + (api.unsaved ? " loose" : "")} id="addrM" onClick={toggle}>
         <span className="ic">
           <Icon name="file" />
           <i className="dot" />
         </span>
         <span className="an">{api.openDrawingName ?? api.docName}</span>
+        {api.unsaved && <span className="sr">, not saved</span>}
         <i className="ac">{countLabel(api.count, "shape", "shapes")}</i>
       </button>
       <button className="gb" id="undoM" aria-label="Undo" disabled={!api.canUndo} onClick={api.undo}>

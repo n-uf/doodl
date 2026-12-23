@@ -1,12 +1,17 @@
 /**
- * Which saved drawing the marks on a document belong to. Plain state, no React (use-saved-drawings.ts drives it).
+ * The one place that knows, for each document, which marks are on it, which saved drawing is open there, and whether the
+ * marks are saved. Plain state, no React (use-saved-drawings.ts drives it, and shows only what `state` says).
  *
- * Each document has at most one open drawing, and the marks on it are saved into that one, also while another document is
- * on screen. Marks that are in no saved drawing are never thrown away when a drawing opens on their document: they are
- * set aside, one lot per document, and come back when the visitor chooses the document itself, which closes the drawing.
+ * - A document has at most one open drawing, and its marks are saved into that one, also while another document is on
+ *   screen.
+ * - A drawing that is no longer stored is open nowhere (`check`, `remove`). Marks of it that are still on a document are
+ *   that document's own from then on: unsaved.
+ * - A write that failed counts as long as the marks differ from what is stored.
+ * - Marks that are in no saved drawing are never thrown away when a drawing opens on their document: they are set aside,
+ *   one lot per document, and come back when the visitor chooses the document itself, which closes the drawing.
  */
 
-import type { PlacedShape } from "@/lib/drawings";
+import { documentKey, type DrawingDocument, type PlacedShape, type WriteProblem } from "@/lib/drawings";
 
 export interface OpenDrawing {
   id: string;
@@ -15,91 +20,169 @@ export interface OpenDrawing {
   seen: number;
 }
 
+interface Sheet {
+  document: DrawingDocument;
+  marks: readonly PlacedShape[];
+  /** the text of `marks`, once it was asked for */
+  text: string | null;
+  open: OpenDrawing | null;
+  /** The marks last opened, saved or written here, and the drawing that has them. `null`: the visitor deleted it, and them. */
+  safe: { id: string | null; text: string } | null;
+  /** why the last write into the open drawing failed */
+  problem: WriteProblem | null;
+  aside: PlacedShape[];
+}
+
+/** What there is to say of a document's marks. */
+export interface SheetState {
+  document: DrawingDocument;
+  marks: readonly PlacedShape[];
+  /** the drawing its edits go into */
+  open: OpenDrawing | null;
+  /** the marks differ from what was last opened, saved or written */
+  edited: boolean;
+  /** why the open drawing could not take the last edit, which is still on the document */
+  problem: WriteProblem | null;
+  /** some of its marks, on it or set aside, are in no drawing and will not get into one by themselves */
+  unsaved: boolean;
+  /** its own marks are not (all) on it: a drawing or a copy of one is, or some were set aside */
+  covered: boolean;
+}
+
+/** Where a drawing was when it was deleted, for `bringBack`. */
+export type ClosedOn = { key: string; open: OpenDrawing | null; text: string }[];
+
 /** Equal for the same marks on the same pages. */
 const textOf = (marks: readonly PlacedShape[]) => JSON.stringify(marks.map(({ page, shape }) => [page ?? 0, shape]));
 
-/** `key` is always the `documentKey` of the document meant. */
-export interface DrawingSession {
-  /** The drawing open on a document. */
-  open: (key: string) => OpenDrawing | null;
-  /** The marks now on the document are that drawing: just opened, just saved, or just written by an edit. */
-  follow: (key: string, drawing: OpenDrawing, marks: readonly PlacedShape[]) => void;
-  /** The marks now on the document are a copy of a stored drawing that is never written: they count as saved until they change. */
-  copy: (key: string, id: string, marks: readonly PlacedShape[]) => void;
-  /** No drawing is open on the document any more, and the marks on it are in none. */
-  end: (key: string) => void;
-  /** Forgets every document that is not in the list, its marks set aside too (a closed PDF: it comes back empty). */
-  keepOnly: (keys: readonly string[]) => void;
-  /** Open drawings take the present names of the stored ones. */
-  rename: (drawings: readonly { id: string; name: string }[]) => void;
-  /** The open drawing, when the marks on that document are an edit of it that is not written yet. */
-  toWrite: (key: string, marks: readonly PlacedShape[]) => OpenDrawing | null;
-  /** Before `next` replaces the marks on a document: sets them aside unless they are saved. True when it did. */
-  setAside: (key: string, marks: readonly PlacedShape[], next: readonly PlacedShape[], isSaved: (id: string) => boolean) => boolean;
-  /** The document's own marks are not (all) on it: a drawing or a copy of one is, or some were set aside. */
-  isCovered: (key: string) => boolean;
-  /** Marks of the document are in no drawing: on it, or set aside. */
-  hasUnsaved: (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => boolean;
-  /** The marks set aside on a document, with those on the page when they too are in no drawing. Ends the open drawing. */
-  takeBack: (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => PlacedShape[];
+/** A mark that is in both lots is kept as the first has it. */
+function together(first: readonly PlacedShape[], second: readonly PlacedShape[]): PlacedShape[] {
+  const has = new Set(first.map((mark) => mark.shape.id));
+  return [...first, ...second.filter((mark) => !has.has(mark.shape.id))];
 }
 
-export function createDrawingSession(): DrawingSession {
-  const open = new Map<string, OpenDrawing>();
-  /** per document: the marks last opened, saved or written there, and the drawing that has them */
-  const saved = new Map<string, { id: string; text: string }>();
-  const aside = new Map<string, PlacedShape[]>();
+/** `key` is always the `documentKey` of the document meant. */
+export function createDrawingSession() {
+  const sheets = new Map<string, Sheet>();
 
-  const end = (key: string) => {
-    open.delete(key);
-    saved.delete(key);
+  const at = (key: string): Sheet => {
+    const sheet = sheets.get(key);
+    if (!sheet) throw new Error(`no document ${key}`);
+    return sheet;
   };
-  const unsaved = (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => {
-    const last = saved.get(key);
-    return marks.length > 0 && !(last && last.text === textOf(marks) && isSaved(last.id));
-  };
-  /** A mark that is in both lots is kept as the first has it. */
-  const together = (first: readonly PlacedShape[], second: readonly PlacedShape[]) => {
-    const has = new Set(first.map((mark) => mark.shape.id));
-    return [...first, ...second.filter((mark) => !has.has(mark.shape.id))];
-  };
+  const text = (sheet: Sheet) => (sheet.text ??= textOf(sheet.marks));
+  const edited = (sheet: Sheet) => sheet.safe?.text !== text(sheet);
+  /** The marks on it are in no drawing. */
+  const loose = (sheet: Sheet) => sheet.marks.length > 0 && edited(sheet);
+  const close = (sheet: Sheet, safe: Sheet["safe"] = null) => void Object.assign(sheet, { open: null, problem: null, safe });
 
   return {
-    open: (key) => open.get(key) ?? null,
-    follow: (key, drawing, marks) => {
-      open.set(key, drawing);
-      saved.set(key, { id: drawing.id, text: textOf(marks) });
+    keys: () => [...sheets.keys()],
+
+    state(key: string): SheetState {
+      const sheet = at(key);
+      const { document, marks, open, safe, problem, aside } = sheet;
+      return {
+        document,
+        marks,
+        open,
+        edited: edited(sheet),
+        problem: problem && edited(sheet) ? problem : null,
+        // (what an open drawing could not take is told on the drawing itself)
+        unsaved: aside.length > 0 || (!open && loose(sheet)),
+        covered: safe !== null || aside.length > 0,
+      };
     },
-    copy: (key, id, marks) => {
-      open.delete(key);
-      saved.set(key, { id, text: textOf(marks) });
+
+    /** These marks are on the document now. */
+    note(document: DrawingDocument, marks: readonly PlacedShape[]): void {
+      const sheet = sheets.get(documentKey(document));
+      if (!sheet) sheets.set(documentKey(document), { document, marks, text: null, open: null, safe: null, problem: null, aside: [] });
+      else if (sheet.marks !== marks) Object.assign(sheet, { document, marks, text: null });
     },
-    end,
-    keepOnly: (keys) => {
-      for (const lots of [open, saved, aside]) for (const key of lots.keys()) if (!keys.includes(key)) lots.delete(key);
+
+    /** Forgets every document that is not in the list, its marks set aside too (a closed PDF: it comes back empty). */
+    keepOnly(keys: readonly string[]): void {
+      for (const key of sheets.keys()) if (!keys.includes(key)) sheets.delete(key);
     },
-    rename: (drawings) => {
-      for (const [key, drawing] of open) {
-        const name = drawings.find((d) => d.id === drawing.id)?.name;
-        if (name !== undefined) open.set(key, { ...drawing, name });
-      }
+
+    /** The marks on the document are that drawing: just opened, just saved, or just written by an edit. */
+    follow(key: string, open: OpenDrawing): void {
+      const sheet = at(key);
+      Object.assign(sheet, { open, problem: null, safe: { id: open.id, text: text(sheet) } });
     },
-    toWrite: (key, marks) => {
-      const drawing = open.get(key);
-      return drawing && saved.get(key)?.text !== textOf(marks) ? drawing : null;
+
+    /** The marks on the document are a copy of a stored drawing that is never written: they are safe until they change. */
+    copy(key: string, id: string): void {
+      close(at(key), { id, text: text(at(key)) });
     },
-    setAside: (key, marks, next, isSaved) => {
-      if (!unsaved(key, marks, isSaved) || textOf(marks) === textOf(next)) return false;
-      aside.set(key, together(marks, aside.get(key) ?? []));
+
+    /** The open drawing could not take the marks; one that is gone, or has other marks by now, closes. True when it is news. */
+    failed(key: string, reason: WriteProblem): boolean {
+      const sheet = at(key);
+      const news = sheet.problem !== reason;
+      if (reason === "full" || reason === "blocked") sheet.problem = reason; // the next edit tries again
+      else close(sheet);
+      return news;
+    },
+
+    /** The marks are as they are stored again, so a problem from before is over. True when there was one. */
+    recovered(key: string): boolean {
+      const sheet = at(key);
+      if (!sheet.problem || edited(sheet)) return false;
+      sheet.problem = null;
       return true;
     },
-    isCovered: (key) => saved.has(key) || aside.has(key),
-    // (what an open drawing could not take yet is told on the drawing itself)
-    hasUnsaved: (key, marks, isSaved) => aside.has(key) || (!open.has(key) && unsaved(key, marks, isSaved)),
-    takeBack: (key, marks, isSaved) => {
-      const back = together(unsaved(key, marks, isSaved) ? marks : [], aside.get(key) ?? []);
-      aside.delete(key);
-      end(key);
+
+    /** Looks each drawing up where they are stored: one that is gone is open nowhere, and has no marks any more. */
+    check(read: (id: string) => { name: string } | null): void {
+      for (const sheet of sheets.values()) {
+        if (!sheet.safe?.id) continue;
+        const found = read(sheet.safe.id);
+        if (!found) close(sheet);
+        else if (sheet.open) sheet.open = { ...sheet.open, name: found.name };
+      }
+    },
+
+    /**
+     * The visitor deleted a drawing. Where it is open on the document on screen (`shown`), its marks go with it, and need
+     * no saving. On any other they stay, unsaved: the visitor did not see them go.
+     */
+    remove(id: string, shown: string): ClosedOn {
+      const closed: ClosedOn = [];
+      for (const [key, sheet] of sheets) {
+        const { open, safe } = sheet;
+        if (safe?.id !== id) continue;
+        closed.push({ key, open, text: safe.text });
+        close(sheet, open && key === shown ? { id: null, text: safe.text } : null);
+      }
+      return closed;
+    },
+
+    /** It is stored again, `updatedAt` as it says: it is open again where the marks still are the stored ones, if nothing else is. */
+    bringBack(id: string, updatedAt: number, closed: ClosedOn): void {
+      for (const { key, open, text: was } of closed) {
+        const sheet = sheets.get(key);
+        if (open && open.seen !== updatedAt) continue; // another tab had put other marks into it
+        if (sheet && !sheet.safe?.id && text(sheet) === was) Object.assign(sheet, { open, problem: null, safe: { id, text: was } });
+      }
+    },
+
+    /** Before `next` replaces the marks on a document: closes the drawing there, and sets aside marks that are in none. True when it did. */
+    setAside(key: string, next: readonly PlacedShape[]): boolean {
+      const sheet = at(key);
+      const needed = loose(sheet) && text(sheet) !== textOf(next);
+      if (needed) sheet.aside = together(sheet.marks, sheet.aside);
+      close(sheet); // before the marks change: they are not an edit of the drawing that was open
+      return needed;
+    },
+
+    /** Closes the drawing and returns the document's own marks: those set aside, with those on it that are in no drawing. */
+    takeBack(key: string): PlacedShape[] {
+      const sheet = at(key);
+      const back = together(loose(sheet) ? sheet.marks : [], sheet.aside);
+      close(sheet);
+      sheet.aside = [];
       return back;
     },
   };

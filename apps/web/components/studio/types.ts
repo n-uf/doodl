@@ -8,6 +8,7 @@
 import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
 import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
 import type { DeletedDrawing, DrawingDocument } from "@/lib/drawings";
+import type { ClosedOn } from "./drawing-session";
 
 export type ThemeMode = "light" | "dark";
 /** The three colour themes (the dots in the sidebar footer). */
@@ -222,6 +223,8 @@ export interface StudioApi {
   /** The drawing that edits of the document on screen are saved into, or `null` */
   openDrawingId: string | null;
   openDrawingName: string | null;
+  /** The open drawing could not take the last edit, or, without one, the document has marks that are in no drawing */
+  unsaved: boolean;
   /** `documentKey` of the documents with marks that are in no drawing */
   unsavedKeys: ReadonlySet<string>;
   /** Drawings that could not take the last edit */
@@ -232,8 +235,8 @@ export interface StudioApi {
 export interface RemovedDrawing {
   id: string;
   deleted: DeletedDrawing;
-  /** the document it was open on, on screen */
-  openOn: string | null;
+  /** the documents it was open on */
+  closedOn: ClosedOn;
 }
 
 /**
