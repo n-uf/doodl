@@ -233,16 +233,28 @@ export function flightFrom(small: Box, phone: Size, turn: Turn): string {
   return `translate(${n(small.x + small.w)}px, ${n(small.y)}px) rotate(90deg) scale(${n(small.h / phone.w)}, ${n(small.w / phone.h)})`;
 }
 
-/** What the island grows to when it speaks. */
-const SPEAKING: Record<Turn, Size & { top: number }> = { portrait: { w: 344, h: 60, top: 11 }, landscape: { w: 344, h: 54, top: 9 } };
+/** What the island grows to at the top of an upright phone when it speaks. */
+const SPEAKING = { w: 344, h: 60, top: 11 };
+/**
+ * On a lying phone it stays on its cutout at the short edge and grows along it: a little wider than the cutout, but wide
+ * enough for the words (`least`); longer than the cutout by `more` at least, with `ends` px round the words' two ends.
+ */
+const LYING = { wider: 2, least: 26, more: 20, ends: 20 };
 
-/** The island in the frame's box (its border included): over the preset's cutout, or grown at the top to speak. */
-export function islandBox(model: PhoneModel, turn: Turn, speaking: boolean): Box & { radius: number } {
+/**
+ * The island in the frame's box (its border included): over the preset's cutout, or grown to speak. `words` is the length
+ * of the line it says (px), or null while it says nothing.
+ */
+export function islandBox(model: PhoneModel, turn: Turn, words: number | null): Box & { radius: number } {
   const g = resolvePhoneGeometry(model, { orientation: turn });
-  if (speaking || g.cutout === null) {
-    const s = SPEAKING[turn];
-    return { x: (g.width - s.w) / 2, y: s.top + g.bezelWidth, w: s.w, h: s.h, radius: s.h / 2 };
-  }
   const c = g.cutout;
-  return { x: c.left + g.bezelWidth, y: c.top + g.bezelWidth, w: c.width, h: c.height, radius: c.radius };
+  if (words === null && c) return { x: c.left + g.bezelWidth, y: c.top + g.bezelWidth, w: c.width, h: c.height, radius: c.radius };
+  if (turn === "portrait" || !c) return { x: (g.width - SPEAKING.w) / 2, y: SPEAKING.top + g.bezelWidth, w: SPEAKING.w, h: SPEAKING.h, radius: SPEAKING.h / 2 };
+  const w = Math.max(c.width + LYING.wider, LYING.least);
+  // between the phone's rounded corners
+  const h = Math.min(g.height - 2 * g.cornerRadius, Math.max(c.height + LYING.more, (words ?? 0) + 2 * LYING.ends));
+  // centred on the cutout, and a px off the page beside it: a narrow cutout grows towards the edge instead
+  const page = g.bezelWidth + g.safeArea.left;
+  const x = Math.min(g.bezelWidth + c.left + (c.width - w) / 2, page - 1 - w);
+  return { x, y: g.bezelWidth + c.top + (c.height - h) / 2, w, h, radius: w / 2 };
 }
