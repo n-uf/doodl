@@ -834,6 +834,7 @@
 .ds .ds-art a.ds-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
   padding: 0 20px;
   border-radius: 12px;
@@ -841,9 +842,36 @@
   color: #fff;
   font-weight: 600;
   text-decoration: none;
+  transition: background-color 0.15s, box-shadow 0.15s;
 }
-.ds .ds-btn:hover {
+.ds .ds-btn:hover,
+.ds .ds-art a.ds-btn:hover {
   background: color-mix(in srgb, var(--pick) 70%, #000);
+}
+.ds .ds-btn.ds-btn-outline,
+.ds .ds-art a.ds-btn.ds-btn-outline {
+  background: transparent;
+  color: var(--ds-link);
+  box-shadow: inset 0 0 0 1.5px var(--ds-link);
+}
+.ds .ds-btn.ds-btn-outline:hover,
+.ds .ds-art a.ds-btn.ds-btn-outline:hover {
+  background: var(--ds-tint);
+}
+.ds .ds-art a.ds-btn:focus-visible {
+  border-radius: 12px;
+}
+.ds .ds-art .ds-actions {
+  list-style: none;
+  padding: 0;
+  margin: 1.5em 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ds .ds-art .ds-actions li {
+  margin: 0;
+  padding: 0;
 }
 .ds .ds-related {
   margin-top: 2.6em;
@@ -930,6 +958,9 @@
 /* a plain page (not-found and the like) */
 .ds .ds-plain > * {
   max-width: 640px;
+}
+.ds .ds-plain > .ds-h1 {
+  margin-bottom: 16px;
 }
 
 /* ===================== notice ===================== */
