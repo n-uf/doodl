@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { Icon } from "./icons";
+import { endRoom } from "./mark-nav";
 import { useExpand, useHeight, type MarkText } from "./use-mark-text";
 
 export const TITLE = "Text under the mark";
@@ -58,6 +59,48 @@ export function useLift(from: RefObject<HTMLElement | null>, lift: () => number,
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** Writes the room at the document's end on the studio root; `was` holds the room written last. */
+function setEndRoom(root: HTMLElement, coverTop: number | null, was: { current: number }) {
+  const desk = root.querySelector<HTMLElement>("#desk");
+  if (!desk) return;
+  const room = coverTop === null ? 0 : endRoom(desk.getBoundingClientRect().bottom, coverTop);
+  if (room === was.current) return;
+  root.toggleAttribute("data-room-eases", room < was.current);
+  was.current = room;
+  root.style.setProperty("--end-room", `${room}px`);
+}
+
+/**
+ * Keeps the room at the document's end equal to what covers the desk (studio.css `--end-room`, the stage's end and the
+ * desk's scroll padding). `coverTop` says where the cover will start, in the window, or `null` for none. The room grows at
+ * once, which moves nothing; it shrinks along with the cover, so a page scrolled to its end settles with it.
+ */
+export function useEndRoom(from: RefObject<HTMLElement | null>, coverTop: () => number | null, deps: unknown[]) {
+  const latest = useRef(coverTop);
+  const room = useRef(0);
+  useLayoutEffect(() => {
+    latest.current = coverTop;
+    const root = from.current?.closest<HTMLElement>("#studio");
+    if (root) setEndRoom(root, coverTop(), room);
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  // the window or the card changes size
+  useEffect(() => {
+    const root = from.current?.closest<HTMLElement>("#studio");
+    const desk = root?.querySelector<HTMLElement>("#desk");
+    if (!root || !desk) return;
+    const ro = new ResizeObserver(() => setEndRoom(root, latest.current(), room));
+    ro.observe(desk);
+    return () => {
+      ro.disconnect();
+      // only what this cover wrote: the other one (phone panel, floating line) may be taking over
+      if (!room.current) return;
+      room.current = 0;
+      root.style.removeProperty("--end-room");
+      root.removeAttribute("data-room-eases");
+    };
+  }, [from]);
+}
+
 /** One line at the bottom of the document, which opens upwards to the whole text. */
 export function MarkLine({ mark, on }: { mark: MarkText; on: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -68,7 +111,10 @@ export function MarkLine({ mark, on }: { mark: MarkText; on: boolean }) {
   useEffect(() => {
     if (box.current) box.current.scrollTop = 0;
   }, [mark.text, up]);
-  useLift(wrap, () => (up ? Math.min(height + LINE_PAD, (wrap.current?.clientHeight ?? 0) * LINE_MAX) - LINE_H : 0), [up, height]);
+  /** the height the line has once it has finished opening or closing */
+  const barHeight = () => (up ? Math.min(height + LINE_PAD, (wrap.current?.clientHeight ?? 0) * LINE_MAX) : LINE_H);
+  useLift(wrap, () => barHeight() - LINE_H, [up, height]);
+  useEndRoom(wrap, () => (on && wrap.current ? wrap.current.getBoundingClientRect().bottom - barHeight() : null), [on, up, height]);
 
   return (
     <div className="mline" ref={wrap}>
