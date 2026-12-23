@@ -29,7 +29,7 @@ export function DocHeader({ api }: { api: StudioApi }) {
     : {};
   return (
     <div className="ovl">
-      <div className="addr" id="addrD" data-vert="" {...narrowProps}>
+      <div className="addr" id="addrD" data-vert="" title={api.docName} {...narrowProps}>
         <span className="ic mi">
           <Icon name="marks" />
         </span>
