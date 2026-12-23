@@ -145,7 +145,11 @@ function studio({ doc = "memo", blocks = 60, blockHeight = (width: number) => 40
       desk.scrollTop = y;
       frame();
     },
-    hand: (type: string, more: object = {}) => win.dispatchEvent(Object.assign(new Event(type), more)),
+    hand: (type: string, more: object = {}) => {
+      const event = new Event(type);
+      for (const [name, value] of Object.entries(more)) Object.defineProperty(event, name, { value });
+      win.dispatchEvent(event);
+    },
   };
 }
 
@@ -217,13 +221,32 @@ describe("a turn", () => {
     expect(page.place()).toBeCloseTo(place, 5);
   });
 
-  it.each([["a finger that was down already", "touchmove", {}], ["a key held down", "keydown", { repeat: true }]])("goes on under %s", (_name, type, more) => {
+  const finger = (...ys: number[]) => ({ touches: ys.map((clientY) => ({ clientX: 100, clientY })), cancelable: false });
+  it("is over once a finger that was down already has scrolled the page", () => {
+    const page = studio();
+    page.scrollTo(2000);
+    page.turn(844, 390);
+    page.hand("touchmove", finger(200));
+    page.hand("touchmove", finger(215));
+    page.scrollTo(985);
+    const place = page.place();
+    page.wait(5000);
+    page.turn(390, 844);
+    expect(page.place()).toBeCloseTo(place, 5);
+  });
+
+  it.each([
+    ["the next small move of a finger that was down already", "touchmove", [finger(200), finger(206)]],
+    ["a pinch", "touchmove", [finger(200, 300), finger(240, 260)]],
+    ["a mark that is dragged", "touchmove", [finger(200), finger(260)].map((f) => ({ ...f, cancelable: true }))],
+    ["a key held down", "keydown", [{ repeat: true }]],
+  ])("goes on under %s", (_name, type, moves) => {
     const page = studio();
     page.scrollTo(page.end() - 5);
     const place = page.place();
     page.turn(844, 390);
     // the browser moves the page a little with it
-    page.hand(type, more);
+    for (const more of moves) page.hand(type, more);
     page.scrollTo(page.end() - 40);
     page.wait(5000);
     page.turn(390, 844);
