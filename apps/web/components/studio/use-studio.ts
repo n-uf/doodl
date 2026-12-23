@@ -33,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useStudio } from "@/components/providers";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
+import { mergePrefs, readShowText } from "./mark-text";
 import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
@@ -161,6 +162,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   // The sidebar starts shown (owner: "show sidebar by default"); hiding it with the button or the \ key is remembered.
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [showText, setShowTextState] = useState(true);
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,6 +179,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (!raw) return;
+      setShowTextState(readShowText(raw)); // eslint-disable-line react-hooks/set-state-in-effect
       const p = JSON.parse(raw) as { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean };
       if (typeof p.collapsed === "boolean") setCollapsed(p.collapsed); // eslint-disable-line react-hooks/set-state-in-effect
       if (p.theme === "light" || p.theme === "dark") setTheme(p.theme);
@@ -188,14 +191,20 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       /* private mode: preferences simply do not stick */
     }
   }, []);
-  const savePrefs = useCallback((patch: { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean }) => {
+  const savePrefs = useCallback((patch: { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean; showText?: boolean }) => {
     try {
-      const cur = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as object;
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...patch }));
+      localStorage.setItem(PREFS_KEY, mergePrefs(localStorage.getItem(PREFS_KEY), patch));
     } catch {
       /* ignore */
     }
   }, []);
+  const setShowText = useCallback(
+    (v: boolean) => {
+      setShowTextState(v);
+      savePrefs({ showText: v });
+    },
+    [savePrefs],
+  );
   const setCollapsedSaved = useCallback(
     (v: boolean) => {
       setCollapsed(v);
@@ -1141,6 +1150,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     setCollapsed: setCollapsedSaved,
     drawer,
     setDrawer,
+    showText,
+    setShowText,
     panel,
     setPanel,
     toast,

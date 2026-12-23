@@ -176,7 +176,9 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     const bounds = cb
       ? { x: cb.left + POPUP_MARGIN, y: cb.top + POPUP_MARGIN, w: cb.width - 2 * POPUP_MARGIN, h: cb.height - 2 * POPUP_MARGIN }
       : { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN };
-    const r = popupRect({ x: a.left, y: a.top, w: a.width, h: a.height }, natural, bounds, vert ? LEFT_CENTRE : ABOVE_CENTRE);
+    // on a phone it opens above the whole panel (the text line and the opened text stand above the swatches)
+    const top = anchor.closest(".tbox")?.getBoundingClientRect().top ?? a.top;
+    const r = popupRect({ x: a.left, y: top, w: a.width, h: a.bottom - top }, natural, bounds, vert ? LEFT_CENTRE : ABOVE_CENTRE);
     setPos({ left: r.x, top: r.y, maxHeight: r.h < natural.h ? r.h : undefined });
     // keyboard users land on the current colour; the popover is visible by the next frame
     requestAnimationFrame(() => palRef.current?.querySelector<HTMLElement>(".grid button.on, .grid button")?.focus({ preventScroll: true }));
@@ -216,7 +218,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const host = typeof document === "undefined" ? null : document.getElementById("studio");
 
   return (
-    <div className={open ? "bar open" : "bar"} id="bar" data-vert="" data-t={api.tool} ref={barRef}>
+    <div className={open ? "bar open" : "bar"} id="bar" data-vert="" data-t={api.tool} data-note={isNote ? "" : undefined} ref={barRef}>
       <ToolPins api={api} id="pins" />
       <button
         type="button"

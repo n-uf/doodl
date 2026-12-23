@@ -44,6 +44,7 @@ export type IconName =
   | "save"
   | "copy"
   | "check"
+  | "textframe"
   | "right"
   | "x"
   | "fit";
@@ -224,6 +225,12 @@ const ICONS: Record<IconName, (className?: string) => ReactElement> = {
     </>,
   ),
   check: I(<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />),
+  textframe: I(
+    <>
+      <path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2" />
+      <path d="M8 9.5h8M8 14.5h5" />
+    </>,
+  ),
   right: I(<path d="M9 6l6 6-6 6" />),
   x: I(<path d="M7 7l10 10M17 7L7 17" />),
   fit: I(<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />),

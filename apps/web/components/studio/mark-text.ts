@@ -38,3 +38,42 @@ export function countWords(text: string): number {
   const t = text.trim();
   return t ? t.split(/\s+/).length : 0;
 }
+
+export function wordsLabel(n: number): string {
+  return `${n} ${n === 1 ? "word" : "words"}`;
+}
+
+/** An opened text stays open only while its line is there: it does not come back opened. */
+export function keepOpen(open: boolean, line: boolean): boolean {
+  return open && line;
+}
+
+/**
+ * The text rows of the phone's bottom panel: the line, the opened text above it, and whether the show / hide button can
+ * be pressed. The button follows the mark alone, so a hidden line can always be shown again.
+ */
+export function phoneRows(hasText: boolean, showText: boolean, open: boolean): { line: boolean; full: boolean; toggle: boolean } {
+  const line = hasText && showText;
+  return { line, full: keepOpen(open, line), toggle: hasText };
+}
+
+/** The stored studio preferences (raw JSON) as an object; anything unreadable counts as none. */
+function parsePrefs(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const p: unknown = JSON.parse(raw);
+    return typeof p === "object" && p !== null && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The preferences to store: the old ones with `patch` over them. */
+export function mergePrefs(raw: string | null, patch: Record<string, unknown>): string {
+  return JSON.stringify({ ...parsePrefs(raw), ...patch });
+}
+
+/** The phone panel's "show text" choice. Shown unless it was turned off. */
+export function readShowText(raw: string | null): boolean {
+  return parsePrefs(raw).showText !== false;
+}

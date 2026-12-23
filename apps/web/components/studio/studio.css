@@ -353,13 +353,12 @@
   .dl .stage{padding:56px 0 24px}
   .dl .doc{padding:0 22px;font-size:15.5px}
   .dl .card{border-radius:20px}
-  .dl .tray{display:block;position:relative;z-index:6;border-radius:22px;background:var(--glass);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.35);color:var(--ink);padding:4px}
-  .dl .tray .bar{position:static;transform:none;height:50px;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;padding:0;max-width:none;justify-content:space-between;border-bottom:1px solid var(--line)}
-  .dl .bar .bg{padding:0 8px;gap:6px}.dl .bar .lt,.dl .bar .hex,.dl .bar output{display:none}.dl .li{display:block}
-  .dl .bar .bg input[type=range]{width:74px}
-  .dl .bar .swb{padding:0 4px;height:36px}
-  .dl .trow{display:flex;padding-top:4px}
-  .dl .trow .pn{flex:1;aspect-ratio:auto;height:46px;background:none;border-radius:14px;color:var(--ink);box-shadow:none}
+  /* the tray keeps the height of its two permanent rows; its box grows upwards over the page (mark-text-views.tsx) */
+  .dl .tray{display:block;position:relative;z-index:12;height:92px;color:var(--ink)}
+  .dl .tray .bar{position:static;transform:none;width:100%;height:36px;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;padding:0;max-width:none}
+  .dl .bar .lt,.dl .bar .hex,.dl .bar output{display:none}.dl .li{display:block}
+  .dl .trow{display:flex;margin-top:3px;padding-top:4px;border-top:1px solid var(--line)}
+  .dl .trow .pn{flex:1;min-width:0;aspect-ratio:auto;height:38px;background:none;border-radius:13px;color:var(--ink);box-shadow:none}
   .dl .trow .pn kbd{display:none}.dl .trow .pn svg{width:22px;height:22px}
   .dl .trow .pn.on{background:var(--ink);color:var(--card);box-shadow:none}
   .dl .trow .pn[data-tip]:hover::after{display:none}
@@ -471,7 +470,6 @@
 @media (max-width:640px){
   .dl .bar{flex-direction:row;align-items:center;padding:0}
   .dl .bar .pins{display:none}
-  .dl .bar .brow{flex:1;justify-content:space-between;height:50px}
   .dl .ovr{align-items:center;width:100%}
   .dl .pdfbar{padding:0 4px}
   .dl .pdfbar .ib{width:34px}
@@ -485,7 +483,8 @@
   .dl .fb{height:40px;padding:0 4px 0 6px;gap:3px;max-width:100%}
   .dl .fb input{width:7.2rem}.dl .fb .fc{min-width:5ch}
   .dl .fb .ib{width:34px;height:34px}.dl .fb .aa{height:34px;min-width:34px}
-  .dl .toast{bottom:150px}
+  /* above the panel, however far it has grown */
+  .dl .toast{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 108px + var(--mt-lift,0px));transition:opacity .2s,transform .2s,bottom .32s cubic-bezier(.2,.8,.2,1)}
   .dl .sbbot .gb{width:36px}
   .dl .dots{gap:8px}
 }
@@ -498,7 +497,7 @@
 /* Frosted glass, unprefixed only: Next's CSS optimiser keeps just the -webkit- spelling when both are written,
    and current Chrome has no -webkit-backdrop-filter, so the blur vanished. It adds the prefix for Safari itself. */
 .dl .addr,.dl .pdfbar,.dl .fb,.dl .bar,.dl .chip,.dl .pal,.dl .panel,.dl .dact{backdrop-filter:blur(24px) saturate(1.6)}
-.dl .tray{backdrop-filter:blur(22px) saturate(1.4)}
+.dl .tbox{backdrop-filter:blur(22px) saturate(1.4)}
 .dl .tray .bar,.dl .mtop .addr{backdrop-filter:none}
 .dl .modal{backdrop-filter:blur(26px) saturate(1.4);background:color-mix(in srgb,var(--card) 88%,transparent)}
 .dl .modalw{backdrop-filter:blur(6px)}
@@ -518,7 +517,6 @@
 .dl #memo canvas{width:100%!important;height:100%!important}
 @media (max-width:640px){
   .dl .card>.bar{display:none}
-  .dl .tray{min-height:108px}
 }
 /* the document's canvas (z-index 10) must stay below the floating elements that can now be dragged over the page */
 .dl .desk{isolation:isolate}
@@ -657,16 +655,66 @@
 .dl .panel{max-height:min(700px,calc(100% - 28px))}
 .dl button.xid{text-align:left;padding:0}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
-@media (max-width:640px){.dl .bar .seld button{font-size:0;gap:0;padding:0 11px}.dl .mtop .addr .an{font-weight:500}}
+@media (max-width:640px){.dl .mtop .addr .an{font-weight:500}}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}
+/* ---- the phone's bottom panel: the opened text, the text line, the style row, the tools ---- */
 @media (max-width:640px){
-  .dl .tray .bar{overflow:hidden}
-  .dl .bar .seld{padding:0 4px 0 8px}
-  .dl .bar .seld #selname{display:none}
-  .dl .bar .bg input[type=range]{width:56px}
-  .dl .bar .seld button{padding:0 10px}
+.dl .tbox{--tint:color-mix(in srgb,var(--pick) 58%,var(--ink));position:absolute;left:0;right:0;bottom:0;min-height:92px;padding:4px;border-radius:24px;background:var(--sheet);box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.35)}
+.dl .tray button:active:not(:disabled){transform:none}
+.dl .tbox :is(button,select,input,[tabindex]):focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+/* the style row: always there; the toggle and Delete keep their place, the controls before them share the rest */
+.dl .mctx{display:flex;align-items:center;height:38px;padding:0 2px;gap:2px}
+.dl .mstyle{flex:1;min-width:0;height:36px}
+.dl .mib{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint);transition:background-color .18s,color .18s,opacity .18s}
+.dl .mib svg{width:20px;height:20px}
+.dl .mib:disabled{opacity:.3;cursor:default}
+.dl .mtg.on{background:color-mix(in srgb,var(--pick) 16%,transparent);color:var(--pick)}
+.dl[data-theme=dark] .mtg.on{background:color-mix(in srgb,var(--pick) 45%,transparent);color:#fff}
+.dl .tray .bar .brow{flex:1;min-width:0;justify-content:flex-start;gap:0;height:36px;padding-right:4px}
+.dl .tray .bar .bg{flex:1;min-width:0;height:36px;padding:0;gap:6px;margin-left:8px;animation:dl-mt-in .2s ease-out}
+.dl .tray .bar .bg+.bg::before{display:none}
+.dl .tray .bar .bg label{flex:none}
+.dl .tray .bar .bg input[type=range]{flex:1;width:0;min-width:0}
+.dl .tray .bar .seld{display:none}
+/* line and fill: two buttons side by side whose dots overlap, as one picture */
+.dl .tray .bar .bg:nth-child(-n+2){flex:none;width:36px;margin-left:0}
+.dl .tray .bar .bg:nth-child(-n+2) label{display:none}
+.dl .tray .bar .swb{width:36px;min-width:36px;height:36px;padding:0;justify-content:center;border-radius:12px}
+.dl .tray .bar .swb .sw{width:20px;height:20px;pointer-events:none;box-shadow:0 0 0 2px #fff,0 0 0 3px rgba(40,16,56,.14)}
+.dl .tray .bar .bg:nth-child(1) .sw{translate:11px 0}
+.dl .tray .bar .bg:nth-child(2) .sw{translate:-11px 0}
+.dl .tray .bar:is([data-t=text],[data-t=text-highlight],[data-note]) .bg .sw{translate:0 0}
+/* only what the tool needs: the marker its colour, a note its colour, font and size */
+.dl .tray .bar[data-t=text-highlight]:not([data-note]) .brow>.bg:nth-child(n+2){display:none}
+.dl .tray .bar[data-note] .brow>.bg:is(:nth-child(1),:nth-child(3),:nth-child(4)){display:none}
+.dl .tray .bar .bg.fnt{flex:none}
+.dl .tray .bar .fnt select{width:86px;height:36px;padding:0 6px;border:0;border-radius:10px;background:var(--hover2);color:var(--ink);font:500 12.5px var(--ui)}
+/* the text line: a row of its own, there only with text and the toggle on */
+.dl .mrow{height:0;overflow:hidden;opacity:0;visibility:hidden;transition:height .3s var(--ease),opacity .16s,visibility 0s .3s}
+.dl .mrow.on{height:39px;opacity:1;visibility:visible;transition:height .3s var(--ease),opacity .22s .07s,visibility 0s}
+.dl .mtx{display:flex;align-items:center;height:36px;border-radius:20px 20px 12px 12px;background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px rgba(40,16,56,.06);transition:border-radius .2s}
+.dl[data-theme=dark] .mtx{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.dl .mrow.up .mtx{border-radius:12px}
+.dl .mopen{flex:1;min-width:0;height:36px;display:flex;align-items:center;padding:0 0 0 14px;border-radius:inherit;font-size:14px;text-align:left}
+.dl .mopen .ln{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.dl .mopen .ln>span{grid-area:1/1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:opacity .16s}
+.dl .mopen .n{opacity:0;color:var(--soft2);font-variant-numeric:tabular-nums}
+.dl .mrow.up .mopen .n{opacity:1}
+.dl .mrow:is(.up,.swap) .mopen .t1,.dl .mfull.swap p{opacity:0}
+.dl .mopen .cv{flex:none;width:36px;display:grid;place-items:center;color:var(--tint)}
+.dl .mopen .cv svg{width:17px;height:17px;transition:rotate .32s var(--ease)}
+.dl .mrow.up .cv svg{rotate:180deg}
+.dl .mcp{position:relative;flex:none;width:40px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
+.dl .mcp::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--line2)}
+.dl .mcp svg{width:18px;height:18px}
+/* the opened text: at most 40% of the window, then it scrolls */
+.dl .mfull{height:0;overflow:hidden;opacity:0;visibility:hidden;transition:height .34s var(--ease),opacity .18s,visibility 0s .34s}
+.dl .mfull.up{opacity:1;visibility:visible;transition:height .34s var(--ease),opacity .24s .08s,visibility 0s}
+.dl .mfull-scroll{max-height:40vh;max-height:40dvh;overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text}
+.dl .mfull p{padding:11px 14px 12px;font-size:15px;line-height:22px;overflow-wrap:anywhere;transition:opacity .14s}
 }
+@keyframes dl-mt-in{from{opacity:0}}
 
 /* ---- stage 2: the site is the studio's document ----
    The page's own server HTML (the home body) is the text layer of the document, the Doodl canvas covers it. The
