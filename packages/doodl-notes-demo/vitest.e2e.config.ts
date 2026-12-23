@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 /**
  * The smoke test of the demo, in real Chromium driven by Playwright: it builds `dist`, serves it and uses the page.
  * Run with `pnpm --filter @n-uf/doodl-notes-demo test:e2e`. `DOODL_CHROMIUM` is optional: unset, Playwright launches
- * its own Chromium (in CI, the headless shell the browser job installs). Not part of any `test` task.
+ * its own Chromium (in CI, the headless shell the end-to-end job installs). Not part of any `test` task.
  */
 export default defineConfig({
   test: {
