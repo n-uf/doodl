@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Token, Tokens } from "marked";
-import { inlineText, slugify } from "@/lib/content";
+import { inlineText, linkItem, slugify } from "@/lib/content";
 import { CodeBlock } from "./code-block";
 
 /**
@@ -15,12 +15,12 @@ function isInternal(href: string): boolean {
 }
 
 /** A link by its target: site paths through next/link; in-page `#anchor` and `mailto:` plain; `https:`/`http:` open a new tab; anything else (javascript:, data:...) is text, not a link. */
-function MdLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
-  if (isInternal(href)) return <Link href={href}>{children}</Link>;
-  if (href.startsWith("#") || /^mailto:/i.test(href)) return <a href={href}>{children}</a>;
+function MdLink({ href, className, children }: { href: string; className?: string; children: ReactNode }): ReactNode {
+  if (isInternal(href)) return <Link href={href} className={className}>{children}</Link>;
+  if (href.startsWith("#") || /^mailto:/i.test(href)) return <a href={href} className={className}>{children}</a>;
   if (/^https?:\/\//i.test(href)) {
     return (
-      <a href={href} target="_blank" rel="noopener">
+      <a href={href} className={className} target="_blank" rel="noopener">
         {children}
       </a>
     );
@@ -70,6 +70,36 @@ function MdList({ list }: { list: Tokens.List }) {
     </li>
   ));
   return list.ordered ? <ol start={list.start === "" ? undefined : list.start}>{items}</ol> : <ul>{items}</ul>;
+}
+
+/**
+ * A list of `[title](href): description` items as cards (the blog index). The title is the card's one link and its name;
+ * CSS stretches it over the whole card. A list with an item of another shape stays a plain list.
+ */
+function MdCards({ list }: { list: Tokens.List }) {
+  const cards = list.items.map(linkItem);
+  if (!cards.every((c) => c !== null)) return <MdList list={list} />;
+  return (
+    <ul className="ds-cards">
+      {cards.map(({ link, description }, i) => (
+        <li className="ds-card" key={i}>
+          <p className="ds-card-t">
+            <MdLink href={link.href} className="ds-card-link">
+              <MdInline tokens={link.tokens} />
+            </MdLink>
+            <span className="ds-card-arrow" aria-hidden="true">
+              →
+            </span>
+          </p>
+          {description.length > 0 ? (
+            <p className="ds-card-d">
+              <MdInline tokens={description} />
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** A table in a keyboard-focusable, labelled scroll region (it scrolls sideways on phones); the first cell of each body row is its row header. */
@@ -148,8 +178,8 @@ export function MdCta({ tokens }: { tokens: Token[] }): ReactNode {
   );
 }
 
-/** Block tokens. Tight list items hold `text` tokens, which render inline (no wrapping paragraph). */
-export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
+/** Block tokens. Tight list items hold `text` tokens, which render inline (no wrapping paragraph). `cards`: lists of links become cards. */
+export function Md({ tokens, cards = false }: { tokens: Token[] | undefined; cards?: boolean }): ReactNode {
   if (!tokens) return null;
   let heading = ""; // the text of the last heading before a table, for its label
   return tokens.map((t, i) => {
@@ -172,7 +202,7 @@ export function Md({ tokens }: { tokens: Token[] | undefined }): ReactNode {
         return x.tokens ? <MdInline key={i} tokens={x.tokens} /> : x.text;
       }
       case "list":
-        return <MdList key={i} list={t as Tokens.List} />;
+        return cards ? <MdCards key={i} list={t as Tokens.List} /> : <MdList key={i} list={t as Tokens.List} />;
       case "table":
         return <MdTable key={i} table={t as Tokens.Table} heading={heading} />;
       case "blockquote":

@@ -32,6 +32,8 @@
   --ds-code-bg: #1f1b27;
   --ds-code-ink: #ece8f1;
   --ds-code-mute: #a8a2b3;
+  --ds-card: rgba(255, 255, 255, 0.62);
+  --ds-card-on: #fff;
   /* the white nav text sits on the gradient behind this overlay: the three colour spaces need ≥ 4.5:1 for the 12.5px headings, the links and the active row */
   /* light theme: a frosted white panel with dark text (the desktop block below sets the ink); the phone slide-over keeps its own */
   --ds-nav-bg: rgba(255, 255, 255, 0.34);
@@ -48,6 +50,8 @@
   --ds-code-bg: rgba(6, 3, 12, 0.6);
   --ds-code-ink: #e6e2ec;
   --ds-code-mute: #9a95a6;
+  --ds-card: rgba(255, 255, 255, 0.05);
+  --ds-card-on: rgba(255, 255, 255, 0.09);
   --ds-nav-bg: rgba(255, 255, 255, 0.07);
   --ds-nav-on: rgba(255, 255, 255, 0.14);
 }
@@ -544,6 +548,86 @@
   height: 7px;
   border-radius: 50%;
   background: var(--pick);
+}
+
+/* cards: a list of articles; the title's link covers the whole card */
+.ds .ds-art .ds-cards {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.ds .ds-art .ds-card {
+  position: relative;
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--ds-card);
+  box-shadow: inset 0 0 0 1px var(--line2), 0 8px 20px transparent;
+  transition: background-color 0.2s, box-shadow 0.2s, translate 0.25s var(--ds-ease);
+}
+.ds .ds-art .ds-card p {
+  margin: 0;
+}
+.ds .ds-art .ds-card .ds-card-t {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font: 650 18px/1.35 var(--ui);
+  letter-spacing: -0.014em;
+}
+.ds .ds-art .ds-card .ds-card-d {
+  margin-top: 6px;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--ds-soft);
+}
+/* in the copy the description goes on after a colon; on its own it starts a line, so it starts with a capital */
+.ds .ds-card-d::first-letter {
+  text-transform: uppercase;
+}
+.ds .ds-art .ds-card-link {
+  color: var(--ink);
+  text-decoration: none;
+}
+.ds .ds-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+.ds .ds-art .ds-card-link:focus-visible {
+  outline: none;
+}
+.ds .ds-card-link:focus-visible::after {
+  outline: 2px solid var(--ds-link);
+  outline-offset: 2px;
+}
+.ds .ds-card-arrow {
+  flex: none;
+  color: var(--ds-link);
+  transition: translate 0.25s var(--ds-ease);
+}
+@media (hover: hover) {
+  .ds .ds-art .ds-card:hover {
+    background: var(--ds-card-on);
+    box-shadow: inset 0 0 0 1px var(--ds-tint-line), 0 8px 20px color-mix(in srgb, var(--pick) 16%, transparent);
+    translate: 0 -2px;
+  }
+  /* the lifted card still reaches down to where it stood, so a pointer at its lower edge does not make it flicker */
+  .ds .ds-card:hover .ds-card-link::after {
+    bottom: -2px;
+  }
+  .ds .ds-card:hover .ds-card-arrow {
+    translate: 3px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds .ds-art .ds-card,
+  .ds .ds-card .ds-card-arrow {
+    translate: none !important;
+    transition: none;
+  }
 }
 
 /* contents */
