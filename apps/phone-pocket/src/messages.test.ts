@@ -13,13 +13,22 @@ describe("what the island says", () => {
     expect(after[1]!.hold).toBeUndefined();
   });
 
-  it("does not greet or praise twice", () => {
-    expect(lines(cuesFor("open", true))).toEqual(["home"]);
+  it("is quiet when it is opened again after the first gesture, and at every later gesture", () => {
+    expect(cuesFor("open", true)).toEqual([]);
     expect(cuesFor("gesture", true)).toEqual([]);
   });
 
-  it("answers a click with its name: for a while at first, for good later", () => {
-    expect(cuesFor("ask", false)).toEqual([{ at: 0, line: "home", hold: 6000 }]);
-    expect(cuesFor("ask", true)).toEqual([{ at: 0, line: "home" }]);
+  it("says its home line by itself once in a visit, however often the phone is opened and drawn in", () => {
+    let gestured = false;
+    const said: string[] = [];
+    for (const moment of ["open", "open", "gesture", "gesture", "open", "gesture", "open"] as const) {
+      said.push(...lines(cuesFor(moment, gestured)));
+      if (moment === "gesture") gestured = true;
+    }
+    expect(said).toEqual(["hello", "hello", "nice", "home"]);
+  });
+
+  it("answers a click with its home line at any time, for a while", () => {
+    for (const gestured of [false, true]) expect(cuesFor("ask", gestured)).toEqual([{ at: 0, line: "home", hold: 6000 }]);
   });
 });
