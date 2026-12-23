@@ -106,7 +106,7 @@ For a text highlight, `shape.text` is the selected string. For the area tools (r
 
 Text highlights keep character-precise extraction: select half a word and you get half a word.
 
-If you want the text without writing code, the doodl studio does the same read for you: draw or select a mark on a PDF page and the "Text under the selection" card shows the words under it, with a Copy button.
+If you want the text without writing code, the doodl studio does the same read for you: draw or select a mark on a PDF page and the "Text under the mark" card shows the words under it, with a Copy button.
 
 ## Mark text with a finger or a pen
 
