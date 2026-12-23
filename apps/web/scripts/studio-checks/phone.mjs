@@ -3,7 +3,7 @@
 // keep clear of it.
 // Also the floating line beside the status chip in a low window.
 
-import { collectErrors, markPdfWords, near, openPdf, themedContext } from "./lib.mjs";
+import { collectErrors, framedFinger, markPdfWords, near, openPdf, themedContext } from "./lib.mjs";
 
 const SMALL = "#smallphone";
 const STAGE = ".pp-stage";
@@ -236,11 +236,7 @@ async function finger(run) {
   await page.locator(SMALL).click();
   await has(page, `${STAGE}[data-unlocked]`, LOADED);
   await page.waitForTimeout(1500);
-  const frame = await (await page.locator(".pp-frame").elementHandle()).contentFrame();
-  const at = await box(page, ".pp-frame");
-  const scale = at.width / (await frame.evaluate(() => innerWidth));
-  /** A point of the framed page, on the screen. */
-  const point = (x, y) => [at.x + x * scale, at.y + y * scale];
+  const { frame, at, point, drag: through } = await framedFinger(page);
   const read = () =>
     frame.evaluate(() => ({
       top: document.querySelector("#desk").scrollTop,
@@ -253,16 +249,7 @@ async function finger(run) {
     await page.waitForTimeout(200);
   };
   /** Drags from (x, y) by (dx, dy) in the framed page's px; `rest` ms before letting go leave no fling. */
-  const drag = async (x, y, dx, dy, rest = 250) => {
-    await page.mouse.move(...point(x, y));
-    await page.mouse.down();
-    for (let i = 1; i <= 12; i++) {
-      await page.mouse.move(...point(x + (dx * i) / 12, y + (dy * i) / 12));
-      await page.waitForTimeout(12);
-    }
-    if (rest) await page.waitForTimeout(rest);
-    await page.mouse.up();
-  };
+  const drag = (x, y, dx, dy, rest) => through([[x, y], [x + dx, y + dy]], rest);
 
   await tool(/^select/i);
   const start = await read();
@@ -272,7 +259,11 @@ async function finger(run) {
   const by = scrolled.top - start.top;
   ok("finger: a drag scrolls the page as far as it goes", by > 225 && by < 260, `${by.toFixed(0)} px of 250`);
   ok("finger: it makes no mark, selects no text and follows no link", scrolled.marks === start.marks && scrolled.selected === 0 && scrolled.address === start.address, JSON.stringify(scrolled));
-  ok("finger: the pointer is the spot, not the arrow", await frame.evaluate(() => !!document.querySelector(".pp-finger[data-on]") && getComputedStyle(document.querySelector("#desk")).cursor === "none"));
+  const spot = await frame.evaluate(() => {
+    const tip = document.querySelector("phone-sim-finger");
+    return { shown: tip && getComputedStyle(tip).opacity, cursor: getComputedStyle(document.querySelector("#desk")).cursor, dot: tip && /20,? 10,? 30/.test(getComputedStyle(tip).backgroundImage) };
+  });
+  ok("finger: the pointer is the spot with its dot, not the arrow", Number(spot.shown) > 0.9 && spot.cursor === "none" && spot.dot, JSON.stringify(spot));
   await picture(page, "finger-scrolled");
 
   // Let go in motion, it runs on; a press stops it, and is no click.
@@ -344,6 +335,70 @@ async function finger(run) {
   await page.mouse.move(...point(190, 500), { steps: 3 });
   ok("finger: let go outside the frame, it is let go", Math.abs((await read()).top - outside) <= 1);
   ok("finger: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
+  await close();
+}
+
+/**
+ * Escape in the middle of a drag ends the drag and nothing else, wherever the focus was before it; the next one is for
+ * what is open in the phone, and the last for the phone.
+ */
+async function escapeInDrag(run) {
+  const { ok } = run;
+  const { page, errors, close } = await visit(run, 1440, 900);
+  await page.locator(SMALL).click();
+  await has(page, `${STAGE}[data-unlocked]`, LOADED);
+  await page.waitForTimeout(1500);
+  const { frame, point, press, drag } = await framedFinger(page);
+  const isOut = async () => (await page.locator(`${STAGE}[data-on]`).count()) === 1;
+  const read = () => frame.evaluate(() => ({ top: document.querySelector("#desk").scrollTop, marks: document.querySelector("#count").textContent, list: !!document.querySelector("#mlistall[aria-pressed=true]") }));
+  // (chosen by script: a click in the phone would take the focus into it)
+  const tool = (name) => frame.locator("#tray").getByRole("button", { name }).first().evaluate((b) => b.click());
+  /** Drags, presses Escape, drags on and lets go. */
+  const interrupted = async (from, to, on) => {
+    await press([from, to]);
+    const before = await read();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    await page.mouse.move(...point(...on), { steps: 4 });
+    await page.waitForTimeout(100);
+    const after = await read();
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    return { before, after, rests: await read() };
+  };
+
+  for (const [what, name] of [["scrolls", /^select/i], ["draws", /^rectangle/i]]) {
+    await tool(name);
+    await page.locator(SMALL).focus();
+    const s = await interrupted([190, 520], [190, 400], [190, 260]);
+    ok(`Escape in a drag that ${what}, the focus outside: the drag ends`, s.after.top === s.before.top && s.rests.top === s.before.top && s.rests.marks === "0", JSON.stringify(s));
+    ok(`Escape in a drag that ${what}, the focus outside: the phone stays`, await isOut());
+  }
+
+  // With the list of marks open, over the page.
+  await frame.evaluate(() => (document.querySelector("#desk").scrollTop = 0));
+  await drag([[60, 420], [170, 220]]);
+  await page.waitForTimeout(500);
+  await frame.locator(".mtgl").click();
+  await page.waitForTimeout(500);
+  await frame.locator("#mlistall").click();
+  await page.waitForTimeout(600);
+  const list = await frame.evaluate(() => {
+    const r = document.querySelector(".mall").closest(".mfull-scroll").getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  const s = await interrupted(list, [list[0], list[1] - 30], [list[0], list[1] - 60]);
+  ok("Escape in a drag over the open list: the list and the phone stay", s.before.list && s.rests.list && (await isOut()), JSON.stringify(s));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  ok("the next Escape closes the list, not the phone", !(await read()).list && (await isOut()));
+  // (the text it opened from is closed first)
+  for (let i = 0; i < 2 && (await isOut()); i++) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+  }
+  ok("then Escape puts the phone back", await isBack(page));
+  ok("Escape in a drag: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   await close();
 }
 
@@ -534,7 +589,7 @@ export default async function phone(run) {
   for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await run.scene(() => place(run, width, height));
   await run.scene(() => ride(run, 1440, 900, "light"));
   await run.scene(() => ride(run, 1280, 640, "dark"));
-  for (const part of [finger, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
+  for (const part of [finger, escapeInDrag, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
   for (const hasty of [false, true]) await run.scene(() => backInside(run, hasty));
   for (const pdf of [false, true]) await run.scene(() => lowWindow(run, pdf));
 }
