@@ -42,23 +42,51 @@ const glows = [...value(view, ".dl", "--pv-sky").matchAll(/radial-gradient\(([\d
   name: m[5]!,
 }));
 
+const grid = (from: number, to: number, steps: number) => Array.from({ length: steps + 1 }, (_, i) => from + ((to - from) * i) / steps);
+const within = (v: number) => Math.min(1, Math.max(0, v));
+/**
+ * Where it is measured, in parts of the area: a grid over all of it with its edges (the glows are smooth), the middle of
+ * each glow, or the edge nearest to it, and a closer grid where the teaser stands beside or under the phone.
+ */
+const spots: [number, number][] = [
+  ...grid(0, 1, 16).flatMap((x) => grid(0, 1, 16).map((y): [number, number] => [x, y])),
+  ...glows.map(({ at: [, , cx, cy] }): [number, number] => [within(cx), within(cy)]),
+  ...grid(0.02, 0.4, 10).flatMap((x) => grid(0.25, 0.95, 10).map((y): [number, number] => [x, y])),
+];
+
+/** The colour behind the words at each spot. Every colour is read from the CSS once. */
 function background(theme: string, space: string): Rgb[] {
   const g = (name: string) => colour(value(studio, `.dl[data-space=${space}]`, name));
   const shade = colour(value(studio, `.dl[data-theme=${theme}]`, "--shade"));
   const veil = colour(value(studio, `.dl[data-theme=${theme}]`, "--pdfbg"));
-  const points: Rgb[] = [];
-  for (let x = 0; x <= 1; x += 0.025)
-    for (let y = 0; y <= 1; y += 0.025) {
-      let c = over(g("--g0"), [0, 0, 0]);
-      for (const { at, name } of [...glows].reverse()) {
-        const [rx, ry, cx, cy, end] = at;
-        const strength = Math.max(0, 1 - Math.hypot((x - cx) / rx, (y - cy) / ry) / end);
-        const [r, gr, b] = g(name);
-        c = over([r, gr, b, strength], c);
-      }
-      points.push(over(veil, over(shade, c)));
+  const ground = over(g("--g0"), [0, 0, 0]);
+  const layers = [...glows].reverse().map(({ at, name }) => ({ at, colour: g(name) }));
+  return spots.map(([x, y]) => {
+    let c = ground;
+    for (const { at: [rx, ry, cx, cy, end], colour: [r, gr, b] } of layers) {
+      const strength = Math.max(0, 1 - Math.hypot((x - cx) / rx, (y - cy) / ry) / end);
+      c = over([r, gr, b, strength], c);
     }
-  return points;
+    return over(veil, over(shade, c));
+  });
+}
+
+/** The least contrast of each text over all spots, with the quiet line in this strength. */
+function worstOf(theme: string, space: string, quiet = 0.84) {
+  const root = theme === "dark" ? ".dl[data-theme=dark] .pv-stage" : ".dl .pv-stage";
+  const [r, g, b] = colour(value(view, root, "--pp-text"));
+  const text = (a: number): Rgba => [r, g, b, a];
+  const [or, og, ob] = colour(value(view, root, "--pp-on-text"));
+  const worst = { headline: 99, quiet: 99, button: 99, "button under the pointer": 99, "command under the pointer": 99 };
+  for (const under of background(theme, space)) {
+    const least = (name: keyof typeof worst, fore: Rgb, back: Rgb) => (worst[name] = Math.min(worst[name], contrast(fore, back)));
+    least("headline", [r, g, b], under);
+    least("quiet", over(text(quiet), under), under);
+    least("button", [or, og, ob], [r, g, b]);
+    least("button under the pointer", [or, og, ob], over(text(0.86), under));
+    least("command under the pointer", [r, g, b], over(text(0.08), under));
+  }
+  return worst;
 }
 
 describe("the teaser's words on the sky", () => {
@@ -70,19 +98,12 @@ describe("the teaser's words on the sky", () => {
   });
 
   it.each(["light", "dark"].flatMap((t) => ["dusk", "ocean", "sage"].map((s) => [t, s] as const)))("%s, %s: at least 4.5 to 1 everywhere, at rest and under the pointer", (theme, space) => {
-    const root = theme === "dark" ? ".dl[data-theme=dark] .pv-stage" : ".dl .pv-stage";
-    const [r, g, b] = colour(value(view, root, "--pp-text"));
-    const text = (a: number): Rgba => [r, g, b, a];
-    const [or, og, ob] = colour(value(view, root, "--pp-on-text"));
-    const worst = { headline: 99, quiet: 99, button: 99, "button under the pointer": 99, "command under the pointer": 99 };
-    for (const under of background(theme, space)) {
-      const least = (name: keyof typeof worst, fore: Rgb, back: Rgb) => (worst[name] = Math.min(worst[name], contrast(fore, back)));
-      least("headline", [r, g, b], under);
-      least("quiet", over(text(0.84), under), under);
-      least("button", [or, og, ob], [r, g, b]);
-      least("button under the pointer", [or, og, ob], over(text(0.86), under));
-      least("command under the pointer", [r, g, b], over(text(0.08), under));
-    }
-    for (const [name, v] of Object.entries(worst)) expect(v, `${name} ${v.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    for (const [name, v] of Object.entries(worstOf(theme, space))) expect(v, `${name} ${v.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // 4.65 was measured on a closer grid, a point every 2.5 % of the area: the spots above find the same worst place
+  it("finds the worst place, and there a quiet line that is too faint", () => {
+    expect(worstOf("light", "dusk", 0.78).quiet).toBeCloseTo(4.65, 1);
+    expect(worstOf("light", "dusk", 0.75).quiet).toBeLessThan(4.5);
   });
 });
