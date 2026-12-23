@@ -68,11 +68,12 @@ export function boxes(page, selectors) {
   );
 }
 
-/** Whether two box texts are the same within half a pixel. */
+/** Whether two box texts are the same within half a pixel. An element that is not there has no place to keep. */
 export function near(a, b) {
   const left = a.split(/[|,]/);
   const right = b.split(/[|,]/);
   return (
+    !/\bnone\b/.test(a + b) &&
     left.length === right.length &&
     left.every((v, i) => Math.abs(Number(v) - Number(right[i])) <= 0.5 || v.trim() === right[i].trim())
   );
