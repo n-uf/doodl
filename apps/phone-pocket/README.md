@@ -24,6 +24,12 @@ carry it. For this module to live there the library lacks:
 - a tap with its focus, and a pointer that looks like a finger;
 - a whole window as its surface, on each load of a frame (it takes an element).
 
+What this module leaves out, and the library should do better:
+
+- `gotpointercapture` and `lostpointercapture` are not sent again as a finger's: the page does not hear them;
+- where the browser has no `TouchEvent` to construct (Safari on a desktop, Firefox without a touch screen), the page gets a
+  plain event of that name: its lists are arrays without `item()`, and it has no modifier keys.
+
 A site passes in its words, the frame's address, the first gesture (`firstGesture`) and what uses Escape before the stage
 does (`busy`), and sets the colours with `--pp-*` custom properties. The link that holds the small phone, its address and
 its focus are the site's. The words of a site live in one file of that site.
