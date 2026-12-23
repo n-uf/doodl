@@ -1416,3 +1416,47 @@
     justify-content: center;
   }
 }
+
+/* on paper nothing scrolls: no soft edges, nothing pinned, nothing cut off. Tables and code take the width there is */
+@media print {
+  .dl.ds.app {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .ds .ds-body {
+    height: auto;
+    overflow: visible;
+  }
+  .ds .ds-nav,
+  .ds .ds-top,
+  .ds .ds-art > .ds-toc-side,
+  .ds .ds-table :is(th, td):first-child {
+    position: static;
+  }
+  .ds .ds-fade {
+    -webkit-mask-image: none;
+    mask-image: none;
+    overflow: visible;
+  }
+  .ds .ds-table thead th,
+  .ds .ds-table thead th:first-child {
+    min-width: 0;
+    white-space: normal;
+  }
+  .ds .ds-art .ds-nb-wide,
+  .ds .ds-art .ds-table :is(th, td):first-child code:not(.ds-nb) {
+    white-space: normal;
+  }
+  .ds .ds-code {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact; /* light text on a dark block */
+  }
+  .ds .ds-art pre {
+    overflow: visible;
+  }
+  .ds .ds-art pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
