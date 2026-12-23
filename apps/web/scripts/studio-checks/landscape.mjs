@@ -228,7 +228,6 @@ const vars = (name, insets) => Object.entries(insets).map(([side, px]) => `--${n
 const unheeded = (insets) => `
   .dl{${vars("safe", { t: 0, r: 0, b: 0, l: 0 })};${vars("edge", Object.fromEntries(Object.entries(insets).map(([side, px]) => [side, Math.max(8, px)])))}}
   .dl .panel{bottom:18px!important;max-height:calc(100% - 28px)!important}
-  .dl .modalw{padding:16px!important}
   .dl.app:not(.dr) .sb{transform:translateX(calc(-100% - 24px))!important}`;
 
 /** What reaches under the notch, the corners or the home bar, of all that stands or opens at an edge. */
@@ -275,13 +274,8 @@ async function underNotch(page, held) {
 
   await tap("#menu");
   await tap("#save");
-  await check("the dialog", ".modal");
-  const room = await page.evaluate(() => {
-    const s = getComputedStyle(document.querySelector(".modalw"));
-    return { t: s.paddingTop, r: s.paddingRight, b: s.paddingBottom, l: s.paddingLeft };
-  });
-  for (const [side, px] of Object.entries(insets)) if (parseFloat(room[side]) < px) under.push(`the dialog: its room has ${room[side]} at ${side}`);
-  await page.locator(".modal [data-c]").tap();
+  await check("the name of a drawing", ".docs .nam .ni");
+  await escape();
   return under;
 }
 
@@ -301,7 +295,7 @@ async function notch(run, held) {
       run.ok(`${held} with a notch: no page errors`, errors.length === 0, errors[0]);
     } else {
       // (upright no inset is at a side: the palette and the drawer have nothing to heed there)
-      const cases = held === "sideways" ? ["the panel", "the closed drawer", "the palette", "the dialog"] : ["the panel", "the dialog"];
+      const cases = held === "sideways" ? ["the panel", "the closed drawer", "the palette"] : ["the panel"];
       const unseen = cases.filter((one) => !under.some((u) => u.startsWith(one)));
       run.ok(`${held} with a notch: unheeded, each is seen to lie under it`, !unseen.length, `not seen: ${unseen.join(", ")}; seen: ${under.join("; ")}`);
     }
