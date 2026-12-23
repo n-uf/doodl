@@ -145,8 +145,13 @@ export interface StudioApi {
   shapeLabel: (shape: DrawShape) => string;
   /** Select a shape: switches page / scrolls to it first in a PDF */
   select: (id: string) => void;
-  /** Select (when needed), scroll to the shape and outline it for a moment */
-  locate: (id: string) => void;
+  /**
+   * Select (when needed), scroll to the shape and outline it for a moment. With `above` (where something covering the
+   * bottom starts, in the window) the shape is brought just above it, instead of to the middle.
+   */
+  locate: (id: string, above?: () => number) => void;
+  /** Scroll to the shape without selecting it, as `locate` does */
+  reveal: (id: string, above?: () => number) => void;
   remove: (id: string) => void;
   deleteSelected: () => void;
   /** Remove every shape of the open document */
