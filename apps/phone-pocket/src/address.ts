@@ -27,6 +27,8 @@ export interface AddressWindow {
   };
   setTimeout: (run: () => void, ms: number) => number;
   clearTimeout: (id: number) => void;
+  addEventListener: (type: "pagehide" | "pageshow", run: (e: { persisted: boolean }) => void) => void;
+  removeEventListener: (type: "pagehide" | "pageshow", run: (e: { persisted: boolean }) => void) => void;
 }
 export type AddressLocation = Pick<Location, "pathname" | "search" | "hash">;
 
@@ -112,6 +114,18 @@ export function createPhoneAddress(win: AddressWindow, place: PhonePlace, load =
     timer = undefined;
   };
 
+  // The page may be left and come back as it was, from the browser's cache: the other page is a step after ours by then,
+  // and no step inside the phone.
+  let atOurs = false;
+  const onHide = () => {
+    atOurs = here() && history.length === steps;
+  };
+  const onShow = (e: { persisted: boolean }) => {
+    if (e.persisted && atOurs && here()) steps = history.length;
+  };
+  win.addEventListener("pagehide", onHide);
+  win.addEventListener("pageshow", onShow);
+
   return {
     open() {
       wanted = true;
@@ -149,6 +163,8 @@ export function createPhoneAddress(win: AddressWindow, place: PhonePlace, load =
     destroy() {
       over = true;
       settled();
+      win.removeEventListener("pagehide", onHide);
+      win.removeEventListener("pageshow", onShow);
     },
   };
 }

@@ -89,7 +89,11 @@ function browser(start: string, { api = "full" as Api, refuse = false, kind = "p
       return timerId;
     },
     clearTimeout: (id) => void timers.delete(id),
+    addEventListener: (type, run) => void listeners.push([type, run]),
+    removeEventListener: (type, run) => void (listeners = listeners.filter(([t, r]) => t !== type || r !== run)),
   };
+  let listeners: [string, (e: { persisted: boolean }) => void][] = [];
+  const tell = (type: string) => listeners.filter(([t]) => t === type).forEach(([, run]) => run({ persisted: true }));
   let loads = 0;
   let address = createPhoneAddress(win, place, "load 0");
   return {
@@ -103,6 +107,14 @@ function browser(start: string, { api = "full" as Api, refuse = false, kind = "p
       if (!known.includes(current)) known = [...known, current];
       address = createPhoneAddress(win, place, `load ${++loads}`);
     },
+    /** Another page is opened, and Back brings this one from the browser's cache, as it was. */
+    awayAndBack: () => {
+      tell("pagehide");
+      push("https://elsewhere.example/", null);
+      at--;
+      tell("pageshow");
+    },
+    listens: () => listeners.length,
     waits: () => timers.size,
     /** Ends the traversals under way; the last answer of `popped`. */
     settle: () => {
@@ -271,6 +283,29 @@ describe.each<[string, Api, Kind]>([
     b.address.leave();
     b.settle();
     expect(b.url()).toBe("/?a=1");
+  });
+});
+
+describe("the page comes back from the browser's cache", () => {
+  it.each<Api>(["full", "webkit", "none"])("and the phone still goes back to where it was taken out (%s)", (api) => {
+    const b = browser("/", { api });
+    b.address.open();
+    b.awayAndBack();
+    b.address.leave();
+    expect(b.settle()).toBe(false);
+    expect([b.url(), b.steps()]).toEqual(["/", 1]);
+    b.address.destroy();
+    expect(b.listens()).toBe(0);
+  });
+
+  it.each<Api>(["webkit", "none"])("but a step made inside the phone before that is not forgotten (%s)", (api) => {
+    const b = browser("/", { api });
+    b.address.open();
+    b.frame();
+    b.awayAndBack();
+    b.address.leave();
+    expect(b.settle()).toBeUndefined();
+    expect(b.url()).toBe("/");
   });
 });
 
