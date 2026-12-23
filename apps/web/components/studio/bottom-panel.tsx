@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float-layout";
 import { Icon } from "./icons";
+import { safeBounds, safeInsets } from "./safe-area";
 import { FONT_FAMILIES, INKS, TOOLS, type StudioApi } from "./types";
 import { HANDHELD_QUERY, SIDEWAYS_QUERY } from "./use-media-query";
 
@@ -180,7 +181,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
     const cb = card?.getBoundingClientRect();
     const bounds = cb
       ? { x: cb.left + POPUP_MARGIN, y: cb.top + POPUP_MARGIN, w: cb.width - 2 * POPUP_MARGIN, h: cb.height - 2 * POPUP_MARGIN }
-      : { x: POPUP_MARGIN, y: POPUP_MARGIN, w: window.innerWidth - 2 * POPUP_MARGIN, h: window.innerHeight - 2 * POPUP_MARGIN };
+      : safeBounds(window.innerWidth, window.innerHeight, safeInsets(anchor.closest("#studio") ?? anchor), POPUP_MARGIN);
     // on a phone it opens above the whole panel (the text line and the opened text stand above the swatches), or strip
     const under = phone ? (anchor.closest(".tbox") ?? anchor.closest(".brow")) : null;
     const top = under?.getBoundingClientRect().top ?? a.top;
