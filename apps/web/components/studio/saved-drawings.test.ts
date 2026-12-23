@@ -1029,6 +1029,17 @@ describe("rename, delete and restore", () => {
     expect(marksOf("B")).toEqual(["-:a", "-:b", "-:c"]);
   });
 
+  it("the drawer stays open through a delete and its Undo: the visitor is still in the list", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await go(() => studio.api.setDrawer(true));
+    const undo = await remove("A");
+    expect(studio.api.drawer).toBe(true);
+    await go(undo);
+    expect([studio.api.drawer, onPage()]).toEqual([true, ["-:a"]]);
+  });
+
   /** Deletes a drawing; the result brings it back. */
   async function remove(name: string) {
     let gone: RemovedDrawing | null = null;

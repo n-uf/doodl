@@ -15,7 +15,7 @@ const stored = (): string[] => JSON.parse(localStorage.getItem(DRAWINGS_KEY)!).d
 
 let root: Root;
 let api: StudioApi;
-const calls = { picker: vi.fn(), openDrawing: vi.fn(), openDoc: vi.fn() };
+const calls = { picker: vi.fn(), openDrawing: vi.fn(), openDoc: vi.fn(), setDrawer: vi.fn() };
 
 /** What the studio does for the list. */
 function Page({ pdfs, unsaved }: { pdfs: string[]; unsaved: string[] }) {
@@ -33,7 +33,7 @@ function Page({ pdfs, unsaved }: { pdfs: string[]; unsaved: string[] }) {
     unsavedKeys: new Set(unsaved),
     failingIds: new Set<string>(),
     textScale: 1,
-    setDrawer() {},
+    setDrawer: calls.setDrawer,
     openDoc: calls.openDoc,
     openDrawing: (id: string) => {
       calls.openDrawing(id);
@@ -105,6 +105,18 @@ describe("the list", () => {
     expect(current()).toEqual(["a"]);
     await press(row("a").querySelector(".o")!); // it is open
     expect(calls.openDrawing).toHaveBeenCalledTimes(1);
+  });
+
+  it("choosing a drawing or a document closes the drawer; renaming, deleting and Undo do not", async () => {
+    store(record("a"));
+    await start();
+    await key(await rename("a", "New"), { key: "Enter" });
+    await remove("a");
+    await press(row("a").querySelector(".un")!);
+    expect(calls.setDrawer).not.toHaveBeenCalled();
+    await press(row("a").querySelector(".o")!);
+    await press($('[data-key="web"] .o'));
+    expect(calls.setDrawer.mock.calls).toEqual([[false], [false]]);
   });
 
   it("says which document has unsaved marks", async () => {
