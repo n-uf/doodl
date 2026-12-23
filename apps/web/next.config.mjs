@@ -14,6 +14,7 @@ const nextConfig = {
     "@n-uf/doodl",
     "@n-uf/doodl-react",
     "@n-uf/doodl-react-pdf",
+    "phone-pocket",
   ],
   // Allow iframe embedding from localhost (any port)
   async headers() {

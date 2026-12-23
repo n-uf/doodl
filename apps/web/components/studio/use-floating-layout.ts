@@ -12,6 +12,8 @@
  * - Where the user drops a float is stored as an anchor to the nearest card corner (`{ v: 1, anchors }` in
  *   localStorage `doodl-studio-layout`), so it keeps its corner when the card is resized.
  * - Floats left at home are kept clear of each other by priority; a dropped float stays where it was dropped.
+ * - The small phone over the dock is no float: it keeps its place, the bars at home start at its right, and one dropped
+ *   on it marks it `data-covered` (phone-view.css fades it out) until the place is free.
  * - The card is observed, so a sidebar collapse, a drawer or a document switch re-fits every float (a window `resize`
  *   alone would miss those). Double click on a float's background resets it; `resetLayout()` resets all.
  * - At 640 px and below (PHONE_QUERY) the layout is fixed: the hook does nothing and CSS forces `translate:none`.
@@ -24,6 +26,7 @@ import { studioStorage } from "@/lib/preview-frame";
 import {
   FLOAT_IDS,
   FLOAT_PRIORITY,
+  isCovered,
   parseStore,
   resolveFloats,
   serializeStore,
@@ -113,6 +116,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
     /** the offset each float has now (the same numbers written to --dx / --dy) */
     const applied: Partial<Record<FloatId, { dx: number; dy: number }>> = {};
     const elOf = (f: FloatId) => root.querySelector<HTMLElement>(`#${HANDLES[f].id}`);
+    const smallPhone = () => root.querySelector<HTMLElement>("#smallphone");
     const write = (f: FloatId, dx: number, dy: number) => {
       const e = elOf(f);
       const prev = applied[f];
@@ -169,11 +173,16 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         if (!e || e.offsetWidth === 0 || e.offsetHeight === 0) continue;
         floats.push({ id: f, home: homeOf(e), anchor: anchors[f], priority: FLOAT_PRIORITY[f] });
       }
-      for (const [f, o] of resolveFloats({ card: cardRect, margin: MARGIN, floats })) {
+      // not drawn (a narrow window, a framed page): it keeps no place
+      const small = smallPhone();
+      const kept = small && small.offsetWidth > 0 ? toRect(small.getBoundingClientRect()) : undefined;
+      const offsets = resolveFloats({ card: cardRect, margin: MARGIN, floats, kept });
+      for (const [f, o] of offsets) {
         write(f, o.dx, o.dy);
         // a float the user placed is drawn above the others (studio.css), so a drop onto another float stays visible
         elOf(f)?.toggleAttribute("data-moved", !!anchors[f]);
       }
+      small?.toggleAttribute("data-covered", !!kept && isCovered(kept, floats, offsets));
     };
     const clearAll = () => {
       for (const f of FLOAT_IDS) {
@@ -210,6 +219,8 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         const e = elOf(f);
         if (e) ro.observe(e);
       }
+      const small = smallPhone();
+      if (small) ro.observe(small);
     };
     watch();
     // floats mount and unmount (the tools panel moves into the phone tray, the find bar opens), so watch them too

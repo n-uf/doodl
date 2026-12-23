@@ -24,17 +24,19 @@ import type { StudioApi } from "./studio/types";
 import { useFloatingLayout } from "./studio/use-floating-layout";
 import { useMarkText } from "./studio/use-mark-text";
 import { useLeaveOnChoice, usePhoneView } from "./studio/use-phone-view";
-import { PhoneButton } from "./studio/phone-button";
+import { SmallPhone } from "./studio/small-phone";
+import type { PhoneStageProps } from "./studio/phone-stage";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
+import "phone-pocket/small.css";
 import "./studio/studio.css";
 import "./studio/phone-view.css";
 
 /** The phone frame and its CSS load with the first opening of the phone view. A load that fails leaves the view. */
-const PhoneStage = lazy<React.ComponentType<{ on: boolean; onEscape: () => void }>>(() =>
+const PhoneStage = lazy<React.ComponentType<PhoneStageProps>>(() =>
   import("./studio/phone-stage").then(
     (m) => ({ default: m.PhoneStage }),
     () => ({
-      default: function NoPhone({ on, onEscape }: { on: boolean; onEscape: () => void }) {
+      default: function NoPhone({ on, onEscape }: PhoneStageProps) {
         useEffect(() => {
           if (on) onEscape();
         }, [on, onEscape]);
@@ -44,8 +46,11 @@ const PhoneStage = lazy<React.ComponentType<{ on: boolean; onEscape: () => void 
   ),
 );
 
-/** Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`). */
-const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col");if(typeof p.sbw==="number"&&p.sbw>=220&&p.sbw<=480)s.style.setProperty("--sbw",p.sbw+"px")}catch(e){}})()`;
+/**
+ * Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`), and says whether the
+ * page is inside a frame, so a framed page never paints the small phone.
+ */
+const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement;if(self!==top)s.setAttribute("data-framed","");var p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col");if(typeof p.sbw==="number"&&p.sbw>=220&&p.sbw<=480)s.style.setProperty("--sbw",p.sbw+"px")}catch(e){}})()`;
 
 /** The status chip with the pointer position in page units. It owns the pointer state, so a mouse move re-renders only the chip. */
 function PointerChip({ api, internal }: { api: StudioApi; internal: StudioInternal }): React.ReactElement {
@@ -91,8 +96,8 @@ function PointerChip({ api, internal }: { api: StudioApi; internal: StudioIntern
 }
 
 export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactElement {
-  const phoneButton = useRef<HTMLAnchorElement | null>(null);
-  const phone = usePhoneView(phoneButton);
+  const smallPhone = useRef<HTMLAnchorElement | null>(null);
+  const phone = usePhoneView(smallPhone);
   const { api, internal } = useStudioController({ covered: phone.on });
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
@@ -132,16 +137,17 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       <div className="main">
         <MobileTop api={api} />
         <div className="card" id="card" ref={internal.cardRef}>
-          <div className="ov">
-            <DocHeader api={api} lead={<PhoneButton view={phone} linkRef={phoneButton} />} />
-            <PdfBar api={api} />
-          </div>
-          {/* after the button in the tab order, and above the document that stays mounted under it */}
+          <SmallPhone view={phone} linkRef={smallPhone} />
+          {/* after the small phone in the tab order, and above the document that stays mounted under it */}
           {phone.opened && (
             <Suspense fallback={null}>
-              <PhoneStage on={phone.on} onEscape={leaveFromPhone} />
+              <PhoneStage on={phone.on} onEscape={leaveFromPhone} small={smallPhone} />
             </Suspense>
           )}
+          <div className="ov">
+            <DocHeader api={api} />
+            <PdfBar api={api} />
+          </div>
           <div className="desk" id="desk" ref={internal.deskRef}>
             <div className="stage" id="stage">
               <MemoDoc api={api} internal={internal} siteDoc={siteDoc} />
