@@ -1399,7 +1399,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     json,
     importJson,
     exportJson,
-    canSave: entries.length > 0 && !saved.kept,
+    // (a page that was cleared while the storage was full can be tried again too)
+    canSave: !saved.kept && (entries.length > 0 || saved.unsavedHere),
     kept: saved.kept,
     save,
     saveDrawing: saved.saveDrawing,
@@ -1418,6 +1419,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     },
     openDrawingId: saved.openDrawingId,
     openDrawingName: saved.openDrawingName,
+    unsaved: saved.unsavedHere,
     unsavedKeys: saved.unsavedKeys,
     failingIds: saved.failingIds,
   };
