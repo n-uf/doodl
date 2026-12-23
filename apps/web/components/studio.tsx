@@ -10,10 +10,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
 import { DocHeader, MobileTop } from "./studio/doc-header";
-import { MarkLine, PhonePanel } from "./studio/mark-text-views";
+import { MarkLine } from "./studio/mark-text-views";
 import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
 import { PdfDoc } from "./studio/pdf-doc";
+import { PhonePanel } from "./studio/phone-panel";
 import { SaveDialog } from "./studio/save-dialog";
 import { Sidebar } from "./studio/sidebar";
 import { StatusChip } from "./studio/status-chip";
