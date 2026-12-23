@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { HOME_MARKER, MARKER, copyDemo, injectHead, injectHome } from "./copy-demo.mjs";
-import { ANALYTICS_INLINE } from "../src/data/site.mjs";
+import { ANALYTICS_INLINE, ANALYTICS_SRC } from "../src/data/site.mjs";
 
 const page = (head = MARKER, home = HOME_MARKER) => `<!doctype html><html><head><title>Try &amp; see</title>
 <meta name="description" content="A &quot;sample&quot; page.">
@@ -24,6 +24,13 @@ test("the marker becomes the site's tags, and the page's own title and descripti
   assert.match(out, /og:description" content="A &quot;sample&quot; page\."/);
   const data = JSON.parse(/ld\+json">(.+?)<\/script>/.exec(out)[1]);
   assert.ok(data["@graph"].some((n) => n["@id"] === "https://n-uf.com/#org" && n.name === "n-uf"));
+});
+
+test("the script for the phone's frame comes after the one for analytics, and before what they are for", () => {
+  const out = injectHead(page(`${MARKER}<script src="./embed.js"></script>`));
+  const order = [ANALYTICS_INLINE, "(function framed(", ANALYTICS_SRC, "./embed.js"].map((part) => out.indexOf(part));
+  assert.ok(order[0] > 0);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
 
 test("a missing, doubled or misplaced marker fails", () => {

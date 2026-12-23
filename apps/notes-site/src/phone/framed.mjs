@@ -9,7 +9,9 @@ export const FRAME_NAME = "notes-phone";
  * scripts. It does nothing anywhere else.
  *
  * - The share link is put back when a reload or a step back has opened the page without it: the notes take it off.
- * - What the visitor keeps in the demo itself (their notes, the look of the dock) is neither shown nor changed.
+ * - What the visitor keeps in the demo itself, for the site (their notes, the look of the dock) or in this tab (a Live
+ *   session, an invitation), is neither shown nor changed. The demo keeps things nowhere else.
+ * - No add-on is taken on: there is no Live session in the phone, and nothing connects to anything.
  * - The strip with the instructions is left out, and the page is not counted as a visit to the demo.
  *
  * @param {any} win
@@ -25,13 +27,25 @@ export function framed(win, name) {
   if (!frame) return;
   if (!win.location.hash.includes("#doodl=")) win.history.replaceState(win.history.state, "", frame.src);
 
-  const kept = new Map();
-  const storage = {
-    getItem: (/** @type {string} */ key) => kept.get(key) ?? null,
-    setItem: (/** @type {string} */ key, /** @type {unknown} */ value) => void kept.set(key, String(value)),
-    removeItem: (/** @type {string} */ key) => void kept.delete(key),
-  };
-  Object.defineProperty(win, "localStorage", { configurable: true, value: storage });
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const kept = new Map();
+    const storage = {
+      getItem: (/** @type {string} */ key) => kept.get(key) ?? null,
+      setItem: (/** @type {string} */ key, /** @type {unknown} */ value) => void kept.set(key, String(value)),
+      removeItem: (/** @type {string} */ key) => void kept.delete(key),
+    };
+    Object.defineProperty(win, name, { configurable: true, value: storage });
+  }
+  /** @type {any} */
+  let notes;
+  Object.defineProperty(win, "doodlNotes", {
+    configurable: true,
+    get: () => notes,
+    set(overlay) {
+      notes = overlay;
+      if (overlay) overlay.use = () => () => {};
+    },
+  });
 
   const touch = (/** @type {string} */ query) => query.replace(/\(hover: ?none\)( and \(pointer: ?coarse\))?|\(pointer: ?coarse\)/g, "all");
   const media = win.matchMedia;
