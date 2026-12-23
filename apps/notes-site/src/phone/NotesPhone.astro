@@ -147,6 +147,7 @@ const { style } = Astro.props;
   .notes-phone .pp-phone { --phone-sim-bg: var(--notes-phone-page); --phone-sim-ink: var(--notes-phone-page-ink); }
   /* a page's own look for code is not for the command in the button */
   .notes-phone .pp-teaser code { padding: 0; border-radius: 0; background: none; overflow-wrap: normal; }
-  @media (prefers-reduced-motion: reduce) { .notes-phone .notes-phone-dim { transition: none; } }
+  /* (over the rule for the phone being out, which says more of the same element) */
+  @media (prefers-reduced-motion: reduce) { .notes-phone .notes-phone-dim { transition: none !important; } }
   @media print { .notes-phone { display: none; } }
 </style>

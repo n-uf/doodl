@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { collectErrors, reporter } from "../../web/scripts/studio-checks/lib.mjs";
 
-/* global document, window, location, history, innerWidth, innerHeight, getComputedStyle */
+/* global document, window, location, history, innerWidth, innerHeight */
 
 const { chromium } = createRequire(new URL("../../../packages/doodl-notes-demo/package.json", import.meta.url))("playwright");
 const [url, out] = process.argv.slice(2);
@@ -290,12 +290,36 @@ const scenes = {
 
   async "reduced motion"() {
     const { page, close } = await visit(1440, 900, { reducedMotion: "reduce" });
+    // from here on each frame is looked at, so that a short movement is seen too
+    await page.evaluate(() => {
+      window.__moved = new Set();
+      const look = () => {
+        for (const a of document.getAnimations()) {
+          const { target, pseudoElement } = a.effect;
+          const { duration, delay } = a.effect.getTiming();
+          window.__moved.add(`${target.className || target.localName}${pseudoElement ?? ""}: ${a.transitionProperty ?? a.animationName ?? "script"}, ${duration + delay} ms`);
+        }
+        window.requestAnimationFrame(look);
+      };
+      look();
+    });
+    /** What has moved since the last time it was asked. */
+    const moving = () =>
+      page.evaluate(() => {
+        const names = [...window.__moved];
+        window.__moved.clear();
+        return names.join("; ");
+      });
     await page.locator(SMALL).click();
     ok("comes out at once", await has(page, `${STAGE}[data-unlocked]`, LOADED));
-    const still = await page.evaluate(() => document.querySelector(".pp-stage").getAnimations({ subtree: true }).length === 0 && getComputedStyle(document.querySelector(".notes-phone-dim")).transitionDuration === "0s");
-    ok("nothing moves", still);
+    await page.waitForTimeout(500);
+    const away = await moving();
+    ok("nothing moves on the way out", !away, away);
     await page.keyboard.press("Escape");
     ok("and goes back at once", await comes(page, (s) => !document.querySelector(s).hasAttribute("data-out"), SMALL, 400));
+    await page.waitForTimeout(500);
+    const back = await moving();
+    ok("nothing moves on the way back", !back, back);
     await close();
   },
 
