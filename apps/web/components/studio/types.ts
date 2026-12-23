@@ -196,7 +196,7 @@ export interface StudioApi {
   importJson: (text: string) => ImportResult;
   /** Copy the state JSON to the clipboard and toast */
   exportJson: () => void;
-  /** There is something to save: marks that are in no drawing, or an open drawing that could not take the last edit */
+  /** `save` would write or say something: there are marks and no drawing is open, or the open one could not take the last edit */
   canSave: boolean;
   /** The marks on screen are in the open drawing, and so is each further edit */
   kept: boolean;

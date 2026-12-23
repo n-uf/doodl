@@ -466,7 +466,7 @@ export function Documents({ api }: { api: StudioApi }) {
   };
   const open = ({ drawing }: DrawingRowData) => {
     if (naming?.id === drawing.id) return;
-    if (drawing.id !== openId) api.openDrawing(drawing.id);
+    api.openDrawing(drawing.id); // the open one too: another tab may have given it more marks
     setDrawer(false);
   };
   const named = ({ drawing }: DrawingRowData, name: string | null, back: boolean) => {

@@ -183,14 +183,17 @@ export function readDrawings(storage: GetStorage): { drawings: Drawing[]; proble
   }
 }
 
-/** One drawing as it is stored now, without reading the marks of the others. */
-export function readDrawing(storage: GetStorage, id: string): Drawing | null {
+/**
+ * One drawing as it is stored now, without reading the marks of the others. `null`: there is none; `undefined`: the
+ * browser does not let the site look.
+ */
+export function readDrawing(storage: GetStorage, id: string): Drawing | null | undefined {
   try {
     const { store, old } = readBoth(storage);
     const record = store?.drawings.find(idIs(id));
     return record ? readRecord(record, readMarks) : readRecord(old?.find(idIs(id)), readOldMarks);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
