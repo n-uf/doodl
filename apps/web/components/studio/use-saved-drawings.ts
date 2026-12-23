@@ -278,11 +278,13 @@ export function useSavedDrawings(page: StudioPage) {
 
   /** The file picker opens for any PDF: no drawing waits for one any more. */
   const anyFile = useCallback(() => void (wanted.current = null), []);
+  /** The drawing that waits for its PDF now: asked when a file is chosen, since reading it takes a while. */
+  const waitingFor = useCallback(() => wanted.current, []);
 
-  /** The visitor chose a file. False: a drawing waits for its own PDF, and this is another one. */
+  /** The visitor chose a file, for the drawing that waited then. False: it is not that drawing's PDF. */
   const fileChosen = useCallback(
-    (chosen: DrawingDocument): boolean => {
-      const waiting = wanted.current === null ? null : readDrawing(wanted.current);
+    (chosen: DrawingDocument, waitingId: string | null): boolean => {
+      const waiting = waitingId === null ? null : readDrawing(waitingId);
       if (waiting?.document?.kind !== "file") {
         documentChosen(chosen);
         return true;
@@ -397,6 +399,7 @@ export function useSavedDrawings(page: StudioPage) {
     bringBack,
     documentChosen,
     anyFile,
+    waitingFor,
     fileChosen,
     openDrawingId: view.openId,
     openDrawingName: view.openName,
