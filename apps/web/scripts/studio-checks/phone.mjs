@@ -1,5 +1,6 @@
 // The small phone over the tools and the phone view it opens (/phone): its place, the whole ride with the island, the
-// code card and the four shapes of the phone, haste, a first visit, reduced motion, and the bars that keep clear of it.
+// settings, the teaser and the four shapes of the phone, haste, a first visit, reduced motion, Back, and the bars that
+// keep clear of it.
 // Also the floating line beside the status chip in a low window.
 
 import { collectErrors, markPdfWords, near, openPdf, themedContext } from "./lib.mjs";
@@ -79,10 +80,44 @@ async function place(run, width, height) {
   await close();
 }
 
+/**
+ * The phone, the settings and the teaser stand inside the document area, clear of each other and of the small phone's
+ * place, and no words of the two are cut.
+ */
+async function standsClear(page, ok, name) {
+  const area = await box(page, ".card");
+  const parts = { phone: await box(page, ".pp-phone"), settings: await box(page, ".pp-code"), teaser: await box(page, ".pp-teaser") };
+  const place = await box(page, SMALL);
+  const wrong = [];
+  const all = Object.entries(parts);
+  for (const [i, [part, b]] of all.entries()) {
+    if (!inside(b, area)) wrong.push(`${part} not inside`);
+    if (hit(b, place)) wrong.push(`${part} on the small phone's place`);
+    for (const [other, c] of all.slice(i + 1)) if (hit(b, c)) wrong.push(`${part} on ${other}`);
+  }
+  ok(`${name}: phone, settings and teaser inside, apart, off the dashed place`, !wrong.length, wrong.join(", ") || all.map(([, b]) => text(b)).join(" | "));
+  const words = await page.evaluate(() => {
+    const shown = (e) => !!e && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const fits = (e) => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1;
+    const teaser = document.querySelector(".pp-teaser");
+    const title = teaser.querySelector(":scope > .pp-title");
+    // its parts by their own boxes: the teaser itself holds the copies its texts are measured by
+    const right = teaser.getBoundingClientRect().right + 1;
+    const lines = [...title.children].every((l) => {
+      const range = document.createRange();
+      range.selectNodeContents(l);
+      return range.getBoundingClientRect().right <= right;
+    });
+    return { settings: fits(document.querySelector(".pp-code")), lines, size: parseFloat(getComputedStyle(title).fontSize), kept: shown(title) && shown(teaser.querySelector(".pp-get")) };
+  });
+  ok(`${name}: no words cut, the headline and the button there`, words.settings && words.lines && words.kept && words.size >= 26 && words.size <= 38, JSON.stringify(words));
+  return parts;
+}
+
 /** Opens it, draws in it, turns it into its four shapes, puts it back, and opens it again. */
 async function ride(run, width, height, theme) {
   const { ok, picture } = run;
-  const { page, errors, close } = await visit(run, width, height, { theme });
+  const { page, errors, close } = await visit(run, width, height, { theme, permissions: ["clipboard-read", "clipboard-write"] });
   const name = `phone ride ${width}x${height}`;
   const shot = (suffix) => picture(page, `phone-ride-${width}-${suffix}`);
   const steps = await page.evaluate(() => history.length);
@@ -117,9 +152,21 @@ async function ride(run, width, height, theme) {
     const a = document.querySelector(".pp-home");
     return { fits: a.scrollWidth <= a.clientWidth, links: [a, document.querySelector(".pp-get")].every((x) => /^https?:/.test(x.href)) };
   });
-  ok(`${name} its line fits, and leads somewhere as the card does`, line.fits && line.links);
+  ok(`${name} its line fits, and leads somewhere as the teaser does`, line.fits && line.links);
 
-  // The code changes the phone: four shapes, each inside the document area and clear of the card.
+  // The install command: a click copies it, and the button says so in its own size.
+  const install = page.locator(".pp-install");
+  const copied = () => page.evaluate(() => document.querySelector(".pp-install").hasAttribute("data-copied"));
+  const button = text(await box(page, ".pp-install"));
+  const command = await install.locator("code").textContent();
+  await install.click();
+  await page.waitForTimeout(400);
+  ok(`${name} the command is copied, and the button says so`, (await copied()) && (await page.evaluate(() => navigator.clipboard.readText())) === command, command);
+  ok(`${name} and keeps its size`, near(button, text(await box(page, ".pp-install"))));
+  await comes(page, () => !document.querySelector(".pp-install").hasAttribute("data-copied"));
+  ok(`${name} for a moment`, !(await copied()) && near(button, text(await box(page, ".pp-install"))));
+
+  // The code changes the phone: four shapes, with the sidebar open and closed.
   const values = page.locator(".pp-value");
   const valueBoxes = async () => [await values.nth(0).boundingBox(), await values.nth(1).boundingBox()];
   const sizes = (list) => list.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`).join();
@@ -129,22 +176,19 @@ async function ride(run, width, height, theme) {
       await values.nth(click).click();
       await page.waitForTimeout(1000);
     }
-    const phone = await box(page, ".pp-phone");
-    const code = await box(page, ".pp-code");
-    const area = await box(page, ".card");
-    ok(`${name} ${shape}: phone and card inside, apart`, inside(phone, area) && inside(code, area) && !hit(phone, code), `${text(phone)} | ${text(code)}`);
+    const { phone } = await standsClear(page, ok, `${name} ${shape}`);
     ok(`${name} ${shape}: held so`, phone.width > phone.height === shape.endsWith("lying"));
-    ok(
-      `${name} ${shape}: no words cut`,
-      await page.evaluate(() => {
-        const c = document.querySelector(".pp-code");
-        return c.scrollWidth <= c.clientWidth + 1 && c.scrollHeight <= c.clientHeight + 1;
-      }),
-    );
     const now = await valueBoxes();
     const gap = now[1].y - now[0].y - now[0].height;
     ok(`${name} ${shape}: the values keep their size, 4 px apart`, sizes(now) === valueSizes && Math.abs(gap - 4) < 1.5, gap.toFixed(1));
     await shot(shape);
+    await page.locator("#collapse").click();
+    await page.waitForTimeout(900);
+    await standsClear(page, ok, `${name} ${shape}, sidebar closed`);
+    if (shape === "iphone") await shot("iphone-closed");
+    // (its button is hidden with the studio's bars; the key works)
+    await page.keyboard.press("\\");
+    await page.waitForTimeout(900);
   }
   await values.nth(1).click();
   await page.waitForTimeout(900);
@@ -363,6 +407,38 @@ async function address(run) {
   await close();
 }
 
+/** Taken out a second time, a link followed in the phone is a step that the first Back takes back. */
+async function backInside(run) {
+  const { page, close } = await visit(run, 1440, 900);
+  await page.locator(SMALL).click();
+  await has(page, `${STAGE}[data-unlocked]`, LOADED);
+  await page.waitForTimeout(1300);
+  await page.keyboard.press("Escape");
+  await isBack(page);
+  await page.waitForTimeout(600);
+  await page.locator(SMALL).click();
+  await page.waitForTimeout(1800);
+  const frame = async () => (await page.locator(".pp-frame").elementHandle()).contentFrame();
+  const shows = async (docs) => {
+    for (let i = 0; i < 40; i++) {
+      const path = new URL((await frame()).url()).pathname;
+      if (path.startsWith("/docs") === docs) return true;
+      await page.waitForTimeout(250);
+    }
+    return false;
+  };
+  const link = (await frame()).locator("#memo a[href^='/docs']").first();
+  await link.evaluate((a) => a.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
+  const at = await link.boundingBox();
+  await page.mouse.click(at.x + 6, at.y + 6);
+  run.ok("phone taken out again: a link in it opens in it", (await shows(true)) && new URL(page.url()).pathname === "/phone");
+  await page.waitForTimeout(800);
+  await page.evaluate(() => history.back());
+  run.ok("phone taken out again: the first Back goes back in it", (await shows(false)) && new URL(page.url()).pathname === "/phone");
+  await close();
+}
+
 /** The bars at the top left start at its right; one dropped on it stays on top, and the phone fades. */
 async function bars(run) {
   const { ok, picture } = run;
@@ -428,6 +504,6 @@ export default async function phone(run) {
   for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await run.scene(() => place(run, width, height));
   await run.scene(() => ride(run, 1440, 900, "light"));
   await run.scene(() => ride(run, 1280, 640, "dark"));
-  for (const part of [finger, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
+  for (const part of [finger, haste, firstVisit, reducedMotion, address, backInside, bars]) await run.scene(() => part(run));
   for (const pdf of [false, true]) await run.scene(() => lowWindow(run, pdf));
 }
