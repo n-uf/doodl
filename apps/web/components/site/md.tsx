@@ -1,6 +1,7 @@
 import Link from "next/link";
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import type { Token, Tokens } from "marked";
+import { codeParts, codeWrap } from "@/lib/code-breaks";
 import { inlineText, linkItem, slugify } from "@/lib/content";
 import { CodeBlock } from "./code-block";
 import { ScrollFade } from "./scroll-fade";
@@ -29,6 +30,26 @@ function MdLink({ href, className, children }: { href: string; className?: strin
   return children;
 }
 
+const WRAP_CLASS = { never: "ds-nb", phone: "ds-nb-wide", free: undefined } as const;
+
+/** Inline code: short names never break, long ones only after a slash (or, longer than a line, where they must). */
+function InlineCode({ text }: { text: string }) {
+  const whole = WRAP_CLASS[codeWrap(text)];
+  const parts = codeParts(text);
+  if (parts.length === 1) return <code className={whole}>{text}</code>;
+  const short = whole === WRAP_CLASS.never;
+  return (
+    <code className={short ? whole : undefined}>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <wbr /> : null}
+          <span className={short ? undefined : WRAP_CLASS[codeWrap(part)]}>{part}</span>
+        </Fragment>
+      ))}
+    </code>
+  );
+}
+
 /** Inline tokens: text, bold, italic, `code`, links, line breaks. */
 export function MdInline({ tokens }: { tokens: Token[] | undefined }): ReactNode {
   if (!tokens) return null;
@@ -41,7 +62,7 @@ export function MdInline({ tokens }: { tokens: Token[] | undefined }): ReactNode
       case "del":
         return <del key={i}><MdInline tokens={(t as Tokens.Del).tokens} /></del>;
       case "codespan":
-        return <code key={i}>{(t as Tokens.Codespan).text}</code>;
+        return <InlineCode key={i} text={(t as Tokens.Codespan).text} />;
       case "br":
         return <br key={i} />;
       case "link": {
