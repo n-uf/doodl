@@ -1,8 +1,9 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Token, Tokens } from "marked";
 import { inlineText, linkItem, slugify } from "@/lib/content";
 import { CodeBlock } from "./code-block";
+import { ScrollFade } from "./scroll-fade";
 
 /**
  * Renders marked tokens (from lib/content.ts) to React elements. Server component; no dangerouslySetInnerHTML:
@@ -102,39 +103,52 @@ function MdCards({ list }: { list: Tokens.List }) {
   );
 }
 
-/** A table in a keyboard-focusable, labelled scroll region (it scrolls sideways on phones); the first cell of each body row is its row header. */
+/**
+ * A table in a keyboard-focusable, labelled scroll region (it scrolls sideways where it is wider than the text); the first
+ * cell of each body row is its row header, and that column stays in view. Each header cell carries the length of its
+ * column's longest text (`--n`): CSS gives a column room for its words up to a limit, and a short one only what it needs.
+ */
 function MdTable({ table, heading }: { table: Tokens.Table; heading: string }) {
+  const longest = table.header.map((h, i) => Math.max(...[h, ...table.rows.map((r) => r[i])].map((c) => inlineText(c?.tokens).length)));
   return (
-    <div className="ds-table" role="region" aria-label={heading ? `${heading}: table, scrolls sideways` : "Table, scrolls sideways"} tabIndex={0}>
-      <table>
-        <thead>
-          <tr>
-            {table.header.map((c, i) => (
-              <th key={i} scope="col" style={c.align ? { textAlign: c.align } : undefined} aria-label={inlineText(c.tokens).trim() ? undefined : "Row"}>
-                <MdInline tokens={c.tokens} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row, r) => (
-            <tr key={r}>
-              {row.map((c, i) => {
-                const style = c.align ? { textAlign: c.align } : undefined;
-                return i === 0 ? (
-                  <th key={i} scope="row" style={style}>
-                    <MdInline tokens={c.tokens} />
-                  </th>
-                ) : (
-                  <td key={i} style={style}>
-                    <MdInline tokens={c.tokens} />
-                  </td>
-                );
-              })}
+    <div className="ds-table-frame">
+      <ScrollFade className="ds-table" role="region" aria-label={heading ? `${heading}: table, scrolls sideways` : "Table, scrolls sideways"} tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              {table.header.map((c, i) => (
+                <th
+                  key={i}
+                  scope="col"
+                  data-pinned={i === 0 ? "" : undefined}
+                  style={{ "--n": longest[i], textAlign: c.align ?? undefined } as CSSProperties}
+                  aria-label={inlineText(c.tokens).trim() ? undefined : "Row"}
+                >
+                  <MdInline tokens={c.tokens} />
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {table.rows.map((row, r) => (
+              <tr key={r}>
+                {row.map((c, i) => {
+                  const style = c.align ? { textAlign: c.align } : undefined;
+                  return i === 0 ? (
+                    <th key={i} scope="row" style={style}>
+                      <MdInline tokens={c.tokens} />
+                    </th>
+                  ) : (
+                    <td key={i} style={style}>
+                      <MdInline tokens={c.tokens} />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollFade>
     </div>
   );
 }
