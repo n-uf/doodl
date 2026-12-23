@@ -1058,3 +1058,17 @@
 .dl .mlist{-webkit-mask-image:none;mask-image:none}
 .dl .docs .dlist{max-height:none}
 }
+/* a turn between the two phone layouts, or into one of them (use-keep-place.ts): what stands anew comes in from its edge */
+@media (max-width:640px){
+.dl[data-turned] .mtop{animation:dl-from-top .32s var(--ease)}
+.dl[data-turned] .tbox{animation:dl-from-bottom .32s var(--ease)}
+}
+@media (min-width:641px) and (max-width:960px) and (max-height:500px){
+.dl[data-turned] .card>.bar{animation:dl-from-left .32s var(--ease)}
+.dl[data-turned] .mtop{animation:dl-from-right .32s var(--ease)}
+}
+.dl[data-turned] .stage{animation:dl-mt-in .26s ease-out}
+@keyframes dl-from-top{from{opacity:0;transform:translateY(-14px)}}
+@keyframes dl-from-bottom{from{opacity:0;transform:translateY(14px)}}
+@keyframes dl-from-left{from{opacity:0;transform:translateX(-14px)}}
+@keyframes dl-from-right{from{opacity:0;transform:translateX(14px)}}
