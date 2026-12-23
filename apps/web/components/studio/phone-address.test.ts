@@ -35,16 +35,18 @@ function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
     },
   };
   // as measured in WebKit 26.0: a step made by pushState is no entry, and until the next Back or Forward the current one
-  // stays what it was; then it is none on such a step. Going to the current entry ends well and moves nothing.
-  let loaded = { key: entries[at]!.key };
-  let current: { key: string } | null = loaded;
+  // stays what it was; then it is none on such a step. Going to the current entry ends well and moves nothing. The pages
+  // loaded before keep their entries over a reload.
+  let known = [entries[at]!.key];
+  let current: string | null = entries[at]!.key;
   const webkit: AddressWindow["navigation"] = {
     get currentEntry() {
-      return current;
+      return current === null ? null : { key: current };
     },
-    entries: () => [loaded],
+    entries: () => known.map((key) => ({ key })),
     traverseTo: (key) => {
-      const told = key === loaded.key ? Promise.resolve() : Promise.reject(new Error("InvalidStateError"));
+      if (key !== current && known.includes(key)) go(entries.findIndex((e) => e.key === key));
+      const told = known.includes(key) ? Promise.resolve() : Promise.reject(new Error("InvalidStateError"));
       return { committed: told, finished: told };
     },
   };
@@ -87,8 +89,9 @@ function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
     /** The page is loaded anew: the history stays, the page's own memory does not. */
     reload: () => {
       timers.clear();
-      current = loaded = { key: `loaded anew ${++loads}` };
-      address = createPhoneAddress(win, `load ${loads}`);
+      current = entries[at]!.key;
+      if (!known.includes(current)) known = [...known, current];
+      address = createPhoneAddress(win, `load ${++loads}`);
     },
     waits: () => timers.size,
     /** Ends the traversals under way; the last answer of `popped`. */
@@ -96,7 +99,7 @@ function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
       let on: boolean | undefined;
       while (pending.length) {
         at = pending.shift()!;
-        current = entries[at]!.key === loaded.key ? loaded : null;
+        current = known.includes(entries[at]!.key) ? entries[at]!.key : null;
         on = address.popped();
       }
       return on;
@@ -225,6 +228,31 @@ describe.each<[string, Api]>([
     expect(b.waits()).toBe(0);
     // with the whole API the way back is under way, however slow; else the address is replaced at once
     expect(b.url()).toBe(api === "full" ? "/phone" : "/?a=1");
+    b.settle();
+    expect(b.url()).toBe("/?a=1");
+  });
+
+  it("ends where it was opened after a reload, not on the page loaded before that", () => {
+    const b = browser("/docs", { api });
+    b.go("/");
+    b.address.open();
+    b.reload();
+    b.address.leave();
+    b.settle();
+    expect(b.url()).toBe("/");
+    // and once more, from there
+    b.address.open();
+    b.address.leave();
+    b.settle();
+    expect(b.url()).toBe("/");
+  });
+
+  it("knows after a reload where it was opened, also after a page followed inside", () => {
+    const b = browser("/?a=1", { api });
+    b.address.open();
+    b.reload();
+    b.frame();
+    b.address.leave();
     b.settle();
     expect(b.url()).toBe("/?a=1");
   });

@@ -11,8 +11,9 @@
  * Navigation API says when a step back was refused, so nothing is timed there. A browser without it can't tell a slow
  * one from a refused one, so it goes back only within one page load, and replaces the address otherwise.
  *
- * WebKit 26 has the Navigation API but leaves `pushState` out of it: on our step the current entry is still the one the
- * view was opened from, or none after Forward, and going to it does nothing. There the way without the API is taken.
+ * WebKit 26 has the Navigation API but leaves `pushState` out of it: the current entry stays the one the page was loaded
+ * with, which may be another page's, or is none after Forward. There our step has no key, and the way without the API is
+ * taken.
  */
 
 import { PHONE_VIEW_PATH, isPhoneViewPath } from "./phone-view";
@@ -33,6 +34,7 @@ export interface AddressWindow {
 /** The note on the history entry we made: the address and the entry it was opened from. It outlives a reload. */
 interface Mark {
   home: string;
+  /** Only where the Navigation API knows the steps of `pushState`. */
   key?: string;
   /** The page load that made it. */
   load: string;
@@ -64,16 +66,19 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
   /** The number of steps when the view's own step was last reached. */
   let steps = history.length;
 
+  const markOf = (): Mark | undefined => (history.state as Record<string, Mark | undefined> | null)?.[MARK];
   /** Where the view was last opened from: in WebKit a link followed in the framed page takes the mark off our step. */
-  let home = "/";
+  let home = markOf()?.home ?? "/";
 
   const push = () => {
     home = location.pathname + location.search + location.hash;
-    const mark: Mark = { home, key: win.navigation?.currentEntry?.key, load };
-    history.pushState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
+    const mark: Mark = { home, load };
+    const key = win.navigation?.currentEntry?.key;
+    history.pushState({ [MARK]: { ...mark, key } }, "", PHONE_VIEW_PATH);
+    // not moved: the entry is not surely the one we came from, and by a wrong key a reload would lead us elsewhere
+    if (key && win.navigation?.currentEntry?.key === key) history.replaceState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
     steps = history.length;
   };
-  const markOf = (): Mark | undefined => (history.state as Record<string, Mark | undefined> | null)?.[MARK];
 
   /**
    * Starts the way back to the step the view was opened from; false when that step can't be reached for sure. `refused`
@@ -81,9 +86,7 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
    */
   const goBack = (mark: Mark, refused: () => void): boolean => {
     const { navigation } = win;
-    const current = navigation?.currentEntry;
-    // the API is of use only where it knows our own step
-    if (navigation && mark.key && current && current.key !== mark.key) {
+    if (navigation && mark.key) {
       if (!navigation.entries().some((e) => e.key === mark.key)) return false;
       const { committed, finished } = navigation.traverseTo(mark.key);
       committed.catch(refused);
