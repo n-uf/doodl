@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { revealScroll, splitSidebar, textHeight } from "./sidebar-split";
+import { revealScroll, roomForText, splitSidebar, textHeight } from "./sidebar-split";
 
 /*
  * Real heights of the sidebar (studio.css), 288px wide, shapes of one type:
@@ -28,14 +28,14 @@ describe("the Shapes list and the text share the sidebar", () => {
     [1070, 10, 40, false, 380, 235],
     [1070, 10, 9, false, 397, 218],
     [1070, 30, 40, false, 380, 235],
-    // 640: no room for three rows and three lines; the text keeps one line (two beside a single row)
-    [640, 1, 40, false, 99, 86],
-    [640, 10, 40, false, 118, 67],
+    // 640: no room for three rows and three lines; the list takes it all and the floating line shows the text
+    [640, 1, 40, false, 185, 0],
+    [640, 10, 40, false, 185, 0],
     // with the page rail at 900 there is room for both only beside a single shape
     [900, 1, 40, true, 121, 139],
-    [900, 10, 40, true, 193, 67],
-    [900, 10, 9, true, 193, 67],
-    [900, 30, 40, true, 193, 67],
+    [900, 10, 40, true, 260, 0],
+    [900, 10, 9, true, 260, 0],
+    [900, 30, 40, true, 260, 0],
     [1070, 1, 40, true, 162, 268],
     [1070, 10, 40, true, 257, 173],
     [1070, 10, 9, true, 257, 173],
@@ -64,18 +64,22 @@ describe("the Shapes list and the text share the sidebar", () => {
     expect(low.text).toBe(Math.floor(textHeight(5)));
   });
 
-  it("in a short window keeps three rows, then three lines, then one line", () => {
-    const at = (space: number) => splitSidebar({ room: space, list: list(10), listMin: listMin(10), text: textHeight(40) });
+  it("in a short window keeps three rows and three lines, else gives the text up", () => {
+    const enough = listMin(10) + textHeight(3);
+    const at = (space: number, lines = 40) => splitSidebar({ room: space, list: list(10), listMin: listMin(10), text: textHeight(lines) });
     // the three rows win over the cap
     expect(at(300).list).toBeGreaterThanOrEqual(listMin(10));
     // just room for both minimums
-    expect(at(listMin(10) + textHeight(3)).text).toBe(Math.floor(textHeight(3)));
-    // no room for both: the text keeps its heading and a line
-    expect(at(200).text).toBe(Math.floor(textHeight(1)));
-    // not even that: the text's heading, then nothing
-    expect(at(40).text).toBe(40);
-    expect(at(20)).toEqual({ list: 20, text: 0 });
+    expect(at(enough).text).toBe(Math.floor(textHeight(3)));
+    expect(at(enough - 1)).toEqual({ list: enough - 1, text: 0 });
     expect(at(-30)).toEqual({ list: 0, text: 0 });
+    expect(roomForText(enough, listMin(10))).toBe(true);
+    expect(roomForText(enough - 1, listMin(10))).toBe(false);
+  });
+
+  it("decides the place from the heights, the same for a short text and a long one", () => {
+    for (const lines of [1, 3, 40])
+      expect(splitSidebar({ room: 250, list: list(10), listMin: listMin(10), text: textHeight(lines) }).text).toBe(0);
   });
 
   it("has nothing to cut with no shapes or one line", () => {
