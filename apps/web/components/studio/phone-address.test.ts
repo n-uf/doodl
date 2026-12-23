@@ -104,7 +104,8 @@ function browser(start: string, { api = "full" as Api, refuse = false } = {}) {
     move: (by: number) => go(at + by),
     /** The page's own router goes to an address. */
     go: (url: string) => push(url, null),
-    frame: () => push(entries[at]!.url, entries[at]!.state),
+    // WebKit does not keep the page's own state on such a step
+    frame: () => push(entries[at]!.url, api === "webkit" ? null : entries[at]!.state),
     timeUp: () => {
       for (const run of [...timers.values()]) run();
       timers.clear();
@@ -241,11 +242,11 @@ describe("pages followed inside the phone", () => {
   });
 
   it.each<Api>(["webkit", "none"])("never make a browser that can't name its steps go back inside the phone (%s)", (api) => {
-    const b = browser("/", { api });
+    const b = browser("/?a=1", { api });
     b.address.open();
     b.frame();
     b.address.leave();
     expect(b.settle()).toBeUndefined();
-    expect(b.url()).toBe("/");
+    expect(b.url()).toBe("/?a=1");
   });
 });
