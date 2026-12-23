@@ -12,10 +12,10 @@ export const PHONE_VIEW_QUERY = `(min-width:${PHONE_VIEW_MIN_WIDTH}px)`;
 /** What sits above the desktop studio and takes Escape before the phone view does. */
 export const ABOVE_STUDIO = "#pal, #studio.dr, #studio .panel.on, #studio .modalw:not([hidden])";
 /**
- * The same inside the framed page, which has the phone layout's opened text and the popover of the tools bar. The small
- * phone's hint stays away from these too.
+ * The same inside the framed page, which has the phone layout's opened text, the popover of the tools bar and, lying, the
+ * strip with a PDF's controls. The small phone's hint stays away from these too.
  */
-export const ABOVE_FRAMED = `${ABOVE_STUDIO}, #studio .bar.open, #studio .mfull.up`;
+export const ABOVE_FRAMED = `${ABOVE_STUDIO}, #studio .bar.open, #studio .mfull.up, #studio .pstrip.on`;
 
 export function isPhoneViewPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, "") === PHONE_VIEW_PATH;

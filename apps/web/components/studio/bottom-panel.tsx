@@ -6,6 +6,7 @@ import { ABOVE_CENTRE, ABOVE_CHIP, LEFT_CENTRE, popupRect } from "./floats/float
 import { Icon } from "./icons";
 import { safeBounds, safeInsets } from "./safe-area";
 import { FONT_FAMILIES, INKS, TOOLS, type StudioApi } from "./types";
+import { useEscape } from "./use-mark-text";
 import { HANDHELD_QUERY, SIDEWAYS_QUERY } from "./use-media-query";
 
 /** Space kept between the colour popover and the screen edge. */
@@ -98,8 +99,8 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   // Placed from where the bar is: above the chip of a horizontal bar, beside the chip of a vertical dock (flipped,
   // slid and cut to the card by @n-uf/placement). Re-placed every frame while open, so it follows a dragged bar.
   useEffect(() => {
-    if (!open) return;
-    const sideways = window.matchMedia(SIDEWAYS_QUERY);
+    // sideways it is a strip beside the rail, placed by the CSS (a turn mounts the bar anew)
+    if (!open || window.matchMedia(SIDEWAYS_QUERY).matches) return;
     let raf = 0;
     let lastKey = "";
     const place = () => {
@@ -109,7 +110,6 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       const chip = chipRef.current;
       const card = bar?.closest<HTMLElement>(".card");
       if (!bar || !pop || !chip || !card || chip.offsetParent === null) return;
-      if (sideways.matches) return; // a strip beside the rail, placed by the CSS
       const vert = bar.hasAttribute("data-vert");
       const cr = card.getBoundingClientRect();
       const a = chip.getBoundingClientRect();
@@ -133,23 +133,22 @@ export function BottomPanel({ api }: { api: StudioApi }) {
       if (r.h < size.h) pop.style.maxHeight = `${Math.floor(r.h)}px`;
     };
     place();
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
     const onDown = (e: PointerEvent) => {
       if (!(e.target as Element | null)?.closest?.("#bar,#pal")) setStyleOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.getElementById("pal")) return;
-      // the popover is about to disappear: keep the keyboard user on the chip that opened it
-      if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
-      setStyleOpen(false);
-    };
     document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      cancelAnimationFrame(raf);
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
+  // (the palette over it takes Escape first)
+  useEscape(open, () => {
+    // the popover is about to disappear: keep the keyboard user on the chip that opened it
+    if (popRef.current?.contains(document.activeElement)) chipRef.current?.focus({ preventScroll: true });
+    setStyleOpen(false);
+  });
 
   const cur = palFor === "stroke" ? stroke : fill;
 
