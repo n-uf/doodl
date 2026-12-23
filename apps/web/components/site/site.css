@@ -393,6 +393,20 @@
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink);
   overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* where inline code may break (InlineCode in md.tsx): not in a short name, and after a slash in a long one */
+.ds .ds-art .ds-nb {
+  white-space: nowrap;
+}
+.ds .ds-art .ds-nb wbr {
+  display: none;
+}
+@media (min-width: 641px) {
+  .ds .ds-art .ds-nb-wide {
+    white-space: nowrap;
+  }
 }
 .ds .ds-art a :not(pre) > code,
 .ds .ds-art a > code {
@@ -1314,8 +1328,14 @@
   .ds .ds-table thead th:first-child {
     min-width: min(var(--pin), calc(var(--n, 0) * 1ch + 30px));
   }
-  .ds .ds-art .ds-table :is(th, td):first-child code {
+  .ds .ds-art .ds-table :is(th, td):first-child :is(code, code > span) {
     white-space: normal;
+  }
+  .ds .ds-art .ds-table :is(th, td):first-child code > span:first-child {
+    white-space: nowrap; /* a scope stays whole: "@n-uf/" */
+  }
+  .ds .ds-art .ds-table :is(th, td):first-child wbr {
+    display: inline;
   }
   .ds .ds-demo-slot {
     min-height: 360px;
