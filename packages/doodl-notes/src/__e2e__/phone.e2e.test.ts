@@ -7,13 +7,17 @@
 import { chromium } from "playwright";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createNotesDocument, serializeNotes } from "../format";
+import type { Note, PlacementMode } from "../format";
+import { encodeLink } from "../share";
 
 interface Handle {
   state: string;
   getDocument(): { notes: Array<Record<string, unknown>> };
   getLink(): Promise<string | undefined>;
+  importNotes(text: string): { ok: boolean; added: number };
 }
-type W = Window & { overlay?: Handle; __moved?: number[] };
+type W = Window & { overlay?: Handle; __pointer?: (touchOnly: boolean) => void };
 interface Box {
   left: number;
   top: number;
@@ -30,9 +34,10 @@ let browser: Browser;
 let link: string;
 const contexts: BrowserContext[] = [];
 
-async function open(url: string, options: BrowserContextOptions): Promise<{ page: Page; errors: string[] }> {
+async function open(url: string, options: BrowserContextOptions, init?: () => void): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext(options);
   contexts.push(context);
+  if (init) await context.addInitScript(init);
   await context.addInitScript(() => {
     if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true }));
   });
@@ -45,16 +50,65 @@ async function open(url: string, options: BrowserContextOptions): Promise<{ page
   return { page, errors };
 }
 
-/** The link on a phone of this size, its notes on the page. */
-async function phone(width: number, height: number, more: BrowserContextOptions = {}) {
-  const opened = await open(link, { viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, ...more });
-  await opened.page.locator(".bar").waitFor();
-  await opened.page.waitForFunction(() => {
+/** The shared notes are on the page, all of them placed and shown (a note that waits for its anchor is there, and hidden). */
+async function placed(page: Page, count = 4): Promise<void> {
+  await page.locator(".bar").waitFor();
+  await page.waitForFunction((want) => {
     const notes = [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".note")];
-    return notes.length === 4 && notes.every((note) => !note.hidden);
-  });
+    return notes.length === want && notes.every((note) => !note.hidden && note.querySelector(".badge")!.getBoundingClientRect().width > 0);
+  }, count);
+}
+
+const PHONE: BrowserContextOptions = { isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+
+/** The link (or another one, with `count` notes) on a phone of this size, its notes on the page. */
+async function phone(width: number, height: number, { url = link, count = 4, ...more }: BrowserContextOptions & { url?: string; count?: number } = {}) {
+  const opened = await open(url, { viewport: { width, height }, ...PHONE, ...more });
+  await placed(opened.page, count);
   return opened;
 }
+
+/** A note with a box of this place and size on the first element `selector` finds, which was `width` px wide. What it recorded of the element is not what is there, so its label is the long one ("page changed here" too). */
+function craft(id: string, selector: string, width: number, [x, y, w, h]: [number, number, number, number], mode: PlacementMode = "document"): Note {
+  // (The mark's box is 4 px larger than the shape on every side: half its stroke, and a little.)
+  const shape = { id: `${id}-shape`, type: "rect", x: x + 4, y: y + 4, width: w - 8, height: h - 8, style: { fill: "none", stroke: "#e5484d", strokeWidth: 3, strokeOpacity: 1, blendMode: "normal" } };
+  return {
+    id,
+    kind: "drawing",
+    comment: `A longer remark, to be read beside the mark: ${id}.`,
+    createdAt: "2026-12-04T10:00:00.000Z",
+    viewport: { width: 1440, height: 900, dpr: 1, scrollY: 0 },
+    mode,
+    target: { selectors: [{ type: "CssSelector", value: selector }], fingerprint: "t:000000", box: { x: 0, y: 0, width, height: 100 }, element: { tag: "div" } },
+    shapes: [shape],
+  } as unknown as Note;
+}
+const fileOf = (notes: Note[]): string => serializeNotes({ ...createNotesDocument({ url: "https://example.com/", exportedAt: "2026-12-04T10:00:00.000Z" }), notes });
+const linkOf = async (notes: Note[]): Promise<string> => `${tryout.url}#doodl=${await encodeLink(fileOf(notes))}`;
+
+/** The mark, the number and the label of each note, in document px. */
+const parts = (page: Page) =>
+  page.evaluate(() => {
+    const plain = ({ left, top, right, bottom }: DOMRect) => ({ left, right, top: top + scrollY, bottom: bottom + scrollY });
+    return [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note")].map((note) => ({
+      mark: plain(note.querySelector("canvas")!.getBoundingClientRect()),
+      pin: plain(note.querySelector(".badge")!.getBoundingClientRect()),
+      tag: plain(note.querySelector(".tag")!.getBoundingClientRect()),
+      says: note.querySelector(".tag")!.textContent,
+    }));
+  });
+type NoteParts = Awaited<ReturnType<typeof parts>>[number];
+type Part = NoteParts["pin"];
+/** How far two boxes are from each other (below 0: they overlap). */
+const distance = (a: Part, b: Part): number => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const dockButtons = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock button")].filter((button) => button.offsetWidth > 0).map((button) => button.className.replace(/^(quiet|primary) /, "")),
+  );
+const READING = ["notes-list", "show-text", "more"];
+/** What a pixel's fraction may do to a place (px). */
+const ROUNDING = 0.5;
 
 const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
 
@@ -79,6 +133,13 @@ async function bring(page: Page, n: number, part = 0.5): Promise<void> {
     .evaluate((pin, at) => scrollTo({ top: pin.getBoundingClientRect().top + scrollY - innerHeight * at, behavior: "instant" }), part);
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
+
+/** The filter on the first note's mark, the highlight, now. */
+const highlightFilter = (page: Page) =>
+  page
+    .locator(".note canvas")
+    .first()
+    .evaluate((canvas) => getComputedStyle(canvas).filter);
 
 /** The contrast between the darkest and the lightest pixel of the right half of the highlight's first line. */
 async function contrast(page: Page): Promise<number> {
@@ -171,36 +232,110 @@ for (const [width, height] of [
   describe(`a shared link on a phone, ${width} px wide`, () => {
     it("shows every number and its label whole, beside its mark, with no sideways scroll, and no label on a highlight's words", async () => {
       const { page, errors } = await phone(width, height);
-      const found = await page.evaluate(() => {
-        const plain = ({ left, top, right, bottom }: DOMRect) => ({ left, right, top: top + scrollY, bottom: bottom + scrollY });
-        return {
-          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          notes: [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(".note")].map((note) => ({
-            mark: plain(note.querySelector("canvas")!.getBoundingClientRect()),
-            pin: plain(note.querySelector(".badge")!.getBoundingClientRect()),
-            tag: plain(note.querySelector(".tag")!.getBoundingClientRect()),
-            says: note.querySelector(".tag")!.textContent,
-          })),
-        };
-      });
-      expect(found.sideways).toBeLessThanOrEqual(0);
-      expect(found.notes).toHaveLength(4);
-      for (const { mark, pin, tag, says } of found.notes) {
+      const found = await parts(page);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      expect(found).toHaveLength(4);
+      for (const { mark, pin, tag, says } of found) {
         expect(says).toBe("drawn at 1440 px");
         for (const part of [pin, tag]) {
-          expect(part.left).toBeGreaterThanOrEqual(0);
-          expect(part.right).toBeLessThanOrEqual(width);
-          expect(part.top).toBeGreaterThanOrEqual(0);
+          expect(part.left).toBeGreaterThanOrEqual(-ROUNDING);
+          expect(part.right).toBeLessThanOrEqual(width + ROUNDING);
+          expect(part.top).toBeGreaterThanOrEqual(-ROUNDING);
         }
         // The number touches its mark (a pixel or two), and the label is beside the number.
-        expect(Math.max(mark.left - pin.right, pin.left - mark.right, mark.top - pin.bottom, pin.top - mark.bottom)).toBeLessThanOrEqual(3);
-        expect(Math.max(pin.left - tag.right, tag.left - pin.right, pin.top - tag.bottom, tag.top - pin.bottom)).toBeLessThanOrEqual(8);
+        expect(distance(mark, pin)).toBeLessThanOrEqual(3);
+        expect(distance(pin, tag)).toBeLessThanOrEqual(8);
       }
       // The box that begins at the page's edge: its number would be cut off at its corner.
-      expect(found.notes[1]!.mark.left).toBeLessThan(9);
+      expect(found[1]!.mark.left).toBeLessThan(9);
       // (The first 2 px of a line's box are the empty room over its letters.)
-      const words = found.notes[0]!;
-      expect(words.tag.bottom).toBeLessThanOrEqual(words.mark.top + 2);
+      const words = found[0]!;
+      expect(words.tag.bottom).toBeLessThanOrEqual(words.mark.top + 2 + ROUNDING);
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps the number, the label and the text whole of a mark at each edge of the page, and turns the label where it does not fit", async () => {
+      const empty = await open(tryout.url, { viewport: { width, height }, ...PHONE });
+      const pageHeight = await empty.page.evaluate(() => document.documentElement.scrollHeight);
+      // (The site's header begins at the page's corner and is as wide as the page: a place on it is a place on the page.)
+      const at = (id: string, x: number, y: number) => craft(id, "header.site", width, [x, y, 60, 30]);
+      const notes = [at("left", -6, 400), at("right", width - 5, 480), at("top", 195, 2), at("middle", 195, 300), at("bottom", 40, pageHeight - 5)];
+      const { page, errors } = await phone(width, height, { url: await linkOf(notes), count: notes.length });
+      const found = await parts(page);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      expect(found).toHaveLength(notes.length);
+      for (const { mark, pin, tag, says } of found) {
+        expect(says).toBe("page changed here · drawn at 1440 px");
+        for (const part of [pin, tag]) {
+          expect(part.left).toBeGreaterThanOrEqual(-ROUNDING);
+          expect(part.right).toBeLessThanOrEqual(width + ROUNDING);
+          expect(part.top).toBeGreaterThanOrEqual(-ROUNDING);
+          expect(part.bottom).toBeLessThanOrEqual(pageHeight + ROUNDING);
+        }
+        expect(distance(mark, pin)).toBeLessThanOrEqual(3);
+        expect(distance(pin, tag)).toBeLessThanOrEqual(8);
+        expect(distance(pin, tag)).toBeGreaterThanOrEqual(0);
+      }
+      const [left, right, top, middle, bottom] = found as [NoteParts, NoteParts, NoteParts, NoteParts, NoteParts];
+      // Each mark is where its number would be cut off on its corner.
+      expect(left.mark.left).toBeLessThan(0);
+      expect(width - right.mark.left).toBeLessThan(9);
+      expect(top.mark.top).toBeLessThan(9);
+      expect(pageHeight - bottom.mark.top).toBeLessThan(9);
+      // The label is at the number's right, else at its left, else above it, else below it.
+      expect(left.tag.left).toBeGreaterThan(left.pin.right);
+      expect(right.tag.right).toBeLessThan(right.pin.left);
+      expect(middle.tag.bottom).toBeLessThan(middle.pin.top);
+      expect(top.tag.top).toBeGreaterThan(top.pin.bottom);
+
+      await page.locator(".dock .show-text").tap();
+      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(notes.length);
+      for (const text of await boxes(page, ".label")) {
+        expect(text.left).toBeGreaterThanOrEqual(-ROUNDING);
+        expect(text.right).toBeLessThanOrEqual(width + ROUNDING);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    it("keeps the number, the label and the text whole while a table scrolls sideways, and lets them go with a mark that is gone", async () => {
+      const mark: [number, number, number, number] = [10, 40, 128, 48];
+      const notes = [craft("first", ".plan:nth-of-type(1)", 300, mark, "scroller"), craft("third", ".plan:nth-of-type(3)", 300, mark, "scroller")];
+      const { page, errors } = await phone(width, height, { url: await linkOf(notes), count: 2 });
+      await page.addStyleTag({ content: ".grid{display:flex!important;overflow-x:auto}.plan{flex:none;width:300px}" });
+      await page.locator(".grid").evaluate((grid) => grid.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.locator(".dock .show-text").tap();
+      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(2);
+      const seen = (await page.locator(".grid").boundingBox())!;
+      const [from, to] = [seen.x - ROUNDING, seen.x + seen.width + ROUNDING];
+      /** The number, the label and the text of one note. */
+      const of = async (n: 0 | 1) => [(await boxes(page, ".badge"))[n]!, (await boxes(page, ".tag"))[n]!, (await boxes(page, ".label"))[n]!];
+      const whole = async (n: 0 | 1) => (await of(n)).map((part) => part.left >= from && part.right <= to);
+      const scroll = (left: number) => page.locator(".grid").evaluate((grid, x) => grid.scrollTo({ left: x, behavior: "instant" }), left);
+
+      await expect.poll(() => whole(0)).toEqual([true, true, true]);
+      // The third plan is not in sight yet, and nothing of its note waits at the edge.
+      await expect.poll(async () => (await of(1)).map((part) => part.left >= to - 1)).toEqual([true, true, true]);
+      // The mark is half gone, with nothing else changed on the page.
+      await scroll(60);
+      await expect.poll(async () => (await boxes(page, ".note canvas"))[0]!.left).toBeLessThan(0);
+      await expect.poll(() => whole(0)).toEqual([true, true, true]);
+      // It is gone.
+      await scroll(9999);
+      await expect.poll(async () => (await of(0)).map((part) => part.right <= from + 1)).toEqual([true, true, true]);
+      expect(errors).toEqual([]);
+    });
+
+    it("shares tap areas by where the numbers are on the screen, also between a fixed header and the page", async () => {
+      const box: [number, number, number, number] = [200, 40, 60, 30];
+      // On the screen, with the page scrolled by 1000 px, the second is 20 px under the first; in the page the third is.
+      const notes = [craft("fixed", "header.site", width, box, "fixed"), craft("near", "main", width, [200, 1060, 60, 30]), craft("far", "main", width, [200, 60, 60, 30])];
+      const { page, errors } = await phone(width, height, { url: await linkOf(notes), count: 3 });
+      await page.addStyleTag({ content: "header.site{position:fixed!important;top:0;left:0;right:0}" });
+      await page.evaluate(() => scrollTo({ top: 1000, behavior: "instant" }));
+      // (Placed again, as after any change of the page.)
+      await page.evaluate(() => document.body.classList.add("changed"));
+      const taps = () => page.locator("doodl-notes .badge").evaluateAll((pins) => pins.map((pin) => (pin as HTMLElement).style.getPropertyValue("--tap")));
+      await expect.poll(taps).toEqual(["-2px", "-2px", "-12px"]);
       expect(errors).toEqual([]);
     });
 
@@ -211,10 +346,10 @@ for (const [width, height] of [
       expect(bar.top).toBeLessThanOrEqual(8);
       expect(bar.left).toBeGreaterThanOrEqual(4);
       expect(bar.right).toBeLessThanOrEqual(width - 4);
-      const parts = await boxes(page, ".bar > *");
-      expect(parts).toHaveLength(3);
+      const inside = await boxes(page, ".bar > *");
+      expect(inside).toHaveLength(3);
       const middle = (bar.top + bar.bottom) / 2;
-      for (const part of parts) expect(Math.abs((part.top + part.bottom) / 2 - middle)).toBeLessThanOrEqual(1);
+      for (const part of inside) expect(Math.abs((part.top + part.bottom) / 2 - middle)).toBeLessThanOrEqual(1);
       // The whole sentence is still there for a screen reader.
       expect(await page.locator(".bar .shared").textContent()).toBe("Shared notes (4), read-only.");
       // Pressing a button moves nothing.
@@ -226,27 +361,59 @@ for (const [width, height] of [
 
     it("has only what reading needs in the dock, and the whole dock again when the shared notes are closed", async () => {
       const { page, errors } = await phone(width, height);
-      const shown = () =>
-        page.evaluate(() => [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock button")].filter((button) => button.offsetWidth > 0).map((button) => button.className.replace(/^(quiet|primary) /, "")));
-      expect(await shown()).toEqual(["notes-list", "show-text", "more"]);
+      expect(await dockButtons(page)).toEqual(READING);
       // Pressing them does not move or resize them.
       const before = await boxes(page, ".dock button");
+      expect(before).toHaveLength(READING.length);
       await page.locator(".dock .show-text").tap();
-      await page.locator(".label").first().waitFor();
+      await expect.poll(async () => (await boxes(page, ".label")).length).toBe(4);
       expect(await boxes(page, ".dock button")).toEqual(before);
       // The note text is whole too.
       for (const text of await boxes(page, ".label")) {
-        expect(text.left).toBeGreaterThanOrEqual(0);
-        expect(text.right).toBeLessThanOrEqual(width);
+        expect(text.left).toBeGreaterThanOrEqual(-ROUNDING);
+        expect(text.right).toBeLessThanOrEqual(width + ROUNDING);
       }
       // More: nothing for a keyboard.
       await page.locator(".dock .more").tap();
       expect(await page.locator(".menu .item > span").allTextContents()).toEqual(["Import notes…", "Minimize to a strip", "Dark mode"]);
-      await page.locator(".dock .more").tap();
+      // The menu was for reading: it goes when the shared notes do.
       await page.locator(".bar .close-shared").tap();
       await page.locator(".bar").waitFor({ state: "hidden" });
-      expect(await shown()).toEqual(["launcher", "undo", "redo", "more"]);
+      expect(await page.locator(".menu").count()).toBe(0);
+      expect(await dockButtons(page)).toEqual(["launcher", "undo", "redo", "more"]);
       expect(errors).toEqual([]);
+    });
+
+    it("closes the menu when the shared notes are imported", async () => {
+      const { page } = await phone(width, height);
+      await page.locator(".dock .more").tap();
+      await page.locator(".menu").waitFor();
+      await page.locator(".bar .import-shared").tap();
+      await page.locator(".bar").waitFor({ state: "hidden" });
+      expect(await page.locator(".menu").count()).toBe(0);
+      expect(await page.evaluate(() => (window as W).overlay!.getDocument().notes.length)).toBe(4);
+    });
+
+    it("does not start drawing, undo or redo by key while the notes are only read", async () => {
+      const { page } = await phone(width, height);
+      const own = () => page.evaluate(() => (window as W).overlay!.getDocument().notes.length);
+      // A step of the person's own, which there is something to undo of.
+      const file = fileOf([craft("own", "header.site", width, [200, 90, 60, 30])]);
+      expect(await page.evaluate((text) => (window as W).overlay!.importNotes(text), file)).toMatchObject({ ok: true, added: 1 });
+      await page.locator(".dock .notes-list").focus();
+      await page.keyboard.press("Control+Z");
+      await page.keyboard.press("Alt+Shift+D");
+      expect(await own()).toBe(1);
+      expect(await page.evaluate(() => (window as W).overlay!.state)).toBe("idle");
+      expect(await dockButtons(page)).toEqual(READING);
+      // With the shared notes closed the same keys work.
+      await page.locator(".bar .close-shared").tap();
+      await page.locator(".bar").waitFor({ state: "hidden" });
+      await page.locator(".dock .notes-list").focus();
+      await page.keyboard.press("Control+Z");
+      expect(await own()).toBe(0);
+      await page.keyboard.press("Alt+Shift+D");
+      await waitState(page, "drawing");
     });
 
     it("gives each number a tap area of about 40 px, shared fairly where two are close, with the number as small as it was", async () => {
@@ -302,11 +469,12 @@ for (const [width, height] of [
         await page.locator(".badge").first().tap();
         await page.locator(".card").waitFor();
         await page.waitForTimeout(300);
-        // (The finger's hover stays on the number after a tap.)
+        // The finger's hover stays on the number after a tap: this is the look that hid the words.
+        expect(await highlightFilter(page)).toBe("brightness(0.8)");
         const opened = await contrast(page);
-        // (It was about 1.4 with the words hidden. The letters are antialiased, so the number is a little under the colours' own.)
-        expect(opened).toBeGreaterThanOrEqual(4);
-        expect(opened).toBeGreaterThanOrEqual(rest * 0.95);
+        // (It was about 1.4 with the words hidden.)
+        expect(opened).toBeGreaterThanOrEqual(4.5);
+        expect(opened).toBeGreaterThanOrEqual(rest * 0.8);
       });
     }
 
@@ -380,41 +548,75 @@ for (const [width, height] of [
   });
 }
 
-describe("a shared link where there is a mouse", () => {
-  const dockButtons = (page: Page) =>
-    page.evaluate(() => [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock button")].filter((button) => button.offsetWidth > 0).map((button) => button.className.replace(/^(quiet|primary) /, "")));
+it("keeps the panels of a phone on its side below the notch", async () => {
+  const { page } = await phone(640, 300);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets: { top: 40, bottom: 21 } } as never);
+  // The window (300) less the dock with its gap (44 + 8) and its distance from the bottom (21 + 8), the margin (8) and the notch (40).
+  await expect.poll(() => page.locator(".stack").evaluate((stack) => Math.round(parseFloat(getComputedStyle(stack).maxHeight)))).toBe(300 - 52 - 29 - 8 - 40);
+});
 
+it("follows a tablet that gets a mouse, and loses it again", async () => {
+  // (The browser has no way to change the pointer while a page is open: the question the overlay asks is answered here.)
+  const { page, errors } = await open(link, { viewport: { width: 820, height: 1180 }, ...PHONE }, () => {
+    const query = "(hover: none) and (pointer: coarse)";
+    const real = window.matchMedia.bind(window);
+    const answer = Object.assign(new EventTarget(), { media: query, matches: true, onchange: null });
+    window.matchMedia = (asked: string) => (asked === query ? (answer as unknown as MediaQueryList) : real(asked));
+    (window as W).__pointer = (touchOnly) => {
+      answer.matches = touchOnly;
+      answer.dispatchEvent(new Event("change"));
+    };
+  });
+  await placed(page);
+  const pointer = (touchOnly: boolean) => page.evaluate((only) => (window as W).__pointer!(only), touchOnly);
+  /** The number of the box that begins left of the page: whole on a small screen, on its corner elsewhere. */
+  const pin = async () => (await boxes(page, ".badge"))[1]!.left;
+  expect(await dockButtons(page)).toEqual(READING);
+  expect(await pin()).toBeGreaterThanOrEqual(-ROUNDING);
+  await page.locator(".dock .more").tap();
+  await page.locator(".menu").waitFor();
+
+  await pointer(false);
+  expect(await page.locator(".menu").count()).toBe(0);
+  await expect.poll(() => dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", "more"]);
+  await expect.poll(pin).toBeLessThan(-9);
+
+  await pointer(true);
+  await expect.poll(() => dockButtons(page)).toEqual(READING);
+  await expect.poll(pin).toBeGreaterThanOrEqual(-ROUNDING);
+  expect(errors).toEqual([]);
+});
+
+describe("a shared link where there is a mouse", () => {
   it("keeps the whole dock and the small numbers, also in a narrow window, where the bar is one line and the numbers are whole", async () => {
     for (const viewport of [
       { width: 1440, height: 900 },
       { width: 390, height: 844 },
     ]) {
       const { page } = await open(link, { viewport });
-      await page.locator(".bar").waitFor();
-      await page.locator(".badge").nth(3).waitFor({ state: "attached" });
+      await placed(page);
       expect(await dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", "more"]);
       expect((await box(page, ".bar")).height).toBeLessThanOrEqual(44);
       expect(await page.locator(".badge").first().evaluate((pin) => getComputedStyle(pin, "::before").content)).toBe("none");
-      await expect.poll(async () => (await boxes(page, ".badge")).every((pin) => pin.left >= 0)).toBe(true);
+      const pins = await boxes(page, ".badge");
+      expect(pins).toHaveLength(4);
+      for (const pin of pins) expect(pin.left).toBeGreaterThanOrEqual(-ROUNDING);
     }
   });
 
   it("shows a highlight under the mouse a little darker, and its words stay readable", async () => {
     const { page } = await open(link, { viewport: { width: 1440, height: 900 } });
-    await page.locator(".badge").nth(3).waitFor({ state: "attached" });
+    await placed(page);
     await bring(page, 1);
     await page.mouse.move(5, 5);
+    await expect.poll(() => highlightFilter(page)).toBe("none");
     const rest = await contrast(page);
     await page.locator(".badge").first().hover();
-    await page.waitForTimeout(300);
-    expect(await contrast(page)).toBeGreaterThanOrEqual(Math.max(3, rest * 0.95));
-    const filter = () =>
-      page
-        .locator(".note canvas")
-        .first()
-        .evaluate((canvas) => getComputedStyle(canvas).filter);
-    expect(await filter()).toBe("brightness(0.8)");
+    await expect.poll(() => highlightFilter(page)).toBe("brightness(0.8)");
+    // (One screen pixel to a CSS pixel: thin letters never reach their own colour, so the least is lower than on a phone.)
+    expect(await contrast(page)).toBeGreaterThanOrEqual(Math.max(3, rest * 0.8));
     await page.mouse.move(5, 5);
-    await expect.poll(filter).toBe("none");
+    await expect.poll(() => highlightFilter(page)).toBe("none");
   });
 });
