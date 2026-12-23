@@ -11,7 +11,9 @@ redirect `/demo` to `/demo/`. From `/demo` (no slash) the browser resolves `./st
 `./example-notes.json` against the root, and the page loses its styles and scripts.
 
 The page carries one `<!-- site-head -->` marker inside `<head>`, where the site injects its own tags
-(canonical, robots, social cards, favicon, analytics); the package adds none of those.
+(canonical, robots, social cards, favicon, analytics); the package adds none of those. A second marker,
+`<!-- site-home -->` at the top of the strip, is where the site puts its link back to the home page (class `strip-home`,
+styled here). On any other address the page shows no such link.
 
 ```sh
 pnpm --filter @n-uf/doodl-notes-demo build                      # writes dist/ (no other build needed first)

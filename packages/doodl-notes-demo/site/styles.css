@@ -34,12 +34,25 @@ h1, h2, h3, p, ul { margin: 0; }
 a { color: var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* The strip: in the page's flow from the first paint, so nothing is inserted above the content after load. */
-.strip { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; padding: 14px 56px 14px 24px; background: var(--strip); border-bottom: 1px solid var(--strip-line); font-size: 14px; line-height: 1.5; }
+/* The strip: in the page's flow from the first paint, so nothing is inserted above the content after load. Its text
+   stands on the page's own column. The first row is the title and, on the site, the way back; then the lines and the
+   button under each other, or, on a wide window, the instructions beside the lines on sharing with the button at their foot. */
+.strip { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 40px; padding: 8px max(24px, calc(50% - 516px)) 14px; background: var(--strip); border-bottom: 1px solid var(--strip-line); font-size: 14px; line-height: 1.5; }
 .strip[hidden] { display: none; }
-.strip-text { flex: 1 1 520px; display: flex; flex-direction: column; gap: 6px; max-width: 880px; }
-.strip-title { font-weight: 650; }
-.strip p + p { color: var(--quiet); }
+.strip-text { display: contents; }
+.strip-title { grid-area: 1 / 1; align-self: center; font-weight: 650; }
+.strip-home { grid-area: 1 / 2; justify-self: end; display: inline-flex; align-items: center; gap: 0.35em; min-height: 32px; margin-right: 32px; border-radius: 6px; color: var(--quiet); font-weight: 600; text-decoration: underline transparent; text-underline-offset: 3px; transition: color 0.15s, text-decoration-color 0.15s; }
+.strip-home:hover { color: var(--text); text-decoration-color: currentColor; }
+.desk-line, .touch-line, .relay-line { grid-column: 1 / -1; max-width: 44em; color: var(--quiet); }
+.strip-actions { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  .strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .desk-line, .touch-line { grid-area: 2 / 1 / span 2; }
+  .relay-line { grid-area: 2 / 2; }
+  .strip-actions { grid-area: 3 / 2; }
+}
+/* from here the column is so far from the close button that the way back can stand at the column's edge */
+@media (min-width: 1180px) { .strip-home { margin-right: 0; } }
 .strip kbd { padding: 0 5px; border: 1px solid var(--strip-line); border-radius: 5px; background: var(--panel); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .touch-line { display: none; }
 /* The line is picked by the device, not the window: a narrow window with a mouse or trackpad keeps the instructions. */
@@ -47,13 +60,17 @@ a { color: var(--accent); }
   .desk-line { display: none; }
   .touch-line { display: block; }
 }
-.strip-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 190px; }
-.strip .load { font: inherit; font-weight: 600; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+/* The answer stands beside the button, in a row that is already high enough for two lines of it: it moves nothing. */
+.strip-actions { display: flex; align-items: center; gap: 12px; min-height: 42px; margin-top: 6px; }
+.strip .load { flex: none; min-height: 40px; font: inherit; font-weight: 600; padding: 0 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--accent-text); cursor: pointer; transition: opacity 0.15s; }
 .strip .load:disabled { opacity: 0.55; cursor: default; }
-.strip .status { min-height: 21px; color: var(--quiet); }
+.strip .status { min-width: 0; color: var(--quiet); }
 /* Out of the flow: showing it with a script moves nothing. */
-.strip-close { position: absolute; top: 8px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--quiet); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.strip-close { position: absolute; top: 4px; right: 12px; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--quiet); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; transition: background-color 0.15s; }
 .strip-close:hover { background: var(--tint); }
+.strip :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .strip-home { min-height: 40px; } }
+@media (prefers-reduced-motion: reduce) { .strip * { transition: none; } }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1080px; margin: 0 auto; padding: 18px 24px; }
 .brand { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); text-decoration: none; }
@@ -105,7 +122,11 @@ tbody tr:last-child > * { border-bottom: 0; }
 
 @media (max-width: 760px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 28px 0 40px; }
-  .strip { padding-left: 16px; }
+  .strip { column-gap: 12px; padding: 4px 16px 10px; font-size: 13px; line-height: 1.45; }
+  .strip-title, .strip-home { min-height: 40px; }
+  .strip-title { display: flex; align-items: center; }
+  .strip-home { margin-right: 36px; }
+  .strip-close { right: 6px; }
   .top { padding: 14px 16px; }
   main { padding: 0 16px 32px; }
   .foot { padding-inline: 16px; }

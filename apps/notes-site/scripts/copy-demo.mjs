@@ -1,9 +1,9 @@
 // Copy the hosted demo into the site: packages/doodl-notes-demo/dist/ -> public/demo/, with the site's own head tags in
-// place of the page's `<!-- site-head -->` marker. Runs before every `dev` and `build` (package.json), after the
-// demo's own build.
+// place of the page's `<!-- site-head -->` marker and a link back to the site in place of `<!-- site-home -->`. Runs
+// before every `dev` and `build` (package.json), after the demo's own build.
 //
 // The demo's title and description are the package's: they are read here for the social card, never changed. The build
-// fails when the marker is missing (or there twice), or when the page has begun to carry a tag this script adds, so the
+// fails when a marker is missing (or there twice), or when the page has begun to carry a tag this script adds, so the
 // demo can't ship without its canonical or with two of them.
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ANALYTICS_INLINE, ANALYTICS_SRC, ICONS, ORG, SHARE_IMAGE, SITE_NAME, SITE_URL, jsonLd } from "../src/data/site.mjs";
 
 export const MARKER = "<!-- site-head -->";
+export const HOME_MARKER = "<!-- site-home -->";
 export const DEMO_URL = `${SITE_URL}/demo/`;
 
 /** @param {string} text */
@@ -77,13 +78,24 @@ export function injectHead(html) {
 }
 
 /**
+ * The page with a link back to the site in place of the strip's marker. The link is the site's to add: the demo itself
+ * works under any address, where "/" is something else.
+ * @param {string} html
+ */
+export function injectHome(html) {
+  const count = html.split(HOME_MARKER).length - 1;
+  if (count !== 1) throw new Error(`copy-demo: expected one ${HOME_MARKER} in the demo's index.html, found ${count}`);
+  return html.replace(HOME_MARKER, () => `<a class="strip-home" href="/"><span aria-hidden="true">←</span> ${SITE_NAME}</a>`);
+}
+
+/**
  * @param {string} from the demo's dist folder
  * @param {string} to the site's public/demo folder (replaced)
  */
 export async function copyDemo(from, to) {
   if (!existsSync(join(from, "index.html"))) throw new Error(`copy-demo: ${from}/index.html is missing; build @n-uf/doodl-notes-demo first`);
   // Everything that can fail on the page's content comes before the old copy is taken away.
-  const html = injectHead(await readFile(join(from, "index.html"), "utf8"));
+  const html = injectHome(injectHead(await readFile(join(from, "index.html"), "utf8")));
   await rm(to, { recursive: true, force: true });
   await cp(from, to, { recursive: true });
   await writeFile(join(to, "index.html"), html);
