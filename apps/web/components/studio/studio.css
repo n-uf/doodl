@@ -987,10 +987,13 @@
 .dl .card>.bar{left:0;right:auto;top:0;bottom:0;transform:none}
 .dl .card>.bar::before{display:none}
 .dl .card>.bar .pins{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:space-between;gap:0;padding:0;border:0}
-.dl .card>.bar .pn{flex:0 1 40px;width:40px;height:auto;min-height:32px;border-radius:12px}
+.dl .card>.bar .pn{flex:0 1 40px;width:40px;height:auto;min-height:32px;border-radius:14px}
+/* a button is as wide as the rail's inside, for the finger; what fills it stays 4px off the rail's edge */
+.dl .card>.bar :is(.pn,.schip),.dl .mtop>:is(.gb,.ib,.tx),.dl .pmore>.ib{padding:2px;background-clip:content-box}
+.dl .card>.bar .pn.on{box-shadow:none}
 .dl .card>.bar .pn[data-tip]:hover::after{display:none}
-.dl .card>.bar .schip{display:flex;flex:0 0 34px;flex-direction:row;justify-content:center;gap:0;width:40px;height:34px;margin:0;padding:0;border-radius:12px;background:none;box-shadow:none}
-.dl .card>.bar .schip:hover,.dl .card>.bar.open .schip{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .card>.bar .schip{display:flex;flex:0 0 34px;flex-direction:row;justify-content:center;gap:0;width:40px;height:34px;margin:0;border-radius:14px;background-color:transparent;box-shadow:none}
+.dl .card>.bar .schip:hover,.dl .card>.bar.open .schip{background-color:color-mix(in srgb,var(--pick) 16%,transparent)}
 .dl .card>.bar .schip :is(.w,svg){display:none}
 .dl .card>.bar .schip .d+.d{margin:0 0 0 -7px!important}
 .dl .card>.bar[data-t=text] .schip .df{margin:0!important}
@@ -1012,21 +1015,22 @@
 .dl .mtop{grid-area:auto;z-index:4;top:var(--side-t);right:var(--side-r);bottom:var(--side-b);container:side-rail/size}
 .dl .mtop .addr{display:none}
 .dl .mtop #undoM{margin-top:auto}
-.dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;padding:0;border-radius:12px;color:inherit}
+.dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;border-radius:14px;color:inherit}
 .dl .mtop :is(.ib,.tx){display:grid;place-items:center}
 .dl .mtop>:is(.gb,.ib,.tx) svg,.dl .pmore svg{width:19px;height:19px}
-.dl .mtop :is(.gb,.ib,.tx,.zp):hover:not(:disabled){background:var(--hover2);color:inherit}
+.dl .mtop :is(.gb,.ib,.tx,.zp):hover:not(:disabled){background-color:var(--hover2);color:inherit}
+.dl .mtop>:is(.gb,.ib,.tx):hover:not(:disabled){background-clip:content-box}
 .dl .mtop :is(.gb,.ib,.tx):disabled{opacity:.35;cursor:default}
 .dl .mtop button:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
 .dl .mtop :is(.tt,.fl,.led){display:none}
 .dl .mtop .pg{flex:none;width:40px;height:18px;font:600 10px/18px var(--ui);text-align:center;white-space:nowrap;word-spacing:-2px;font-variant-numeric:tabular-nums}
-.dl .mtop .tx.on:not(.fit){background:var(--pick);color:#fff}
-.dl .mtop .fit.on{color:var(--pick);box-shadow:inset 0 0 0 1.5px var(--pick)}
-.dl[data-theme=dark] .mtop .fit.on{color:inherit}
+.dl .mtop .tx.on:not(.fit){background-color:var(--pick);color:#fff}
+.dl .mtop .fit.on{background-color:color-mix(in srgb,var(--pick) 16%,transparent);color:var(--pick)}
+.dl[data-theme=dark] .mtop .fit.on{background-color:color-mix(in srgb,var(--pick) 45%,transparent);color:#fff}
 /* the rest of a PDF's controls: a strip beside the rail */
 .dl .pmore{position:relative;display:grid}
-.dl .pmore>.ib{width:40px;border-radius:12px;color:inherit}
-.dl .pmore>.ib.on{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .pmore>.ib{width:40px;border-radius:14px;color:inherit}
+.dl .pmore>.ib.on{background-color:color-mix(in srgb,var(--pick) 16%,transparent)}
 .dl .pstrip{position:absolute;right:calc(100% + 10px);top:50%;margin-top:-24px;display:flex;align-items:center;gap:2px;height:48px;padding:0 4px;border-radius:16px;white-space:nowrap;background:color-mix(in srgb,var(--pick) 5%,rgba(255,255,255,.97));color:var(--tint);box-shadow:0 14px 40px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline);opacity:0;visibility:hidden;translate:6px 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s .2s}
 .dl .pstrip.on{opacity:1;visibility:visible;translate:0 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s}
 .dl[data-theme=dark] .pstrip{background:rgba(30,22,44,.97)}
