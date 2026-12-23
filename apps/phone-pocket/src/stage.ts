@@ -11,7 +11,8 @@
 import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
-import { attachFinger, type Finger } from "./finger";
+import { attachFinger, type Finger } from "@n-uf/phone-sim/touch";
+import { escapeEndsDrag } from "./drag-escape";
 import { PHONES, PRESETS, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 import { createTeaser } from "./teaser";
@@ -77,6 +78,13 @@ const BREATH_MS = 260;
 /** The words of the code change, then the phone does (stage.css has the same times). */
 const SWAP_MS = 130;
 const TURN_MS = 520;
+/** The fingertip: a dot at the very point that draws, with a light rim so that it shows on a dark page, on a soft disc. */
+const FINGERTIP = {
+  dot: "rgb(20 10 30 / 75%)",
+  fill: "radial-gradient(circle, rgb(255 255 255 / 80%) 3px, transparent 3.5px), rgb(128 118 140 / 34%)",
+  edge: "rgb(255 255 255 / 80%)",
+  press: "0.8",
+};
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = doc.createElement(tag);
@@ -317,9 +325,11 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     win.addEventListener("pagehide", letGo);
     win.addEventListener("pageshow", onReturn);
     held.push(() => win.removeEventListener("pagehide", letGo));
-    // before the next one: an Escape that ends a gesture goes no further
+    for (const [name, value] of Object.entries(FINGERTIP)) win.document.documentElement.style.setProperty(`--phone-sim-finger-${name}`, value);
     finger = attachFinger(win);
-    held.push(finger.detach);
+    held.push(finger.destroy);
+    // before the next one: an Escape that ends a drag goes no further
+    held.push(escapeEndsDrag(win, finger.stop));
     held.push(listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape));
     if (gestured) return;
     let end = () => {};
@@ -506,7 +516,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       on = false;
       flow.clear();
       speech.clear();
-      finger?.rest();
+      finger?.stop();
       teaser?.reset();
       const at = view.getComputedStyle(fly).transform;
       stopFlight();
