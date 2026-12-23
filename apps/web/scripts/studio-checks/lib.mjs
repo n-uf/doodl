@@ -73,7 +73,7 @@ export function near(a, b) {
   const left = a.split(/[|,]/);
   const right = b.split(/[|,]/);
   return (
-    !/\bnone\b/.test(a + b) &&
+    !/\bnone\b/.test(`${a} ${b}`) &&
     left.length === right.length &&
     left.every((v, i) => Math.abs(Number(v) - Number(right[i])) <= 0.5 || v.trim() === right[i].trim())
   );
