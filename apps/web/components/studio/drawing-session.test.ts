@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createDrawingSession } from "./drawing-session";
 
 const mark = (id: string, page?: number, x = 0) => ({ shape: { id, type: "rect", x } as unknown as DrawShape, page });
-const drawing = (id: string, key = "web") => ({ id, name: id, key, seen: 1 });
+const drawing = (id: string) => ({ id, name: id, seen: 1 });
 const yes = () => true;
 const no = () => false;
 
@@ -11,7 +11,7 @@ describe("writing", () => {
   it("only an edit, only into the open drawing, only on its document", () => {
     const s = createDrawingSession();
     expect(s.toWrite("web", [mark("a")])).toBeNull();
-    s.follow(drawing("x"), [mark("a")]);
+    s.follow("web", drawing("x"), [mark("a")]);
     expect(s.toWrite("web", [mark("a")])).toBeNull();
     expect(s.toWrite("sample:guide", [mark("b")])).toBeNull();
     expect(s.toWrite("web", [mark("a"), mark("b")])?.id).toBe("x");
@@ -20,14 +20,31 @@ describe("writing", () => {
 
   it("the same mark on another page is an edit", () => {
     const s = createDrawingSession();
-    s.follow(drawing("x", "p"), [mark("a", 1)]);
+    s.follow("p", drawing("x"), [mark("a", 1)]);
     expect(s.toWrite("p", [mark("a", 2)])?.id).toBe("x");
   });
 
-  it("nothing after leaving", () => {
+  it("each document goes on with its own drawing, until its document closes", () => {
     const s = createDrawingSession();
-    s.follow(drawing("x"), [mark("a")]);
-    s.leave();
+    s.follow("web", drawing("x"), [mark("a")]);
+    s.follow("p", drawing("y"), [mark("b", 1)]);
+    expect([s.toWrite("web", [])?.id, s.toWrite("p", [])?.id]).toEqual(["x", "y"]);
+    s.keepOnly(["web"]);
+    expect([s.toWrite("web", [])?.id, s.toWrite("p", [])]).toEqual(["x", null]);
+  });
+
+  it("never into a drawing that is only shown as a copy", () => {
+    const s = createDrawingSession();
+    s.follow("web", drawing("x"), [mark("a")]);
+    s.copy("web", "old", [mark("o")]);
+    expect(s.open("web")).toBeNull();
+    expect(s.toWrite("web", [mark("o"), mark("b")])).toBeNull();
+  });
+
+  it("nothing after its end", () => {
+    const s = createDrawingSession();
+    s.follow("web", drawing("x"), [mark("a")]);
+    s.end("web");
     expect(s.toWrite("web", [mark("b")])).toBeNull();
   });
 });
@@ -37,26 +54,37 @@ describe("marks that are in no drawing", () => {
     const s = createDrawingSession();
     expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(true);
     expect([s.hasAside("web"), s.hasAside("p")]).toEqual([true, false]);
-    s.follow(drawing("x"), [mark("n")]);
+    s.follow("web", drawing("x"), [mark("n")]);
     expect(s.takeBack("web", [mark("n")], yes)).toEqual([mark("a")]);
-    expect(s.hasAside("web")).toBe(false);
+    expect([s.hasAside("web"), s.open("web")]).toEqual([false, null]);
+  });
+
+  it("an untouched copy of an old drawing is not mixed in, an edited one is", () => {
+    const s = createDrawingSession();
+    const show = () => {
+      s.setAside("web", [mark("mine")], [mark("o")], yes);
+      s.copy("web", "old", [mark("o")]);
+    };
+    show();
+    expect(s.takeBack("web", [mark("o")], yes)).toEqual([mark("mine")]);
+    show();
+    expect(s.takeBack("web", [mark("o"), mark("b")], yes)).toEqual([mark("o"), mark("b"), mark("mine")]);
   });
 
   it("saved marks, an empty page and the very marks that open are not set aside", () => {
     const s = createDrawingSession();
-    s.follow(drawing("x"), [mark("a")]);
-    s.leave();
+    s.follow("web", drawing("x"), [mark("a")]);
     expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(false);
     expect(s.setAside("web", [], [mark("n")], yes)).toBe(false);
     expect(s.setAside("web", [mark("n")], [mark("n")], yes)).toBe(false);
   });
 
-  it("marks of a drawing that was deleted, changed after leaving, or refused by the storage are", () => {
+  it("marks of a drawing that was deleted, not written yet, or refused by the storage are", () => {
     const s = createDrawingSession();
-    s.follow(drawing("x"), [mark("a")]);
+    s.follow("web", drawing("x"), [mark("a")]);
     expect(s.setAside("web", [mark("a")], [mark("n")], no)).toBe(true);
     expect(s.setAside("web", [mark("a", undefined, 5)], [mark("n")], yes)).toBe(true);
-    s.drop();
+    s.end("web");
     expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(true);
   });
 
