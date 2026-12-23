@@ -15,7 +15,7 @@ pnpm --filter doodl-notes-site test     # the demo copy and what analytics may s
 | `src/data/pages.ts` | each page's title and description, which also feed `sitemap.xml` and `llms.txt` |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
 | `src/pages/` | the copy, in the SEO hub's final words (2026-12-20) |
-| `scripts/copy-demo.mjs` | copies the built demo to `public/demo/` (not committed) and puts the site's head tags at its `<!-- site-head -->` marker |
+| `scripts/copy-demo.mjs` | copies the built demo to `public/demo/` (not committed) and puts the site's head tags at its `<!-- site-head -->` marker and a link back to the home page at `<!-- site-home -->` |
 | `scripts/render-assets.mjs` | redraws the committed icons, share card and pictures, by hand |
 
 **The demo's address ends in a slash.** `/demo` has to redirect to `/demo/`, or the page loses its styles and scripts:

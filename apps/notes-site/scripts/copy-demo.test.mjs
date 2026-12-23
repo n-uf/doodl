@@ -4,13 +4,13 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MARKER, copyDemo, injectHead } from "./copy-demo.mjs";
+import { HOME_MARKER, MARKER, copyDemo, injectHead, injectHome } from "./copy-demo.mjs";
 import { ANALYTICS_INLINE } from "../src/data/site.mjs";
 
-const page = (head = MARKER) => `<!doctype html><html><head><title>Try &amp; see</title>
+const page = (head = MARKER, home = HOME_MARKER) => `<!doctype html><html><head><title>Try &amp; see</title>
 <meta name="description" content="A &quot;sample&quot; page.">
 ${head}
-</head><body><h1>Sample</h1></body></html>`;
+</head><body>${home}<h1>Sample</h1></body></html>`;
 
 test("the marker becomes the site's tags, and the page's own title and description stay", () => {
   const out = injectHead(page());
@@ -33,6 +33,19 @@ test("a missing, doubled or misplaced marker fails", () => {
   assert.throws(() => injectHead(page().replace("</head>", "")), /no <\/head>/);
 });
 
+test("the strip's marker becomes one link to the site's home, and has to be there once", () => {
+  const out = injectHome(page());
+  assert.ok(!out.includes(HOME_MARKER));
+  assert.match(out, /<body><a class="strip-home" href="\/"><span aria-hidden="true">←<\/span> doodl-notes<\/a><h1>/);
+  assert.throws(() => injectHome(page(MARKER, "")), /site-home --> .*found 0/);
+  assert.throws(() => injectHome(page(MARKER, HOME_MARKER + HOME_MARKER)), /found 2/);
+});
+
+test("the demo's own page has both markers", async () => {
+  const html = await readFile(new URL("../../../packages/doodl-notes-demo/site/index.html", import.meta.url), "utf8");
+  assert.match(injectHome(injectHead(html)), /<aside [^>]*data-strip[^>]*>\s*<a class="strip-home" href="\/">/);
+});
+
 test("a page that already has one of the site's tags fails", () => {
   assert.throws(() => injectHead(page(`${MARKER}<link rel="canonical" href="/x">`)), /canonical/);
   assert.throws(() => injectHead(page(`${MARKER}<meta name="robots" content="noindex">`)), /robots/);
@@ -53,6 +66,7 @@ test("the copy replaces an old one, and a bad page leaves the old one alone", as
   await writeFile(join(from, "index.html"), page());
   await writeFile(join(from, "embed.js"), "1");
   await copyDemo(from, to);
+  assert.match(await readFile(join(to, "index.html"), "utf8"), /rel="canonical"[\s\S]*class="strip-home"/);
   assert.ok(!existsSync(join(to, "stale.js")));
   assert.equal(await readFile(join(to, "embed.js"), "utf8"), "1");
 });
