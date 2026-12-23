@@ -9,7 +9,8 @@
  * mouse events a browser makes of it, and the click is the browser's own one, trusted as ever.
  *
  * Fields and scrollbars keep the mouse as it is. So do the wheel, a trackpad, a pen, a real finger and other buttons.
- * Attach it on every load of the frame; nothing to do or undo by the page. A page of another origin is left alone.
+ * Attach it on every load of the frame, and again when a page comes back from the browser's cache (`pageshow` with
+ * `persisted`): it lets go of a page that is left. The page has nothing to do or undo. One of another origin is left alone.
  */
 
 import { SLOP, flingDistance, flingTime, panAxes, pansAt, releaseSpeed, scrollerFor, type Axis, type Layer, type Pans, type Sample } from "./finger-rules";
@@ -19,6 +20,12 @@ type Realm = Window & typeof globalThis;
 export interface FingerOptions {
   /** Which events are the visitor's own input. Default: the trusted ones. (A test has no trusted events.) */
   isInput?: (event: Event) => boolean;
+}
+
+export interface Finger {
+  /** Ends what is under way (a press, a fling) and takes the spot away at once. The next move of the mouse brings it back. */
+  rest: () => void;
+  detach: () => void;
 }
 
 /** What the mouse edits or drags by itself. */
@@ -37,6 +44,8 @@ interface Press {
   phase: Phase;
   /** Where the finger went down; a touch stays with its element. */
   target: Element;
+  /** Where its pointer events go now: the element the page captured it with, else `target`. */
+  over: Element;
   path: Element[];
   layers: Layer<Element>[];
   pans: Pans;
@@ -69,9 +78,9 @@ function reach(win: Window): Realm | null {
   }
 }
 
-export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: FingerOptions = {}): () => void {
+export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: FingerOptions = {}): Finger {
   const view = reach(win);
-  if (!view) return noop;
+  if (!view) return { rest: noop, detach: noop };
   const doc = view.document;
   const off = new view.AbortController();
   /** The events sent from here. */
@@ -83,13 +92,32 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
   let mouse = false;
   /** A press the mouse keeps (a field, a scrollbar, another button), until it is let go. */
   let native = false;
-  /** The click at the end of this press is no click. */
+  /** Our press has begun, and its `mousedown` is still to come. */
+  let claimed = false;
+  /** A press was ended while the button may still be down: its release is no click. */
+  let dropped = false;
+  /** The click that comes with this release, in the same turn, is no click. */
   let swallow = false;
   let stopFling: (() => boolean) | null = null;
 
   const isOwn = (e: Event) => !made.has(e) && isInput(e);
   const stop = (e: Event) => e.stopImmediatePropagation();
   const calm = () => view.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** For this turn only: a release that makes no click (outside the frame, say) must not cost the next one. */
+  function swallowClick(): void {
+    swallow = true;
+    view!.setTimeout(() => {
+      swallow = false;
+    }, 0);
+  }
+  /** Moves and the release reach the page wherever they happen, as a finger's do. */
+  function capture(p: Press, e: PointerEvent): void {
+    try {
+      (p.target.isConnected ? p.target : doc.documentElement).setPointerCapture(e.pointerId);
+    } catch {
+      // no active pointer: it was let go meanwhile
+    }
+  }
 
   // ── what the page hears ──
   function send(target: EventTarget, event: Event): boolean {
@@ -155,33 +183,38 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     send(p.target, event);
     return event.defaultPrevented;
   }
-  /** The element the page captured the pointer with, else the pressed one (captured from the start). */
+  /** The element the browser gives an event of the captured pointer to. (Asked while the event is on its way.) */
   const aimed = (e: PointerEvent): Element => {
     const first = e.composedPath()[0];
     return first instanceof view!.Element ? first : doc.documentElement;
   };
+  /**
+   * The browser takes the touch away: `pointercancel`, and the pointer leaves. A page may let go of the capture on it,
+   * and the capture is ours too: it is taken again.
+   */
+  function takeAway(p: Press, e: PointerEvent): void {
+    pointer("pointercancel", p.over.isConnected ? p.over : p.target, e);
+    leave(p, e);
+    if (press === p) capture(p, e);
+  }
 
   // ── a press ──
   function begin(e: PointerEvent): void {
     const flying = stopFling?.() ?? false;
-    swallow = false;
+    swallow = claimed = dropped = false;
     const path = e.composedPath().filter((n): n is Element => n instanceof view!.Element);
     const target = path[0];
     native = e.button !== 0 || !target || path.some((el) => el.matches(FIELDS)) || onScrollbar(target, e, view!);
     if (native || !target) return;
     stop(e);
+    claimed = true;
     if (!doc.hasFocus()) view!.focus();
-    try {
-      // moves and the release reach the page wherever they happen, as a finger's do
-      target.setPointerCapture(e.pointerId);
-    } catch {
-      // no active pointer (a test)
-    }
     const layers = layersOf(path, view!);
     const start = { t: e.timeStamp, x: e.clientX, y: e.clientY };
     // read before the page hears of it: a browser goes by the `touch-action` it finds at the press
-    const p: Press = { phase: "undecided", target, path, layers, pans: pansAt(layers), taken: false, stopped: flying, start, last: e, samples: [start], detail: 1, pan: null };
+    const p: Press = { phase: "undecided", target, over: target, path, layers, pans: pansAt(layers), taken: false, stopped: flying, start, last: e, samples: [start], detail: 1, pan: null };
     press = p;
+    capture(p, e);
     spot.press(true);
     enter(p, e);
     pointer("pointerdown", target, e);
@@ -190,6 +223,7 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
 
   function move(p: Press, e: PointerEvent): void {
     p.last = e;
+    p.over = aimed(e);
     if (p.phase === "spent") return;
     p.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
     if (p.samples.length > 64) p.samples.shift();
@@ -198,7 +232,7 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
       if (press === p) scrollBy(p.pan!, p.samples.at(-1)!, p.samples.at(-2)!);
       return;
     }
-    pointer("pointermove", aimed(e), e);
+    pointer("pointermove", p.over, e);
     if (press !== p || p.phase !== "undecided") {
       if (press === p && p.phase === "page") touch("touchmove", p, e);
       return;
@@ -216,8 +250,7 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
       return;
     }
     p.phase = "pan";
-    pointer("pointercancel", aimed(e), e);
-    leave(p, e);
+    takeAway(p, e);
     if (press !== p) return;
     // measured again: the page may have moved something since the press
     const layers = layersOf(p.path.filter((el) => el.isConnected), view!);
@@ -243,7 +276,7 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
   function end(p: Press, e: PointerEvent): void {
     press = null;
     spot.press(false);
-    if (p.phase !== "undecided") swallow = true;
+    if (p.phase !== "undecided") swallowClick();
     if (p.phase === "spent") return;
     if (p.phase === "pan") {
       touch("touchend", p, e, false);
@@ -256,7 +289,7 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     const prevented = touch("touchend", p, e) || p.taken;
     if (p.phase === "page") return;
     // a tap. The click that follows is the mouse's own.
-    if (prevented || p.stopped) swallow = true;
+    if (prevented || p.stopped) swallowClick();
     else tap(p, e);
   }
 
@@ -278,14 +311,11 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     p.phase = "spent";
     p.pan = null;
     // (a page that scrolls has had its `pointercancel`)
-    if (was === "undecided" || was === "page") {
-      pointer("pointercancel", p.target, p.last);
-      leave(p, p.last);
-    }
+    if (was === "undecided" || was === "page") takeAway(p, p.last);
     if (was !== "spent") touch("touchcancel", p, p.last);
     if (!gone) return;
     press = null;
-    swallow = true;
+    dropped = true;
     spot.press(false);
   }
 
@@ -328,11 +358,12 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     const e = event as PointerEvent;
     if (!isOwn(e)) return;
     if (e.pointerType !== "mouse") {
-      // a real finger or a pen: this steps aside
-      mouse = false;
+      // a real finger or a pen: this steps aside. One that only hovers ends nothing.
+      mouse = swallow = false;
+      spot.hide();
+      if (e.type !== "pointerdown") return;
       stopFling?.();
       cancel(true);
-      spot.hide();
       return;
     }
     mouse = true;
@@ -344,18 +375,23 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     }
     if (e.type === "pointermove") {
       spot.at(e);
-      if (!e.buttons) native = false;
+      if (!e.buttons) native = dropped = false;
     }
     if (native) return;
     stop(e);
     const p = press;
+    if (!p && dropped && e.type === "pointerup") {
+      dropped = false;
+      swallowClick();
+    }
     // out of the page, with nothing pressed
     if (!p && e.type === "pointerout" && !e.relatedTarget) spot.hide();
     if (!p || e.pointerId !== p.last.pointerId) return;
     if (e.type === "pointermove") {
       // let go where this page could not see it
-      if (!(e.buttons & 1)) cancel(true);
-      else move(p, e);
+      if (e.buttons & 1) return move(p, e);
+      cancel(true);
+      dropped = false;
     } else if (e.type === "pointerup") end(p, e);
     else if (e.type === "pointercancel") cancel(true);
   }
@@ -363,6 +399,9 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
   function onMouse(event: Event): void {
     const e = event as MouseEvent;
     if (!isOwn(e) || !mouse) return;
+    // a press that no pointer event told of (some tools make such): it is the browser's
+    if (e.type === "mousedown" && !claimed && !press) native = true;
+    if (e.type === "mousedown") claimed = false;
     if (native) {
       if (e.type === "mouseup" && !(e.buttons & 1)) native = false;
       return;
@@ -381,8 +420,10 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
   view.addEventListener(
     "click",
     (e) => {
-      // (a click from the keyboard, or one a script makes, has no count)
-      if (!swallow || !isOwn(e) || e.detail === 0) return;
+      // The mouse's only: a click from the keyboard has no count, and one of a finger, a pen or an accessibility tool
+      // says so in its pointer type. (Where a click has none, the mouse was the last to be used.)
+      const by = (e as Partial<PointerEvent>).pointerType ?? "mouse";
+      if (!swallow || !mouse || by !== "mouse" || !isOwn(e) || e.detail === 0) return;
       swallow = false;
       e.preventDefault();
       stop(e);
@@ -421,7 +462,15 @@ export function attachFinger(win: Window, { isInput = (e) => e.isTrusted }: Fing
     cancel(true);
     spot.remove();
   }
-  return detach;
+  return {
+    rest() {
+      if (off.signal.aborted || !reach(win)) return;
+      stopFling?.();
+      cancel(true);
+      spot.hide(true);
+    },
+    detach,
+  };
 }
 
 // ── reading the page ──
@@ -463,17 +512,22 @@ function layersOf(path: readonly Element[], view: Realm): Layer<Element>[] {
 }
 const isContained = (v: string | undefined) => v === "contain" || v === "none";
 
-/** The press is on an element's own scrollbar. */
+/** The press is on an element's own scrollbar, which stands at the left where the text runs from right to left. */
 function onScrollbar(el: Element, e: PointerEvent, view: Realm): boolean {
-  if (!(el instanceof view.HTMLElement) || !el.offsetWidth || !el.offsetHeight) return false;
-  const root = el === view.document.documentElement;
+  if (!(el instanceof view.HTMLElement)) return false;
+  // the page's own scrollbars lie beside its root, not in it; the root's client size is the view without them
+  if (el === view.document.documentElement) return el.clientWidth > 0 && el.clientHeight > 0 && (e.clientX >= el.clientWidth || e.clientY >= el.clientHeight);
+  if (!el.offsetWidth || !el.offsetHeight || !el.clientWidth || !el.clientHeight) return false;
   const box = el.getBoundingClientRect();
-  const x = root ? e.clientX : (e.clientX - box.left) * (el.offsetWidth / box.width) - el.clientLeft;
-  const y = root ? e.clientY : (e.clientY - box.top) * (el.offsetHeight / box.height) - el.clientTop;
   const s = view.getComputedStyle(el);
-  const wide = el.offsetWidth - parseFloat(s.borderLeftWidth || "0") - parseFloat(s.borderRightWidth || "0") - el.clientWidth;
-  const high = el.offsetHeight - parseFloat(s.borderTopWidth || "0") - parseFloat(s.borderBottomWidth || "0") - el.clientHeight;
-  return (wide > 1 && el.clientWidth > 0 && x >= el.clientWidth) || (high > 1 && el.clientHeight > 0 && y >= el.clientHeight);
+  const px = (v: string) => parseFloat(v) || 0;
+  // from the inner edge of the content; `clientLeft` is the border and a scrollbar at the left
+  const x = (e.clientX - box.left) * (el.offsetWidth / box.width) - el.clientLeft;
+  const y = (e.clientY - box.top) * (el.offsetHeight / box.height) - el.clientTop;
+  const atLeft = el.clientLeft - px(s.borderLeftWidth);
+  const atRight = el.offsetWidth - px(s.borderRightWidth) - el.clientLeft - el.clientWidth;
+  const below = el.offsetHeight - px(s.borderBottomWidth) - el.clientTop - el.clientHeight;
+  return (atLeft > 1 && x < 0 && x >= -atLeft) || (atRight > 1 && x >= el.clientWidth) || (below > 1 && y >= el.clientHeight);
 }
 
 /** The focus after a tap: the nearest element around the press that takes it, else none, as after a mouse press. */
@@ -490,11 +544,14 @@ function focusAt(path: readonly Element[], doc: Document, view: Realm): void {
 
 // ── the pointer ──
 
+/** On the page's root while the spot stands in for the arrow. */
+const HIDES = "data-pp-finger";
+
 /** The soft round spot in place of the arrow, 28 px, with a small core at the very point that draws. */
 function createSpot(doc: Document) {
   const style = doc.createElement("style");
-  style.textContent = `html,html *{cursor:none!important}
-:is(${TEXT_FIELDS}){cursor:text!important}
+  style.textContent = `html[${HIDES}],html[${HIDES}] *{cursor:none!important}
+.pp-finger[hidden]{display:none!important}
 .pp-finger,.pp-finger *{position:fixed;left:0;top:0;margin:0;padding:0;box-sizing:border-box;pointer-events:none!important}
 .pp-finger{z-index:2147483647;width:0;height:0;opacity:0;transition:opacity .16s ease}
 .pp-finger[data-on]{opacity:1}
@@ -509,17 +566,28 @@ function createSpot(doc: Document) {
   (doc.head ?? doc.documentElement).append(style);
   doc.documentElement.append(spot);
   const view = doc.defaultView as Realm;
+  /** The spot, or the page's own pointer: never both, never neither. */
+  const show = (on: boolean) => {
+    spot.toggleAttribute("data-on", on);
+    doc.documentElement.toggleAttribute(HIDES, on);
+  };
   return {
     at(e: PointerEvent): void {
       const over = e.composedPath()[0];
       const field = over instanceof view.Element && !!over.closest(TEXT_FIELDS);
       const inside = e.clientX >= 0 && e.clientY >= 0 && e.clientX < view.innerWidth && e.clientY < view.innerHeight;
       spot.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-      spot.toggleAttribute("data-on", inside && !field);
+      spot.hidden = false;
+      show(inside && !field);
     },
     press: (down: boolean) => void spot.toggleAttribute("data-down", down),
-    hide: () => spot.removeAttribute("data-on"),
+    /** Fades out, or goes at once. */
+    hide(now = false): void {
+      show(false);
+      if (now) spot.hidden = true;
+    },
     remove(): void {
+      show(false);
       style.remove();
       spot.remove();
     },
