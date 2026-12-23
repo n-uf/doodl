@@ -2,7 +2,7 @@
 
 - url: `/docs/drawing-json-format`
 - main keyword: save canvas drawing as json (also: export canvas json, canvas to json is not targeted: wrong job)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
 - title: Save a canvas drawing as JSON with doodl [40]
 - description: How doodl saves a canvas drawing as JSON: the DrawingState document field by field, serializeState and deserializeState, and a round trip. [138]
 - h1: Save a canvas drawing as JSON with doodl
@@ -201,4 +201,4 @@ pnpm add @n-uf/doodl@26.12.1
 - [Annotate a PDF in React](/docs/react-pdf-annotation)
 - [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
 
-updated: 2026-12-14
+updated: 2026-12-23
