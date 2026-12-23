@@ -204,7 +204,8 @@
 .dl .docs .dprow:hover .dx,.dl .docs .dx:focus-visible{opacity:1;background:rgba(255,255,255,.18)}
 .dl .docs .dprow:hover .tag{opacity:0}
 @media (pointer:coarse){.dl .docs .dx{opacity:.8}.dl .docs .dprow .tag{opacity:0}}
-.dl .msec{flex:1;min-height:0;display:flex;flex-direction:column}
+/* the basis: in a short window the shapes list keeps a share beside the text under the mark */
+.dl .msec{flex:1 1 84px;min-height:0;display:flex;flex-direction:column}
 .dl .mlist{overflow:auto;flex:1;min-height:0;margin:0 -4px;padding:0 4px}
 .dl .sh .sl{display:flex;align-items:center;gap:7px}
 .dl .sh .clr{font-size:12px;font-weight:500;color:rgba(255,255,255,.75);padding:3px 9px;border-radius:9px}
@@ -572,21 +573,50 @@
 /* Select, Marker and Eraser select the page's words (Safari reads only the prefixed property, the library sets the plain one) */
 .dl #memo:is([data-tool=select],[data-tool=text-highlight],[data-tool=text-unhighlight]) .memo-in{user-select:text!important;-webkit-user-select:text!important}
 .dl #memo[data-pass] canvas{pointer-events:none!important}
-/* the text under the selected shape, in the main area (selected-text.tsx): a frosted card at the bottom of the document */
-.dl .seltext{position:absolute;z-index:10;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100% - 190px));max-height:168px;display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-radius:18px;background:color-mix(in srgb,var(--card) 96%,transparent);color:var(--ink);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);box-shadow:0 14px 40px rgba(40,16,56,.26),inset 0 0 0 1px var(--glassline);animation:seltext-in .16s ease-out}
-@keyframes seltext-in{from{opacity:0;transform:translateX(-50%) translateY(6px)}}
-@media (prefers-reduced-motion:reduce){.dl .seltext{animation:none}}
-.dl .seltext .sth{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 10.5px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--soft2)}
-.dl .seltext .sth i{font-style:normal;letter-spacing:.04em;text-transform:none;font-weight:500;margin-left:6px;color:var(--mute)}
-.dl .seltext .sth button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font:600 11.5px var(--ui);letter-spacing:0;text-transform:none;color:var(--ink);background:var(--hover2)}
-.dl .seltext .sth button:hover{background:color-mix(in srgb,var(--pick) 16%,transparent)}
-.dl .seltext .sth button svg{width:13px;height:13px}
-.dl .seltext .stb{display:inline-flex;align-items:center;gap:6px}
-.dl .seltext .sth button.stx{width:24px;padding:0;justify-content:center;background:transparent;color:var(--mute)}
-.dl .seltext .sth button.stx:hover{background:var(--hover2);color:var(--ink)}
-.dl .seltext p{margin:0;overflow:auto;font:400 13.5px/1.5 var(--ui);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-@media (min-width:641px) and (max-height:620px){.dl .seltext{bottom:88px}}
-@media (max-width:640px){.dl .seltext{width:calc(100% - 20px);bottom:10px;max-height:34%}}
+/* ---- the text under the mark (mark-text-views.tsx): a section of the open sidebar, or a line over the document ---- */
+.dl{--ease:cubic-bezier(.2,.8,.2,1)}
+.dl .mt-stack{display:grid}
+.dl .mt-stack>*{grid-area:1/1;display:grid;place-items:center;transition:opacity .16s}
+.dl .mt-stack>.ok,.dl .mt-cp.done .mt-stack>.no{opacity:0}
+.dl .mt-cp.done .mt-stack>.ok{opacity:1}
+/* pressing them moves nothing (the other buttons of the studio give a little) */
+.dl button.mt-b:active:not(:disabled),.dl button.mt-cp:active:not(:disabled){transform:none}
+.dl .mt-bd p,.dl .mline-bx p{overflow-wrap:anywhere;transition:opacity .14s}
+.dl .swap .mt-bd p,.dl .swap .mline-bx p{opacity:0}
+/* the sidebar: above the links, as tall as its text up to 40% of the sidebar; a short window takes from it first */
+.dl .sbtext{flex:0 1 auto;display:flex;flex-direction:column;min-height:0;height:0;margin-top:-14px;overflow:hidden;opacity:0;visibility:hidden;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .2s,visibility 0s .3s}
+.dl .sbtext.on{height:min(calc(49px + var(--mt-h,0px)),calc(30px + 40%));margin-top:0;opacity:1;visibility:inherit;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .24s .06s,visibility 0s}
+.dl .sbtext .mt-hd{flex:none;height:24px;gap:6px;padding:0 0 0 6px;color:#fff;white-space:nowrap}
+.dl .sbtext .mt-hd>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dl .sbtext .mt-cp{flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;color:#fff}
+.dl .sbtext .mt-cp svg{width:14px;height:14px}
+.dl .sbtext .mt-bd{flex:1 1 0;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:9px 11px 10px;border-radius:11px;background:rgba(0,0,0,.24);color:#fff;font-size:12.5px;line-height:1.5;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.4) transparent}
+/* the min width keeps the text from re-wrapping word by word while the sidebar closes */
+.dl .sbtext .mt-bd p{min-width:calc(var(--sbw,288px) - 72px);user-select:text;-webkit-user-select:text}
+@media (max-width:900px){.dl .sbtext{display:none}}
+/* the floating line: bottom centre, clear of the tools dock and the status chip; it opens upwards */
+.dl .mline{position:absolute;z-index:8;top:0;bottom:14px;left:0;right:0;width:min(400px,calc(100% - 164px));margin:0 auto;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none}
+.dl .mline-bar{--tint:color-mix(in srgb,var(--pick) 58%,var(--ink));flex:none;display:flex;gap:2px;height:38px;max-height:45%;padding-right:4px;border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 6px 20px rgba(40,16,56,.2),inset 0 0 0 1px var(--line);opacity:0;visibility:hidden;translate:0 10px;transition:opacity .16s,translate .26s var(--ease),height .32s var(--ease),visibility 0s .2s}
+.dl .mline-bar.on{opacity:1;visibility:visible;translate:0 0;pointer-events:auto;transition:opacity .2s,translate .28s var(--ease),height .32s var(--ease),visibility 0s}
+.dl .mline-bar.on.up{height:min(calc(var(--mt-h,0px) + 20px),45%)}
+.dl .mline-bx{flex:1;min-width:0;overflow:hidden;padding:10px 0 10px 14px;border-radius:15px 0 0 15px;cursor:pointer;font-size:12.5px;line-height:18px}
+.dl .mline-bar.up .mline-bx{cursor:auto;user-select:text;-webkit-user-select:text;-webkit-mask-image:linear-gradient(#000 calc(100% - 10px),transparent);mask-image:linear-gradient(#000 calc(100% - 10px),transparent)}
+.dl .mline-bx.still{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.dl .mline-bx.clamp p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
+.dl .mt-pg{color:var(--soft2);font-variant-numeric:tabular-nums;margin-right:2px}
+.dl .mline-bar .mt-b{align-self:flex-end;flex:none;width:36px;height:38px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
+.dl .mline-bar .mt-b:hover{background:var(--hover)}
+.dl .mline-bar .mt-b svg{width:16px;height:16px}
+.dl .mline-cv svg{transition:rotate .3s var(--ease)}
+.dl .mline-bar.up .mline-cv svg{rotate:180deg}
+.dl .mline-bar :is(button,.mline-bx):focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+@media (min-width:641px){.dl .toast{bottom:calc(84px + var(--mt-lift,0px));transition:opacity .2s,transform .2s,bottom .32s var(--ease)}}
+/* a short window: the tools bar lies flat at the bottom, so the line stands above it */
+@media (min-width:641px) and (max-height:620px){
+.dl .mline{bottom:80px;width:min(400px,calc(100% - 24px))}
+.dl:has(.mline-bar.on) .toast{bottom:calc(128px + var(--mt-lift,0px))}
+}
+@media (min-width:641px) and (max-height:620px) and (pointer:coarse){.dl .mline{bottom:100px}.dl:has(.mline-bar.on) .toast{bottom:calc(148px + var(--mt-lift,0px))}}
 /* the sidebar's right edge is a drag handle on a wide screen (sidebar-grip.tsx sets --sbw on the studio root) */
 .dl .sbgrip{display:none}
 @media (min-width:901px){

@@ -10,17 +10,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
 import { DocHeader, MobileTop } from "./studio/doc-header";
+import { MarkLine } from "./studio/mark-text-views";
 import { MemoDoc } from "./studio/memo-doc";
 import { PdfBar } from "./studio/pdf-bar";
 import { PdfDoc } from "./studio/pdf-doc";
 import { SaveDialog } from "./studio/save-dialog";
-import { SelectedText } from "./studio/selected-text";
 import { Sidebar } from "./studio/sidebar";
 import { StatusChip } from "./studio/status-chip";
 import { StudioPanel } from "./studio/studio-panel";
 import { Toast } from "./studio/toast";
 import type { StudioApi } from "./studio/types";
 import { useFloatingLayout } from "./studio/use-floating-layout";
+import { useMarkText } from "./studio/use-mark-text";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
 
@@ -74,6 +75,9 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
   const { api, internal } = useStudioController();
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
+  // the text under the mark has one place at a time: the open sidebar, else a line over the document (phones: below)
+  const mark = useMarkText(api);
+  const sidebarOpen = !internal.isNarrow && !api.collapsed;
 
   const bar = <BottomPanel api={api} />;
 
@@ -93,7 +97,7 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
           same values, once it has read the prefs after hydration). */}
       <script dangerouslySetInnerHTML={{ __html: PREFS_SCRIPT }} />
       <div className="scrim" id="scrim" onClick={() => api.setDrawer(false)} />
-      <Sidebar api={api} />
+      <Sidebar api={api} mark={mark} markOn={mark.hasText && sidebarOpen} />
 
       <div className="main">
         <MobileTop api={api} />
@@ -114,7 +118,7 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
             style={api.flash ? { left: api.flash.x, top: api.flash.y, width: api.flash.w, height: api.flash.h } : undefined}
           />
           <PointerChip api={api} internal={internal} />
-          <SelectedText api={api} />
+          {!internal.isPhone && <MarkLine mark={mark} on={mark.hasText && !sidebarOpen} />}
           {!internal.isPhone && bar}
         </div>
         <div className="tray" id="tray">

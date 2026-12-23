@@ -2,9 +2,11 @@
 
 import { memo, useEffect, useMemo } from "react";
 import { Icon, Logo } from "./icons";
+import { SidebarText } from "./mark-text-views";
 import { ShapesExplorer } from "./shapes-explorer";
 import { SidebarGrip } from "./sidebar-grip";
 import { SPACES, type PanelTab, type StudioApi } from "./types";
+import type { MarkText } from "./use-mark-text";
 
 interface PageRailProps {
   pageCount: number;
@@ -66,7 +68,7 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
   );
 });
 
-export function Sidebar({ api }: { api: StudioApi }) {
+export function Sidebar({ api, mark, markOn }: { api: StudioApi; mark: MarkText; markOn: boolean }) {
   const isPdf = api.doc === "pdf";
   // the list of documents scrolls: keep the one in the viewer in sight
   useEffect(() => {
@@ -249,6 +251,8 @@ export function Sidebar({ api }: { api: StudioApi }) {
           <ShapesExplorer api={api} />
         </div>
       </div>
+
+      <SidebarText mark={mark} on={markOn} />
 
       <nav className="sblinks" aria-label="doodl links">
         <a href="/docs">Docs</a>
