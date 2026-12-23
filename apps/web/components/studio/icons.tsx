@@ -45,6 +45,8 @@ export type IconName =
   | "copy"
   | "check"
   | "textframe"
+  | "left"
+  | "rows"
   | "right"
   | "x"
   | "fit";
@@ -231,7 +233,15 @@ const ICONS: Record<IconName, (className?: string) => ReactElement> = {
       <path d="M8 9.5h8M8 14.5h5" />
     </>,
   ),
+  left: I(<path d="M15 6l-6 6 6 6" />),
   right: I(<path d="M9 6l6 6-6 6" />),
+  /** a list with its bullets */
+  rows: I(
+    <>
+      <path d="M9 7h11M9 12h11M9 17h11" />
+      <path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" strokeWidth={2.4} />
+    </>,
+  ),
   x: I(<path d="M7 7l10 10M17 7L7 17" />),
   fit: I(<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />),
 };

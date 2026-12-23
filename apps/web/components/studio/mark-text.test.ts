@@ -82,15 +82,16 @@ describe("the show text preference", () => {
 
 describe("the phone panel's text rows", () => {
   /** The panel as the studio drives it: the stored preference, and the open state that lives only while the line does. */
+  const withText = { hasMark: true, hasText: true };
   function panel(stored: string | null = null) {
     let raw = stored;
     let open = false;
-    const rows = () => phoneRows(true, readShowText(raw), open);
+    const rows = () => phoneRows(withText, readShowText(raw), open);
     return {
       rows,
       toggle: () => {
         raw = mergePrefs(raw, { showText: !readShowText(raw) });
-        open = keepOpen(open, rows().line);
+        open = keepOpen(open, readShowText(raw));
       },
       expand: () => {
         open = !open;
@@ -131,7 +132,15 @@ describe("the phone panel's text rows", () => {
     }
   });
 
-  it("has no line and a dimmed button when the mark has no text", () => {
-    expect(phoneRows(false, true, true)).toEqual({ line: false, full: false, toggle: false });
+  it("has no line and a dimmed button when the mark has no text and the panel is closed", () => {
+    expect(phoneRows({ hasMark: true, hasText: false }, true, false)).toEqual({ line: false, full: false, toggle: false });
+  });
+
+  it("stays open on a mark without text", () => {
+    expect(phoneRows({ hasMark: true, hasText: false }, true, true)).toEqual({ line: true, full: true, toggle: true });
+  });
+
+  it("closes with no mark left", () => {
+    expect(phoneRows({ hasMark: false, hasText: false }, true, true)).toEqual({ line: false, full: false, toggle: false });
   });
 });

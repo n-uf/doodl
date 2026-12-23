@@ -50,11 +50,16 @@ export function keepOpen(open: boolean, line: boolean): boolean {
 
 /**
  * The text rows of the phone's bottom panel: the line, the opened text above it, and whether the show / hide button can
- * be pressed. The button follows the mark alone, so a hidden line can always be shown again.
+ * be pressed. Closed, a mark without text has no line. Opened, the panel stays for any mark, so that stepping through
+ * them never gets stuck. The button follows the mark alone, so a hidden line can always be shown again.
  */
-export function phoneRows(hasText: boolean, showText: boolean, open: boolean): { line: boolean; full: boolean; toggle: boolean } {
-  const line = hasText && showText;
-  return { line, full: keepOpen(open, line), toggle: hasText };
+export function phoneRows(
+  { hasMark, hasText }: { hasMark: boolean; hasText: boolean },
+  showText: boolean,
+  open: boolean,
+): { line: boolean; full: boolean; toggle: boolean } {
+  const full = keepOpen(open, showText && hasMark);
+  return { line: full || (showText && hasText), full, toggle: full || hasText };
 }
 
 /** The stored studio preferences (raw JSON) as an object; anything unreadable counts as none. */

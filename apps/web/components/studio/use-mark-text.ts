@@ -6,9 +6,10 @@
  * all places agree on the mark, the text and the copy state.
  */
 
-import { extractShapeText } from "@n-uf/doodl";
+import { extractShapeText, getShapeBounds } from "@n-uf/doodl";
 import { getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { afterDelete, readingOrder } from "./mark-nav";
 import { cleanText, countWords, keepOpen, nextRecent, shownMark } from "./mark-text";
 import { useMediaQuery } from "./use-media-query";
 import type { ShapeEntry, StudioApi } from "./types";
@@ -19,10 +20,17 @@ const SWAP_MS = 140;
 const COPIED_MS = 1400;
 /** The opening and closing of the text; studio.css uses the same length. */
 const OPEN_MS = 340;
+/** How long a mark asked for is shown before it has been selected (its PDF page may still be drawing). */
+const GOING_MS = 2500;
 
 export interface MarkText {
+  /** The mark shown: the selected one, else the one just drawn, else none. */
+  id: string | null;
+  hasMark: boolean;
   /** There is text to show now. */
   hasText: boolean;
+  /** Every mark of the document, in reading order. */
+  order: string[];
   /** The text to draw: it trails a change by the crossfade, and stays while its box leaves. */
   text: string;
   /** The page of that text (PDF only). */
@@ -31,7 +39,31 @@ export interface MarkText {
   /** The old text is fading out before the new one. */
   swapping: boolean;
   copied: boolean;
+  canCopy: boolean;
   copy: () => void;
+  /** A mark asked for by `go` and not selected yet: whoever asked selects it. */
+  going: string | null;
+  go: (id: string) => void;
+  /** While true, the text stays on the marks: an empty one is shown as such, and a deleted one gives way to the next. */
+  setFollow: (v: boolean) => void;
+  /** The texts read so far, by mark id (a PDF page that is not drawn has none to read). */
+  known: Map<string, string>;
+}
+
+/** Reads the text of marks from the text layers on screen now. `loaded` is false for a PDF page that is not drawn. */
+export function markReader({ doc, textLayerSelector, textScale }: Pick<StudioApi, "doc" | "textLayerSelector" | "textScale">) {
+  const pages = doc === "pdf" ? getAnnotationTextLayersByPage(textLayerSelector) : null;
+  const memo = pages ? null : getAnnotationTextLayer(textLayerSelector);
+  return ({ shape, page }: ShapeEntry): { content: string; loaded: boolean } => {
+    const textLayer = pages ? (page !== undefined ? (pages.get(page) ?? null) : null) : memo;
+    let content = "";
+    try {
+      content = cleanText(extractShapeText(shape, { textLayer, scale: textScale })?.content);
+    } catch {
+      /* a shape the extractor cannot read has no text */
+    }
+    return { content, loaded: !pages || textLayer !== null || content !== "" };
+  };
 }
 
 export function useMarkText(api: StudioApi): MarkText {
@@ -64,24 +96,51 @@ export function useMarkText(api: StudioApi): MarkText {
     if (selectedId !== null) setRecent(null); // eslint-disable-line react-hooks/set-state-in-effect
   }, [selectedId]);
 
-  const target = shownMark(selected, recent);
+  const order = useMemo(
+    () =>
+      readingOrder(
+        entries.map(({ shape, page }) => {
+          const { x, y } = getShapeBounds(shape);
+          return { id: shape.id, page, x, y };
+        }),
+      ),
+    [entries],
+  );
 
-  const content = useMemo(() => {
+  const [going, setGoing] = useState<string | null>(null);
+  const target = (going !== null ? entries.find((e) => e.shape.id === going) : undefined) ?? shownMark(selected, recent);
+  const id = target?.shape.id ?? null;
+  useEffect(() => {
+    if (going === null) return;
+    const t = setTimeout(() => setGoing(null), going === selectedId ? 0 : GOING_MS);
+    return () => clearTimeout(t);
+  }, [going, selectedId]);
+
+  // the mark shown last, and the order it stood in: what follows it if it goes away (decided while rendering, so that
+  // there is no frame without a mark)
+  const [follow, setFollow] = useState(false);
+  const [last, setLast] = useState<{ id: string | null; order: string[] }>({ id: null, order });
+  if (follow && last.id !== null && !order.includes(last.id)) {
+    const next = afterDelete(last.order, last.id, (other) => order.includes(other));
+    setLast({ id: next, order });
+    if (next !== null) setGoing(next);
+  } else if (last.id !== id || last.order !== order) setLast({ id, order });
+
+  const [known] = useState(() => new Map<string, string>());
+  const read = useMemo(() => {
     void textVersion;
-    if (!target || typeof document === "undefined") return "";
-    const textLayer =
-      doc === "pdf"
-        ? target.page !== undefined
-          ? (getAnnotationTextLayersByPage(textLayerSelector).get(target.page) ?? null)
-          : null
-        : getAnnotationTextLayer(textLayerSelector);
-    try {
-      return cleanText(extractShapeText(target.shape, { textLayer, scale: textScale })?.content);
-    } catch {
-      return "";
+    if (!target || typeof document === "undefined") return { content: "", loaded: true };
+    const now = markReader({ doc, textLayerSelector, textScale })(target);
+    if (now.loaded) {
+      known.set(target.shape.id, now.content);
+      return now;
     }
-  }, [target, doc, textVersion, textScale, textLayerSelector]);
-  const page = content ? target?.page : undefined;
+    return { content: known.get(target.shape.id) ?? "", loaded: known.has(target.shape.id) };
+  }, [target, doc, textVersion, textScale, textLayerSelector, known]);
+  const content = read.content;
+  const pending = !read.loaded; // its page is being drawn: what is on screen stays until it can be read
+  const held = follow && target !== null;
+  const page = content || held ? target?.page : undefined;
 
   // what is drawn: a new text crossfades from the one on screen, the first one is there at once
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -101,8 +160,9 @@ export function useMarkText(api: StudioApi): MarkText {
     setDrawn(next);
   }, []);
   useLayoutEffect(() => {
+    if (pending) return;
     latest.current = { text: content, page };
-    if (!content) {
+    if (!content && !held) {
       present.current = false;
       stopSwap(); // eslint-disable-line react-hooks/set-state-in-effect -- the old text stays in its box while that leaves
       return;
@@ -121,7 +181,7 @@ export function useMarkText(api: StudioApi): MarkText {
       draw(latest.current);
       setSwapping(false);
     }, SWAP_MS);
-  }, [content, page, reduced, stopSwap, draw]);
+  }, [content, page, held, pending, reduced, stopSwap, draw]);
   useEffect(() => stopSwap, [stopSwap]);
 
   const [copied, setCopied] = useState(false);
@@ -146,7 +206,23 @@ export function useMarkText(api: StudioApi): MarkText {
     else toast("Could not copy");
   };
 
-  return { hasText: content !== "", text: drawn.text, page: drawn.page, words: countWords(drawn.text), swapping, copied, copy };
+  return {
+    id,
+    hasMark: target !== null,
+    hasText: pending ? drawn.text !== "" : content !== "",
+    order,
+    text: drawn.text,
+    page: drawn.page,
+    words: countWords(drawn.text),
+    swapping,
+    copied,
+    canCopy: content !== "",
+    copy,
+    going,
+    go: setGoing,
+    setFollow,
+    known,
+  };
 }
 
 /**
@@ -156,6 +232,8 @@ export function useMarkText(api: StudioApi): MarkText {
 export function useExpand(
   active: boolean,
   button: RefObject<HTMLButtonElement | null>,
+  /** `first` takes an Escape for something inside the opened part; `inside` is where focus counts as in it. */
+  { first, inside }: { first?: () => boolean; inside?: RefObject<HTMLElement | null> } = {},
 ): { up: boolean; moving: boolean; toggle: () => void } {
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -176,9 +254,12 @@ export function useExpand(
   }, [up]);
 
   useEscape(up, () => {
+    if (first?.()) return;
     // focus in the text that is about to close goes to the button that opened it
     const controlled = button.current?.getAttribute("aria-controls");
-    if (controlled && document.getElementById(controlled)?.contains(document.activeElement)) button.current?.focus({ preventScroll: true });
+    const focused = document.activeElement;
+    if ((controlled && document.getElementById(controlled)?.contains(focused)) || inside?.current?.contains(focused))
+      button.current?.focus({ preventScroll: true });
     setOpen(false);
   });
 
