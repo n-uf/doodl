@@ -9,14 +9,19 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playw
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createNotesDocument, serializeNotes } from "../format";
 import type { Note } from "../format";
+import { encodeLink } from "../share";
 
+interface Host {
+  setButton(button: object | undefined): void;
+  setMenu(items: object[]): void;
+}
 interface Handle {
   state: string;
   getDocument(): { notes: Array<{ comment: string }> };
   importNotes(text: string): { ok: boolean; added: number };
-  use(addon: { name: string; setup(host: { setButton(button: object): void }): void }): void;
+  use(addon: { name: string; setup(host: Host): void }): void;
 }
-type W = Window & { overlay?: Handle; __ran?: string[] };
+type W = Window & { overlay?: Handle; __ran?: string[]; __hosts?: Record<string, Host> };
 
 let tryout: { url: string; close(): Promise<void> };
 let browser: Browser;
@@ -38,7 +43,7 @@ afterAll(async () => {
 const STANDING = { corner: "bottom-right", dx: 16, dy: 16, up: true };
 
 /** The page with two add-ons' buttons in the bar, as the demo has them. */
-async function open(options: BrowserContextOptions, settings: object = {}): Promise<{ page: Page; errors: string[] }> {
+async function open(options: BrowserContextOptions, settings: object = {}, hash = ""): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext(options);
   contexts.push(context);
   await context.addInitScript((stored) => localStorage.setItem("doodl-notes:settings", stored), JSON.stringify({ hint: true, ...settings }));
@@ -46,14 +51,22 @@ async function open(options: BrowserContextOptions, settings: object = {}): Prom
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-  await page.goto(tryout.url);
+  await page.goto(tryout.url + hash);
   await page.waitForFunction(() => (window as W).overlay !== undefined);
   await page.evaluate(() => {
     const w = window as W;
     w.__ran = [];
-    for (const button of [{ label: "Use on another site", icon: "globe" }, { label: "Work on these notes together, live", text: "Live" }]) {
-      w.overlay!.use({ name: button.text ?? "anywhere", setup: (host) => host.setButton({ ...button, run: () => w.__ran!.push(button.label) }) });
-    }
+    w.__hosts = {};
+    const add = (name: string, button: { label: string; icon?: string; text?: string }) =>
+      w.overlay!.use({
+        name,
+        setup(host) {
+          w.__hosts![name] = host;
+          host.setButton({ ...button, run: () => w.__ran!.push(button.label) });
+        },
+      });
+    add("anywhere", { label: "Use on another site", icon: "globe" });
+    add("live", { label: "Work on these notes together, live", text: "Live" });
   });
   await settled(page);
   return { page, errors };
@@ -65,15 +78,16 @@ async function settled(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-/** A file of `count` notes, the first ones the same in every file. */
-function fileOf(count: number): string {
+/** A file of `count` notes on the page's header (or on what `selector` finds), the first ones the same in every file. */
+function fileOf(count: number, selector = "header.site"): string {
   const notes = Array.from({ length: count }, (_, at) => ({
     id: `note-${at}`,
     kind: "drawing",
     comment: `Remark ${at + 1}`,
     createdAt: "2026-12-04T10:00:00.000Z",
     viewport: { width: 1440, height: 900, dpr: 1, scrollY: 0 },
-    target: { selectors: [{ type: "CssSelector", value: "header.site" }], fingerprint: "t:000000", box: { x: 0, y: 0, width: 1440, height: 100 }, element: { tag: "header" } },
+    mode: "document",
+    target: { selectors: [{ type: "CssSelector", value: selector }], fingerprint: "t:000000", box: { x: 0, y: 0, width: 1440, height: 100 }, element: { tag: "header" } },
     shapes: [{ id: `shape-${at}`, type: "rect", x: 10 + at * 5, y: 10, width: 40, height: 30, style: { fill: "none", stroke: "#e5484d", strokeWidth: 3, strokeOpacity: 1, blendMode: "normal" } }],
   }));
   return serializeNotes({ ...createNotesDocument({ url: "https://example.com/", exportedAt: "2026-12-04T10:00:00.000Z" }), notes: notes as unknown as Note[] });
@@ -105,7 +119,7 @@ function same(now: Array<[string, Box]>, before: Array<[string, Box]>, when: str
   now.forEach(([name, box], at) => box.forEach((value, side) => expect(Math.abs(value - before[at]![1][side]!), `${name}, ${["x", "y", "width", "height"][side]}, ${when}`).toBeLessThanOrEqual(0.5)));
 }
 
-const WIDE = ["bar", "grip", "launcher", "undo", "redo", "notes-list", "show-text", "share", "handoff", "anywhere", "Live", "copy"];
+const WIDE = ["bar", "grip", "launcher", "undo", "redo", "notes-list", "show-text", "share", "handoff", "anywhere", "live", "copy"];
 const NARROW = ["bar", "grip", "launcher", "notes-list", "show-text", "handoff", "copy"];
 
 describe("every control keeps its place with no notes, one and twelve", () => {
@@ -145,6 +159,29 @@ describe("every control keeps its place with no notes, one and twelve", () => {
   }
 });
 
+it("keeps the same places with more notes than the badge can count, with a note that is not found, and with shared notes only", async () => {
+  const { page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+  const empty = await boxes(page);
+  await have(page, 120);
+  expect(await page.locator(".dock .count").textContent()).toBe("99+");
+  same(await boxes(page), empty, "with 120");
+
+  const other = await open({ viewport: { width: 1440, height: 900 } });
+  expect(await other.page.evaluate((text) => (window as W).overlay!.importNotes(text), fileOf(1, "#not-on-this-page"))).toMatchObject({ ok: true });
+  await other.page.locator(".dock .warn").waitFor();
+  expect(await other.page.locator(".dock .notes-list").getAttribute("aria-label")).toBe("1 note, 1 not found");
+  same(await boxes(other.page), empty, "with a note not found");
+
+  const shared = await open({ viewport: { width: 1440, height: 900 } }, {}, `#doodl=${await encodeLink(fileOf(2))}`);
+  await shared.page.locator(".bar").waitFor();
+  await expect.poll(() => shared.page.locator(".dock .notes-list").getAttribute("aria-label")).toBe("2 notes");
+  await settled(shared.page);
+  same(await boxes(shared.page), empty, "with shared notes");
+  expect(await shared.page.locator(".dock .show-text").getAttribute("aria-disabled")).toBe("false");
+  expect(await shared.page.locator(".dock .copy").getAttribute("aria-label")).toBe("Copy for agent: no notes of your own yet");
+  expect([...errors, ...other.errors, ...shared.errors]).toEqual([]);
+});
+
 const OFF = [
   [".notes-list", "Notes on this page: no notes yet"],
   [".show-text", "Show note text: no notes yet"],
@@ -169,7 +206,7 @@ describe("a control that needs a note", () => {
       expect(await button.evaluate((element) => (element as HTMLButtonElement).disabled)).toBe(false);
     }
     // The add-ons' buttons and the menu need none.
-    for (const selector of [".handoff", ".launcher", "[data-addon=anywhere]", "[data-addon=Live]"]) expect(await page.locator(`.dock ${selector}`).getAttribute("aria-disabled"), selector).toBeNull();
+    for (const selector of [".handoff", ".launcher", "[data-addon=anywhere]", "[data-addon=live]"]) expect(await page.locator(`.dock ${selector}`).getAttribute("aria-disabled"), selector).toBeNull();
 
     await page.locator(".dock .launcher").focus();
     const stops: Array<string | null> = [];
@@ -212,12 +249,113 @@ describe("a control that needs a note", () => {
     expect(errors).toEqual([]);
   });
 
+  it("tells a screen reader, too, and takes the words away as soon as they are not true or the bar is another one", async () => {
+    const { page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+    const tip = page.locator(".tip");
+    const press = () => page.locator(".dock .copy").click({ force: true });
+    await press();
+    expect(await tip.textContent()).toBe(OFF[3][1]);
+    expect(await page.locator('.sr[role="status"]').textContent()).toBe(OFF[3][1]);
+
+    // Folded to a strip.
+    await page.locator(".dock .handoff").click();
+    await page.locator(".menu .minimize").click();
+    expect(await tip.isVisible()).toBe(false);
+    await page.locator(".dock .strip").click();
+    await settled(page);
+    expect(await tip.isVisible()).toBe(false);
+
+    // Adding starts: what to do is said, not the old words, and they do not come back after it.
+    await press();
+    expect(await tip.isVisible()).toBe(true);
+    await page.keyboard.press("Alt+Shift+D");
+    await page.waitForFunction(() => (window as W).overlay!.state === "drawing");
+    expect(await tip.textContent()).toMatch(/^Draw around what should change/);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (window as W).overlay!.state === "idle");
+    await settled(page);
+    expect(await tip.isVisible()).toBe(false);
+
+    // Notes come.
+    await press();
+    expect(await tip.isVisible()).toBe(true);
+    await have(page, 1);
+    expect(await tip.isVisible()).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("looks off when the note text was left on, and the same with the mouse on it", async () => {
+    const { page, errors } = await open({ viewport: { width: 1440, height: 900 } }, { text: true });
+    const look = (selector: string) =>
+      page.locator(selector).evaluate((button) => {
+        const { opacity, color, backgroundColor } = getComputedStyle(button);
+        return [opacity, color, backgroundColor];
+      });
+    const text = page.locator(".dock .show-text");
+    expect(await text.getAttribute("aria-pressed")).toBe("true");
+    const off = await look(".dock .idle .undo");
+    expect(await look(".dock .show-text")).toEqual(off);
+    await text.hover({ force: true });
+    expect(await look(".dock .show-text")).toEqual(off);
+    await page.mouse.move(5, 5);
+    // With a note it is on, and tinted.
+    await have(page, 1);
+    const on = await look(".dock .show-text");
+    expect(on[0]).toBe("1");
+    expect(on[2]).not.toBe(off[2]);
+    expect(errors).toEqual([]);
+  });
+
+  it("closes the list it opened when the last note was deleted there, and is off then", async () => {
+    const { page, errors } = await open({ viewport: { width: 1440, height: 900 } });
+    await have(page, 1);
+    const button = page.locator(".dock .notes-list");
+    await button.click();
+    await page.locator(".list .trash").click();
+    await page.waitForFunction(() => (window as W).overlay!.getDocument().notes.length === 0);
+    expect(await page.locator(".list").isVisible()).toBe(true);
+    expect(await button.getAttribute("aria-disabled")).toBe("false");
+    await button.click();
+    expect(await page.locator(".list").count()).toBe(0);
+    expect(await button.getAttribute("aria-label")).toBe(OFF[0][1]);
+    expect(errors).toEqual([]);
+  });
+
   it("fades between off and on, and not when reduced motion is asked for", async () => {
     for (const [reducedMotion, seconds] of [["no-preference", "0.15s"], ["reduce", "0s"]] as const) {
       const { page } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion });
       expect(await page.locator(".dock .show-text").evaluate((button) => getComputedStyle(button).transitionDuration), reducedMotion).toBe(seconds);
     }
   });
+});
+
+it("belongs to the window's edge it was dropped nearer to, however wide it is: at the left it is at the left in the next window", async () => {
+  const { page, errors } = await open({ viewport: { width: 1024, height: 768 } });
+  const at = async () => (await boxes(page))[0]![1];
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!).dock as { corner: string; dx: number });
+  for (const [left, edge] of [[210, "left"], [340, "right"]] as const) {
+    const [x, , width] = await at();
+    const grip = (await page.locator(".dock .grip").boundingBox())!;
+    const [px, py] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+    await page.mouse.move(px, py);
+    await page.mouse.down();
+    await page.mouse.move(px + left - x, 400, { steps: 10 });
+    await page.mouse.up();
+    await settled(page);
+    const dropped = await at();
+    expect(Math.abs(dropped[0] - left)).toBeLessThanOrEqual(2);
+    // Which gap is the smaller one is what decides.
+    expect(left < 1024 - left - width, "nearer to the left").toBe(edge === "left");
+    expect((await stored()).corner).toBe(`bottom-${edge}`);
+    const gap = edge === "left" ? dropped[0] : 1024 - dropped[0] - dropped[2];
+    await page.setViewportSize({ width: 1440, height: 768 });
+    await settled(page);
+    const wide = await at();
+    expect(Math.abs((edge === "left" ? wide[0] : 1440 - wide[0] - wide[2]) - gap)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await settled(page);
+  }
+  expect(errors).toEqual([]);
 });
 
 it("in a narrow window the menu begins with what the bar has no room for, and each does its work from there", async () => {
@@ -229,6 +367,9 @@ it("in a narrow window the menu begins with what the bar has no room for, and ea
   await menu();
   expect(await names()).toEqual(["Undo", "Redo", "Copy share link: no notes of your own yet", "Use on another site", "Work on these notes together, live"]);
   expect(await fromBar().evaluateAll((items) => items.map((item) => item.getAttribute("aria-disabled")))).toEqual(["true", "true", "true", null, null]);
+  // One that is off does nothing there either.
+  await fromBar().nth(2).click({ force: true });
+  expect(await page.locator(".menu").count()).toBe(1);
   await fromBar().nth(4).click();
   expect(await page.evaluate(() => (window as W).__ran)).toEqual(["Work on these notes together, live"]);
   expect(await page.locator(".menu").count()).toBe(0);
@@ -262,4 +403,59 @@ it("in a narrow window the menu begins with what the bar has no room for, and ea
   await menu();
   expect(await fromBar().count()).toBe(0);
   expect(errors).toEqual([]);
+});
+
+it("in a narrow window the menu has the add-ons' own items too, and the arrow keys go through every one", async () => {
+  const { page, errors } = await open({ viewport: { width: 390, height: 844 } });
+  await page.evaluate(() => (window as W).__hosts!.anywhere!.setMenu([{ label: "Far away", run: () => (window as W).__ran!.push("Far away") }]));
+  await page.locator(".dock .handoff").click();
+  const item = page.locator(".menu .addon");
+  expect(await item.isVisible()).toBe(true);
+  const count = await page.locator(".menu .item").count();
+  const focus = () => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.textContent ?? null);
+  const seen: Array<string | null> = [await focus()];
+  for (let i = 1; i < count; i++) {
+    await page.keyboard.press("ArrowDown");
+    seen.push(await focus());
+  }
+  expect(seen).toEqual(await page.locator(".menu .item").allTextContents());
+  await item.click();
+  expect(await page.evaluate(() => (window as W).__ran)).toEqual(["Far away"]);
+  expect(errors).toEqual([]);
+});
+
+describe("a button with the focus that goes into the narrow bar's menu", () => {
+  const focused = (page: Page) => page.evaluate(() => document.querySelector("doodl-notes")!.shadowRoot!.activeElement?.className ?? null);
+
+  for (const control of [".idle .undo", ".share", "[data-addon=live]"]) {
+    it(`hands it to the menu's button when the window gets narrow (${control})`, async () => {
+      const { page, errors } = await open({ viewport: { width: 900, height: 800 } });
+      await page.locator(`.dock ${control}`).focus();
+      await page.setViewportSize({ width: 390, height: 800 });
+      await expect.poll(() => focused(page)).toBe("quiet handoff");
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it("hands it over when its add-on is not on any more, and leaves the focus of the page alone", async () => {
+    const { page, errors } = await open({ viewport: { width: 390, height: 800 } });
+    const live = (on: boolean) => page.evaluate((now) => (window as W).__hosts!.live!.setButton({ label: "Live session", text: "Live", on: now, run() {} }), on);
+    await live(true);
+    await page.locator(".dock [data-addon=live]").focus();
+    await live(false);
+    await expect.poll(() => focused(page)).toBe("quiet handoff");
+
+    // The focus is in the page: it stays there.
+    await live(true);
+    await page.locator(".dock [data-addon=live]").focus();
+    await page.evaluate(() => {
+      const field = document.body.appendChild(document.createElement("input"));
+      field.id = "own-field";
+      field.focus();
+    });
+    await live(false);
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe("own-field");
+    expect(errors).toEqual([]);
+  });
 });
