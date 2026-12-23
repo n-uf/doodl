@@ -33,20 +33,27 @@
 /* ── toolbar ── */
 .ds-demo .ds-demo-bar {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 5px;
+  min-width: 0;
   min-height: 48px;
   border-radius: 24px;
   background: var(--glass, rgba(255, 255, 255, 0.78));
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   box-shadow: 0 6px 20px rgba(40, 16, 56, 0.1), inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
+}
+/* the tools in the bar: they scroll when they do not fit, and fade at the edge they go on at (ds-fade, site.css) */
+.ds-demo .ds-demo-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 5px;
+  border-radius: 24px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
-.ds-demo .ds-demo-bar::-webkit-scrollbar {
+.ds-demo .ds-demo-tools::-webkit-scrollbar {
   display: none;
 }
 .ds-demo .ds-demo-btn {
@@ -99,13 +106,28 @@
   margin: 0 4px;
   background: var(--line2, rgba(28, 26, 30, 0.2));
 }
+/* a narrow box: the nine buttons of the PDF demo fit from a 360px page up */
 @container ds-lazy (max-width: 420px) {
+  .ds-demo .ds-demo-tools {
+    gap: 0;
+  }
   .ds-demo .ds-demo-btn {
-    width: 34px;
-    height: 34px;
+    flex: 0 1 36px;
+    min-width: 30px;
   }
   .ds-demo .ds-demo-sep {
     margin: 0 2px;
+  }
+}
+/* under a finger every tool is 40px wide and high; the row then scrolls where it must */
+@media (pointer: coarse) {
+  .ds-demo .ds-demo-tools {
+    padding: 4px;
+  }
+  .ds-demo .ds-demo-btn {
+    flex: none;
+    width: 40px;
+    height: 40px;
   }
 }
 
