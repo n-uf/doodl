@@ -1433,9 +1433,16 @@
   }
 }
 
-/* on paper nothing scrolls: no soft edges, nothing pinned, nothing cut off. Tables and code take the width there is */
+/* on paper there is only the text, and nothing scrolls: no menu, no soft edges, nothing pinned, nothing cut off. Tables and
+   code take the width there is */
 @media print {
+  .ds .ds-nav,
+  .ds .ds-top,
+  .ds .ds-scrim {
+    display: none;
+  }
   .dl.ds.app {
+    display: block;
     height: auto;
     min-height: 0;
     overflow: visible;
@@ -1444,8 +1451,6 @@
     height: auto;
     overflow: visible;
   }
-  .ds .ds-nav,
-  .ds .ds-top,
   .ds .ds-art > .ds-toc-side,
   .ds .ds-table :is(th, td):first-child {
     position: static;
