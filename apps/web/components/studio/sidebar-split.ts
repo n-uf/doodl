@@ -33,6 +33,14 @@ export interface SplitInput {
 export const roomForText = (room: number, listMin: number): boolean => room >= listMin + textHeight(3);
 
 /**
+ * What the sidebar says of its place for the text: there is one, or there is none, or nothing (null: the last answer
+ * stands) while it is shut or not laid out yet. `head` is the height of the Shapes heading, which has one as soon as the
+ * sidebar is laid out: the room may be 0 px then, under a PDF's documents and pages, and that is an answer.
+ */
+export const placeForText = ({ open, head, room, listMin }: { open: boolean; head: number; room: number; listMin: number }): boolean | null =>
+  open && head > 0 ? roomForText(room, listMin) : null;
+
+/**
  * Both in full when they fit. Else the list comes first: the text gets what the list leaves, but at least its heading
  * and a third of the room (5 to 10 lines), and the list keeps three rows. Expanded, the text may take two thirds.
  * Without room for the text (`roomForText`) the list takes it all; the floating line shows the text then.

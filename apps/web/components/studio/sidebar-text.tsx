@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "./icons";
 import { CopyButton, cx, TITLE } from "./mark-text-views";
-import { revealScroll, roomForText, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
+import { placeForText, revealScroll, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
 import { useEscape, type MarkText } from "./use-mark-text";
 import { useMediaQuery } from "./use-media-query";
 
@@ -25,7 +25,7 @@ const XTEXT_MARGIN = 10;
 interface Sizes {
   /** the box of both sections */
   box: number;
-  /** the Shapes heading with its margin */
+  /** the Shapes heading with its margin; 0 while it is not laid out */
   head: number;
   /** the Shapes section with its whole list, and with three rows */
   list: number;
@@ -41,7 +41,8 @@ function readSizes(box: HTMLElement): Sizes {
   const content = box.querySelector<HTMLElement>(".mlist-in");
   const words = box.querySelector<HTMLElement>(".sbtext p");
   if (!heading || !content || !words) return NONE;
-  const head = heading.getBoundingClientRect().height + parseFloat(getComputedStyle(heading).marginBottom);
+  const headed = heading.getBoundingClientRect().height;
+  const head = headed && headed + parseFloat(getComputedStyle(heading).marginBottom);
   const inner = content.getBoundingClientRect();
   const rows = content.querySelectorAll<HTMLElement>(".xr");
   const third = rows[Math.min(3, rows.length) - 1];
@@ -168,12 +169,10 @@ export function SidebarSplit({
   const sizes = useSizes(box);
 
   const share = { room: sizes.box - GAP, list: sizes.list, listMin: sizes.listMin, text: sizes.text };
-  const fits = roomForText(share.room, share.listMin);
-  const measured = sizes.box > 0;
+  const place = placeForText({ open, head: sizes.head, room: share.room, listMin: share.listMin });
   useLayoutEffect(() => {
-    // while the sidebar is shut its sizes say nothing: the last answer stands
-    if (open && measured) onRoom(fits);
-  }, [open, measured, fits, onRoom]);
+    if (place !== null) onRoom(place);
+  }, [place, onRoom]);
   const normal = splitSidebar(share).text;
   const wide = splitSidebar({ ...share, expanded: true }).text;
   const on = open && mark.hasText;

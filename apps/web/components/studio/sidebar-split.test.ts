@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { revealScroll, roomForText, splitSidebar, textHeight } from "./sidebar-split";
+import { placeForText, revealScroll, roomForText, splitSidebar, textHeight } from "./sidebar-split";
 
 /*
  * Real heights of the sidebar (studio.css), 288px wide, shapes of one type:
@@ -44,6 +44,19 @@ describe("the Shapes list and the text share the sidebar", () => {
     [640, 10, 40, true, 0, 0],
   ])("window %i, %i shapes, %i lines, PDF %s: list %i, text %i", (windowHeight, rows, lines, pdf, wantList, wantText) => {
     expect(split(windowHeight, rows, lines, { pdf })).toEqual({ list: wantList, text: wantText });
+  });
+
+  it("says that there is no place for the text when it has no room at all, so the floating line shows it", () => {
+    const at = (windowHeight: number, pdf: boolean) => placeForText({ open: true, head: 28.8, room: room(windowHeight, pdf), listMin: listMin(1, pdf) });
+    expect(at(1070, true)).toBe(true);
+    // a PDF's documents and page rail leave nothing at 640 px and lower
+    expect(room(640, true)).toBeLessThan(0);
+    for (const windowHeight of [640, 600, 500]) expect(at(windowHeight, true)).toBe(false);
+  });
+
+  it("says nothing while it is shut, or before it is laid out", () => {
+    expect(placeForText({ open: false, head: 28.8, room: 500, listMin: 100 })).toBeNull();
+    expect(placeForText({ open: true, head: 0, room: 0, listMin: 0 })).toBeNull();
   });
 
   it("shows both in full when they fit, however long the text", () => {
