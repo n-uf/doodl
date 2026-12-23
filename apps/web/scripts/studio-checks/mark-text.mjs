@@ -224,18 +224,45 @@ async function phone({ browser, url, out, ok }, theme, width) {
   await context.close();
 }
 
-/** The home page's contents list counts its rows 01 to 09 in the accessibility tree. */
-async function contentsRow({ browser, url, ok }) {
+/**
+ * The home page's contents row counts 01 to 09. The numbers are CSS counter content, which the page's scripts and the
+ * accessibility names don't give, so the check proves the parts they come from: the row has a box and resets one
+ * counter, each of its nine links steps it once and prints it, and nothing between them resets it. A picture of the row
+ * goes into the output folder.
+ */
+async function contentsRow({ browser, url, out, ok }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(url, { waitUntil: "networkidle" });
-  const cdp = await page.context().newCDPSession(page);
-  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-  const rows = nodes
-    .filter((n) => n.role?.value === "link")
-    .map((n) => n.name?.value ?? "")
-    .filter((x) => /^0\d/.test(x.trim()))
-    .map((x) => x.trim().slice(0, 2));
-  ok("contents row counts 01 to 09", rows.join() === "01,02,03,04,05,06,07,08,09", rows.join(" "));
+  const row = await page.evaluate(() => {
+    const nav = document.querySelector(".ds-contents");
+    if (!nav) return null;
+    const style = (element, pseudo) => getComputedStyle(element, pseudo);
+    const links = [...nav.querySelectorAll("a")];
+    const between = [...nav.querySelectorAll("*")];
+    const box = nav.getBoundingClientRect();
+    return {
+      box: box.width > 0 && box.height > 0,
+      reset: style(nav).counterReset,
+      links: links.length,
+      steps: [...new Set(links.map((a) => style(a).counterIncrement))],
+      printed: links.every((a) => /counter\(ct, decimal-leading-zero\)/.test(style(a, "::before").content)),
+      otherResets: between.filter((e) => style(e).counterReset !== "none").map((e) => e.tagName),
+      otherSteps: between.filter((e) => e.tagName !== "A" && style(e).counterIncrement !== "none").map((e) => e.tagName),
+    };
+  });
+  if (row) await page.locator(".ds-contents").screenshot({ path: `${out}/contents-row.png` });
+  ok(
+    "contents row counts 01 to 09",
+    !!row &&
+      row.box &&
+      row.reset === "ct 0" &&
+      row.links === 9 &&
+      row.steps.join() === "ct 1" &&
+      row.printed &&
+      row.otherResets.length === 0 &&
+      row.otherSteps.length === 0,
+    JSON.stringify(row),
+  );
   await page.close();
 }
 
