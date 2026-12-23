@@ -1462,6 +1462,12 @@
   }
   .ds .ds-main {
     display: block;
+    box-shadow: none;
+  }
+  /* the paper has margins of its own */
+  .ds .ds-sheet {
+    padding: 0;
+    box-shadow: none;
   }
   .ds .ds-art > .ds-toc-side,
   .ds .ds-table :is(th, td):first-child {
@@ -1476,6 +1482,23 @@
   .ds .ds-table thead th:first-child {
     min-width: 0;
     white-space: normal;
+  }
+  /* small enough for eight columns on A4 and US Letter; a row stays on one page, and the head comes again on the next */
+  .ds .ds-table table {
+    font-size: 7.5pt;
+    line-height: 1.35;
+  }
+  .ds .ds-table th,
+  .ds .ds-table td {
+    padding: 5px;
+    overflow-wrap: break-word;
+  }
+  .ds .ds-table tr {
+    break-inside: avoid;
+  }
+  .ds .ds-table code {
+    padding-inline: 0;
+    overflow-wrap: anywhere;
   }
   .ds .ds-art .ds-nb-wide,
   .ds .ds-art .ds-table :is(th, td):first-child code:not(.ds-nb) {
