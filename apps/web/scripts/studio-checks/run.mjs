@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The studio's layout checks, against a running build of apps/web.
 //
-//   node apps/web/scripts/studio-checks/run.mjs [--failed-only] <base url> <output folder> [mark-text|split|nav|phone|landscape ...]
+//   node apps/web/scripts/studio-checks/run.mjs [--failed-only] <base url> <output folder> [mark-text|split|nav|phone|landscape|saved ...]
 //
 // Prints a PASS or FAIL line per assertion and a summary to stdout, exits 1 on any FAIL and 2 on a wrong command line.
 // Every picture goes to the output folder; with --failed-only a few of the failed checks do, and none when all passed
@@ -15,9 +15,10 @@ import markText from "./mark-text.mjs";
 import nav from "./nav.mjs";
 import phone from "./phone.mjs";
 import { album } from "./pictures.mjs";
+import saved from "./saved.mjs";
 import split from "./split.mjs";
 
-const CHECKS = { "mark-text": markText, split, nav, phone, landscape };
+const CHECKS = { "mark-text": markText, split, nav, phone, landscape, saved };
 
 const args = process.argv.slice(2);
 const failedOnly = args[0] === "--failed-only";
