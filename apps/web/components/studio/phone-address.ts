@@ -64,8 +64,12 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
   /** The number of steps when the view's own step was last reached. */
   let steps = history.length;
 
+  /** Where the view was last opened from: in WebKit a link followed in the framed page takes the mark off our step. */
+  let home = "/";
+
   const push = () => {
-    const mark: Mark = { home: location.pathname + location.search + location.hash, key: win.navigation?.currentEntry?.key, load };
+    home = location.pathname + location.search + location.hash;
+    const mark: Mark = { home, key: win.navigation?.currentEntry?.key, load };
     history.pushState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
     steps = history.length;
   };
@@ -107,7 +111,7 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
       wanted = false;
       if (leaving || !here()) return;
       const mark = markOf();
-      const replace = () => history.replaceState(null, "", mark?.home ?? "/");
+      const replace = () => history.replaceState(null, "", mark?.home ?? home);
       const mine = ++count;
       leaving = mine;
       const refused = () => {
