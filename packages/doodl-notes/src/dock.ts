@@ -401,7 +401,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const { width, height } = viewportSize(doc);
     // The column of panels is no taller than the room the bar leaves (the menu, which scrolls, takes the rest: a window
     // a few hundred px high does not cut its top row off).
-    const roomFor = (taken: number): string => px(Math.max(0, height - taken - SCREEN_MARGIN));
+    const roomFor = (gap: number): string => `calc(${px(height - gap - SCREEN_MARGIN)} - ${rise} - env(safe-area-inset-${top ? "bottom" : "top"}, 0px))`;
     if (upright) {
       // The panels: beside the bar on the side of the middle of the page, from the bar's own end (top or bottom) towards
       // the other end, and no wider than the window leaves room for.
@@ -409,7 +409,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       Object.assign(stack.style, {
         ...from(rise, beside),
         maxWidth: px(Math.max(0, width - beside - SCREEN_MARGIN)),
-        maxHeight: roomFor(shown.dy),
+        maxHeight: roomFor(0),
       });
     } else {
       // The panels: beside the bar on its inner side (above a bar at the bottom, below one at the top), lined up with its
@@ -420,7 +420,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       Object.assign(stack.style, {
         ...from(`calc(${rise} + ${px(gap)})`, edge),
         maxWidth: "",
-        maxHeight: roomFor(shown.dy + gap),
+        maxHeight: roomFor(gap),
       });
     }
     place.moved?.();
