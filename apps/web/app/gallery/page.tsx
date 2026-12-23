@@ -8,6 +8,12 @@ import React from "react";
 import Link from "next/link";
 import { useStudio } from "@/components/providers";
 import { GalleryCard } from "@/components/gallery-card";
+import { whyNot } from "@/lib/drawings";
+
+const PROBLEMS = {
+  damaged: "SOME SAVED DRAWINGS CAN’T BE READ. THEY ARE KEPT AS THEY ARE",
+  blocked: "THIS BROWSER DOES NOT LET THE SITE READ SAVED DRAWINGS",
+};
 
 export default function GalleryPage(): React.ReactElement {
   const { drawings, problem, deleteDrawing, openDrawing } = useStudio();
@@ -15,7 +21,7 @@ export default function GalleryPage(): React.ReactElement {
   const handleDelete = (id: string) => {
     if (confirm("Delete this drawing?")) {
       const result = deleteDrawing(id);
-      if (!result.ok && result.reason !== "deleted") alert("This drawing could not be deleted.");
+      if (!result.ok && result.reason !== "deleted") alert(`Not deleted: ${whyNot(result.reason)}`);
     }
   };
 
@@ -45,11 +51,12 @@ export default function GalleryPage(): React.ReactElement {
 
       {/* Content */}
       <main className="p-6">
-        {drawings.length === 0 ? (
+        {problem && <p className="mb-6 text-zinc-600 text-xs tracking-wider">{PROBLEMS[problem]}</p>}
+        {drawings.length === 0 && !problem ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="text-zinc-700 text-6xl mb-4">◇</div>
             <p className="text-zinc-600 text-xs tracking-wider">
-              {problem ? "THE SAVED DRAWINGS CAN’T BE READ" : "NO DRAWINGS YET"}
+              NO DRAWINGS YET
             </p>
             <Link
               href="/"
