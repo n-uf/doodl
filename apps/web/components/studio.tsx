@@ -101,8 +101,10 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
   const { api, internal } = useStudioController({ covered: phone.on });
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
+  const sideways = internal.isSideways;
+  const handheld = internal.isPhone || sideways;
   // the text under the mark has one place at a time: the open sidebar where it has room, else a line over the document;
-  // a phone has its own row in the bottom panel
+  // a phone has its own row in the bottom panel, or a line between the rails
   const mark = useMarkText(api);
   const sidebarOpen = !internal.isNarrow && !api.collapsed;
   const [sidebarRoom, setSidebarRoom] = useState(true);
@@ -135,8 +137,11 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       <Sidebar api={sidebarApi} mark={mark} open={sidebarOpen} onTextRoom={setSidebarRoom} />
 
       <div className="main">
-        <MobileTop api={api} />
+        {!sideways && <MobileTop api={api} />}
         <div className="card" id="card" ref={internal.cardRef}>
+          {/* a phone held sideways has the tools in a rail before the document and the actions in one after it, also for the
+              Tab key; studio.css has both in place from the first paint on */}
+          {sideways && bar}
           <SmallPhone view={phone} linkRef={smallPhone} />
           {/* after the small phone in the tab order, and above the document that stays mounted under it */}
           {phone.opened && (
@@ -160,13 +165,16 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
             style={api.flash ? { left: api.flash.x, top: api.flash.y, width: api.flash.w, height: api.flash.h } : undefined}
           />
           <PointerChip api={api} internal={internal} />
-          {!internal.isPhone && <MarkLine mark={mark} on={mark.hasText && !(sidebarOpen && sidebarRoom)} />}
-          {!internal.isPhone && bar}
+          {!handheld && <MarkLine mark={mark} on={mark.hasText && !(sidebarOpen && sidebarRoom)} />}
+          {!handheld && bar}
         </div>
         <div className="tray" id="tray">
           {/* the box grows upwards out of the tray's fixed height, so the document never resizes */}
-          <div className="tbox">{internal.isPhone && <PhonePanel api={api} mark={mark} styles={bar} tools={<ToolRow api={api} />} />}</div>
+          <div className="tbox">
+            {handheld && <PhonePanel api={api} mark={mark} sideways={sideways} styles={sideways ? null : bar} tools={<ToolRow api={api} />} />}
+          </div>
         </div>
+        {sideways && <MobileTop api={api} sideways />}
       </div>
 
       <StudioPanel api={api} />
