@@ -7,8 +7,9 @@ export function isApple(win: Window): boolean {
   return /Mac|iPhone|iPad/.test(win.navigator.platform);
 }
 
-/** A device with a finger and nothing finer (a phone, a tablet). A laptop with a touch screen has a mouse or a trackpad too, and is not one. */
-export const touchOnly = (win: Window): boolean => win.matchMedia?.("(hover: none) and (pointer: coarse)").matches === true;
+/** A device with a finger and nothing finer (a phone, a tablet). A laptop with a touch screen has a mouse or a trackpad too, and is not one. It changes when a tablet gets a mouse. */
+export const touchQuery = (win: Window): MediaQueryList | undefined => win.matchMedia?.("(hover: none) and (pointer: coarse)");
+export const touchOnly = (win: Window): boolean => touchQuery(win)?.matches === true;
 
 /** The window is phone-sized (the style sheet's narrow width), or the device has touch only: what is shown keeps to the little room there is. */
 export const smallScreen = (win: Window): boolean => touchOnly(win) || win.matchMedia?.("(max-width: 600px)").matches === true;
