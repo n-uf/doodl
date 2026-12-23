@@ -624,12 +624,12 @@ describe("the dock stands upright at a side edge", () => {
 
   it("the panels open from the bar's own end: a bar in the lower half has them grow upwards, one in the upper half downwards", async () => {
     const low = await open({ stored: { dock: { corner: "bottom-left", dx: 16, dy: 60, up: true } } });
-    await low.page.locator(".dock .more").click();
+    await low.page.locator(".dock .handoff").click();
     const lowMenu = await box(low.page, ".menu");
     const lowBar = await bar(low.page);
     near(lowMenu.bottom, lowBar.bottom, 2);
     const high = await open({ stored: { dock: { corner: "top-left", dx: 16, dy: 60, up: true } } });
-    await high.page.locator(".dock .more").click();
+    await high.page.locator(".dock .handoff").click();
     const highMenu = await box(high.page, ".menu");
     const highBar = await bar(high.page);
     near(highMenu.y, highBar.y, 2);
@@ -922,9 +922,9 @@ describe("the dock stands upright at a side edge", () => {
     expect(errors).toEqual([]);
   });
 
-  it("the idle bar at its default place, when the window narrows, wraps and its panels follow it at once (they are not left where the flat bar was)", async () => {
+  it("the idle bar at its default place, when the window narrows, keeps what fits and its panels follow it at once (they are not left where the wide bar was)", async () => {
     const { page, errors } = await open();
-    await page.locator(".dock .more").click();
+    await page.locator(".dock .handoff").click();
     await page.locator(".menu").waitFor();
     await page.setViewportSize({ width: 330, height: 700 });
     await page.waitForTimeout(100);
@@ -944,7 +944,7 @@ describe("the dock stands upright at a side edge", () => {
     expect(await form(page)).toMatchObject({ up: true });
     const b = await bar(page);
     expect(b.right).toBeLessThanOrEqual(vp.width - 8 + 0.5);
-    await page.locator(".dock .more").click();
+    await page.locator(".dock .handoff").click();
     const menu = await box(page, ".menu");
     expect(menu.right).toBeLessThanOrEqual(b.x);
     expect(menu.x).toBeGreaterThanOrEqual(0);
@@ -954,7 +954,7 @@ describe("the dock stands upright at a side edge", () => {
   // ── Minimized to a strip ──
   /** Fold the idle dock from its menu ("Minimize to a strip"). */
   async function minimize(page: Page): Promise<void> {
-    await page.locator(".dock .more:visible, .dock .handoff:visible").first().click();
+    await page.locator(".dock .handoff").click();
     await page.locator(".menu .minimize").click();
     await page.waitForSelector(".dock.min");
     await settled(page);

@@ -167,12 +167,21 @@ describe("Select, reshaping marks, undo and redo", () => {
       await page.keyboard.press(key);
       expect(await page.locator(`.dock [data-tool="${tool}"]`).getAttribute("aria-pressed"), key).toBe("true");
     }
-    // The idle bar: + then undo and redo, both greyed with nothing done.
+    // The idle bar: + then undo and redo, both greyed with nothing done, and the rest, which waits for a note.
     await page.keyboard.press("Escape");
     await waitState(page, "idle");
     expect(
       await page.locator(".dock .group:not([hidden]) button").evaluateAll((buttons) => buttons.filter((button) => (button as HTMLElement).checkVisibility()).map((button) => button.getAttribute("aria-label"))),
-    ).toEqual(["Add note", "Undo", "Redo", "More"]);
+    ).toEqual([
+      "Add note",
+      "Undo",
+      "Redo",
+      "Notes on this page: no notes yet",
+      "Show note text: no notes yet",
+      "Copy share link: no notes of your own yet",
+      "More",
+      "Copy for agent: no notes of your own yet",
+    ]);
     expect(await disabled(undo(page))).toBe(true);
     expect(await disabled(redo(page))).toBe(true);
     expect(errors).toEqual([]);
