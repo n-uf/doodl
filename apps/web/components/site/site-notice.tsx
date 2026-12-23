@@ -21,7 +21,7 @@ export function SiteNotice({ menu = false }: { menu?: boolean }): React.ReactEle
       {menu ? (
         <>
           <p>{flag}</p>
-          <p className="ds-notice-text">{text}</p>
+          <p>{text}</p>
         </>
       ) : (
         <p>
