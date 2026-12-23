@@ -269,7 +269,7 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
   );
   /** What does not fit beside the buttons wraps out of sight: first the page, then the count. */
   const wordCount = (
-    <span className="mwc">
+    <span className="mwc" key="words">
       <i />
       <span>{mark.text ? wordsLabel(mark.words) : "no text"}</span>
       {mark.page !== undefined && <span>&nbsp;· page {mark.page}</span>}
@@ -337,11 +337,19 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
           </button>
           {stepper(1)}
           <i className="msep" />
-          {/* closed the text itself, opened how long it is */}
+          {/* closed the text itself; opened how long it is, or how many marks are in the list */}
           <div className="mln">
             {textButton(up || !mark.hasMark, said)}
             <div className="mnav" inert={!up}>
-              {wordCount}
+              {list ? (
+                <span className="mwc" key="marks">
+                  <span>
+                    {total} {total === 1 ? "mark" : "marks"}
+                  </span>
+                </span>
+              ) : (
+                wordCount
+              )}
             </div>
           </div>
           {chevron}
