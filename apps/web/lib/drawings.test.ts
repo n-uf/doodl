@@ -2,11 +2,13 @@ import type { DrawShape } from "@n-uf/doodl";
 import { describe, expect, it } from "vitest";
 import {
   createDrawing,
+  DAMAGED_KEY,
   deleteDrawing,
   documentKey,
   DRAWINGS_KEY,
   fileFingerprint,
-  isOnWebDocument,
+  OLD_DRAWINGS_KEY,
+  readDrawing,
   readDrawings,
   renameDrawing,
   restoreDrawing,
@@ -19,36 +21,46 @@ const WEB: DrawingDocument = { kind: "web" };
 const GUIDE: DrawingDocument = { kind: "sample", id: "guide" };
 
 const rect = (id: string) => ({ id, type: "rect", x: 1, y: 2, width: 3, height: 4, style: {} }) as unknown as DrawShape;
-const marker = (text: string) =>
-  ({ id: "h", type: "text-highlight", rects: [{ x: 1, y: 2, width: 3, height: 4 }], text, style: {} }) as unknown as DrawShape;
-const old = (id: string, shapes = [rect(`${id}-1`)]) => ({ id, name: id.toUpperCase(), shapes, createdAt: 1, updatedAt: 5 });
+/** As the first studio stored it. */
+const old = (id: string) => ({ id, name: id.toUpperCase(), shapes: [rect(`${id}-1`)], createdAt: 1, updatedAt: 5 });
+const record = (id: string) => ({ ...old(id), version: 2, shapeVersion: 1, document: WEB, shapes: [{ shape: rect(`${id}-1`) }] });
 
-/** A browser's storage; `fail` makes its writes throw. */
-function browser(list?: unknown) {
+/** A browser's storage, with the drawings in the new store and in the old list; `fail` makes a write throw. */
+function browser(drawings?: unknown[] | string, oldList?: unknown[] | string) {
   const values = new Map<string, string>();
-  if (list !== undefined) values.set(DRAWINGS_KEY, typeof list === "string" ? list : JSON.stringify(list));
-  const state = { fail: null as string | null, writes: 0 };
+  const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+  if (drawings) values.set(DRAWINGS_KEY, text(typeof drawings === "string" ? drawings : { drawings }));
+  if (oldList) values.set(OLD_DRAWINGS_KEY, text(oldList));
+  const state = { fail: null as ((key: string) => string | null) | null, writes: [] as string[] };
   const storage: StudioStorage = {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => {
-      if (state.fail) throw new DOMException("no", state.fail);
-      state.writes++;
+      const error = state.fail?.(key);
+      if (error) throw new DOMException("no", error);
+      state.writes.push(key);
       values.set(key, value);
     },
     removeItem: (key) => void values.delete(key),
   };
-  return { get: () => storage, values, state, records: () => JSON.parse(values.get(DRAWINGS_KEY)!) };
+  return { get: () => storage, values, state, records: () => JSON.parse(values.get(DRAWINGS_KEY)!).drawings };
 }
+const ids = (b: ReturnType<typeof browser>) => readDrawings(b.get).drawings.map((d) => d.id);
 
 describe("a drawing keeps its document and pages", () => {
   it("on a PDF", () => {
     const b = browser();
     const shapes = [{ shape: rect("a"), page: 2 }, { shape: rect("b"), page: 5 }];
-    expect(createDrawing(b.get, { id: "x", name: "X", document: GUIDE, shapes }, 10)).toMatchObject({ ok: true, updatedAt: 10 });
-    expect(readDrawings(b.get)).toEqual({
-      drawings: [{ id: "x", name: "X", document: GUIDE, shapes, createdAt: 10, updatedAt: 10, unreadable: false }],
-      problem: null,
-    });
+    const drawing = { id: "x", name: "X", document: GUIDE, shapes, createdAt: 10, updatedAt: 10, unreadable: false };
+    expect(createDrawing(b.get, { id: "x", name: "X", document: GUIDE, shapes }, 10)).toEqual({ ok: true, drawing, damagedKept: false });
+    expect(readDrawings(b.get)).toEqual({ drawings: [drawing], problem: null });
+    expect(readDrawing(b.get, "x")).toEqual(drawing);
+  });
+
+  it("an update answers with the drawing as it is then stored", () => {
+    const b = browser([{ ...record("a"), kept: 1 }]);
+    const written = updateDrawing(b.get, "a", { document: WEB, shapes: [{ shape: rect("n") }] }, 5, 20);
+    expect(written).toEqual({ ok: true, drawing: readDrawing(b.get, "a") });
+    expect(b.records()[0]).toMatchObject({ createdAt: 1, updatedAt: 20, kept: 1 });
   });
 
   it("tells one PDF from another, and knows a renamed file again", () => {
@@ -58,30 +70,43 @@ describe("a drawing keeps its document and pages", () => {
   });
 });
 
-describe("old records", () => {
-  it("are read without a document, and reading writes nothing", () => {
-    const b = browser([old("a")]);
-    expect(readDrawings(b.get).drawings).toEqual([
+describe("the old list", () => {
+  it("is read without documents, before the new drawings", () => {
+    const b = browser([record("n")], [old("a")]);
+    expect(readDrawings(b.get).drawings[0]).toEqual(
       { id: "a", name: "A", document: null, shapes: [{ shape: rect("a-1") }], createdAt: 1, updatedAt: 5, unreadable: false },
-    ]);
-    expect(b.state.writes).toBe(0);
+    );
+    expect(ids(b)).toEqual(["a", "n"]);
+    expect(b.state.writes).toEqual([]);
   });
 
-  it("stay as they are while another drawing changes, and take the new form with their own first edit", () => {
-    const b = browser([old("a"), { ...old("b"), thumbnail: "t" }]);
-    updateDrawing(b.get, "b", { document: WEB, shapes: [{ shape: rect("n") }] }, 5, 20);
-    expect(b.records()[0]).toEqual(old("a"));
-    expect(b.records()[1]).toMatchObject({ version: 2, document: WEB, shapes: [{ shape: rect("n") }], createdAt: 1, updatedAt: 20, thumbnail: "t" });
+  it("is never written: a new name and a deletion are kept in the new store", () => {
+    const b = browser(undefined, [old("a"), old("b")]);
+    const before = b.values.get(OLD_DRAWINGS_KEY);
+    renameDrawing(b.get, "b", "New");
+    expect(readDrawing(b.get, "b")!.name).toBe("New");
+    const gone = deleteDrawing(b.get, "a");
+    createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] });
+    expect(ids(b)).toEqual(["b", "x"]);
+    expect([deleteDrawing(b.get, "a"), renameDrawing(b.get, "a", "z")]).toEqual(Array(2).fill({ ok: false, reason: "deleted" }));
+    if (gone.ok) restoreDrawing(b.get, gone.deleted);
+    expect(ids(b)).toEqual(["a", "b", "x"]);
+    expect(b.values.get(OLD_DRAWINGS_KEY)).toBe(before);
+    expect(new Set(b.state.writes)).toEqual(new Set([DRAWINGS_KEY]));
   });
 
-  it("are on the web document only when a long highlighted passage is in it", () => {
-    const page = "doodl is a React annotation library with a vanilla TypeScript core.\n  You draw shapes and highlight text.";
-    const on = (...shapes: DrawShape[]) => isOnWebDocument(shapes.map((shape) => ({ shape })), page);
-    expect(on(rect("a"), marker("React annotation library with a vanilla TypeScript core. You draw shapes"))).toBe(true);
-    expect(on(marker("doodl is a React annotation library with a vanilla"))).toBe(false); // the sample guide says it too
-    expect(on(marker("Meeting rooms stay open until Wednesday noon. After that, book rooms from the new floor plan."))).toBe(false);
-    expect(on(rect("a"))).toBe(false);
-    expect(on()).toBe(false);
+  it("rewritten by a tab of the first studio, it costs no new drawing and brings back no deleted one", () => {
+    const b = browser([record("n")], [old("a"), old("b")]);
+    deleteDrawing(b.get, "a");
+    b.values.set(OLD_DRAWINGS_KEY, JSON.stringify([old("a"), old("b"), old("c")]));
+    expect(ids(b)).toEqual(["b", "c", "n"]);
+  });
+
+  it("damaged, it is left alone and stops nothing", () => {
+    const b = browser([record("n")], "[{broken");
+    expect(readDrawings(b.get)).toMatchObject({ drawings: [{ id: "n" }], problem: "damaged" });
+    expect(createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] })).toMatchObject({ ok: true, damagedKept: false });
+    expect(b.state.writes).toEqual([DRAWINGS_KEY]);
   });
 });
 
@@ -89,7 +114,7 @@ describe("records this version cannot read", () => {
   const strange = [
     { id: "newer", name: "N", version: 3, shapes: [] },
     { id: "shape", name: "S", version: 2, shapeVersion: 99, document: WEB, shapes: [{ shape: rect("a") }] },
-    { id: "broken", name: "B", shapes: [{ id: "q", type: "rect" }] },
+    { id: "broken", name: "B", version: 2, document: WEB, shapes: [{ shape: { id: "q", type: "rect" } }] },
     { id: "pageless", name: "P", version: 2, document: GUIDE, shapes: [{ shape: rect("a") }] },
     { id: "flat", name: "F", version: 2, document: WEB, shapes: [rect("a")] },
   ];
@@ -110,14 +135,14 @@ describe("two tabs", () => {
     updateDrawing(b.get, "one", { document: WEB, shapes: [{ shape: rect("a") }] }, 1, 3);
     deleteDrawing(b.get, "two");
     createDrawing(b.get, { id: "three", name: "3", document: WEB, shapes: [] }, 4);
-    expect(readDrawings(b.get).drawings.map((d) => d.id)).toEqual(["one", "three"]);
+    expect(ids(b)).toEqual(["one", "three"]);
   });
 
   it("do not write over marks the other has changed since, or bring back what it deleted", () => {
-    const b = browser([old("a")]);
+    const b = browser([record("a")]);
     const mine = { document: WEB, shapes: [{ shape: rect("mine") }] };
     const theirs = updateDrawing(b.get, "a", { document: WEB, shapes: [{ shape: rect("theirs") }] }, 5, 5);
-    expect(theirs).toEqual({ ok: true, updatedAt: 6 }); // even within one millisecond
+    expect(theirs).toMatchObject({ ok: true, drawing: { updatedAt: 6 } }); // even within one millisecond
     expect(updateDrawing(b.get, "a", mine, 5)).toEqual({ ok: false, reason: "changed" });
     expect(readDrawings(b.get).drawings[0]!.shapes[0]!.shape.id).toBe("theirs");
     deleteDrawing(b.get, "a");
@@ -126,11 +151,10 @@ describe("two tabs", () => {
   });
 
   it("a rename in one does not stop the other's edits", () => {
-    const b = browser([old("a")]);
+    const b = browser([record("a")]);
     expect(renameDrawing(b.get, "a", "New")).toEqual({ ok: true });
-    expect(b.records()).toEqual([{ ...old("a"), name: "New" }]);
-    expect(updateDrawing(b.get, "a", { document: WEB, shapes: [] }, 5).ok).toBe(true);
-    expect(readDrawings(b.get).drawings[0]!.name).toBe("New");
+    expect(b.records()).toEqual([{ ...record("a"), name: "New" }]);
+    expect(updateDrawing(b.get, "a", { document: WEB, shapes: [] }, 5)).toMatchObject({ ok: true, drawing: { name: "New" } });
   });
 });
 
@@ -140,11 +164,11 @@ describe("a write that fails", () => {
     ["NS_ERROR_DOM_QUOTA_REACHED", "full"],
     ["SecurityError", "blocked"],
   ])("%s is %s", (error, reason) => {
-    const b = browser([old("a")]);
-    b.state.fail = error;
+    const b = browser([record("a")]);
+    b.state.fail = () => error;
     expect(createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] })).toEqual({ ok: false, reason });
     expect(updateDrawing(b.get, "a", { document: WEB, shapes: [] }, 5)).toEqual({ ok: false, reason });
-    expect(b.records()).toEqual([old("a")]);
+    expect(b.records()).toEqual([record("a")]);
   });
 
   it("a browser that gives no storage at all is blocked", () => {
@@ -162,15 +186,36 @@ describe("damaged JSON", () => {
     expect(readDrawings(b.get)).toEqual({ drawings: [], problem: "damaged" });
     expect(renameDrawing(b.get, "a", "x")).toEqual({ ok: false, reason: "damaged" });
     expect(b.values.get(DRAWINGS_KEY)).toBe(text);
-    expect(createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] }, 7)).toEqual({ ok: true, updatedAt: 7, damagedKept: true });
-    expect(b.values.get(`${DRAWINGS_KEY}-damaged-7`)).toBe(text);
-    expect(readDrawings(b.get).drawings.map((d) => d.id)).toEqual(["x"]);
+    expect(createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] })).toMatchObject({ ok: true, damagedKept: true });
+    expect(b.values.get(DAMAGED_KEY)).toBe(text);
+    expect(ids(b)).toEqual(["x"]);
+  });
+
+  const save = (b: ReturnType<typeof browser>) => createDrawing(b.get, { id: "x", name: "X", document: WEB, shapes: [] });
+
+  it("a save that fails after the copy takes the copy out again, however often it is tried", () => {
+    const b = browser("[{broken");
+    b.state.fail = (key) => (key === DRAWINGS_KEY ? "QuotaExceededError" : null);
+    expect([save(b), save(b)]).toEqual(Array(2).fill({ ok: false, reason: "full" }));
+    expect([...b.values]).toEqual([[DRAWINGS_KEY, "[{broken"]]);
+  });
+
+  it("there is one backup: the same text is not copied twice, another one is added to it", () => {
+    const b = browser("[{broken");
+    save(b);
+    b.values.set(DRAWINGS_KEY, "[{broken");
+    save(b);
+    expect(b.state.writes.filter((key) => key === DAMAGED_KEY)).toHaveLength(1);
+    b.values.set(DRAWINGS_KEY, "other}");
+    save(b);
+    expect(b.values.get(DAMAGED_KEY)).toBe("[{broken\nother}");
+    expect(b.values.size).toBe(2);
   });
 });
 
 describe("delete and restore", () => {
   it("puts the record back in its place, exactly as it was, once", () => {
-    const list = [old("a"), { ...old("b"), extra: 1 }, old("c")];
+    const list = [record("a"), { ...record("b"), extra: 1 }, record("c")];
     const b = browser(list);
     const gone = deleteDrawing(b.get, "b");
     if (!gone.ok) throw new Error(gone.reason);
@@ -188,5 +233,23 @@ describe("the fingerprint of a file", () => {
     expect(await fileFingerprint(new Blob([bytes]))).toBe(first);
     bytes[(1 << 20) + 5] = 1;
     expect(await fileFingerprint(new Blob([bytes]))).not.toBe(first);
+  });
+
+  it("is made a piece at a time, so the page goes on beside a large file", async () => {
+    const piece = 1 << 20;
+    const read: number[] = [];
+    const file = {
+      size: 100 * piece,
+      slice: (from: number, to: number) => {
+        read.push(to - from);
+        return { arrayBuffer: () => new Promise((done) => setTimeout(() => done(new ArrayBuffer(8)), 0)) };
+      },
+    } as unknown as Blob;
+    let turns = 0;
+    const beside = setInterval(() => turns++, 0);
+    await fileFingerprint(file);
+    clearInterval(beside);
+    expect(read).toEqual(Array(100).fill(piece));
+    expect(turns).toBeGreaterThan(50);
   });
 });

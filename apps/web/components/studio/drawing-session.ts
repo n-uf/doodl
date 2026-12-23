@@ -1,19 +1,16 @@
 /**
  * Which saved drawing the marks on a document belong to. Plain state, no React (use-saved-drawings.ts drives it).
  *
- * Marks are saved only into the drawing that is open, and only while its document is shown. Marks that are in no saved
- * drawing are never thrown away when a drawing opens on their document: they are set aside, one lot per document, and
- * come back when the visitor chooses the document itself.
+ * Each document has at most one open drawing, and the marks on it are saved into that one. Leaving the document keeps it
+ * open, so coming back goes on. Marks that are in no saved drawing are never thrown away when a drawing opens on their
+ * document: they are set aside, one lot per document, and come back when the visitor chooses the document itself.
  */
 
 import type { PlacedShape } from "@/lib/drawings";
 
 export interface OpenDrawing {
   id: string;
-  /** the drawing's name when it was opened or saved */
   name: string;
-  /** `documentKey` of its document */
-  key: string;
   /** its `updatedAt` as last read or written here */
   seen: number;
 }
@@ -21,29 +18,39 @@ export interface OpenDrawing {
 /** Equal for the same marks on the same pages. */
 const textOf = (marks: readonly PlacedShape[]) => JSON.stringify(marks.map(({ page, shape }) => [page ?? 0, shape]));
 
+/** `key` is always the `documentKey` of the document meant. */
 export interface DrawingSession {
-  open: () => OpenDrawing | null;
-  /** The marks now on the page are that drawing: just opened, just saved, or just written by an edit. */
-  follow: (drawing: OpenDrawing, marks: readonly PlacedShape[]) => void;
-  /** Edits no longer go into the open drawing. Its marks stay on the page, and count as saved until they change. */
-  leave: () => void;
-  /** As `leave`, for a drawing that could not take the marks: they are nowhere else now. */
-  drop: () => void;
+  /** The drawing open on a document. */
+  open: (key: string) => OpenDrawing | null;
+  /** The marks now on the document are that drawing: just opened, just saved, or just written by an edit. */
+  follow: (key: string, drawing: OpenDrawing, marks: readonly PlacedShape[]) => void;
+  /** The marks now on the document are a copy of a stored drawing that is never written: they count as saved until they change. */
+  copy: (key: string, id: string, marks: readonly PlacedShape[]) => void;
+  /** No drawing is open on the document any more, and the marks on it are in none. */
+  end: (key: string) => void;
+  /** `end` for every document that is not in the list (a closed PDF: it comes back without its marks). */
+  keepOnly: (keys: readonly string[]) => void;
+  /** Open drawings take the present names of the stored ones. */
+  rename: (drawings: readonly { id: string; name: string }[]) => void;
   /** The open drawing, when the marks on that document are an edit of it that is not written yet. */
   toWrite: (key: string, marks: readonly PlacedShape[]) => OpenDrawing | null;
   /** Before `next` replaces the marks on a document: sets them aside unless they are saved. True when it did. */
   setAside: (key: string, marks: readonly PlacedShape[], next: readonly PlacedShape[], isSaved: (id: string) => boolean) => boolean;
   hasAside: (key: string) => boolean;
-  /** The marks set aside on a document, with those on the page when they too are in no drawing. */
+  /** The marks set aside on a document, with those on the page when they too are in no drawing. Ends the open drawing. */
   takeBack: (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => PlacedShape[];
 }
 
 export function createDrawingSession(): DrawingSession {
-  let open: OpenDrawing | null = null;
+  const open = new Map<string, OpenDrawing>();
   /** per document: the marks last opened, saved or written there, and the drawing that has them */
   const saved = new Map<string, { id: string; text: string }>();
   const aside = new Map<string, PlacedShape[]>();
 
+  const end = (key: string) => {
+    open.delete(key);
+    saved.delete(key);
+  };
   const unsaved = (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => {
     const last = saved.get(key);
     return marks.length > 0 && !(last && last.text === textOf(marks) && isSaved(last.id));
@@ -55,19 +62,29 @@ export function createDrawingSession(): DrawingSession {
   };
 
   return {
-    open: () => open,
-    follow: (drawing, marks) => {
-      open = drawing;
-      saved.set(drawing.key, { id: drawing.id, text: textOf(marks) });
+    open: (key) => open.get(key) ?? null,
+    follow: (key, drawing, marks) => {
+      open.set(key, drawing);
+      saved.set(key, { id: drawing.id, text: textOf(marks) });
     },
-    leave: () => {
-      open = null;
+    copy: (key, id, marks) => {
+      open.delete(key);
+      saved.set(key, { id, text: textOf(marks) });
     },
-    drop: () => {
-      if (open) saved.delete(open.key);
-      open = null;
+    end,
+    keepOnly: (keys) => {
+      for (const key of new Set([...open.keys(), ...saved.keys()])) if (!keys.includes(key)) end(key);
     },
-    toWrite: (key, marks) => (open?.key === key && saved.get(key)?.text !== textOf(marks) ? open : null),
+    rename: (drawings) => {
+      for (const [key, drawing] of open) {
+        const name = drawings.find((d) => d.id === drawing.id)?.name;
+        if (name !== undefined) open.set(key, { ...drawing, name });
+      }
+    },
+    toWrite: (key, marks) => {
+      const drawing = open.get(key);
+      return drawing && saved.get(key)?.text !== textOf(marks) ? drawing : null;
+    },
     setAside: (key, marks, next, isSaved) => {
       if (!unsaved(key, marks, isSaved) || textOf(marks) === textOf(next)) return false;
       aside.set(key, together(marks, aside.get(key) ?? []));
@@ -77,7 +94,7 @@ export function createDrawingSession(): DrawingSession {
     takeBack: (key, marks, isSaved) => {
       const back = together(unsaved(key, marks, isSaved) ? marks : [], aside.get(key) ?? []);
       aside.delete(key);
-      saved.delete(key);
+      end(key);
       return back;
     },
   };

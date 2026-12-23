@@ -15,13 +15,13 @@ export type { Drawing } from "@/lib/drawings";
 interface StudioContextValue {
   /** In the order they were saved; other tabs' changes show up by themselves */
   drawings: Drawing[];
-  /** Why the list could not be read (it is empty then) */
+  /** Why drawings could not be read (`drawings` has those that could) */
   problem: ReadProblem | null;
   /** A drawing as it is stored now */
   readDrawing: (id: string) => Drawing | null;
-  createDrawing: (name: string, content: DrawingContent) => { ok: true; id: string; updatedAt: number; damagedKept: boolean } | Failed;
+  createDrawing: (name: string, content: DrawingContent) => { ok: true; drawing: Drawing; damagedKept: boolean } | Failed;
   /** `seen`: the drawing's `updatedAt` as the caller last read or wrote it */
-  updateDrawing: (id: string, content: DrawingContent, seen: number) => { ok: true; updatedAt: number } | Failed;
+  updateDrawing: (id: string, content: DrawingContent, seen: number) => { ok: true; drawing: Drawing } | Failed;
   /** An empty name changes nothing */
   renameDrawing: (id: string, name: string) => Written;
   /** `deleted` is what `restoreDrawing` puts back */
@@ -55,7 +55,8 @@ export function StudioProvider({
 }: {
   children: React.ReactNode;
 }): React.ReactElement {
-  // The stored list is the truth and this is its picture: read again after each write here and in another tab.
+  // The store is the truth and this is its picture. It is read whole when another tab has written, or a write here found
+  // it changed; a write of our own changes only its drawing, so an edit does not check the marks of all the others again.
   const [list, setList] = useState<ReturnType<typeof stored.readDrawings>>({ drawings: [], problem: null });
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const refresh = useCallback(() => setList(stored.readDrawings(studioStorage)), []);
@@ -63,31 +64,52 @@ export function StudioProvider({
   useEffect(() => {
     refresh();
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === stored.DRAWINGS_KEY) refresh();
+      if (e.key === null || e.key === stored.DRAWINGS_KEY || e.key === stored.OLD_DRAWINGS_KEY) refresh();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [refresh]);
 
   const actions = useMemo(() => {
-    const written = <T extends { ok: boolean }>(result: T): T => {
-      refresh(); // after a failure too: another tab may have changed the list
-      return result;
+    const show = (edit: (drawings: Drawing[]) => Drawing[]) => setList((l) => ({ ...l, drawings: edit(l.drawings) }));
+    const refreshAfter = ({ reason }: Failed) => {
+      if (reason !== "full" && reason !== "blocked") refresh();
     };
     return {
-      readDrawing: (id: string) => stored.readDrawings(studioStorage).drawings.find((d) => d.id === id) ?? null,
+      readDrawing: (id: string) => stored.readDrawing(studioStorage, id),
       createDrawing: (name: string, content: DrawingContent) => {
         const now = Date.now();
         const id = `drawing-${now}-${Math.random().toString(36).slice(2, 8)}`; // two tabs can save in one millisecond
-        const made = written(stored.createDrawing(studioStorage, { ...content, id, name }, now));
-        return made.ok ? { ...made, id } : made;
+        const made = stored.createDrawing(studioStorage, { ...content, id, name }, now);
+        if (!made.ok) refreshAfter(made);
+        else if (made.damagedKept) refresh();
+        else show((drawings) => [...drawings, made.drawing]);
+        return made;
       },
-      updateDrawing: (id: string, content: DrawingContent, seen: number) =>
-        written(stored.updateDrawing(studioStorage, id, content, seen)),
-      renameDrawing: (id: string, name: string): Written =>
-        name.trim() ? written(stored.renameDrawing(studioStorage, id, name.trim())) : { ok: true },
-      deleteDrawing: (id: string) => written(stored.deleteDrawing(studioStorage, id)),
-      restoreDrawing: (deleted: DeletedDrawing) => written(stored.restoreDrawing(studioStorage, deleted)),
+      updateDrawing: (id: string, content: DrawingContent, seen: number) => {
+        const written = stored.updateDrawing(studioStorage, id, content, seen);
+        if (!written.ok) refreshAfter(written);
+        else show((drawings) => drawings.map((d) => (d.id === id ? written.drawing : d)));
+        return written;
+      },
+      renameDrawing: (id: string, name: string): Written => {
+        if (!name.trim()) return { ok: true };
+        const written = stored.renameDrawing(studioStorage, id, name.trim());
+        if (!written.ok) refreshAfter(written);
+        else show((drawings) => drawings.map((d) => (d.id === id ? { ...d, name: name.trim() } : d)));
+        return written;
+      },
+      deleteDrawing: (id: string) => {
+        const written = stored.deleteDrawing(studioStorage, id);
+        if (!written.ok) refreshAfter(written);
+        else show((drawings) => drawings.filter((d) => d.id !== id));
+        return written;
+      },
+      restoreDrawing: (deleted: DeletedDrawing) => {
+        const written = stored.restoreDrawing(studioStorage, deleted);
+        refresh(); // its marks are read again anyway
+        return written;
+      },
       openDrawing: (id: string) => setOpenRequest(id),
       openRequestTaken: () => setOpenRequest(null),
     };
