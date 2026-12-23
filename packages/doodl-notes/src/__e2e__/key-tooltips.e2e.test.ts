@@ -271,7 +271,7 @@ describe("shortcut keys in the tooltips", () => {
 
     // Live, from the menu: the switch is the only one (there is no "Show shortcut keys"), and the tooltips follow it both ways.
     const live = await open();
-    await live.page.locator(".dock .more").click();
+    await live.page.locator(".dock .handoff").click();
     const labels = (await live.page.locator(".menu [role^=menuitem]").allTextContents()).map((text) => text.replace(/(On|Off)$/, "").trim());
     expect(labels).toEqual(["Import notes…", "Minimize to a strip", "Keyboard shortcuts", "Dark mode"]);
     expect(await live.page.locator(".menu .tips-switch").count()).toBe(0);
@@ -299,8 +299,8 @@ describe("shortcut keys in the tooltips", () => {
     expect(await written(page)).toEqual({ captions: 0, launcher: "", tools: "", done: "Done" });
     // Any setting the person changes writes the settings again, without it.
     await page.keyboard.press("Escape");
-    await page.waitForSelector(".dock .more");
-    await page.locator(".dock .more").click();
+    await page.waitForSelector(".dock .handoff");
+    await page.locator(".dock .handoff").click();
     await page.locator(".menu .dark-switch").click();
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("doodl-notes:settings")!))).toEqual({ hint: true, dark: true });
     expect(errors).toEqual([]);
@@ -444,7 +444,7 @@ describe("shortcut keys in the tooltips", () => {
   it("keeps its size when the shortcuts switch is flipped: flat, narrow, and standing at the side edge", async () => {
     const flip = async (page: Page, label: string) => {
       const before = await dockBox(page);
-      await page.locator(".dock .more").click();
+      await page.locator(".dock .handoff").click();
       await page.locator(".menu .keys-switch").click();
       await page.waitForTimeout(100);
       const off = await dockBox(page);

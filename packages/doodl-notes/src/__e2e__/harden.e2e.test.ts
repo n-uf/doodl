@@ -89,9 +89,9 @@ for (const dpr of [1, 2]) {
       page.evaluate((s) => document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll(s).length, selector);
     /** The notes button: its number counts the notes; an amber dot says some are not on the page. */
     const notesLabel = async (page: Page) => (await page.locator(".notes-list").textContent())!.trim();
-    /** Press an item of the dock's menu (the arrow, or the "⋯" when there are no notes). */
+    /** Press an item of the dock's menu (the arrow). */
     async function menuItem(page: Page, selector: string): Promise<void> {
-      await page.locator(".dock .handoff:visible, .dock .more:visible").click();
+      await page.locator(".dock .handoff").click();
       await page.locator(`.menu ${selector}`).click();
     }
     /** After a note the session goes on (back to drawing): Esc ends it. */
@@ -321,7 +321,7 @@ for (const dpr of [1, 2]) {
       await page.waitForFunction(() => window.overlay !== undefined);
       expect(await notes(page)).toEqual([]);
       // With no notes the menu holds no download.
-      await page.locator(".dock .more").click();
+      await page.locator(".dock .handoff").click();
       expect(await page.locator(".menu .download-notes").count()).toBe(0);
       await page.keyboard.press("Escape");
 

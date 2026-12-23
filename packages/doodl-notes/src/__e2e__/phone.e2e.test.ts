@@ -106,7 +106,10 @@ const dockButtons = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelector("doodl-notes")!.shadowRoot!.querySelectorAll<HTMLElement>(".dock button")].filter((button) => button.offsetWidth > 0).map((button) => button.className.replace(/^(quiet|primary) /, "")),
   );
-const READING = ["notes-list", "show-text", "more"];
+const READING = ["notes-list", "show-text", "handoff"];
+/** The idle bar, notes or none: whole, and up to 500 px wide (the rest is in its menu). */
+const FULL = ["launcher", "undo", "redo", "notes-list", "show-text", "share", "handoff", "copy"];
+const NARROW = ["launcher", "notes-list", "show-text", "handoff", "copy"];
 /** What a pixel's fraction may do to a place (px). */
 const ROUNDING = 0.5;
 
@@ -392,19 +395,19 @@ for (const [width, height] of [
         expect(text.right).toBeLessThanOrEqual(width + ROUNDING);
       }
       // More: nothing for a keyboard.
-      await page.locator(".dock .more").tap();
+      await page.locator(".dock .handoff").tap();
       expect(await page.locator(".menu .item > span").allTextContents()).toEqual(["Import notes…", "Minimize to a strip", "Dark mode"]);
       // The menu was for reading: it goes when the shared notes do.
       await page.locator(".bar .close-shared").tap();
       await page.locator(".bar").waitFor({ state: "hidden" });
       expect(await page.locator(".menu").count()).toBe(0);
-      expect(await dockButtons(page)).toEqual(["launcher", "undo", "redo", "more"]);
+      expect(await dockButtons(page)).toEqual(width > 500 ? FULL : NARROW);
       expect(errors).toEqual([]);
     });
 
     it("closes the menu when the shared notes are imported", async () => {
       const { page } = await phone(width, height);
-      await page.locator(".dock .more").tap();
+      await page.locator(".dock .handoff").tap();
       await page.locator(".menu").waitFor();
       await page.locator(".bar .import-shared").tap();
       await page.locator(".bar").waitFor({ state: "hidden" });
@@ -604,13 +607,14 @@ it.each([0, 1])("follows a tablet that gets a mouse, and loses it again (notes o
   const pin = async () => (await boxes(page, ".badge"))[1]!.left;
   expect(await dockButtons(page)).toEqual(READING);
   expect(await pin()).toBeGreaterThanOrEqual(-ROUNDING);
-  await page.locator(".dock .more").tap();
+  await page.locator(".dock .handoff").tap();
   await page.locator(".menu").waitFor();
 
   await pointer(false);
   expect(await page.locator(".menu").count()).toBe(0);
-  // (One button opens the menu: the arrow beside the share button with notes of one's own, "More" without.)
-  await expect.poll(() => dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", ...(own ? ["share", "handoff", "copy"] : ["more"])]);
+  // (The same buttons with notes of one's own and without.)
+  await expect.poll(() => dockButtons(page)).toEqual(FULL);
+  expect(await page.locator(".dock .copy").getAttribute("aria-disabled")).toBe(String(!own));
   await expect.poll(pin).toBeLessThan(-9);
 
   await pointer(true);
@@ -627,7 +631,7 @@ describe("a shared link where there is a mouse", () => {
     ]) {
       const { page } = await open(link, { viewport });
       await placed(page);
-      expect(await dockButtons(page)).toEqual(["launcher", "undo", "redo", "notes-list", "show-text", "more"]);
+      expect(await dockButtons(page)).toEqual(viewport.width > 500 ? FULL : NARROW);
       expect((await box(page, ".bar")).height).toBeLessThanOrEqual(44);
       expect(await page.locator(".badge").first().evaluate((pin) => getComputedStyle(pin, "::before").content)).toBe("none");
       const pins = await boxes(page, ".badge");

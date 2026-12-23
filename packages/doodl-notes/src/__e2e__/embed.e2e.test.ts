@@ -245,11 +245,11 @@ for (const dpr of [1, 2]) {
     it('"Copy for agent" copies the stage 1 brief, with statuses computed now; Download saves the brief and the notes file; nothing is sent', async () => {
       const { page, context, errors, requests } = await open();
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(tryout.url).origin });
-      // No notes yet: no export buttons.
-      expect(await page.locator(".copy").isVisible()).toBe(false);
+      // No notes yet: nothing to copy.
+      expect(await page.locator(".copy").getAttribute("aria-disabled")).toBe("true");
       await addNote(page, testid(page, "pricing-cta"), "Make this button stand out\nsecond line");
       await addNote(page, testid(page, "team-cta"), "Rename to Contact sales");
-      expect(await page.locator(".copy").isVisible()).toBe(true);
+      expect(await page.locator(".copy").getAttribute("aria-disabled")).toBe("false");
 
       // The page changes after the notes were made: one anchor is removed, so its status must say so.
       await page.evaluate(() => document.querySelector('[data-testid="team-cta"]')!.remove());
