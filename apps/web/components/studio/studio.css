@@ -711,7 +711,7 @@
 /* the opened text: at most 40% of the window, then it scrolls */
 .dl .mfull{height:0;overflow:hidden;opacity:0;visibility:hidden;transition:height .34s var(--ease),opacity .18s,visibility 0s .34s}
 .dl .mfull.up{opacity:1;visibility:visible;transition:height .34s var(--ease),opacity .24s .08s,visibility 0s}
-.dl .mfull-scroll{max-height:40vh;max-height:40dvh;overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text}
+.dl .mfull-scroll{max-height:40vh;max-height:40dvh;overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text;-webkit-mask-image:linear-gradient(#000 calc(100% - 12px),transparent);mask-image:linear-gradient(#000 calc(100% - 12px),transparent)}
 .dl .mfull p{padding:11px 14px 12px;font-size:15px;line-height:22px;overflow-wrap:anywhere;transition:opacity .14s}
 }
 @keyframes dl-mt-in{from{opacity:0}}
