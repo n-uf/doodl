@@ -1,7 +1,7 @@
 /**
  * The framed copy of the site: the home page inside the phone view's frame (components/studio/phone-stage.tsx). It has
  * the same origin as the desktop page around it, so it must not write what that page remembers: its writes stay in
- * memory for the visit. It loads no analytics, never shows the phone button and follows the desktop's theme and colour.
+ * memory for the visit. It loads no analytics, never shows the small phone and follows the desktop's theme and colour.
  */
 
 /** The frame's name: a window keeps it while the visitor follows links inside the frame. */
@@ -78,7 +78,19 @@ export function followDesktopLook(apply: (look: Look) => void): () => void {
   const paintFrame = () => {
     const sky = studio ? getComputedStyle(studio).getPropertyValue("--pv-sky") : "";
     if (sky) window.frameElement?.parentElement?.style.setProperty("--phone-sim-bg", sky);
+    alignSky();
   };
+  // The page's sky is the screen's, seen through the page's own box: how large the screen is and where the page lies in
+  // it (phone-view.css). Both change when the phone turns or becomes another one, and the page is resized then.
+  const alignSky = () => {
+    const frame = window.frameElement as HTMLElement | null;
+    const screen = frame?.parentElement;
+    if (!studio || !frame || !screen) return;
+    for (const [name, px] of [["w", screen.clientWidth], ["h", screen.clientHeight], ["x", frame.offsetLeft], ["y", frame.offsetTop]] as const) {
+      studio.style.setProperty(`--pv-${name}`, `${px}px`);
+    }
+  };
+  window.addEventListener("resize", alignSky);
   const own = new MutationObserver(paintFrame);
   if (studio) own.observe(studio, attributes);
   let desktop: MutationObserver | null = null;
@@ -98,6 +110,7 @@ export function followDesktopLook(apply: (look: Look) => void): () => void {
     window.frameElement?.setAttribute("data-ready", "");
   }, 60);
   const stop = () => {
+    window.removeEventListener("resize", alignSky);
     own.disconnect();
     desktop?.disconnect();
   };

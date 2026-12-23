@@ -1,6 +1,6 @@
 /**
- * The pure parts of the studio's phone view (the live site inside a phone frame, at `/phone`): when the button shows,
- * what the address says, and what a resize does. No DOM, so it runs in Node.
+ * The rules of the studio's phone view (the live site inside a phone frame, at `/phone`): what the address says, what a
+ * resize does, what counts as a stroke. No DOM at load, so it runs in Node. The browser's history: phone-address.ts.
  */
 
 /** The address of the home page with the phone view on. */
@@ -11,7 +11,10 @@ export const PHONE_VIEW_QUERY = `(min-width:${PHONE_VIEW_MIN_WIDTH}px)`;
 
 /** What sits above the desktop studio and takes Escape before the phone view does. */
 export const ABOVE_STUDIO = "#pal, #studio.dr, #studio .panel.on, #studio .modalw:not([hidden])";
-/** The same inside the framed page, which has the phone layout's opened text and the popover of the tools bar. */
+/**
+ * The same inside the framed page, which has the phone layout's opened text and the popover of the tools bar. The small
+ * phone's hint stays away from these too.
+ */
 export const ABOVE_FRAMED = `${ABOVE_STUDIO}, #studio .bar.open, #studio .mfull.up`;
 
 export function isPhoneViewPath(pathname: string): boolean {
@@ -23,9 +26,31 @@ export function phoneViewFor(pathname: string, wide: boolean): boolean {
   return wide && isPhoneViewPath(pathname);
 }
 
-/** The button: in wide windows only, and never inside a frame. (The width half is CSS, so it needs no script.) */
-export function showPhoneButton(width: number, framed: boolean): boolean {
-  return !framed && width >= PHONE_VIEW_MIN_WIDTH;
+/** A press that travelled this far (px) before it was let go drew something; a shorter one was a click. */
+export const STROKE_PX = 8;
+export const isStroke = (from: { x: number; y: number }, to: { x: number; y: number }): boolean => Math.hypot(to.x - from.x, to.y - from.y) >= STROKE_PX;
+
+/** Calls `done` after each stroke on the document in the framed page's window. Returns its end. */
+export function listenForStroke(win: Window, done: () => void): () => void {
+  let from: { x: number; y: number } | null = null;
+  const down = (e: PointerEvent) => {
+    from = (e.target as Element | null)?.closest?.("#memo, #pdf") ? { x: e.clientX, y: e.clientY } : null;
+  };
+  const up = (e: PointerEvent) => {
+    if (from && isStroke(from, { x: e.clientX, y: e.clientY })) done();
+    from = null;
+  };
+  const cancel = () => {
+    from = null;
+  };
+  win.addEventListener("pointerdown", down, true);
+  win.addEventListener("pointerup", up, true);
+  win.addEventListener("pointercancel", cancel, true);
+  return () => {
+    win.removeEventListener("pointerdown", down, true);
+    win.removeEventListener("pointerup", up, true);
+    win.removeEventListener("pointercancel", cancel, true);
+  };
 }
 
 /** The phone view is on and the window became too narrow for it. A window that grows again opens nothing. */
