@@ -1027,7 +1027,8 @@
 .dl .card>.bar[data-note] .brow>.bg:is(:nth-child(1),:nth-child(3),:nth-child(4)){display:none}
 
 /* (off the upright phone's grid row: in one, the insets would count from the row instead of the window's edge) */
-.dl .mtop{grid-area:auto;z-index:4;top:var(--edge-t);right:var(--edge-r);bottom:var(--edge-b);container:side-rail/size}
+/* (over the mark's line and its opened part, which a PDF's strip may reach) */
+.dl .mtop{grid-area:auto;z-index:13;top:var(--edge-t);right:var(--edge-r);bottom:var(--edge-b);container:side-rail/size}
 .dl .mtop .addr{display:none}
 .dl .mtop #undoM{margin-top:auto}
 .dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;border-radius:14px;color:inherit}
