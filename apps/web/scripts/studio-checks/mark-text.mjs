@@ -324,9 +324,10 @@ async function escapeInFind({ browser, url, picture, ok }) {
 }
 
 /** With the text of a mark open, Escape first ends a half-drawn polygon, then closes the text. */
-async function escapeInHand({ browser, url, ok }) {
+async function escapeInHand({ browser, url, picture, ok }) {
   const context = await themedContext(browser, "light", { viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
+  const errors = collectErrors(page);
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForTimeout(900);
   await page.keyboard.press("\\");
@@ -341,16 +342,34 @@ async function escapeInHand({ browser, url, ok }) {
   await page.locator(".mline-cv").click();
   await page.waitForTimeout(500);
   const text = async () => ((await page.locator(".mline-bar.up").count()) ? "open" : "closed");
+  const marks = () => page.evaluate(() => Number(document.querySelector("#count").textContent));
+  /** The document round the corners, with the pointer in one place, so that only a polygon makes a difference. */
+  const shown = async () => {
+    await page.mouse.move(x + 160, y + 120);
+    await page.waitForTimeout(400);
+    return (await page.screenshot({ clip: { x: x + 20, y: y + 105, width: 160, height: 30 } })).toString("base64");
+  };
   await page.keyboard.press("p");
+  const [empty, before] = [await shown(), await marks()];
   for (const dx of [40, 160]) await page.mouse.click(x + dx, y + 120);
-  await page.waitForTimeout(200);
+  const drawn = await shown();
+  await picture(page, "polygon-half-drawn");
+  ok("a polygon is half drawn", drawn !== empty && (await marks()) === before);
   const seen = [await text()];
-  for (let i = 0; i < 2; i++) {
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(500);
-    seen.push(await text());
-  }
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  seen.push(await text());
+  ok("Escape takes the half-drawn polygon away", (await shown()) === empty);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  seen.push(await text());
   ok("Escape ends a half-drawn polygon, then closes the text", seen.join() === "open,open,closed", seen.join());
+  // a third corner and a click on the first would finish it, if it were still there
+  await page.mouse.click(x + 100, y + 170);
+  await page.mouse.click(x + 40, y + 120);
+  await page.waitForTimeout(500);
+  ok("a cancelled polygon is not finished by further clicks", (await marks()) === before, `${before} -> ${await marks()}`);
+  ok("Escape with a polygon in hand: no page errors", errors.length === 0, errors[0]);
   await context.close();
 }
 
