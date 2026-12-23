@@ -118,8 +118,8 @@ async function phone({ browser, url, out, ok }, theme, width) {
   await draw();
   await shot("1");
 
-  // The boxes of the panel's tool buttons: they must not move when the text is shown or hidden.
-  const tools = () =>
+  // The panel's tool buttons, each with its id or label: they must not move when the text is shown or hidden.
+  const toolButtons = () =>
     page.evaluate(() =>
       [...document.querySelectorAll("#tray button")]
         .filter((e) =>
@@ -129,10 +129,14 @@ async function phone({ browser, url, out, ok }, theme, width) {
         )
         .map((e) => {
           const r = e.getBoundingClientRect();
-          return [r.x, r.y, r.width, r.height].map((v) => v.toFixed(1)).join();
-        })
-        .join(" | "),
+          return {
+            key: e.id || e.getAttribute("aria-label") || e.title || e.textContent.trim(),
+            box: [r.x, r.y, r.width, r.height].map((v) => v.toFixed(1)).join(),
+            visible: r.width > 0 && e.checkVisibility({ visibilityProperty: true }),
+          };
+        }),
     );
+  const tools = async () => (await toolButtons()).map((b) => b.box).join(" | ");
   const panelHeight = () =>
     page.evaluate(() =>
       Math.round((document.querySelector(".tbox") ?? document.querySelector("#tray")).getBoundingClientRect().height),
@@ -155,11 +159,20 @@ async function phone({ browser, url, out, ok }, theme, width) {
     ok(`${name} on ${i + 1}`, (await panelHeight()) === shown && near(base, await tools()));
   }
 
+  const closedButtons = await toolButtons();
   await page.locator("#tray [aria-expanded=false]").locator("visible=true").first().tap();
   await page.waitForTimeout(600);
   await shot("3-open");
   const opened = await panelHeight();
-  ok(`${name} opened, rows stay`, opened > shown && near(base, await tools()), `${opened} px`);
+  // Opening hides a button on purpose ("Show the whole text" on the text line), so only those shown both times count.
+  const openButtons = new Map((await toolButtons()).filter((b) => b.visible).map((b) => [b.key, b.box]));
+  const both = closedButtons.filter((b) => b.visible && openButtons.has(b.key));
+  const movedButtons = both.filter((b) => !near(b.box, openButtons.get(b.key))).map((b) => b.key);
+  ok(
+    `${name} opened, rows stay`,
+    opened > shown && both.length > 0 && movedButtons.length === 0,
+    `${opened} px, ${both.length} buttons compared${movedButtons.length ? `, moved: ${movedButtons.join(", ")}` : ""}`,
+  );
   ok(`${name} page did not move`, near(document0, await boxes(page, ["#memo", ".card"])));
 
   // The end of the document can be scrolled clear of the panel, whatever its height.
