@@ -34,8 +34,11 @@ export interface AddressWindow {
 /** The note on the history entry we made: the address and the entry it was opened from. It outlives a reload. */
 interface Mark {
   home: string;
-  /** Only where the Navigation API knows the steps of `pushState`. */
-  key?: string;
+  /**
+   * The key of that entry, only where the Navigation API knows the steps of `pushState`. (Older marks have a `key`, which
+   * nobody checked: it is not read.)
+   */
+  entry?: string;
   /** The page load that made it. */
   load: string;
 }
@@ -73,10 +76,10 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
   const push = () => {
     home = location.pathname + location.search + location.hash;
     const mark: Mark = { home, load };
-    const key = win.navigation?.currentEntry?.key;
-    history.pushState({ [MARK]: { ...mark, key } }, "", PHONE_VIEW_PATH);
+    const entry = win.navigation?.currentEntry?.key;
+    history.pushState({ [MARK]: { ...mark, entry } }, "", PHONE_VIEW_PATH);
     // not moved: the entry is not surely the one we came from, and by a wrong key a reload would lead us elsewhere
-    if (key && win.navigation?.currentEntry?.key === key) history.replaceState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
+    if (entry && win.navigation?.currentEntry?.key === entry) history.replaceState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
     steps = history.length;
   };
 
@@ -86,9 +89,9 @@ export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneA
    */
   const goBack = (mark: Mark, refused: () => void): boolean => {
     const { navigation } = win;
-    if (navigation && mark.key) {
-      if (!navigation.entries().some((e) => e.key === mark.key)) return false;
-      const { committed, finished } = navigation.traverseTo(mark.key);
+    if (navigation && mark.entry) {
+      if (!navigation.entries().some((e) => e.key === mark.entry)) return false;
+      const { committed, finished } = navigation.traverseTo(mark.entry);
       committed.catch(refused);
       finished.catch(() => {});
       return true;
