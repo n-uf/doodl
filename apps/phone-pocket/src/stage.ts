@@ -1,18 +1,20 @@
 /**
  * The stage: the small phone flies out of its place and grows into the real phone frame (@n-uf/phone-sim) with a live
- * page inside, a lock screen slides away, the island speaks, and a code card beside it changes the phone. `close` flies
- * it back. Load this module on the first click; it brings its own CSS.
+ * page inside, a lock screen slides away, the island speaks. The settings, a card of code that changes the phone, come
+ * out at one side, and the teaser at the other. `close` flies it back. Load this module on the first click; it brings its
+ * own CSS.
  *
  * State is in attributes of `.pp-stage`: `data-on` (out, or on its way out), `data-back` (on its way back),
- * `data-unlocked`, `data-settled` (the card has come in), `data-turning` (the phone is changing its shape).
+ * `data-unlocked`, `data-settled` (both sides have come in), `data-turning` (the phone is changing its shape).
  */
 
 import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
 import { attachFinger, type Finger } from "./finger";
-import { CARD, PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type PhoneModel, type Turn } from "./geometry";
+import { PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
+import { createTeaser } from "./teaser";
 
 export interface StageWords {
   lock: { time: string; text: string };
@@ -22,20 +24,30 @@ export interface StageWords {
   home: { before: string; name: string; after: string };
   /** The island's name for a screen reader. */
   island: string;
-  /** The comment over the code, and the card's link. */
+  /** The comment over the code. */
   code: string;
+  /** The words on the other side of the phone. Without them the settings stand alone. */
+  tease?: TeaserWords;
+}
+
+export interface TeaserWords {
+  /** The headline: a line, or its lines. */
+  title: string | readonly string[];
+  /** The quiet line under it; a part may be bold. */
+  text: readonly (string | { bold: string })[];
+  /** The button that links to `homeUrl`. */
   get: string;
-  /** Two lines between the code and the link. Without them the card has the code and the link alone. */
-  tease?: { title: string; text: string };
+  /** A button with a command that a click copies: its name, and what it says for a moment then. */
+  install?: { command: string; copy: string; copied: string };
 }
 
 export interface PhoneStageOptions {
-  /** A positioned box: the phone and the card are centred in it, and stay inside it. */
+  /** A positioned box: the phone, the settings and the teaser stay inside it. */
   host: HTMLElement;
-  /** The small phone the flight starts from and ends in. Without a visible one the phone fades. */
+  /** The small phone the flight starts from and ends in; nothing is laid over its place. Without a visible one the phone fades. */
   small: () => HTMLElement | null;
   words: StageWords;
-  /** Where the island's line and the card's link go. */
+  /** Where the island's line and the teaser's button go. */
   homeUrl: string;
   /** `signal`: the page sets `data-ready` on its frame once it may be seen. `load`: it may as soon as it has loaded. */
   frame: { src: string; title: string; name?: string; ready: "signal" | "load" };
@@ -121,12 +133,9 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   ask.type = "button";
   ask.setAttribute("aria-label", words.island);
   const home = el(doc, "a", "pp-home", words.home.before, el(doc, "b", "", words.home.name), words.home.after);
-  const get = el(doc, "a", "pp-get", words.get, " ", el(doc, "i", "", "→"));
-  for (const link of [home, get]) {
-    link.href = options.homeUrl;
-    link.target = "_blank";
-    link.rel = "noopener";
-  }
+  home.href = options.homeUrl;
+  home.target = "_blank";
+  home.rel = "noopener";
   const island = el(doc, "div", "pp-island", ask, home);
   const lock = el(doc, "div", "pp-lockscreen", el(doc, "span", "", words.lock.time), el(doc, "b", "", words.lock.text));
   const fly = el(doc, "div", "pp-fly", phone, el(doc, "div", "pp-clip", lock), island);
@@ -141,19 +150,21 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   presetValue.classList.add("pp-preset");
   const name = (text: string) => el(doc, "span", "pp-attr", text);
   const mark = (text: string) => el(doc, "span", "pp-mark", text);
-  const code = el(
+  const settings = el(
     doc,
     "div",
-    "pp-part",
+    "pp-code",
     el(doc, "div", "pp-note", words.code),
     el(doc, "pre", "", mark("<"), el(doc, "span", "pp-tag", "PhoneSim"), "\n  ", name("preset"), "=", presetValue, "\n  ", name("orientation"), "=", turnValue, "\n", mark("/>")),
   );
-  const { tease } = words;
-  const more = el(doc, "div", "pp-part", ...(tease ? [el(doc, "p", "pp-tease", el(doc, "b", "", tease.title), " ", el(doc, "span", "", tease.text))] : []), get);
-  const card = el(doc, "div", "pp-code", code, more);
   const said = el(doc, "div", "pp-said");
   said.setAttribute("role", "status");
-  const stage = el(doc, "div", "pp-stage", fly, card, said);
+  /** A screen reader is told it, again too if it was the last thing it was told. */
+  const announce = (text: string) => {
+    said.textContent = said.textContent === text ? `${text}\u00a0` : text;
+  };
+  const teaser = words.tease ? createTeaser(doc, words.tease, options.homeUrl, announce) : null;
+  const stage = el(doc, "div", "pp-stage", ...(teaser ? [teaser.root] : []), fly, settings, said);
   stage.inert = true;
   host.append(stage);
 
@@ -195,33 +206,39 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     const b = islandBox(shape.model, shape.turn, speaking !== null);
     Object.assign(island.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, borderRadius: `${b.radius}px` });
   }
-  /** The card's shape as it was laid out last. */
-  let wide: boolean | null = null;
+  /** How it was laid out last: another arrangement is moved to, never jumped to. */
+  let arranged = "";
   function layout(): void {
     const room = { w: host.clientWidth, h: host.clientHeight };
     if (!room.w || !room.h) return;
     const size = phoneSize(shape.model, shape.turn);
-    const at = stageLayout(room, size, { code: sizeOf(code), more: sizeOf(more), mayWiden: !!tease }, shape.turn);
-    if (wide !== null && wide !== at.card.wide) easeReshape();
-    wide = at.card.wide;
-    Object.assign(fly.style, { width: `${size.w}px`, height: `${size.h}px`, transform: restTransform(at) });
-    Object.assign(card.style, {
-      width: `${at.card.w}px`,
-      height: `${at.card.h}px`,
-      transform: `translate(${Math.round(at.card.x)}px, ${Math.round(at.card.y)}px)`,
+    const at = stageLayout({
+      room,
+      phone: size,
+      turn: shape.turn,
+      settings: { w: settings.offsetWidth, h: settings.offsetHeight },
+      teaser: teaser?.parts(),
+      keep: placeOf(options.small()) ?? undefined,
     });
-    code.style.transform = `translate(${CARD.padX}px, ${CARD.padY}px)`;
-    more.style.transform = `translate(${at.card.more.x}px, ${Math.round(at.card.more.y)}px)`;
+    const arrangement = JSON.stringify([at.way, at.teaser?.shown]);
+    if (arranged && arranged !== arrangement) easeReshape();
+    arranged = arrangement;
+    Object.assign(fly.style, { width: `${size.w}px`, height: `${size.h}px`, transform: restTransform(at) });
+    settings.style.transform = `translate(${Math.round(at.settings.x)}px, ${Math.round(at.settings.y)}px)`;
+    if (at.teaser) teaser?.place(at.teaser);
     placeIsland();
   }
-  /** A part's size does not depend on the card's shape: its width is fixed (stage.css). */
-  const sizeOf = (part: HTMLElement) => ({ w: part.offsetWidth, h: part.offsetHeight });
-  /** The transform that lays the phone over the small one, or null when there is none to see. */
-  function overSmall(small: HTMLElement | null): string | null {
+  /** Where the small phone is on the stage, or null when there is none to see. */
+  function placeOf(small: HTMLElement | null): Box | null {
     const box = small?.getBoundingClientRect();
     if (!box?.width || !box.height) return null;
     const origin = stage.getBoundingClientRect();
-    return flightFrom({ x: box.left - origin.left, y: box.top - origin.top, w: box.width, h: box.height }, phoneSize(shape.model, shape.turn), shape.turn);
+    return { x: box.left - origin.left, y: box.top - origin.top, w: box.width, h: box.height };
+  }
+  /** The transform that lays the phone over the small one. */
+  function overSmall(small: HTMLElement | null): string | null {
+    const box = placeOf(small);
+    return box && flightFrom(box, phoneSize(shape.model, shape.turn), shape.turn);
   }
 
   // ── the island ──
@@ -351,7 +368,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     turnValue.removeAttribute("data-swap");
     layout();
   }
-  /** The window made the card another shape: it moves there as after a click on the code. (During one it does already.) */
+  /** The window made it another arrangement: it moves there as after a click on the code. (During one it does already.) */
   function easeReshape(): void {
     if (turning || !on || calm()) return;
     stage.setAttribute("data-turning", "");
