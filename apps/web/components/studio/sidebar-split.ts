@@ -11,6 +11,24 @@ export const TEXT_LINE = 18.75;
 /** The height of the text section with `lines` lines of text. */
 export const textHeight = (lines: number): number => TEXT_HEAD + TEXT_PAD + lines * TEXT_LINE;
 
+/** The space between the Shapes and the text (studio.css `.sbtext.on`). */
+export const SPLIT_GAP = 14;
+
+/** The least the Documents list may take when it has more: the height it always had, about six rows. */
+export const DOCUMENTS_MIN = 228;
+/** The Shapes section with its heading, a PDF's "on 2 pages", one group's heading and three rows. */
+export const SHAPES_MIN = 29 + 22 + 32 + 3 * 38;
+
+/**
+ * The height of the Documents list with `rows` px of rows, of the `room` it shares with the sections below. It grows
+ * until these would lose the Shapes' three rows or, in a sidebar that shows it (`text`), three lines of the text. It
+ * does not ask what is marked, so the list never moves with the marks.
+ */
+export function documentsHeight({ rows, room, text }: { rows: number; room: number; text: boolean }): number {
+  const below = SHAPES_MIN + (text ? SPLIT_GAP + textHeight(3) : 0);
+  return Math.min(rows, Math.max(DOCUMENTS_MIN, Math.floor(room - below)));
+}
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 export interface SplitInput {
