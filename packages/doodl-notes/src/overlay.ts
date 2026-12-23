@@ -92,7 +92,7 @@ import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
-import { action, ariaKeys, comboLabel, isApple, smallScreen, touchOnly } from "./ui";
+import { action, ariaKeys, comboLabel, isApple, smallScreen, touchOnly, touchQuery } from "./ui";
 import type { Span } from "./ui";
 import { wordsUnder } from "./words";
 
@@ -571,6 +571,14 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   let opening = fragment !== undefined;
   /** Shared notes are only read here: drawing needs a mouse, and this device has touch only. */
   const reading = (): boolean => shared !== undefined && !adding && touchOnly(win);
+  /** A tablet got a mouse, or lost it: the dock, its menu and the notes are for the other kind of device now. */
+  const touch = touchQuery(win);
+  const onTouch = (): void => {
+    closeMenu();
+    syncDock();
+    layer.refresh();
+  };
+  touch?.addEventListener?.("change", onTouch);
   // (Not `.status`: that is the import panel's message line.)
   const sharedText = el<HTMLSpanElement>(doc, "span", { className: "shared" });
   const sharedBar = el<HTMLDivElement>(
@@ -2500,6 +2508,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       systemDark?.removeEventListener?.("change", onSystemTheme);
       if ((window as WindowWithCurrent)[CURRENT] === overlay) setCurrent(undefined);
       stopWatching();
+      touch?.removeEventListener?.("change", onTouch);
       toast.destroy();
       state = "idle";
       adding = false;
