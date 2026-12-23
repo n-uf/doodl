@@ -244,6 +244,7 @@ ${UPRIGHT}
 ${MINI}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
+.menu .item span{max-width:calc(100% - 28px)}
 .hint button{padding:6px 12px}
 .menu{width:240px;padding:4px;display:flex;flex-direction:column;max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain}
 .menu>*{flex:none}
