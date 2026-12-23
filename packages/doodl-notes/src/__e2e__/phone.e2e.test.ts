@@ -141,13 +141,16 @@ async function texts(page: Page, count: number): Promise<Box[]> {
 const box = async (page: Page, selector: string): Promise<Box> => (await boxes(page, selector))[0]!;
 const apart = (a: Box, b: Box): boolean => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
 
+/** Two frames: the overlay answers a scroll or a resize in the next one. */
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /** Scroll so that note `n` (from 1) has its number at this part of the window's height. */
 async function bring(page: Page, n: number, part = 0.5): Promise<void> {
   await page
     .locator(".badge")
     .nth(n - 1)
     .evaluate((pin, at) => scrollTo({ top: pin.getBoundingClientRect().top + scrollY - innerHeight * at, behavior: "instant" }), part);
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await frames(page);
 }
 
 /** The filter on the first note's mark, the highlight, now. */
@@ -518,14 +521,16 @@ for (const [width, height] of [
         expect(close.width).toBeGreaterThanOrEqual(44);
         expect(close.height).toBeGreaterThanOrEqual(44);
         // It stays clear of them while the page scrolls under it.
-        await page.evaluate(() => scrollBy({ top: 300, behavior: "instant" }));
-        // (The card follows in the next frame.)
-        await expect
-          .poll(async () => {
-            const later = await box(page, ".card");
-            return apart(later, bar) && apart(later, dock);
-          })
-          .toBe(true);
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) => {
+              scrollBy({ top: 300, behavior: "instant" });
+              // (The card follows in the next frame: until then it is where it was, which is clear of them too.)
+              requestAnimationFrame(() => requestAnimationFrame(() => done()));
+            }),
+        );
+        const later = await box(page, ".card");
+        expect(apart(later, bar) && apart(later, dock)).toBe(true);
         await page.locator(".card .head-action").tap();
         await page.locator(".card").waitFor({ state: "detached" });
       }
@@ -548,12 +553,10 @@ for (const [width, height] of [
       expect(height - dock.bottom).toBe(16);
       // The address bar folds away: the window gets taller, and the dock keeps its distance from the bottom.
       await page.setViewportSize({ width, height: height + 60 });
-      await expect
-        .poll(async () => {
-          const taller = await box(page, ".dock");
-          return [taller.left, height + 60 - taller.bottom, taller.width, taller.height];
-        })
-        .toEqual([dock.left, 16, dock.width, dock.height]);
+      await page.waitForFunction((want) => innerHeight === want, height + 60);
+      await frames(page);
+      const taller = await box(page, ".dock");
+      expect([taller.left, height + 60 - taller.bottom, taller.width, taller.height]).toEqual([dock.left, 16, dock.width, dock.height]);
       expect(await box(page, ".bar")).toEqual(bar);
       await page.setViewportSize({ width, height });
       // A page that fills the whole screen (`viewport-fit=cover`) has these insets.
