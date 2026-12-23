@@ -141,7 +141,8 @@ kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; backg
 /* the ground is the wrapper's and the text scrolls over it, so at a soft edge the text fades and the block does not */
 .code:not(.box) { border-radius: 14px; background: var(--code-bg); }
 .code pre { padding: 16px 18px; overflow-x: auto; border-radius: inherit; background: none !important; font: 14px/1.65 var(--mono); tab-size: 2; }
-.code code { font: inherit; }
+/* a block as wide as its longest line: the script watches its size */
+.code code { display: block; width: max-content; min-width: 100%; font: inherit; }
 /* the focus ring goes on the wrapper: the mask would cut it on the text */
 .code pre:focus-visible { outline: none; border-radius: inherit; }
 .code:has(> pre:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
