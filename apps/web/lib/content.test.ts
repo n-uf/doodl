@@ -14,6 +14,13 @@ describe("linkItem", () => {
     expect(inlineText(parts.description)).toBe("four ways, with code, compared.");
   });
 
+  it("reads a description that begins with code", () => {
+    const [item] = items("- [Save](/save): `exportJSON()` and back.");
+    const { description } = linkItem(item!)!;
+    expect(description[0]!.type).toBe("codespan");
+    expect(inlineText(description)).toBe("exportJSON() and back.");
+  });
+
   it("accepts a link alone and refuses other shapes", () => {
     const [bare, lead, tail] = items("- [Docs](/docs)\n- Read [this](/a): now\n- [Docs](/docs) and more");
     expect(linkItem(bare!)!.description).toEqual([]);
