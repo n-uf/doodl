@@ -6,12 +6,12 @@
 // (or kill the PID / the port's listener, nothing else).
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServer } from "vitest/node";
+import { createViteServer } from "vitest/node";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.argv[2] ?? 5320);
 
-const server = await createServer({
+const server = await createViteServer({
   root,
   configFile: false,
   // The workspace packages resolve to their TypeScript sources: no build needed.
