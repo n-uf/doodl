@@ -9,6 +9,8 @@ export const LINK_WORDS = { open: "Read shared notes in a phone frame", back: "P
 /** The bubble beside it: under the pointer, with the focus, and by itself on a first visit. */
 export const SMALL_PHONE_WORDS: SmallPhoneWords = { bubble: "Tap my pins", bubbleOut: "Put me back", time: TIME };
 
+/** For a screen reader: the part of the page with the phone and what stands beside it, and the page in the phone. */
+export const PHONE_LABEL = "Phone frame";
 export const FRAME_TITLE = "The demo page with shared notes, in a phone frame";
 
 export const STAGE_WORDS: StageWords = {

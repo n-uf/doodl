@@ -73,7 +73,8 @@ const SCREEN =
         if (take) window.location.href = small.href;
         return;
       }
-      if (take) phone.toggle();
+      // (the window may have become too narrow for it meanwhile)
+      if (take && wide.matches) phone.toggle();
     };
     small.addEventListener("click", (e) => {
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -89,7 +90,7 @@ const SCREEN =
     else if (wide.matches && !seen()) {
       const outOfSight = (): boolean => {
         const { top, bottom } = small.getBoundingClientRect();
-        return top < 0 || bottom > window.innerHeight;
+        return !wide.matches || top < 0 || bottom > window.innerHeight;
       };
       stopHint = startHint(small, { blocked: outOfSight, shown: remember });
     }

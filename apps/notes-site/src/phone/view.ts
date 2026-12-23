@@ -8,7 +8,7 @@ import { createPhoneAddress, type AddressWindow, type PhonePlace } from "phone-p
 import { createPhoneStage } from "phone-pocket/stage";
 import { FRAME_NAME } from "./framed.mjs";
 import { PHONE_HASH } from "./place";
-import { FRAME_TITLE, LINK_WORDS, STAGE_WORDS } from "./words";
+import { FRAME_TITLE, LINK_WORDS, PHONE_LABEL, STAGE_WORDS } from "./words";
 
 // Change to https://phone-sim.n-uf.com/ once that site answers.
 const PHONE_SIM_URL = import.meta.env.PUBLIC_PHONE_SIM_URL || "https://github.com/n-uf/phone-sim";
@@ -39,6 +39,24 @@ function holdPage(held: boolean): void {
   style.paddingInlineEnd = held && bar > 0 ? `${bar}px` : "";
 }
 
+/**
+ * All of the page but `root` is out of reach, for the pointer, the keyboard and a screen reader: what stands beside it, and
+ * beside each element it is in. Returns the end of it, which leaves alone what was out of reach before.
+ */
+function holdRest(root: HTMLElement): () => void {
+  const held: HTMLElement[] = [];
+  for (let at = root; at !== document.body && at.parentElement; at = at.parentElement) {
+    for (const other of at.parentElement.children) {
+      if (other === at || !(other instanceof HTMLElement) || other.inert) continue;
+      other.inert = true;
+      held.push(other);
+    }
+  }
+  return () => {
+    for (const element of held) element.inert = false;
+  };
+}
+
 export interface NotesPhone {
   toggle: () => void;
 }
@@ -48,6 +66,9 @@ export function createNotesPhone(root: HTMLElement, small: HTMLAnchorElement, wi
   dim.className = "notes-phone-dim";
   const host = document.createElement("div");
   host.className = "notes-phone-room";
+  host.setAttribute("role", "region");
+  host.setAttribute("aria-label", PHONE_LABEL);
+  host.inert = true; // while there is no phone in it, nobody is told of it
   root.append(dim, host);
 
   const stage = createPhoneStage({
@@ -73,20 +94,34 @@ export function createNotesPhone(root: HTMLElement, small: HTMLAnchorElement, wi
     host.style.right = atLeft ? `${width - box.left + BESIDE}px` : "0";
   }
 
+  let releaseRest = (): void => {};
+
+  /** The focus goes to the small phone's place, which stays in reach: it puts the phone back, and the phone comes after it. */
+  function focusPlace(): void {
+    window.focus(); // the focus may be in the frame
+    small.focus({ preventScroll: true });
+  }
+
   function show(next: boolean): void {
     if (next === on) return;
     on = next;
     const inside = host.contains(document.activeElement);
     root.toggleAttribute("data-on", on);
     small.setAttribute("aria-label", on ? LINK_WORDS.back : LINK_WORDS.open);
+    small.setAttribute("aria-expanded", String(on));
+    host.inert = !on;
     holdPage(on);
     if (on) {
+      releaseRest = holdRest(root);
       fit();
       stage.open();
+      // it came out by its address, a reload or Forward, or by a click that does not focus a link in this browser
+      if (document.activeElement !== small) focusPlace();
     } else {
+      releaseRest();
       stage.close();
       // put back by Back or a narrower window: a focus that was in the phone goes to its place
-      if (inside) small.focus({ preventScroll: true });
+      if (inside) focusPlace();
     }
   }
 
@@ -94,9 +129,7 @@ export function createNotesPhone(root: HTMLElement, small: HTMLAnchorElement, wi
     if (!on) return;
     address.leave();
     show(false);
-    if (!refocus) return;
-    window.focus(); // the focus may be in the frame
-    small.focus({ preventScroll: true });
+    if (refocus) focusPlace();
   }
 
   dim.addEventListener("click", () => leave(true));
@@ -110,10 +143,6 @@ export function createNotesPhone(root: HTMLElement, small: HTMLAnchorElement, wi
     if (!on || e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
     leave(true);
-  });
-  // the focus goes on to the page behind: so does the visitor
-  document.addEventListener("focusin", (e) => {
-    if (on && root.contains(e.relatedTarget as Node | null) && !root.contains(e.target as Node)) leave();
   });
 
   if (PLACE.is(window.location) && wide.matches) show(true);
