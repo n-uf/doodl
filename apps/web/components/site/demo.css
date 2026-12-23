@@ -215,7 +215,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 12px 12px;
+  padding: 12px;
   border-radius: 12px;
   background: var(--hover, rgba(28, 26, 30, 0.06));
 }
@@ -230,9 +230,9 @@
     flex: 1 1 0;
   }
 }
-/* a heading-like label (a `p`, so the page's outline stays h1, h2...); looks as the h4 did, before the prose rules were left out of it */
+/* a heading-like label (a `p`, so the page's outline stays h1, h2...); its panel's padding is the space above it */
 .ds .ds-demo p.ds-demo-h {
-  margin: 24px 0 0.3em;
+  margin: 0 0 0.3em;
   font: 650 16px/1.4 var(--ui, ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif);
   letter-spacing: 0.02em;
   color: var(--ink, #1c1a1e);
@@ -343,7 +343,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px 10px;
+  padding: 14px 14px 10px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--pick, #8a3f8a) 6%, var(--hover, rgba(28, 26, 30, 0.06)));
   box-shadow: inset 0 0 0 1px var(--line, rgba(28, 26, 30, 0.09));
