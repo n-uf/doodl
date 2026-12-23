@@ -797,14 +797,13 @@
 .ds .ds-faq > h2 {
   margin-top: 0;
 }
-.ds .ds-faq-q {
-  margin: 1.5em 0 0.35em;
-  padding-top: 1.4em;
-  border-top: 1px solid var(--line);
-  font: 650 18px/1.35 var(--ui);
-  letter-spacing: -0.012em;
+.ds .ds-faq .ds-faq-q {
+  margin: 1.25em 0 0.35em;
+  padding-top: 1.2em;
+  border-top: 1px solid var(--line2);
 }
-.ds .ds-faq-q:first-of-type {
+/* every question sits in an item of its own: the first item, not the first heading, goes without the line */
+.ds .ds-faq .ds-faq-item:first-of-type .ds-faq-q {
   margin-top: 0.4em;
   border-top: 0;
   padding-top: 0;
