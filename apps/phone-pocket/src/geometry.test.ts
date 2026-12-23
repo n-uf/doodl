@@ -1,64 +1,123 @@
 import { describe, expect, it } from "vitest";
-import { CARD, CASE, GAP, PAD, PHONES, TURNS, cardShape, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type CardParts } from "./geometry";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CASE, GAP, PAD, PHONES, TEASER, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type TeaserParts, type Turn } from "./geometry";
 
-// the parts as stage.css draws them: the code, and the link with the words over it or alone
-const parts: CardParts = { code: { w: 210, h: 141 }, more: { w: 210, h: 109 }, mayWiden: true };
-const plain: CardParts = { code: { w: 210, h: 141 }, more: { w: 210, h: 34 }, mayWiden: false };
+const settings = { w: 240, h: 167 };
+/** A headline of two lines, about 290 px wide at 38 px, and a line of 400 px under it. */
+const teaser: TeaserParts = { ratio: 7.6, lines: 2, least: 208, textHeight: (w) => Math.ceil(400 / w) * 23, install: true };
+/** The small phone's place in a window of that height. */
+const keepAt = (windowHeight: number): Box => {
+  const h = Math.min(114, Math.max(72, windowHeight / 2 - 246));
+  return { x: 41 - (h * 54) / 228, y: 12, w: (h * 54) / 114, h };
+};
+/** The document area of a 1280, 1440 or 1920 px window with the sidebar at its widest, open and closed. */
+const widths = [790, 950, 982, 1142, 1260, 1420, 1622, 1900];
+const heights = [640, 720, 760, 900, 1080];
 
-describe("the phone and the card fit the room", () => {
-  // the widest and the narrowest room of a 1280 to 1920 px window, sidebar open, at its widest, and closed
-  const rooms = [640, 720, 900, 1080].flatMap((h) => [706, 898, 1176, 1538, 1816].map((w) => ({ w, h: h - 20 })));
-  const shapes = [parts, plain].flatMap((p) => PHONES.flatMap((m) => TURNS.map((t) => [m, t, p.mayWiden ? "with words" : "without words", p] as const)));
-  it.each(shapes)("%s, %s, %s: whole, apart, and centred together", (model, turn, _words, p0) => {
-    const size = phoneSize(model, turn);
-    for (const room of rooms) {
-      const at = stageLayout(room, size, p0, turn);
-      const { card } = at;
-      const rim = CASE * at.scale;
-      const p = { x0: at.phone.x - rim, y0: at.phone.y - rim, x1: at.phone.x + size.w * at.scale + rim, y1: at.phone.y + size.h * at.scale + rim };
-      const c = { x0: at.card.x, y0: at.card.y, x1: at.card.x + card.w, y1: at.card.y + card.h };
-      for (const b of [p, c]) {
-        expect(b.x0).toBeGreaterThanOrEqual(PAD - 0.01);
-        expect(b.y0).toBeGreaterThanOrEqual(PAD - 0.01);
-        expect(b.x1).toBeLessThanOrEqual(room.w - PAD + 0.01);
-        expect(b.y1).toBeLessThanOrEqual(room.h - PAD + 0.01);
+function lay(model: PhoneModel, turn: Turn, w: number, windowHeight: number, words: TeaserParts | undefined = teaser) {
+  const room = { w, h: windowHeight - 20 };
+  const size = phoneSize(model, turn);
+  const keep = keepAt(windowHeight);
+  const at = stageLayout({ room, phone: size, turn, settings, teaser: words, keep });
+  const rim = CASE * at.scale;
+  const phone: Box = { x: at.phone.x - rim, y: at.phone.y - rim, w: size.w * at.scale + 2 * rim, h: size.h * at.scale + 2 * rim };
+  return { at, room, keep, phone, settings: { ...at.settings, ...settings } as Box, teaser: at.teaser };
+}
+const gap = (a: Box, b: Box) => Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
+
+const shapes = PHONES.flatMap((m) => TURNS.map((t) => [m, t] as const));
+
+describe("the phone, the settings and the teaser fit the room", () => {
+  it.each(shapes.flatMap(([m, t]) => [[m, t, "with a teaser", teaser] as const, [m, t, "without", undefined] as const]))("%s, %s, %s: whole, apart, and off the small phone's place", (model, turn, _name, words) => {
+    for (const w of widths)
+      for (const h of heights) {
+        const l = lay(model, turn, w, h, words ?? (null as unknown as undefined));
+        const boxes = [l.phone, l.settings, ...(l.teaser ? [l.teaser] : [])];
+        const where = `${w}x${h} ${l.at.way}`;
+        for (const b of boxes) {
+          expect(b.x, where).toBeGreaterThanOrEqual(PAD - 0.01);
+          expect(b.y, where).toBeGreaterThanOrEqual(PAD - 0.01);
+          expect(b.x + b.w, where).toBeLessThanOrEqual(l.room.w - PAD + 0.01);
+          expect(b.y + b.h, where).toBeLessThanOrEqual(l.room.h - PAD + 0.01);
+          expect(gap(b, l.keep), where).toBeGreaterThanOrEqual(8 - 0.01);
+        }
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(gap(a, b), where).toBeGreaterThanOrEqual(GAP - 0.01);
+        expect(l.at.scale, where).toBeLessThanOrEqual(1);
+        expect(l.at.scale, where).toBeGreaterThan(0.6);
+        if (l.teaser) {
+          expect(l.teaser.headline).toBeGreaterThanOrEqual(TEASER.fewest);
+          expect(l.teaser.headline).toBeLessThanOrEqual(TEASER.most);
+          expect(l.teaser.w).toBeGreaterThanOrEqual(teaser.ratio * l.teaser.headline);
+        }
       }
-      expect(turn === "portrait" ? c.x0 - p.x1 : c.y0 - p.y1).toBeCloseTo(GAP);
-      expect(at.scale).toBeLessThanOrEqual(1);
-      expect(at.scale).toBeGreaterThan(0.6);
-      const [from, to, full] = turn === "portrait" ? [p.x0, c.x1, room.w] : [p.y0, c.y1, room.h];
-      expect(from + to).toBeCloseTo(full);
-    }
   });
 
-  it("is life-size where there is room", () => {
-    expect(stageLayout({ w: 1500, h: 1000 }, phoneSize("iphone", "portrait"), parts, "portrait").scale).toBe(1);
+  it("is life-size, with the largest headline, where there is room", () => {
+    for (const turn of TURNS) expect(lay("iphone", turn, 1622, 1080)).toMatchObject({ at: { scale: 1 }, teaser: { headline: TEASER.most, shown: { text: true, install: true } } });
   });
 });
 
-describe("the card", () => {
-  const lying = (h: number, p = parts) => stageLayout({ w: 898, h: h - 20 }, phoneSize("iphone", "landscape"), p, "landscape");
-
-  it("goes wide under a lying phone in a low window, so the phone stays nearly life-size", () => {
-    const { scale, card } = lying(640);
-    expect(card.wide).toBe(true);
-    expect(scale).toBeGreaterThan(0.95);
-    // the code left, the words right of it, neither on the other nor out of the card
-    expect(card.more.x).toBe(CARD.padX + parts.code.w + CARD.beside);
-    expect(card.more.x + parts.more.w).toBe(card.w - CARD.padX);
-    expect(card.more.y + parts.more.h).toBeLessThanOrEqual(card.h - CARD.padY);
+describe("an upright phone", () => {
+  it("stands in the middle, the teaser at its left and the settings at its right, at equal gaps and centred on it", () => {
+    for (const [w, h] of [[1142, 900], [982, 640], [1260, 640], [982, 900]] as const) {
+      const l = lay("iphone", "portrait", w, h);
+      expect(l.at.way).toBe("sides");
+      const middle = (b: Box) => b.y + b.h / 2;
+      expect(l.phone.x + l.phone.w / 2).toBeCloseTo(w / 2);
+      expect(l.phone.x - (l.teaser!.x + l.teaser!.w)).toBeCloseTo(GAP);
+      expect(l.settings.x - (l.phone.x + l.phone.w)).toBeCloseTo(GAP);
+      for (const b of [l.phone, l.settings, l.teaser!]) expect(middle(b)).toBeCloseTo((h - 20) / 2);
+    }
   });
 
-  it("stays narrow where its height costs the phone nothing, beside an upright phone, and without words", () => {
-    expect(lying(1080).card).toMatchObject({ wide: false, w: 240 });
-    expect(stageLayout({ w: 898, h: 620 }, phoneSize("iphone", "portrait"), parts, "portrait").card).toMatchObject({ wide: false, w: 240 });
-    expect(lying(640, plain).card).toMatchObject({ wide: false, w: 240 });
+  it("gets a little smaller first, then the headline does", () => {
+    const at = (w: number) => lay("iphone", "portrait", w, 900);
+    const full = (900 - 20 - 2 * PAD) / (844 + 2 * CASE);
+    expect(at(1142)).toMatchObject({ teaser: { headline: 38 } });
+    expect(at(1142).at.scale).toBeCloseTo(full);
+    const tight = at(1050);
+    expect(tight.at.scale).toBeLessThan(full);
+    expect(tight.teaser!.headline).toBe(38);
+    const tighter = at(982);
+    expect(tighter.at.scale).toBeCloseTo(0.9 * full);
+    expect(tighter.teaser!.headline).toBeLessThan(38);
   });
 
-  it("keeps the code at one place in both shapes, the second part under it or at its right", () => {
-    expect(cardShape(parts, false).more).toEqual({ x: CARD.padX, y: CARD.padY + parts.code.h + CARD.under });
-    expect(cardShape(parts, true).h).toBe(2 * CARD.padY + parts.code.h);
+  it("has the teaser over the settings in one column where the sides are too narrow", () => {
+    for (const h of [640, 900]) {
+      const l = lay("iphone", "portrait", 790, h);
+      expect(l.at.way).toBe("column");
+      expect(l.teaser!.x).toBe(l.settings.x);
+      expect(l.settings.y - (l.teaser!.y + l.teaser!.h)).toBeCloseTo(GAP);
+      expect(l.teaser!.shown).toEqual({ text: true, install: true });
+    }
   });
+});
+
+describe("a lying phone", () => {
+  it("has the two under it, along its edges", () => {
+    const l = lay("iphone", "landscape", 1142, 900);
+    expect(l.at.way).toBe("under");
+    expect(l.teaser!.x).toBeCloseTo(l.phone.x);
+    expect(l.settings.x + l.settings.w).toBeCloseTo(l.phone.x + l.phone.w);
+    expect(l.teaser!.y).toBeCloseTo(l.settings.y);
+    expect(l.teaser!.shown).toEqual({ text: true, install: true });
+  });
+
+  it("costs the teaser its install command first, then the quiet line, and never much of the phone", () => {
+    const shown = (h: number) => lay("iphone", "landscape", 982, h);
+    expect(shown(760).teaser!.shown).toEqual({ text: true, install: true });
+    expect(shown(640).teaser!.shown).toEqual({ text: true, install: false });
+    expect(shown(580).teaser!.shown).toEqual({ text: false, install: false });
+    for (const h of [640, 760]) expect(shown(h).at.scale).toBeGreaterThan(0.85);
+  });
+});
+
+it("stage.css draws the teaser with the numbers it is laid out by", () => {
+  const css = readFileSync(join(__dirname, "stage.css"), "utf8");
+  const { line, overText, overGet, overInstall, button } = TEASER;
+  for (const rule of [`line-height:${line}`, `.pp-quiet{padding-top:${overText}px`, `.pp-get{margin-top:${overGet}px`, `.pp-copy{padding-top:${overInstall}px`, `:is(.pp-get,.pp-install){height:${button}px`]) expect(css).toContain(rule);
 });
 
 describe("the flight", () => {
@@ -88,7 +147,7 @@ describe("the flight", () => {
   });
   it("uses the same functions at both ends", () => {
     const shape = (t: string) => t.replace(/-?[\d.]+/g, "0");
-    const rest = restTransform(stageLayout({ w: 900, h: 700 }, phoneSize("iphone", "portrait"), parts, "portrait"));
+    const rest = restTransform({ scale: 0.8, phone: { x: 12.5, y: 40 } });
     for (const turn of TURNS) expect(shape(flightFrom(small, phoneSize("iphone", turn), turn))).toBe(shape(rest));
   });
 });

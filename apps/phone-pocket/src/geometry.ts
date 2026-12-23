@@ -1,5 +1,5 @@
 /**
- * Where the phone, its island and the code card go. Pure: no DOM. Lengths are px; the phone's own are those of its
+ * Where the phone, its island, the settings and the teaser go. Pure: no DOM. Lengths are px; the phone's own are those of its
  * device preset (@n-uf/phone-sim), and `scale` fits it into the room there is.
  */
 
@@ -21,76 +21,174 @@ export interface Box extends Size {
 
 /** The case drawn around the frame (stage.css `--pp-case-w`), in the phone's own px. */
 export const CASE = 6;
-/** Free space kept around the phone and the card, and between the two. */
+/** Free space kept around everything, between the phone and what stands beside or under it, and round the small phone's place. */
 export const PAD = 16;
-export const GAP = 22;
+export const GAP = 28;
+export const CLEAR = 8;
 
 export function phoneSize(model: PhoneModel, turn: Turn): Size {
   const g = resolvePhoneGeometry(model, { orientation: turn });
   return { w: g.width, h: g.height };
 }
 
-/** The card's two parts: the code, and what is under it (the words, if any, and the link). Measured; both of one width. */
-export interface CardParts {
-  code: Size;
-  more: Size;
-  /** The parts may stand side by side where the room is low. */
-  mayWiden: boolean;
+/** The teaser, measured: its height follows from the size of its headline and what it shows (stage.css has the same numbers). */
+export interface TeaserParts {
+  /** The headline: its width per px of its size, and its lines. */
+  ratio: number;
+  lines: number;
+  /** The narrowest the rest of it can be (the install command's button). */
+  least: number;
+  /** The height of the quiet line in a given width. */
+  textHeight: (width: number) => number;
+  /** It has the install command. */
+  install: boolean;
 }
 
-/** The card's padding, and the space between its parts, one under the other and side by side. */
-export const CARD = { padX: 15, padY: 13, under: 9, beside: 24 };
+/** Sizes of the headline; its line height; the space over the quiet line and the buttons, and a button's height. */
+export const TEASER = { most: 38, fewest: 26, line: 1.05, overText: 14, overGet: 20, overInstall: 8, button: 40 };
 
-/** The card with its second part's place in it. The code always starts at the padding. */
-export interface CardShape extends Size {
-  more: { x: number; y: number };
+/** What a low room leaves of the teaser. The headline and the main button always stay. */
+export interface Shown {
+  text: boolean;
+  install: boolean;
 }
 
-export function cardShape({ code, more }: CardParts, wide: boolean): CardShape {
-  const { padX, padY, under, beside } = CARD;
-  if (!wide) return { w: 2 * padX + Math.max(code.w, more.w), h: 2 * padY + code.h + under + more.h, more: { x: padX, y: padY + code.h + under } };
-  const h = Math.max(code.h, more.h);
-  return { w: 2 * padX + code.w + beside + more.w, h: 2 * padY + h, more: { x: padX + code.w + beside, y: padY + (h - more.h) / 2 } };
+export function teaserSize(teaser: TeaserParts, headline: number, shown: Shown): Size {
+  const w = Math.max(teaser.ratio * headline, teaser.least);
+  const { line, overText, overGet, overInstall, button } = TEASER;
+  const text = shown.text ? overText + teaser.textHeight(w) : 0;
+  return { w, h: teaser.lines * headline * line + text + overGet + button + (shown.install && teaser.install ? overInstall + button : 0) };
+}
+
+export interface StageInput {
+  room: Size;
+  phone: Size;
+  turn: Turn;
+  settings: Size;
+  teaser?: TeaserParts;
+  /** The small phone's place, which stays in sight: nothing lies on it. */
+  keep?: Box;
 }
 
 export interface StageLayout {
   scale: number;
   phone: { x: number; y: number };
-  card: Box & { wide: boolean; more: { x: number; y: number } };
+  settings: { x: number; y: number };
+  teaser: (Box & { headline: number; shown: Shown }) | null;
+  /** `sides`: the phone between the two. `column`: both at its right, one over the other. `under`: both under it. */
+  way: "sides" | "column" | "under";
 }
 
-/**
- * The phone and the card, centred together in `room`: side by side for an upright phone, the card under a lying one.
- * The phone is never larger than life; without the room it is scaled down, never cut. A card under the phone goes wide
- * where that leaves the phone larger.
- */
-export function stageLayout(room: Size, phone: Size, parts: CardParts, turn: Turn): StageLayout {
-  const outer = { w: phone.w + 2 * CASE, h: phone.h + 2 * CASE };
-  const free = { w: Math.max(0, room.w - 2 * PAD), h: Math.max(0, room.h - 2 * PAD) };
-  const beside = turn === "portrait";
-  const scaleWith = (card: Size) =>
-    Math.max(0.1, Math.min(1, (free.w - (beside ? card.w + GAP : 0)) / outer.w, (free.h - (beside ? 0 : card.h + GAP)) / outer.h));
+/** The phone may get this much smaller for the words' sake, before they give way: upright the headline's size, lying a line. */
+const A_LITTLE = 0.9;
+const A_LITTLE_LYING = 0.83;
+/** What is shown, from all of it to the least. */
+const SHOWN: readonly Shown[] = [
+  { text: true, install: true },
+  { text: true, install: false },
+  { text: false, install: false },
+];
+const clamp = (min: number, v: number, max: number): number => Math.min(max, Math.max(min, v));
+const meet = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-  const tall = cardShape(parts, false);
-  const broad = cardShape(parts, true);
-  const wide = !beside && parts.mayWiden && broad.w <= free.w && scaleWith(broad) > scaleWith(tall);
-  const { more, ...card } = wide ? broad : tall;
-  const scale = scaleWith(card);
-  const w = outer.w * scale;
-  const h = outer.h * scale;
-  const rim = CASE * scale;
-  if (beside) {
-    const x = (room.w - (w + GAP + card.w)) / 2;
-    return { scale, phone: { x: x + rim, y: (room.h - h) / 2 + rim }, card: { ...card, wide, more, x: x + w + GAP, y: (room.h - card.h) / 2 } };
-  }
-  const y = (room.h - (h + GAP + card.h)) / 2;
-  return { scale, phone: { x: (room.w - w) / 2 + rim, y: y + rim }, card: { ...card, wide, more, x: (room.w - card.w) / 2, y: y + h + GAP } };
+/**
+ * Where everything goes. The phone is never larger than life and never cut: it is scaled down.
+ *
+ * Upright, it stands in the middle of the room, the teaser at its left and the settings at its right, both centred on
+ * it. Where they don't fit, first the phone gets a little smaller, then the headline; and where that is not enough, the
+ * two stand in one column at its right. Lying, it has both under it, along its two edges; in a low room the teaser first
+ * loses the install command, then the quiet line. Without a teaser the settings stand alone, beside the phone or under it.
+ */
+export function stageLayout({ room, phone, turn, settings, teaser, keep }: StageInput): StageLayout {
+  const outer = { w: phone.w + 2 * CASE, h: phone.h + 2 * CASE };
+  const freeH = Math.max(0, room.h - 2 * PAD);
+  const kept = keep && { x: keep.x - CLEAR, y: keep.y - CLEAR, w: keep.w + 2 * CLEAR, h: keep.h + 2 * CLEAR };
+  /** The left edge of what has to stand clear of the small phone's place. */
+  const beside = kept ? Math.max(PAD, kept.x + kept.w) : PAD;
+  const onKept = (b: Box): boolean => !!kept && meet(b, kept);
+  /** Lays out from the room's edge, and again from beside the kept place if something came to lie on it. */
+  const clearOf = <T extends { check: Box }>(lay: (left: number) => T | null): T | null => {
+    const first = lay(PAD);
+    return first && onKept(first.check) ? lay(beside) : first;
+  };
+  /** The headline's size in a given width. */
+  const headlineIn = (width: number, t: TeaserParts) => clamp(TEASER.fewest, Math.floor((width / t.ratio) * 10) / 10, TEASER.most);
+  const at = (scale: number, x: number, y: number) => ({ scale, phone: { x: x + CASE * scale, y: y + CASE * scale } });
+  type Laid = StageLayout & { check: Box };
+  const strip = ({ check: _check, ...layout }: Laid): StageLayout => layout;
+
+  const full = clamp(0.1, freeH / outer.h, 1);
+
+  const sides = (t: TeaserParts) => (left: number): Laid | null => {
+    /** The room at the left and at the right of the phone. */
+    const spare = (scale: number) => (room.w - outer.w * scale) / 2 - GAP;
+    const shown = SHOWN.find((s) => teaserSize(t, TEASER.most, s).h <= freeH) ?? SHOWN.at(-1)!;
+    const widest = Math.max(teaserSize(t, TEASER.most, shown).w + left, settings.w + PAD);
+    const least = A_LITTLE * full;
+    const scale = clamp(least, (room.w - 2 * (GAP + widest)) / outer.w, full);
+    const headline = headlineIn(spare(scale) - left, t);
+    const size = teaserSize(t, headline, shown);
+    if (size.w > spare(scale) - left + 0.01 || settings.w > spare(scale) - PAD + 0.01) return null;
+    const x = (room.w - outer.w * scale) / 2;
+    const box = { x: x - GAP - size.w, y: (room.h - size.h) / 2, ...size };
+    return {
+      ...at(scale, x, (room.h - outer.h * scale) / 2),
+      settings: { x: x + outer.w * scale + GAP, y: (room.h - settings.h) / 2 },
+      teaser: { ...box, headline, shown },
+      way: "sides",
+      check: box,
+    };
+  };
+
+  const column = (left: number): Laid => {
+    const width = room.w - PAD - left - GAP;
+    const headline = teaser ? headlineIn(width - outer.w * A_LITTLE * full, teaser) : 0;
+    const over = (s: Shown) => (teaser ? teaserSize(teaser, headline, s).h + GAP : 0);
+    const shown = SHOWN.find((s) => over(s) + settings.h <= freeH) ?? SHOWN.at(-1)!;
+    const words = teaser ? teaserSize(teaser, headline, shown) : { w: 0, h: 0 };
+    const w = Math.max(settings.w, words.w);
+    const scale = clamp(0.1, (width - w) / outer.w, full);
+    const x = Math.max(left, (room.w - (outer.w * scale + GAP + w)) / 2);
+    const y = (room.h - outer.h * scale) / 2;
+    const inColumn = x + outer.w * scale + GAP;
+    const top = (room.h - (over(shown) + settings.h)) / 2;
+    return {
+      ...at(scale, x, y),
+      settings: { x: inColumn, y: top + over(shown) },
+      teaser: teaser ? { x: inColumn, y: top, ...words, headline, shown } : null,
+      way: "column",
+      check: { x, y, w: outer.w * scale, h: outer.h * scale },
+    };
+  };
+
+  const under = (left: number): Laid => {
+    const widest = clamp(0.1, (room.w - 2 * left) / outer.w, 1);
+    const rowOf = (s: Shown, headline: number) => Math.max(settings.h, teaser ? teaserSize(teaser, headline, s).h : 0);
+    const scaleOf = (s: Shown) => clamp(0.1, (freeH - GAP - rowOf(s, TEASER.most)) / outer.h, widest);
+    const shown = (teaser && SHOWN.find((s) => scaleOf(s) >= A_LITTLE_LYING * widest)) ?? SHOWN.at(-1)!;
+    const scale = scaleOf(shown);
+    const w = outer.w * scale;
+    const headline = teaser ? headlineIn(w - settings.w - GAP, teaser) : 0;
+    const x = (room.w - w) / 2;
+    const y = (room.h - (outer.h * scale + GAP + rowOf(shown, headline))) / 2;
+    const row = y + outer.h * scale + GAP;
+    return {
+      ...at(scale, x, y),
+      settings: { x: teaser ? x + w - settings.w : (room.w - settings.w) / 2, y: row },
+      teaser: teaser ? { x, y: row, ...teaserSize(teaser, headline, shown), headline, shown } : null,
+      way: "under",
+      check: { x, y, w, h: outer.h * scale },
+    };
+  };
+
+  if (turn === "landscape") return strip(clearOf(under)!);
+  return strip((teaser && clearOf(sides(teaser))) || clearOf(column)!);
 }
 
 const n = (v: number): number => Math.round(v * 1000) / 1000;
 
 /** The phone's transform at rest. The same list of functions as `flightFrom`, so the two blend without a jump. */
-export const restTransform = ({ phone, scale }: StageLayout): string => `translate(${n(phone.x)}px, ${n(phone.y)}px) rotate(0deg) scale(${n(scale)}, ${n(scale)})`;
+export const restTransform = ({ phone, scale }: Pick<StageLayout, "phone" | "scale">): string => `translate(${n(phone.x)}px, ${n(phone.y)}px) rotate(0deg) scale(${n(scale)}, ${n(scale)})`;
 
 /**
  * The transform that lays the phone over the small one. Both boxes are in the stage's coordinates, and the phone's
