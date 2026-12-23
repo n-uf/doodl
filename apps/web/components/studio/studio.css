@@ -1068,8 +1068,8 @@
 .dl .mfull p{padding:12px 16px;font-size:14.5px}
 .dl .toast{bottom:calc(var(--side-b) + 12px + var(--mt-lift,0px))}
 
-/* the drawer is low here: all of it scrolls, the shapes with the rest */
-.dl .sb{left:var(--side-l);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+/* the drawer is low here: all of it scrolls, the shapes with the rest; and it hides the text it lies on */
+.dl .sb{left:var(--side-l);background:linear-gradient(color-mix(in srgb,var(--g0) 42%,#1e1028),color-mix(in srgb,var(--g0) 28%,#1e1028));backdrop-filter:none;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
 .dl .sb>*{flex:none}
 .dl :is(.sbsplit,.msec,.mlist){flex:none;overflow:visible}
 .dl .mlist{-webkit-mask-image:none;mask-image:none}
