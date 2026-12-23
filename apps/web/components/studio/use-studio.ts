@@ -36,7 +36,7 @@ import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
 import { leastScroll } from "./mark-nav";
 import { mergePrefs, readShowText } from "./mark-text";
-import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
+import { NARROW_QUERY, PHONE_QUERY, SIDEWAYS_QUERY, useMediaQuery } from "./use-media-query";
 import {
   type DocKind,
   FONT_FAMILIES,
@@ -106,7 +106,10 @@ export interface StudioInternal {
   fileInputRef: MutableRefObject<HTMLInputElement | null>;
   onFile: (file: File | undefined) => void;
   isNarrow: boolean;
+  /** A phone held upright. */
   isPhone: boolean;
+  /** A phone held sideways. */
+  isSideways: boolean;
   // memo
   onMemoShapes: (shapes: DrawShape[]) => void;
   onMemoSelection: (ids: string[]) => void;
@@ -160,8 +163,9 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   }, []);
   const ctrlOf = useCallback((page: number): PageAnnotationController | null => pageRefs.current.get(page)?.current ?? null, []);
 
-  const isNarrow = useMediaQuery("(max-width:900px)");
+  const isNarrow = useMediaQuery(NARROW_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
+  const isSideways = useMediaQuery(SIDEWAYS_QUERY);
 
   // ── chrome state ────────────────────────────────────────────────────────
   const [theme, setTheme] = useState<ThemeMode>("light");
@@ -404,7 +408,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     minScale: 0.25,
     maxScale: 3,
     step: 0.25,
-    padding: { width: 56, height: 64 },
+    // sideways nothing floats over the page, so it may use nearly all of the desk
+    padding: isSideways ? { width: 16, height: 16 } : { width: 56, height: 64 },
   });
   const fitCycle = useCyclingFitMode(viewport, { initialMode: "width", applyInitialFit: false });
   const scale = viewport.scale;
@@ -425,8 +430,8 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   useEffect(() => {
     if (autoFitDone.current || !pdfDims || !deskRef.current) return;
     autoFitDone.current = true;
-    if (deskRef.current.clientWidth < 720) viewport.fitWidth();
-  }, [pdfDims, viewport]);
+    if (isSideways || deskRef.current.clientWidth < 720) viewport.fitWidth();
+  }, [pdfDims, viewport, isSideways]);
 
   const scrollToPage = useCallback((n: number, smooth = true) => {
     const desk = deskRef.current;
@@ -434,7 +439,9 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     if (!desk || !el) return;
     const dr = desk.getBoundingClientRect();
     const er = el.getBoundingClientRect();
-    desk.scrollTo({ top: desk.scrollTop + (er.top - dr.top) - 56, behavior: smooth ? "smooth" : "auto" });
+    // under the PDF bar, where there is one over the desk
+    const head = window.matchMedia(SIDEWAYS_QUERY).matches ? 8 : 56;
+    desk.scrollTo({ top: desk.scrollTop + (er.top - dr.top) - head, behavior: smooth ? "smooth" : "auto" });
   }, []);
   const goToPage = useCallback(
     (n: number) => {
@@ -1300,6 +1307,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     onFile,
     isNarrow,
     isPhone,
+    isSideways,
     onMemoShapes,
     onMemoSelection,
     onMemoHistory,

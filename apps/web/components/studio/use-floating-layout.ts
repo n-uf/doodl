@@ -18,7 +18,8 @@
  *   share a row (`--line-x`, and `--line-cut` where the card is too narrow for all of it), whether it shows or not.
  * - The card is observed, so a sidebar collapse, a drawer or a document switch re-fits every float (a window `resize`
  *   alone would miss those). Double click on a float's background resets it; `resetLayout()` resets all.
- * - At 640 px and below (PHONE_QUERY) the layout is fixed: the hook does nothing and CSS forces `translate:none`.
+ * - On a phone, upright or sideways (HANDHELD_QUERY), the layout is fixed: the hook does nothing and CSS forces
+ *   `translate:none`.
  * - On the server and in the first paint every float is at home; stored anchors apply in a layout effect right after
  *   hydration, before the browser paints that frame.
  */
@@ -38,7 +39,7 @@ import {
   type FloatId,
   type Rect,
 } from "./floats/float-layout";
-import { PHONE_QUERY } from "./use-media-query";
+import { HANDHELD_QUERY } from "./use-media-query";
 
 const KEY = "doodl-studio-layout";
 /** The user's orientation per float (`{ addr: 0, tools: 1, ... }`, 1 = vertical, 0 = horizontal), remembered like their positions. No entry: the default. */
@@ -86,7 +87,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const phone = window.matchMedia(PHONE_QUERY);
+    const phone = window.matchMedia(HANDHELD_QUERY);
     const tall = window.matchMedia(TALL_QUERY);
 
     let anchors: Partial<Record<FloatId, Anchor>> = {};

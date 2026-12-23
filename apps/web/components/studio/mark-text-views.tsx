@@ -84,8 +84,9 @@ export function useEndRoom(from: RefObject<HTMLElement | null>, coverTop: () => 
     const root = from.current?.closest<HTMLElement>("#studio");
     if (root) setEndRoom(root, coverTop(), room);
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
-  // the window or the card changes size
-  useEffect(() => {
+  // the window or the card changes size (a layout effect: on a turn the cover that leaves is done before the next one says
+  // where it starts)
+  useLayoutEffect(() => {
     const root = from.current?.closest<HTMLElement>("#studio");
     const desk = root?.querySelector<HTMLElement>("#desk");
     if (!root || !desk) return;
