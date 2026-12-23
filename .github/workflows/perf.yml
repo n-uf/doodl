@@ -49,7 +49,8 @@ jobs:
 
       # No build step: the e2e config reads the core from its source, as in the end-to-end job of ci.yml.
       - name: Install Chromium (headless shell)
-        run: pnpm --filter @n-uf/doodl-react exec playwright install --with-deps --only-shell chromium
+        uses: ./.github/actions/chromium
+        timeout-minutes: 7
 
       # The verbose reporter lists each test; the measured figures are printed as "idle animated.html dpr<N>: ...".
       - name: Perf tests (doodl-notes)

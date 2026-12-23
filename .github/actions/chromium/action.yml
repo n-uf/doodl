@@ -1,0 +1,27 @@
+name: Chromium headless shell
+description: Install the headless shell of the lockfile's Playwright, cached by its version. Needs `pnpm install` first.
+
+runs:
+  using: composite
+  steps:
+    - name: Find the Playwright version
+      id: playwright
+      shell: bash
+      run: |
+        version=$(pnpm --filter @n-uf/doodl-react exec playwright --version | awk '{ print $2 }')
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "::error::No Playwright version: '$version'"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the browser
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    # No --with-deps: the ubuntu-24.04 image has the libraries Chromium needs, and the option only added fonts
+    # from Ubuntu's package mirror, which has taken many minutes. Does nothing when the cache has the browser.
+    - name: Install Chromium (headless shell)
+      shell: bash
+      run: |
+        install() { timeout -k 10s 3m pnpm --filter @n-uf/doodl-react exec playwright install --only-shell chromium; }
+        install || { echo "::warning::Chromium install failed or took over 3 minutes; trying once more."; install; }
