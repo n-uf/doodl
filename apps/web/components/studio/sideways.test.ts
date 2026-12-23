@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { safeBounds } from "./safe-area";
 import { HANDHELD_QUERY, NARROW_QUERY, PHONE_QUERY, SIDEWAYS_QUERY } from "./use-media-query";
 
 /** Whether a window of that size matches a list of min / max width and height queries. */
@@ -50,5 +51,18 @@ describe("which windows are a phone held sideways", () => {
     for (const [w, h] of [[900, 400], [901, 400], [960, 500], [961, 400], [901, 501], [900, 900], [1280, 480]] as const) {
       expect(matches(NARROW_QUERY, w, h), `${w}x${h}`).toBe(!matches(wide, w, h));
     }
+  });
+});
+
+describe("the notch and the home bar", () => {
+  it("are read in one place of the CSS", () => {
+    for (const file of ["studio.css", "phone-view.css"]) {
+      const rules = readFileSync(join(__dirname, file), "utf8").split("\n").filter((line) => line.includes("env(safe-area-inset"));
+      expect(rules.filter((line) => !line.startsWith(".dl{--safe-t:"))).toEqual([]);
+    }
+  });
+  it("leave a popup the rest of the window, or its margin where they take less", () => {
+    expect(safeBounds(844, 390, { top: 0, right: 59, bottom: 21, left: 59 }, 8)).toEqual({ x: 59, y: 8, w: 726, h: 361 });
+    expect(safeBounds(390, 844, { top: 0, right: 0, bottom: 0, left: 0 }, 8)).toEqual({ x: 8, y: 8, w: 374, h: 828 });
   });
 });
