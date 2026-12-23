@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Icon } from "./icons";
 import { afterDelete, stepMark } from "./mark-nav";
 import { phoneRows, wordsLabel } from "./mark-text";
-import { CopyButton, cx, TITLE, useLift } from "./mark-text-views";
+import { CopyButton, cx, TITLE, useEndRoom, useLift } from "./mark-text-views";
 import { GROUP_ICONS } from "./shapes-explorer";
 import { revealScroll } from "./sidebar-split";
 import type { StudioApi } from "./types";
@@ -21,6 +21,8 @@ const PANEL_H = 92;
 const ROW_H = 39;
 /** The soft bottom edge of the opened part (studio.css `.mfull-scroll`). */
 const FADE = 12;
+/** How long after a step a change of the panel's height still belongs to it. */
+const SETTLING_MS = 2500;
 
 /** Every mark in reading order, with what a list row shows. `text` is null for a PDF page that was never drawn. */
 function useMarkList(api: StudioApi, mark: MarkText, active: boolean) {
@@ -87,12 +89,15 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
   }, [list, mark.id, items.length]);
 
   useLift(row, () => (rows.line ? ROW_H : 0) + height, [rows.line, height]);
-  // while open, the page can be scrolled far enough to lift its last marks above the panel (studio.css `data-mt-open`)
-  useLayoutEffect(() => {
-    const root = row.current?.closest<HTMLElement>("#studio");
-    root?.toggleAttribute("data-mt-open", up);
-    return () => root?.removeAttribute("data-mt-open");
-  }, [up]);
+  // the document can be scrolled clear of the panel, however high it is
+  useEndRoom(
+    row,
+    () => {
+      const box = row.current?.closest<HTMLElement>(".tbox");
+      return box ? box.getBoundingClientRect().bottom - PANEL_H - (rows.line ? ROW_H : 0) - height : null;
+    },
+    [rows.line, height],
+  );
   const { setFollow } = mark;
   useEffect(() => {
     setFollow(up);
@@ -107,18 +112,21 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
     return box.getBoundingClientRect().bottom - PANEL_H - ROW_H - (open?.offsetHeight ?? 0);
   }, []);
   // a mark asked for (a step, a row of the list, what follows a delete): picked as the Shapes list picks it
+  const asked = useRef(0);
   useEffect(() => {
     if (mark.going === null) return;
+    asked.current = Date.now();
     if (api.tool !== "select") api.setTool("select");
     api.locate(mark.going, panelTop);
   }, [mark.going]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the panel opened or changed its height: the current mark stays above it
+  // its text can arrive late (a PDF page still being drawn) and make the panel taller: the mark stays above it. Opening
+  // the panel or the list moves nothing.
   useEffect(() => {
     const id = mark.id;
-    if (!up || id === null) return;
+    if (!up || id === null || Date.now() - asked.current > SETTLING_MS) return;
     const t = setTimeout(() => api.reveal(id, panelTop), 200);
     return () => clearTimeout(t);
-  }, [up, height, mark.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = mark.order.length;
   const at = mark.id === null ? 0 : mark.order.indexOf(mark.id) + 1;
@@ -213,7 +221,10 @@ export function PhonePanel({ api, mark, styles, tools }: { api: StudioApi; mark:
                 aria-label={listLabel}
                 title={listLabel}
                 aria-pressed={list}
-                onClick={() => setListing((l) => !l)}
+                onClick={() => {
+                  asked.current = 0;
+                  setListing((l) => !l);
+                }}
               >
                 <Icon name="rows" />
               </button>

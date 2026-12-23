@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDelete, leastScroll, readingOrder, stepMark } from "./mark-nav";
+import { afterDelete, endRoom, leastScroll, readingOrder, stepMark } from "./mark-nav";
 
 const at = (id: string, x: number, y: number, page?: number) => ({ id, x, y, page });
 
@@ -64,6 +64,20 @@ describe("after a delete", () => {
     const alive = (id: string) => id === "a";
     expect(afterDelete(["a", "b", "c"], "b", alive)).toBe("a");
     expect(afterDelete(["a", "b", "c"], "b", () => false)).toBeNull();
+  });
+});
+
+describe("the room at the document's end", () => {
+  it("is none while the panel stays off the desk", () => {
+    expect(endRoom(700, 708)).toBe(0);
+    expect(endRoom(700, 700)).toBe(0);
+  });
+
+  it("is what the panel covers and a gap", () => {
+    // the phone's text line reaches 31px over the desk, then the opened text too
+    expect(endRoom(700, 669)).toBe(47);
+    expect(endRoom(700, 360)).toBe(356);
+    expect(endRoom(700.5, 668.2)).toBe(49);
   });
 });
 
