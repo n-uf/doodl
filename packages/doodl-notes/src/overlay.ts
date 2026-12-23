@@ -533,6 +533,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       color: (value) => pickColor(value),
       dismissHint: () => markHintSeen(),
       show: () => showDock(),
+      announce: (text) => announce(text),
     },
     {
       home: { corner: asCorner(options.position) ?? "bottom-right", dx: 16, dy: 16 },
@@ -738,8 +739,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       total,
       lost: [...states.values()].filter((s) => s === "lost").length,
       menuOpen: menu !== undefined,
-      text: textOn,
       listOpen: listPanel !== undefined,
+      text: textOn,
       undo: stepAllowed() ? history.peekUndo()?.label : undefined,
       redo: stepAllowed() ? history.peekRedo()?.label : undefined,
     });
@@ -1559,7 +1560,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       tool: start,
       color: colors.draw,
       onDone: commit,
-      onMessage: (text) => (dock.message(text), announce(text)),
+      onMessage: dock.message,
       onEdit: editMarks,
       onSelect: markSelected,
       onOutside: pressedOutside,
