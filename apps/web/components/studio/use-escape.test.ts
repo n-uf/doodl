@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { waitForEscape, type EscapeOptions } from "./use-escape";
 
 /** A window whose document knows what has the focus, and what is open above the studio. */
@@ -13,7 +13,11 @@ const page = {
     return page.above && selectors.includes(page.above) ? {} : null;
   },
 };
-const win = Object.assign(new EventTarget(), { document: page }) as unknown as Window;
+/** A new one for each test: what listens in it stays with it. */
+let win: Window;
+beforeEach(() => {
+  win = Object.assign(new EventTarget(), { document: page }) as unknown as Window;
+});
 /** A press of Escape; whether the studio used it. */
 const escape = (more: object = {}) => {
   const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", ...more });
@@ -30,10 +34,9 @@ function open(name: string, closed: string[], options: EscapeOptions = {}) {
   ends.push(end);
   return field;
 }
-/** A press on the document, and its release. */
-const down = () => win.dispatchEvent(Object.defineProperty(new Event("pointerdown"), "target", { value: { closest: (s: string) => (s === "#desk" ? {} : null) } }));
-const up = () => win.dispatchEvent(new Event("pointerup"));
-const click = () => (down(), up());
+/** A press on the document; the right button is 2. */
+const click = (button = 0) =>
+  win.dispatchEvent(Object.defineProperties(new Event("pointerdown"), { button: { value: button }, target: { value: { closest: (s: string) => (s === "#desk" ? {} : null) } } }));
 const openFind = (closed: string[]) => open("find", closed, { focusedOnly: true });
 
 afterEach(() => {
@@ -100,13 +103,13 @@ describe("Escape", () => {
     expect(closed).toEqual(["text"]);
   });
 
-  it("stays with a press on the canvas that is not let go yet", () => {
+  it.each([["a press that is never let go", "select", 0], ["a right click with the polygon tool", "polygon", 2]])("closes what is open after %s", (_name, tool, button) => {
     const closed: string[] = [];
     open("text", closed);
-    down();
-    expect(escape()).toBe(false);
-    up();
+    page.tool = tool;
+    click(button);
     expect(escape()).toBe(true);
+    expect(closed).toEqual(["text"]);
   });
 
   it("stays with a half-drawn polygon once, and not with a finished one", () => {
