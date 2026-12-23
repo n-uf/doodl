@@ -1,5 +1,10 @@
 # @n-uf/doodl-react-pdf
 
+## 26.12.1 — 2026-12-23
+
+- Fix: in `PdfAnnotationViewer` and `PdfAnnotationPage` the text marker and its eraser work on large type: a title, or ordinary text on a page zoomed in. In Chrome and Safari a drag across the first title line of a page often marked nothing and left the browser's own selection on it. The fix is in `@n-uf/doodl` 26.12.1 (see its changelog); nothing to change in your code.
+- Follows `@n-uf/doodl` 26.12.1: freehand strokes are clicked along the curve you see.
+
 ## 26.12.0 — 2026-12-14
 
 - New: PDF text can be marked with a finger or a pen, through the core's touch marker (see the `@n-uf/doodl` changelog). The mark keeps the last character of a PDF line, even one narrower than 2 px, and on a right-to-left line the end is on the left.
