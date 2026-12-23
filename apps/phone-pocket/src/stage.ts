@@ -10,6 +10,7 @@
 import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
+import { attachFinger } from "./finger";
 import { CARD, PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 
@@ -70,6 +71,14 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
   e.className = className;
   e.append(...children);
   return e;
+}
+
+function sameOrigin(win: Window): boolean {
+  try {
+    return !!win.document;
+  } catch {
+    return false;
+  }
 }
 
 /** Escape in the framed page, unless something in there uses the key. */
@@ -263,8 +272,12 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   // every load is a new window: a reload, or a link followed inside the frame
   frame.addEventListener("load", () => {
     unlisten();
+    unlisten = () => {};
     const win = frame.contentWindow;
-    if (win) {
+    // a link to another site inside the frame: nothing in there can be heard or touched
+    if (win && sameOrigin(win)) {
+      // first: an Escape that ends a gesture goes no further
+      const finger = attachFinger(win);
       const escape = listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape);
       const gesture = gestured
         ? () => {}
@@ -274,6 +287,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
             gestured = true;
           });
       unlisten = () => {
+        finger();
         escape();
         gesture();
       };
