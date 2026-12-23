@@ -259,3 +259,13 @@ h1 [data-n]::after { min-width: var(--d); height: var(--d); margin: 0; border-ra
   /* buttons share a line while they fit on it; each on its own line, they are equally wide */
   .button { flex: 1 1 auto; justify-content: center; }
 }
+
+/* on paper nothing scrolls: no soft edges, nothing cut off. Tables and code take the width there is */
+@media print {
+  .code > pre, .table { -webkit-mask-image: none; mask-image: none; }
+  .code pre, .table { overflow: visible !important; } /* the code's own style attribute says auto */
+  .code:not(.box) { -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* light text on a dark block */
+  .code code { width: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  table { min-width: 0; }
+  tbody th, td:last-child { white-space: normal; }
+}
