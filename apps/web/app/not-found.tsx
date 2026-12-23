@@ -1,6 +1,7 @@
+import type { Tokens } from "marked";
 import type { Metadata } from "next";
 import { Sheet } from "@/components/site/article";
-import { Md } from "@/components/site/md";
+import { Md, MdActions } from "@/components/site/md";
 import { SiteShell } from "@/components/site/site-shell";
 import { loadPage } from "@/lib/content";
 import { OPEN_GRAPH, SHARE_IMAGE } from "./site";
@@ -22,7 +23,9 @@ export default function NotFound() {
   return (
     <SiteShell>
       <Sheet>
-        <Md tokens={page.lead} />
+        {/* the copy's heading and sentence, then its list of links as buttons */}
+        <Md tokens={page.lead.filter((t) => t.type !== "list")} />
+        {page.lead.map((t, i) => (t.type === "list" ? <MdActions key={i} list={t as Tokens.List} /> : null))}
       </Sheet>
     </SiteShell>
   );
