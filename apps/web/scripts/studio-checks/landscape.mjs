@@ -29,6 +29,7 @@ const faults = (target) =>
     const all = Object.entries(parts);
     for (const [i, [name, r]] of all.entries()) {
       if (!within(r, screen)) wrong.push(`${name} not inside`);
+      for (const side of ["top", "bottom"]) if (Math.abs(r[side] - all[0][1][side]) > 0.5) wrong.push(`${name}: its ${side} is at ${r[side]}, the left rail's at ${all[0][1][side]}`);
       for (const [other, o] of all.slice(i + 1)) if (hit(r, o)) wrong.push(`${name} on ${other}`);
     }
     const rail = (name, root, buttons) => {
@@ -97,12 +98,15 @@ async function web(run, width, height, theme) {
   await shot("0");
 
   await drawMarks(context, page);
-  ok(`${name} no line without a selected mark`, (await lineOn(page)) === 0);
-  const mark = await page.locator(SPOTS[1]).first().boundingBox();
+  // a drawn shape is selected (the library's rule), so its line is there; a tap beside the text lets go of it
+  ok(`${name} a mark just drawn has its line`, (await lineOn(page)) === 1);
+  const desk = await boxOf(page, "#desk");
+  await page.touchscreen.tap(desk.x + 8, desk.y + desk.height / 2);
+  await page.waitForTimeout(600);
+  ok(`${name} no line without a selected mark`, (await lineOn(page)) === 0 && !(await page.locator(".tbox").isVisible()));
   await page.locator(SPOTS[1]).first().evaluate((x) => x.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(200);
-  const at = (await page.locator(SPOTS[1]).first().boundingBox()) ?? mark;
-  const desk = await boxOf(page, "#desk");
+  const at = await page.locator(SPOTS[1]).first().boundingBox();
   await page.touchscreen.tap(at.x + at.width / 2, Math.min(Math.max(at.y + at.height / 2, desk.y + 20), desk.y + desk.height - 20));
   await page.waitForTimeout(600);
   if (!(await lineOn(page))) {
@@ -150,6 +154,7 @@ async function web(run, width, height, theme) {
   await page.waitForTimeout(500);
   ok(`${name} the number opens the list of all marks`, (await page.locator(".mall li").count()) === SPOTS.length);
   ok(`${name} no button moves with the list`, near(stay, await boxes(page, LINE)));
+  ok(`${name} the line says how many there are`, (await page.locator("#mside .mwc").innerText()).trim() === `${SPOTS.length} marks`);
   await shot("list");
   await page.locator(".mall .mrw").nth(1).tap();
   await page.waitForTimeout(1200);
