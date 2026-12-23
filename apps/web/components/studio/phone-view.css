@@ -1,26 +1,38 @@
 /*
- * The phone view (phone-button.tsx, phone-stage.tsx): the button, the desktop studio making room, the phone and its
- * caption. `.dl[data-pv]` is the view being on. The width 1280 is PHONE_VIEW_MIN_WIDTH in phone-view.ts.
- * Reduced motion: studio.css drops every transition and animation under `.dl`.
+ * The phone view in the studio: where the small phone and the stage go, their colours, and the desktop studio making
+ * room. How they look and move is phone-pocket's CSS. `.dl[data-pv]` is the view being on. The width 1280 is
+ * PHONE_VIEW_MIN_WIDTH in phone-view.ts. Reduced motion: studio.css drops every transition and animation under `.dl`.
  */
 
-/* ---- the button: the first pill of the top right column ---- */
-.dl .pv-btn{position:absolute;top:0;right:0;display:none;place-items:center;width:var(--pill);height:var(--pill);border-radius:50%;background:var(--glass);backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline);color:var(--ink);transition:background-color .2s,color .2s;animation:dl-pv-in .2s ease-out}
-.dl .pv-btn svg{width:16px;height:16px}
-.dl .pv-btn:hover{background-color:color-mix(in srgb,var(--pick) 16%,var(--card))}
-.dl .pv-btn[aria-current]{background-color:var(--pick);color:#fff}
-.dl .pv-btn:focus-visible{outline:2px solid var(--pick);outline-offset:2px}
-@keyframes dl-pv-in{from{opacity:0}}
+/* The sky is the studio's own background (studio.css `.dl.app`). The phone paints it as its screen, and the framed page
+   paints the same sky shifted under the status bar, so the two meet without a seam. */
+.dl{--pv-sky:linear-gradient(var(--shade),var(--shade)),radial-gradient(60% 70% at 8% 6%,var(--g1) 0,transparent 62%),radial-gradient(60% 60% at 98% 22%,var(--g2) 0,transparent 62%),radial-gradient(80% 70% at 45% 108%,var(--g3) 0,transparent 70%),var(--g0);--pp-lock:linear-gradient(var(--shade),var(--shade)),linear-gradient(170deg,var(--g1),var(--g3) 60%,color-mix(in srgb,var(--g3) 60%,#241a4a));--pp-accent:#e59be0}
+.dl[data-theme=dark]{--pp-case-line:rgba(255,255,255,.18)}
+
+/* ---- the small phone: at the top of the tool dock's column (14 px in, 54 px wide), in the document area ----
+   The dock is 428 px high and centred in the card (the window less 20 px), so what is over it is 50dvh - 224 px. Less the
+   12 px above the phone and 10 px between the two, that is the phone's height, from 72 to 114 px. It follows the window
+   alone, never the dock's state, so no other control changes its size. In the lowest windows with a standing dock it
+   moves up by a few px too. With a touch screen the dock has a 19 px taller head. */
+.dl .pp-small{--pp-h:clamp(72px,50dvh - var(--pv-dock,246px),114px);display:none;position:absolute;z-index:11;left:41px;top:clamp(6px,50dvh - var(--pv-dock,246px) - 60px,12px);margin:0 0 0 calc(-27*var(--pp-u));transition:opacity .25s ease,visibility 0s}
 @media (min-width:1280px){
-.dl .ovl{position:relative}
-/* the button's place is kept from the first paint, so the pills under it never jump when the script adds it */
-.dl:not([data-framed]) .ovl::before{content:"";flex:none;width:var(--pill);height:var(--pill)}
-.dl .pv-btn{display:grid}
+.dl:not([data-framed]) .pp-small{display:block}
 }
-/* a short window lays the pills in a row at the left (studio.css): the button leads the row */
-@media (min-width:1280px) and (max-height:620px){
-.dl .pv-btn{right:auto;left:0}
-}
+@media (pointer:coarse){.dl{--pv-dock:256px}}
+/* the dock lies at the bottom: there is room for all of it, and the pills of the top row start at its right */
+@media (max-height:620px){.dl .pp-small{--pp-h:114px;top:12px}}
+@media (min-width:1280px) and (max-height:620px){.dl:not([data-framed]) .ov{left:76px}}
+/* clear of the case around it (studio.css draws every link's ring 2 px away) */
+.dl .pp-small:focus-visible{outline:2px solid var(--pick);outline-offset:6px}
+/* a bar the visitor dropped on it stays on top, and the phone gives way until its place is free (use-floating-layout.ts) */
+.dl .pp-small[data-covered]{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s .2s}
+.dl.app[data-pv] .pp-small[data-covered]{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .25s ease,visibility 0s}
+
+/* ---- the stage: the document area right of that column; the flight may leave it ---- */
+.dl .pv-stage{position:absolute;z-index:10;top:0;bottom:0;left:76px;right:8px;pointer-events:none}
+/* studio.css gives every svg its 1.6 line; the status bar's battery outline is drawn for 1 */
+.dl .pp-phone{--phone-sim-bg:var(--pv-sky);--phone-sim-ink:#fff}
+.dl .pp-phone [data-phone-sim-indicators] svg{stroke-width:1}
 
 /* ---- the desktop studio makes room; visibility only, so scroll, marks and selection stay as they are ----
    .sbsplit is the sidebar's Shapes section with the text under the mark; .mline is that text's floating line. Both keep
@@ -33,24 +45,6 @@
 .dl.app[data-pv] :is(.ovr,.mline,.sbsplit,#clear){opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,visibility 0s .18s}
 .dl.app[data-pv] :is(.mline-bar,#flash){visibility:hidden}
 
-/* ---- the phone and its caption, centred in the document area ---- */
-.dl .pv-stage{position:absolute;inset:0;z-index:7;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:100%;padding:16px 0;pointer-events:none}
-.dl .pv-cap{grid-column:1;justify-self:end;align-self:center;display:grid;gap:4px;max-width:208px;margin:0 22px 0 14px;padding:12px 14px;border-radius:16px;background:rgba(24,12,34,.7);backdrop-filter:blur(18px);color:#fff;font-size:12.5px;line-height:1.5;opacity:0;visibility:hidden;translate:0 6px;transition:opacity .18s,translate .3s var(--ease),visibility 0s .3s}
-.dl .pv-cap b{font-size:13.5px;font-weight:650}
-.dl .pv-cap a{color:#fff;text-decoration:underline;text-underline-offset:3px;margin-top:4px}
-.dl .pv-stage.on .pv-cap{opacity:1;visibility:visible;translate:0 0;pointer-events:auto;transition:opacity .3s .16s,translate .4s var(--ease) .1s,visibility 0s}
-/* The sky is the studio's own background (studio.css `.dl.app`). The phone paints it as its screen, and the framed page
-   paints the same sky shifted under the status bar, so the two meet without a seam. */
-.dl{--pv-sky:linear-gradient(var(--shade),var(--shade)),radial-gradient(60% 70% at 8% 6%,var(--g1) 0,transparent 62%),radial-gradient(60% 60% at 98% 22%,var(--g2) 0,transparent 62%),radial-gradient(80% 70% at 45% 108%,var(--g3) 0,transparent 70%),var(--g0)}
-.dl .pv-phone{grid-column:2;align-self:center;justify-self:center;--phone-sim-bg:var(--pv-sky);--phone-sim-ink:#fff;--phone-sim-border-color:#17141a;box-shadow:0 0 0 5px #17141a,0 14px 34px rgba(20,10,30,.28);opacity:0;visibility:hidden;scale:.9;translate:0 14px;transition:opacity .18s,scale .3s var(--ease),translate .3s var(--ease),visibility 0s .3s}
-.dl[data-theme=dark] .pv-phone{box-shadow:0 0 0 5px #17141a,0 0 0 6px rgba(255,255,255,.16),0 14px 34px rgba(0,0,0,.45)}
-.dl .pv-stage.on .pv-phone{opacity:1;visibility:visible;scale:1;translate:0 0;pointer-events:auto;transition:opacity .3s .06s,scale .4s var(--ease),translate .4s var(--ease),visibility 0s}
-/* studio.css gives every svg its 1.6 line; the status bar's battery outline is drawn for 1 */
-.dl .pv-phone [data-phone-sim-indicators] svg{stroke-width:1}
-/* hidden until the framed page says it has drawn the desktop's theme: no white and no other theme first */
-.dl .pv-frame{display:block;width:100%;flex:1;min-height:0;border:0;border-radius:0 0 37px 37px;opacity:0;transition:opacity .25s}
-.dl .pv-frame[data-ready]{opacity:1}
-
-/* ---- inside the frame ---- */
-/* 62 px is the frame above the page: 1 border, 60 status bar, 1 padding */
-.dl.app[data-phone-preview]{background-size:100% calc(100% + 62px);background-position:0 -62px;background-repeat:no-repeat}
+/* ---- inside the frame: the sky of the whole screen, shifted by what the frame has above and beside the page
+   (lib/preview-frame.ts keeps the four up to date; the defaults are an upright iphone's) ---- */
+.dl.app[data-phone-preview]{background-size:var(--pv-w,100%) var(--pv-h,calc(100% + 62px));background-position:calc(-1*var(--pv-x,0px)) calc(-1*var(--pv-y,62px));background-repeat:no-repeat}

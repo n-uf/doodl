@@ -1,15 +1,32 @@
 /**
- * Every visible word and the metadata of the phone view, in one place (no React: app/phone/page.tsx reads it too).
- * Placeholders until the SEO hub writes them.
+ * Every visible and announced word of the phone view, and the metadata of `/phone`, in one place (no React:
+ * app/phone/layout.tsx reads it too). The words are the SEO hub's (2026-12-23): nothing here claims a real phone, the
+ * studio is shown "in a phone frame".
  */
+
+import type { SmallPhoneWords, StageWords } from "phone-pocket";
+
+const TIME = "9:41";
+
 export const PHONE_VIEW_COPY = {
-  button: "Phone view",
-  captionTitle: "doodl on a phone",
-  captionText: "The same studio, live. Your mouse is the finger.",
-  link: "Phone frame: phone-sim",
-  frameTitle: "doodl on a phone",
-  pageTitle: "doodl on a phone: the live studio in a phone frame",
-  pageDescription: "The doodl studio as it looks on a phone, live in your browser: draw shapes and highlight text inside a phone frame, with your mouse as the finger.",
+  /** The small phone's name: in its place, and while it is out. */
+  open: "Try doodl in a phone frame",
+  back: "Put the phone back",
+  frameTitle: "doodl in a phone frame",
+  pageTitle: "doodl in a phone frame: the live drawing studio",
+  pageDescription: "The live doodl studio in a phone frame, in your browser: draw shapes and highlight text inside it, with your mouse as the finger.",
+};
+
+export const SMALL_PHONE_WORDS: SmallPhoneWords = { bubble: "Draw on me", bubbleOut: "Put me back", time: TIME };
+
+export const STAGE_WORDS: StageWords = {
+  lock: { time: TIME, text: "Swipe? Just click." },
+  hello: "Your mouse is the finger.",
+  nice: "Smooth.",
+  home: { before: "I'm ", name: "phone-sim", after: ". Take me home →" },
+  island: "What the phone says",
+  code: "// click the code",
+  get: "Get phone-sim",
 };
 
 // Change to https://phone-sim.n-uf.com/ once that site answers.

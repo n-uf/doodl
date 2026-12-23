@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * The phone view's state and its address. `/phone` is the home page with the view on: switching is `history.pushState`
- * in place (Next keeps the same tree, so nothing is mounted again) and Back and Forward follow. The words are in
- * phone-view-copy.ts, the pure rules in phone-view.ts.
+ * The phone view's state and its address. `/phone` is the home page with the view on: switching changes the address in
+ * place (Next keeps the same tree, so nothing is mounted again), and Back and Forward follow (phone-address.ts). The
+ * words are in phone-view-copy.ts, the pure rules in phone-view.ts.
  */
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { ABOVE_STUDIO, PHONE_VIEW_PATH, PHONE_VIEW_QUERY, isPhoneViewPath, isPlainClick, leavesOnResize, phoneViewFor } from "./phone-view";
+import { createPhoneAddress, type AddressWindow, type PhoneAddress } from "./phone-address";
+import { ABOVE_STUDIO, PHONE_VIEW_QUERY, isPlainClick, leavesOnResize, phoneViewFor } from "./phone-view";
 import type { StudioApi } from "./types";
 
 export interface PhoneView {
@@ -21,13 +22,13 @@ export interface PhoneView {
   leave: (refocus?: boolean) => void;
 }
 
-/** `button` is the phone button's ref: the focus goes back to it. */
+/** `button` is the small phone's ref: the focus goes back to it. */
 export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): PhoneView {
   const [view, setView] = useState({ on: false, opened: false });
   const [framed, setFramed] = useState<boolean | null>(null);
   const onRef = useRef(false);
-  /** The address the view was opened from, with its query and fragment. */
-  const home = useRef("/");
+  /** Set once the page runs, and only outside a frame. */
+  const address = useRef<PhoneAddress | null>(null);
 
   const show = useCallback((on: boolean) => {
     onRef.current = on;
@@ -37,7 +38,7 @@ export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): Phone
   const leave = useCallback(
     (refocus?: boolean) => {
       if (!onRef.current) return;
-      if (isPhoneViewPath(window.location.pathname)) window.history.pushState(null, "", home.current);
+      address.current?.leave();
       show(false);
       if (refocus) {
         window.focus(); // the focus may be in the frame
@@ -52,11 +53,7 @@ export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): Phone
       if (!isPlainClick(e)) return;
       e.preventDefault();
       if (onRef.current) return leave(true);
-      const { pathname, search, hash } = window.location;
-      if (!isPhoneViewPath(pathname)) {
-        home.current = pathname + search + hash;
-        window.history.pushState(null, "", PHONE_VIEW_PATH);
-      }
+      address.current?.open();
       show(true);
     },
     [leave, show],
@@ -67,24 +64,23 @@ export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): Phone
     setFramed(inFrame); // eslint-disable-line react-hooks/set-state-in-effect
     if (inFrame) return;
     const wide = window.matchMedia(PHONE_VIEW_QUERY);
-    const sync = () => show(phoneViewFor(window.location.pathname, wide.matches));
-    sync();
+    const steps = createPhoneAddress(window as unknown as AddressWindow);
+    address.current = steps;
+    show(phoneViewFor(window.location.pathname, wide.matches));
+    const onStep = () => show(steps.popped() && wide.matches);
     const onWidth = () => {
-      if (!leavesOnResize(onRef.current, wide.matches)) return;
-      // no new history entry: the visitor did not navigate
-      window.history.replaceState(null, "", home.current);
-      show(false);
+      if (leavesOnResize(onRef.current, wide.matches)) leave();
     };
-    window.addEventListener("popstate", sync);
+    window.addEventListener("popstate", onStep);
     wide.addEventListener("change", onWidth);
     return () => {
-      window.removeEventListener("popstate", sync);
+      window.removeEventListener("popstate", onStep);
       wide.removeEventListener("change", onWidth);
     };
-  }, [show]);
+  }, [show, leave]);
 
   // Escape leaves, unless something open above the studio takes it. It goes no further: the hidden document's drawing
-  // surfaces listen on the window too. (The frame's own Escape: phone-stage.tsx.)
+  // surfaces listen on the window too. (The frame's own Escape: phone-pocket's stage.)
   useEffect(() => {
     if (!view.on) return;
     const onKey = (e: KeyboardEvent) => {

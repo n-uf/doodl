@@ -22,7 +22,6 @@ export type IconName =
   | "moon"
   | "export"
   | "sidebar"
-  | "phone"
   | "marks"
   | "close"
   | "trash"
@@ -150,12 +149,6 @@ const ICONS: Record<IconName, (className?: string) => ReactElement> = {
     <>
       <rect x="3.5" y="5" width="17" height="14" rx="3.5" />
       <path d="M9.5 5v14" />
-    </>,
-  ),
-  phone: I(
-    <>
-      <rect x="7" y="3.5" width="10" height="17" rx="2.6" />
-      <path d="M10.8 17.8h2.4" />
     </>,
   ),
   marks: I(
