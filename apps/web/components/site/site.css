@@ -1399,6 +1399,13 @@
   }
 }
 
+/* the smallest phones: a scope longer than the first column breaks at its hyphen instead of pushing the column wider */
+@media (max-width: 380px) {
+  .ds .ds-art .ds-table :is(th, td):first-child code > .ds-scope-long:first-child {
+    white-space: normal;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ds .ds-nav,
   .ds .ds-scrim,

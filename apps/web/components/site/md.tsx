@@ -32,6 +32,13 @@ function MdLink({ href, className, children }: { href: string; className?: strin
 
 const WRAP_CLASS = { never: "ds-nb", phone: "ds-nb-wide", free: undefined } as const;
 
+/** The class of one part of a cut name. A long scope ("@nutrient-sdk/") is marked: a table's first column on the smallest phones is narrower than it. */
+function partClass(part: string, index: number, short: boolean): string | undefined {
+  const wrap = short ? undefined : WRAP_CLASS[codeWrap(part)];
+  const scope = index === 0 && /^@.{10}/.test(part) ? "ds-scope-long" : undefined;
+  return [wrap, scope].filter(Boolean).join(" ") || undefined;
+}
+
 /** Inline code: short names never break, long ones only after a slash (or, longer than a line, where they must). */
 function InlineCode({ text }: { text: string }) {
   const whole = WRAP_CLASS[codeWrap(text)];
@@ -43,7 +50,7 @@ function InlineCode({ text }: { text: string }) {
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 ? <wbr /> : null}
-          <span className={short ? undefined : WRAP_CLASS[codeWrap(part)]}>{part}</span>
+          <span className={partClass(part, i, short)}>{part}</span>
         </Fragment>
       ))}
     </code>
