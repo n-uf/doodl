@@ -810,7 +810,11 @@
 .ds .ds-faq > h2 {
   margin-top: 0;
 }
+/* the type is said here, though it is the prose h3's: the studio's document has an h3 rule of equal weight, and which of the
+   two would win depends on the order of the stylesheets */
 .ds .ds-faq .ds-faq-q {
+  font: 650 19px/1.3 var(--ui);
+  letter-spacing: -0.014em;
   margin: 1.25em 0 0.35em;
   padding-top: 1.2em;
   border-top: 1px solid var(--line2);
