@@ -381,6 +381,21 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       setTextVersion((v) => v + 1);
     }, 120);
   }, []);
+  // Text is read from where it stands on screen, so what was read while the phone view scaled the document back is read
+  // again once it stands full size (phone-view.css: 0.4 s).
+  const wasCovered = useRef(false);
+  useEffect(() => {
+    if (covered) {
+      wasCovered.current = true;
+      return;
+    }
+    if (!wasCovered.current) return;
+    const t = setTimeout(() => {
+      wasCovered.current = false;
+      setTextVersion((v) => v + 1);
+    }, 450);
+    return () => clearTimeout(t);
+  }, [covered]);
 
   const viewport = usePdfViewportScale({
     pageSize: pdfDims,

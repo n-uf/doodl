@@ -62,8 +62,9 @@ export function useLift(from: RefObject<HTMLElement | null>, lift: () => number,
 /** Writes the room at the document's end on the studio root; `was` holds the room written last. */
 function setEndRoom(root: HTMLElement, coverTop: number | null, was: { current: number }) {
   const desk = root.querySelector<HTMLElement>("#desk");
-  if (!desk) return;
-  const room = coverTop === null ? 0 : endRoom(desk.getBoundingClientRect().bottom, coverTop);
+  if (!desk?.parentElement) return;
+  // the desk fills the card, and the card's box stays true while the phone view scales the desk back
+  const room = coverTop === null ? 0 : endRoom(desk.parentElement.getBoundingClientRect().bottom, coverTop);
   if (room === was.current) return;
   root.toggleAttribute("data-room-eases", room < was.current);
   was.current = room;

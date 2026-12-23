@@ -11,6 +11,7 @@ import { getAnnotationTextLayer, getAnnotationTextLayersByPage } from "@n-uf/doo
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { afterDelete, readingOrder } from "./mark-nav";
 import { cleanText, countWords, keepOpen, nextRecent, shownMark } from "./mark-text";
+import { ABOVE_STUDIO } from "./phone-view";
 import { useMediaQuery } from "./use-media-query";
 import type { ShapeEntry, StudioApi } from "./types";
 
@@ -276,8 +277,8 @@ export function useEscape(active: boolean, close: () => void): void {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      // something opened above the text takes Escape first
-      if (document.querySelector("#pal, #studio.dr, #studio .panel.on, #studio .modalw:not([hidden])")) return;
+      // something opened above the text takes Escape first; under the phone view the text is out of sight and takes none
+      if (document.querySelector(`#studio[data-pv], ${ABOVE_STUDIO}`)) return;
       e.preventDefault();
       e.stopPropagation();
       latest.current();
