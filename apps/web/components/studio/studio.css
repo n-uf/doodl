@@ -694,6 +694,9 @@
 .dl button.xid{text-align:left;padding:0}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:640px){.dl .mtop .addr .an{font-weight:500}}
+/* on the narrowest phones the document's name has the room: the count is only read out, then the icon goes too */
+@media (max-width:374px){.dl .mtop .addr{position:relative}.dl .mtop .addr .ac{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@media (max-width:340px){.dl .mtop .addr .ic{display:none}}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}
 /* ---- the phone's bottom panel: the opened text, the text line, the style row, the tools ----
