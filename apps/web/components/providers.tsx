@@ -27,11 +27,6 @@ interface StudioContextValue {
   /** `deleted` is what `restoreDrawing` puts back */
   deleteDrawing: (id: string) => { ok: true; deleted: DeletedDrawing } | Failed;
   restoreDrawing: (deleted: DeletedDrawing) => Written;
-  /** Asks the studio to open a drawing: at once when it is on screen, else when it is shown next */
-  openDrawing: (id: string) => void;
-  /** For the studio: the drawing asked for, until it says it has taken the request */
-  openRequest: string | null;
-  openRequestTaken: () => void;
 }
 
 // =============================================================================
@@ -58,7 +53,6 @@ export function StudioProvider({
   // The store is the truth and this is its picture. It is read whole when another tab has written, or a write here found
   // it changed; a write of our own changes only its drawing, so an edit does not check the marks of all the others again.
   const [list, setList] = useState<ReturnType<typeof stored.readDrawings>>({ drawings: [], problem: null });
-  const [openRequest, setOpenRequest] = useState<string | null>(null);
   const refresh = useCallback(() => setList(stored.readDrawings(studioStorage)), []);
 
   useEffect(() => {
@@ -110,11 +104,9 @@ export function StudioProvider({
         refresh(); // its marks are read again anyway
         return written;
       },
-      openDrawing: (id: string) => setOpenRequest(id),
-      openRequestTaken: () => setOpenRequest(null),
     };
   }, [refresh]);
 
-  const value = useMemo(() => ({ ...list, ...actions, openRequest }), [list, actions, openRequest]);
+  const value = useMemo(() => ({ ...list, ...actions }), [list, actions]);
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
 }
