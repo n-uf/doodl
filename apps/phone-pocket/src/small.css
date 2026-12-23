@@ -1,0 +1,48 @@
+/*
+ * The small phone: `.pp-small` is the site's link or button, `smallPhoneHtml()` its content. The site places it and may
+ * set `--pp-h` (its height; all of it scales) and the colours. States: `data-out` (the phone is out, its place is
+ * dashed), `data-nods`, `data-hint` (the bubble shows by itself).
+ */
+.pp-small{--pp-u:calc(var(--pp-h,114px)/114);--pp-soft:cubic-bezier(.2,.8,.2,1);--pp-spring:cubic-bezier(.3,1.4,.5,1);position:relative;display:block;width:calc(54*var(--pp-u));height:calc(114*var(--pp-u));border-radius:calc(13*var(--pp-u));color:#fff;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.pp-small:focus-visible{outline:2px solid var(--pp-focus,currentColor);outline-offset:6px}
+.pp-small *{box-sizing:border-box}
+.pp-mini{position:absolute;inset:0;transition:translate .38s var(--pp-spring),scale .38s var(--pp-spring)}
+.pp-ghost,.pp-body{position:absolute;inset:0;border-radius:calc(13*var(--pp-u))}
+.pp-ghost{border:1.5px dashed var(--pp-ghost,rgba(255,255,255,.8));opacity:0;transition:opacity .2s}
+.pp-body{overflow:hidden;background:var(--pp-lock,linear-gradient(165deg,#7d8aa5,#566182 55%,#39415f));box-shadow:0 0 0 calc(3*var(--pp-u)) var(--pp-case,#17141a),0 0 0 calc(3*var(--pp-u) + 1px) var(--pp-case-line,transparent),0 10px 22px rgba(20,10,35,.34);transition:rotate .35s var(--pp-soft),opacity .16s}
+.pp-cut{position:absolute;left:50%;top:calc(6*var(--pp-u));width:calc(20*var(--pp-u));height:calc(6*var(--pp-u));margin-left:calc(-10*var(--pp-u));border-radius:calc(3*var(--pp-u));background:#0c0a0e}
+.pp-time{position:absolute;left:0;right:0;top:calc(16*var(--pp-u));text-align:center;font-size:calc(13*var(--pp-u));line-height:1.4;font-weight:400;letter-spacing:-.02em}
+.pp-page{position:absolute;left:calc(5*var(--pp-u));right:calc(5*var(--pp-u));top:calc(37*var(--pp-u));height:calc(52*var(--pp-u));padding:calc(8*var(--pp-u)) calc(6*var(--pp-u));border-radius:calc(6*var(--pp-u));background:#fbf7fb;display:grid;gap:calc(5*var(--pp-u));align-content:start}
+.pp-page i{height:calc(4*var(--pp-u));border-radius:2px;background:#d8cddb}
+.pp-page i:nth-child(2){width:82%}
+.pp-page i:nth-child(3){width:60%}
+.pp-page svg{position:absolute;left:calc(3*var(--pp-u));top:calc(9*var(--pp-u));width:calc(38*var(--pp-u));height:calc(34*var(--pp-u))}
+.pp-page path{stroke:var(--pp-ink,#2f6df6);stroke-width:2.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
+.pp-foot{position:absolute;left:calc(5*var(--pp-u));right:calc(5*var(--pp-u));bottom:calc(6*var(--pp-u));height:calc(13*var(--pp-u));border-radius:calc(5*var(--pp-u));background:rgba(255,255,255,.75)}
+
+/* the bubble at its right */
+.pp-bubble{position:absolute;left:calc(100% + 14px);top:50%;height:36px;margin-top:-18px;display:grid;align-items:center;padding:0 13px;border-radius:13px;background:var(--pp-case,#17141a);color:#fff;font-size:12.5px;line-height:1.4;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;visibility:hidden;translate:-8px 0;scale:.94;transform-origin:0 50%;transition:opacity .16s,translate .26s var(--pp-soft),scale .26s var(--pp-soft),visibility 0s .2s}
+.pp-bubble::before{content:"";position:absolute;left:-4px;top:50%;width:10px;height:10px;margin-top:-5px;rotate:45deg;border-radius:2px;background:inherit}
+.pp-bubble i{grid-area:1/1;font-style:normal;transition:opacity .16s}
+.pp-bubble i+i{opacity:0}
+.pp-small[data-out] .pp-bubble i{opacity:0}
+.pp-small[data-out] .pp-bubble i+i{opacity:1}
+.pp-small:is([data-hint],:focus-visible) .pp-bubble{opacity:1;visibility:visible;translate:0 0;scale:1;transition:opacity .2s,translate .34s var(--pp-spring),scale .34s var(--pp-spring),visibility 0s}
+.pp-small:focus-visible .pp-mini{translate:0 -3px;scale:1.06}
+.pp-small:focus-visible .pp-body{rotate:-5deg}
+/* a finger leaves no hover behind */
+@media (hover:hover){
+.pp-small:hover .pp-bubble{opacity:1;visibility:visible;translate:0 0;scale:1;transition:opacity .2s,translate .34s var(--pp-spring),scale .34s var(--pp-spring),visibility 0s}
+.pp-small:hover .pp-mini{translate:0 -3px;scale:1.06}
+.pp-small:hover .pp-body{rotate:-5deg}
+}
+
+.pp-small[data-out] .pp-mini{translate:0 0;scale:1}
+.pp-small[data-out] .pp-body{opacity:0;rotate:0deg}
+.pp-small[data-out] .pp-ghost{opacity:1;transition:opacity .3s .3s}
+
+.pp-small[data-nods]:not([data-out],:hover,:focus-visible) .pp-body{animation:pp-nod 9s 3s infinite}
+.pp-small[data-nods]:not([data-out]) .pp-page path{animation:pp-ink 4.5s infinite cubic-bezier(.2,.8,.2,1)}
+@keyframes pp-nod{0%,92%,100%{rotate:0deg}94%{rotate:-7deg}96%{rotate:5deg}98%{rotate:-3deg}}
+@keyframes pp-ink{0%,12%{stroke-dashoffset:1;opacity:1}45%,80%{stroke-dashoffset:0;opacity:1}92%,100%{stroke-dashoffset:0;opacity:0}}
+@media (prefers-reduced-motion:reduce){.pp-small,.pp-small *,.pp-small ::before{transition:none!important;animation:none!important}}
