@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStudio } from "@/components/providers";
-import { documentKey, whyNot, type DrawingDocument, type PlacedShape, type WriteProblem } from "@/lib/drawings";
+import { documentKey, whyNot, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
 import { nameFor } from "./documents-rows";
 import { createDrawingSession } from "./drawing-session";
 import type { OpenOutcome, RemovedDrawing } from "./types";
@@ -43,7 +43,18 @@ export interface StudioPage {
   dropOffer: () => void;
 }
 
-const setOf = (lines: string): ReadonlySet<string> => new Set(lines ? lines.split("\n") : []);
+/** What the studio shows of the session: made of it alone, each time something may have changed. */
+interface View {
+  openId: string | null;
+  openName: string | null;
+  /** the marks on screen are in the open drawing, or will be in a moment */
+  kept: boolean;
+  /** the documents with unsaved marks */
+  unsaved: string[];
+  /** the drawings that could not take the last edit */
+  failing: string[];
+}
+const NOTHING: View = { openId: null, openName: null, kept: false, unsaved: [], failing: [] };
 
 /** Something to put on a document once it can take marks: a drawing, or (`null`) the document's own marks set aside. */
 interface Opening {
@@ -55,17 +66,16 @@ export function useSavedDrawings(page: StudioPage) {
   const store = useStudio();
   const { drawings, readDrawing, createDrawing, updateDrawing, deleteDrawing, restoreDrawing } = store;
   const [session] = useState(createDrawingSession);
-  const [openId, setOpenId] = useState<string | null>(null);
-  /** the documents with unsaved marks, and the drawings that could not take the last edit; one a line, so equal is equal */
-  const [unsaved, setUnsaved] = useState("");
-  const [failing, setFailing] = useState("");
-  /** drawings deleted here: their marks go with them, and do not come up again as unsaved */
-  const deleted = useRef(new Set<string>());
+  const [view, setView] = useState(NOTHING);
   const [opening, setOpening] = useState<Opening | null>(null);
+  /** The same, known before React has drawn it. */
+  const queued = useRef<Opening | null>(null);
+  const queue = useCallback((next: Opening | null) => {
+    queued.current = next;
+    setOpening(next);
+  }, []);
   /** a drawing whose PDF has to be chosen first */
   const wanted = useRef<string | null>(null);
-  /** per document: the problem already told, so a full storage is not told again at each stroke */
-  const told = useRef(new Map<string, WriteProblem>());
   /** a message from while the page was hidden, for when the visitor is back */
   const unheard = useRef<{ at: string; message: string; failed: boolean; keep: boolean } | null>(null);
   const key = documentKey(page.document);
@@ -74,19 +84,29 @@ export function useSavedDrawings(page: StudioPage) {
   useLayoutEffect(() => {
     latest.current = page;
   });
-  const isSaved = useCallback((id: string) => deleted.current.has(id) || readDrawing(id) !== null, [readDrawing]);
 
   // ── edits go into the open drawing ──────────────────────────────────────
-  /** Every document's marks as they are now, by key. A PDF that gave its surface to another keeps what it was left with. */
-  const surfaces = useRef(new Map<string, { document: DrawingDocument; marks: readonly PlacedShape[] }>());
   const shownKey = useRef(key);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Brings the list of drawings up to date with the session. */
+
+  /** What was said of a problem on a document is over. */
+  const unsay = useCallback((at: string) => {
+    if (unheard.current?.at === at) unheard.current = null;
+    if (at === shownKey.current) latest.current.dropOffer();
+  }, []);
+
+  /** Shows what the session says now. */
   const show = useCallback(() => {
-    setOpenId(session.open(shownKey.current)?.id ?? null);
-    setUnsaved([...surfaces.current].flatMap(([at, { marks }]) => (session.hasUnsaved(at, marks, isSaved) ? [at] : [])).join("\n"));
-    setFailing([...told.current.keys()].flatMap((at) => session.open(at)?.id ?? []).join("\n"));
-  }, [session, isSaved]);
+    const next: View = { ...NOTHING, unsaved: [], failing: [] };
+    for (const at of session.keys()) {
+      if (session.recovered(at)) unsay(at);
+      const { open, problem, unsaved } = session.state(at);
+      if (unsaved) next.unsaved.push(at);
+      if (open && problem) next.failing.push(open.id);
+      if (at === shownKey.current) Object.assign(next, { openId: open?.id ?? null, openName: open?.name ?? null, kept: !!open && !problem });
+    }
+    setView((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+  }, [session, unsay]);
 
   /** Writes what is not written yet, on whichever document it is. */
   const flush = useCallback(() => {
@@ -99,42 +119,34 @@ export function useSavedDrawings(page: StudioPage) {
       // a failure gives way to another one, or when that very document is saved after all
       if (failed || !kept?.failed || kept.at === at) unheard.current = { at, message, failed, keep };
     };
-    for (const [at, now] of surfaces.current) {
-      const open = session.toWrite(at, now.marks);
-      if (!open) continue;
-      const written = updateDrawing(open.id, { document: now.document, shapes: now.marks }, open.seen);
+    for (const at of session.keys()) {
+      const { document: on, marks, open, edited, problem } = session.state(at);
+      if (!open || !edited) continue;
+      const written = updateDrawing(open.id, { document: on, shapes: marks }, open.seen);
       if (written.ok) {
         const { name, updatedAt } = written.drawing;
-        session.follow(at, { id: open.id, name, seen: updatedAt }, now.marks);
-        if (told.current.delete(at)) say(at, `Saved “${name}”`, false);
-        continue;
+        session.follow(at, { id: open.id, name, seen: updatedAt });
+        if (problem) say(at, `Saved “${name}”`, false);
+      } else if (session.failed(at, written.reason)) {
+        // told once, not again at each stroke
+        say(at, `Not saved: ${whyNot(written.reason, `“${open.name}”`)}`, true);
       }
-      const { reason } = written;
-      if (told.current.get(at) !== reason) say(at, `Not saved: ${whyNot(reason, `“${open.name}”`)}`, true);
-      told.current.set(at, reason);
-      if (reason === "full" || reason === "blocked") continue; // the next edit tries again
-      told.current.delete(at);
-      session.end(at);
     }
     show();
   }, [session, updateDrawing, show]);
 
-  /** What was wrong on a document is over: its marks were saved under a name, or others took their place. */
-  const forgetProblem = useCallback((at: string) => {
-    told.current.delete(at);
-    if (unheard.current?.at === at) unheard.current = null;
-    if (at === shownKey.current) latest.current.dropOffer();
-  }, []);
+  /** Looks up what is stored now: another tab may have changed it, and this one may not have been told yet. */
+  const check = useCallback(() => session.check(readDrawing), [session, readDrawing]);
 
   // Layout effects: the marks are known before the next event can change them.
   const noteMarks = useCallback(
     (on: DrawingDocument, marks: readonly PlacedShape[]) => {
-      surfaces.current.set(documentKey(on), { document: on, marks });
+      session.note(on, marks);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(flush, REST);
       show();
     },
-    [flush, show],
+    [session, flush, show],
   );
   const { webMarks, pdf, pdfMarks, openKeys } = page;
   useLayoutEffect(() => noteMarks(WEB, webMarks), [noteMarks, webMarks]);
@@ -145,12 +157,15 @@ export function useSavedDrawings(page: StudioPage) {
     shownKey.current = key;
     flush();
     session.keepOnly(openKeys);
-    for (const at of surfaces.current.keys()) if (!openKeys.includes(at)) surfaces.current.delete(at);
     show();
-    setOpening((o) => (o && o.key !== key ? null : o));
-  }, [session, key, openKeys, flush, show]);
+    if (queued.current && queued.current.key !== key) queue(null);
+  }, [session, key, openKeys, flush, show, queue]);
   useLayoutEffect(() => flush, [flush]); // the studio goes: another page of the site
-  useLayoutEffect(() => session.rename(drawings), [session, drawings]);
+  // a drawing was renamed or deleted, here or in another tab
+  useLayoutEffect(() => {
+    session.check((id) => drawings.find((d) => d.id === id) ?? readDrawing(id));
+    show();
+  }, [session, drawings, readDrawing, show]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -167,41 +182,53 @@ export function useSavedDrawings(page: StudioPage) {
   }, [flush]);
 
   // ── opening ─────────────────────────────────────────────────────────────
+  /** The key of the document on screen; `null` while another one is on its way there. */
+  const onScreen = useCallback(() => {
+    const { document: on, chosen } = latest.current;
+    return documentKey(on) === documentKey(chosen()) ? documentKey(on) : null;
+  }, []);
+
+  /** Puts marks on the document on screen. The session has them before React knows: a flush in between must not find the ones they replace. */
+  const put = useCallback((marks: readonly PlacedShape[]) => session.note(latest.current.document, latest.current.put(marks)), [session]);
+
+  /** The document on screen shows its own marks. */
+  const uncover = useCallback(
+    (at: string) => {
+      put(session.takeBack(at));
+      unsay(at);
+      show();
+    },
+    [session, put, unsay, show],
+  );
+
   const finish = useCallback(
-    ({ id, key: at }: Opening) => {
+    (next: Opening) => {
+      if (queued.current !== next) return; // something else was asked for since
+      const { id, key: at } = next;
       latest.current.settle();
       flush();
-      const { document: on, chosen, toast } = latest.current;
-      if (documentKey(on) !== at || documentKey(chosen()) !== at) return; // another document came first
-      const { marks } = surfaces.current.get(at)!;
-      /** The surface has the new marks before React knows: a flush in between must find them, not the ones they replace. */
-      const put = (next: readonly PlacedShape[]) => {
-        const placed = latest.current.put(next);
-        surfaces.current.set(at, { document: on, marks: placed });
-        return placed;
-      };
-      setOpening(null);
-      if (id === null) {
-        forgetProblem(at);
-        put(session.takeBack(at, marks, isSaved));
-        show();
-        return;
-      }
+      if (onScreen() !== at) return; // another document came first
+      const { toast } = latest.current;
+      check();
+      queue(null);
+      if (id === null) return uncover(at);
       const drawing = readDrawing(id); // as it is stored now: another tab may have changed it meanwhile
-      if (!drawing || drawing.unreadable) return toast(notOpened(drawing ? "unreadable" : "missing"));
-      forgetProblem(at);
-      const kept = session.setAside(at, marks, drawing.shapes, isSaved);
-      session.end(at); // before the marks change: they are not an edit of the drawing that was open
-      const placed = put(drawing.shapes);
-      if (drawing.document) session.follow(at, { id, name: drawing.name, seen: drawing.updatedAt }, placed);
-      else session.copy(at, id, placed);
+      if (!drawing || drawing.unreadable) {
+        show();
+        return toast(notOpened(drawing ? "unreadable" : "missing"));
+      }
+      const kept = session.setAside(at, drawing.shapes);
+      put(drawing.shapes);
+      if (drawing.document) session.follow(at, { id, name: drawing.name, seen: drawing.updatedAt });
+      else session.copy(at, id);
+      unsay(at);
       show();
       // the list shows what is open; only what it does not show is said
       if (drawing.document && !kept) return;
       const opened = drawing.document ? `Opened “${drawing.name}”` : "Its document wasn’t recorded, so this is a copy of its marks";
       toast(`${opened}${kept ? ". Choose the document again for your unsaved marks" : ""}`);
     },
-    [session, readDrawing, isSaved, flush, forgetProblem, show],
+    [session, readDrawing, flush, check, queue, onScreen, put, uncover, unsay, show],
   );
   const { ready } = page;
   useEffect(() => {
@@ -231,12 +258,12 @@ export function useSavedDrawings(page: StudioPage) {
         return refuse("needs-file", target.name);
       }
       const at = documentKey(target);
-      const open = session.open(at);
+      const open = session.keys().includes(at) ? session.state(at).open : null;
       // it is open there already, as it is stored
-      setOpening(open?.id === id && open.seen === drawing.updatedAt ? null : { id, key: at });
+      queue(open?.id === id && open.seen === drawing.updatedAt ? null : { id, key: at });
       return "opening";
     },
-    [session, readDrawing, flush],
+    [session, readDrawing, flush, queue],
   );
 
   /** The visitor chose a document from the list: it shows its own marks, and the drawing that was open on it closes. */
@@ -244,9 +271,9 @@ export function useSavedDrawings(page: StudioPage) {
     (chosen: DrawingDocument) => {
       const at = documentKey(chosen);
       wanted.current = null;
-      setOpening(session.isCovered(at) ? { id: null, key: at } : null);
+      queue(session.keys().includes(at) && session.state(at).covered ? { id: null, key: at } : null);
     },
-    [session],
+    [session, queue],
   );
 
   /** The file picker opens for any PDF: no drawing waits for one any more. */
@@ -265,10 +292,10 @@ export function useSavedDrawings(page: StudioPage) {
         return false;
       }
       wanted.current = null;
-      setOpening({ id: waiting.id, key: documentKey(chosen) });
+      queue({ id: waiting.id, key: documentKey(chosen) });
       return true;
     },
-    [documentChosen, readDrawing],
+    [documentChosen, readDrawing, queue],
   );
 
   // ── saving ──────────────────────────────────────────────────────────────
@@ -279,7 +306,7 @@ export function useSavedDrawings(page: StudioPage) {
       flush(); // the last edits of the drawing that was open are its own
       const { document: on, toast } = latest.current;
       const at = documentKey(on);
-      const { marks } = surfaces.current.get(at)!;
+      const { marks } = session.state(at);
       if (!marks.length) return null;
       const name = given ?? nameFor(marks, drawings.length + 1);
       const made = createDrawing(name, { document: on, shapes: marks });
@@ -287,63 +314,81 @@ export function useSavedDrawings(page: StudioPage) {
         toast(`Not saved: ${whyNot(made.reason)}`, true);
         return null;
       }
-      session.follow(at, { id: made.drawing.id, name, seen: made.drawing.updatedAt }, marks);
-      forgetProblem(at);
+      session.follow(at, { id: made.drawing.id, name, seen: made.drawing.updatedAt });
+      if (queued.current?.id === null) queue(null); // the document's own marks were to take the place of these
+      unsay(at);
       show();
       if (made.damagedKept) toast("Older drawings could not be read and were put aside");
       return made.drawing.id;
     },
-    [session, drawings.length, createDrawing, flush, forgetProblem, show],
+    [session, drawings.length, createDrawing, flush, queue, unsay, show],
   );
 
-  /** The Save button. A drawing that is open keeps saving by itself; one that could not is tried again. */
+  /**
+   * The Save button. It writes, or says why it does not, unless all is saved: a drawing that is open keeps saving by
+   * itself, and one that could not is tried again.
+   */
   const save = useCallback((): string | null => {
     latest.current.settle();
     flush();
+    check();
     const at = documentKey(latest.current.document);
-    if (!session.open(at)) return saveDrawing();
-    const reason = told.current.get(at);
-    if (reason) latest.current.toast(`Not saved: ${whyNot(reason)}`, true);
+    const { open, problem } = session.state(at);
+    if (!open) return saveDrawing();
+    // what is on the page was saved, and another tab has put other marks in its place
+    const changed = readDrawing(open.id)?.updatedAt !== open.seen;
+    if (changed) session.failed(at, "changed");
+    const reason = changed ? "changed" : problem;
+    if (reason) latest.current.toast(`Not saved: ${whyNot(reason, `“${open.name}”`)}`, true);
+    show();
     return null;
-  }, [session, flush, saveDrawing]);
+  }, [session, readDrawing, flush, check, saveDrawing, show]);
 
   // ── deleting ────────────────────────────────────────────────────────────
-  /** Deletes a drawing. One that is open leaves the page, which shows the document's own marks then. */
+  /**
+   * Deletes a drawing. One that is open on screen leaves the page at once, with nothing left to do later that could cross
+   * an Undo; the document's own marks take its place. On another document its marks stay, unsaved.
+   */
   const removeDrawing = useCallback(
     (id: string): RemovedDrawing | null => {
+      latest.current.settle();
       flush();
       const gone = deleteDrawing(id);
       if (!gone.ok) {
         if (gone.reason !== "deleted") latest.current.toast(`Not deleted: ${whyNot(gone.reason)}`);
         return null;
       }
-      deleted.current.add(id);
-      const wasOpen = session.open(shownKey.current)?.id === id;
-      if (wasOpen) setOpening({ id: null, key: shownKey.current });
-      return { id, deleted: gone.deleted, openOn: wasOpen ? shownKey.current : null };
+      const at = onScreen();
+      const closedOn = session.remove(id, at ?? "");
+      if (queued.current?.id === id) queue(null);
+      if (closedOn.some((one) => one.key === at && one.open)) uncover(at!);
+      show();
+      return { id, deleted: gone.deleted, closedOn };
     },
-    [session, deleteDrawing, flush],
+    [session, deleteDrawing, flush, queue, onScreen, uncover, show],
   );
 
   /** Brings a deleted drawing back, onto the page too if it was there and nothing else has been opened since. */
   const bringBack = useCallback(
-    ({ id, deleted: gone, openOn }: RemovedDrawing): boolean => {
+    ({ id, deleted: gone, closedOn }: RemovedDrawing): boolean => {
       const back = restoreDrawing(gone);
       if (!back.ok) {
         latest.current.toast(`Not brought back: ${whyNot(back.reason)}`);
         return false;
       }
-      deleted.current.delete(id);
-      const { document: on, chosen } = latest.current;
-      if (openOn === documentKey(on) && openOn === documentKey(chosen()) && !session.open(openOn)) openDrawing(id);
+      const drawing = readDrawing(id);
+      if (drawing) session.bringBack(id, drawing.updatedAt, closedOn);
+      const at = onScreen();
+      const wasHere = closedOn.some((one) => one.key === at && one.open);
+      if (wasHere && !queued.current && !session.state(at!).open) openDrawing(id);
+      show();
       return true;
     },
-    [session, restoreDrawing, openDrawing],
+    [session, readDrawing, restoreDrawing, onScreen, openDrawing, show],
   );
 
-  const open = openId === null ? undefined : drawings.find((d) => d.id === openId);
-  const unsavedKeys = useMemo(() => setOf(unsaved), [unsaved]);
-  const failingIds = useMemo(() => setOf(failing), [failing]);
+  const unsavedKeys = useMemo(() => new Set(view.unsaved), [view]);
+  const failingIds = useMemo(() => new Set(view.failing), [view]);
   return {
     save,
     saveDrawing,
@@ -353,10 +398,11 @@ export function useSavedDrawings(page: StudioPage) {
     documentChosen,
     anyFile,
     fileChosen,
-    openDrawingId: open?.id ?? null,
-    openDrawingName: open?.name ?? null,
-    /** what is on screen is in the open drawing, or will be in a moment */
-    kept: !!open && !failingIds.has(open.id),
+    openDrawingId: view.openId,
+    openDrawingName: view.openName,
+    kept: view.kept,
+    /** what the name on screen stands for, the drawing or the document, has marks that are not saved */
+    unsavedHere: view.openId ? failingIds.has(view.openId) : unsavedKeys.has(key),
     unsavedKeys,
     failingIds,
   };
