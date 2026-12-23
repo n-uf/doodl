@@ -14,6 +14,11 @@
 .pp-stage:is([data-on],[data-back]) .pp-fly{visibility:visible}
 .pp-stage[data-on] :is(.pp-fly,.pp-code,.pp-teaser){pointer-events:auto}
 .pp-phone[data-phone-sim="active"]{width:100%;height:100%;max-width:none;max-height:none;--phone-sim-border-color:var(--pp-case,#17141a);--phone-sim-cutout-bg:transparent;--phone-sim-cutout-ring:transparent;box-shadow:0 0 0 var(--pp-case-w) var(--pp-case,#17141a),0 0 0 calc(var(--pp-case-w) + 1.5px) var(--pp-case-line,transparent),0 14px 34px rgba(20,10,30,.28)}
+/* a change of its shape is moved here (below), not by the frame itself */
+.pp-phone{--phone-sim-duration:0ms}
+/* the status bar of a lying phone goes to 10 px from its end, and its parts are as wide as they are */
+.pp-stage .pp-phone[data-phone-sim-orientation="landscape"]{--phone-sim-status-end:10px!important}
+.pp-stage .pp-phone[data-phone-sim-orientation="landscape"]>[data-phone-sim-status-bar]>:is([data-phone-sim-time],[data-phone-sim-indicators]){width:auto}
 .pp-frame{display:block;width:100%;flex:1;min-height:0;border:0;border-radius:0 0 calc(var(--phone-sim-radius,40px) - 3px) calc(var(--phone-sim-radius,40px) - 3px);opacity:0;transition:opacity .25s}
 .pp-frame[data-ready]{opacity:1}
 

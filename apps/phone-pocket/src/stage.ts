@@ -12,7 +12,7 @@ import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
 import { attachFinger, type Finger } from "./finger";
-import { PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
+import { PHONES, PRESETS, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 import { createTeaser } from "./teaser";
 
@@ -388,7 +388,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   let turning = 0;
   function applyShape(): void {
     shape = { model, turn };
-    phone.preset = model;
+    phone.preset = PRESETS[model];
     phone.orientation = turn;
     presetValue.firstElementChild!.textContent = `"${model}"`;
     turnValue.firstElementChild!.textContent = `"${turn}"`;

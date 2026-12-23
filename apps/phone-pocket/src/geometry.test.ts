@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolvePhoneGeometry } from "@n-uf/phone-sim";
-import { CASE, GAP, PAD, PHONES, TEASER, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type TeaserParts, type Turn } from "./geometry";
+import { CASE, GAP, PAD, PHONES, TEASER, TURNS, flightFrom, islandBox, phoneGeometry, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type TeaserParts, type Turn } from "./geometry";
 
 const settings = { w: 240, h: 167 };
 /** A headline of two lines, about 290 px wide at 38 px, and a line of 400 px under it. */
@@ -28,6 +27,21 @@ function lay(model: PhoneModel, turn: Turn, w: number, windowHeight: number, wor
 const gap = (a: Box, b: Box) => Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
 
 const shapes = PHONES.flatMap((m) => TURNS.map((t) => [m, t] as const));
+
+describe("the phones", () => {
+  // The framed pages and the island are laid out for these: a new version of the library must not change them unnoticed.
+  it.each([
+    ["iphone", "portrait", [390, 844], { top: 62, right: 2, bottom: 2, left: 2 }, 60],
+    ["iphone", "landscape", [844, 390], { top: 34, right: 2, bottom: 2, left: 49 }, 32],
+    ["android", "portrait", [412, 915], { top: 46, right: 2, bottom: 20, left: 2 }, 44],
+    ["android", "landscape", [915, 412], { top: 34, right: 2, bottom: 20, left: 34 }, 32],
+  ] as const)("%s, %s: its size, the page's margins and the height of the status bar", (model, turn, size, margins, bar) => {
+    const g = phoneGeometry(model, turn);
+    expect([g.width, g.height]).toEqual(size);
+    expect(g.safeArea).toEqual(margins);
+    expect(g.statusBar?.height).toBe(bar);
+  });
+});
 
 describe("the phone, the settings and the teaser fit the room", () => {
   it.each(shapes.flatMap(([m, t]) => [[m, t, "with a teaser", teaser] as const, [m, t, "without", undefined] as const]))("%s, %s, %s: whole, apart, and off the small phone's place", (model, turn, _name, words) => {
@@ -214,7 +228,7 @@ describe("the island", () => {
   });
 
   it.each(PHONES)("grows along the short edge of a lying %s, over its cutout, and never over the page", (model) => {
-    const g = resolvePhoneGeometry(model, { orientation: "landscape" });
+    const g = phoneGeometry(model, "landscape");
     const rest = islandBox(model, "landscape", null);
     const middle = (b: Box) => b.y + b.h / 2;
     for (const words of [0, 50, 160, 240, 900]) {
