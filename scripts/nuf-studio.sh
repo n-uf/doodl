@@ -4,7 +4,7 @@
 # (pnpm build:packages && pnpm --filter doodl-web build).
 #
 # Usage: sh scripts/nuf-studio.sh [--start-only | <check> ...]
-#   <check> is mark-text, split or nav (all of them when none is named). --start-only starts and stops the server
+#   <check> is mark-text, split, nav or phone (all of them when none is named). --start-only starts and stops the server
 #   without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it). Screenshots go under
 #   $NUF_OUT/studio where NUF_OUT is set, else into a temporary folder that is removed.
 set -eu
@@ -21,9 +21,9 @@ if [ "${1-}" = "--start-only" ]; then
 fi
 for name in "$@"; do
   case "$name" in
-    mark-text | split | nav) ;;
+    mark-text | split | nav | phone) ;;
     *)
-      echo "usage: sh scripts/nuf-studio.sh [--start-only | mark-text|split|nav ...]" >&2
+      echo "usage: sh scripts/nuf-studio.sh [--start-only | mark-text|split|nav|phone ...]" >&2
       exit 2
       ;;
   esac

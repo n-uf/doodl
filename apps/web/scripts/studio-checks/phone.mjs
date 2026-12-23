@@ -1,0 +1,327 @@
+// The small phone over the tools and the phone view it opens (/phone): its place, the whole ride with the island, the
+// code card and the four shapes of the phone, haste, a first visit, reduced motion, and the bars that keep clear of it.
+// Also the floating line beside the status chip in a low window.
+
+import { collectErrors, near, themedContext } from "./lib.mjs";
+
+const SMALL = "#smallphone";
+const STAGE = ".pp-stage";
+/** In real time a flight takes about half a second; a loaded machine may need far longer for the framed page. */
+const SOON = 5000;
+const LOADED = 20000;
+
+const visit = async ({ browser, url }, width, height, { theme = "light", path = "/", ...options } = {}) => {
+  const context = await themedContext(browser, theme, { viewport: { width, height }, ...options });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  await page.goto(new URL(path, url).href, { waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  return { page, errors, close: () => context.close() };
+};
+
+/** The box of the first match, shown or not; null without one or without a size. */
+const box = (page, selector) =>
+  page.evaluate((s) => {
+    const r = document.querySelector(s)?.getBoundingClientRect();
+    return r && r.width && r.height ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+  }, selector);
+const text = (b) => (b ? [b.x, b.y, b.width, b.height].map((v) => v.toFixed(1)).join() : "none");
+
+/** Two boxes share more than half a pixel. */
+const hit = (a, b) =>
+  !!a &&
+  !!b &&
+  a.x < b.x + b.width - 0.5 &&
+  b.x < a.x + a.width - 0.5 &&
+  a.y < b.y + b.height - 0.5 &&
+  b.y < a.y + a.height - 0.5;
+const inside = (a, b) =>
+  !!a && !!b && a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
+
+/** Whether the page comes to be so in time. */
+const comes = (page, test, arg, timeout = SOON) =>
+  page.waitForFunction(test, arg, { timeout }).then(
+    () => true,
+    () => false,
+  );
+const has = (page, selector, timeout) => comes(page, (s) => !!document.querySelector(s), selector, timeout);
+const says = (page, line) => has(page, `.pp-island[data-line="${line}"]`);
+/** The phone is back: nothing out, nothing on its way, and the address is the home page's. */
+const isBack = (page) =>
+  comes(
+    page,
+    ([stage, small]) =>
+      !document.querySelector(stage)?.matches("[data-on],[data-back]") &&
+      !document.querySelector(small).hasAttribute("data-out") &&
+      location.pathname === "/",
+    [STAGE, SMALL],
+  );
+
+/** The small phone stands over the dock, clear of it and of the pills, with the sidebar open and closed. */
+async function place(run, width, height) {
+  const { page, close } = await visit(run, width, height);
+  const name = `phone ${width}x${height}`;
+  for (const sidebar of ["open", "closed"]) {
+    if (sidebar === "closed") {
+      await page.locator("#collapse").click();
+      await page.waitForTimeout(700);
+    }
+    const small = await box(page, SMALL);
+    const card = await box(page, ".card");
+    const inTheWay = [];
+    for (const other of ["#bar", "#addrD", "#dact", "#chip"]) if (hit(small, await box(page, other))) inTheWay.push(other);
+    run.ok(`${name} sidebar ${sidebar}: in the document area, clear of the bars`, inside(small, card) && !inTheWay.length, `${text(small)} ${inTheWay.join(" ")}`);
+    const dock = await box(page, "#bar");
+    // in a low window the dock lies flat at the bottom
+    if (height > 620) run.ok(`${name} sidebar ${sidebar}: centred over the dock`, !!small && Math.abs(small.x + small.width / 2 - dock.x - dock.width / 2) < 1.5);
+  }
+  await page.screenshot({ path: `${run.out}/phone-place-${width}x${height}.png` });
+  await close();
+}
+
+/** Opens it, draws in it, turns it into its four shapes, puts it back, and opens it again. */
+async function ride(run, width, height, theme) {
+  const { ok, out } = run;
+  const { page, errors, close } = await visit(run, width, height, { theme });
+  const name = `phone ride ${width}x${height}`;
+  const shot = (suffix) => page.screenshot({ path: `${out}/phone-ride-${width}-${suffix}.png` });
+  const steps = await page.evaluate(() => history.length);
+  const small = text(await box(page, SMALL));
+  const dock = text(await box(page, "#bar"));
+
+  await page.locator(SMALL).click();
+  ok(`${name} the lock screen goes`, await has(page, `${STAGE}[data-unlocked]`, LOADED));
+  ok(`${name} the island says hello`, await says(page, "hello"));
+  await page.waitForTimeout(1200);
+  await page.mouse.move(width - 60, height / 2);
+  await shot("hello");
+  ok(`${name} the address is /phone`, new URL(page.url()).pathname === "/phone");
+  ok(`${name} its place stays`, near(small, text(await box(page, SMALL))));
+  ok(`${name} no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  // Draw a rectangle in the framed studio with the mouse.
+  const frame = await (await page.locator(".pp-frame").elementHandle()).contentFrame();
+  ok(`${name} no small phone inside the phone`, (await frame.locator(SMALL).locator("visible=true").count()) === 0);
+  const scale = (await box(page, ".pp-phone")).width / 390;
+  await frame.locator("#tray").getByRole("button", { name: /^rectangle/i }).first().click();
+  const t = await frame.locator("#memo p >> nth=1").boundingBox();
+  await page.mouse.move(t.x + 2, t.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(t.x + t.width - 8, t.y + 90 * scale, { steps: 8 });
+  await page.mouse.up();
+  ok(`${name} the island praises the stroke`, await says(page, "nice"));
+  ok(`${name} the shape is where the mouse was`, await has(frame, "#mrow.on"), `scale ${scale.toFixed(2)}`);
+  ok(`${name} the island says who it is`, await says(page, "home"));
+  await page.waitForTimeout(600);
+  const line = await page.evaluate(() => {
+    const a = document.querySelector(".pp-home");
+    return { fits: a.scrollWidth <= a.clientWidth, links: [a, document.querySelector(".pp-get")].every((x) => /^https?:/.test(x.href)) };
+  });
+  ok(`${name} its line fits, and leads somewhere as the card does`, line.fits && line.links);
+
+  // The code changes the phone: four shapes, each inside the document area and clear of the card.
+  const values = page.locator(".pp-value");
+  const valueBoxes = async () => [await values.nth(0).boundingBox(), await values.nth(1).boundingBox()];
+  const sizes = (list) => list.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`).join();
+  const valueSizes = sizes(await valueBoxes());
+  for (const [click, shape] of [[null, "iphone"], [0, "android"], [1, "android-lying"], [0, "iphone-lying"]]) {
+    if (click !== null) {
+      await values.nth(click).click();
+      await page.waitForTimeout(1000);
+    }
+    const phone = await box(page, ".pp-phone");
+    const code = await box(page, ".pp-code");
+    const area = await box(page, ".card");
+    ok(`${name} ${shape}: phone and card inside, apart`, inside(phone, area) && inside(code, area) && !hit(phone, code), `${text(phone)} | ${text(code)}`);
+    ok(`${name} ${shape}: held so`, phone.width > phone.height === shape.endsWith("lying"));
+    ok(
+      `${name} ${shape}: no words cut`,
+      await page.evaluate(() => {
+        const c = document.querySelector(".pp-code");
+        return c.scrollWidth <= c.clientWidth + 1 && c.scrollHeight <= c.clientHeight + 1;
+      }),
+    );
+    const now = await valueBoxes();
+    const gap = now[1].y - now[0].y - now[0].height;
+    ok(`${name} ${shape}: the values keep their size, 4 px apart`, sizes(now) === valueSizes && Math.abs(gap - 4) < 1.5, gap.toFixed(1));
+    await shot(shape);
+  }
+  await values.nth(1).click();
+  await page.waitForTimeout(900);
+
+  await page.keyboard.press("Escape");
+  ok(`${name} Escape puts it back`, await isBack(page));
+  await page.waitForTimeout(400);
+  ok(`${name} the focus is on the small phone`, (await page.evaluate(() => document.activeElement?.id)) === "smallphone");
+  ok(`${name} the tools did not move`, near(dock, text(await box(page, "#bar"))));
+
+  // The second time: the marks are there, the island is quiet until it is asked.
+  await page.locator(SMALL).click();
+  ok(`${name} opens again`, await has(page, `${STAGE}[data-unlocked]`));
+  await page.waitForTimeout(1800);
+  ok(`${name} again: the marks are still in it`, (await frame.locator("#mrow.on").count()) === 1);
+  ok(`${name} again: the island is quiet`, (await page.locator(".pp-island[data-line]").count()) === 0);
+  await page.locator(".pp-ask").click();
+  ok(`${name} again: a click on the island brings its line`, await says(page, "home"));
+  await page.locator(SMALL).click();
+  ok(`${name} its place puts it back`, await isBack(page));
+  const after = await page.evaluate(() => history.length);
+  ok(`${name} the history does not pile up`, after <= steps + 1, `${steps} -> ${after}`);
+  ok(`${name} no page errors`, errors.length === 0, errors.slice(0, 2).join(" | "));
+  await close();
+}
+
+/** Clicks and resizes in the middle of a flight end in a clean state. */
+async function haste(run) {
+  const { ok } = run;
+  const { page, errors, close } = await visit(run, 1440, 900);
+  const state = () =>
+    page.evaluate(
+      ([stage, small]) => {
+        const s = document.querySelector(stage);
+        return {
+          on: !!s?.hasAttribute("data-on"),
+          back: !!s?.hasAttribute("data-back"),
+          out: document.querySelector(small).hasAttribute("data-out"),
+          phone: location.pathname === "/phone",
+        };
+      },
+      [STAGE, SMALL],
+    );
+  await page.locator(SMALL).dblclick();
+  await page.waitForTimeout(2000);
+  const twice = await state();
+  ok("phone haste: a double click ends clean", twice.on === twice.out && twice.on === twice.phone && !twice.back, JSON.stringify(twice));
+  if (twice.on) await page.keyboard.press("Escape");
+  await isBack(page);
+
+  await page.locator(SMALL).click();
+  await page.waitForTimeout(250);
+  await page.keyboard.press("Escape");
+  ok("phone haste: Escape in flight ends clean", await isBack(page), JSON.stringify(await state()));
+
+  await page.locator(SMALL).click();
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await page.waitForTimeout(1800);
+  ok("phone haste: a resize in flight leaves the phone inside", inside(await box(page, ".pp-phone"), await box(page, ".card")));
+  await page.setViewportSize({ width: 1000, height: 700 });
+  ok("phone haste: a narrow window puts it back", await isBack(page));
+  ok("phone haste: and has no small phone", !(await page.locator(SMALL).isVisible()));
+  ok("phone haste: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
+  await close();
+}
+
+/** The bubble shows by itself on a first visit only. */
+async function firstVisit(run) {
+  const { ok, out } = run;
+  const { page, close } = await visit(run, 1440, 900, { firstVisit: true });
+  const hint = `${SMALL}[data-hint]`;
+  ok("phone first visit: the bubble shows by itself", await has(page, hint));
+  await page.screenshot({ path: `${out}/phone-hint.png` });
+  ok("phone first visit: and goes", await comes(page, (s) => !document.querySelector(s), hint, 9000));
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(2600);
+  ok("phone second visit: no bubble", (await page.locator(hint).count()) === 0);
+  await close();
+}
+
+async function reducedMotion(run) {
+  const { page, close } = await visit(run, 1440, 900, { reducedMotion: "reduce" });
+  await page.locator(SMALL).click();
+  run.ok("phone reduced motion: opens", (await has(page, `${STAGE}[data-unlocked]`, LOADED)) && inside(await box(page, ".pp-phone"), await box(page, ".card")));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  run.ok("phone reduced motion: back at once", (await page.locator(`${SMALL}[data-out]`).count()) === 0);
+  await close();
+}
+
+async function address(run) {
+  const { page, close } = await visit(run, 1440, 900, { path: "/phone" });
+  run.ok("/phone opens the phone", await has(page, `${STAGE}[data-on]`, LOADED));
+  run.ok("/phone is kept out of search", /noindex/.test((await page.locator("meta[name=robots]").first().getAttribute("content")) ?? ""));
+  await page.keyboard.press("Escape");
+  run.ok("/phone: leaving goes to the home page", await isBack(page));
+  await close();
+}
+
+const openPdf = async (page) => {
+  await page.locator("#docs button", { hasText: "doodl guide.pdf" }).click();
+  await page.locator(".react-pdf__Page__canvas").first().waitFor({ timeout: LOADED });
+  await page.waitForTimeout(1200);
+};
+
+/** The bars at the top left start at its right; one dropped on it stays on top, and the phone fades. */
+async function bars(run) {
+  const { ok, out } = run;
+  const { page, close } = await visit(run, 1280, 640);
+  await openPdf(page);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.waitForTimeout(700);
+  const small = await box(page, SMALL);
+  for (const bar of ["#pdfbar", "#findhost", "#bar", "#addrD"]) {
+    const b = await box(page, bar);
+    ok(`phone with a PDF: clear of ${bar}`, !!b && !hit(small, b), text(b));
+  }
+  await page.screenshot({ path: `${out}/phone-pdf.png` });
+  await close();
+
+  const other = await visit(run, 1440, 900);
+  const from = await box(other.page, "#chip");
+  const to = await box(other.page, SMALL);
+  await other.page.mouse.move(from.x + from.width / 2, from.y + 4);
+  await other.page.mouse.down();
+  await other.page.mouse.move(to.x + 20, to.y + 40, { steps: 12 });
+  await other.page.mouse.up();
+  ok(
+    "phone gives way to a bar dropped on it",
+    await comes(other.page, (s) => document.querySelector(s).hasAttribute("data-covered") && getComputedStyle(document.querySelector(s)).opacity === "0", SMALL),
+  );
+  await other.close();
+}
+
+/** In a low window the dock pushes the status chip into the floating line's row: the line stands beside it. */
+async function lowWindow(run, pdf) {
+  const { ok, out } = run;
+  const { page, close } = await visit(run, 1280, 600);
+  const name = `line 1280x600${pdf ? " PDF" : ""}`;
+  let from;
+  if (pdf) {
+    await openPdf(page);
+    const card = await box(page, ".card");
+    from = { x: card.x + card.width / 2 - 120, y: card.y + 120 };
+  } else from = await page.locator("#memo p >> nth=1").boundingBox();
+  await page.keyboard.press("r");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 230, from.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+  // the line keeps its place whether it shows or not; over the web page's own text it does
+  const line = await box(page, ".mline-bar");
+  const chip = await box(page, "#chip");
+  ok(`${name} clear of the chip and the tools`, !!line && !!chip && !hit(line, chip) && !hit(line, await box(page, "#bar")), `${text(line)} | ${text(chip)}`);
+  if (!pdf) {
+    ok(`${name} shows`, (await page.locator(".mline-bar.on").count()) === 1);
+    const copy = async () => text(await box(page, ".mline-bar .mt-cp"));
+    const before = await copy();
+    await page.locator(".mline-cv").click();
+    await page.waitForTimeout(700);
+    ok(`${name} opened, its buttons stay`, near(before, await copy()));
+  }
+  await page.screenshot({ path: `${out}/line-1280x600${pdf ? "-pdf" : ""}.png` });
+  await close();
+}
+
+export default async function phone(run) {
+  for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await place(run, width, height);
+  await ride(run, 1440, 900, "light");
+  await ride(run, 1280, 640, "dark");
+  await haste(run);
+  await firstVisit(run);
+  await reducedMotion(run);
+  await address(run);
+  await bars(run);
+  await lowWindow(run, false);
+  await lowWindow(run, true);
+}

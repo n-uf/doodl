@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The studio's layout checks, against a running build of apps/web.
 //
-//   node apps/web/scripts/studio-checks/run.mjs <base url> <output folder> [mark-text|split|nav ...]
+//   node apps/web/scripts/studio-checks/run.mjs <base url> <output folder> [mark-text|split|nav|phone ...]
 //
 // Prints a PASS or FAIL line per assertion, writes screenshots to the output folder, exits 1 on any FAIL and 2 on a
 // wrong command line. It uses Playwright's own headless Chromium (PLAYWRIGHT_BROWSERS_PATH where set); DOODL_CHROMIUM
@@ -12,9 +12,10 @@ import { chromium } from "playwright-core";
 import { reporter } from "./lib.mjs";
 import markText from "./mark-text.mjs";
 import nav from "./nav.mjs";
+import phone from "./phone.mjs";
 import split from "./split.mjs";
 
-const CHECKS = { "mark-text": markText, split, nav };
+const CHECKS = { "mark-text": markText, split, nav, phone };
 
 const [url, out, ...names] = process.argv.slice(2);
 const chosen = names.length ? names : Object.keys(CHECKS);
