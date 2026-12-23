@@ -10,7 +10,7 @@
 import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
-import { attachFinger } from "./finger";
+import { attachFinger, type Finger } from "./finger";
 import { CARD, PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 
@@ -273,10 +273,13 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   frame.src = options.frame.src;
   /** Ends what listens in the framed page. */
   let held: (() => void)[] = [];
+  let finger: Finger | null = null;
   let fallback = 0;
+  let gone = false;
   function letGo(): void {
     const ends = held;
     held = [];
+    finger = null;
     for (const end of ends) {
       try {
         end();
@@ -286,8 +289,14 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     }
   }
   function listenIn(win: Window): void {
-    // first: an Escape that ends a gesture goes no further
-    held.push(attachFinger(win));
+    // Let go as the page is left, while its window is still its own. The browser may keep the page and bring it back
+    // without a load (Back inside the frame): then all of this begins anew. That one listener stays with the page.
+    win.addEventListener("pagehide", letGo);
+    win.addEventListener("pageshow", onReturn);
+    held.push(() => win.removeEventListener("pagehide", letGo));
+    // before the next one: an Escape that ends a gesture goes no further
+    finger = attachFinger(win);
+    held.push(finger.detach);
     held.push(listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape));
     if (gestured) return;
     let end = () => {};
@@ -298,6 +307,9 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       end();
     });
     held.push(() => end());
+  }
+  function onReturn(e: PageTransitionEvent): void {
+    if (e.persisted && !gone) onLoad();
   }
   // every load is a new window: a reload, or a link followed inside the frame
   function onLoad(): void {
@@ -445,6 +457,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       on = false;
       flow.clear();
       speech.clear();
+      finger?.rest();
       const at = view.getComputedStyle(fly).transform;
       stopFlight();
       hush();
@@ -465,6 +478,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
 
     destroy() {
       on = false;
+      gone = true;
       flow.clear();
       speech.clear();
       view.clearTimeout(turning);
