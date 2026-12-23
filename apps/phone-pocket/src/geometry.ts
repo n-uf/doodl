@@ -75,8 +75,11 @@ export interface StageLayout {
   phone: { x: number; y: number };
   settings: { x: number; y: number };
   teaser: (Box & { headline: number; shown: Shown }) | null;
-  /** `sides`: the phone between the two. `column`: both at its right, one over the other. `under`: both under it. */
-  way: "sides" | "column" | "under";
+  /**
+   * `sides`: the phone between the two. `column`: both at its right, one over the other. `under`: both under it, side by
+   * side. `stacked`: both under it, one over the other.
+   */
+  way: "sides" | "column" | "under" | "stacked";
 }
 
 /** The phone may get this much smaller for the words' sake, before they give way: upright the headline's size, lying a line. */
@@ -96,8 +99,9 @@ const meet = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && 
  *
  * Upright, it stands in the middle of the room, the teaser at its left and the settings at its right, both centred on
  * it. Where they don't fit, first the phone gets a little smaller, then the headline; and where that is not enough, the
- * two stand in one column at its right. Lying, it has both under it, along its two edges; in a low room the teaser first
- * loses the install command, then the quiet line. Without a teaser the settings stand alone, beside the phone or under it.
+ * two stand in one column at its right. Lying, it has both under it, along its two edges, or one over the other in a room
+ * too narrow for that; in a low room the teaser first loses the install command, then the quiet line. Without a teaser
+ * the settings stand alone, beside the phone or under it.
  */
 export function stageLayout({ room, phone, turn, settings, teaser, keep }: StageInput): StageLayout {
   const outer = { w: phone.w + 2 * CASE, h: phone.h + 2 * CASE };
@@ -112,7 +116,7 @@ export function stageLayout({ room, phone, turn, settings, teaser, keep }: Stage
     return first && onKept(first.check) ? lay(beside) : first;
   };
   /** The headline's size in a given width. */
-  const headlineIn = (width: number, t: TeaserParts) => clamp(TEASER.fewest, Math.floor((width / t.ratio) * 10) / 10, TEASER.most);
+  const headlineIn = (width: number, t: TeaserParts) => (t.ratio > 0 ? clamp(TEASER.fewest, Math.floor((width / t.ratio) * 10) / 10, TEASER.most) : TEASER.most);
   const at = (scale: number, x: number, y: number) => ({ scale, phone: { x: x + CASE * scale, y: y + CASE * scale } });
   type Laid = StageLayout & { check: Box };
   const strip = ({ check: _check, ...layout }: Laid): StageLayout => layout;
@@ -122,11 +126,12 @@ export function stageLayout({ room, phone, turn, settings, teaser, keep }: Stage
   const sides = (t: TeaserParts) => (left: number): Laid | null => {
     /** The room at the left and at the right of the phone. */
     const spare = (scale: number) => (room.w - outer.w * scale) / 2 - GAP;
-    const shown = SHOWN.find((s) => teaserSize(t, TEASER.most, s).h <= freeH) ?? SHOWN.at(-1)!;
-    const widest = Math.max(teaserSize(t, TEASER.most, shown).w + left, settings.w + PAD);
+    const widest = Math.max(teaserSize(t, TEASER.most, SHOWN[0]!).w + left, settings.w + PAD);
     const least = A_LITTLE * full;
     const scale = clamp(least, (room.w - 2 * (GAP + widest)) / outer.w, full);
     const headline = headlineIn(spare(scale) - left, t);
+    // by the headline it has got: with a smaller one the teaser is narrower, and its text may take more lines
+    const shown = SHOWN.find((s) => teaserSize(t, headline, s).h <= freeH) ?? SHOWN.at(-1)!;
     const size = teaserSize(t, headline, shown);
     if (size.w > spare(scale) - left + 0.01 || settings.w > spare(scale) - PAD + 0.01) return null;
     const x = (room.w - outer.w * scale) / 2;
@@ -162,22 +167,51 @@ export function stageLayout({ room, phone, turn, settings, teaser, keep }: Stage
   };
 
   const under = (left: number): Laid => {
-    const widest = clamp(0.1, (room.w - 2 * left) / outer.w, 1);
-    const rowOf = (s: Shown, headline: number) => Math.max(settings.h, teaser ? teaserSize(teaser, headline, s).h : 0);
-    const scaleOf = (s: Shown) => clamp(0.1, (freeH - GAP - rowOf(s, TEASER.most)) / outer.h, widest);
-    const shown = (teaser && SHOWN.find((s) => scaleOf(s) >= A_LITTLE_LYING * widest)) ?? SHOWN.at(-1)!;
-    const scale = scaleOf(shown);
+    const free = room.w - 2 * left;
+    const widest = clamp(0.1, free / outer.w, 1);
+    const scaleOver = (h: number) => clamp(0.1, (freeH - GAP - h) / outer.h, widest);
+    if (!teaser) {
+      const scale = scaleOver(settings.h);
+      const w = outer.w * scale;
+      const h = outer.h * scale;
+      const y = (room.h - (h + GAP + settings.h)) / 2;
+      const box = { x: (room.w - w) / 2, y, w, h };
+      return { ...at(scale, box.x, y), settings: { x: (room.w - settings.w) / 2, y: y + h + GAP }, teaser: null, way: "under", check: box };
+    }
+    /** What the two need side by side; a room without that has them one over the other. */
+    const need = teaserSize(teaser, TEASER.fewest, SHOWN[0]!).w + GAP + settings.w;
+    const stacked = need > free;
+    const lay = (shown: Shown) => {
+      let scale = widest;
+      let headline = TEASER.most;
+      let words = teaserSize(teaser, headline, shown);
+      const height = () => (stacked ? words.h + GAP + settings.h : Math.max(words.h, settings.h));
+      // a smaller phone may mean a smaller headline, a narrower teaser and so more lines of text: until nothing changes
+      for (let i = 0; i < 6; i++) {
+        const next = Math.min(scale, scaleOver(height()));
+        const across = Math.max(outer.w * next, Math.min(need, free));
+        const now = headlineIn(stacked ? free : across - settings.w - GAP, teaser);
+        if (next === scale && now === headline) break;
+        scale = next;
+        headline = now;
+        words = teaserSize(teaser, headline, shown);
+      }
+      return { shown, scale, headline, words, height: height() };
+    };
+    const { shown, scale, headline, words, height } = SHOWN.map(lay).find((l) => l.scale >= A_LITTLE_LYING * widest) ?? lay(SHOWN.at(-1)!);
     const w = outer.w * scale;
-    const headline = teaser ? headlineIn(w - settings.w - GAP, teaser) : 0;
-    const x = (room.w - w) / 2;
-    const y = (room.h - (outer.h * scale + GAP + rowOf(shown, headline))) / 2;
-    const row = y + outer.h * scale + GAP;
+    const h = outer.h * scale;
+    const y = (room.h - (h + GAP + height)) / 2;
+    const row = y + h + GAP;
+    // along the phone's edges, or a little past them under a small one
+    const across = Math.max(w, stacked ? Math.max(words.w, settings.w) : need);
+    const x = (room.w - across) / 2;
     return {
-      ...at(scale, x, y),
-      settings: { x: teaser ? x + w - settings.w : (room.w - settings.w) / 2, y: row },
-      teaser: teaser ? { x, y: row, ...teaserSize(teaser, headline, shown), headline, shown } : null,
-      way: "under",
-      check: { x, y, w, h: outer.h * scale },
+      ...at(scale, (room.w - w) / 2, y),
+      settings: stacked ? { x, y: row + words.h + GAP } : { x: x + across - settings.w, y: row },
+      teaser: { x, y: row, ...words, headline, shown },
+      way: stacked ? "stacked" : "under",
+      check: { x, y, w: across, h: h + GAP + height },
     };
   };
 

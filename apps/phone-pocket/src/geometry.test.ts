@@ -114,6 +114,49 @@ describe("a lying phone", () => {
   });
 });
 
+describe("a teaser that is hard to place", () => {
+  it("still fits in height after its headline got smaller, and its text took more lines", () => {
+    const wordy: TeaserParts = { ...teaser, textHeight: (w) => Math.ceil(5200 / w) * 23 };
+    const sizes = new Set<number>();
+    for (let w = 940; w <= 1142; w += 2)
+      for (let h = 560; h <= 900; h += 10) {
+        const l = lay("iphone", "portrait", w, h, wordy);
+        if (l.at.way !== "sides") continue;
+        sizes.add(l.teaser!.headline);
+        expect(l.teaser!.h, `${w}x${h}`).toBeLessThanOrEqual(l.room.h - 2 * PAD + 0.01);
+      }
+    expect(sizes.size).toBeGreaterThan(5);
+  });
+
+  it("never lies on the settings or outside under a lying phone, however narrow or low the room", () => {
+    const ways = new Set<string>();
+    for (const words of [teaser, { ...teaser, textHeight: (w: number) => Math.ceil(1500 / w) * 23 }])
+      for (const model of PHONES)
+        for (let w = 420; w <= 1000; w += 20)
+          for (const h of [560, 600, 640, 760, 900]) {
+            const l = lay(model, "landscape", w, h, words);
+            const where = `${model} ${w}x${h} ${l.at.way} ${JSON.stringify(l.teaser)}`;
+            ways.add(l.at.way);
+            expect(gap(l.teaser!, l.settings), where).toBeGreaterThanOrEqual(GAP - 0.01);
+            for (const b of [l.teaser!, l.settings]) {
+              expect(gap(b, l.phone), where).toBeGreaterThanOrEqual(GAP - 0.01);
+              expect(gap(b, l.keep), where).toBeGreaterThanOrEqual(8 - 0.01);
+              expect(b.x, where).toBeGreaterThanOrEqual(PAD - 0.01);
+              expect(b.x + b.w, where).toBeLessThanOrEqual(l.room.w - PAD + 0.01);
+              expect(b.y + b.h, where).toBeLessThanOrEqual(l.room.h - PAD + 0.01);
+            }
+          }
+    expect([...ways].sort()).toEqual(["stacked", "under"]);
+  });
+
+  it("has a place without a headline too", () => {
+    for (const turn of TURNS) {
+      const l = lay("iphone", turn, 982, 760, { ...teaser, ratio: 0, lines: 0 });
+      for (const v of [l.teaser!.x, l.teaser!.y, l.teaser!.w, l.teaser!.h, l.teaser!.headline, l.at.scale]) expect(Number.isFinite(v)).toBe(true);
+    }
+  });
+});
+
 it("stage.css draws the teaser with the numbers it is laid out by", () => {
   const css = readFileSync(join(__dirname, "stage.css"), "utf8");
   const { line, overText, overGet, overInstall, button } = TEASER;
