@@ -83,6 +83,21 @@ export function inlineText(tokens: Token[] | undefined): string {
   return out;
 }
 
+/**
+ * A list item written as `[title](href): description`, taken apart for a card: the link and what follows it, without the
+ * colon that joined the two in the sentence. Null when the item has another shape.
+ */
+export function linkItem(item: Tokens.ListItem): { link: Tokens.Link; description: Token[] } | null {
+  const only = item.tokens.length === 1 ? item.tokens[0] : undefined;
+  if (only?.type !== "text" && only?.type !== "paragraph") return null;
+  const [link, next, ...more] = (only as Tokens.Text).tokens ?? [];
+  if (link?.type !== "link") return null;
+  if (!next) return { link: link as Tokens.Link, description: [] };
+  const joined = next.type === "text" ? /^:\s+(.+)$/s.exec((next as Tokens.Text).text) : null;
+  if (!joined) return null;
+  return { link: link as Tokens.Link, description: [{ ...next, raw: joined[1]!, text: joined[1]! } as Token, ...more] };
+}
+
 /** The block token types components/site/md.tsx renders; anything else in the copy would be dropped silently, so loadPage throws instead. */
 const RENDERED_BLOCKS = new Set(["space", "heading", "paragraph", "text", "list", "table", "blockquote", "hr", "code"]);
 
