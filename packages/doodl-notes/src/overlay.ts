@@ -739,6 +739,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       lost: [...states.values()].filter((s) => s === "lost").length,
       menuOpen: menu !== undefined,
       text: textOn,
+      listOpen: listPanel !== undefined,
       undo: stepAllowed() ? history.peekUndo()?.label : undefined,
       redo: stepAllowed() ? history.peekRedo()?.label : undefined,
     });

@@ -124,6 +124,8 @@ export interface DockView {
   menuOpen: boolean;
   /** "Show note text" is on: the notes' comments are shown on the page. */
   text: boolean;
+  /** The list is open: its button closes it, also when there is no note left. */
+  listOpen: boolean;
   /** The step Undo would undo and the step Redo would redo, named ("delete note 3"); undefined when there is none, or when it cannot be done now. */
   undo: string | undefined;
   redo: string | undefined;
@@ -596,7 +598,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       listText.textContent = view.total > 99 ? "99+" : String(view.total);
       listText.hidden = view.total === 0;
       const none = view.total ? "" : ": no notes yet";
-      need(list, "Notes on this page", none);
+      need(list, "Notes on this page", view.listOpen ? "" : none);
       if (view.total) list.ariaLabel = `${count(view.total)}${view.lost ? `, ${view.lost} not found` : ""}`;
       warn.hidden = view.lost === 0;
       need(showText, "Show note text", none);
