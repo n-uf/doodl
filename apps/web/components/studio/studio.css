@@ -332,7 +332,8 @@
 .dl kbd{border-radius:7px}
 .dl .scrim{display:none}
 
-@media (max-width:900px){
+/* the sidebar is a drawer: up to 900px, and on every phone held sideways (NARROW_QUERY) */
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){
   .dl.app{grid-template-columns:minmax(0,1fr)}
   /* the drawer is a floating panel on the same 8px inset as the card behind it, rounded on every corner, so the two
      rounded shapes never meet in a seam */
@@ -408,7 +409,7 @@
 /* inputs: no blue frame, the field just lifts a little when focused */
 .dl .fb input:focus,.dl .fb input:focus-visible,.dl .modal input:focus,.dl .pal input:focus,.dl .panel textarea:focus,.dl .panel textarea:focus-visible{outline:0;background:var(--hover2);box-shadow:none}
 .dl .fb input{transition:background .15s}
-@media (min-width:901px){
+@media (min-width:960.02px),(min-width:900.02px) and (min-height:500.02px){
   .dl .sbtop #undo,.dl .sbtop #redo,.dl .exrow{display:none}
   .dl.app{transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
   .dl.app.col{grid-template-columns:0 minmax(0,1fr)}
@@ -416,7 +417,7 @@
   .dl.app.col .main{padding-left:10px}
   .dl.app.col #expand{display:flex}
 }
-@media (max-width:900px){.dl .dact,.dl #collapse{display:none}}
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .dact,.dl #collapse{display:none}}
 @media (max-width:640px){.dl .ovl{display:none}}
 /* pages: the PDF's own rail, a dot marks a page that has shapes */
 .dl #pagesec[hidden]{display:none}
@@ -508,9 +509,9 @@
 .dl .modal{backdrop-filter:blur(26px) saturate(1.4);background:color-mix(in srgb,var(--card) 88%,transparent)}
 .dl .modalw{backdrop-filter:blur(6px)}
 .dl .toast{backdrop-filter:blur(14px)}
-@media (max-width:900px){.dl .sb{backdrop-filter:blur(28px) saturate(1.5)}.dl .bar .seld #selname{display:none}.dl .bar .bg{padding:0 9px}}
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .sb{backdrop-filter:blur(28px) saturate(1.5)}.dl .bar .seld #selname{display:none}.dl .bar .bg{padding:0 9px}}
 /* a closed drawer is out of the tab order, and still slides out */
-@media (max-width:900px){.dl .sb{visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}.dl.app.dr .sb{visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s}}
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .sb{visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}.dl.app.dr .sb{visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s}}
 .dl .rot-cw{transform:rotate(90deg)}.dl .rot-ccw{transform:rotate(-90deg)}
 
 /* ---- stage 0: the first paint is the final layout ----
@@ -615,7 +616,7 @@
 .dl :is(.mlist,.mt-scroll){-webkit-mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);transition:--mt-fade-top .2s,--mt-fade-bottom .2s}
 .dl :is(.mlist,.mt-scroll)[data-above]{--mt-fade-top:14px}
 .dl :is(.mlist,.mt-scroll)[data-below]{--mt-fade-bottom:14px}
-@media (max-width:900px){.dl .sbtext{display:none}}
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .sbtext{display:none}}
 /* the floating line: bottom centre, clear of the tools dock and the status chip; it opens upwards. In a low window the
    chip can stand in its row: use-floating-layout.ts moves the line aside, and cuts it at the right where the card ends */
 .dl .mline{translate:var(--line-x,0) 0;position:absolute;z-index:8;top:0;bottom:14px;left:0;right:0;width:min(400px,calc(100% - 164px));margin:0 auto;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none}
@@ -642,7 +643,7 @@
 @media (min-width:641px) and (max-height:620px) and (pointer:coarse){.dl .mline{bottom:100px}.dl:has(.mline-bar.on) .toast{bottom:calc(148px + var(--mt-lift,0px))}}
 /* the sidebar's right edge is a drag handle on a wide screen (sidebar-grip.tsx sets --sbw on the studio root) */
 .dl .sbgrip{display:none}
-@media (min-width:901px){
+@media (min-width:960.02px),(min-width:900.02px) and (min-height:500.02px){
 .dl.app:not(.col) .sbgrip{display:block;position:absolute;top:0;bottom:0;right:-5px;width:10px;z-index:7;cursor:col-resize;touch-action:none}
 .dl.app:not(.col) .sbgrip::after{content:"";position:absolute;top:50%;left:4px;width:2px;height:44px;margin-top:-22px;border-radius:1px;background:rgba(255,255,255,.35);opacity:0;transition:opacity .15s}
 .dl .sbgrip:hover::after,.dl .sbgrip:focus-visible::after,.dl.app[data-resizing] .sbgrip::after{opacity:1}
@@ -683,8 +684,9 @@
 @media (max-width:640px){.dl .mtop .addr .an{font-weight:500}}
 /* the single grid column must not grow with the tray's content */
 .dl .main{grid-template-columns:minmax(0,1fr)}
-/* ---- the phone's bottom panel: the opened text, the text line, the style row, the tools ---- */
-@media (max-width:640px){
+/* ---- the phone's bottom panel: the opened text, the text line, the style row, the tools ----
+   Sideways the same parts make the line between the rails; the block at the end of this file has what differs there. */
+@media (max-width:640px),(min-width:641px) and (max-width:960px) and (max-height:500px){
 .dl .tbox{--tint:color-mix(in srgb,var(--pick) 58%,var(--ink));position:absolute;left:0;right:0;bottom:0;min-height:92px;padding:4px;border-radius:24px;background:var(--sheet);box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.35)}
 .dl .tray button:active:not(:disabled){transform:none}
 .dl .tbox :is(button,select,input,[tabindex]):focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
@@ -725,10 +727,10 @@
 .dl .mln{position:relative;flex:1;min-width:0;height:36px}
 .dl .mopen{position:absolute;inset:0;width:100%;padding:0 0 0 14px;border-radius:inherit;font-size:14px;text-align:left;transition:opacity .16s,visibility 0s}
 .dl .mopen .t1{display:block;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:opacity .16s}
-.dl .mrow.swap .mopen .t1,.dl .mfull.swap p{opacity:0}
+.dl :is(.mrow,.mside).swap .mopen .t1,.dl .mfull.swap p{opacity:0}
 .dl .mnav{position:absolute;inset:0;display:flex;align-items:center;opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
-.dl .mrow.up .mopen{opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
-.dl .mrow.up .mnav{opacity:1;visibility:visible;transition:opacity .2s .08s,visibility 0s}
+.dl :is(.mrow,.mside).up .mopen{opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
+.dl :is(.mrow,.mside).up .mnav{opacity:1;visibility:visible;transition:opacity .2s .08s,visibility 0s}
 .dl .mcnt{flex:none;text-align:center;font-size:13.5px;font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dl .mls{margin-left:4px}
 .dl .mls.on{background:color-mix(in srgb,var(--pick) 16%,transparent);color:var(--pick)}
@@ -736,10 +738,10 @@
 /* the word count gives way first: an item that does not fit goes to a second line, which is cut off */
 .dl .mwc{flex:1;min-width:0;height:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;overflow:hidden;padding-right:4px;font-size:13px;line-height:18px;color:var(--soft2);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .14s}
 .dl .mwc i{width:0;height:18px}
-.dl .mrow.lst .mwc{opacity:0}
+.dl :is(.mrow,.mside).lst .mwc{opacity:0}
 .dl .mtgl{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
 .dl .mtgl svg{width:17px;height:17px;transition:rotate .32s var(--ease)}
-.dl .mrow.up .mtgl svg{rotate:180deg}
+.dl :is(.mrow,.mside).up .mtgl svg{rotate:180deg}
 .dl .mcp{position:relative;flex:none;width:40px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
 .dl .mcp::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--line2)}
 .dl .mcp:disabled{opacity:.3;cursor:default}
@@ -920,7 +922,7 @@
 
 /* phones and tablets (up to 900px): every control a finger reaches is at least 36px in both directions; the drawer's colour
    dots keep their 13px look inside a 34px hit box, the sliders keep their thumb inside a 36px band */
-@media (max-width:900px){
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){
 .dl .gb{width:36px;height:36px}
 .dl .wm{min-height:36px}
 .dl .sh .clr{min-height:36px;padding:3px 12px}
@@ -942,3 +944,117 @@
 }
 /* 641-900px: the horizontal PDF bar is a 30px pill, so it grows with its 36px buttons (the vertical bar has its own rules) */
 @media (min-width:641px) and (max-width:900px){.dl .pdfbar:not([data-vert]){height:40px;border-radius:20px}}
+
+/* ---- a phone held sideways (SIDEWAYS_QUERY): a rail at each side, the document between them from edge to edge ----
+   Left the tools and, at the foot, the style (it opens a strip beside the rail); right the documents, a PDF's controls,
+   undo, redo and export; at the bottom one line, while a mark is selected. The rails are the desktop's tools bar and the
+   phone's top row, which are in the server's HTML, so the first paint is this layout already. Their buttons shrink with the
+   height, the space between them first, and never under 32px: 304px hold nine. */
+@media (min-width:641px) and (max-width:960px) and (max-height:500px){
+.dl{--side-t:max(8px,env(safe-area-inset-top,0px));--side-r:max(8px,env(safe-area-inset-right,0px));--side-b:max(8px,env(safe-area-inset-bottom,0px));--side-l:max(8px,env(safe-area-inset-left,0px))}
+.dl .main{padding:var(--side-t) var(--side-r) var(--side-b) var(--side-l)}
+.dl .card{border-radius:0;background:none;box-shadow:none;overflow:visible}
+.dl .desk{left:52px;right:52px;border-radius:16px}
+.dl[data-doc=pdf] .desk{background:var(--pdfbg)}
+.dl .stage,.dl .stage:has(#pdf:not([hidden])){padding:0 0 var(--end-room,0px)}
+.dl .sdoc :is(h2,h3){scroll-margin-top:12px}
+/* the page's number is in the rail */
+.dl #pdf .pages{gap:12px;padding:4px 0 8px}
+.dl .pcont::after{display:none}
+.dl .pcont .react-pdf__Page{box-shadow:0 0 0 1px rgba(25,20,40,.14),0 2px 5px rgba(30,20,50,.14)}
+.dl :is(.ovl,.chip,.mline,.pdfbar){display:none}
+/* the find bar: at the top, beside the right rail */
+.dl .ov{top:8px;left:60px;right:60px;flex-wrap:nowrap;justify-content:flex-end}
+.dl .ovr{margin:0}
+.dl .fb{height:44px;border-radius:16px;padding:0 4px;max-width:100%}
+.dl .fb .ib,.dl .fb .aa{width:40px;min-width:40px;height:36px;border-radius:12px}
+.dl .fb input{height:36px}
+/* nothing is dragged */
+.dl :is(#findhost,#bar,#panel){translate:none!important;cursor:auto}
+
+/* the rails */
+.dl .card>.bar,.dl .mtop{--tint:color-mix(in srgb,var(--pick) 58%,var(--ink));display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;position:absolute;width:44px;height:auto;max-width:none;padding:4px 2px;border-radius:20px;background:var(--glass);color:var(--tint);box-shadow:0 8px 28px rgba(40,16,56,.2),inset 0 0 0 1px var(--glassline);backdrop-filter:blur(24px) saturate(1.6)}
+.dl .card>.bar{left:0;right:auto;top:0;bottom:0;transform:none}
+.dl .card>.bar::before{display:none}
+.dl .card>.bar .pins{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:space-between;gap:0;padding:0;border:0}
+.dl .card>.bar .pn{flex:0 1 40px;width:40px;height:auto;min-height:32px;border-radius:12px}
+.dl .card>.bar .pn[data-tip]:hover::after{display:none}
+.dl .card>.bar .schip{display:flex;flex:0 0 34px;flex-direction:row;justify-content:center;gap:0;width:40px;height:34px;margin:0;padding:0;border-radius:12px;background:none;box-shadow:none}
+.dl .card>.bar .schip:hover,.dl .card>.bar.open .schip{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .card>.bar .schip :is(.w,svg){display:none}
+.dl .card>.bar .schip .d+.d{margin:0 0 0 -7px!important}
+.dl .card>.bar[data-t=text] .schip .df{margin:0!important}
+/* the eraser has no style; the button keeps its place */
+.dl .card>.bar .schip:disabled{opacity:.35;cursor:default}
+/* the style: a strip beside the rail, over the line of a selected mark */
+.dl .card>.bar .brow{display:flex;flex-direction:row;align-items:center;left:52px;right:auto;top:auto;bottom:var(--mt-lift,0px);width:max-content;height:48px;padding:0 6px;border-radius:16px;opacity:0;visibility:hidden;translate:-6px 0;transition:opacity .18s,translate .26s var(--ease),bottom .32s var(--ease),visibility 0s .2s}
+.dl .card>.bar.open .brow{opacity:1;visibility:visible;translate:0 0;transition:opacity .18s,translate .26s var(--ease),bottom .32s var(--ease),visibility 0s}
+.dl .card>.bar .brow .seld{display:none}
+.dl .card>.bar .brow .bg{height:48px;animation:none}
+.dl .card>.bar .brow .bg:nth-child(-n+2){padding:0 4px}
+.dl .card>.bar .brow .bg:nth-child(-n+2) label,.dl .card>.bar .brow .bg:not(.fsz) .lt,.dl .card>.bar .brow .hex{display:none}
+.dl .card>.bar .brow .li{display:block}
+.dl .card>.bar .brow .swb{width:40px;height:40px;padding:0;justify-content:center;border-radius:12px}
+.dl .card>.bar .brow select{height:36px}
+.dl .card>.bar[data-note] .brow>.bg:is(:nth-child(1),:nth-child(3),:nth-child(4)){display:none}
+
+.dl .mtop{z-index:4;top:var(--side-t);right:var(--side-r);bottom:var(--side-b);container:side-rail/size}
+.dl .mtop .addr{display:none}
+.dl .mtop #undoM{margin-top:auto}
+.dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;padding:0;border-radius:12px;color:inherit}
+.dl .mtop :is(.ib,.tx){display:grid;place-items:center}
+.dl .mtop>:is(.gb,.ib,.tx) svg,.dl .pmore svg{width:19px;height:19px}
+.dl .mtop :is(.gb,.ib,.tx,.zp):hover:not(:disabled){background:var(--hover2);color:inherit}
+.dl .mtop :is(.gb,.ib,.tx):disabled{opacity:.35;cursor:default}
+.dl .mtop button:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+.dl .mtop :is(.tt,.fl,.led){display:none}
+.dl .mtop .pg{flex:none;width:40px;height:18px;font:600 10px/18px var(--ui);text-align:center;white-space:nowrap;word-spacing:-2px;font-variant-numeric:tabular-nums}
+.dl .mtop .tx.on:not(.fit){background:var(--pick);color:#fff}
+.dl .mtop .fit.on{color:var(--pick);box-shadow:inset 0 0 0 1.5px var(--pick)}
+.dl[data-theme=dark] .mtop .fit.on{color:inherit}
+/* the rest of a PDF's controls: a strip beside the rail */
+.dl .pmore{position:relative;display:grid}
+.dl .pmore>.ib{width:40px;border-radius:12px;color:inherit}
+.dl .pmore>.ib.on{background:color-mix(in srgb,var(--pick) 16%,transparent)}
+.dl .pstrip{position:absolute;right:calc(100% + 10px);top:50%;margin-top:-24px;display:flex;align-items:center;gap:2px;height:48px;padding:0 4px;border-radius:16px;white-space:nowrap;background:color-mix(in srgb,var(--pick) 5%,rgba(255,255,255,.97));color:var(--tint);box-shadow:0 14px 40px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline);opacity:0;visibility:hidden;translate:6px 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s .2s}
+.dl .pstrip.on{opacity:1;visibility:visible;translate:0 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s}
+.dl[data-theme=dark] .pstrip{background:rgba(30,22,44,.97)}
+.dl .pstrip button{height:40px;min-width:40px;border-radius:12px;color:inherit}
+.dl .pstrip .zp{min-width:54px;padding:0 6px;font:500 12.5px/1 var(--ui);font-variant-numeric:tabular-nums}
+.dl .pstrip .tx{display:flex;align-items:center;gap:7px;padding:0 12px;font-size:12.5px}
+.dl .pstrip :is(.tt,.fl){display:inline}
+.dl .pstrip .fit{display:none;min-width:88px;justify-content:center}
+/* too low for ten rows: the fit moves into the strip */
+@container side-rail (max-height:305px){
+.dl .mtop>.fit{display:none}
+.dl .pstrip .fit{display:flex}
+}
+
+/* the line of the selected mark: it comes up between the rails, and its opened part grows upwards */
+.dl .tray{display:block;position:absolute;z-index:12;left:calc(var(--side-l) + 52px);right:calc(var(--side-r) + 52px);bottom:var(--side-b);height:0;color:var(--ink)}
+.dl .tbox{min-height:0;padding:0;border-radius:16px;overflow:hidden;box-shadow:0 -4px 22px rgba(40,16,56,.16),0 2px 10px rgba(40,16,56,.12),inset 0 0 0 1px rgba(255,255,255,.35);visibility:hidden;translate:0 calc(100% + var(--side-b) + 6px);transition:translate .32s var(--ease),visibility 0s .32s}
+.dl .tbox:has(>.mside.on){visibility:visible;translate:0 0;transition:translate .32s var(--ease),visibility 0s}
+.dl .mside{display:flex;align-items:center;height:44px;padding:0 4px}
+.dl .mside :is(.mib,.mcp,.mtgl){width:40px;height:40px}
+.dl .mside .mcp::before{display:none}
+.dl .mside .mcnt{height:40px;padding:0;border-radius:12px}
+.dl .mside .mcnt.on{background:color-mix(in srgb,var(--pick) 16%,transparent);color:var(--pick)}
+.dl[data-theme=dark] .mside .mcnt.on{background:color-mix(in srgb,var(--pick) 45%,transparent);color:#fff}
+.dl .mside :is(.mln,.mopen){height:40px}
+.dl .mside .mopen{padding:0 8px;border-radius:12px}
+.dl .mside .mopen .t1{line-height:40px}
+.dl .mside .mwc{justify-content:flex-start;padding:0 8px}
+.dl .mside .mtgl:disabled{opacity:.3;cursor:default}
+.dl .msep{flex:none;width:1px;height:20px;margin:0 5px;background:var(--line2)}
+/* with the line at most half of the window */
+.dl .mfull-scroll{max-height:calc(50vh - 44px);max-height:calc(50dvh - 44px)}
+.dl .mfull p{padding:12px 16px;font-size:14.5px}
+.dl .toast{bottom:calc(var(--side-b) + 12px + var(--mt-lift,0px))}
+
+/* the drawer is low here: all of it scrolls, the shapes with the rest */
+.dl .sb{left:var(--side-l);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+.dl .sb>*{flex:none}
+.dl :is(.sbsplit,.msec,.mlist){flex:none;overflow:visible}
+.dl .mlist{-webkit-mask-image:none;mask-image:none}
+.dl .docs .dlist{max-height:none}
+}
