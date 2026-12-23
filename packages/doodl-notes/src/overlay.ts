@@ -984,21 +984,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   }
   /** Copy the share link, and say so. The clipboard is asked before the link is made (see `copyText`): nothing is awaited until then. */
   async function shareLink(): Promise<boolean> {
-    if (unmounted) return false;
-    if (notes.length === 0) {
-      notify("There are no notes to copy yet.");
-      return false;
-    }
     flushTyping(true);
-    const making = makeLink();
+    const turn = ++copies;
+    // (Freed when the link is made, not when the browser has answered: it may never do that, and the next press must work.)
+    const making = makeLink().finally(() => (copying = undefined));
     // (No link, no text: the promise rejects, and nothing is copied. `makeLink` has said why.)
     const copied = await copyText(win, doc, root, making.then((made) => made!.link));
     const made = await making;
-    if (made) notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.", { kind: copied ? "info" : "error" });
+    // (Two at a time get in each other's way in Safari: the later one cancels the earlier, or is refused once that one has
+    // written. So one says that it failed only if no other was started, or has copied the link, since.)
+    if (copied) copies++;
+    if (made && (copied || turn === copies)) notify(copied ? `${made.verdict.message} ${SHARE_NOTE}` : "Could not copy to the clipboard. Use Download notes instead.", { kind: copied ? "info" : "error" });
     return copied;
   }
-  /** The copy of the share link that is under way. */
+  /** The copy of the share link whose link is being made, and a number that goes up when a copy starts and when one has worked. */
   let copying: Promise<boolean> | undefined;
+  let copies = 0;
   // ── Viewing: one open note (the `viewing` state), and the list of notes, which is open on its own until it is closed on purpose ──
   function closeView(): void {
     viewer?.destroy();
@@ -2493,8 +2494,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     async getLink() {
       return unmounted || notes.length === 0 ? undefined : (await makeLink())?.link;
     },
-    // (A second press while the first is under way is the same copy: in Safari a new one would cancel it.)
-    copyLink: () => (copying ??= shareLink().finally(() => (copying = undefined))),
+    async copyLink() {
+      if (unmounted) return false;
+      if (notes.length === 0) {
+        notify("There are no notes to copy yet.");
+        return false;
+      }
+      // (A second press while the link is being made is the same copy: in Safari a new one would cancel it.)
+      return (copying ??= shareLink());
+    },
     importNotes,
     use: (addon) => (unmounted ? () => {} : addons.use(addon)),
     save() {
