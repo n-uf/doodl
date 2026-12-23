@@ -407,17 +407,27 @@ async function address(run) {
   await close();
 }
 
-/** Taken out a second time, a link followed in the phone is a step that the first Back takes back. */
-async function backInside(run) {
+/**
+ * Taken out a second time, a link followed in the phone is a step that the first Back takes back. In haste: taken out
+ * before the way back has ended, and the link followed as soon as the phone stands still.
+ */
+async function backInside(run, haste) {
   const { page, close } = await visit(run, 1440, 900);
+  const name = `phone taken out again${haste ? " in haste" : ""}`;
   await page.locator(SMALL).click();
   await has(page, `${STAGE}[data-unlocked]`, LOADED);
   await page.waitForTimeout(1300);
-  await page.keyboard.press("Escape");
-  await isBack(page);
-  await page.waitForTimeout(600);
-  await page.locator(SMALL).click();
-  await page.waitForTimeout(1800);
+  if (haste) {
+    // both in one go: the step back always ends later
+    await page.locator(SMALL).evaluate((a) => (a.click(), a.click()));
+    await page.waitForTimeout(700);
+  } else {
+    await page.keyboard.press("Escape");
+    await isBack(page);
+    await page.waitForTimeout(600);
+    await page.locator(SMALL).click();
+    await page.waitForTimeout(1800);
+  }
   const frame = async () => (await page.locator(".pp-frame").elementHandle()).contentFrame();
   const shows = async (docs) => {
     for (let i = 0; i < 40; i++) {
@@ -432,10 +442,10 @@ async function backInside(run) {
   await page.waitForTimeout(200);
   const at = await link.boundingBox();
   await page.mouse.click(at.x + 6, at.y + 6);
-  run.ok("phone taken out again: a link in it opens in it", (await shows(true)) && new URL(page.url()).pathname === "/phone");
+  run.ok(`${name}: a link in it opens in it`, (await shows(true)) && new URL(page.url()).pathname === "/phone");
   await page.waitForTimeout(800);
   await page.evaluate(() => history.back());
-  run.ok("phone taken out again: the first Back goes back in it", (await shows(false)) && new URL(page.url()).pathname === "/phone");
+  run.ok(`${name}: the first Back goes back in it`, (await shows(false)) && new URL(page.url()).pathname === "/phone");
   await close();
 }
 
@@ -504,6 +514,7 @@ export default async function phone(run) {
   for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await run.scene(() => place(run, width, height));
   await run.scene(() => ride(run, 1440, 900, "light"));
   await run.scene(() => ride(run, 1280, 640, "dark"));
-  for (const part of [finger, haste, firstVisit, reducedMotion, address, backInside, bars]) await run.scene(() => part(run));
+  for (const part of [finger, haste, firstVisit, reducedMotion, address, bars]) await run.scene(() => part(run));
+  for (const hasty of [false, true]) await run.scene(() => backInside(run, hasty));
   for (const pdf of [false, true]) await run.scene(() => lowWindow(run, pdf));
 }
