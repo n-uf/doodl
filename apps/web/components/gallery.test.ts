@@ -46,6 +46,13 @@ it("says that drawings can't be read, beside those that can", async () => {
   expect(both).toContain("Mine");
 });
 
+it("shows no date for a record that has none", async () => {
+  localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [{ id: "a", name: "Broken" }, { ...drawing, updatedAt: Date.UTC(2026, 11, 23, 12) }] }));
+  const text = await show();
+  expect(text).toContain("Can’t be readOPEN");
+  expect(text).toContain("0 shapes • Dec 23, 2026");
+});
+
 it("says that the browser blocks them", async () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
     throw new DOMException("no", "SecurityError");
