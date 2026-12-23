@@ -51,7 +51,8 @@ export function keepOpen(open: boolean, line: boolean): boolean {
 /**
  * The text rows of the phone's bottom panel: the line, the opened text above it, and whether the show / hide button can
  * be pressed. Closed, a mark without text has no line. Opened, the panel stays for any mark, so that stepping through
- * them never gets stuck. The button follows the mark alone, so a hidden line can always be shown again.
+ * them never gets stuck. The button is dimmed only when it has nothing to show and hid nothing: turned off, it works on
+ * any mark, with text or without.
  */
 export function phoneRows(
   { hasMark, hasText }: { hasMark: boolean; hasText: boolean },
@@ -59,7 +60,28 @@ export function phoneRows(
   open: boolean,
 ): { line: boolean; full: boolean; toggle: boolean } {
   const full = keepOpen(open, showText && hasMark);
-  return { line: full || (showText && hasText), full, toggle: full || hasText };
+  return { line: full || (showText && hasText), full, toggle: showText ? full || hasText : hasMark };
+}
+
+/** What stood open over the style row: the whole text, or the list of marks in its place. */
+export interface PanelView {
+  open: boolean;
+  list: boolean;
+}
+
+/**
+ * A press of the show / hide button. Off hides the text rows and remembers what stood there; on brings the same back. A
+ * mark without text has no closed line, so there on opens the panel, which says so.
+ */
+export function pressToggle(
+  showText: boolean,
+  view: PanelView,
+  hidden: PanelView | null,
+  hasText: boolean,
+): PanelView & { showText: boolean; hidden: PanelView | null } {
+  if (showText) return { showText: false, open: false, list: false, hidden: { open: view.open, list: view.open && view.list } };
+  const open = (hidden?.open ?? false) || !hasText;
+  return { showText: true, open, list: open && (hidden?.list ?? false), hidden: null };
 }
 
 /** The stored studio preferences (raw JSON) as an object; anything unreadable counts as none. */
