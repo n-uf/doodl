@@ -1,13 +1,15 @@
 #!/bin/sh
-# The studio's layout checks for nuf's `studio` set (nuf.yaml): starts `next start` of the built apps/web on 127.0.0.1,
+# The studio's layout checks for nuf's two studio sets (nuf.yaml): starts `next start` of the built apps/web on 127.0.0.1,
 # runs apps/web/scripts/studio-checks against it and stops the server again. Needs a built apps/web
 # (pnpm build:packages && pnpm --filter doodl-web build).
 #
 # Usage: sh scripts/nuf-studio.sh [--start-only | <check> ...]
-#   <check> is mark-text, split, nav, phone or landscape (all of them when none is named). --start-only starts and stops
-#   the server without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it).
+#   <check> is a name from CHECKS in apps/web/scripts/studio-checks/run.mjs (all of them when none is named).
+#   --start-only starts and stops the server without a browser. NUF_STUDIO_PORT names the port (a free one is picked
+#   without it).
 #
-# What comes out: the PASS / FAIL lines and a summary, always, on stdout. The pictures depend on where they go:
+# What comes out: the PASS / FAIL lines, how long each check took and a summary, always, on stdout. The pictures depend on
+# where they go:
 #   - $NUF_OUT is set (a nuf job, whose result has to be fetched, and arrived cut when it held them all): none when all
 #     checks passed, else those of the failed checks only, under $NUF_OUT/studio: JPEG, 12 at most, under 5 MB in all.
 #     The summary says how many were left out.
@@ -25,15 +27,8 @@ if [ "${1-}" = "--start-only" ]; then
   start_only=1
   shift
 fi
-for name in "$@"; do
-  case "$name" in
-    mark-text | split | nav | phone | landscape) ;;
-    *)
-      echo "usage: sh scripts/nuf-studio.sh [--start-only | mark-text|split|nav|phone|landscape ...]" >&2
-      exit 2
-      ;;
-  esac
-done
+# an unknown name is refused (exit 2) before anything starts
+node "$APP/scripts/studio-checks/run.mjs" --names "$@"
 
 if [ ! -f "$APP/.next/BUILD_ID" ]; then
   echo "nuf-studio: no build in apps/web/.next: build it first (pnpm --filter doodl-web build)" >&2
