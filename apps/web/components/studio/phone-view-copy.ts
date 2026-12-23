@@ -27,6 +27,7 @@ export const STAGE_WORDS: StageWords = {
   island: "What the phone says",
   code: "// click the code",
   get: "Get phone-sim",
+  tease: { title: "Your site would look good in here.", text: "One component, zero dependencies." },
 };
 
 // Change to https://phone-sim.n-uf.com/ once that site answers.

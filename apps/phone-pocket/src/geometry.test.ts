@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { CASE, GAP, PAD, PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout } from "./geometry";
+import { CARD, CASE, GAP, PAD, PHONES, TURNS, cardShape, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type CardParts } from "./geometry";
 
-const card = { w: 240, h: 166 };
+// the parts as stage.css draws them: the code, and the link with the words over it or alone
+const parts: CardParts = { code: { w: 210, h: 141 }, more: { w: 210, h: 109 }, mayWiden: true };
+const plain: CardParts = { code: { w: 210, h: 141 }, more: { w: 210, h: 34 }, mayWiden: false };
 
 describe("the phone and the card fit the room", () => {
   // the widest and the narrowest room of a 1280 to 1920 px window, sidebar open, at its widest, and closed
   const rooms = [640, 720, 900, 1080].flatMap((h) => [706, 898, 1176, 1538, 1816].map((w) => ({ w, h: h - 20 })));
-  it.each(PHONES.flatMap((m) => TURNS.map((t) => [m, t] as const)))("%s, %s: whole, apart, and centred together", (model, turn) => {
+  const shapes = [parts, plain].flatMap((p) => PHONES.flatMap((m) => TURNS.map((t) => [m, t, p.mayWiden ? "with words" : "without words", p] as const)));
+  it.each(shapes)("%s, %s, %s: whole, apart, and centred together", (model, turn, _words, p0) => {
     const size = phoneSize(model, turn);
     for (const room of rooms) {
-      const at = stageLayout(room, size, card, turn);
+      const at = stageLayout(room, size, p0, turn);
+      const { card } = at;
       const rim = CASE * at.scale;
       const p = { x0: at.phone.x - rim, y0: at.phone.y - rim, x1: at.phone.x + size.w * at.scale + rim, y1: at.phone.y + size.h * at.scale + rim };
       const c = { x0: at.card.x, y0: at.card.y, x1: at.card.x + card.w, y1: at.card.y + card.h };
@@ -28,7 +32,32 @@ describe("the phone and the card fit the room", () => {
   });
 
   it("is life-size where there is room", () => {
-    expect(stageLayout({ w: 1500, h: 1000 }, phoneSize("iphone", "portrait"), card, "portrait").scale).toBe(1);
+    expect(stageLayout({ w: 1500, h: 1000 }, phoneSize("iphone", "portrait"), parts, "portrait").scale).toBe(1);
+  });
+});
+
+describe("the card", () => {
+  const lying = (h: number, p = parts) => stageLayout({ w: 898, h: h - 20 }, phoneSize("iphone", "landscape"), p, "landscape");
+
+  it("goes wide under a lying phone in a low window, so the phone stays nearly life-size", () => {
+    const { scale, card } = lying(640);
+    expect(card.wide).toBe(true);
+    expect(scale).toBeGreaterThan(0.95);
+    // the code left, the words right of it, neither on the other nor out of the card
+    expect(card.more.x).toBe(CARD.padX + parts.code.w + CARD.beside);
+    expect(card.more.x + parts.more.w).toBe(card.w - CARD.padX);
+    expect(card.more.y + parts.more.h).toBeLessThanOrEqual(card.h - CARD.padY);
+  });
+
+  it("stays narrow where its height costs the phone nothing, beside an upright phone, and without words", () => {
+    expect(lying(1080).card).toMatchObject({ wide: false, w: 240 });
+    expect(stageLayout({ w: 898, h: 620 }, phoneSize("iphone", "portrait"), parts, "portrait").card).toMatchObject({ wide: false, w: 240 });
+    expect(lying(640, plain).card).toMatchObject({ wide: false, w: 240 });
+  });
+
+  it("keeps the code at one place in both shapes, the second part under it or at its right", () => {
+    expect(cardShape(parts, false).more).toEqual({ x: CARD.padX, y: CARD.padY + parts.code.h + CARD.under });
+    expect(cardShape(parts, true).h).toBe(2 * CARD.padY + parts.code.h);
   });
 });
 
@@ -59,7 +88,7 @@ describe("the flight", () => {
   });
   it("uses the same functions at both ends", () => {
     const shape = (t: string) => t.replace(/-?[\d.]+/g, "0");
-    const rest = restTransform(stageLayout({ w: 900, h: 700 }, phoneSize("iphone", "portrait"), card, "portrait"));
+    const rest = restTransform(stageLayout({ w: 900, h: 700 }, phoneSize("iphone", "portrait"), parts, "portrait"));
     for (const turn of TURNS) expect(shape(flightFrom(small, phoneSize("iphone", turn), turn))).toBe(shape(rest));
   });
 });
