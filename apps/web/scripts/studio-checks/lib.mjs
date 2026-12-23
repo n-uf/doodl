@@ -75,6 +75,43 @@ export function near(a, b) {
   );
 }
 
+/** Opens the studio's guide PDF and waits for its first page and that page's text. */
+export async function openPdf(page) {
+  await page.locator("#docs button", { hasText: "doodl guide.pdf" }).click();
+  await page.locator(".react-pdf__Page__canvas").first().waitFor({ timeout: 20000 });
+  await page.locator(".react-pdf__Page__textContent span").first().waitFor({ state: "attached", timeout: 20000 });
+  await page.waitForTimeout(1200);
+}
+
+/** Draws a rectangle round some words of the open PDF, in the part of the page no bar covers. False without such words. */
+export async function markPdfWords(page) {
+  const find = () =>
+    page.evaluate(() => {
+      const card = document.querySelector(".card").getBoundingClientRect();
+      const free = (r) => r.top > card.top + 70 && r.bottom < card.bottom - 140 && r.left > card.left + 90 && r.right < card.right - 60;
+      for (const span of document.querySelectorAll(".react-pdf__Page__textContent span")) {
+        const r = span.getBoundingClientRect();
+        if (span.textContent.trim().length > 11 && r.width > 40 && r.height > 6 && free(r)) return [r.left, r.top, r.right, r.bottom];
+      }
+      return null;
+    });
+  let words = await find();
+  for (let i = 0; !words && i < 6; i++) {
+    await page.evaluate(() => document.querySelector("#desk").scrollBy(0, 150));
+    await page.waitForTimeout(300);
+    words = await find();
+  }
+  if (!words) return false;
+  await page.keyboard.press("r");
+  await page.mouse.move(words[0] - 6, words[1] - 4);
+  await page.mouse.down();
+  await page.mouse.move(words[0] + 30, words[1] + 8, { steps: 3 });
+  await page.mouse.move(words[2] + 6, words[3] + 4, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+  return true;
+}
+
 /** Touch input through the DevTools protocol (Chromium only). */
 export async function touchInput(context, page) {
   const cdp = await context.newCDPSession(page);

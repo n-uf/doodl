@@ -2,7 +2,7 @@
 // code card and the four shapes of the phone, haste, a first visit, reduced motion, and the bars that keep clear of it.
 // Also the floating line beside the status chip in a low window.
 
-import { collectErrors, near, themedContext } from "./lib.mjs";
+import { collectErrors, markPdfWords, near, openPdf, themedContext } from "./lib.mjs";
 
 const SMALL = "#smallphone";
 const STAGE = ".pp-stage";
@@ -363,12 +363,6 @@ async function address(run) {
   await close();
 }
 
-const openPdf = async (page) => {
-  await page.locator("#docs button", { hasText: "doodl guide.pdf" }).click();
-  await page.locator(".react-pdf__Page__canvas").first().waitFor({ timeout: LOADED });
-  await page.waitForTimeout(1200);
-};
-
 /** The bars at the top left start at its right; one dropped on it stays on top, and the phone fades. */
 async function bars(run) {
   const { ok, out } = run;
@@ -403,24 +397,23 @@ async function lowWindow(run, pdf) {
   const { ok, out } = run;
   const { page, close } = await visit(run, 1280, 600);
   const name = `line 1280x600${pdf ? " PDF" : ""}`;
-  let from;
   if (pdf) {
     await openPdf(page);
-    const card = await box(page, ".card");
-    from = { x: card.x + card.width / 2 - 120, y: card.y + 120 };
-  } else from = await page.locator("#memo p >> nth=1").boundingBox();
-  await page.keyboard.press("r");
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + 230, from.y + 60, { steps: 6 });
-  await page.mouse.up();
-  await page.waitForTimeout(900);
-  // the line keeps its place whether it shows or not; over the web page's own text it does
+    ok(`${name} words to mark`, await markPdfWords(page));
+  } else {
+    const from = await page.locator("#memo p >> nth=1").boundingBox();
+    await page.keyboard.press("r");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 230, from.y + 60, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+  }
+  ok(`${name} shows`, (await page.locator(".mline-bar.on").count()) === 1);
   const line = await box(page, ".mline-bar");
   const chip = await box(page, "#chip");
   ok(`${name} clear of the chip and the tools`, !!line && !!chip && !hit(line, chip) && !hit(line, await box(page, "#bar")), `${text(line)} | ${text(chip)}`);
   if (!pdf) {
-    ok(`${name} shows`, (await page.locator(".mline-bar.on").count()) === 1);
     const copy = async () => text(await box(page, ".mline-bar .mt-cp"));
     const before = await copy();
     await page.locator(".mline-cv").click();

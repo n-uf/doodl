@@ -1,6 +1,6 @@
 // The studio's "text under the mark": where it shows, its copy button, and the phone panel that carries it.
 
-import { boxes, collectErrors, near, themedContext, touchInput } from "./lib.mjs";
+import { boxes, collectErrors, markPdfWords, near, openPdf, themedContext, touchInput } from "./lib.mjs";
 
 /** A phrase of the home page's own text, under the mark the checks draw. */
 const PHRASE = "vanilla TypeScript core";
@@ -224,6 +224,24 @@ async function phone({ browser, url, out, ok }, theme, width) {
   await context.close();
 }
 
+/** With a PDF open in a low window the sidebar has no height left for the text: the floating line shows it. */
+async function pdfInLowWindow({ browser, url, out, ok }) {
+  const context = await themedContext(browser, "light", { viewport: { width: 1280, height: 640 } });
+  const page = await context.newPage();
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  await openPdf(page);
+  const name = "PDF 1280x640";
+  ok(`${name} words to mark`, await markPdfWords(page));
+  const line = await page.evaluate(() => {
+    const bar = document.querySelector(".mline-bar.on");
+    return { shown: !!bar?.checkVisibility({ opacityProperty: true, visibilityProperty: true }), words: bar?.querySelector("p").textContent.trim() ?? "" };
+  });
+  ok(`${name} the floating line shows the words`, line.shown && line.words.length > 3, JSON.stringify(line.words.slice(0, 60)));
+  await page.screenshot({ path: `${out}/pdf-1280x640.png` });
+  await context.close();
+}
+
 /**
  * The home page's contents row counts 01 to 09. The numbers are CSS counter content, which the page's scripts and the
  * accessibility names don't give, so the check proves the parts they come from: the row has a box and resets one
@@ -271,5 +289,6 @@ export default async function markText(run) {
     for (const [width, height] of [[1440, 900], [1280, 640], [820, 1100]]) await desktop(run, theme, width, height);
     for (const width of [390, 360, 320]) await phone(run, theme, width);
   }
+  await pdfInLowWindow(run);
   await contentsRow(run);
 }
