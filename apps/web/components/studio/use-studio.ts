@@ -130,6 +130,11 @@ export interface StudioInternal {
   refreshSelection: () => void;
 }
 
+/** The desk's height that nothing floats over at the bottom (studio.css: its scroll padding says how much does). */
+function clearHeight(desk: HTMLElement): number {
+  return desk.getBoundingClientRect().height - (parseFloat(getComputedStyle(desk).scrollPaddingBottom) || 0);
+}
+
 function clampScale(s: number): number {
   return Math.max(0.25, Math.min(3, s));
 }
@@ -496,7 +501,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
         const pr = pageEl.getBoundingClientRect();
         const b = getShapeBounds(shape);
         const y = desk.scrollTop + (pr.top - dr.top) + (b.y + b.height / 2) * scale;
-        desk.scrollTo({ top: Math.max(0, y - dr.height / 2), behavior: "smooth" });
+        desk.scrollTo({ top: Math.max(0, y - clearHeight(desk) / 2), behavior: "smooth" });
       }
     }
     ctrlOf(m.page)?.ping(m.shapeId, { type: "locateFlash" });
@@ -839,7 +844,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
       const cr = card.getBoundingClientRect();
       if (!above) {
         const cy = r.y + r.h / 2 - (dr.top - cr.top) + desk.scrollTop;
-        desk.scrollTo({ top: Math.max(0, cy - dr.height / 2), behavior: "smooth" });
+        desk.scrollTo({ top: Math.max(0, cy - clearHeight(desk) / 2), behavior: "smooth" });
         return;
       }
       const gap = 8;
