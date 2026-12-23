@@ -65,10 +65,11 @@ export function scrollToPlace(block: Span, { part, gap }: Pick<Place, "part" | "
 }
 
 /**
- * What a visitor's scroll begins with: the first of these after a turn ends it. Not a `touchmove`, nor a key held down:
- * a drag or a pinch may be under way while the phone turns, and is no wish to be elsewhere.
+ * What a visitor's scroll begins with: the first of these after a turn ends it. Not a key held down, nor the next move of
+ * a finger that is down already: the phone turns in the hand. That finger ends the turn once it has scrolled this far.
  */
 const HANDS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+const SCROLLED_PX = 10;
 
 /** Keeps the place of the document in `desk` over the turns of a phone. Returns its end. */
 export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
@@ -116,6 +117,16 @@ export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
     if (now.layout === seen.layout && now.width === seen.width) return;
     if (now.layout !== "wide" || seen.layout !== "wide") turnedAt = win.performance.now();
     seen = now;
+    finger = null;
+  };
+  /** Where a finger that was down already was first met after the turn. */
+  let finger: { x: number; y: number } | null = null;
+  const onFinger = (e: TouchEvent) => {
+    const [touch, second] = [...e.touches];
+    // a browser that scrolls with the finger lets no one prevent its moves; a mark being dragged, and a pinch, it leaves
+    if (!turning() || !touch || second || e.cancelable) finger = null;
+    else if (!finger) finger = { x: touch.clientX, y: touch.clientY };
+    else if (Math.hypot(touch.clientX - finger.x, touch.clientY - finger.y) > SCROLLED_PX) turnedAt = -Infinity;
   };
   const onScroll = () => {
     look();
@@ -133,6 +144,7 @@ export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
   win.addEventListener("resize", look);
   desk.addEventListener("scroll", onScroll, { passive: true });
   for (const type of HANDS) win.addEventListener(type, onHand, { capture: true, passive: true });
+  win.addEventListener("touchmove", onFinger, { capture: true, passive: true });
   sizes.observe(desk);
   if (desk.firstElementChild) sizes.observe(desk.firstElementChild);
 
@@ -153,6 +165,7 @@ export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
     win.removeEventListener("resize", look);
     desk.removeEventListener("scroll", onScroll);
     for (const type of HANDS) win.removeEventListener(type, onHand, { capture: true });
+    win.removeEventListener("touchmove", onFinger, { capture: true });
     sizes.disconnect();
     for (const query of [upright, handheld]) query.removeEventListener("change", onLayout);
   };
