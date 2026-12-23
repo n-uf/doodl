@@ -1,7 +1,6 @@
 /**
  * Every visible and announced word of the phone view, and the metadata of `/phone`, in one place (no React:
- * app/phone/layout.tsx reads it too). The words are the SEO hub's (2026-12-23): nothing here claims a real phone, the
- * studio is shown "in a phone frame".
+ * app/phone/layout.tsx reads it too). Nothing here claims a real phone: the studio is shown "in a phone frame".
  */
 
 import type { SmallPhoneWords, StageWords } from "phone-pocket";
