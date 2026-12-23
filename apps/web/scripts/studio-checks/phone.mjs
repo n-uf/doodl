@@ -171,6 +171,124 @@ async function ride(run, width, height, theme) {
   await close();
 }
 
+/** In the framed page the mouse is a finger: a drag scrolls where a finger's would, and draws where it would draw. */
+async function finger(run) {
+  const { ok, out } = run;
+  const { page, errors, close } = await visit(run, 1440, 900);
+  await page.locator(SMALL).click();
+  await has(page, `${STAGE}[data-unlocked]`, LOADED);
+  await page.waitForTimeout(1500);
+  const frame = await (await page.locator(".pp-frame").elementHandle()).contentFrame();
+  const at = await box(page, ".pp-frame");
+  const scale = at.width / (await frame.evaluate(() => innerWidth));
+  /** A point of the framed page, on the screen. */
+  const point = (x, y) => [at.x + x * scale, at.y + y * scale];
+  const read = () =>
+    frame.evaluate(() => ({
+      top: document.querySelector("#desk").scrollTop,
+      marks: Number(document.querySelector("#count").textContent),
+      selected: String(getSelection()).length,
+      address: location.href,
+    }));
+  const tool = async (name) => {
+    await frame.locator("#tray").getByRole("button", { name }).first().click();
+    await page.waitForTimeout(200);
+  };
+  /** Drags from (x, y) by (dx, dy) in the framed page's px; `rest` ms before letting go leave no fling. */
+  const drag = async (x, y, dx, dy, rest = 250) => {
+    await page.mouse.move(...point(x, y));
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(...point(x + (dx * i) / 12, y + (dy * i) / 12));
+      await page.waitForTimeout(12);
+    }
+    if (rest) await page.waitForTimeout(rest);
+    await page.mouse.up();
+  };
+
+  await tool(/^select/i);
+  const start = await read();
+  await drag(190, 520, 0, -250);
+  await page.waitForTimeout(500);
+  const scrolled = await read();
+  const by = scrolled.top - start.top;
+  ok("finger: a drag scrolls the page as far as it goes", by > 225 && by < 260, `${by.toFixed(0)} px of 250`);
+  ok("finger: it makes no mark, selects no text and follows no link", scrolled.marks === start.marks && scrolled.selected === 0 && scrolled.address === start.address, JSON.stringify(scrolled));
+  ok("finger: the pointer is the spot, not the arrow", await frame.evaluate(() => !!document.querySelector(".pp-finger[data-on]") && getComputedStyle(document.querySelector("#desk")).cursor === "none"));
+  await page.screenshot({ path: `${out}/finger-scrolled.png` });
+
+  // Let go in motion, it runs on; a press stops it, and is no click.
+  await drag(190, 560, 0, -180, 0);
+  const released = (await read()).top;
+  const ran = await comes(frame, (top) => document.querySelector("#desk").scrollTop > top + 40, released);
+  await page.mouse.down();
+  const stopped = (await read()).top;
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const after = await read();
+  ok("finger: a fling runs on", ran, `${released.toFixed(0)} -> ${stopped.toFixed(0)}`);
+  ok("finger: a press stops it, and does nothing else", Math.abs(after.top - stopped) <= 1 && after.marks === start.marks && after.address === start.address, `${stopped.toFixed(0)} -> ${after.top.toFixed(0)}`);
+
+  // Rectangle: the same drag draws. Ten small ones, for a list that is longer than its box.
+  await frame.evaluate(() => (document.querySelector("#desk").scrollTop = 0));
+  await tool(/^rectangle/i);
+  const before = await read();
+  await drag(190, 520, 0.01, -250, 60);
+  await page.waitForTimeout(300);
+  await drag(60, 420, 110, -200, 60);
+  await page.waitForTimeout(400);
+  const drawn = await read();
+  ok("finger: with Rectangle the drag draws and does not scroll", drawn.marks > before.marks && drawn.top === before.top, `${before.marks} -> ${drawn.marks} marks, ${drawn.top} px`);
+  for (let i = 0; i < 10; i++) await drag(i % 2 ? 60 : 210, 100 + Math.floor(i / 2) * 60, 90, 34, 30);
+  await page.waitForTimeout(500);
+
+  await frame.locator(".mtgl").click();
+  await page.waitForTimeout(500);
+  await frame.locator("#mlistall").click();
+  await page.waitForTimeout(600);
+  const list = () =>
+    frame.evaluate(() => {
+      const e = document.querySelector(".mall").closest(".mfull-scroll");
+      const r = e.getBoundingClientRect();
+      return { top: e.scrollTop, more: e.scrollHeight - e.clientHeight, x: r.x + r.width / 2, y: r.y, height: r.height, rows: e.querySelectorAll("li").length };
+    });
+  const listed = await list();
+  const desk = (await read()).top;
+  await drag(listed.x, listed.y + listed.height * 0.8, 0, -Math.min(100, listed.height * 0.6));
+  await page.waitForTimeout(300);
+  const moved = await list();
+  ok(
+    "finger: the list of marks scrolls, the page under it does not, and no row is picked",
+    listed.more > 20 && moved.top > Math.min(listed.more, 60) - 2 && (await read()).top === desk && (await frame.locator("#mlistall[aria-pressed=true]").count()) === 1,
+    JSON.stringify({ rows: listed.rows, more: listed.more, from: listed.top, to: moved.top }),
+  );
+  await page.screenshot({ path: `${out}/finger-list.png` });
+
+  // Escape in the middle of a drag ends the drag, not the phone view; let go outside the frame is let go.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await tool(/^select/i);
+  await page.mouse.move(...point(190, 400));
+  await page.mouse.down();
+  await page.mouse.move(...point(190, 340), { steps: 4 });
+  await page.keyboard.press("Escape");
+  await page.mouse.move(...point(190, 200), { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  ok("finger: Escape ends the drag and leaves the phone out", (await page.locator(`${STAGE}[data-on]`).count()) === 1);
+  await page.mouse.move(...point(190, 300));
+  await page.mouse.down();
+  await page.mouse.move(at.x - 60, at.y + 200, { steps: 6 });
+  await page.mouse.up();
+  const outside = (await read()).top;
+  await page.mouse.move(...point(190, 200), { steps: 3 });
+  await page.mouse.move(...point(190, 500), { steps: 3 });
+  ok("finger: let go outside the frame, it is let go", Math.abs((await read()).top - outside) <= 1);
+  ok("finger: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
+  await close();
+}
+
 /** Clicks and resizes in the middle of a flight end in a clean state. */
 async function haste(run) {
   const { ok } = run;
@@ -317,6 +435,7 @@ export default async function phone(run) {
   for (const [width, height] of [[1440, 900], [1280, 640], [1280, 600]]) await place(run, width, height);
   await ride(run, 1440, 900, "light");
   await ride(run, 1280, 640, "dark");
+  await finger(run);
   await haste(run);
   await firstVisit(run);
   await reducedMotion(run);
