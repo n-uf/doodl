@@ -34,7 +34,9 @@
  *   `.placed`). `.notes.hand` / `.note.hand` is an opened note at rest, whose mark is in hand (frame and handles on the
  *   draw canvas): its pin is above the canvas and sits out the same way. A shared note's pin (no `data-movable`) takes no
  *   press while notes are added with a drawing tool (or Select): the drawing goes on under it; with Highlight (`.highlight`)
- *   it still opens its note. Hovering or focusing a pin strengthens its mark's outline;
+ *   it still opens its note. Hovering or focusing a pin strengthens its mark's outline; a highlight
+ *   (`canvas.highlight`) gets a little darker instead: a `drop-shadow` is drawn under the whole of its see-through fill
+ *   too, and two of them made it 87 % opaque, over its own words;
  * - `.label` is a note's text (the dock's `.show-text` switch): frameless, in the note's colour, 16 px sans-serif like doodl's
  *   text, wrapped at 220 px (the layer sets the font size and the width for the person's size). It sits above the
  *   draw canvas and takes presses on its own box only (the person's own, `data-own`; a shared one takes none). `.selected`
@@ -280,6 +282,8 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .list{width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
 .list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left}
 .list .row{display:flex;align-items:center;gap:2px}
+.note:has(.badge:hover) .highlight,.note:has(.badge:focus-visible) .highlight{filter:brightness(.8)}
+@media (prefers-reduced-motion:no-preference){.note .highlight{transition:filter .12s}}
 .list .pick{flex:1;min-width:0;width:auto}
 .list .trash{flex:none;justify-content:center;width:28px;height:28px;padding:0;color:var(--doodl-notes-quiet);opacity:0}
 .list .row:hover .trash,.list .row:focus-within .trash,.list .trash:focus-visible{opacity:1}

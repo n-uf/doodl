@@ -189,7 +189,7 @@ notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note
 
    A click on a pin (under 4 px) still opens the note (with Select, its box). Dropped within 8 px of its default corner
    the pin snaps back there (no offset is stored). Esc during a drag puts it back. Each drag is one step of the history
-   ("move mark of note N", "move pin of note N"). Hovering or focusing a pin strengthens its mark's outline. Click the comment (or press Enter on it) to edit it in place: it
+   ("move mark of note N", "move pin of note N"). Hovering or focusing a pin strengthens its mark's outline (a highlight gets a little darker, so its words stay readable). Click the comment (or press Enter on it) to edit it in place: it
    becomes a field that grows with the text and, as in a new note's box, saves as you type, with no buttons. Escape,
    Ctrl/⌘+Enter or a click outside the field leaves the edit and keeps the text (while it is edited, the first Escape
    leaves the edit and the next closes the box); a click outside the box does both. Typing is not a step of Undo (the
