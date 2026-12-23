@@ -16,6 +16,10 @@ const nextConfig = {
     "@n-uf/doodl-react-pdf",
     "phone-pocket",
   ],
+  // the page of the saved drawings is gone: they are in the studio's sidebar
+  async redirects() {
+    return [{ source: "/gallery", destination: "/", permanent: true }];
+  },
   // Allow iframe embedding from localhost (any port)
   async headers() {
     return [
