@@ -51,7 +51,8 @@ async function bundle(outDir, name, entry, { format, external, production }) {
     platform: "browser",
     target: "es2022",
     minify: true,
-    treeshake: true,
+    // (Not for embed.js, as in `tsup.config.ts`.)
+    treeshake: external,
     sourcemap: false,
     clean: false,
     dts: false,
