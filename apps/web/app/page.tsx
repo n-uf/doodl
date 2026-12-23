@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import React from "react";
-import { HOME_PAGE as page, HomeStudio } from "@/components/site/home-studio";
+import { HOME_PAGE as page, HOME_VIEWPORT, HomeStudio } from "@/components/site/home-studio";
 import { JsonLd } from "@/components/site/json-ld";
 import { SiteJsonLd } from "@/components/site/site-json-ld";
 import { canonicalUrl, faqJsonLd } from "@/lib/jsonld";
@@ -10,6 +10,7 @@ import { pageMetadata } from "@/lib/page-metadata";
 // So pageMetadata turns the canonical and og:url off for the home and the page renders both tags below
 // (React hoists them into <head>).
 export const metadata: Metadata = pageMetadata(page, "/");
+export const viewport = HOME_VIEWPORT;
 
 /**
  * Home: HomeStudio, the studio whose document is the whole home copy as server HTML. It holds the page's one <h1>,
