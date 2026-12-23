@@ -68,15 +68,15 @@ try {
   });
   await comment("Can the time be changed? 9:00 is too early for clients in other time zones.");
 
-  // 2. A box round the Studio plan's name and price.
+  // 2. A box round the firm reminder's name and when it goes out.
   await page.keyboard.press("b");
-  const head = await center(page.locator("#pricing thead th", { hasText: "Studio" }));
-  const price = /** @type {{ y: number; height: number }} */ (await page.locator("#pricing tbody tr").first().locator("td").nth(1).boundingBox());
+  const head = await center(page.locator("#reminders thead th", { hasText: "Firm" }));
+  const when = /** @type {{ y: number; height: number }} */ (await page.locator("#reminders tbody tr").first().locator("td").nth(1).boundingBox());
   await drag([
     { x: head.x - 10, y: head.y - 8 },
-    { x: head.x + head.width + 10, y: price.y + price.height + 8 },
+    { x: head.x + head.width + 10, y: when.y + when.height + 8 },
   ]);
-  await comment("Is this per person or per account? Say so right here.");
+  await comment("Is a week too soon for this one? Say here that the day can be changed.");
 
   // 3. An oval round the call to action.
   await page.keyboard.press("o");
@@ -85,7 +85,7 @@ try {
     { x: cta.x - 14, y: cta.y - 12 },
     { x: cta.x + cta.width + 14, y: cta.y + cta.height + 12 },
   ]);
-  await comment("Say what happens after the 14 days, right under the button.");
+  await comment("Show a sample invoice right under the button.");
 
   // 4. A pen mark: a wavy underline under a question of the FAQ.
   await page.keyboard.press("p");
