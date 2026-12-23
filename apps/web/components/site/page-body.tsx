@@ -55,7 +55,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
       h1={page.h1}
       updated={page.updated}
       intro={<Md tokens={page.intro} />}
-      takeaways={<Md tokens={page.takeaways ? [page.takeaways] : []} />}
+      takeaways={page.takeaways ? <Md tokens={[page.takeaways]} /> : undefined}
       demo={demo ?<LazyDemo kind={demo} /> : undefined}
       toc={toc}
       faq={<Faq page={page} />}
