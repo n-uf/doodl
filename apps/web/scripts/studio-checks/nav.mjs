@@ -6,7 +6,7 @@ import { collectErrors, themedContext, touchInput } from "./lib.mjs";
 const BUTTONS = ["#mprev", "#mnext", "#mlistall", ".mtgl", ".mcp", "#mtoggle", "#mdel"];
 const SPOTS = ["#memo h1", "#memo p >> nth=1", "#memo li >> nth=1", "#memo li >> nth=4"];
 
-async function atPhone({ browser, url, out, ok }, width, height, theme) {
+async function atPhone({ browser, url, picture, ok }, width, height, theme) {
   const context = await themedContext(browser, theme, {
     viewport: { width, height },
     deviceScaleFactor: 2,
@@ -19,7 +19,7 @@ async function atPhone({ browser, url, out, ok }, width, height, theme) {
   await page.waitForTimeout(700);
   const touch = await touchInput(context, page);
   const name = `phone-${width}`;
-  const shot = (suffix) => page.screenshot({ path: `${out}/nav-${width}-${suffix}.png` });
+  const shot = (suffix) => picture(page, `nav-${width}-${suffix}`);
   const counter = () => page.locator(".mcnt").innerText();
   const tap = async (selector, ms) => {
     await page.locator(selector).tap();
@@ -104,6 +104,6 @@ async function atPhone({ browser, url, out, ok }, width, height, theme) {
 }
 
 export default async function nav(run) {
-  await atPhone(run, 390, 844, "light");
-  await atPhone(run, 320, 640, "dark");
+  await run.scene(() => atPhone(run, 390, 844, "light"));
+  await run.scene(() => atPhone(run, 320, 640, "dark"));
 }

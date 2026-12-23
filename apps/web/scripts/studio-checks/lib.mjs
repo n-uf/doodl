@@ -3,15 +3,18 @@
 /** The studio keeps its theme and layout under this localStorage key. */
 export const PREFS_KEY = "doodl-studio-prefs";
 
-/** One PASS or FAIL line per assertion; `failed()` counts the FAILs. */
+/** One PASS or FAIL line per assertion; `failed()` counts the FAILs, and `summary()` names them again at the end. */
 export function reporter() {
-  let bad = 0;
+  let good = 0;
+  const bad = [];
   return {
     ok(name, pass, more = "") {
-      if (!pass) bad++;
+      if (pass) good++;
+      else bad.push(name);
       console.log(pass ? "PASS" : "FAIL", name, more);
     },
-    failed: () => bad,
+    failed: () => bad.length,
+    summary: () => [...bad.map((name) => `failed: ${name}`), `${good} passed, ${bad.length} failed`].join("\n"),
   };
 }
 

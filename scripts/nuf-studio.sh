@@ -5,8 +5,14 @@
 #
 # Usage: sh scripts/nuf-studio.sh [--start-only | <check> ...]
 #   <check> is mark-text, split, nav or phone (all of them when none is named). --start-only starts and stops the server
-#   without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it). Screenshots go under
-#   $NUF_OUT/studio where NUF_OUT is set, else into a temporary folder that is removed.
+#   without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it).
+#
+# What comes out: the PASS / FAIL lines and a summary, always, on stdout. The pictures depend on where they go:
+#   - $NUF_OUT is set (a nuf job, whose result has to be fetched, and arrived cut when it held them all): none when all
+#     checks passed, else those of the failed checks only, under $NUF_OUT/studio: JPEG, 12 at most, under 5 MB in all.
+#     The summary says how many were left out.
+#   - $NUF_STUDIO_OUT names a folder of your own: every picture, as PNG. It goes before $NUF_OUT.
+#   - neither: none are kept.
 set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -48,7 +54,6 @@ URL="http://127.0.0.1:$PORT"
 
 SERVER_PID=""
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nuf-studio.XXXXXX")"
-OUT="${NUF_OUT:-$WORK}/studio"
 
 # TERM to the server this run started and nothing else, KILL after 5 s; its log on a failure; the exit code kept.
 cleanup() {
@@ -104,4 +109,9 @@ if [ "$start_only" -eq 1 ]; then
   exit 0
 fi
 
-node "$APP/scripts/studio-checks/run.mjs" "$URL" "$OUT" "$@" </dev/null
+if [ -n "${NUF_STUDIO_OUT-}" ]; then
+  mkdir -p "$NUF_STUDIO_OUT"
+  node "$APP/scripts/studio-checks/run.mjs" "$URL" "$NUF_STUDIO_OUT" "$@" </dev/null
+else
+  node "$APP/scripts/studio-checks/run.mjs" --failed-only "$URL" "${NUF_OUT:-$WORK}/studio" "$@" </dev/null
+fi
