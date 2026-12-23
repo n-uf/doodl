@@ -106,8 +106,11 @@ export type FloatInput = {
  * `kept` is the place of a thing that never moves (the small phone over the dock). The floats of the top row start at
  * its right (`homesBeside`) and the others at home keep clear of it. The tools do not: the CSS sizes the thing to fit
  * over the dock, so it is never the dock that gives way. A float dropped on it stays there; see `isCovered`.
+ *
+ * `line` is the home of the floating line with the text under the mark. It moves aside for the status chip
+ * (`placeLine`); only where that would leave too little of it does the chip keep clear of the line instead.
  */
-export function resolveFloats(input: { card: Rect; margin: number; floats: readonly FloatInput[]; kept?: Rect }): Map<FloatId, { dx: number; dy: number }> {
+export function resolveFloats(input: { card: Rect; margin: number; floats: readonly FloatInput[]; kept?: Rect; line?: Rect }): Map<FloatId, { dx: number; dy: number }> {
   const stage = toPkg(grow(input.card, -input.margin));
   const homes = input.kept ? homesBeside(input.floats, input.kept, input.margin) : new Map<FloatId, Rect>();
   const wall = input.kept ? [toPkg(grow(input.kept, input.margin))] : [];
@@ -121,7 +124,12 @@ export function resolveFloats(input: { card: Rect; margin: number; floats: reado
       fit = fitFloat(toPkg(want), stage, [], { stay: true }).rect;
     } else {
       const taken = placed.map((r) => toPkg(grow(fromPkg(r), input.margin)));
-      fit = fitFloat(toPkg(homes.get(f.id) ?? f.home), stage, f.id === "tools" ? taken : [...wall, ...taken]).rect;
+      const walls = f.id === "tools" ? taken : [...wall, ...taken];
+      const home = toPkg(homes.get(f.id) ?? f.home);
+      fit = fitFloat(home, stage, walls).rect;
+      if (f.id === "status" && input.line && !lineBeside(input.line, fromPkg(fit), input.card, input.margin)) {
+        fit = fitFloat(home, stage, [...walls, toPkg(grow(input.line, input.margin))]).rect;
+      }
     }
     placed.push(fit);
     out.set(f.id, { dx: num(fit.x - f.home.x), dy: num(fit.y - f.home.y) });
@@ -153,6 +161,40 @@ export function homesBeside(floats: readonly FloatInput[], kept: Rect, margin: n
     walls.push(at);
   }
   return homes;
+}
+
+/** The narrowest floating line: its two buttons and a few words. */
+const LINE_MIN = 180;
+/** The line moves in steps this wide, so a chip that gets a few px wider (another tool's name) does not move its buttons. */
+const LINE_STEP = 40;
+
+/**
+ * The line beside a chip that stands in its row at its left: moved to the right in whole steps, and shorter only where
+ * the card ends. Clear of the chip, it is the line itself; null when there is no such place for it.
+ */
+function lineBeside(line: Rect, chip: Rect, card: Rect, margin: number): Rect | null {
+  if (!near(line, chip, margin - 0.5)) return line;
+  if (chip.x + chip.w / 2 >= line.x + line.w / 2) return null;
+  const x = line.x + Math.ceil((chip.x + chip.w + margin - line.x) / LINE_STEP) * LINE_STEP;
+  const w = Math.min(line.w, card.x + card.w - margin - x);
+  return w < LINE_MIN ? null : { ...line, x, w };
+}
+
+/**
+ * Where the floating line goes, given the floats where `resolveFloats` put them: beside the status chip if that stands in
+ * its row (a low window, where the flat dock pushes the chip up), else at home. A chip the visitor placed lies over it.
+ */
+export function placeLine(input: {
+  line: Rect;
+  card: Rect;
+  margin: number;
+  floats: readonly FloatInput[];
+  offsets: ReadonlyMap<FloatId, { dx: number; dy: number }>;
+}): Rect {
+  const chip = input.floats.find((f) => f.id === "status" && !f.anchor);
+  const o = chip && input.offsets.get("status");
+  if (!chip || !o) return input.line;
+  return lineBeside(input.line, { ...chip.home, x: chip.home.x + o.dx, y: chip.home.y + o.dy }, input.card, input.margin) ?? input.line;
 }
 
 /** Does one of the floats, where `resolveFloats` put them, lie on `kept`? Touching edges do not count. */
