@@ -151,12 +151,15 @@ kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; backg
 @property --fade-start { syntax: "<number>"; inherits: false; initial-value: 1; }
 @property --fade-end { syntax: "<number>"; inherits: false; initial-value: 1; }
 .code > pre, .table {
-  --fade: linear-gradient(90deg, rgb(0 0 0 / var(--fade-start, 1)), #000 44px, #000 calc(100% - 44px), rgb(0 0 0 / var(--fade-end, 1)));
-  -webkit-mask-image: var(--fade);
-  mask-image: var(--fade);
+  --fade-w: 44px;
+  --fade-mask: linear-gradient(var(--fade-dir, 90deg), rgb(0 0 0 / var(--fade-start, 1)), #000 var(--fade-w), #000 calc(100% - var(--fade-w)), rgb(0 0 0 / var(--fade-end, 1)));
+  -webkit-mask-image: var(--fade-mask);
+  mask-image: var(--fade-mask);
   overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--fade-w);
   transition: --fade-start 0.2s, --fade-end 0.2s;
 }
+:is(.code > pre, .table):dir(rtl) { --fade-dir: -90deg; }
 [data-more-start] { --fade-start: 0; }
 [data-more-end] { --fade-end: 0; }
 @media (prefers-reduced-motion: reduce) { .code > pre, .table { transition: none; } }
@@ -167,11 +170,11 @@ kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; backg
 /* the focus ring goes on the frame: the mask would cut it on the scroller */
 .table:focus-visible { outline: none; }
 .table-frame:has(> .table:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
-table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; text-align: left; }
-th, td { padding: 11px 16px 11px 0; border-top: 1px solid var(--line); vertical-align: top; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; text-align: start; }
+th, td { padding-block: 11px; padding-inline: 0 16px; border-top: 1px solid var(--line); vertical-align: top; }
 thead th { border-top: 0; color: var(--soft); font-weight: 600; }
 tbody th { font-weight: 500; white-space: nowrap; }
-td:last-child { padding-right: 0; white-space: nowrap; }
+td:last-child { padding-inline-end: 0; white-space: nowrap; }
 @media (max-width: 560px) { table { min-width: 560px; } }
 
 /* ===== marks: what the product draws, on the page's own words ===== */
