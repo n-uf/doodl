@@ -958,6 +958,16 @@
 .dl[data-doc=pdf] .desk{background:var(--pdfbg)}
 .dl .stage,.dl .stage:has(#pdf:not([hidden])){padding:0 0 var(--end-room,0px)}
 .dl .sdoc :is(h2,h3){scroll-margin-top:12px}
+/* few lines fit here: the text of a phone, with less air around it (site.css has the wide window's) */
+.dl .site .ds-sheet{padding:20px 30px 28px}
+.dl .sdoc .ds-art{font-size:16px;line-height:1.6}
+.dl .sdoc .ds-head{margin-bottom:12px}
+.dl .sdoc .ds-h1{font-size:28px;line-height:1.12}
+.dl .sdoc .ds-head .ds-updated{margin-top:8px;font-size:13px}
+.dl .sdoc .ds-intro{font-size:1em}
+.dl .sdoc .ds-art h2{margin-top:1.8em;font-size:22px}
+.dl .sdoc .ds-art h3{margin-top:1.5em;font-size:18px}
+.dl .sdoc .ds-takeaways{margin-top:18px;padding:16px 20px 10px}
 /* the page's number is in the rail */
 .dl #pdf .pages{gap:12px;padding:4px 0 8px}
 .dl .pcont::after{display:none}
