@@ -77,6 +77,7 @@ Versions follow the calendar (YY.M.R): 26.12.0 is the first release of December 
 
 What changed recently:
 
+- 26.12.1: the text marker and its eraser now work on titles and other large type on PDF pages, and on ordinary text once the page is zoomed in. A click on a freehand stroke follows the curve you see, not straight lines between its points. `hitTestFreehandStroke` follows the curve too: if you call it yourself for a path of straight lines, pass `"linear"` as its new last argument.
 - 26.12.0: `createDoodl` runs on a new engine, so undo and redo, the order of events and the selection behave differently in places (the changelog lists each under "Change"). A bundle with `createDoodl` and the built-in shapes is 45.1 kB gzip, up from 27.6 kB. A finger or a pen draws, and marks text on PDF pages. `createCoreDoodl` takes only the parts you add (`keyboardInput`, `touchInput`, `textHighlighter`) and `importJSONInto` opens saved drawings; without parts it is 37.0 kB gzip. The React packages forward more options to the core, and `react-pdf` 11 with `pdfjs-dist` 6 works next to 10 with 5. Breaking in `@n-uf/doodl-react-pdf`: `FindMatchRef.startIndex` is now required.
 - 26.11.1: area marks (rectangle, ellipse, polygon, freehand) take whole words instead of cutting text at their edge; text search normalises ligatures, non-breaking spaces and soft hyphens, and no longer reports overlapping matches twice.
 - 26.11.0: text highlight works on plain HTML text. First release published from CI with provenance.
