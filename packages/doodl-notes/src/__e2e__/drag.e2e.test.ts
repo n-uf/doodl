@@ -196,25 +196,25 @@ describe("dragging", () => {
     it("stays where it was dropped away from a corner, as that corner and an offset, and keeps its relative place in a window of another size", async () => {
       const { page, errors } = await open();
       const r = await box(bar(page));
-      await moveDock(page, 600, 500);
+      await moveDock(page, 500, 500);
       const dropped = await box(bar(page));
-      near(dropped.x, 600, 2);
+      near(dropped.x, 500, 2);
       near(dropped.y, 500, 2);
       // The centre is in the lower half and the left half: the bottom-left corner plus the distance from its edges.
       const stored = (await settings(page)).dock;
       expect(stored.corner).toBe("bottom-left");
-      near(stored.dx, 600, 2);
+      near(stored.dx, 500, 2);
       near(stored.dy, VIEW.height - 500 - r.height, 2);
       await page.reload();
       await page.waitForFunction(() => (window as W).overlay !== undefined);
       const again = await box(bar(page));
-      near(again.x, 600, 2);
+      near(again.x, 500, 2);
       near(again.y, 500, 2);
       // A shorter window: the same distance from the bottom-left corner, and still on screen.
       await page.setViewportSize({ width: 1440, height: 700 });
       await page.waitForTimeout(100);
       const shorter = await box(bar(page));
-      near(shorter.x, 600, 2);
+      near(shorter.x, 500, 2);
       near(700 - (shorter.y + shorter.height), VIEW.height - 500 - r.height, 2);
       expect(errors).toEqual([]);
     });
@@ -474,11 +474,11 @@ describe("dragging", () => {
     it("snaps to a corner only when both distances are near it: dropped near one edge only, the dock stays where it was dropped", async () => {
       const { page, errors } = await open();
       const rect = await box(bar(page));
-      // 20 px from the bottom (near), 600 px from the left (not near a corner): no snap to the edge.
-      await moveDock(page, 600, VIEW.height - rect.height - 20);
+      // 20 px from the bottom (near), 500 px from the left (not near a corner): no snap to the edge.
+      await moveDock(page, 500, VIEW.height - rect.height - 20);
       let stored = (await settings(page)).dock;
       expect(stored.corner).toBe("bottom-left");
-      near(stored.dx, 600, 2);
+      near(stored.dx, 500, 2);
       near(stored.dy, 20, 2);
       // Near both: the corner, at its margin.
       await moveDock(page, 30, VIEW.height - rect.height - 30);
