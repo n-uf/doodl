@@ -179,7 +179,7 @@ The README for `@n-uf/doodl` says the API is not final. Saved drawings are conve
 A (43 words): Build the string with `serializeState(createFromShapes(doodl.getShapes()))` and store it anywhere you like. Load it back with `setState(deserializeState(json))`, which validates the document first. In React, use `ref.current.shapes` to save and `ref.current.setShapes(deserializeState(json).shapes)` to load. To just look at the document, `exportJSON()` returns the same `DrawingState` shape.
 
 **Q: What is in the version field?**
-A (52 words): A number that names the format. It is `1` in 26.12.0, exported as `DRAWING_STATE_VERSION`. The loader converts earlier versions and refuses a higher one with a `StateError`, saying the file was made by a newer doodl. A separate `shapeVersion` covers the stored shape fields. The format can still change in any release.
+A (52 words): A number that names the format. It is `1` in 26.12.1, exported as `DRAWING_STATE_VERSION`. The loader converts earlier versions and refuses a higher one with a `StateError`, saying the file was made by a newer doodl. A separate `shapeVersion` covers the stored shape fields. The format can still change in any release.
 
 **Q: Can I export the canvas JSON for another tool?**
 A (57 words): The JSON is plain and documented above, so another program can read it. For marks on an image, `toBoxes` in `@n-uf/doodl-react` exports boxes in COCO, Pascal VOC, YOLO, percent and W3C formats. For a canvas drawing, doodl has no converter: mapping shapes to another tool's format is code you write, and the format may change between releases.
