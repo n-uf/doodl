@@ -124,6 +124,23 @@ function MdCards({ list }: { list: Tokens.List }) {
   );
 }
 
+/** A list of links as buttons (the not-found page): the first is filled, the others are outlined. */
+export function MdActions({ list }: { list: Tokens.List }) {
+  const links = list.items.map(linkItem);
+  if (!links.every((l) => l !== null)) return <MdList list={list} />;
+  return (
+    <ul className="ds-actions">
+      {links.map(({ link }, i) => (
+        <li key={i}>
+          <MdLink href={link.href} className={i === 0 ? "ds-btn" : "ds-btn ds-btn-outline"}>
+            <MdInline tokens={link.tokens} />
+          </MdLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * A table in a keyboard-focusable, labelled scroll region (it scrolls sideways where it is wider than the text); the first
  * cell of each body row is its row header, and that column stays in view. Each header cell carries the length of its
@@ -225,7 +242,7 @@ export function Md({ tokens, cards = false }: { tokens: Token[] | undefined; car
         const h = t as Tokens.Heading;
         heading = inlineText(h.tokens);
         const inner = <MdInline tokens={h.tokens} />;
-        if (h.depth === 1) return <h1 key={i}>{inner}</h1>;
+        if (h.depth === 1) return <h1 key={i} className="ds-h1">{inner}</h1>;
         if (h.depth === 2) return <h2 key={i} id={slugify(inlineText(h.tokens))}>{inner}</h2>;
         if (h.depth === 3) return <h3 key={i}>{inner}</h3>;
         return <h4 key={i}>{inner}</h4>;
