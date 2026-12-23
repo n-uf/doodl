@@ -1295,7 +1295,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     doc,
     docName: isPdf ? pdfName : "doodl.n-uf.com",
     openDoc: (d) => {
-      documentChosen(d === "pdf" ? activeDocument : WEB);
+      documentChosen(d === "pdf" ? pdfDocsRef.current.find((one) => one.id === activePdfRef.current)!.document : WEB);
       openDoc(d);
     },
     pdfIsOwn,
@@ -1303,7 +1303,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     pdfDocs: pdfDocs.map((d) => ({ id: d.id, name: d.name, own: d.own, label: d.label, document: d.document })),
     activePdfId,
     openPdf: (id) => {
-      const chosen = pdfDocs.find((d) => d.id === id);
+      const chosen = pdfDocsRef.current.find((d) => d.id === id);
       if (chosen) documentChosen(chosen.document);
       openPdf(id);
     },
