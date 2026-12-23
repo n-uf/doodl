@@ -15,6 +15,8 @@
 #   - `browser`: the five `test:browser` suites of the `browser` job.
 #   - `e2e-1`, `e2e-2`: the `e2e` job, split in two halves that can run side by side (one half each of the doodl-notes
 #     suite; the second also runs the doodl-notes-demo test).
+#   - `studio`: the web app's build, then the studio's layout checks against `next start` (scripts/nuf-studio.sh). Not
+#     part of CI.
 # The timing tests ("perf: ", perf.yml) are not here: they flake on shared machines.
 # In each set the step timeouts add up to 19 minutes or less.
 version: 1
@@ -60,3 +62,9 @@ checks:
     - install
     - { name: e2e-doodl-notes-2, run: [pnpm, --filter, "@n-uf/doodl-notes", "test:e2e", "--shard=2/2"], timeout: 15m, proving: true }
     - { name: e2e-doodl-notes-demo, run: [pnpm, --filter, "@n-uf/doodl-notes-demo", "test:e2e"], timeout: 2m, proving: true }
+
+  studio:
+    - install
+    - build-packages
+    - { name: web-build, run: [pnpm, --filter, doodl-web, build], timeout: 5m, proving: true }
+    - { name: studio-layout, run: [sh, scripts/nuf-studio.sh], timeout: 10m, proving: true }
