@@ -85,7 +85,7 @@ export function injectHead(html) {
 export function injectHome(html) {
   const count = html.split(HOME_MARKER).length - 1;
   if (count !== 1) throw new Error(`copy-demo: expected one ${HOME_MARKER} in the demo's index.html, found ${count}`);
-  return html.replace(HOME_MARKER, () => `<a class="strip-home" href="/"><span aria-hidden="true">←</span> ${SITE_NAME}</a>`);
+  return html.replace(HOME_MARKER, () => `<a class="strip-home" href="/"><span aria-hidden="true">←</span> ${attr(SITE_NAME)}</a>`);
 }
 
 /**
