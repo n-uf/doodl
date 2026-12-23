@@ -379,10 +379,9 @@ describe("edits go only into the open drawing", () => {
     await elsewhere(stored().map((d) => ({ ...d, shapes: [{ page: 1, shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
     await go(() => studio.api.closePdf(studio.api.activePdfId)); // the guide comes back with it
     await loadPdf();
-    expect(studio.api.openDrawingId).toBe(idOf("A"));
+    expect([onPage(), studio.api.openDrawingId, studio.api.unsaved]).toEqual([["1:a"], null, true]);
     await draw("b", 1);
     expect(marksOf("A")).toEqual(["1:theirs"]);
-    expect(studio.api.toastMessage).toBe("Not saved: “A” was changed in another tab");
   });
 
   it("a PDF that was closed and opened again comes back empty, and does not empty its drawing", async () => {
@@ -496,6 +495,19 @@ describe("two things done before React has drawn the first", () => {
       await vi.advanceTimersByTimeAsync(5);
     });
     expect([onPage(), both(), marksOf("G2")]).toEqual([["1:r"], [["1:g"], ["1:r"]], ["1:g", "1:h"]]);
+  });
+
+  it("a drawing renamed, and its document left with an edit not written yet: the edit is in it, and it stays open there", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await step(() => add("b"));
+    await atOnce(() => {
+      studio.api.renameDrawing(idOf("A"), "New name");
+      studio.api.openPdf("guide");
+    });
+    expect([marksOf("New name"), studio.api.unsavedKeys.size]).toEqual([["-:a", "-:b"], 0]);
   });
 
   it("a change from a page of the PDF just left is not the new one's", async () => {
@@ -727,18 +739,58 @@ describe("two tabs", () => {
     expect(marksOf("A")).toEqual(["-:a", "-:b"]);
   });
 
-  it("an edit does not replace marks changed there, and says so", async () => {
+  /** What the other tab makes of A. */
+  const theirs = (...marks: string[]) => stored().map((d) => (d.name === "A" ? { ...d, shapes: marks.map((id) => ({ shape: rect(id) })), updatedAt: Date.now() + 1000 } : d));
+
+  it("marks taken out of the open drawing there are unsaved here: Save makes a new one, its row opens the stored one, and nothing is dropped", async () => {
     await start();
     await draw("a");
     await save("A");
-    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
+    await elsewhere(theirs("theirs"));
+    const { api } = studio;
+    expect([api.openDrawingId, api.kept, api.canSave, api.unsaved, [...api.unsavedKeys], onPage()]).toEqual([null, false, true, true, ["web"], ["-:a"]]);
+    await open("A");
+    expect([onPage(), studio.api.openDrawingName, [...studio.api.unsavedKeys]]).toEqual([["-:theirs"], "A", ["web"]]);
+    await go(() => studio.api.openDoc("memo"));
+    expect(onPage()).toEqual(["-:a"]);
+    await go(() => studio.api.save());
+    expect(stored()).toHaveLength(2);
+    expect([marksOf("A"), studio.api.kept, studio.api.unsavedKeys.size]).toEqual([["-:theirs"], true, 0]);
+  });
+
+  it("marks added to the open drawing there: it stays open, and its row brings them", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await elsewhere(theirs("a", "theirs"));
+    expect([onPage(), studio.api.openDrawingName, studio.api.kept, studio.api.unsaved]).toEqual([["-:a"], "A", true, false]);
+    await open("A");
+    expect([onPage(), studio.api.toastMessage]).toEqual([["-:a", "-:theirs"], null]);
     await draw("b");
-    expect(marksOf("A")).toEqual(["-:theirs"]);
+    expect(marksOf("A")).toEqual(["-:a", "-:theirs", "-:b"]);
+  });
+
+  it("an edit does not replace marks added there, and says so", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await elsewhere(theirs("a", "theirs"));
+    await draw("b");
+    expect(marksOf("A")).toEqual(["-:a", "-:theirs"]);
     expect(studio.api.toastMessage).toBe("Not saved: “A” was changed in another tab");
-    expect(onPage()).toEqual(["-:a", "-:b"]);
+    expect([onPage(), studio.api.unsaved]).toEqual([["-:a", "-:b"], true]);
     await open("A");
     await go(() => studio.api.openDoc("memo"));
     expect(onPage()).toEqual(["-:a", "-:b"]);
+  });
+
+  it("deleting a drawing does not take along marks that were taken out of it there", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: theirs("theirs") })); // not told yet
+    await go(() => studio.api.deleteDrawing(idOf("A")));
+    expect([stored(), onPage(), studio.api.unsaved]).toEqual([[], ["-:a"], true]);
   });
 });
 
@@ -1006,15 +1058,56 @@ describe("a drawing that is no longer stored is open nowhere", () => {
     full.mockRestore();
   });
 
-  it("changed in another tab, with nothing drawn since: Save says why it does not save", async () => {
+  it("Save is off on an empty page, though marks are set aside: it would do nothing", async () => {
+    localStorage.setItem(OLD_DRAWINGS_KEY, JSON.stringify([old("Any", [rect("o")])]));
+    await start();
+    await draw("mine");
+    await go(() => studio.api.openDrawing("Any"));
+    expect([onPage(), studio.api.canSave]).toEqual([["-:o"], true]); // the copy can be saved
+    await go(() => studio.api.clear());
+    expect([onPage(), unsaved(), studio.api.canSave]).toEqual([[], ["web"], false]);
+  });
+
+  it("Save is on for a page that was cleared while there was no room", async () => {
     await start();
     await draw("a");
     await save("A");
-    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
+    const full = refuse();
+    await go(() => studio.api.clear());
+    expect([onPage(), studio.api.canSave]).toEqual([[], true]);
+    full.mockRestore();
     await go(() => studio.api.save());
-    expect([studio.api.toastMessage, marksOf("A"), unsaved()]).toEqual(["Not saved: “A” was changed in another tab", ["-:theirs"], ["web"]]);
+    expect([marksOf("A"), studio.api.canSave, studio.api.toastMessage]).toEqual([[], false, "Saved “A”"]);
+  });
+
+  it("stays open while the browser blocks the storage, and takes the edits when it no longer does", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const blocked = (["getItem", "setItem"] as const).map((name) =>
+      vi.spyOn(Storage.prototype, name).mockImplementation(() => {
+        throw new DOMException("no", "SecurityError");
+      }),
+    );
+    await draw("b");
     await go(() => studio.api.save());
-    expect(stored()).toHaveLength(2);
+    expect([studio.api.openDrawingName, studio.api.canSave, studio.api.toastMessage]).toEqual(["A", true, "Not saved: this browser does not let the site store anything"]);
+    await go(() => studio.api.openDrawing("whatever"));
+    expect(studio.api.toastMessage).toBe("Not opened: this browser does not let the site store anything");
+    for (const spy of blocked) spy.mockRestore();
+    await go(() => studio.api.save());
+    expect([stored().length, marksOf("A")]).toEqual([1, ["-:a", "-:b"]]);
+  });
+
+  it("brought back in the moment its document was chosen: it is on the page", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await go(() => {
+      studio.api.openDoc("memo");
+      studio.api.restoreDrawing(studio.api.deleteDrawing(idOf("A"))!);
+    });
+    expect([onPage(), studio.api.openDrawingName]).toEqual([["-:a"], "A"]);
   });
 });
 
@@ -1126,6 +1219,12 @@ describe("the Save button", () => {
     expect(await ctrlS({}, field)).toBe(true);
     expect([stored().length, studio.api.naming, studio.api.toastMessage]).toEqual([1, null, "Saved “Drawing 1”"]);
     expect(document.activeElement).toBe(field);
+
+    localStorage.setItem(DRAWINGS_KEY, "[{broken");
+    await go(() => studio.api.openDoc("memo"));
+    await draw("b");
+    await ctrlS({}, field);
+    expect(studio.api.toastMessage).toMatch(/^Saved “Drawing \d”\. Older drawings could not be read and were put aside$/);
     field.remove();
   });
 

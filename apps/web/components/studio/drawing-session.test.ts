@@ -57,7 +57,7 @@ describe("writing", () => {
   it("never into a drawing that is only shown as a copy", () => {
     const s = begin([mark("o")]);
     s.follow("web", drawing("x"));
-    s.copy("web", "old");
+    s.copy("web", "old", 1);
     expect(s.state("web")).toMatchObject({ open: null, unsaved: false, covered: true });
     s.on("web", [mark("o"), mark("b")]);
     expect([s.into("web"), s.state("web").unsaved]).toEqual([null, true]);
@@ -87,9 +87,56 @@ describe("a drawing that is no longer stored", () => {
     const s = begin([mark("a")], [mark("b", 1)]);
     s.follow("web", drawing("x"));
     s.follow("sample:p", drawing("y"));
-    s.check((id) => (id === "y" ? { name: "New name" } : null));
+    s.check((id) => (id === "y" ? { name: "New name", updatedAt: 1, shapes: [] } : null)); // (not changed, so its marks are not compared)
     expect(s.state("web")).toMatchObject({ open: null, unsaved: true });
     expect(s.state("sample:p")).toMatchObject({ open: { id: "y", name: "New name" }, unsaved: false });
+  });
+
+  it("is taken to be stored while it cannot be looked up", () => {
+    const s = begin([mark("a")]);
+    s.follow("web", drawing("x"));
+    s.check(() => undefined);
+    expect(s.state("web").open?.id).toBe("x");
+  });
+
+  it.each<[string, PlacedShape[], object]>([
+    ["took a mark out", [mark("a")], { open: null, unsaved: true, toSave: "new" }],
+    ["changed one", [mark("a"), mark("b", undefined, 7)], { open: null, unsaved: true, toSave: "new" }],
+    ["put others in their place", [mark("c")], { open: null, unsaved: true, toSave: "new" }],
+    ["added one", [mark("a"), mark("b"), mark("c")], { open: { id: "x", name: "x", seen: 1 }, unsaved: false, toSave: null }],
+    ["wrote the same", [mark("b"), mark("a")], { open: { id: "x", name: "x", seen: 2 }, unsaved: false, toSave: null }],
+  ])("changed by another tab, which %s: open only if it still has all that is on the document", (_what, shapes, state) => {
+    for (const open of [true, false]) {
+      const s = begin([mark("a"), mark("b")]);
+      if (open) s.follow("web", drawing("x"));
+      else s.copy("web", "x", 1);
+      s.check(() => ({ name: "x", updatedAt: 2, shapes }));
+      expect(s.state("web")).toMatchObject(open ? state : { open: null, unsaved: "unsaved" in state && state.unsaved });
+    }
+  });
+
+  it("the order of a mark's fields is no difference", () => {
+    const s = begin([mark("a")]);
+    s.follow("web", drawing("x"));
+    s.check(() => ({ name: "x", updatedAt: 2, shapes: [{ shape: { x: 0, type: "rect", id: "a" } as unknown as DrawShape }] }));
+    expect(s.state("web").open?.id).toBe("x");
+  });
+
+  it("an edit that could not be saved, and that another tab made too: the problem is over", () => {
+    const s = begin([mark("a")]);
+    s.follow("web", drawing("x"));
+    s.on("web", []);
+    s.failed("web", "full");
+    expect(s.state("web")).toMatchObject({ problem: "full", toSave: "again" });
+    s.check(() => ({ name: "x", updatedAt: 2, shapes: [] }));
+    expect(s.state("web")).toMatchObject({ open: { seen: 2 }, problem: null, toSave: null });
+  });
+
+  it("Save has nothing to do on an empty page, though marks are set aside", () => {
+    const s = begin([mark("mine")]);
+    s.setAside("web", []);
+    s.on("web", []);
+    expect(s.state("web")).toMatchObject({ unsaved: true, toSave: null });
   });
 
   it("deleted here: its marks go from the document on screen, and stay unsaved on another", () => {
@@ -145,7 +192,7 @@ describe("marks that are in no drawing", () => {
       s.on("web", [mark("mine")]);
       s.setAside("web", [mark("o")]);
       s.on("web", [mark("o")]);
-      s.copy("web", "old");
+      s.copy("web", "old", 1);
     };
     show();
     expect(s.takeBack("web")).toEqual([mark("mine")]);
