@@ -140,6 +140,37 @@ const MINI = `.dock.min{width:12px;height:44px;min-height:0;padding:0;gap:0;over
 .dock .strip:hover::after{background:var(--doodl-notes-fg)}
 .dock .strip:focus-visible{outline-offset:-3px}`;
 
+/**
+ * Reading on a phone:
+ * - a notch lowers the bar of the shared notes (`env()` is 0 on every other screen; the dock's insets are in dock.ts);
+ * - under 600 px, or with touch only, that bar is one line (it is centred by its margins: centred by `left:50%` it had half
+ *   the window to fit in, and wrapped); under 600 px ", read-only." (`.more-words`) is left to a screen reader, and to each
+ *   open note; a resting pin stays on the corner of a mark in hand, so that it is not cut off;
+ * - with touch only (the same test as dock.ts): a pin takes a tap 40 px wide round it (`--tap`: less near another pin,
+ *   see layer.ts) and a shared one lets a finger scroll the page; what is pressed to read or leave is 38 to 44 px high;
+ *   "Import to edit" is the quiet one of the bar's buttons; the dock has only what reading needs (`.reading`), and the list
+ *   no greyed "Delete all"; the hover look, which stays on after a tap, is not used. What opens fades in (opacity only:
+ *   its place is measured meanwhile).
+ * Last in the sheet, so it wins at equal weight.
+ */
+const SMALL = `@media (max-width:600px),(hover:none) and (pointer:coarse){
+.bar{margin-top:-4px;max-width:calc(100vw - 8px);flex-wrap:nowrap;gap:0;padding:2px;white-space:nowrap}
+.shared{padding:0 6px 0 10px;overflow:hidden;text-overflow:ellipsis}
+.notes .note .badge:not(.placed){margin:0}
+}
+@media (max-width:600px){.more-words{position:absolute;clip:rect(0 0 0 0)}}
+@media (hover:none) and (pointer:coarse){
+.badge::before{content:"";position:absolute;inset:var(--tap,-12px)}
+.badge:not([data-movable]){touch-action:manipulation}
+.bar button,.pick{min-height:38px}
+.bar .primary{background:none;border-color:transparent;color:var(--doodl-notes-accent)}
+.head .head-action,.list .head .close-list{min-width:44px;min-height:44px;margin:-8px -6px -8px auto}
+.list .delete-all:disabled,.reading :is(.launcher,.undo,.redo,.share,.handoff,.addons){display:none}
+.quiet:hover{background:none}
+@media (prefers-reduced-motion:no-preference){.bar,.card,.list,.menu{animation:fade-in .16s ease-out}}
+}
+@keyframes fade-in{from{opacity:0}}`;
+
 export const OVERLAY_CSS = `
 :host{all:initial!important;display:block!important;position:absolute!important;inset:0 auto auto 0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483000!important;direction:ltr!important;color-scheme:light!important;--doodl-notes-bg:#fff;--doodl-notes-fg:#1b1d21;--doodl-notes-line:#e3e5e8;--doodl-notes-quiet:#5f6670;--doodl-notes-accent:#2f5bea;--doodl-notes-accent-fg:#fff;--doodl-notes-tint:#e8edfd;--doodl-notes-ai-bg:#e8edfd;--doodl-notes-ai-fg:#2f5bea;--doodl-notes-danger:#c5282d;--doodl-notes-warn:#d97706;--doodl-notes-ring:rgba(0,0,0,.35);--doodl-notes-sh:0 6px 24px rgba(0,0,0,.14);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif!important}
 :host([data-doodl-theme="dark"]){${DARK};color-scheme:dark!important}
@@ -170,7 +201,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 @media (prefers-reduced-motion:no-preference){.toast{animation:toast-in .16s ease-out}}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
-.bar{top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
+.bar{top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;width:max-content;margin:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
 .dock{right:16px;bottom:16px;display:flex;align-items:center;gap:4px;height:44px;padding:4px;max-width:calc(100vw - 32px)}
 .group{display:flex;align-items:center;gap:4px}
@@ -251,6 +282,8 @@ ${MINI}
 .notes.select .badge:not(.placed),.note.hand .badge:not(.placed){margin:-12px 0 0 -12px}
 .notes.adding:not(.highlight) .badge:not([data-movable]){pointer-events:none}
 .note:has(.badge:hover) canvas,.note:has(.badge:focus-visible) canvas{filter:drop-shadow(0 0 1px var(--c)) drop-shadow(0 0 1px var(--c))}
+.note:has(.badge:hover) .highlight,.note:has(.badge:focus-visible) .highlight{filter:brightness(.8)}
+@media (prefers-reduced-motion:no-preference){.note .highlight{transition:filter .12s}}
 .tag{left:14px;padding:0 7px;border-color:var(--doodl-notes-line);background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);white-space:nowrap}
 .lost .badge{background:var(--doodl-notes-bg);color:var(--doodl-notes-fg);border-style:dashed}
 .comment,.import,.card,.card form{display:flex;flex-direction:column;gap:8px}
@@ -282,8 +315,6 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .list{width:340px;max-height:50vh;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
 .list button{display:flex;gap:8px;align-items:center;width:100%;text-align:left}
 .list .row{display:flex;align-items:center;gap:2px}
-.note:has(.badge:hover) .highlight,.note:has(.badge:focus-visible) .highlight{filter:brightness(.8)}
-@media (prefers-reduced-motion:no-preference){.note .highlight{transition:filter .12s}}
 .list .pick{flex:1;min-width:0;width:auto}
 .list .trash{flex:none;justify-content:center;width:28px;height:28px;padding:0;color:var(--doodl-notes-quiet);opacity:0}
 .list .row:hover .trash,.list .row:focus-within .trash,.list .trash:focus-visible{opacity:1}
@@ -293,4 +324,5 @@ button.text:hover{background:rgba(128,128,128,.15)}
 .list :disabled{opacity:.5;cursor:default}
 .list .snip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .list p{margin:0;padding:4px 10px}
+${SMALL}
 `;
