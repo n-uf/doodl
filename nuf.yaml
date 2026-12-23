@@ -17,8 +17,10 @@
 #   - `e2e-1`, `e2e-2`: the two shards of the `e2e` job, which can run side by side (one half each of the doodl-notes
 #     suite; the first, the quicker one, also runs the doodl-notes-demo test).
 #   - `mutants`: find's host-test mutants (packages/doodl/scripts/find-accept-mutants.mjs). Not part of CI.
-#   - `studio`: the web app's build, then the studio's layout checks against `next start` (scripts/nuf-studio.sh). Not
-#     part of CI.
+#   - `studio-1`, `studio-2`: the web app's build, then the studio's layout checks against `next start`
+#     (scripts/nuf-studio.sh), which can run side by side: the second has `landscape`, the longest check, and the first
+#     all others. A new check has to be named in one of them. Each prints how long its checks took: move one over before
+#     a step comes near its 10 minutes. Not part of CI.
 # The timing tests ("perf: ", perf.yml) are not here: they flake on shared machines.
 # In each set the step timeouts add up to 19 minutes or less.
 version: 1
@@ -69,8 +71,14 @@ checks:
     - install
     - { name: find-accept-mutants, run: [node, packages/doodl/scripts/find-accept-mutants.mjs], timeout: 3m, proving: true }
 
-  studio:
+  studio-1:
     - install
     - build-packages
     - { name: web-build, run: [pnpm, --filter, doodl-web, build], timeout: 5m, proving: true }
-    - { name: studio-layout, run: [sh, scripts/nuf-studio.sh], timeout: 10m, proving: true }
+    - { name: studio-layout-1, run: [sh, scripts/nuf-studio.sh, mark-text, split, nav, phone, saved], timeout: 10m, proving: true }
+
+  studio-2:
+    - install
+    - build-packages
+    - web-build
+    - { name: studio-layout-2, run: [sh, scripts/nuf-studio.sh, landscape], timeout: 10m, proving: true }
