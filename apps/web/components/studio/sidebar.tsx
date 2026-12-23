@@ -1,7 +1,10 @@
 "use client";
 
-import { memo, useEffect, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { Documents } from "./documents";
 import { Icon, Logo } from "./icons";
+import { fadeIn } from "./motion";
+import { SaveButton } from "./save-button";
 import { ShapesExplorer } from "./shapes-explorer";
 import { SidebarGrip } from "./sidebar-grip";
 import { SidebarSplit } from "./sidebar-text";
@@ -70,10 +73,15 @@ const PageRail = memo(function PageRail({ pageCount, page, shapeCounts, onGo }: 
 
 export function Sidebar({ api, mark, open, onTextRoom }: { api: StudioApi; mark: MarkText; open: boolean; onTextRoom: (room: boolean) => void }) {
   const isPdf = api.doc === "pdf";
-  // the list of documents scrolls: keep the one in the viewer in sight
-  useEffect(() => {
-    document.querySelector<HTMLElement>("#docs .dlist button.on")?.scrollIntoView({ block: "nearest" });
-  }, [api.activePdfId, api.doc]);
+  // the marks of another drawing or document come up softly in the list, as they do on the page
+  const marks = useRef<HTMLDivElement>(null);
+  const shown = `${api.doc} ${isPdf ? api.activePdfId : ""} ${api.openDrawingId ?? ""}`;
+  const saved = api.naming?.fresh === true; // the same marks, now in a drawing
+  const before = useRef(shown);
+  useLayoutEffect(() => {
+    if (before.current !== shown && !saved) fadeIn(marks.current, 260);
+    before.current = shown;
+  }, [shown, saved]);
   const { setDrawer, setPanel, panel } = api;
   const goToPage = api.pdf.goToPage;
 
@@ -84,11 +92,6 @@ export function Sidebar({ api, mark, open, onTextRoom }: { api: StudioApi; mark:
       setPanel(tab);
       setDrawer(false);
     }
-  };
-
-  const openDoc = (kind: "memo" | "pdf") => {
-    api.openDoc(kind);
-    setDrawer(false);
   };
 
   return (
@@ -139,77 +142,10 @@ export function Sidebar({ api, mark, open, onTextRoom }: { api: StudioApi; mark:
           </span>
           <span>Export JSON</span>
         </button>
-        <button
-          type="button"
-          className="expb sv"
-          id="save"
-          hidden={!api.canSave}
-          title="Save this drawing"
-          onClick={() => {
-            setDrawer(false);
-            api.setSaveOpen(true);
-          }}
-        >
-          <span className="ic">
-            <Icon name="save" />
-          </span>
-          <span>Save</span>
-        </button>
+        <SaveButton api={api} id="save" className="expb sv" />
       </div>
 
-      <div>
-        <div className="sh">Documents</div>
-        <div className="docs" id="docs">
-          {/* the list scrolls inside its own box, so many open documents never take the whole sidebar */}
-          <div className="dlist">
-            <button type="button" className={api.doc === "memo" ? "on" : undefined} onClick={() => openDoc("memo")}>
-              <span className="ic">
-                <Icon name="file" />
-              </span>
-              <span className="dn">doodl.n-uf.com</span>
-              <span className="tag">WEB</span>
-            </button>
-            {api.pdfDocs.map((d) => (
-              <div className="dprow" key={d.id}>
-                <button
-                  type="button"
-                  className={isPdf && d.id === api.activePdfId ? "on" : undefined}
-                  title={d.label ? `${d.name} · ${d.label}` : d.name}
-                  onClick={() => {
-                    api.openPdf(d.id);
-                    setDrawer(false);
-                  }}
-                >
-                  <span className="ic">
-                    <Icon name="file" />
-                  </span>
-                  <span className="dn">{d.name}</span>
-                  <span className="tag">PDF</span>
-                </button>
-                {d.own && (
-                  <button type="button" className="dx" aria-label={`Close ${d.name}`} title="Close this PDF" onClick={() => api.closePdf(d.id)}>
-                    <Icon name="close" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="add"
-            id="openPdf"
-            onClick={() => {
-              api.pdf.openPicker();
-              setDrawer(false);
-            }}
-          >
-            <span className="ic">
-              <Icon name="plus" />
-            </span>
-            Open PDF…
-          </button>
-        </div>
-      </div>
+      <Documents api={api} />
 
       <div id="pagesec" hidden={!isPdf}>
         <div className="sh">
@@ -249,7 +185,7 @@ export function Sidebar({ api, mark, open, onTextRoom }: { api: StudioApi; mark:
             </button>
           </div>
           <div className="mlist" id="mlist">
-            <div className="mlist-in">
+            <div className="mlist-in" ref={marks}>
               <ShapesExplorer api={api} />
             </div>
           </div>

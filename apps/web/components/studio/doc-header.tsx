@@ -3,6 +3,7 @@
 import type { KeyboardEvent } from "react";
 import { Icon } from "./icons";
 import { PdfRail } from "./pdf-bar";
+import { SaveButton } from "./save-button";
 import { NARROW_QUERY, useMediaQuery } from "./use-media-query";
 import type { StudioApi } from "./types";
 
@@ -55,12 +56,7 @@ export function DocHeader({ api }: { api: StudioApi }) {
           </span>
           Export
         </button>
-        <button className="ab wide" id="save2" hidden={!api.canSave} title="Save this drawing" onClick={() => api.setSaveOpen(true)}>
-          <span className="ic">
-            <Icon name="save" />
-          </span>
-          Save
-        </button>
+        <SaveButton api={api} id="save2" className="ab wide" />
       </div>
     </div>
   );
@@ -75,11 +71,12 @@ export function MobileTop({ api, sideways = false }: { api: StudioApi; sideways?
         <Icon name="marks" />
       </button>
       {sideways && api.doc === "pdf" && <PdfRail api={api} />}
-      <button className="addr" id="addrM" onClick={toggle}>
+      <button className={"addr" + (api.openDrawingId === null && api.count > 0 ? " loose" : "")} id="addrM" onClick={toggle}>
         <span className="ic">
           <Icon name="file" />
+          <i className="dot" />
         </span>
-        <span className="an">{api.docName}</span>
+        <span className="an">{api.openDrawingName ?? api.docName}</span>
         <i className="ac">{countLabel(api.count, "shape", "shapes")}</i>
       </button>
       <button className="gb" id="undoM" aria-label="Undo" disabled={!api.canUndo} onClick={api.undo}>
