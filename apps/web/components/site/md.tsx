@@ -95,8 +95,9 @@ function MdList({ list }: { list: Tokens.List }) {
 }
 
 /**
- * A list of `[title](href): description` items as cards (the blog index). The title is the card's one link and its name;
- * CSS stretches it over the whole card. A list with an item of another shape stays a plain list.
+ * A list of `[title](href): description` items as cards (the blog index). The title is an h3 (the list stands under an h2)
+ * that holds the card's one link and nothing else; CSS stretches the link over the whole card. A list with an item of
+ * another shape stays a plain list.
  */
 function MdCards({ list }: { list: Tokens.List }) {
   const cards = list.items.map(linkItem);
@@ -105,14 +106,16 @@ function MdCards({ list }: { list: Tokens.List }) {
     <ul className="ds-cards">
       {cards.map(({ link, description }, i) => (
         <li className="ds-card" key={i}>
-          <p className="ds-card-t">
-            <MdLink href={link.href} className="ds-card-link">
-              <MdInline tokens={link.tokens} />
-            </MdLink>
+          <div className="ds-card-t">
+            <h3>
+              <MdLink href={link.href} className="ds-card-link">
+                <MdInline tokens={link.tokens} />
+              </MdLink>
+            </h3>
             <span className="ds-card-arrow" aria-hidden="true">
               →
             </span>
-          </p>
+          </div>
           {description.length > 0 ? (
             <p className="ds-card-d">
               <MdInline tokens={description} />
