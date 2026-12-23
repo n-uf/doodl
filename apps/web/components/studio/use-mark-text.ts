@@ -249,6 +249,8 @@ export function useExpand(
   useLayoutEffect(() => {
     if (was.current === up) return;
     was.current = up;
+    // with reduced motion the box has its new height at once (studio.css), so the text scrolls at once
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setMoving(false);
     setMoving(true);
     const t = setTimeout(() => setMoving(false), OPEN_MS);
     return () => clearTimeout(t);
