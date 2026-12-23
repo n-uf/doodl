@@ -1,0 +1,65 @@
+/*
+ * The stage (stage.ts). The site gives it a positioned box and may set the colours: `--pp-case`, `--pp-case-line` (a
+ * hairline round the case, for a dark page), `--pp-lock` (the lock screen), `--pp-accent` (the name in the island), and
+ * the frame's own `--phone-sim-*`.
+ */
+.pp-stage{--pp-soft:cubic-bezier(.2,.8,.2,1);--pp-pop:cubic-bezier(.3,1.35,.5,1);--pp-case-w:6px;position:absolute;inset:0;pointer-events:none;text-align:left}
+.pp-stage *{box-sizing:border-box;margin:0}
+.pp-stage :is(button,a){font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.pp-stage button{padding:0;border:0;background:none;cursor:pointer}
+
+/* the phone: laid out at its real size, scaled into the room (geometry.ts) */
+.pp-fly{position:absolute;left:0;top:0;transform-origin:0 0;visibility:hidden}
+.pp-stage:is([data-on],[data-back]) .pp-fly{visibility:visible}
+.pp-stage[data-on] :is(.pp-fly,.pp-code){pointer-events:auto}
+.pp-phone[data-phone-sim="active"]{width:100%;height:100%;max-width:none;max-height:none;--phone-sim-border-color:var(--pp-case,#17141a);--phone-sim-cutout-bg:transparent;--phone-sim-cutout-ring:transparent;box-shadow:0 0 0 var(--pp-case-w) var(--pp-case,#17141a),0 0 0 calc(var(--pp-case-w) + 1.5px) var(--pp-case-line,transparent),0 14px 34px rgba(20,10,30,.28)}
+.pp-frame{display:block;width:100%;flex:1;min-height:0;border:0;border-radius:0 0 calc(var(--phone-sim-radius,40px) - 3px) calc(var(--phone-sim-radius,40px) - 3px);opacity:0;transition:opacity .25s}
+.pp-frame[data-ready]{opacity:1}
+
+/* a click on the code: the bar at the top fades, the phone changes its shape, the bar comes back */
+.pp-stage[data-turning=""] .pp-fly{transition:width .5s var(--pp-soft),height .5s var(--pp-soft),transform .5s var(--pp-soft)}
+.pp-stage[data-turning=""] .pp-phone{transition:padding .5s var(--pp-soft),border-radius .4s}
+.pp-phone>[data-phone-sim-status-bar]{transition:opacity .24s .2s}
+.pp-stage[data-turning="away"] .pp-phone>[data-phone-sim-status-bar]{opacity:0;transition:opacity .12s}
+
+/* the lock screen */
+.pp-clip{position:absolute;inset:0;z-index:3;overflow:hidden;border-radius:40px;pointer-events:none}
+.pp-lockscreen{position:absolute;inset:0;display:grid;grid-template-rows:18% auto auto;justify-items:center;align-content:start;gap:6px;color:#fff;font-weight:600;background:var(--pp-lock,linear-gradient(170deg,#7d8aa5,#566182 60%,#39415f));pointer-events:auto;cursor:pointer;user-select:none;-webkit-user-select:none}
+.pp-lockscreen::before{content:""}
+.pp-lockscreen span{font-size:82px;font-weight:300;letter-spacing:-.03em;line-height:1}
+.pp-lockscreen b{font-size:19px;line-height:1.4;font-weight:550;opacity:.88}
+.pp-stage[data-unlocked] .pp-lockscreen{translate:0 -100%;opacity:0;pointer-events:none;transition:translate .5s cubic-bezier(.5,0,.2,1),opacity .2s .32s}
+
+/* the island: it lies on the frame's cutout and grows to speak */
+.pp-island{position:absolute;z-index:4;overflow:hidden;background:#0c0a0e;color:#fff;font-size:18px;line-height:1.2;font-weight:600;white-space:nowrap;transition:left .42s var(--pp-pop),top .42s var(--pp-pop),width .42s var(--pp-pop),height .42s var(--pp-pop),border-radius .42s var(--pp-soft)}
+.pp-island :is(.pp-ask,.pp-home){position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit}
+.pp-island .pp-home{display:flex;align-items:center;justify-content:center;text-decoration:none;white-space:pre}
+.pp-island b{font-weight:inherit;color:var(--pp-accent,#9ec1ff)}
+.pp-island :is(.pp-hello,.pp-nice){grid-area:1/1}
+.pp-island :is(.pp-hello,.pp-nice,.pp-home){opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
+.pp-island[data-line=hello] .pp-hello,.pp-island[data-line=nice] .pp-nice,.pp-island[data-line=home] .pp-home{opacity:1;visibility:inherit;transition:opacity .22s .18s,visibility 0s}
+.pp-island[data-line=home] .pp-ask{visibility:hidden}
+.pp-island :is(.pp-ask,.pp-home):focus-visible{outline:2px solid #fff;outline-offset:-5px}
+
+/* the code card */
+.pp-code{position:absolute;left:0;top:0;width:240px;padding:13px 15px;border-radius:16px;background:rgba(24,17,32,.88);color:#e9e2f0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(30,10,50,.32),inset 0 0 0 1px rgba(255,255,255,.1);font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace;opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
+.pp-stage[data-on] .pp-code{opacity:1;visibility:visible;translate:0 0;transition:opacity .3s .62s,translate .5s var(--pp-soft) .58s,visibility 0s}
+.pp-stage[data-on][data-settled] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),visibility 0s}
+.pp-stage[data-on][data-turning=""] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),transform .5s var(--pp-soft),visibility 0s}
+.pp-code pre{margin:3px 0 9px;font:inherit;white-space:pre}
+.pp-code :is(.pp-note,.pp-mark){color:#a797b8}
+.pp-code .pp-note{font-size:11.5px}
+.pp-code .pp-tag{color:#7fc4ff}
+.pp-code .pp-attr{color:#d7b8f0}
+.pp-code .pp-value{width:96px;margin-left:1px;padding:0 5px;border-radius:6px;text-align:left;color:#ffc38a;background:rgba(255,195,138,.14);box-shadow:inset 0 0 0 1px rgba(255,195,138,.3);transition:background-color .16s}
+.pp-code .pp-value.pp-preset{width:80px}
+.pp-code .pp-value:hover{background:rgba(255,195,138,.26)}
+.pp-code .pp-value span{display:inline-block;transition:opacity .13s,translate .2s var(--pp-soft)}
+.pp-code .pp-value[data-swap] span{opacity:0;translate:0 -5px}
+.pp-code .pp-get{display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 12px;border-radius:10px;background:#fff;color:#3a2340;text-decoration:none;font:650 13px ui-sans-serif,-apple-system,"Segoe UI",sans-serif}
+.pp-code .pp-get i{font-style:normal;transition:translate .2s var(--pp-soft)}
+.pp-code .pp-get:hover i{translate:4px 0}
+.pp-code :is(.pp-value,.pp-get):focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+.pp-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.pp-stage,.pp-stage *{transition:none!important;animation:none!important}}
