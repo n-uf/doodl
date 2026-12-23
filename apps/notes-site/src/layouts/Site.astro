@@ -1,6 +1,6 @@
 ---
-// The frame of every page but the demo: the head, the bar, the sheet and the footer. No script of its own: the theme
-// follows the system.
+// The frame of every page but the demo: the head, the bar, the sheet and the footer. The theme follows the system; the
+// one script only marks which edges of a wide code block or table have more behind them.
 import "../styles/site.css";
 import Ext from "../components/Ext.astro";
 import Logo from "../components/Logo.astro";
@@ -64,5 +64,8 @@ const nav = [INSTALL, LIVE, DEMO];
       <div>doodl-notes is made by <Ext href="https://n-uf.com">n-uf</Ext> and built on the <Ext href="https://doodl.n-uf.com">doodl drawing engine</Ext>.</div>
       <div>Source-available under the <Ext href={LICENSE_URL}>PolyForm Perimeter License 1.0.1</Ext>. The code is on <Ext href={REPO_URL}>GitHub</Ext>.</div>
     </footer>
+    <script>
+      import "../scripts/scroll-fade";
+    </script>
   </body>
 </html>
