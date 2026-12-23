@@ -28,6 +28,13 @@ describe("the pages' server HTML", () => {
     expect(without.map((p) => p.href)).toEqual(["/blog"]);
   });
 
+  // the script takes the stop away from a table that fits; without a script a wide one must still scroll by keyboard
+  it("a table is a named keyboard stop", () => {
+    expect(html("compare-react-pdf-annotation-libraries.md")).toContain(
+      '<div class="ds-fade ds-table" role="region" aria-label="The comparison: table, scrolls sideways" tabindex="0">',
+    );
+  });
+
   it("the comparison's JavaScript section keeps its address", () => {
     const compare = html("compare-react-pdf-annotation-libraries.md");
     expect(compare).toContain('<h2 id="javascript-annotation-library">JavaScript annotation library</h2>');

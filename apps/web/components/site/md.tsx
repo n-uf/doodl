@@ -178,7 +178,7 @@ export function MdActions({ list }: { list: Tokens.List }) {
 }
 
 /**
- * A table in a keyboard-focusable, labelled scroll region (it scrolls sideways where it is wider than the text); the first
+ * A table that scrolls sideways where it is wider than the text, then as a keyboard-focusable, labelled region; the first
  * cell of each body row is its row header, and that column stays in view. Each header cell carries the length of its
  * column's longest text (`--n`): CSS gives a column room for its words up to a limit, and a short one only what it needs.
  */
@@ -186,7 +186,7 @@ function MdTable({ table, heading }: { table: Tokens.Table; heading: string }) {
   const longest = table.header.map((h, i) => Math.max(...[h, ...table.rows.map((r) => r[i])].map((c) => inlineText(c?.tokens).length)));
   return (
     <div className="ds-table-frame">
-      <ScrollFade className="ds-table" role="region" aria-label={heading ? `${heading}: table, scrolls sideways` : "Table, scrolls sideways"} tabIndex={0}>
+      <ScrollFade className="ds-table" label={heading ? `${heading}: table, scrolls sideways` : "Table, scrolls sideways"}>
         <table>
           <thead>
             <tr>

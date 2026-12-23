@@ -1,25 +1,29 @@
 "use client";
 
-import { useEffect, useRef, type HTMLAttributes, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 /**
  * Marks a box that scrolls sideways with `data-more-start` / `data-more-end` while there is more on that side; the
  * `ds-fade` class (site.css) turns the marks into a soft edge. A child with `data-pinned` (a column that stays in view)
- * moves the start edge to its right side. Without JavaScript the box simply scrolls.
+ * moves the start edge to its inner side. Without JavaScript the box simply scrolls.
+ * Returns whether there is anything to scroll; true until it is measured, so the server's HTML assumes there is.
+ * The notes site has the same logic as a plain script (apps/notes-site/src/scripts/scroll-fade.ts): keep the two alike.
  */
-export function useScrollFade(ref: RefObject<HTMLElement | null>): void {
+export function useScrollFade(ref: RefObject<HTMLElement | null>): boolean {
+  const [scrolls, setScrolls] = useState(true);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const pinned = el.querySelector<HTMLElement>("[data-pinned]");
     const update = (): void => {
-      const left = el.scrollLeft;
-      const more = el.scrollWidth - el.clientWidth - left;
-      const from = pinned?.offsetWidth ?? 0;
-      el.style.setProperty("--fade-from", `${from}px`);
+      // distances from the start: scrollLeft runs below zero in a right-to-left box
+      const before = Math.abs(el.scrollLeft);
+      const room = el.scrollWidth - el.clientWidth;
+      el.style.setProperty("--fade-from", `${pinned?.offsetWidth ?? 0}px`);
       // a pixel of play: scrollLeft is fractional on zoomed pages, the widths are not
-      el.toggleAttribute("data-more-start", left > 1);
-      el.toggleAttribute("data-more-end", more > 1);
+      el.toggleAttribute("data-more-start", before > 1);
+      el.toggleAttribute("data-more-end", room - before > 1);
+      setScrolls(room > 1);
     };
     const ro = new ResizeObserver(update); // calls back once on observe, so this is the first update too
     ro.observe(el);
@@ -30,14 +34,18 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>): void {
       el.removeEventListener("scroll", update);
     };
   }, [ref]);
+  return scrolls;
 }
 
-/** A sideways scroller with soft edges; every prop goes to the scrolling element itself. */
-export function ScrollFade({ className = "", children, ...rest }: HTMLAttributes<HTMLDivElement> & { children: ReactNode }): React.ReactElement {
+/**
+ * A sideways scroller with soft edges. While it has something to scroll it is a keyboard stop and a region named
+ * `label`; when everything fits it is neither.
+ */
+export function ScrollFade({ className, label, children }: { className: string; label: string; children: ReactNode }): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
-  useScrollFade(ref);
+  const scrolls = useScrollFade(ref);
   return (
-    <div {...rest} ref={ref} className={`ds-fade ${className}`.trim()}>
+    <div ref={ref} className={`ds-fade ${className}`} {...(scrolls ? { role: "region", "aria-label": label, tabIndex: 0 } : null)}>
       {children}
     </div>
   );
