@@ -204,8 +204,9 @@
 .dl .docs .dprow:hover .dx,.dl .docs .dx:focus-visible{opacity:1;background:rgba(255,255,255,.18)}
 .dl .docs .dprow:hover .tag{opacity:0}
 @media (pointer:coarse){.dl .docs .dx{opacity:.8}.dl .docs .dprow .tag{opacity:0}}
-/* the basis: in a short window the shapes list keeps a share beside the text under the mark */
-.dl .msec{flex:1 1 84px;min-height:0;display:flex;flex-direction:column}
+/* the Shapes section and the text under the mark share what the rest of the sidebar leaves (sidebar-text.tsx) */
+.dl .sbsplit{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.dl .msec{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
 .dl .mlist{overflow:auto;flex:1;min-height:0;margin:0 -4px;padding:0 4px}
 .dl .sh .sl{display:flex;align-items:center;gap:7px}
 .dl .sh .clr{font-size:12px;font-weight:500;color:rgba(255,255,255,.75);padding:3px 9px;border-radius:9px}
@@ -581,16 +582,34 @@
 .dl button.mt-b:active:not(:disabled),.dl button.mt-cp:active:not(:disabled){transform:none}
 .dl .mt-bd p,.dl .mline-bx p{overflow-wrap:anywhere;transition:opacity .14s}
 .dl .swap .mt-bd p,.dl .swap .mline-bx p{opacity:0}
-/* the sidebar: above the links, as tall as its text up to 40% of the sidebar; a short window takes from it first */
-.dl .sbtext{flex:0 1 auto;display:flex;flex-direction:column;min-height:0;height:0;margin-top:-14px;overflow:hidden;opacity:0;visibility:hidden;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .2s,visibility 0s .3s}
-.dl .sbtext.on{height:min(calc(49px + var(--mt-h,0px)),calc(30px + 40%));margin-top:0;opacity:1;visibility:inherit;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .24s .06s,visibility 0s}
-.dl .sbtext .mt-hd{flex:none;height:24px;gap:6px;padding:0 0 0 6px;color:#fff;white-space:nowrap}
-.dl .sbtext .mt-hd>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.dl .sbtext .mt-cp{flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;color:#fff}
+/* the sidebar: the last section above the links; sidebar-text.tsx sets its height, the shapes list takes the rest */
+.dl .sbtext{flex:0 1 auto;display:flex;flex-direction:column;min-height:0;margin-top:0;overflow:hidden;opacity:0;visibility:hidden;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .2s,visibility 0s .3s}
+.dl .sbtext.on{margin-top:14px;opacity:1;visibility:inherit;transition:height .3s var(--ease),margin-top .3s var(--ease),opacity .24s .06s,visibility 0s}
+.dl .sbtext .mt-hd{flex:none;height:24px;gap:0;padding:0 0 0 6px;color:#fff;white-space:nowrap}
+/* the page number stays when the heading has to be cut */
+.dl .sbtext .mt-ttl{flex:1;min-width:0;display:flex;white-space:pre;margin-right:4px}
+.dl .sbtext .mt-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dl .sbtext .mt-page{flex:none}
+/* its place is kept while there is nothing to show more of, so Copy never moves */
+.dl .sbtext .mt-more{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:9px;color:#fff;transition:opacity .16s,background-color .14s,visibility 0s}
+.dl .sbtext .mt-more:hover{background:rgba(255,255,255,.16)}
+.dl .sbtext .mt-more.gone{opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
+.dl .sbtext .mt-more svg{width:14px;height:14px;transition:rotate .3s var(--ease)}
+.dl .sbtext .mt-more.up svg{rotate:180deg}
+.dl .sbtext .mt-cp{flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 7px;color:#fff}
 .dl .sbtext .mt-cp svg{width:14px;height:14px}
-.dl .sbtext .mt-bd{flex:1 1 0;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:9px 11px 10px;border-radius:11px;background:rgba(0,0,0,.24);color:#fff;font-size:12.5px;line-height:1.5;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.4) transparent}
+.dl .sbtext .mt-bd{flex:1 1 0;min-height:0;display:flex;flex-direction:column;border-radius:11px;background:rgba(0,0,0,.24);color:#fff;font-size:12.5px;line-height:1.5}
+/* it scrolls only when the text is cut: a scroll bar that came and went as the section grows would re-wrap the text */
+.dl .sbtext .mt-scroll{flex:1;min-height:0;overflow:hidden;overscroll-behavior:contain;padding:9px 11px 10px;border-radius:inherit;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.4) transparent}
+.dl .sbtext.cut .mt-scroll{overflow:hidden auto}
 /* the min width keeps the text from re-wrapping word by word while the sidebar closes */
 .dl .sbtext .mt-bd p{min-width:calc(var(--sbw,288px) - 72px);user-select:text;-webkit-user-select:text}
+/* where the list or the text goes on, a soft edge instead of a line cut in half; on the words, not on the panel */
+@property --mt-fade-top{syntax:"<length>";inherits:false;initial-value:0px}
+@property --mt-fade-bottom{syntax:"<length>";inherits:false;initial-value:0px}
+.dl :is(.mlist,.mt-scroll){-webkit-mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);mask-image:linear-gradient(#0000,#000 var(--mt-fade-top),#000 calc(100% - var(--mt-fade-bottom)),#0000);transition:--mt-fade-top .2s,--mt-fade-bottom .2s}
+.dl :is(.mlist,.mt-scroll)[data-above]{--mt-fade-top:14px}
+.dl :is(.mlist,.mt-scroll)[data-below]{--mt-fade-bottom:14px}
 @media (max-width:900px){.dl .sbtext{display:none}}
 /* the floating line: bottom centre, clear of the tools dock and the status chip; it opens upwards */
 .dl .mline{position:absolute;z-index:8;top:0;bottom:14px;left:0;right:0;width:min(400px,calc(100% - 164px));margin:0 auto;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none}

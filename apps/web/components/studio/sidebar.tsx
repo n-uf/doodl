@@ -2,9 +2,9 @@
 
 import { memo, useEffect, useMemo } from "react";
 import { Icon, Logo } from "./icons";
-import { SidebarText } from "./mark-text-views";
 import { ShapesExplorer } from "./shapes-explorer";
 import { SidebarGrip } from "./sidebar-grip";
+import { SidebarSplit } from "./sidebar-text";
 import { SPACES, type PanelTab, type StudioApi } from "./types";
 import type { MarkText } from "./use-mark-text";
 
@@ -231,28 +231,30 @@ export function Sidebar({ api, mark, markOn }: { api: StudioApi; mark: MarkText;
         )}
       </div>
 
-      <div className="msec">
-        <div className="sh">
-          <span className="sl">
-            Shapes <b id="count">{api.count}</b>
-          </span>
-          <button
-            type="button"
-            className="clr"
-            id="clearT"
-            title="Clear all shapes on this document"
-            disabled={api.count === 0}
-            onClick={api.clear}
-          >
-            Clear
-          </button>
+      <SidebarSplit mark={mark} on={markOn} selected={api.selected?.shape.id ?? null}>
+        <div className="msec">
+          <div className="sh">
+            <span className="sl">
+              Shapes <b id="count">{api.count}</b>
+            </span>
+            <button
+              type="button"
+              className="clr"
+              id="clearT"
+              title="Clear all shapes on this document"
+              disabled={api.count === 0}
+              onClick={api.clear}
+            >
+              Clear
+            </button>
+          </div>
+          <div className="mlist" id="mlist">
+            <div className="mlist-in">
+              <ShapesExplorer api={api} />
+            </div>
+          </div>
         </div>
-        <div className="mlist" id="mlist">
-          <ShapesExplorer api={api} />
-        </div>
-      </div>
-
-      <SidebarText mark={mark} on={markOn} />
+      </SidebarSplit>
 
       <nav className="sblinks" aria-label="doodl links">
         <a href="/docs">Docs</a>

@@ -175,24 +175,35 @@ export function useExpand(
     return () => clearTimeout(t);
   }, [up]);
 
+  useEscape(up, () => {
+    // focus in the text that is about to close goes to the button that opened it
+    const controlled = button.current?.getAttribute("aria-controls");
+    if (controlled && document.getElementById(controlled)?.contains(document.activeElement)) button.current?.focus({ preventScroll: true });
+    setOpen(false);
+  });
+
+  return { up, moving, toggle: () => setOpen((o) => !o) };
+}
+
+/** While `active`, Escape runs `close` and nothing else (the mark stays selected). */
+export function useEscape(active: boolean, close: () => void): void {
+  const latest = useRef(close);
   useEffect(() => {
-    if (!up) return;
+    latest.current = close;
+  });
+  useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // something opened above the text takes Escape first
       if (document.querySelector("#pal, #studio.dr, #studio .panel.on, #studio .modalw:not([hidden])")) return;
       e.preventDefault();
       e.stopPropagation();
-      // focus in the text that is about to close goes to the button that opened it
-      const controlled = button.current?.getAttribute("aria-controls");
-      if (controlled && document.getElementById(controlled)?.contains(document.activeElement)) button.current?.focus({ preventScroll: true });
-      setOpen(false);
+      latest.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [up, button]);
-
-  return { up, moving, toggle: () => setOpen((o) => !o) };
+  }, [active]);
 }
 
 /** The height of an element, kept up to date. Set the returned ref on it. */

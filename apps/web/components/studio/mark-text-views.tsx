@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The places that show the text under the mark: a section of the open sidebar, a line that floats at the bottom of the
- * document where there is no sidebar, and on a phone a row of the bottom panel. One of them shows at a time.
+ * The text under the mark where there is no open sidebar: a line that floats at the bottom of the document, and on a
+ * phone a row of the bottom panel. The sidebar's section is in sidebar-text.tsx. One place shows at a time.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
@@ -11,7 +11,7 @@ import { phoneRows, wordsLabel } from "./mark-text";
 import type { StudioApi } from "./types";
 import { useExpand, useHeight, type MarkText } from "./use-mark-text";
 
-const TITLE = "Text under the mark";
+export const TITLE = "Text under the mark";
 /** The height the phone panel's text line adds (studio.css `.mrow.on`). */
 const ROW_H = 39;
 /** The floating line closed (studio.css `.mline-bar`) and the padding of its text. */
@@ -20,9 +20,9 @@ const LINE_PAD = 20;
 /** The most of the document area the opened line takes (studio.css). */
 const LINE_MAX = 0.45;
 
-const cx = (...names: (string | false)[]) => names.filter(Boolean).join(" ");
+export const cx = (...names: (string | false)[]) => names.filter(Boolean).join(" ");
 
-function CopyButton({ mark, className, labelled }: { mark: MarkText; className: string; labelled?: boolean }) {
+export function CopyButton({ mark, className, labelled }: { mark: MarkText; className: string; labelled?: boolean }) {
   return (
     <button type="button" className={cx("mt-cp", className, mark.copied && "done")} aria-label="Copy the text" title="Copy the text" onClick={mark.copy}>
       <span className="mt-stack">
@@ -53,35 +53,6 @@ function useLift(from: RefObject<HTMLElement | null>, lift: () => number, deps: 
       root.style.removeProperty("--mt-lift");
     };
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
-}
-
-/** The section above the sidebar's links: the heading with Copy, and the whole text. */
-export function SidebarText({ mark, on }: { mark: MarkText; on: boolean }) {
-  const [measure, height] = useHeight();
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (body.current) body.current.scrollTop = 0;
-  }, [mark.text]);
-  return (
-    <section
-      className={cx("sbtext", on && "on", mark.swapping && "swap")}
-      id="sbtext"
-      aria-label={TITLE}
-      inert={!on}
-      style={{ "--mt-h": `${height}px` } as CSSProperties}
-    >
-      <div className="sh mt-hd">
-        <span>
-          {TITLE}
-          {mark.page !== undefined && ` · page ${mark.page}`}
-        </span>
-        <CopyButton mark={mark} className="clr" labelled />
-      </div>
-      <div className="mt-bd" ref={body}>
-        <p ref={measure}>{mark.text}</p>
-      </div>
-    </section>
-  );
 }
 
 /** One line at the bottom of the document, which opens upwards to the whole text. */
