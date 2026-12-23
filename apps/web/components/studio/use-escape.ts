@@ -25,7 +25,7 @@ interface Waiting extends EscapeOptions {
 const open: Waiting[] = [];
 
 /** A field one writes in. (A slider or a checkbox has no use for Escape.) */
-const isWriting = (el: Element | null) =>
+export const isWriting = (el: Element | null): boolean =>
   isEditableKeyboardTarget(el) && !/^(range|checkbox|radio|button|submit|reset|color|file)$/.test((el as HTMLInputElement).type ?? "");
 
 /** Whose this press is; none: it stays with what the visitor has in hand. */
