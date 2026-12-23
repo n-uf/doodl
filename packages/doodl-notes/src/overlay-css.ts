@@ -212,20 +212,18 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
 .dock .quiet{color:var(--doodl-notes-fg)}
 .dock .idle button,.dock .undo,.dock .redo{width:36px;padding:0}
-.dock .show-text[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .dock .copy{height:34px;gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .copy:hover{background:color-mix(in srgb,var(--doodl-notes-ai-bg) 85%,var(--doodl-notes-ai-fg))}
 .count{position:absolute;right:1px;bottom:1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--doodl-notes-fg);color:var(--doodl-notes-bg);font:700 10px/15px system-ui,sans-serif;text-align:center}
 .warn{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--doodl-notes-warn);box-shadow:0 0 0 2px var(--doodl-notes-bg)}
 .dock .tool{width:36px;padding:0;background:transparent;color:var(--doodl-notes-fg)}
 .dock .tool:hover{background:rgba(128,128,128,.16)}
-.dock .tool[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
+.dock :is(.tool,.show-text)[aria-pressed="true"],.dock .addon.on{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .dock :disabled,.dock [aria-disabled="true"]{opacity:.5;cursor:default}
-.dock [aria-disabled="true"],.dock [aria-disabled="true"]:hover{color:var(--doodl-notes-fg);background:transparent}
+.dock .quiet[aria-disabled="true"]{color:var(--doodl-notes-fg);background:none}
 @media (prefers-reduced-motion:no-preference){.dock button{transition:opacity .15s}}
 .dock .addon{padding:0 10px 0 8px;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .addon.bare{width:36px;padding:0}
-.dock .addon.on{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .discs{display:flex}
 .disc{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:#fff;box-shadow:0 0 0 2px var(--doodl-notes-bg);font:600 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;font-style:normal}
 .discs .disc+.disc{margin-left:-2px}
