@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "./icons";
 import type { StudioApi } from "./types";
-import { useEscape } from "./use-mark-text";
+import { useEscape } from "./use-escape";
 
 /** A step to the page before or after the current one. */
 function PageStep({ api: { pdf }, delta }: { api: StudioApi; delta: -1 | 1 }) {
@@ -124,7 +124,7 @@ export function PdfRail({ api }: { api: StudioApi }) {
     if (strip.current?.contains(document.activeElement)) more.current?.focus({ preventScroll: true });
     setOpen(false);
   };
-  useEscape(open, close);
+  useEscape(open, close, { place: () => strip.current });
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -206,10 +206,16 @@ export function FindBar({ api }: { api: StudioApi }) {
     }
   }, []);
 
-  const close = () => {
-    api.setFindOpen(false);
-    find.clear();
-  };
+  // it stays open while one works in the document: Escape is for it only while the focus is in it
+  const bar = useRef<HTMLDivElement>(null);
+  useEscape(
+    true,
+    () => {
+      api.setFindOpen(false);
+      find.clear();
+    },
+    { place: () => bar.current, focusedOnly: true },
+  );
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
@@ -217,9 +223,6 @@ export function FindBar({ api }: { api: StudioApi }) {
       e.preventDefault();
       if (e.shiftKey) find.prev();
       else find.next();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      close();
     }
   };
 
@@ -231,7 +234,7 @@ export function FindBar({ api }: { api: StudioApi }) {
       : "0/0";
 
   return (
-    <div className="fb">
+    <div className="fb" ref={bar}>
       <button
         type="button"
         className="aa"
