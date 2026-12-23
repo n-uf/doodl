@@ -15,16 +15,16 @@ export interface Cue {
 
 export const ASKED: Cue = { at: 0, line: "home", hold: 6000 };
 
-/** The lines of a moment; they replace what was still to come. `gestured`: the first gesture has been made before. */
+/**
+ * The lines of a moment; they replace what was still to come. `gestured`: the first gesture of this page load has been
+ * made before. By itself the island says who it is once, after that gesture; from then on it is quiet until it is asked.
+ */
 export function cuesFor(moment: Moment, gestured: boolean): Cue[] {
-  if (moment === "gesture") {
-    return gestured
-      ? []
-      : [
-          { at: 350, line: "nice", hold: 1300 },
-          { at: 2100, line: "home" },
-        ];
-  }
-  if (gestured) return [{ at: moment === "open" ? 880 : 0, line: "home" }];
-  return moment === "open" ? [{ at: 880, line: "hello", hold: 3400 }] : [ASKED];
+  if (moment === "ask") return [ASKED];
+  if (gestured) return [];
+  if (moment === "open") return [{ at: 880, line: "hello", hold: 3400 }];
+  return [
+    { at: 350, line: "nice", hold: 1300 },
+    { at: 2100, line: "home" },
+  ];
 }
