@@ -31,6 +31,18 @@ export function afterDelete(order: readonly string[], deleted: string, alive: (i
   return order.slice(at + 1).find(left) ?? order.slice(0, at).reverse().find(left) ?? null;
 }
 
+/** The space kept between the document's end and what covers the desk's bottom. */
+const END_GAP = 16;
+
+/**
+ * The room the document needs at its end, so that it can be scrolled clear of what covers the desk's bottom: a panel
+ * or a line that starts at `coverTop`, over a desk that ends at `deskBottom`. None when nothing of the desk is covered.
+ */
+export function endRoom(deskBottom: number, coverTop: number): number {
+  const covered = deskBottom - coverTop;
+  return covered > 0 ? Math.ceil(covered + END_GAP) : 0;
+}
+
 /**
  * How far to scroll (along one axis) so that `from`-`to` lies inside `viewFrom`-`viewTo`: nothing when it does, else the
  * least that gets it there. Something longer than the view shows its start.
