@@ -7,6 +7,7 @@
   container: ds-lazy / inline-size;
   display: block;
   width: 100%;
+  --mute: var(--ds-soft, #6b6671); /* the page's quiet text colour: the studio's --mute is under 4.5:1 on this ground */
 }
 .ds-lazy-box {
   position: relative;
