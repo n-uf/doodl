@@ -8,16 +8,19 @@ export interface SmallPhoneWords {
 }
 
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const LINES =
+  `<i></i><i></i><i></i>` +
+  `<svg viewBox="0 0 40 30" fill="none"><path d="M4 20c5-14 9-16 12-10s-1 13 4 13 6-12 10-11 2 6 7 6" pathLength="1"/></svg>`;
 
 /**
  * What goes inside the site's `<a class="pp-small">` (or button). All of it is a picture: the control's name is the
- * site's `aria-label`. Its height is `--pp-h` (small.css).
+ * site's `aria-label`. Its height is `--pp-h` (small.css). `page` is the HTML of the page on its little screen, 44 x 52 at
+ * that height of 114; without it there are lines of text and a stroke being drawn.
  */
-export function smallPhoneHtml(words: SmallPhoneWords): string {
+export function smallPhoneHtml(words: SmallPhoneWords, page = LINES): string {
   return (
     `<span class="pp-mini" aria-hidden="true"><span class="pp-ghost"></span><span class="pp-body"><span class="pp-cut"></span>` +
-    `<span class="pp-time">${text(words.time)}</span><span class="pp-page"><i></i><i></i><i></i>` +
-    `<svg viewBox="0 0 40 30" fill="none"><path d="M4 20c5-14 9-16 12-10s-1 13 4 13 6-12 10-11 2 6 7 6" pathLength="1"/></svg></span>` +
+    `<span class="pp-time">${text(words.time)}</span><span class="pp-page">${page}</span>` +
     `<span class="pp-foot"></span></span></span>` +
     `<span class="pp-bubble" aria-hidden="true"><i>${text(words.bubble)}</i><i>${text(words.bubbleOut)}</i></span>`
   );
