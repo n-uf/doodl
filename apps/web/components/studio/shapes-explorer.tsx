@@ -18,7 +18,7 @@ import type { ShapeEntry, StudioApi } from "./types";
 
 const NO_TEXT: ExtractedText = { content: "", source: "none" } as ExtractedText;
 
-const GROUP_ICONS: Record<string, IconName> = {
+export const GROUP_ICONS: Record<string, IconName> = {
   "text-highlight": "marker",
   text: "text",
   rect: "rect",

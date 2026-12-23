@@ -33,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useStudio } from "@/components/providers";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
 import { DEFAULT_SAMPLE, SAMPLE_PDFS } from "./samples";
+import { leastScroll } from "./mark-nav";
 import { mergePrefs, readShowText } from "./mark-text";
 import { PHONE_QUERY, useMediaQuery } from "./use-media-query";
 import {
@@ -718,11 +719,12 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     [ctrlOf, refreshSelection],
   );
   const select = useCallback(
-    (id: string) => {
+    /** `still`: the caller scrolls to the shape itself, so the page is not scrolled to here. */
+    (id: string, still = false) => {
       const e = entryOf(id);
       if (!e) return;
       if (e.page !== undefined && view === "single" && e.page !== page) setPageState(e.page);
-      else if (e.page !== undefined && view === "scroll") scrollToPage(e.page);
+      else if (e.page !== undefined && view === "scroll" && !still) scrollToPage(e.page);
       trySelect(id, e.page);
     },
     [entryOf, view, page, scrollToPage, trySelect],
@@ -782,7 +784,8 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
   useEffect(() => {
     latest.current = { entries, view, page, scale };
   });
-  const computeFlashFor = useCallback((id: string | null): FlashRect | null => {
+  /** `placeholder`: a PDF page that is not drawn yet is measured by the box kept for it. */
+  const computeFlashFor = useCallback((id: string | null, placeholder = false): FlashRect | null => {
     const card = cardRef.current;
     if (!id || !card) return null;
     const { entries: es, view: v, page: pg, scale: sc } = latest.current;
@@ -794,6 +797,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     else {
       if (v === "single" && e.page !== pg) return null;
       origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${e.page}"] .react-pdf__Page`);
+      if (!origin && placeholder) origin = card.querySelector<HTMLElement>(`.pcont[data-pn="${e.page}"]`);
       z = sc;
     }
     if (!origin) return null;
@@ -817,30 +821,51 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     if (flashTimer.current) clearTimeout(flashTimer.current);
     setFlashId(id);
   }, []);
+  /**
+   * Scroll the shape into view: to the middle of the desk, or, when something covers the desk's bottom (`above` says
+   * where it starts, in the window), the least that shows the shape above it.
+   */
+  const reveal = useCallback(
+    function show(id: string, above?: () => number, tries = 0) {
+      const desk = deskRef.current;
+      const card = cardRef.current;
+      if (!desk || !card) return;
+      const r = computeFlashFor(id, above !== undefined);
+      if (!r) {
+        if (tries < 15) setTimeout(() => show(id, above, tries + 1), 100);
+        return;
+      }
+      const dr = desk.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      if (!above) {
+        const cy = r.y + r.h / 2 - (dr.top - cr.top) + desk.scrollTop;
+        desk.scrollTo({ top: Math.max(0, cy - dr.height / 2), behavior: "smooth" });
+        return;
+      }
+      const gap = 8;
+      // the PDF bar floats over the desk's top
+      const bar = card.querySelector<HTMLElement>(".pdfbar");
+      const head = bar && bar.offsetParent !== null ? Math.max(dr.top, bar.getBoundingClientRect().bottom) : dr.top;
+      desk.scrollBy({
+        top: leastScroll(cr.top + r.y, cr.top + r.y + r.h, head + gap, Math.min(dr.bottom, above()) - gap),
+        left: leastScroll(cr.left + r.x, cr.left + r.x + r.w, dr.left + gap, dr.right - gap),
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+    },
+    [computeFlashFor],
+  );
   const locate = useCallback(
-    (id: string) => {
+    (id: string, above?: () => number) => {
       const e = entryOf(id);
       if (!e) return;
-      select(id);
+      select(id, above !== undefined);
       setFlashId(id);
-      const go = (tries: number) => {
-        const desk = deskRef.current;
-        const card = cardRef.current;
-        if (!desk || !card) return;
-        const r = computeFlashFor(id);
-        if (!r && tries < 15) return void setTimeout(() => go(tries + 1), 100);
-        if (r) {
-          const dr = desk.getBoundingClientRect();
-          const cr = card.getBoundingClientRect();
-          const cy = r.y + r.h / 2 - (dr.top - cr.top) + desk.scrollTop;
-          desk.scrollTo({ top: Math.max(0, cy - dr.height / 2), behavior: "smooth" });
-        }
-      };
-      setTimeout(() => go(0), 60);
+      // with a panel over the desk, its new text and height have to be there first
+      setTimeout(() => reveal(id, above), above ? 240 : 60);
       if (flashTimer.current) clearTimeout(flashTimer.current);
       flashTimer.current = setTimeout(() => setFlashId(null), 1800);
     },
-    [entryOf, select, computeFlashFor],
+    [entryOf, select, reveal],
   );
 
   // ── marker FX ───────────────────────────────────────────────────────────
@@ -1178,6 +1203,7 @@ export function useStudioController(): { api: StudioApi; internal: StudioInterna
     shapeLabel: (s) => SHAPE_LABELS[s.type] ?? s.type,
     select,
     locate,
+    reveal,
     remove,
     deleteSelected,
     clear,

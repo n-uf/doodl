@@ -715,18 +715,48 @@
 .dl .mtx{display:flex;align-items:center;height:36px;border-radius:20px 20px 12px 12px;background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px rgba(40,16,56,.06);transition:border-radius .2s}
 .dl[data-theme=dark] .mtx{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
 .dl .mrow.up .mtx{border-radius:12px}
-.dl .mopen{flex:1;min-width:0;height:36px;display:flex;align-items:center;padding:0 0 0 14px;border-radius:inherit;font-size:14px;text-align:left}
-.dl .mopen .ln{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
-.dl .mopen .ln>span{grid-area:1/1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:opacity .16s}
-.dl .mopen .n{opacity:0;color:var(--soft2);font-variant-numeric:tabular-nums}
-.dl .mrow.up .mopen .n{opacity:1}
-.dl .mrow:is(.up,.swap) .mopen .t1,.dl .mfull.swap p{opacity:0}
-.dl .mopen .cv{flex:none;width:36px;display:grid;place-items:center;color:var(--tint)}
-.dl .mopen .cv svg{width:17px;height:17px;transition:rotate .32s var(--ease)}
-.dl .mrow.up .cv svg{rotate:180deg}
+/* two layers in one place, crossfading: closed the text itself, opened the way through the marks */
+.dl .mln{position:relative;flex:1;min-width:0;height:36px}
+.dl .mopen{position:absolute;inset:0;width:100%;padding:0 0 0 14px;border-radius:inherit;font-size:14px;text-align:left;transition:opacity .16s,visibility 0s}
+.dl .mopen .t1{display:block;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:opacity .16s}
+.dl .mrow.swap .mopen .t1,.dl .mfull.swap p{opacity:0}
+.dl .mnav{position:absolute;inset:0;display:flex;align-items:center;opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
+.dl .mrow.up .mopen{opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
+.dl .mrow.up .mnav{opacity:1;visibility:visible;transition:opacity .2s .08s,visibility 0s}
+.dl .mcnt{flex:none;text-align:center;font-size:13.5px;font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dl .mls{margin-left:4px}
+.dl .mls.on{background:color-mix(in srgb,var(--pick) 16%,transparent);color:var(--pick)}
+.dl[data-theme=dark] .mls.on{background:color-mix(in srgb,var(--pick) 45%,transparent);color:#fff}
+/* the word count gives way first: an item that does not fit goes to a second line, which is cut off */
+.dl .mwc{flex:1;min-width:0;height:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;overflow:hidden;padding-right:4px;font-size:13px;line-height:18px;color:var(--soft2);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .14s}
+.dl .mwc i{width:0;height:18px}
+.dl .mrow.lst .mwc{opacity:0}
+.dl .mtgl{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
+.dl .mtgl svg{width:17px;height:17px;transition:rotate .32s var(--ease)}
+.dl .mrow.up .mtgl svg{rotate:180deg}
 .dl .mcp{position:relative;flex:none;width:40px;height:36px;display:grid;place-items:center;border-radius:12px;color:var(--tint)}
 .dl .mcp::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--line2)}
+.dl .mcp:disabled{opacity:.3;cursor:default}
 .dl .mcp svg{width:18px;height:18px}
+/* the list of all marks, in the place of the text */
+.dl .mpanes{display:grid;grid-template-columns:minmax(0,1fr)}
+.dl .mpane{grid-area:1/1;align-self:start;min-width:0;transition:opacity .2s .08s,visibility 0s}
+.dl .mpane.off{opacity:0;visibility:hidden;transition:opacity .14s,visibility 0s .14s}
+.dl .mall{list-style:none;padding:5px 0 10px}
+.dl .mrw{display:flex;align-items:center;gap:10px;width:100%;height:42px;padding:0 12px;border-radius:13px;font-size:14px;text-align:left}
+.dl .mrw .k{flex:none;min-width:20px;text-align:right;font-size:12.5px;color:var(--soft2);font-variant-numeric:tabular-nums}
+.dl .mrw svg{flex:none;width:19px;height:19px;color:var(--tint)}
+.dl .mrw .x{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl .mrw .x.no{color:var(--soft2)}
+.dl .mrw .pg{flex:none;font-size:12px;color:var(--soft2);font-variant-numeric:tabular-nums}
+.dl .mrw[aria-current=true]{background:color-mix(in srgb,var(--pick) 15%,transparent)}
+.dl .mrw[aria-current=true] .k{color:var(--pick);font-weight:650}
+.dl[data-theme=dark] .mrw[aria-current=true] .k{color:#fff}
+.dl .mfull p.no{color:var(--soft2)}
+/* open, the page scrolls far enough to lift its end above the panel; the room is the most the panel can cover, so it
+   does not change while the panel does, and leaves smoothly */
+.dl .stage,.dl .stage:has(#pdf:not([hidden])){transition:padding-bottom .34s var(--ease),min-height .34s var(--ease)}
+.dl[data-mt-open] .stage,.dl[data-mt-open] .stage:has(#pdf:not([hidden])){padding-bottom:calc(63px + 40vh);padding-bottom:calc(63px + 40dvh);min-height:calc(100% + 39px + 40dvh);transition:none}
 /* the opened text: at most 40% of the window, then it scrolls */
 .dl .mfull{height:0;overflow:hidden;opacity:0;visibility:hidden;transition:height .34s var(--ease),opacity .18s,visibility 0s .34s}
 .dl .mfull.up{opacity:1;visibility:visible;transition:height .34s var(--ease),opacity .24s .08s,visibility 0s}
