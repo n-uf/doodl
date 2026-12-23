@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolvePhoneGeometry } from "@n-uf/phone-sim";
 import { CASE, GAP, PAD, PHONES, TEASER, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type TeaserParts, type Turn } from "./geometry";
 
 const settings = { w: 240, h: 167 };
@@ -196,16 +197,40 @@ describe("the flight", () => {
 });
 
 describe("the island", () => {
-  it("lies on the cutout, and grows inside the frame", () => {
-    expect(islandBox("iphone", "portrait", false)).toEqual({ x: 134, y: 12, w: 122, h: 36, radius: 18 });
-    expect(islandBox("iphone", "landscape", false)).toMatchObject({ x: 12, w: 36, h: 122 });
-    for (const m of PHONES)
-      for (const t of TURNS) {
-        const b = islandBox(m, t, true);
-        const size = phoneSize(m, t);
-        expect(b.x * 2 + b.w).toBeCloseTo(size.w);
-        expect(b.x).toBeGreaterThan(0);
-        expect(b.y + b.h).toBeLessThan(size.h);
-      }
+  it("lies on the cutout", () => {
+    expect(islandBox("iphone", "portrait", null)).toEqual({ x: 134, y: 12, w: 122, h: 36, radius: 18 });
+    expect(islandBox("iphone", "landscape", null)).toMatchObject({ x: 12, w: 36, h: 122 });
+  });
+
+  it("grows at the top of an upright phone, the same for every line", () => {
+    for (const m of PHONES) {
+      const b = islandBox(m, "portrait", 240);
+      const size = phoneSize(m, "portrait");
+      expect(b.x * 2 + b.w).toBeCloseTo(size.w);
+      expect(b.x).toBeGreaterThan(0);
+      expect(b.y + b.h).toBeLessThan(size.h);
+      expect(islandBox(m, "portrait", 40)).toEqual(b);
+    }
+  });
+
+  it.each(PHONES)("grows along the short edge of a lying %s, over its cutout, and never over the page", (model) => {
+    const g = resolvePhoneGeometry(model, { orientation: "landscape" });
+    const rest = islandBox(model, "landscape", null);
+    const middle = (b: Box) => b.y + b.h / 2;
+    for (const words of [0, 50, 160, 240, 900]) {
+      const b = islandBox(model, "landscape", words);
+      expect(middle(b)).toBeCloseTo(middle(rest));
+      expect(b.h).toBeGreaterThan(rest.h);
+      expect(b.h).toBeLessThanOrEqual(g.height - 2 * g.cornerRadius);
+      if (words < 280) expect(b.h).toBeGreaterThanOrEqual(words + 30);
+      expect(b.w - rest.w).toBeLessThanOrEqual(6);
+      // the cutout stays covered; the page starts at the safe area
+      expect(b.x).toBeGreaterThan(g.bezelWidth);
+      expect(b.x).toBeLessThanOrEqual(rest.x);
+      expect(b.x + b.w).toBeGreaterThanOrEqual(rest.x + rest.w);
+      expect(b.x + b.w).toBeLessThan(g.bezelWidth + g.safeArea.left);
+      expect(b.radius).toBe(b.w / 2);
+    }
+    expect(islandBox(model, "landscape", 50).h).toBeLessThan(islandBox(model, "landscape", 240).h);
   });
 });
