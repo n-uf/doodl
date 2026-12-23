@@ -116,6 +116,49 @@ export async function markPdfWords(page) {
   return true;
 }
 
+/**
+ * The mouse in the phone that is out, in the framed page's own px: `drag` through some points, at rest for `rest` ms before
+ * it lets go (less leaves a fling), and `tap`. It works in every engine.
+ */
+export async function framedFinger(page) {
+  const element = page.locator(".pp-frame");
+  const frame = await (await element.elementHandle()).contentFrame();
+  const at = await element.boundingBox();
+  const scale = at.width / (await frame.evaluate(() => innerWidth));
+  /** A point of the framed page, on the screen. */
+  const point = (x, y) => [at.x + x * scale, at.y + y * scale];
+  const path = async (points, steps = 12) => {
+    await page.mouse.move(...point(...points[0]));
+    await page.mouse.down();
+    for (let p = 1; p < points.length; p++) {
+      const [[x0, y0], [x1, y1]] = [points[p - 1], points[p]];
+      for (let i = 1; i <= steps; i++) {
+        await page.mouse.move(...point(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps));
+        await page.waitForTimeout(12);
+      }
+    }
+  };
+  return {
+    frame,
+    at,
+    point,
+    /** The same without letting go. */
+    press: path,
+    async drag(points, rest = 250) {
+      await path(points);
+      if (rest) await page.waitForTimeout(rest);
+      await page.mouse.up();
+    },
+    async tap(x, y) {
+      await page.mouse.move(...point(x, y));
+      await page.mouse.down();
+      await page.waitForTimeout(30);
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    },
+  };
+}
+
 /** Touch input through the DevTools protocol (Chromium only). */
 export async function touchInput(context, page) {
   const cdp = await context.newCDPSession(page);

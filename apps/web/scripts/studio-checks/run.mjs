@@ -10,9 +10,10 @@
 // Prints a PASS or FAIL line per assertion, how long each check took and a summary to stdout, exits 1 on any FAIL and 2
 // on a wrong command line. Every picture goes to the output folder; with --failed-only a few of the failed checks do, and none when all passed
 // (pictures.mjs). It uses Playwright's own headless Chromium (PLAYWRIGHT_BROWSERS_PATH where set); DOODL_CHROMIUM names
-// another browser to use. scripts/nuf-studio.sh starts the server and runs it.
+// another browser to use. DOODL_ENGINE=webkit or firefox runs in that engine of Playwright's instead: `tools` is written for
+// all three, the others count on Chromium. scripts/nuf-studio.sh starts the server and runs it.
 
-import { chromium } from "playwright-core";
+import * as playwright from "playwright-core";
 import landscape from "./landscape.mjs";
 import { reporter } from "./lib.mjs";
 import markText from "./mark-text.mjs";
@@ -21,8 +22,10 @@ import phone from "./phone.mjs";
 import { album } from "./pictures.mjs";
 import saved from "./saved.mjs";
 import split from "./split.mjs";
+import tools from "./tools.mjs";
 
-const CHECKS = { "mark-text": markText, split, nav, phone, landscape, saved };
+const CHECKS = { "mark-text": markText, split, nav, phone, tools, landscape, saved };
+const ENGINES = ["chromium", "webkit", "firefox"];
 
 const refuse = (why) => {
   console.error(why);
@@ -41,8 +44,10 @@ if (!url || !out || (flag && !failedOnly)) refuse("usage: run.mjs [--failed-only
 /** "3 min 12 s" */
 const lasted = (ms) => `${Math.floor(ms / 60_000)} min ${Math.floor((ms % 60_000) / 1000)} s`;
 
-const browser = await chromium.launch(
-  process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {},
+const engine = process.env.DOODL_ENGINE || "chromium";
+if (!ENGINES.includes(engine)) refuse(`DOODL_ENGINE is one of ${ENGINES.join(", ")}, not ${engine}`);
+const browser = await playwright[engine].launch(
+  engine === "chromium" && process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {},
 );
 const { ok, failed, summary } = reporter();
 const pictures = album(out, { failedOnly, failed });

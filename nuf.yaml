@@ -24,8 +24,8 @@
 #     React 18 and 19, Next and script tags (packages/doodl-notes-live/scripts/try-packed.mjs). It installs those projects from
 #     npmjs.org. Not part of CI: run it before a release that changes what is packed.
 #   - `studio-1`, `studio-2`: the web app's build, then the studio's layout checks against `next start`
-#     (scripts/nuf-studio.sh), which can run side by side: the second has `landscape`, the longest check, and the first
-#     all others. A new check has to be named in one of them. Each prints how long its checks took: move one over before
+#     (scripts/nuf-studio.sh), which can run side by side: the second has `landscape`, the longest check, and `tools`,
+#     the first all others. A new check has to be named in one of them. Each prints how long its checks took: move one over before
 #     a step comes near its 10 minutes. Not part of CI.
 # The timing tests ("perf: ", perf.yml) are not here: they flake on shared machines.
 # In each set the step timeouts add up to 19 minutes or less.
@@ -146,4 +146,4 @@ checks:
     - install
     - build-packages
     - web-build
-    - { name: studio-layout-2, run: [sh, scripts/nuf-studio.sh, landscape], timeout: 10m, proving: true }
+    - { name: studio-layout-2, run: [sh, scripts/nuf-studio.sh, landscape, tools], timeout: 10m, proving: true }
