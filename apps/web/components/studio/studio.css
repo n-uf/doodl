@@ -5,6 +5,15 @@
  * as the prototype loads them. System UI stack only, no webfonts, no external URLs.
  */
 
+/* What a phone's notch, corners and home bar take of the window, read in this one place (the pages with the studio reach
+   under them: viewport-fit=cover in home-studio.tsx), and the space kept at each edge. The registered type makes them
+   plain px for a script too (safe-area.ts). */
+@property --safe-t{syntax:"<length>";inherits:true;initial-value:0px}
+@property --safe-r{syntax:"<length>";inherits:true;initial-value:0px}
+@property --safe-b{syntax:"<length>";inherits:true;initial-value:0px}
+@property --safe-l{syntax:"<length>";inherits:true;initial-value:0px}
+.dl{--safe-t:env(safe-area-inset-top,0px);--safe-r:env(safe-area-inset-right,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--edge-t:max(8px,var(--safe-t));--edge-r:max(8px,var(--safe-r));--edge-b:max(8px,var(--safe-b));--edge-l:max(8px,var(--safe-l))}
+
 /* ===================== base (common.css) ===================== */
 .dl{--ui:ui-sans-serif,-apple-system,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif;--head:var(--ui);--doc-font:var(--ui);--mono:ui-monospace,"JetBrains Mono",Menlo,monospace;--acc:#fff;font:13.5px/1.4 var(--ui);color:#fff;background:var(--g0);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 .dl *{box-sizing:border-box;margin:0}
@@ -111,7 +120,7 @@
 .dl .fxh b{font-size:12px;font-weight:600}
 .dl .fxh button{font-size:12px;color:var(--mute);padding:4px 8px;border-radius:6px}
 .dl .fxh button:hover{color:var(--ink);background:var(--hover)}
-.dl .modalw{position:fixed;inset:0;z-index:150;display:grid;place-items:center;background:rgba(10,8,16,.42);padding:16px}
+.dl .modalw{position:fixed;inset:0;z-index:150;display:grid;place-items:center;background:rgba(10,8,16,.42);padding:calc(var(--edge-t) + 8px) calc(var(--edge-r) + 8px) calc(var(--edge-b) + 8px) calc(var(--edge-l) + 8px)}
 .dl .modalw[hidden]{display:none}
 .dl .modal{width:min(380px,100%);padding:20px;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.35)}
 .dl .modal h4{font-size:15px;margin-bottom:12px}
@@ -337,15 +346,15 @@
   .dl.app{grid-template-columns:minmax(0,1fr)}
   /* the drawer is a floating panel on the same 8px inset as the card behind it, rounded on every corner, so the two
      rounded shapes never meet in a seam */
-  .dl .sb{position:absolute;left:8px;top:max(8px,env(safe-area-inset-top));bottom:max(8px,env(safe-area-inset-bottom));width:min(310px,calc(88% - 8px));z-index:30;background:linear-gradient(rgba(30,16,40,.5),rgba(30,16,40,.62));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(calc(-100% - 24px));transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 1px rgba(255,255,255,.16),0 18px 50px rgba(20,8,30,.34);border-radius:20px;padding-top:12px}
+  .dl .sb{position:absolute;left:var(--edge-l);top:var(--edge-t);bottom:var(--edge-b);width:min(310px,calc(88% - 8px));z-index:30;background:linear-gradient(rgba(30,16,40,.5),rgba(30,16,40,.62));backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);transform:translateX(calc(-100% - var(--edge-l) - 24px));transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 0 1px rgba(255,255,255,.16),0 18px 50px rgba(20,8,30,.34);border-radius:20px;padding-top:12px}
   .dl.app.dr .sb{transform:none}
   .dl .scrim{display:block;position:absolute;inset:0;z-index:25;background:rgba(20,8,30,.3);opacity:0;pointer-events:none;transition:.25s}
   .dl.app.dr .scrim{opacity:1;pointer-events:auto}
-  .dl .main{padding:8px}
-  .dl .panel{left:50%;transform:translateX(-50%);bottom:18px;width:min(380px,calc(100% - 20px))}
+  .dl .main{padding:var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l)}
+  .dl .panel{--under:max(18px,calc(var(--edge-b) + 4px));left:calc(50% + (var(--edge-l) - var(--edge-r))/2);transform:translateX(-50%);bottom:var(--under);width:min(380px,calc(100% - var(--edge-l) - var(--edge-r) - 4px))}
 }
 @media (max-width:640px){
-  .dl .main{padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));gap:8px}
+  .dl .main{gap:8px}
   .dl .mtop{display:flex;align-items:center;gap:2px;height:42px}
   .dl .mtop .gb{color:#fff;width:40px;height:40px}
   .dl .mtop .addr{flex:1;min-width:0;margin:0 4px;background:rgba(0,0,0,.22);backdrop-filter:none;box-shadow:none;color:#fff;justify-content:center;height:38px}
@@ -411,6 +420,8 @@
 .dl .fb input{transition:background .15s}
 @media (min-width:960.02px),(min-width:900.02px) and (min-height:500.02px){
   .dl .sbtop #undo,.dl .sbtop #redo,.dl .exrow{display:none}
+  /* a phone wider than the sideways layout: the sidebar and the document stay beside the notch */
+  .dl.app{padding-left:var(--safe-l);padding-right:var(--safe-r)}
   .dl.app{transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
   .dl.app.col{grid-template-columns:0 minmax(0,1fr)}
   .dl.app.col .sb{opacity:0;visibility:hidden;pointer-events:none;padding-left:0;padding-right:0;overflow:hidden}
@@ -491,7 +502,7 @@
   .dl .fb input{width:7.2rem}.dl .fb .fc{min-width:5ch}
   .dl .fb .ib{width:34px;height:34px}.dl .fb .aa{height:34px;min-width:34px}
   /* above the panel, however far it has grown */
-  .dl .toast{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 108px + var(--mt-lift,0px));transition:opacity .2s,transform .2s,bottom .32s cubic-bezier(.2,.8,.2,1)}
+  .dl .toast{bottom:calc(var(--edge-b) + 108px + var(--mt-lift,0px));transition:opacity .2s,transform .2s,bottom .32s cubic-bezier(.2,.8,.2,1)}
   .dl .sbbot .gb{width:36px}
   .dl .dots{gap:8px}
 }
@@ -679,6 +690,7 @@
 .dl .pdfbar span.pg{display:inline-flex;align-items:center;justify-content:center}
 /* the Shortcuts tab (eleven keys, a note and the Reset button) fits without scrolling on a tall card */
 .dl .panel{max-height:min(700px,calc(100% - 28px))}
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){.dl .panel{max-height:min(700px,calc(100% - var(--under) - var(--edge-t) - 2px))}}
 .dl button.xid{text-align:left;padding:0}
 .dl .addr{white-space:nowrap}.dl .addr .an{overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:640px){.dl .mtop .addr .an{font-weight:500}}
@@ -951,8 +963,6 @@
    phone's top row, which are in the server's HTML, so the first paint is this layout already. Their buttons shrink with the
    height, the space between them first, and never under 32px: 304px hold nine. */
 @media (min-width:641px) and (max-width:960px) and (max-height:500px){
-.dl{--side-t:max(8px,env(safe-area-inset-top,0px));--side-r:max(8px,env(safe-area-inset-right,0px));--side-b:max(8px,env(safe-area-inset-bottom,0px));--side-l:max(8px,env(safe-area-inset-left,0px))}
-.dl .main{padding:var(--side-t) var(--side-r) var(--side-b) var(--side-l)}
 .dl .card{border-radius:0;background:none;box-shadow:none;overflow:visible}
 .dl .desk{left:52px;right:52px;border-radius:16px}
 .dl[data-doc=pdf] .desk{background:var(--pdfbg)}
@@ -1017,7 +1027,7 @@
 .dl .card>.bar[data-note] .brow>.bg:is(:nth-child(1),:nth-child(3),:nth-child(4)){display:none}
 
 /* (off the upright phone's grid row: in one, the insets would count from the row instead of the window's edge) */
-.dl .mtop{grid-area:auto;z-index:4;top:var(--side-t);right:var(--side-r);bottom:var(--side-b);container:side-rail/size}
+.dl .mtop{grid-area:auto;z-index:4;top:var(--edge-t);right:var(--edge-r);bottom:var(--edge-b);container:side-rail/size}
 .dl .mtop .addr{display:none}
 .dl .mtop #undoM{margin-top:auto}
 .dl .mtop>:is(.gb,.ib,.tx),.dl .pmore{flex:0 1 40px;width:40px;height:auto;min-width:0;min-height:32px;border-radius:14px;color:inherit}
@@ -1050,11 +1060,11 @@
 }
 
 /* the line of the selected mark: it comes up between the rails, and its opened part grows upwards */
-.dl .tray{grid-area:auto;display:block;position:absolute;z-index:12;left:calc(var(--side-l) + 52px);right:calc(var(--side-r) + 52px);bottom:var(--side-b);height:0;color:var(--ink)}
+.dl .tray{grid-area:auto;display:block;position:absolute;z-index:12;left:calc(var(--edge-l) + 52px);right:calc(var(--edge-r) + 52px);bottom:var(--edge-b);height:0;color:var(--ink)}
 /* what lies on the document hides it: a text that shone through would be read with the one on it */
 .dl .tbox,.dl .pstrip,.dl .card>.bar .brow{background:color-mix(in srgb,var(--pick) 5%,#fff);backdrop-filter:none}
 .dl[data-theme=dark] :is(.tbox,.pstrip,.card>.bar .brow){background:color-mix(in srgb,var(--pick) 7%,#1b1427)}
-.dl .tbox{min-height:0;padding:0;border-radius:16px;overflow:hidden;box-shadow:0 -4px 22px rgba(40,16,56,.16),0 2px 10px rgba(40,16,56,.12),inset 0 0 0 1px rgba(255,255,255,.35);visibility:hidden;translate:0 calc(100% + var(--side-b) + 6px);transition:translate .32s var(--ease),visibility 0s .32s}
+.dl .tbox{min-height:0;padding:0;border-radius:16px;overflow:hidden;box-shadow:0 -4px 22px rgba(40,16,56,.16),0 2px 10px rgba(40,16,56,.12),inset 0 0 0 1px rgba(255,255,255,.35);visibility:hidden;translate:0 calc(100% + var(--edge-b) + 6px);transition:translate .32s var(--ease),visibility 0s .32s}
 .dl .tbox:has(>.mside.on){visibility:visible;translate:0 0;transition:translate .32s var(--ease),visibility 0s}
 .dl .mside{display:flex;align-items:center;height:44px;padding:0 4px}
 .dl .mside :is(.mib,.mcp,.mtgl){width:40px;height:40px}
@@ -1071,10 +1081,10 @@
 /* with the line at most half of the window */
 .dl .mfull-scroll{max-height:calc(50vh - 44px);max-height:calc(50dvh - 44px)}
 .dl .mfull p{padding:12px 16px;font-size:14.5px}
-.dl .toast{bottom:calc(var(--side-b) + 12px + var(--mt-lift,0px))}
+.dl .toast{bottom:calc(var(--edge-b) + 12px + var(--mt-lift,0px))}
 
 /* the drawer is low here: all of it scrolls, the shapes with the rest; and it hides the text it lies on */
-.dl .sb{left:var(--side-l);background:linear-gradient(color-mix(in srgb,var(--g0) 42%,#1e1028),color-mix(in srgb,var(--g0) 28%,#1e1028));backdrop-filter:none;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+.dl .sb{background:linear-gradient(color-mix(in srgb,var(--g0) 42%,#1e1028),color-mix(in srgb,var(--g0) 28%,#1e1028));backdrop-filter:none;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
 .dl .sb>*{flex:none}
 .dl :is(.sbsplit,.msec,.mlist){flex:none;overflow:visible}
 .dl .mlist{-webkit-mask-image:none;mask-image:none}
