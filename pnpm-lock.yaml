@@ -54,6 +54,9 @@ importers:
       '@n-uf/doodl-react-pdf':
         specifier: workspace:*
         version: link:../../packages/doodl-react-pdf
+      '@n-uf/phone-sim':
+        specifier: 26.12.1
+        version: 26.12.1(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react@19.2.8)
       '@n-uf/placement':
         specifier: 26.12.4
         version: 26.12.4
@@ -1243,6 +1246,26 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@n-uf/phone-sim@26.12.1':
+    resolution: {integrity: sha512-FqjyiudgG8D8Frj/WJpiOBwNekrw8oli3aPDA50Aoe7dUAcOy6kJLEREKnv5cnsN8Hj9Ji+ClKipRszgZzifUg==}
+    peerDependencies:
+      '@n-uf/motion': '>=26.12.20'
+      astro: ^5.0.0 || ^6.0.0 || ^7.0.0
+      react: ^18.0.0 || ^19.0.0
+      svelte: ^5.0.0
+      vue: ^3.3.0
+    peerDependenciesMeta:
+      '@n-uf/motion':
+        optional: true
+      astro:
+        optional: true
+      react:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
 
   '@n-uf/placement@26.12.4':
     resolution: {integrity: sha512-SUMz/zjWJ9aqr2jIOEKoCmPh6btV+hn2baEYQld559ENnTCnny3NYEUBMiTlftvTwIIgUV/s+G99XiTstzNbSw==}
@@ -4416,6 +4439,11 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@n-uf/phone-sim@26.12.1(astro@7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react@19.2.8)':
+    optionalDependencies:
+      astro: 7.5.2(@types/node@22.20.1)(@typescript-eslint/types@8.73.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      react: 19.2.8
 
   '@n-uf/placement@26.12.4': {}
 
