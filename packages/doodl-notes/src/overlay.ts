@@ -56,7 +56,7 @@ import { ADD_TOOLS, createDock } from "./dock";
 import type { AddTool } from "./dock";
 import { startDrawSession } from "./draw-session";
 import type { DrawSession } from "./draw-session";
-import { dragOn, escapeDrag, nudgeKey } from "./drag";
+import { dragOn, escapeDrag, nudgeKey, viewportSize } from "./drag";
 import { openAddonPanel } from "./addon-ui";
 import type { OpenPanel } from "./addon-ui";
 import { createAddons } from "./addons";
@@ -92,7 +92,8 @@ import { mergeNotes as mergeTabs, sync } from "./sync";
 import type { Tombs } from "./sync";
 import { viewportToAnchor } from "./project";
 import { atLeast, clampShape, shapesBox } from "./shape-geometry";
-import { action, ariaKeys, comboLabel, isApple } from "./ui";
+import { action, ariaKeys, comboLabel, isApple, smallScreen, touchOnly } from "./ui";
+import type { Span } from "./ui";
 import { wordsUnder } from "./words";
 
 export const DEFAULT_TOGGLE_KEY = "Alt+Shift+D";
@@ -505,6 +506,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
         applyDeferredPath();
       },
     },
+    () => freeSpan(0, listPanel?.rect()),
   );
 
   // ── The dock: Add note, the list, and the hand-off; while notes are added, the tools, colours and Done ──
@@ -565,6 +567,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
   // ── Notes from a share link: shown read-only (never saved or exported) until they are imported or closed ──
   let shared: { text: string; notes: Note[] } | undefined;
   const sharedNotes = (): Note[] => shared?.notes ?? [];
+  /** A link's notes are being unpacked: with touch only the dock waits for them, so that it is not the whole one for a moment first. */
+  let opening = fragment !== undefined;
+  /** Shared notes are only read here: drawing needs a mouse, and this device has touch only. */
+  const reading = (): boolean => shared !== undefined && !adding && touchOnly(win);
   // (Not `.status`: that is the import panel's message line.)
   const sharedText = el<HTMLSpanElement>(doc, "span", { className: "shared" });
   const sharedBar = el<HTMLDivElement>(
@@ -586,6 +592,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     }),
   );
   root.append(sharedBar);
+  /**
+   * The part of the window's height for something this high: all of it or, on a small screen, what is between the bar of the
+   * shared notes, the dock and `other` (the open list), each at the end of the window it is nearer to, if it fits there.
+   */
+  function freeSpan(size: number, other?: DOMRect): Span {
+    const { height } = viewportSize(doc);
+    let [top, bottom] = [0, height];
+    if (smallScreen(win)) {
+      for (const rect of [sharedBar.getBoundingClientRect(), dock.bar.getBoundingClientRect(), other]) {
+        if (!rect?.height) continue;
+        if (rect.top + rect.bottom < height) top = Math.max(top, rect.bottom);
+        else bottom = Math.min(bottom, rect.top);
+      }
+    }
+    return bottom - top < size + 16 ? [0, height] : [top, bottom];
+  }
   function closeShared(): void {
     shared = undefined;
     // An open shared note (or the list, which names them) goes with them; a note being edited stays.
@@ -693,10 +715,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     // The import panel stands where the dock is read; `launcher: false` leaves only the bar that adding turns it into.
     // (Shown before the dock is updated: a bar that is first shown is measured, and turns if it must, there, not in its
     // own ResizeObserver, where the page's window gets a loop error.)
-    const hidden = state === "importing" || (!adding && options.launcher === false);
+    const hidden = state === "importing" || (!adding && options.launcher === false) || (opening && touchOnly(win));
     dock.bar.hidden = hidden;
     dock.update({
       adding,
+      reading: reading(),
       busy: state === "commenting",
       tool,
       color: colorFor(tool),
@@ -929,10 +952,15 @@ export function mount(options: MountOptions = {}): NotesOverlay {
       if (notes.length + unsupported.length + fresh.length > MAX_NOTES) throw new Error("too many notes");
       if (!fresh.length) return;
       shared = { text, notes: fresh };
-      sharedText.textContent = `Shared notes (${fresh.length}), read-only.`;
+      // (The second half is not shown in a narrow window: see the style sheet.)
+      sharedText.replaceChildren(`Shared notes (${fresh.length})`, el(doc, "span", { className: "more-words", textContent: ", read-only." }));
       showNotes();
     } catch {
       notify("The notes in this link could not be read.", { kind: "error" });
+    } finally {
+      // (The dock that waited for the notes is shown, whether there are any or not.)
+      opening = false;
+      if (!unmounted) syncDock();
     }
   }
   /** The share link: the page's address, `#doodl=` and the notes (with their status now) made smaller and deflated. Undefined when it is too long. */
@@ -999,22 +1027,11 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     setState("viewing");
     const own = notes.includes(note);
     viewer = openNoteView({
-      doc,
-      root,
+      ...noteViewBasics(id, own),
       note,
       number: shownNotes().indexOf(note) + 1,
       readOnly: !own,
-      // Beside the whole mark and its pin (below it, or above), so the box never covers the mark that is in hand; it follows
-      // the mark when that moves, and a place the person dragged the box to is kept.
-      near: () => layer.box(id),
-      // The open list keeps its place, and the box is put beside the mark, not on the list.
-      avoid: keepClear,
-      ...(stateText(id, own) ? { status: stateText(id, own)! } : {}),
-      ...noteViewActions(id),
-      onDelete: () => remove(id),
       onClose: stop,
-      // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
-      onEditEnd: () => (syncKeys(), syncDock(), applyDeferredPath()),
     });
     viewerId = id;
     layer.setLabels(textOn, hiddenText());
@@ -1042,9 +1059,22 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     if (selCard && selCardId !== undefined) selCard.setStatus(stateText(selCardId, true));
   }
 
-  /** What an open note's box does with its comment and its colour (the box of a mark selected with Select does the same). */
-  function noteViewActions(id: string): Pick<Parameters<typeof openNoteView>[0], "onSave" | "onElsewhere" | "onColor"> {
+  /** Where an open note's box goes, and what it does with its comment and its colour (the box of a mark selected with Select does the same). */
+  function noteViewBasics(id: string, own: boolean): Omit<Parameters<typeof openNoteView>[0], "note" | "number" | "readOnly" | "onClose"> {
+    const status = stateText(id, own);
     return {
+      doc,
+      root,
+      // Beside the whole mark and its pin (below it, or above), so the box never covers the mark that is in hand, nor its
+      // handles; it follows the mark when that moves, and a place the person dragged the box to is kept.
+      near: () => layer.box(id),
+      // The open list keeps its place, and the box is put beside the mark, not on the list.
+      avoid: keepClear,
+      span: (height) => freeSpan(height),
+      ...(status ? { status } : {}),
+      onDelete: () => remove(id),
+      // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
+      onEditEnd: () => (syncKeys(), syncDock(), applyDeferredPath()),
       onSave: (comment, leaving) => setComment(id, comment, leaving),
       onElsewhere: (kept, other) => changedElsewhere(id, kept, other),
       onColor: (color) => change(id, (item) => withColor(item, color), "change colour of note"),
@@ -1641,16 +1671,19 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     items.push({ label: "Minimize to a strip", icon: "strip", name: "minimize", title: "Fold the dock to a thin strip at the side of the window", run: () => minimize() });
     items.push(...addons.menu().map((item) => ({ icon: "plus" as const, ...item, name: "addon" })));
     if (notes.length) items.push({ label: "Delete all notes…", icon: "trash", name: "delete-all", run: () => removeAll() });
-    items.push({
-      label: "Keyboard shortcuts",
-      icon: "keyboard",
-      name: "keys-switch",
-      separated: true,
-      checked: keysOn,
-      disabled: siteKeysOff,
-      ...(siteKeysOff ? { note: "Turned off by this site" } : {}),
-      run: () => setKeys(!keysOn),
-    });
+    // (Not where shared notes are only read, by touch: there is nothing to use a key for.)
+    if (!reading()) {
+      items.push({
+        label: "Keyboard shortcuts",
+        icon: "keyboard",
+        name: "keys-switch",
+        separated: true,
+        checked: keysOn,
+        disabled: siteKeysOff,
+        ...(siteKeysOff ? { note: "Turned off by this site" } : {}),
+        run: () => setKeys(!keysOn),
+      });
+    }
     items.push({ label: "Dark mode", icon: "moon", name: "dark-switch", checked: darkOn(), run: () => setDark(!darkOn()) });
     // Each item closes the menu first (the focus goes back to its opener), then does its work. The switch stays open.
     menu = openMenu({
@@ -1675,7 +1708,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     menu.destroy();
     menu = undefined;
     setState(state);
-    if (focus) [notes.length ? dock.handoff : dock.more, dock.strip].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    if (focus) [dock.handoff, dock.more, dock.strip].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
   }
 
   /** The person's switch for the keyboard shortcuts (the site's own `keys: false` wins over it). */
@@ -1708,7 +1741,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     dock.setMinimized(false);
     syncDock();
     announce("Notes shown");
-    launcher.focus({ preventScroll: true });
+    (reading() ? notesButton : launcher).focus({ preventScroll: true });
   }
 
   /** The person's switch for the overlay's look: pressing what is already in effect does nothing; choosing what the default says clears the choice. */
@@ -2025,22 +2058,13 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     closeSelCard();
     selCardId = id;
     selCard = openNoteView({
-      doc,
-      root,
+      ...noteViewBasics(id, true),
       note,
       number: notes.indexOf(note) + 1,
       readOnly: false,
-      // Beside the whole mark (below it, or above), so the box never covers what is being moved or its handles.
-      near: () => layer.box(id),
-      avoid: keepClear,
-      ...(stateText(id, true) ? { status: stateText(id, true)! } : {}),
-      ...noteViewActions(id),
-      onDelete: () => remove(id),
       // Escape, with no edit open: the box goes, and the mark is deselected.
       onClose: () => (closeSelCard(), session?.deselect()),
       focus: false,
-      // A route change that came while the comment was edited is carried out now (the next note is of the page it is drawn on).
-      onEditEnd: () => (syncKeys(), syncDock(), applyDeferredPath()),
     });
     layer.setLabels(textOn, hiddenText());
     syncKeys();

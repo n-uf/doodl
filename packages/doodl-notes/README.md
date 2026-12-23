@@ -506,6 +506,9 @@ Opening a link:
 - The notes are shown **read-only** over the page, with a bar that says so and two buttons: "Import to edit" merges
   them through the same path as "Import notes" (by note id: yours are kept), and "Close" drops them. Until then they are
   not saved and not exported, and notes you already have (the same id) are not shown twice.
+- **On a phone** (touch only: drawing needs a mouse) the dock has only what reading needs while these notes are shown: the
+  list, "Show note text" and "More". A number takes a tap 40 px wide. In a narrow window (up to 600 px) the bar is one
+  line, and every number, with its label, is kept whole on the page; an open note keeps clear of the bar and the dock.
 - A bad or oversized fragment (not base64url, not deflate data, not notes, over 8,000 characters) changes nothing, says
   so in one status line, and never throws.
 - The link is read once, when the page loads. Pasting a link into a tab that is already on that page changes only
