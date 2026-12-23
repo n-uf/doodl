@@ -1,8 +1,16 @@
 name: CI
 
 on:
+  # One run per pull request: a push runs on the two long-lived branches only.
   push:
+    branches: [develop, main]
   pull_request:
+
+concurrency:
+  # A newer push to a pull request cancels its older run. Runs on develop and main each have their own group, so
+  # none is cancelled or left waiting.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
