@@ -464,15 +464,16 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     measure();
     apply();
     // The button with the focus went into a narrow bar's menu, or its add-on took it away: the menu's button has it now.
-    // (A browser takes the focus off a hidden button before or after this, or not at all. Not when something else has it.)
+    // (A browser takes the focus off a hidden button before or after this, or not at all: it is on the button, or on the
+    // page's body. Anything else that has it, in the overlay or a field of the page, keeps it.)
     if (focused && !focused.offsetWidth) {
-      if ([null, focused].includes((bar.getRootNode() as ShadowRoot).activeElement as HTMLElement | null)) handoff.focus({ preventScroll: true });
+      if ([null, doc.body, focused].includes(((bar.getRootNode() as ShadowRoot).activeElement ?? doc.activeElement) as HTMLElement | null)) handoff.focus({ preventScroll: true });
       focused = undefined;
     }
   };
-  /** The control of the bar with the focus, also when it lost it by being hidden. */
+  /** The control of the idle bar with the focus, also when it lost it by being hidden. (Not the tools, Done or the strip: the overlay says where the focus goes from there.) */
   let focused: HTMLElement | undefined;
-  bar.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
+  for (const part of [idle, addons]) part.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
   bar.addEventListener("focusout", () => focused?.offsetWidth && (focused = undefined));
   // A resize can leave the screen (a bar that was put near an edge), wrap the bar into two rows (a narrow window: it gets
   // taller, and the panels beside it must follow) and take or give the room a standing bar needs.
