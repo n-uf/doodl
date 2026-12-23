@@ -505,7 +505,7 @@
   --fade-w: 44px;
   --fade-x: var(--fade-from, 0px);
   --fade-mask: linear-gradient(
-    90deg,
+    var(--fade-dir, 90deg),
     #000 var(--fade-x),
     rgb(0 0 0 / var(--fade-start, 1)) var(--fade-x),
     #000 calc(var(--fade-x) + var(--fade-w)),
@@ -515,6 +515,11 @@
   -webkit-mask-image: var(--fade-mask);
   mask-image: var(--fade-mask);
   transition: --fade-start 0.2s, --fade-end 0.2s;
+  /* what gets the focus scrolls clear of the soft edges and of a pinned column */
+  scroll-padding-inline: calc(var(--fade-x) + var(--fade-w)) var(--fade-w);
+}
+.ds .ds-fade:dir(rtl) {
+  --fade-dir: -90deg;
 }
 .ds .ds-fade[data-more-start] {
   --fade-start: 0;
@@ -563,7 +568,7 @@
 .ds .ds-table th,
 .ds .ds-table td {
   padding: 11px 15px;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
   border-bottom: 1px solid var(--line);
 }
