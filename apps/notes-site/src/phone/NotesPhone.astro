@@ -17,10 +17,16 @@ interface Props {
   style?: string;
 }
 const { style } = Astro.props;
+
+/** The page on the small phone's screen, on whole pixels: lines of text and a button, a highlight and an oval, each with its pin. */
+const SCREEN =
+  `<svg viewBox="0 0 44 52"><rect class="mark-yellow" x="5" y="13" width="32" height="9" rx="1"/>` +
+  `<path class="words" d="M6 6h32v3H6zM8 16h26v3H8zM6 26h20v3H6z"/><rect class="button-shape" x="11" y="36" width="20" height="7" rx="3.5"/>` +
+  `<ellipse class="mark-red" cx="21" cy="39.5" rx="15.25" ry="7.75"/><circle class="pin-yellow" cx="6" cy="13" r="3"/><circle class="pin-red" cx="8" cy="33" r="3"/></svg>`;
 ---
 
 <div class="notes-phone" style={style}>
-  <a class="pp-small" href={shareLink(DEMO.path, notes)} aria-label={LINK_WORDS.open} draggable="false" set:html={smallPhoneHtml(SMALL_PHONE_WORDS)} />
+  <a class="pp-small" href={shareLink(DEMO.path, notes)} aria-label={LINK_WORDS.open} draggable="false" set:html={smallPhoneHtml(SMALL_PHONE_WORDS, SCREEN)} />
 </div>
 
 <script>
@@ -97,11 +103,13 @@ const { style } = Astro.props;
     --notes-phone-ground: #f6faf7;
     --notes-phone-page: #fbfaf7; /* the demo's own ground and words: the phone's status bar */
     --notes-phone-page-ink: #1f2a24;
+    --notes-phone-words: #a9b1aa;
+    --notes-phone-button: #2f6b4f;
+    --notes-phone-hl: 0.5;
     --pp-text: #1c1a1e;
     --pp-on-text: #ffffff;
     --pp-focus: #2f6547;
     --pp-ghost: rgb(28 26 30 / 0.5);
-    --pp-ink: #8e4ec6;
     --pp-accent: #8fd0ae;
     --pp-lock: linear-gradient(170deg, #47735d, #3a646b 60%, #244644);
   }
@@ -110,6 +118,9 @@ const { style } = Astro.props;
       --notes-phone-ground: #1a211d;
       --notes-phone-page: #131815;
       --notes-phone-page-ink: #e6ebe7;
+      --notes-phone-words: #87938b;
+      --notes-phone-button: #6fc39b;
+      --notes-phone-hl: 0.35;
       --pp-text: #e9efeb;
       --pp-on-text: #1a211d;
       --pp-focus: #8fd0ae;
@@ -126,8 +137,16 @@ const { style } = Astro.props;
     .notes-phone .pp-small { display: block; }
   }
   .notes-phone .pp-small:focus-visible { border-radius: calc(13 * var(--pp-u)); }
-  /* the line on it is a mark that is there, not one being drawn */
-  .notes-phone .pp-small .pp-page path { animation: none !important; }
+  /* its little screen: the demo's page, with marks in the product's yellow and red */
+  .notes-phone .pp-page { background: var(--notes-phone-page); }
+  .notes-phone .pp-page svg { inset: 0; width: 100%; height: 100%; }
+  .notes-phone .pp-page .words { fill: var(--notes-phone-words); stroke: none; animation: none !important; }
+  .notes-phone .pp-page .button-shape { fill: var(--notes-phone-button); }
+  .notes-phone .pp-page .mark-yellow { fill: #ffc53d; fill-opacity: var(--notes-phone-hl); }
+  .notes-phone .pp-page .mark-red { fill: none; stroke: #e5484d; stroke-width: 1.5; }
+  .notes-phone .pp-page circle { stroke: var(--notes-phone-page); stroke-width: 1; }
+  .notes-phone .pp-page .pin-yellow { fill: #ffc53d; }
+  .notes-phone .pp-page .pin-red { fill: #e5484d; }
   /* while the phone is out its place lies over the dimmed page, and brings it back */
   .notes-phone .pp-small[data-out] { z-index: 42; }
 
