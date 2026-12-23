@@ -888,6 +888,7 @@ describe("the save message", () => {
     const failing = () => [...studio.api.failingIds];
     expect(failing()).toEqual([idOf("B")]);
     const gone = idOf("A");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); // it is put on the page a moment later
     await act(async () => void studio.api.openDrawing(gone));
     // another tab deletes it before it is on the page
     full.mockRestore();
@@ -898,6 +899,122 @@ describe("the save message", () => {
     expect([onPage(), failing()]).toEqual([["-:a", "-:b"], [idOf("B")]]); // b is still not in it, and that is still said
     await draw("c");
     expect(studio.api.toastMessage).toBe("That drawing is no longer saved in this browser"); // the same problem is not told twice
+  });
+});
+
+describe("a drawing that is no longer stored is open nowhere", () => {
+  const unsaved = () => [...studio.api.unsavedKeys];
+  const refuse = () =>
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "QuotaExceededError");
+    });
+
+  it.each(["told of it", "not told yet"])("deleted in another tab, this one %s: its marks are unsaved, and Save makes a new drawing of them", async (when) => {
+    await start();
+    await draw("a");
+    await save("A");
+    if (when === "told of it") {
+      await elsewhere([]);
+      expect([studio.api.openDrawingId, studio.api.canSave, studio.api.unsaved, unsaved()]).toEqual([null, true, true, ["web"]]);
+    } else localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [] }));
+    await go(() => studio.api.save());
+    expect(stored().map((d) => d.shapes.length)).toEqual([1]);
+    expect([studio.api.openDrawingId, studio.api.kept, unsaved()]).toEqual([stored()[0]!.id, true, []]);
+  });
+
+  it("deleted while another document is shown: its marks stay on their document, unsaved", async () => {
+    await start();
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    await openFile("lease.pdf", "%PDF lease");
+    await go(() => studio.api.deleteDrawing(idOf("G")));
+    expect(unsaved()).toEqual(["sample:guide"]);
+    await go(() => studio.api.closePdf(studio.api.activePdfId)); // the guide comes back
+    await loadPdf();
+    expect([onPage(), studio.api.openDrawingId, studio.api.canSave, unsaved()]).toEqual([["1:g"], null, true, ["sample:guide"]]);
+    await draw("h", 1);
+    expect(studio.api.toastMessage).toBeNull();
+    await go(() => studio.api.save());
+    expect(stored().map((d) => d.shapes.length)).toEqual([2]);
+  });
+
+  it("deleted while another document is shown, and brought back: it is open there again", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await openPdf("guide");
+    let gone: RemovedDrawing | null = null;
+    await go(() => (gone = studio.api.deleteDrawing(idOf("A"))));
+    await go(() => studio.api.restoreDrawing(gone!));
+    expect([studio.api.doc, unsaved()]).toEqual(["pdf", []]);
+    await open("A");
+    expect(studio.api.openDrawingId).toBe(idOf("A"));
+    await draw("b");
+    expect(marksOf("A")).toEqual(["-:a", "-:b"]);
+  });
+
+  it("with an edit that could not be saved: the edit stays on the page", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const full = refuse();
+    await draw("b");
+    full.mockRestore();
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("no", "QuotaExceededError");
+    });
+    await go(() => studio.api.deleteDrawing(idOf("A"))); // tries the edit once more first
+    write.mockRestore();
+    expect([stored(), onPage(), unsaved()]).toEqual([[], ["-:a", "-:b"], ["web"]]);
+  });
+
+  it("brought back in the same moment, or while its PDF still loads: it is on the page", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const atOnce = () => {
+      const gone = studio.api.deleteDrawing(studio.api.openDrawingId!);
+      studio.api.restoreDrawing(gone!);
+    };
+    await go(atOnce);
+    expect([onPage(), studio.api.openDrawingId]).toEqual([["-:a"], idOf("A")]);
+
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    await openPdf("review");
+    await go(() => studio.api.openDrawing(idOf("G")));
+    await go(atOnce);
+    await loadPdf();
+    expect([onPage(), studio.api.openDrawingId]).toEqual([["1:g"], idOf("G")]);
+  });
+
+  it("“not saved” goes when the edit that failed is taken back", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const full = refuse();
+    await draw("b");
+    expect([studio.api.failingIds.size, studio.api.unsaved]).toEqual([1, true]);
+    await step(() => studio.api.undo());
+    expect([onPage(), studio.api.failingIds.size, studio.api.kept, studio.api.toastMessage]).toEqual([["-:a"], 0, true, null]);
+    await go(() => studio.api.save());
+    expect(studio.api.toastMessage).toBeNull(); // there is nothing to save
+    await draw("c");
+    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser"); // a new problem is told
+    full.mockRestore();
+  });
+
+  it("changed in another tab, with nothing drawn since: Save says why it does not save", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
+    await go(() => studio.api.save());
+    expect([studio.api.toastMessage, marksOf("A"), unsaved()]).toEqual(["Not saved: “A” was changed in another tab", ["-:theirs"], ["web"]]);
+    await go(() => studio.api.save());
+    expect(stored()).toHaveLength(2);
   });
 });
 
@@ -1003,6 +1120,20 @@ describe("old drawings", () => {
     expect(onPage()).toEqual(["-:a", "-:b"]);
   });
 
+  it.each(["here", "in another tab"])("one deleted %s while its copy is shown: the copy's marks are unsaved then", async (where) => {
+    await openOld();
+    const unsaved = () => [studio.api.unsaved, ...studio.api.unsavedKeys];
+    expect(unsaved()).toEqual([false]);
+    if (where === "here") await go(() => studio.api.deleteDrawing("Any"));
+    else {
+      await go(() => {
+        localStorage.setItem(OLD_DRAWINGS_KEY, "[]");
+        window.dispatchEvent(new StorageEvent("storage", { key: OLD_DRAWINGS_KEY }));
+      });
+    }
+    expect([onPage(), unsaved()]).toEqual([["-:a"], [true, "web"]]);
+  });
+
   it("a deleted one stays deleted after a reload", async () => {
     await openOld();
     await go(() => store.deleteDrawing("Any"));
@@ -1105,10 +1236,12 @@ describe("rename, delete and restore", () => {
     await start();
     await draw("a");
     await save("A");
-    await go(() => store.renameDrawing(idOf("A"), "Present name"));
-    await go(() => store.deleteDrawing(idOf("Present name")));
+    await elsewhere(stored().map((d) => ({ ...d, name: "Present name" })));
+    expect(studio.api.openDrawingName).toBe("Present name");
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [] })); // not told yet
     await draw("b");
     expect(stored()).toEqual([]);
     expect(studio.api.toastMessage).toBe("Not saved: “Present name” was deleted");
+    expect([studio.api.openDrawingId, studio.api.unsaved]).toEqual([null, true]);
   });
 });
