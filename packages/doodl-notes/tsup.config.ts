@@ -42,7 +42,8 @@ export default defineConfig([
   },
   {
     // `dist/embed.js`: one IIFE for a plain <script> tag, with the core bundled in (named imports only,
-    // so unused parts of the core are dropped) and minified. `dist/anywhere.js`: the add-on for a tag next to it.
+    // so esbuild drops the unused parts of the core) and minified. `dist/anywhere.js`: the add-on for a tag next to it.
+    // (No `treeshake`: that is a second pass, by Rollup, which writes esbuild's minified code out again a little longer.)
     entry: { embed: "src/embed.ts", anywhere: "src/anywhere.ts" },
     format: ["iife"],
     platform: "browser",
@@ -51,7 +52,6 @@ export default defineConfig([
     clean: false,
     sourcemap: false,
     minify: true,
-    treeshake: true,
     noExternal: ["@n-uf/doodl"],
     outExtension: () => ({ js: ".js" }),
   },
