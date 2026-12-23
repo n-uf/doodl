@@ -7,10 +7,9 @@
 // Without a script, and with a modified click, it is a plain link to the demo with the notes. In a window under 1000 px
 // it is not there at all, and takes no space. The look hangs on the custom properties of `.notes-phone`, for light and dark.
 import "phone-pocket/small.css";
-import notes from "@n-uf/doodl-notes-demo/site/example-notes.json";
 import { smallPhoneHtml } from "phone-pocket";
+import notes from "virtual:notes-fragment";
 import { DEMO } from "../data/pages";
-import { shareLink } from "./share-link.mjs";
 import { LINK_WORDS, SMALL_PHONE_WORDS } from "./words";
 
 interface Props {
@@ -26,7 +25,7 @@ const SCREEN =
 ---
 
 <div class="notes-phone" style={style}>
-  <a class="pp-small" href={shareLink(DEMO.path, notes)} aria-label={LINK_WORDS.open} draggable="false" set:html={smallPhoneHtml(SMALL_PHONE_WORDS, SCREEN)} />
+  <a class="pp-small" href={DEMO.path + notes} aria-label={LINK_WORDS.open} draggable="false" set:html={smallPhoneHtml(SMALL_PHONE_WORDS, SCREEN)} />
 </div>
 
 <script>
