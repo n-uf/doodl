@@ -202,15 +202,11 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
   if (picked && (Object.keys(now) as (keyof SideLine)[]).some((k) => now[k] !== said[k])) setSaid(now);
 
   const count = (
-    <>
-      <span aria-hidden="true">
-        {sideways ? said.at || "–" : at} / {sideways ? said.total : total}
-      </span>
-      <span className="sr">
-        Mark {at} of {total}
-      </span>
-    </>
+    <span aria-hidden="true">
+      {sideways ? said.at || "–" : at} / {sideways ? said.total : total}
+    </span>
   );
+  const counted = `Mark ${at} of ${total}`;
   /** Wide enough for two digits on both sides (three from a hundred marks), so no button moves at a step. */
   const countWidth = total < 100 ? 48 : 68;
   const stepper = (delta: 1 | -1) => (
@@ -323,7 +319,7 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
             id="mlistall"
             style={{ width: countWidth }}
             title={listLabel}
-            aria-label={`Mark ${at} of ${total}: all marks`}
+            aria-label={`${counted}: all marks`}
             aria-pressed={list}
             disabled={!mark.hasMark}
             onClick={() => {
@@ -335,6 +331,10 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
           >
             {count}
           </button>
+          {/* told at each step, as upright; the name of a button is not */}
+          <span className="sr" aria-live="polite">
+            {counted}
+          </span>
           {stepper(1)}
           <i className="msep" />
           {/* closed the text itself; opened how long it is, or how many marks are in the list */}
@@ -367,6 +367,7 @@ export function PhonePanel({ api, mark, sideways, styles, tools }: PhonePanelPro
                   {stepper(-1)}
                   <span className="mcnt" style={{ width: countWidth }} aria-live="polite">
                     {count}
+                    <span className="sr">{counted}</span>
                   </span>
                   {stepper(1)}
                   <button
