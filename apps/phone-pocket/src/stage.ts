@@ -84,6 +84,7 @@ function sameOrigin(win: Window): boolean {
 /** Escape in the framed page, unless something in there uses the key. */
 function listenForEscape(win: Window, busy: () => boolean, leave: () => void): () => void {
   let used = false;
+  let over = false;
   const before = (e: KeyboardEvent) => {
     if (e.key === "Escape") used = busy();
   };
@@ -92,12 +93,13 @@ function listenForEscape(win: Window, busy: () => boolean, leave: () => void): (
     if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
     // one turn later: listeners added after this one have had the key too
     win.setTimeout(() => {
-      if (!e.defaultPrevented) leave();
+      if (!over && !e.defaultPrevented) leave();
     }, 0);
   };
   win.addEventListener("keydown", before, true);
   win.addEventListener("keydown", after);
   return () => {
+    over = true;
     win.removeEventListener("keydown", before, true);
     win.removeEventListener("keydown", after);
   };
@@ -159,6 +161,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   let on = false;
   let model: PhoneModel = "iphone";
   let turn: Turn = "portrait";
+  /** The shape the frame has: a click on the code changes `model` and `turn` a moment before the phone follows. */
+  let shape: { model: PhoneModel; turn: Turn } = { model, turn };
   let flight: Animation | null = null;
   /** The small phone whose place is empty now. */
   let left: HTMLElement | null = null;
@@ -188,7 +192,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
 
   // ── layout ──
   function placeIsland(): void {
-    const b = islandBox(model, turn, speaking !== null);
+    const b = islandBox(shape.model, shape.turn, speaking !== null);
     Object.assign(island.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, borderRadius: `${b.radius}px` });
   }
   /** The card's shape as it was laid out last. */
@@ -196,8 +200,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   function layout(): void {
     const room = { w: host.clientWidth, h: host.clientHeight };
     if (!room.w || !room.h) return;
-    const size = phoneSize(model, turn);
-    const at = stageLayout(room, size, { code: sizeOf(code), more: sizeOf(more), mayWiden: !!tease }, turn);
+    const size = phoneSize(shape.model, shape.turn);
+    const at = stageLayout(room, size, { code: sizeOf(code), more: sizeOf(more), mayWiden: !!tease }, shape.turn);
     if (wide !== null && wide !== at.card.wide) easeReshape();
     wide = at.card.wide;
     Object.assign(fly.style, { width: `${size.w}px`, height: `${size.h}px`, transform: restTransform(at) });
@@ -217,7 +221,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     const box = small?.getBoundingClientRect();
     if (!box?.width || !box.height) return null;
     const origin = stage.getBoundingClientRect();
-    return flightFrom({ x: box.left - origin.left, y: box.top - origin.top, w: box.width, h: box.height }, phoneSize(model, turn), turn);
+    return flightFrom({ x: box.left - origin.left, y: box.top - origin.top, w: box.width, h: box.height }, phoneSize(shape.model, shape.turn), shape.turn);
   }
 
   // ── the island ──
@@ -267,35 +271,45 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   frame.title = options.frame.title;
   if (options.frame.name) frame.name = options.frame.name;
   frame.src = options.frame.src;
-  let unlisten: () => void = () => {};
+  /** Ends what listens in the framed page. */
+  let held: (() => void)[] = [];
   let fallback = 0;
-  // every load is a new window: a reload, or a link followed inside the frame
-  frame.addEventListener("load", () => {
-    unlisten();
-    unlisten = () => {};
-    const win = frame.contentWindow;
-    // a link to another site inside the frame: nothing in there can be heard or touched
-    if (win && sameOrigin(win)) {
-      // first: an Escape that ends a gesture goes no further
-      const finger = attachFinger(win);
-      const escape = listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape);
-      const gesture = gestured
-        ? () => {}
-        : options.firstGesture(win, () => {
-            if (gestured) return;
-            if (on) play("gesture");
-            gestured = true;
-          });
-      unlisten = () => {
-        finger();
-        escape();
-        gesture();
-      };
+  function letGo(): void {
+    const ends = held;
+    held = [];
+    for (const end of ends) {
+      try {
+        end();
+      } catch {
+        // the frame shows another origin's page by now, and the listeners went with the old one
+      }
     }
-    if (options.frame.ready === "load") frame.setAttribute("data-ready", "");
+  }
+  function listenIn(win: Window): void {
+    // first: an Escape that ends a gesture goes no further
+    held.push(attachFinger(win));
+    held.push(listenForEscape(win, () => options.busy?.(win) ?? false, options.onEscape));
+    if (gestured) return;
+    let end = () => {};
+    end = options.firstGesture(win, () => {
+      if (gestured) return;
+      if (on) play("gesture");
+      gestured = true;
+      end();
+    });
+    held.push(() => end());
+  }
+  // every load is a new window: a reload, or a link followed inside the frame
+  function onLoad(): void {
     view.clearTimeout(fallback);
     fallback = view.setTimeout(() => frame.setAttribute("data-ready", ""), READY_FALLBACK_MS);
-  });
+    if (options.frame.ready === "load") frame.setAttribute("data-ready", "");
+    letGo();
+    const win = frame.contentWindow;
+    // a link to another site inside the frame: nothing in there can be heard or touched
+    if (win && sameOrigin(win)) listenIn(win);
+  }
+  frame.addEventListener("load", onLoad);
 
   // ── the lock screen ──
   let waited = false;
@@ -314,6 +328,7 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   // ── the code changes the phone ──
   let turning = 0;
   function applyShape(): void {
+    shape = { model, turn };
     phone.preset = model;
     phone.orientation = turn;
     presetValue.firstElementChild!.textContent = `"${model}"`;
@@ -456,7 +471,8 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
       view.clearTimeout(fallback);
       resized.disconnect();
       ready.disconnect();
-      unlisten();
+      frame.removeEventListener("load", onLoad);
+      letGo();
       land();
       stage.remove();
     },
