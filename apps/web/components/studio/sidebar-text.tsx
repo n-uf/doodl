@@ -10,7 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Icon } from "./icons";
 import { CopyButton, cx, TITLE } from "./mark-text-views";
 import { placeForText, revealScroll, splitSidebar, TEXT_HEAD, TEXT_PAD } from "./sidebar-split";
-import { useEscape, type MarkText } from "./use-mark-text";
+import { useEscape } from "./use-escape";
+import type { MarkText } from "./use-mark-text";
 import { useMediaQuery } from "./use-media-query";
 
 /** The space between the two sections (studio.css `.sbtext.on`). */
