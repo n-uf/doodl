@@ -132,9 +132,10 @@ export async function framedFinger(page) {
     await page.mouse.down();
     for (let p = 1; p < points.length; p++) {
       const [[x0, y0], [x1, y1]] = [points[p - 1], points[p]];
+      // (waits before each move, not after the last: a finger that rests before it is lifted makes no fling)
       for (let i = 1; i <= steps; i++) {
-        await page.mouse.move(...point(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps));
         await page.waitForTimeout(12);
+        await page.mouse.move(...point(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps));
       }
     }
   };
