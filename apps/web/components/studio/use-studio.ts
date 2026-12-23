@@ -613,9 +613,12 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   }, [annotations]);
 
   const annotationsRef = useRef(annotations);
-  useEffect(() => {
+  // a layout effect: a later one could put these back after showPdf has set the next PDF's
+  useLayoutEffect(() => {
     annotationsRef.current = annotations;
   }, [annotations]);
+  /** `pdfFileKey` as of the last PDF chosen, which may not be drawn yet */
+  const fileKeyNow = useRef(0);
 
   // ── surface callbacks ───────────────────────────────────────────────────
   const onMemoShapes = useCallback(
@@ -635,8 +638,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     setToolState(t);
   }, []);
 
+  // The pages have this with the key of their own PDF, so a change from one that has just left is told apart.
   const onPageShapes = useCallback(
     (p: number, raw: DrawShape[]) => {
+      if (pdfFileKey !== fileKeyNow.current) return;
       lastEdited.current = p;
       const shapes = raw.filter((s) => resolveBehavior(s.behavior).persisted);
       const next = new Map(annotationsRef.current);
@@ -645,7 +650,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       annotationsRef.current = next;
       setPageAnnotations(p, shapes);
     },
-    [setPageAnnotations],
+    [setPageAnnotations, pdfFileKey],
   );
   const onPageHistory = useCallback((p: number, h: { canUndo: boolean; canRedo: boolean }) => {
     setPageHist((prev) => (prev[p]?.canUndo === h.canUndo && prev[p]?.canRedo === h.canRedo ? prev : { ...prev, [p]: h }));
@@ -987,9 +992,12 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     const editor = cardRef.current?.querySelector("[contenteditable]");
     if (editor) flushSync(() => void editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   }, []);
+  /** `doc` as last chosen, which may not be drawn yet */
+  const docNow = useRef<DocKind>("memo");
   const openDoc = useCallback(
     (d: DocKind) => {
       settle();
+      docNow.current = d;
       setDoc(d);
       if (d === "pdf") setPdfMounted(true);
       if (!manualSpace.current) setSpaceState(d === "pdf" ? "ocean" : "dusk");
@@ -1013,12 +1021,13 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     SAMPLE_PDFS.map((sp) => ({ id: sp.id, name: sp.name, source: sp.path, document: { kind: "sample", id: sp.id }, own: false, marks: null, page: 1, used: 0, label: sp.label })),
   );
   const [activePdfId, setActivePdfId] = useState(DEFAULT_SAMPLE.id);
+  // Both are set together with their state, never from it: the next action may come before React has drawn this one.
   const pdfDocsRef = useRef(pdfDocs);
   const activePdfRef = useRef(activePdfId);
-  useEffect(() => {
-    pdfDocsRef.current = pdfDocs;
-    activePdfRef.current = activePdfId;
-  });
+  const changePdfDocs = useCallback((docs: PdfDocEntry[]) => {
+    pdfDocsRef.current = docs;
+    setPdfDocs(docs);
+  }, []);
   const pageNow = useRef(1);
   useEffect(() => {
     pageNow.current = page;
@@ -1044,15 +1053,15 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       setPdfSource(target.source);
       setPdfName(target.name);
       setPdfIsOwn(target.own);
-      setPdfFileKey((k) => k + 1);
+      setPdfFileKey(++fileKeyNow.current);
       target.marks?.forEach((shapes, p) => setPageAnnotations(p, shapes));
       annotationsRef.current = new Map(target.marks ?? []);
       activePdfRef.current = target.id;
       setActivePdfId(target.id);
-      setPdfDocs(list.map((d) => (d.id === target.id ? { ...d, used: now } : d)));
+      changePdfDocs(list.map((d) => (d.id === target.id ? { ...d, used: now } : d)));
       openDoc("pdf");
     },
-    [clearAllAnnotations, setPageAnnotations, openDoc, settle],
+    [clearAllAnnotations, setPageAnnotations, changePdfDocs, openDoc, settle],
   );
   const openPdf = useCallback(
     (id: string) => {
@@ -1074,7 +1083,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       if (!gone || !gone.own) return; // the sample stays
       const rest = docs.filter((d) => d.id !== id);
       if (id !== activePdfRef.current) {
-        setPdfDocs(rest);
+        changePdfDocs(rest);
         return;
       }
       // the one on screen closes: show the most recently used of the others
@@ -1084,7 +1093,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         next,
       );
     },
-    [showPdf],
+    [showPdf, changePdfDocs],
   );
 
   // ── saved drawings ──────────────────────────────────────────────────────
@@ -1093,6 +1102,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const saved = useSavedDrawings({
     document: doc === "pdf" ? activeDocument : WEB,
+    chosen: () => (docNow.current === "pdf" ? pdfDocsRef.current.find((d) => d.id === activePdfRef.current)!.document : WEB),
     webMarks: memoEntries,
     pdf: activeDocument,
     pdfMarks: pdfEntries,
