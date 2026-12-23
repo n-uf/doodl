@@ -13,7 +13,7 @@ import { live } from "@n-uf/doodl-notes-live";
 overlay.use(live()); // or mount({ addons: [live()] }), or <DoodlNotes addons={[live()]} />
 ```
 
-1. **Live** in the dock asks for a name ("Host" is suggested). **Start and copy link** shares the notes of the page.
+1. **Live** in the dock (in its ▾ menu when the window is up to 500 px wide), with notes on the page or none yet, asks for a name ("Host" is suggested). **Start and copy link** shares the notes of the page.
 2. Whoever opens the link sees who invites them and what happens, gives a name, and presses **Join** or **Not now**.
    Nothing connects before Join.
 3. What one person adds, types, moves or deletes shows on the others' pages, and so do their pointer, their clicks and
