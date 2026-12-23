@@ -7,9 +7,9 @@
  * (CDP touch input, as in text-tap.browser.test.tsx).
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp, userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "vitest/browser";
 import {
   createTextShape,
   DEFAULT_TEXT_STYLE,

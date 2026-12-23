@@ -13,9 +13,9 @@
  * `Input.dispatchMouseEvent` with `pointerType: "pen"`.
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp } from "@vitest/browser/context";
+import { cdp } from "vitest/browser";
 import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import { useState } from "react";
 import { flushSync } from "react-dom";

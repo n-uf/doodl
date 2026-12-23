@@ -13,7 +13,7 @@
  * - the text layer, the marker and a find overlay on the page still work.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createRectShape,
   createTextShape,

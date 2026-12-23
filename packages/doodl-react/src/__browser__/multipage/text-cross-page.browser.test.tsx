@@ -11,7 +11,7 @@
  * are the document's binder (stage 5), which stage 7 builds on.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import type { DrawShape } from "@n-uf/doodl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {

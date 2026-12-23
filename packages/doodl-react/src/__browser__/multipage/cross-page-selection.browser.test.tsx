@@ -17,7 +17,7 @@
  * The tests talk to `MultiPageHarness` (see `adapter.tsx`), not to an API that does not exist yet.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountMultiPage, ROOT_PADDING, type MultiPageHarness } from "./adapter";
 import {

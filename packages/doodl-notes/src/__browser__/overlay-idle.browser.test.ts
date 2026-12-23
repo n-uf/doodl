@@ -9,7 +9,7 @@
  * with `pnpm test:e2e`.
  */
 
-import { cdp } from "@vitest/browser/context";
+import { cdp } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { guardKeys } from "../comment";
 import { mount, unmount } from "../overlay";

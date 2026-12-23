@@ -5,7 +5,7 @@
  * an unchanged commit (real Chromium; `<Doodl>` and `PageAnnotationLayer`).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createTextShape,
   DEFAULT_TEXT_STYLE,

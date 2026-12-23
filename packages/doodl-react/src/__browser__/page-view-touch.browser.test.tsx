@@ -14,9 +14,9 @@
  * touch emulation on; the pen is `Input.dispatchMouseEvent` with `pointerType: "pen"`.
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp } from "@vitest/browser/context";
+import { cdp } from "vitest/browser";
 import { registerBuiltinShapes, type DrawShape, type DrawTool } from "@n-uf/doodl";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
