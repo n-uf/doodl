@@ -10,6 +10,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ANALYTICS_INLINE, ANALYTICS_SRC, ICONS, ORG, SHARE_IMAGE, SITE_NAME, SITE_URL, jsonLd } from "../src/data/site.mjs";
+import { FRAME_NAME, framed } from "../src/phone/framed.mjs";
 
 export const MARKER = "<!-- site-head -->";
 export const HOME_MARKER = "<!-- site-home -->";
@@ -71,6 +72,7 @@ export function injectHead(html) {
     `<meta name="twitter:image" content="${attr(SHARE_IMAGE.url)}">`,
     `<script type="application/ld+json">${jsonLd(structured)}</script>`,
     `<script>${ANALYTICS_INLINE}</script>`,
+    `<script>(${framed})(window,${JSON.stringify(FRAME_NAME)})</script>`,
     `<script defer src="${ANALYTICS_SRC}"></script>`,
   ];
   // A function, so a `$` in the tags is not read as a replacement pattern.

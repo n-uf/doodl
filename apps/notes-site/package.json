@@ -18,7 +18,8 @@
     "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
-    "astro": "^7.5.2"
+    "astro": "^7.5.2",
+    "phone-pocket": "workspace:*"
   },
   "devDependencies": {
     "@n-uf/doodl-notes-demo": "workspace:*"

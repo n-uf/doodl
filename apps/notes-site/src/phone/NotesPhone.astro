@@ -1,0 +1,152 @@
+---
+// The phone of the home page: a small one in its place, which a click takes out, grown to a real phone frame with the demo
+// and shared notes inside. All of it is in this folder: the words (words.ts), the look (below), what runs with the page
+// (below) and what a click loads (view.ts). A page needs one line, `<NotesPhone style="--phone-margin: …" />`, where the
+// small phone is to stand: 54 x 114 px, and free space of about 130 px at its right for the bubble.
+//
+// Without a script, and with a modified click, it is a plain link to the demo with the notes. In a window under 1000 px
+// it is not there at all, and takes no space. The look hangs on the custom properties of `.notes-phone`, for light and dark.
+import "phone-pocket/small.css";
+import notes from "@n-uf/doodl-notes-demo/site/example-notes.json";
+import { smallPhoneHtml } from "phone-pocket";
+import { DEMO } from "../data/pages";
+import { shareLink } from "./share-link.mjs";
+import { LINK_WORDS, SMALL_PHONE_WORDS } from "./words";
+
+interface Props {
+  style?: string;
+}
+const { style } = Astro.props;
+---
+
+<div class="notes-phone" style={style}>
+  <a class="pp-small" href={shareLink(DEMO.path, notes)} aria-label={LINK_WORDS.open} draggable="false" set:html={smallPhoneHtml(SMALL_PHONE_WORDS)} />
+</div>
+
+<script>
+  // With the page: the click, the nodding and the bubble of a first visit. The phone itself comes with the first click.
+  import { startHint, startNodding } from "phone-pocket";
+  import { PHONE_HASH, WIDE } from "./place";
+  import type { NotesPhone } from "./view";
+
+  /** Set once the bubble has shown by itself, or the phone has been used. */
+  const SEEN = "notes-phone-hint";
+  const seen = (): boolean => {
+    try {
+      return localStorage.getItem(SEEN) !== null;
+    } catch {
+      return true; // nowhere to remember it: rather no bubble than one on every visit
+    }
+  };
+  const remember = (): void => {
+    try {
+      localStorage.setItem(SEEN, "1");
+    } catch {
+      /* not allowed */
+    }
+  };
+
+  const root = document.querySelector<HTMLElement>(".notes-phone");
+  const small = root?.querySelector<HTMLAnchorElement>(".pp-small");
+  if (root && small) {
+    const wide = window.matchMedia(WIDE);
+    const stopNodding = startNodding(small);
+    let stopHint = (): void => {};
+    let phone: NotesPhone | undefined;
+    let loading = false;
+    /** `take`: a click asked for it. At the phone's address it comes out by itself. */
+    const load = async (take: boolean): Promise<void> => {
+      if (loading) return;
+      loading = true;
+      stopNodding();
+      stopHint();
+      remember();
+      try {
+        phone = (await import("./view")).createNotesPhone(root, small, wide);
+      } catch {
+        loading = false;
+        if (take) window.location.href = small.href;
+        return;
+      }
+      if (take) phone.toggle();
+    };
+    small.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (phone) phone.toggle();
+      else void load(true);
+    });
+    const atPhone = (): boolean => window.location.hash === PHONE_HASH && wide.matches;
+    window.addEventListener("popstate", () => {
+      if (atPhone()) void load(false);
+    });
+    if (atPhone()) void load(false);
+    else if (wide.matches && !seen()) {
+      const outOfSight = (): boolean => {
+        const { top, bottom } = small.getBoundingClientRect();
+        return top < 0 || bottom > window.innerHeight;
+      };
+      stopHint = startHint(small, { blocked: outOfSight, shown: remember });
+    }
+  }
+</script>
+
+<style is:global>
+  .notes-phone {
+    display: contents;
+    --notes-phone-ground: #f6faf7;
+    --notes-phone-page: #fbfaf7; /* the demo's own ground and words: the phone's status bar */
+    --notes-phone-page-ink: #1f2a24;
+    --pp-text: #1c1a1e;
+    --pp-on-text: #ffffff;
+    --pp-focus: #2f6547;
+    --pp-ghost: rgb(28 26 30 / 0.5);
+    --pp-ink: #8e4ec6;
+    --pp-accent: #8fd0ae;
+    --pp-lock: linear-gradient(170deg, #47735d, #3a646b 60%, #244644);
+  }
+  @media (prefers-color-scheme: dark) {
+    .notes-phone {
+      --notes-phone-ground: #1a211d;
+      --notes-phone-page: #131815;
+      --notes-phone-page-ink: #e6ebe7;
+      --pp-text: #e9efeb;
+      --pp-on-text: #1a211d;
+      --pp-focus: #8fd0ae;
+      --pp-ghost: rgb(233 239 235 / 0.5);
+      --pp-case-line: rgb(255 255 255 / 0.18);
+    }
+  }
+  /* the small phone. Its size never changes, so the space is there from the first paint */
+  .notes-phone .pp-small {
+    display: none;
+    margin: var(--phone-margin, 0);
+  }
+  @media (min-width: 1000px) {
+    .notes-phone .pp-small { display: block; }
+  }
+  .notes-phone .pp-small:focus-visible { border-radius: calc(13 * var(--pp-u)); }
+  /* the line on it is a mark that is there, not one being drawn */
+  .notes-phone .pp-small .pp-page path { animation: none !important; }
+  /* while the phone is out its place lies over the dimmed page, and brings it back */
+  .notes-phone .pp-small[data-out] { z-index: 42; }
+
+  .notes-phone-dim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: color-mix(in srgb, var(--notes-phone-ground) 88%, transparent);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, visibility 0s 0.3s;
+  }
+  .notes-phone[data-on] .notes-phone-dim { opacity: 1; visibility: visible; transition: opacity 0.3s ease, visibility 0s; }
+  .notes-phone-room { position: fixed; top: 0; bottom: 0; z-index: 41; pointer-events: none; }
+  .notes-phone .pp-phone { --phone-sim-bg: var(--notes-phone-page); --phone-sim-ink: var(--notes-phone-page-ink); }
+  /* a page's own look for code is not for the command in the button */
+  .notes-phone .pp-teaser code { padding: 0; border-radius: 0; background: none; overflow-wrap: normal; }
+  @media (prefers-reduced-motion: reduce) { .notes-phone .notes-phone-dim { transition: none; } }
+  @media print { .notes-phone { display: none; } }
+</style>
