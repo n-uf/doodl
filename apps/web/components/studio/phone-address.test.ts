@@ -50,7 +50,9 @@ function browser(start: string, { api = true, refuse = false } = {}) {
           entries: () => entries,
           traverseTo: (key) => {
             go(entries.findIndex((e) => e.key === key));
-            return { committed: Promise.resolve(), finished: Promise.resolve() };
+            // a refusal is told; a step to another document is told nothing, as this one is gone by then
+            const told = refuse ? Promise.reject(new Error("AbortError")) : new Promise<void>(() => {});
+            return { committed: told, finished: told };
           },
         }
       : undefined,
@@ -60,9 +62,18 @@ function browser(start: string, { api = true, refuse = false } = {}) {
     },
     clearTimeout: (id) => void timers.delete(id),
   };
-  const address = createPhoneAddress(win);
+  let loads = 0;
+  let address = createPhoneAddress(win, "load 0");
   return {
-    address,
+    get address() {
+      return address;
+    },
+    /** The page is loaded anew: the history stays, the page's own memory does not. */
+    reload: () => {
+      timers.clear();
+      address = createPhoneAddress(win, `load ${++loads}`);
+    },
+    waits: () => timers.size,
     /** Ends the traversals under way; the last answer of `popped`. */
     settle: () => {
       let on: boolean | undefined;
@@ -141,13 +152,46 @@ describe.each([
     expect([b.url(), b.steps()]).toEqual(["/", 1]);
   });
 
-  it("puts the address right when the browser refuses the step back", () => {
+  /** Lets a refusal be told: at once by the Navigation API, else by the time that passes. */
+  const refusal = async (b: ReturnType<typeof browser>) => {
+    b.timeUp();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  it("puts the address right when the browser refuses the step back", async () => {
     const b = browser("/", { api, refuse: true });
     b.address.open();
     b.address.leave();
     expect(b.url()).toBe("/phone");
-    b.timeUp();
+    await refusal(b);
     expect(b.url()).toBe("/");
+  });
+
+  it("leaves an address alone that was opened again before the refusal, or whose page is taken down", async () => {
+    const b = browser("/", { api, refuse: true });
+    b.address.open();
+    b.address.leave();
+    b.address.open();
+    await refusal(b);
+    expect(b.url()).toBe("/phone");
+    b.address.leave();
+    b.address.destroy();
+    expect(b.waits()).toBe(0);
+    await refusal(b);
+    expect(b.url()).toBe("/phone");
+  });
+
+  it("never times a step back to a page that has to load, after a reload on /phone", () => {
+    const b = browser("/?a=1", { api });
+    b.address.open();
+    b.reload();
+    b.address.leave();
+    expect(b.waits()).toBe(0);
+    // with the API the way back is under way, however slow; without it the address is replaced at once
+    expect(b.url()).toBe(api ? "/phone" : "/?a=1");
+    b.settle();
+    expect(b.url()).toBe("/?a=1");
   });
 });
 
