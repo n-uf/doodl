@@ -13,8 +13,6 @@ import { HANDHELD_QUERY, PHONE_QUERY } from "./use-media-query";
 /** The blocks of the web document a place is told by, and the pages of a PDF. */
 const BLOCKS = "#memo .memo-in :is(h1,h2,h3,h4,p,li,pre,td,summary,figcaption,img)";
 const PAGES = "#pdf .pcont";
-/** The place is read once a scroll has rested. */
-const REST_MS = 120;
 /** How long after a turn a new size of the document still belongs to it (a PDF is fitted anew, page by page). */
 const TURN_MS = 1200;
 /** The parts that come in anew take this long (studio.css, `data-turned`). */
@@ -25,19 +23,40 @@ export interface Span {
   bottom: number;
 }
 
-/** A place: how far into a block the line lies, or how many px over it when it lies between two. */
+/** A place: how far into a block the line lies, or how many px over it when it lies between two (under the last: less than 0). */
 export interface Place {
   index: number;
   part: number;
   gap: number;
 }
 
-/** Which of the blocks (in reading order) the line lies in, else the first one under it. Blocks without a height don't count. */
-export function placeAt(blocks: readonly Span[], line: number): Place | null {
-  const index = blocks.findIndex(({ top, bottom }) => bottom - top > 0 && bottom > line + 1);
-  if (index === -1) return null;
-  const { top, bottom } = blocks[index]!;
-  return top <= line ? { index, part: (line - top) / (bottom - top), gap: 0 } : { index, part: 0, gap: top - line };
+/**
+ * Which of the blocks the line lies in, else the next one under it. The blocks stand in reading order, so each starts no
+ * higher than the one before, and few of them have to be measured. One without a height (not drawn) doesn't count.
+ */
+export function placeAt(count: number, box: (index: number) => Span, line: number): Place | null {
+  const drawn = ({ top, bottom }: Span) => bottom > top;
+  // the first that starts under the line
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    let at = middle;
+    while (at < high && !drawn(box(at))) at++;
+    if (at === high) high = middle;
+    else if (box(at).top <= line) low = at + 1;
+    else high = middle;
+  }
+  let before = low - 1;
+  while (before >= 0 && !drawn(box(before))) before--;
+  if (before >= 0) {
+    const { top, bottom } = box(before);
+    if (bottom > line + 1) return { index: before, part: (line - top) / (bottom - top), gap: 0 };
+  }
+  let next = low;
+  while (next < count && !drawn(box(next))) next++;
+  if (next < count) return { index: next, part: 0, gap: box(next).top - line };
+  return before >= 0 ? { index: before, part: 1, gap: box(before).bottom - line } : null;
 }
 
 /** How far to scroll so that the line lies at that place of the block again. */
@@ -45,83 +64,97 @@ export function scrollToPlace(block: Span, { part, gap }: Pick<Place, "part" | "
   return block.top + part * (block.bottom - block.top) - gap - line;
 }
 
+/** What the visitor scrolls with: the first of these after a turn ends it. */
+const HANDS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/** Keeps the place of the document in `desk` over the turns of a phone. Returns its end. */
+export function keepPlace(root: HTMLElement, desk: HTMLElement): () => void {
+  const win = root.ownerDocument.defaultView as Window & typeof globalThis;
+  const handheld = win.matchMedia(HANDHELD_QUERY);
+  const upright = win.matchMedia(PHONE_QUERY);
+  const layout = () => (upright.matches ? "upright" : handheld.matches ? "sideways" : "wide");
+
+  /** Where the document begins to be seen: on an upright phone the PDF bar lies over its top. */
+  const line = () => {
+    const top = desk.getBoundingClientRect().top;
+    const bar = upright.matches ? root.querySelector<HTMLElement>("#pdfbar") : null;
+    return bar && bar.offsetParent !== null ? Math.max(top, bar.getBoundingClientRect().bottom) : top;
+  };
+  let held: { block: Element | null; part: number; gap: number } | null = null;
+  const note = () => {
+    if (desk.scrollTop <= 0) {
+      held = { block: null, part: 0, gap: 0 };
+      return;
+    }
+    const blocks = desk.querySelectorAll(root.dataset.doc === "pdf" ? PAGES : BLOCKS);
+    const at = placeAt(blocks.length, (i) => blocks[i]!.getBoundingClientRect(), line());
+    held = at && { block: blocks[at.index]!, part: at.part, gap: at.gap };
+  };
+  const restore = () => {
+    if (!held) return;
+    if (!held.block) desk.scrollTop = 0;
+    else {
+      const box = held.block.getBoundingClientRect();
+      if (box.height) desk.scrollTop += scrollToPlace(box, held, line()); // (none: another document is open by now)
+    }
+  };
+
+  /**
+   * A turn is told by the window alone: another width or another layout. (Its height alone changes with a phone's address
+   * bar and keyboard, in the middle of a scroll.) The browser cuts a scroll place that is too far down for the new size,
+   * and may say so with a `scroll` before any observer hears of the size: until the visitor scrolls, or the turn is over,
+   * no `scroll` is theirs.
+   */
+  let seen = { layout: layout(), width: win.innerWidth };
+  let turnedAt = -Infinity;
+  const turning = () => win.performance.now() - turnedAt < TURN_MS;
+  const look = () => {
+    const now = { layout: layout(), width: win.innerWidth };
+    if (now.layout === seen.layout && now.width === seen.width) return;
+    if (now.layout !== "wide" || seen.layout !== "wide") turnedAt = win.performance.now();
+    seen = now;
+  };
+  const onScroll = () => {
+    look();
+    if (!turning()) note();
+  };
+  const onHand = () => {
+    turnedAt = -Infinity;
+  };
+  // after layout and before paint, so the place never jumps
+  const sizes = new win.ResizeObserver(() => {
+    look();
+    if (turning()) restore();
+  });
+  note();
+  win.addEventListener("resize", look);
+  desk.addEventListener("scroll", onScroll, { passive: true });
+  for (const type of HANDS) win.addEventListener(type, onHand, { capture: true, passive: true });
+  sizes.observe(desk);
+  if (desk.firstElementChild) sizes.observe(desk.firstElementChild);
+
+  let kind = layout();
+  let arriving: number | undefined;
+  const onLayout = () => {
+    if (layout() === kind) return;
+    kind = layout();
+    root.setAttribute("data-turned", "");
+    win.clearTimeout(arriving);
+    arriving = win.setTimeout(() => root.removeAttribute("data-turned"), ARRIVE_MS);
+  };
+  for (const query of [upright, handheld]) query.addEventListener("change", onLayout);
+
+  return () => {
+    win.clearTimeout(arriving);
+    root.removeAttribute("data-turned");
+    win.removeEventListener("resize", look);
+    desk.removeEventListener("scroll", onScroll);
+    for (const type of HANDS) win.removeEventListener(type, onHand, { capture: true });
+    sizes.disconnect();
+    for (const query of [upright, handheld]) query.removeEventListener("change", onLayout);
+  };
+}
+
 export function useKeepPlace(rootRef: RefObject<HTMLElement | null>, deskRef: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const desk = deskRef.current;
-    const stage = desk?.firstElementChild;
-    if (!root || !desk || !stage) return;
-    const handheld = window.matchMedia(HANDHELD_QUERY);
-    const upright = window.matchMedia(PHONE_QUERY);
-    const layout = () => (upright.matches ? "upright" : handheld.matches ? "sideways" : "wide");
-
-    let held: { block: Element | null; part: number; gap: number } | null = null;
-    /** The scroll place set here last: a scroll event that finds it there is no one's scrolling. */
-    let own = -1;
-    let resting: ReturnType<typeof setTimeout> | undefined;
-    const note = () => {
-      own = -1;
-      if (desk.scrollTop <= 0) {
-        held = { block: null, part: 0, gap: 0 };
-        return;
-      }
-      const blocks = [...desk.querySelectorAll(root.dataset.doc === "pdf" ? PAGES : BLOCKS)];
-      const at = placeAt(blocks.map((b) => b.getBoundingClientRect()), desk.getBoundingClientRect().top);
-      held = at && { block: blocks[at.index]!, part: at.part, gap: at.gap };
-    };
-    const restore = () => {
-      if (!held) return;
-      if (!held.block) desk.scrollTop = 0;
-      else {
-        const box = held.block.getBoundingClientRect();
-        if (!box.height) return; // another document is open by now
-        desk.scrollTop += scrollToPlace(box, held, desk.getBoundingClientRect().top);
-      }
-      own = desk.scrollTop;
-    };
-
-    let turnedAt = -Infinity;
-    const onScroll = () => {
-      if (Math.abs(desk.scrollTop - own) < 1) return;
-      turnedAt = -Infinity;
-      clearTimeout(resting);
-      resting = setTimeout(note, REST_MS);
-    };
-    note();
-    desk.addEventListener("scroll", onScroll, { passive: true });
-
-    let width = desk.clientWidth;
-    let now = layout();
-    // after layout and before paint, so the place never jumps
-    const sizes = new ResizeObserver(() => {
-      const was = now;
-      now = layout();
-      const wider = desk.clientWidth !== width;
-      width = desk.clientWidth;
-      if (wider && (was !== "wide" || now !== "wide")) turnedAt = performance.now();
-      if (performance.now() - turnedAt < TURN_MS) restore();
-    });
-    sizes.observe(desk);
-    sizes.observe(stage);
-
-    let kind = layout();
-    let arriving: ReturnType<typeof setTimeout> | undefined;
-    const onLayout = () => {
-      if (layout() === kind) return;
-      kind = layout();
-      root.setAttribute("data-turned", "");
-      clearTimeout(arriving);
-      arriving = setTimeout(() => root.removeAttribute("data-turned"), ARRIVE_MS);
-    };
-    for (const query of [upright, handheld]) query.addEventListener("change", onLayout);
-
-    return () => {
-      clearTimeout(resting);
-      clearTimeout(arriving);
-      root.removeAttribute("data-turned");
-      desk.removeEventListener("scroll", onScroll);
-      sizes.disconnect();
-      for (const query of [upright, handheld]) query.removeEventListener("change", onLayout);
-    };
-  }, [rootRef, deskRef]);
+  useLayoutEffect(() => (rootRef.current && deskRef.current ? keepPlace(rootRef.current, deskRef.current) : undefined), [rootRef, deskRef]);
 }
