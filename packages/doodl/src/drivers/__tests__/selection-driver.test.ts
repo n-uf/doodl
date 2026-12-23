@@ -44,6 +44,7 @@ function stubBox(el: Element, box: DOMRect): void {
 }
 
 const originalGetClientRects = Range.prototype.getClientRects;
+const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
 
 beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
@@ -66,10 +67,17 @@ beforeEach(() => {
     }
     return multiNodeRangeRects as unknown as DOMRectList;
   };
+  // (what the driver asks it for: the letters of a one-text span)
+  Range.prototype.getBoundingClientRect = function (this: Range) {
+    const text = this.startContainer.firstChild!;
+    const { left, top } = textLayout.get(text)!;
+    return rect(left, top, text.textContent!.length * CHAR_W, LINE_H);
+  };
 });
 
 afterEach(() => {
   Range.prototype.getClientRects = originalGetClientRects;
+  Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   textLayout.clear();
@@ -262,8 +270,52 @@ describe("SelectionDriver on a PDF.js text layer", () => {
     const [s1, s2] = Array.from(h.container.querySelectorAll("span"));
     stubBox(s1!, rect(10, 100, 80, LINE_H));
     stubBox(s2!, rect(10, 124, 32, LINE_H));
+    layoutText(s1!.firstChild!, 10, 100);
+    layoutText(s2!.firstChild!, 10, 124);
     return { ...h, s1: s1!, s2: s2! };
   }
+
+  test("accepts letters taller than their span (large type at line-height 1)", () => {
+    const h = setupTextLayer();
+    // the span's box starts 3 px below the letters', and ends 3 px above
+    stubBox(h.s1, rect(10, 103, 80, LINE_H - 6));
+
+    const range = document.createRange();
+    range.setStart(h.s1.firstChild!, 0);
+    range.setEnd(h.s1.firstChild!, 10);
+    h.select(range, 105, 105);
+
+    const [rects] = h.onSelectionEnd.mock.calls[0]!;
+    expect(rects).toEqual([{ x: 10, y: 100, width: 80, height: LINE_H }]);
+  });
+
+  test("leaves nothing selected, also when nothing could be marked", () => {
+    const h = setupTextLayer();
+    const range = document.createRange();
+    range.setStart(h.s1.firstChild!, 0);
+    range.setEnd(h.s2.firstChild!, 4);
+
+    multiNodeRangeRects = [rect(200, 60, 100, LINE_H)]; // a phantom only
+    h.select(range, 60, 140);
+    expect(h.onSelectionEnd).not.toHaveBeenCalled();
+    expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
+    expect(window.getSelection()!.rangeCount).toBe(0);
+
+    multiNodeRangeRects = [rect(10, 100, 80, LINE_H)];
+    h.select(range, 60, 140);
+    expect(h.onSelectionEnd).toHaveBeenCalledTimes(1);
+    expect(window.getSelection()!.rangeCount).toBe(0);
+  });
+
+  test("clearNativeSelection: false keeps the selection, marked or not", () => {
+    const h = setupTextLayer({ clearNativeSelection: false });
+    const range = document.createRange();
+    range.setStart(h.s1.firstChild!, 0);
+    range.setEnd(h.s2.firstChild!, 4);
+    h.select(range, 60, 140);
+    expect(h.onSelectionCancel).toHaveBeenCalledTimes(1);
+    expect(window.getSelection()!.rangeCount).toBe(1);
+  });
 
   test("drops phantom rects that start off the text spans", () => {
     const h = setupTextLayer();

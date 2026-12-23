@@ -18,8 +18,6 @@ export interface SpanRectsCache {
   getRects(): DOMRect[];
   /** Clear the cache (call when container content changes) */
   clear(): void;
-  /** Check if cache has rects */
-  hasRects(): boolean;
 }
 
 // =============================================================================
@@ -53,42 +51,11 @@ export function createSpanRectsCache(container: HTMLElement): SpanRectsCache {
 
   return {
     getRects(): DOMRect[] {
-      if (cachedRects !== null) {
-        return cachedRects;
-      }
-
-      const rects: DOMRect[] = [];
-      const spans = container.querySelectorAll("span");
-
-      for (const span of spans) {
-        // Skip empty or whitespace-only spans
-        const text = span.textContent;
-        if (!text || text.trim().length === 0) {
-          continue;
-        }
-
-        const rect = span.getBoundingClientRect();
-        // Skip zero-dimension spans
-        if (rect.width > 0 && rect.height > 0) {
-          rects.push(rect);
-        }
-      }
-
-      cachedRects = rects;
-      return rects;
+      return (cachedRects ??= getSpanRects(container));
     },
 
     clear(): void {
       cachedRects = null;
-    },
-
-    hasRects(): boolean {
-      if (cachedRects === null) {
-        // Peek without caching - check if there are any spans
-        const spans = container.querySelectorAll("span");
-        return spans.length > 0;
-      }
-      return cachedRects.length > 0;
     },
   };
 }
@@ -98,22 +65,26 @@ export function createSpanRectsCache(container: HTMLElement): SpanRectsCache {
  *
  * Use this when you don't need caching behavior.
  *
+ * A rect is the box of the span's letters, as a selection of them has it, not
+ * the span's own: PDF.js sets `line-height: 1`, and the letters of its fallback
+ * fonts reach out of that box, by more the larger the type.
+ *
  * @param container - The text layer element containing spans
  * @returns Array of DOMRects for text spans
  */
 export function getSpanRects(container: HTMLElement): DOMRect[] {
   const rects: DOMRect[] = [];
-  const spans = container.querySelectorAll("span");
+  const range = document.createRange();
 
-  for (const span of spans) {
-    const text = span.textContent;
-    if (!text || text.trim().length === 0) {
-      continue;
-    }
+  for (const span of container.querySelectorAll("span")) {
+    // Skip empty or whitespace-only spans
+    if (!span.textContent?.trim()) continue;
 
-    const rect = span.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      rects.push(rect);
+    // Skip spans with no box: PDF.js wraps a tagged paragraph's spans in one
+    const { width, height } = span.getBoundingClientRect();
+    if (width > 0 && height > 0) {
+      range.selectNodeContents(span);
+      rects.push(range.getBoundingClientRect());
     }
   }
 
