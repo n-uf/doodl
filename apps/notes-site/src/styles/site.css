@@ -153,6 +153,16 @@ td:last-child { padding-right: 0; white-space: nowrap; }
 
 /* ===== marks: what the product draws, on the page's own words ===== */
 .hl { padding: 0.04em 0.12em; border-radius: 3px; background: linear-gradient(transparent 10%, var(--hl) 10%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* in a headline the highlight is a marker stroke: a little lower than the line, its ends soft and slanted. The stroke
+   reaches 0.12em past the words on both sides; the shift to the left takes that padding back on every line it wraps to,
+   so the words stay on the headline's left edge */
+h1 .hl {
+  position: relative;
+  left: -0.12em;
+  padding: 0 0.12em;
+  border-radius: 0;
+  background: linear-gradient(98deg, transparent 0.1em, var(--hl) 0.13em calc(100% - 0.13em), transparent calc(100% - 0.1em)) 0 62% / 100% 78% no-repeat;
+}
 .oval { position: relative; display: inline-block; margin-inline: 0.55em; }
 .oval::before { content: ""; position: absolute; inset: -0.12em -0.55em -0.16em; border: 2.5px solid var(--blue); border-radius: 50%; transform: rotate(-2deg); pointer-events: none; }
 .pen { text-decoration: underline wavy var(--purple) 2px; text-underline-offset: 6px; }
@@ -174,7 +184,10 @@ td:last-child { padding-right: 0; white-space: nowrap; }
   text-decoration: none;
   vertical-align: 0.12em;
 }
-h1 [data-n]::after { min-width: 26px; height: 26px; border-radius: 13px; font-size: 15px; line-height: 26px; vertical-align: 0.5em; }
+/* in a headline the pin is a small raised number after the stroke, and it never starts a line alone */
+h1 [data-n] { --d: clamp(20px, 2.3vw, 26px); white-space: nowrap; }
+h1 [data-n] > .hl { white-space: normal; }
+h1 [data-n]::after { min-width: var(--d); height: var(--d); margin: 0; border-radius: 13px; font-size: clamp(12px, 1.3vw, 15px); line-height: var(--d); vertical-align: clamp(14px, 2.3vw, 26px); }
 .box[data-n]::after { position: absolute; left: -12px; top: -12px; margin: 0; }
 .oval { --pin: var(--blue); --pin-ink: #fff; }
 .pen { --pin: var(--purple); --pin-ink: #fff; }
