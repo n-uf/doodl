@@ -888,6 +888,14 @@
   margin: 0;
   padding: 0;
 }
+/* the small line over a second row of pills */
+.ds .ds-art .ds-related-h {
+  margin: 18px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ds-soft);
+}
 .ds .ds-related li > a:only-child,
 .ds .ds-related li > a:first-child {
   display: inline-flex;

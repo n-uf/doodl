@@ -124,6 +124,39 @@ function MdCards({ list }: { list: Tokens.List }) {
   );
 }
 
+/**
+ * The Related list: rows of pills. Items that are a link stand in the first row; items with words before their link
+ * ("Further reading: [title](href)") get a row of their own under those words.
+ */
+export function MdRelated({ list }: { list: Tokens.List }) {
+  const rows = new Map<string, Token[]>([["", []]]);
+  for (const item of list.items) {
+    const inline = (item.tokens[0] as Tokens.Text | undefined)?.tokens ?? [];
+    const at = inline.findIndex((t) => t.type === "link");
+    if (item.tokens.length !== 1 || at < 0 || at !== inline.length - 1) return <MdList list={list} />;
+    const label = inlineText(inline.slice(0, at)).replace(/:\s*$/, "").trim();
+    rows.set(label, [...(rows.get(label) ?? []), inline[at]!]);
+  }
+  return [...rows].map(([label, links], r) =>
+    links.length === 0 ? null : (
+      <Fragment key={r}>
+        {label ? (
+          <p className="ds-related-h" id={`related-${slugify(label)}`}>
+            {label}
+          </p>
+        ) : null}
+        <ul aria-labelledby={label ? `related-${slugify(label)}` : "related"}>
+          {links.map((link, i) => (
+            <li key={i}>
+              <MdInline tokens={[link]} />
+            </li>
+          ))}
+        </ul>
+      </Fragment>
+    ),
+  );
+}
+
 /** A list of links as buttons (the not-found page): the first is filled, the others are outlined. */
 export function MdActions({ list }: { list: Tokens.List }) {
   const links = list.items.map(linkItem);

@@ -1,9 +1,10 @@
 import type { PageContent, PageSection } from "@/lib/content";
 import { DEMOS, type TocItem } from "@/lib/site-types";
+import type { Tokens } from "marked";
 import { Fragment } from "react";
 import { Article } from "./article";
 import { LazyDemo } from "./lazy-demo";
-import { Md, MdCta, MdInline } from "./md";
+import { Md, MdCta, MdInline, MdRelated } from "./md";
 import { SiteNotice } from "./site-notice";
 
 /** The FAQ block with its h2: each question an h3 and each answer a paragraph, all visible server HTML. */
@@ -70,7 +71,7 @@ export function PageBody({ page, variant }: { page: PageContent; variant: "docs"
             {page.related ? (
               <>
                 <h2 id="related">Related</h2>
-                <Md tokens={[page.related]} />
+                <MdRelated list={page.related as Tokens.List} />
               </>
             ) : null}
           </>
