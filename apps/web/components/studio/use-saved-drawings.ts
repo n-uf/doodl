@@ -334,7 +334,8 @@ export function useSavedDrawings(page: StudioPage) {
         return false;
       }
       deleted.current.delete(id);
-      if (openOn === shownKey.current && !session.open(openOn)) openDrawing(id);
+      const { document: on, chosen } = latest.current;
+      if (openOn === documentKey(on) && openOn === documentKey(chosen()) && !session.open(openOn)) openDrawing(id);
       return true;
     },
     [session, restoreDrawing, openDrawing],
