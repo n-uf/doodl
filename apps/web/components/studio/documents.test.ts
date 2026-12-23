@@ -240,6 +240,24 @@ describe("a name is typed in its row", () => {
     expect(document.activeElement).toBe(row("a").querySelector(".o"));
   });
 
+  it.each(["renamed", "just saved"])("Escape beside the phone view, for a drawing that is %s: ends the name alone, and the phone stays", async (how) => {
+    vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: media === "(min-width:1280px)", addEventListener() {}, removeEventListener() {} }));
+    history.replaceState(null, "", "/phone");
+    store(record("a"));
+    await start();
+    expect(phone.on).toBe(true);
+    if (how === "renamed") await rename("a", "Wrong");
+    else await act(async () => api.setNaming({ id: "a", fresh: true }));
+    const field = row("a").querySelector<HTMLInputElement>(".ni")!;
+    field.value = "Wrong";
+    await key(field, { key: "Escape" });
+    expect([stored(), api.naming, phone.on]).toEqual([["a"], null, true]);
+    expect(document.activeElement).toBe(row("a").querySelector(".o"));
+    await key(document.activeElement!, { key: "Escape" }); // the next one is the phone's
+    expect(phone.on).toBe(false);
+    history.replaceState(null, "", "/");
+  });
+
   it("Ctrl/⌘+S, the tick and leaving the field keep it; an empty one changes nothing", async () => {
     store(record("a"));
     await start();

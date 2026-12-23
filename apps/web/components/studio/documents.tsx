@@ -239,7 +239,7 @@ function DrawingView({
   const done = (keep: boolean, back: boolean) => {
     if (naming) onNamed(keep ? (field.current?.value ?? null) : null, back);
   };
-  useEscape(naming, () => done(false, true), { places: () => [field.current], focusedOnly: true });
+  useEscape(naming, () => done(false, true), { places: () => [field.current], focusedOnly: true, besidePhone: true });
   const onFieldKey = (e: KeyboardEvent) => {
     const save = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s";
     if ((e.key !== "Enter" && !save) || e.nativeEvent.isComposing) return;
