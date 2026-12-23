@@ -100,8 +100,8 @@ export function useMarkText(api: StudioApi): MarkText {
     () =>
       readingOrder(
         entries.map(({ shape, page }) => {
-          const { x, y } = getShapeBounds(shape);
-          return { id: shape.id, page, x, y };
+          const { x, y, height } = getShapeBounds(shape);
+          return { id: shape.id, page, x, y, height };
         }),
       ),
     [entries],
@@ -234,7 +234,7 @@ export function useExpand(
   button: RefObject<HTMLButtonElement | null>,
   /** `first` takes an Escape for something inside the opened part; `inside` is where focus counts as in it. */
   { first, inside }: { first?: () => boolean; inside?: RefObject<HTMLElement | null> } = {},
-): { up: boolean; moving: boolean; toggle: () => void } {
+): { up: boolean; moving: boolean; toggle: () => void; open: () => void } {
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const up = keepOpen(open, active);
@@ -263,7 +263,7 @@ export function useExpand(
     setOpen(false);
   });
 
-  return { up, moving, toggle: () => setOpen((o) => !o) };
+  return { up, moving, toggle: () => setOpen((o) => !o), open: () => setOpen(true) };
 }
 
 /** While `active`, Escape runs `close` and nothing else (the mark stays selected). */

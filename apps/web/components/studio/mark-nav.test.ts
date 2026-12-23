@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { afterDelete, endRoom, leastScroll, readingOrder, stepMark } from "./mark-nav";
 
-const at = (id: string, x: number, y: number, page?: number) => ({ id, x, y, page });
+const at = (id: string, x: number, y: number, page?: number, height = 10) => ({ id, x, y, page, height });
+const tall = (id: string, x: number, y: number, height: number) => at(id, x, y, undefined, height);
 
 describe("reading order", () => {
   it("is nothing for no marks, and the mark for one", () => {
@@ -19,6 +20,35 @@ describe("reading order", () => {
 
   it("keeps the order of making for marks at the same place", () => {
     expect(readingOrder([at("first", 10, 10), at("second", 10, 10), at("third", 10, 10)])).toEqual(["first", "second", "third"]);
+  });
+
+  it("takes marks that overlap by half the smaller height as one row, left to right", () => {
+    // "right" starts a little higher; they share 12 of the lower one's 20
+    expect(readingOrder([tall("right", 200, 40, 20), tall("left", 10, 48, 20)])).toEqual(["left", "right"]);
+    // a small mark half inside the height of a big one
+    expect(readingOrder([tall("big", 200, 0, 100), tall("small", 10, 90, 20)])).toEqual(["small", "big"]);
+  });
+
+  it("keeps marks that share less on separate rows", () => {
+    expect(readingOrder([tall("upper", 200, 40, 20), tall("lower", 10, 51, 20)])).toEqual(["upper", "lower"]);
+  });
+
+  it("does not let a chain of overlaps join rows that are apart", () => {
+    const [a, b, c] = [tall("a", 300, 0, 20), tall("b", 200, 8, 20), tall("c", 100, 16, 20)];
+    // a and b are one row, so are b and c, but a and c are not: c goes below
+    const want = ["b", "a", "c"];
+    expect(readingOrder([a!, b!, c!])).toEqual(want);
+    expect(readingOrder([c!, b!, a!])).toEqual(want);
+    expect(readingOrder([b!, c!, a!])).toEqual(want);
+  });
+
+  it("reads the lines inside a tall box from the top", () => {
+    const marks = [tall("box", 0, 0, 200), tall("third", 20, 100, 14), tall("first", 60, 10, 14), tall("second", 40, 50, 14)];
+    expect(readingOrder(marks)).toEqual(["box", "first", "second", "third"]);
+  });
+
+  it("does not join rows across pages", () => {
+    expect(readingOrder([at("p2", 0, 5, 2), at("p1", 500, 5, 1)])).toEqual(["p1", "p2"]);
   });
 
   it("does not reorder the list it is given", () => {
