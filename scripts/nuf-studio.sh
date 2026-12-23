@@ -4,8 +4,8 @@
 # (pnpm build:packages && pnpm --filter doodl-web build).
 #
 # Usage: sh scripts/nuf-studio.sh [--start-only | <check> ...]
-#   <check> is mark-text, split, nav or phone (all of them when none is named). --start-only starts and stops the server
-#   without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it).
+#   <check> is mark-text, split, nav, phone or landscape (all of them when none is named). --start-only starts and stops
+#   the server without a browser. NUF_STUDIO_PORT names the port (a free one is picked without it).
 #
 # What comes out: the PASS / FAIL lines and a summary, always, on stdout. The pictures depend on where they go:
 #   - $NUF_OUT is set (a nuf job, whose result has to be fetched, and arrived cut when it held them all): none when all
@@ -27,9 +27,9 @@ if [ "${1-}" = "--start-only" ]; then
 fi
 for name in "$@"; do
   case "$name" in
-    mark-text | split | nav | phone) ;;
+    mark-text | split | nav | phone | landscape) ;;
     *)
-      echo "usage: sh scripts/nuf-studio.sh [--start-only | mark-text|split|nav|phone ...]" >&2
+      echo "usage: sh scripts/nuf-studio.sh [--start-only | mark-text|split|nav|phone|landscape ...]" >&2
       exit 2
       ;;
   esac
