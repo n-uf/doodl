@@ -86,9 +86,15 @@ The overlay is one small bar, the **dock**, at the bottom right of the page (it 
 only, each one a square button with its name as its tooltip and its accessible name. From the left: the grip (six
 dots) that moves it; **+** (Add note, the one filled button; its tooltip names its key); **↶** and **↷** (Undo and Redo,
 see "Undo and redo"); the notes list, a list icon
-with the count as a small number on it (hidden at 0, with an amber dot when a note is not found); and, once there are
-notes, **Show note text** (a letter T, a switch with `aria-pressed`: see "A note's text on the page"), **share** (the link icon, as on the menu item of the same name: Copy share link) and
-**▾** for the rest (a "⋯" menu when there are none). An add-on's buttons come next, and **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) is always the last control of the bar, flat or standing, so the last stop of the Tab order too.
+with the count as a small number on it (none at 0, with an amber dot when a note is not found); **Show note text** (a
+letter T, a switch with `aria-pressed`: see "A note's text on the page"); **share** (the link icon, as on the menu item of the same name: Copy share link); and
+**▾** (More) for the rest. An add-on's buttons come next, and **Copy for agent** (the copy icon and the word "AI" on a tint, so it stands out as the hand-off without competing with the filled +) is always the last control of the bar, flat or standing, so the last stop of the Tab order too.
+
+All of them are there from the start, so the bar keeps one width and one order and nothing moves when the first note
+comes or the last one goes. What needs a note is greyed until there is one: it can still be reached with Tab, its name and
+tooltip say why ("Show note text: no notes yet"), and a press only shows those words above the bar. In a window up to 500 px
+wide the bar has the grip, +, the list, Show note text, ▾ and Copy for agent, and the ▾ menu begins with the others: Undo,
+Redo, share and the add-ons' buttons (one that is on, such as a live session, stays in the bar).
 
 **Shortcut keys are in the tooltips only.** Nothing is written under the icons. While the shortcuts are on, every button whose action has a key names it in its tooltip: "Add note (⌥⇧D)" (the toggle key as `data-key` sets it: ⌥⇧D on a Mac), "Select (V, hold ⌘)", "Box (B)", "Yellow (3)", "Done (Esc)", "Undo (⌘Z)" and "Redo (⇧⌘Z)" (Ctrl+Z, Ctrl+Shift+Z elsewhere; the same in the idle bar, where the keys work only with the focus inside the overlay). The line above the adding bar says "Esc to finish" and "hold ⌘ to select" (on a touch-only device, neither); the note box's own "esc to close" stays. `aria-keyshortcuts` carries the keys for a screen reader. With the shortcuts off (the person's "Keyboard shortcuts" switch, or the site's `data-keys="off"`) the tooltips name no key. The bar is one height, 44 px, whatever the device and the switch, and wraps under 600 px wide so Done is always reachable.
 
@@ -507,7 +513,7 @@ Opening a link:
   them through the same path as "Import notes" (by note id: yours are kept), and "Close" drops them. Until then they are
   not saved and not exported, and notes you already have (the same id) are not shown twice.
 - **On a phone** (touch only: drawing needs a mouse) the dock has only what reading needs while these notes are shown: the
-  list, "Show note text" and "More", and the keys that draw, undo and redo do nothing; a tablet that gets a mouse has the
+  list, "Show note text" and ▾ (More), and the keys that draw, undo and redo do nothing; a tablet that gets a mouse has the
   whole dock at once. A number takes a tap 40 px wide. In a narrow window (up to 600 px) the bar is one
   line, and every number, with its label, is kept whole on the page; an open note keeps clear of the bar and the dock.
 - A bad or oversized fragment (not base64url, not deflate data, not notes, over 8,000 characters) changes nothing, says
@@ -562,7 +568,7 @@ what takes it off again.
   and runs it as a snippet in the browser's developer tools; nothing is installed on the other site.
 
 An add-on is `{ name, setup(host) }`. `host` lets it read the notes, hear what changed, put in notes from elsewhere, add
-items to the dock's menu, one button to the dock (in the idle dock only, before Copy for agent: the adding bar never shows it) and one panel above it, show an element over the page
+items to the dock's menu, one button to the dock (in the idle dock only, before Copy for agent: the adding bar never shows it, and in a window up to 500 px wide it is in the dock's menu unless it is `on`) and one panel above it, show an element over the page
 (`host.showOverPage(content, styles)`: presses go through it, and screen readers and the focus pass it by), and say
 something in the message line; nothing else of the overlay is reachable. Notes it puts in are checked like an imported file, and are not steps of the person's
 undo. `host.applyNotes((notes) => ({ put, remove }))` puts them in. While the person is pressing something (they may be
