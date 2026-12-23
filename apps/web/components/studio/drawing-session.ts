@@ -28,7 +28,7 @@ export interface DrawingSession {
   copy: (key: string, id: string, marks: readonly PlacedShape[]) => void;
   /** No drawing is open on the document any more, and the marks on it are in none. */
   end: (key: string) => void;
-  /** `end` for every document that is not in the list (a closed PDF: it comes back without its marks). */
+  /** Forgets every document that is not in the list, its marks set aside too (a closed PDF: it comes back empty). */
   keepOnly: (keys: readonly string[]) => void;
   /** Open drawings take the present names of the stored ones. */
   rename: (drawings: readonly { id: string; name: string }[]) => void;
@@ -73,7 +73,7 @@ export function createDrawingSession(): DrawingSession {
     },
     end,
     keepOnly: (keys) => {
-      for (const key of new Set([...open.keys(), ...saved.keys()])) if (!keys.includes(key)) end(key);
+      for (const lots of [open, saved, aside]) for (const key of lots.keys()) if (!keys.includes(key)) lots.delete(key);
     },
     rename: (drawings) => {
       for (const [key, drawing] of open) {
