@@ -187,7 +187,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     try {
       const raw = studioStorage().getItem(PREFS_KEY);
       if (!raw) return;
-      setShowTextState(readShowText(raw)); // eslint-disable-line react-hooks/set-state-in-effect
+      setShowTextState(readShowText(raw));
       const p = JSON.parse(raw) as { theme?: ThemeMode; space?: SpaceId; collapsed?: boolean };
       if (typeof p.collapsed === "boolean") setCollapsed(p.collapsed);
       if (p.theme === "light" || p.theme === "dark") setTheme(p.theme);
@@ -581,7 +581,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     if (!selectedNote?.fontFamily || !selectedNote.fontSize) return;
     const next = { family: selectedNote.fontFamily, size: selectedNote.fontSize };
     textStyleRef.current = next;
-    setTextStyleState(next); // eslint-disable-line react-hooks/set-state-in-effect
+    setTextStyleState(next);
   }, [selectedNote?.fontFamily, selectedNote?.fontSize]);
   const shapeCounts = useMemo(() => {
     const c: Record<number, number> = {};
@@ -842,7 +842,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     return { x: or.left - cr.left + b.x * z - 4, y: or.top - cr.top + b.y * z - 4, w: b.width * z + 8, h: b.height * z + 8 };
   }, []);
   useEffect(() => {
-    setFlash(computeFlashFor(flashId)); // eslint-disable-line react-hooks/set-state-in-effect
+    setFlash(computeFlashFor(flashId));
     const desk = deskRef.current;
     if (!flashId || !desk) return;
     let raf = 0;
@@ -1198,7 +1198,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
 
   // A wide screen has no drawer.
   useEffect(() => {
-    if (!isNarrow) setDrawer(false); // eslint-disable-line react-hooks/set-state-in-effect
+    if (!isNarrow) setDrawer(false);
   }, [isNarrow]);
 
   // ── API ─────────────────────────────────────────────────────────────────
