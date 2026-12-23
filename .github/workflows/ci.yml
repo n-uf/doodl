@@ -57,7 +57,8 @@ jobs:
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.58 cannot install
     # a browser on. Unpin once Playwright supports it.
     runs-on: ubuntu-24.04
-    # Measured: develop takes 9m25s in all, the doodl-notes e2e step alone 8-9 min; 10 min cancelled a run.
+    # Measured on 23 December 2026, with the end-to-end tests still in this job: 16 to 18 min in all, the doodl-notes
+    # e2e step about 12, the Chromium install 13 to 157 s; a slow runner was cancelled at 20. Hence the `e2e` job.
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -96,6 +97,34 @@ jobs:
 
       - name: Browser tests (doodl-notes-live)
         run: pnpm --filter @n-uf/doodl-notes-live test:browser
+
+  # The end-to-end tests (Playwright driving built pages). A job of their own, beside `browser`: the doodl-notes
+  # suite is long enough to push that job past its time limit. No package build is needed first.
+  e2e:
+    name: end-to-end tests (doodl-notes)
+    # Same runner as the browser job (see the pin note there).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Headless runs use the headless shell only; skip the full Chromium. doodl-notes and doodl-notes-demo use the
+      # same Playwright version as doodl-react, so both steps below use this browser.
+      - name: Install Chromium (headless shell)
+        run: pnpm --filter @n-uf/doodl-react exec playwright install --with-deps --only-shell chromium
 
       # Drives the overlay with real mouse and keyboard input on the fixture pages. It builds the fixture bundles and
       # serves them itself; with DOODL_CHROMIUM unset it uses the headless shell installed above. The timing ("perf: ")
