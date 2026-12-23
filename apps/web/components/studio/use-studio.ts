@@ -1118,10 +1118,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     ready: doc === "memo" || pageCount > 0,
     show: (target) => {
       const key = documentKey(target);
-      if (documentKey(chosen()) === key) {
-        setDrawer(false); // it is there, where the visitor scrolled it to
-        return true;
-      }
+      if (documentKey(chosen()) === key) return true; // it is there, where the visitor scrolled it to
       const entry = pdfDocsRef.current.find((d) => documentKey(d.document) === key);
       if (target.kind === "web") openDoc("memo");
       else if (entry) openPdf(entry.id);
