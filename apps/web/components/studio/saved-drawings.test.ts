@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioProvider, useStudio } from "@/components/providers";
 import { DRAWINGS_KEY, OLD_DRAWINGS_KEY } from "@/lib/drawings";
+import type { RemovedDrawing } from "./types";
 import { REST } from "./use-saved-drawings";
 import { useStudioController } from "./use-studio";
 
@@ -91,12 +92,11 @@ async function go(run: () => unknown) {
   await step(run);
   await act(async () => void window.dispatchEvent(new Event("pagehide")));
 }
-const show = (page: "studio" | "gallery") =>
-  go(() => root!.render(h(StrictMode, null, h(StudioProvider, null, h(Store), page === "studio" ? h(Studio) : null))));
-async function start(page: "studio" | "gallery" = "studio") {
+/** A load of the page. */
+async function start() {
   root?.unmount();
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await show(page);
+  await go(() => root!.render(h(StrictMode, null, h(StudioProvider, null, h(Store), h(Studio)))));
 }
 /** react-pdf has read the file. */
 const loadPdf = () => go(() => studio.internal.onPdfLoad(PAGES));
@@ -104,8 +104,10 @@ async function openPdf(id: string) {
   await go(() => studio.api.openPdf(id));
   await loadPdf();
 }
+/** The visitor chooses a file in the picker. */
+const choose = (name: string, content: string) => go(() => studio.internal.onFile(new File([content], name, { type: "application/pdf" })));
 async function openFile(name: string, content: string) {
-  await go(() => studio.internal.onFile(new File([content], name, { type: "application/pdf" })));
+  await choose(name, content);
   await loadPdf();
 }
 const canvas = () => studio.internal.doodlRef.current!.doodl!;
@@ -167,15 +169,16 @@ afterEach(async () => {
 });
 
 describe("opening a saved drawing", () => {
-  it("from another page: its marks come back, and an edit adds to them", async () => {
+  it("after a reload: its marks come back, and an edit adds to them", async () => {
     await start();
     await draw("a");
     await draw("b");
     await save("A");
-    await start("gallery"); // a reload
-    await go(() => store.openDrawing(idOf("A")));
-    await show("studio");
+    await start();
+    expect(onPage()).toEqual([]);
+    await open("A");
     expect(onPage()).toEqual(["-:a", "-:b"]);
+    expect(studio.api.toastMessage).toBeNull(); // the list shows it
     await draw("c");
     expect(marksOf("A")).toEqual(["-:a", "-:b", "-:c"]);
   });
@@ -232,11 +235,24 @@ describe("opening a saved drawing", () => {
     await start();
     await go(() => expect(studio.api.openDrawing(idOf("L"))).toBe("needs-file"));
     expect(studio.api.toastMessage).toBe("Open “lease.pdf” to see this drawing");
-    await openFile("lease.pdf", "%PDF another");
+    const before = localStorage.getItem(DRAWINGS_KEY);
+    await choose("lease.pdf", "%PDF another");
     expect(studio.api.toastMessage).toBe("That is not the “lease.pdf” this drawing was made on");
-    expect(onPage()).toEqual([]);
+    expect([studio.api.doc, studio.api.pdfDocs.some((d) => d.own), localStorage.getItem(DRAWINGS_KEY)]).toEqual(["memo", false, before]); // it is not opened
     await openFile("renamed.pdf", "%PDF lease");
     expect(onPage()).toEqual(["2:l"]);
+  });
+
+  it("on the visitor's own PDF: “Open PDF…” takes any file again", async () => {
+    await start();
+    await openFile("lease.pdf", "%PDF lease");
+    await draw("l", 2);
+    await save("L");
+    await start();
+    await go(() => studio.api.openDrawing(idOf("L")));
+    await go(() => studio.api.pdf.openPicker());
+    await openFile("other.pdf", "%PDF another");
+    expect([studio.api.docName, onPage(), studio.api.openDrawingId]).toEqual(["other.pdf", [], null]);
   });
 
   it("a file that is read slowly does not replace the one chosen after it", async () => {
@@ -318,7 +334,7 @@ describe("edits go only into the open drawing", () => {
     expect(marksOf("G")).toEqual(["1:g"]);
   });
 
-  it("each document has its own, and coming back goes on with it", async () => {
+  it("each document has its own, and going from one to the other goes on with it", async () => {
     await start();
     await draw("a");
     await save("A");
@@ -326,25 +342,46 @@ describe("edits go only into the open drawing", () => {
     expect(studio.api.openDrawingId).toBeNull();
     await draw("g", 1);
     await save("G");
-    await go(() => studio.api.openDoc("memo"));
+    await open("A");
     expect(studio.api.openDrawingId).toBe(idOf("A"));
     await draw("b");
-    await go(() => studio.api.openPdf("guide"));
+    await open("G");
     expect(studio.api.openDrawingId).toBe(idOf("G"));
     await loadPdf();
     await draw("h", 2);
     expect([marksOf("A"), marksOf("G")]).toEqual([["-:a", "-:b"], ["1:g", "2:h"]]);
   });
 
-  it("not after coming back to a drawing another tab has changed meanwhile", async () => {
+  it("choosing the document itself closes its drawing, and its next marks are its own", async () => {
     await start();
     await draw("a");
     await save("A");
-    await openPdf("guide");
-    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
     await go(() => studio.api.openDoc("memo"));
+    expect([onPage(), studio.api.openDrawingId, studio.api.canUndo]).toEqual([[], null, false]);
     await draw("b");
-    expect(marksOf("A")).toEqual(["-:theirs"]);
+    await openPdf("guide");
+    await draw("g", 1);
+    await save("G");
+    await go(() => studio.api.openDoc("memo"));
+    expect(onPage()).toEqual(["-:b"]);
+    await go(() => studio.api.openPdf("guide"));
+    await loadPdf();
+    expect([onPage(), studio.api.openDrawingId]).toEqual([[], null]);
+    expect([marksOf("A"), marksOf("G")]).toEqual([["-:a"], ["1:g"]]);
+  });
+
+  it("not after coming back to a drawing another tab has changed meanwhile", async () => {
+    await start();
+    await openPdf("guide");
+    await draw("a", 1);
+    await save("A");
+    await openFile("lease.pdf", "%PDF lease");
+    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ page: 1, shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
+    await go(() => studio.api.closePdf(studio.api.activePdfId)); // the guide comes back with it
+    await loadPdf();
+    expect(studio.api.openDrawingId).toBe(idOf("A"));
+    await draw("b", 1);
+    expect(marksOf("A")).toEqual(["1:theirs"]);
     expect(studio.api.toastMessage).toBe("Not saved: “A” was changed in another tab");
   });
 
@@ -423,6 +460,18 @@ describe("two things done before React has drawn the first", () => {
     expect([onPage(), both()]).toEqual([["1:g"], [["1:g"], ["1:r"]]]);
     await go(() => studio.api.openPdf("review"));
     expect([onPage(), both()]).toEqual([["1:r"], [["1:g"], ["1:r"]]]);
+  });
+
+  it("a PDF chosen, and then “the PDF”: it is the one chosen, not the one before", async () => {
+    await twoPdfs();
+    await atOnce(() => {
+      studio.api.openPdf("review");
+      studio.api.openDoc("pdf");
+    });
+    await loadPdf();
+    await wait(REST);
+    expect([studio.api.activePdfId, studio.api.openDrawingId, onPage()]).toEqual(["review", null, []]);
+    expect(both()).toEqual([["1:g"], ["1:r"]]);
   });
 
   it("a file opened and another closed: the list has the one and not the other", async () => {
@@ -509,11 +558,11 @@ describe("when edits are written", () => {
     await openPdf("guide");
     await draw("g", 1);
     await save("G");
-    await go(() => studio.api.openDoc("memo"));
+    await open("A");
     await go(() => canvas().select(["a"])); // showing the PDF let go of it
     await pointer("pointerdown", 20, 20);
     await pointer("pointermove", 60, 20, window);
-    await step(() => studio.api.openPdf("guide"));
+    await step(() => studio.api.openDrawing(idOf("G")));
   }
 
   it("on the document now shown, while a pointer is still down from the one before", async () => {
@@ -582,7 +631,7 @@ describe("when edits are written", () => {
     await step(() => add("b"));
     await step(() => studio.api.openPdf("guide"));
     expect(marksOf("A")).toHaveLength(2);
-    await step(() => studio.api.openDoc("memo"));
+    await step(() => studio.api.openDrawing(idOf("A")));
     await save("B");
     await step(() => add("c"));
     await step(() => studio.api.openDrawing(idOf("A")));
@@ -618,19 +667,35 @@ describe("marks that are in no drawing", () => {
     await open("A");
     expect(onPage()).toEqual(["-:a"]);
     expect(studio.api.toastMessage).toBe("Opened “A”. Choose the document again for your unsaved marks");
+    expect([...studio.api.unsavedKeys]).toEqual(["web"]);
     await go(() => studio.api.openDoc("memo"));
     expect(onPage()).toEqual(["-:mine"]);
     await draw("more");
     expect(marksOf("A")).toEqual(["-:a"]);
   });
 
-  it("choosing the document again without any changes nothing", async () => {
+  it("choosing the document again leaves its own marks and their undo as they are", async () => {
     await start();
     await draw("a");
-    await save("A");
     await go(() => studio.api.openDoc("memo"));
-    await draw("b");
-    expect(marksOf("A")).toEqual(["-:a", "-:b"]);
+    expect([onPage(), studio.api.canUndo]).toEqual([["-:a"], true]);
+  });
+
+  it("are told of per document until they are saved, or gone", async () => {
+    await start();
+    const unsaved = () => [...studio.api.unsavedKeys];
+    expect(unsaved()).toEqual([]);
+    await draw("a");
+    await openPdf("guide");
+    await draw("g", 1);
+    expect(unsaved()).toEqual(["web", "sample:guide"]);
+    await save("G");
+    expect(unsaved()).toEqual(["web"]);
+    await draw("h", 1); // the open drawing takes it
+    expect(unsaved()).toEqual(["web"]);
+    await go(() => studio.api.openDoc("memo"));
+    await go(() => studio.api.clear());
+    expect(unsaved()).toEqual([]);
   });
 });
 
@@ -688,18 +753,48 @@ describe("the save message", () => {
     await draw("a");
     const full = refuse("QuotaExceededError");
     await save("A");
-    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
-    expect(studio.api.openDrawingId).toBeNull();
+    const said = () => [studio.api.toastMessage, studio.api.toastKeep];
+    const NO_ROOM = ["Not saved: no room left in this browser", true]; // with Export JSON
+    expect(said()).toEqual(NO_ROOM);
+    expect([studio.api.openDrawingId, studio.api.kept, studio.api.canSave]).toEqual([null, false, true]);
     full.mockRestore();
     await save("A");
-    expect(studio.api.toastMessage).toBe("Saved “A”");
+    expect(said()).toEqual([null, false]); // the list shows it
+    expect([studio.api.kept, studio.api.canSave]).toEqual([true, false]);
     const fullAgain = refuse("QuotaExceededError");
     await draw("b");
-    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
+    expect(said()).toEqual(NO_ROOM);
+    expect([studio.api.kept, studio.api.canSave, [...studio.api.failingIds]]).toEqual([false, true, [idOf("A")]]);
     fullAgain.mockRestore();
     await draw("c");
-    expect(studio.api.toastMessage).toBe("Saved “A”");
+    expect(said()).toEqual(["Saved “A”", false]);
+    expect([studio.api.kept, studio.api.failingIds.size]).toEqual([true, 0]);
     expect(marksOf("A")).toEqual(["-:a", "-:b", "-:c"]);
+  });
+
+  it("offers the marks on screen only while they are on screen", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    refuse("QuotaExceededError");
+    await draw("b");
+    expect(studio.api.toastKeep).toBe(true);
+    await go(() => studio.api.openPdf("guide"));
+    expect([studio.api.toastMessage, [...studio.api.failingIds]]).toEqual([null, [idOf("A")]]);
+  });
+
+  it("tries again when Save is pressed after a failure, into the same drawing", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const full = refuse("QuotaExceededError");
+    await draw("b");
+    await go(() => studio.api.save());
+    expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
+    full.mockRestore();
+    await go(() => studio.api.save());
+    expect([studio.api.toastMessage, stored().length, marksOf("A")]).toEqual(["Saved “A”", 1, ["-:a", "-:b"]]);
+    expect(studio.api.naming).toBeNull();
   });
 
   const turn = (state: "hidden" | "visible") =>
@@ -716,7 +811,7 @@ describe("the save message", () => {
     refuse("QuotaExceededError");
     await step(() => add("b"));
     await turn("hidden");
-    expect(studio.api.toastMessage).toBe("Saved “A”");
+    expect(studio.api.toastMessage).toBeNull();
     await turn("visible");
     expect(studio.api.toastMessage).toBe("Not saved: no room left in this browser");
   });
@@ -731,7 +826,7 @@ describe("the save message", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const full = refuse("QuotaExceededError");
     await go(() => add("h", 1)); // G has something to say once it is saved after all
-    await step(() => studio.api.openDoc("memo"));
+    await step(() => studio.api.openDrawing(idOf("A")));
     full.mockRestore();
     const write = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
@@ -751,13 +846,13 @@ describe("the save message", () => {
     await save("A");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     for (const [then, message] of [
-      [() => studio.api.saveDrawing("B"), "Saved “B”"],
+      [() => studio.api.saveDrawing("B"), null],
       [() => studio.api.openDrawing(idOf("A")), "Opened “A”. Choose the document again for your unsaved marks"],
     ] as const) {
       const full = refuse("QuotaExceededError");
-      await step(() => add(message));
+      await step(() => add(`mark ${message}`));
       await turn("hidden");
-      if (message.startsWith("Saved")) full.mockRestore();
+      if (!message) full.mockRestore();
       await step(then);
       await turn("visible");
       expect(studio.api.toastMessage).toBe(message);
@@ -779,8 +874,101 @@ describe("the save message", () => {
     expect(store.problem).toBe("damaged");
     await draw("a");
     await save("A");
-    expect(studio.api.toastMessage).toMatch(/^Saved “A”\. Older drawings could not be read/);
+    expect(studio.api.toastMessage).toBe("Older drawings could not be read and were put aside");
     expect(Object.values({ ...localStorage })).toContain("[{broken");
+  });
+
+  it("from before stays when the drawing asked for is no longer there", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await save("B");
+    const full = refuse("QuotaExceededError");
+    await draw("b");
+    const failing = () => [...studio.api.failingIds];
+    expect(failing()).toEqual([idOf("B")]);
+    const gone = idOf("A");
+    await act(async () => void studio.api.openDrawing(gone));
+    // another tab deletes it before it is on the page
+    full.mockRestore();
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: stored().filter((d) => d.name === "B") }));
+    refuse("QuotaExceededError");
+    await wait(5);
+    expect(studio.api.toastMessage).toBe("That drawing is no longer saved in this browser");
+    expect([onPage(), failing()]).toEqual([["-:a", "-:b"], [idOf("B")]]); // b is still not in it, and that is still said
+    await draw("c");
+    expect(studio.api.toastMessage).toBe("That drawing is no longer saved in this browser"); // the same problem is not told twice
+  });
+});
+
+describe("the Save button", () => {
+  const ctrlS = (init: KeyboardEventInit = {}, on: EventTarget = document.body) => {
+    const e = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true, ...init });
+    return go(() => on.dispatchEvent(e)).then(() => e.defaultPrevented);
+  };
+
+  it("saves the marks under a name of their own, opens the drawing and lets the visitor name it", async () => {
+    await start();
+    expect([studio.api.canSave, studio.api.kept]).toEqual([false, false]);
+    await go(() => studio.api.save());
+    expect([stored(), studio.api.naming]).toEqual([[], null]); // there is nothing to save
+    await draw("a");
+    expect(studio.api.canSave).toBe(true);
+    await go(() => studio.api.save());
+    const id = idOf("Drawing 1");
+    expect([studio.api.openDrawingId, studio.api.naming, studio.api.kept]).toEqual([id, { id, fresh: true }, true]);
+    await go(() => studio.api.renameDrawing(id, "Mine"));
+    await go(() => studio.api.setNaming(null));
+    await draw("b");
+    expect([studio.api.openDrawingName, marksOf("Mine")]).toEqual(["Mine", ["-:a", "-:b"]]);
+  });
+
+  it("saves nothing more while the drawing keeps saving", async () => {
+    await start();
+    await draw("a");
+    await go(() => studio.api.save());
+    await go(() => studio.api.setNaming(null));
+    await go(() => studio.api.save());
+    expect([stored().length, studio.api.naming]).toEqual([1, null]);
+  });
+
+  it("shows the sidebar when it is hidden: the name is typed there", async () => {
+    await start();
+    await go(() => studio.api.setCollapsed(true));
+    await draw("a");
+    await go(() => studio.api.save());
+    expect(studio.api.collapsed).toBe(false);
+  });
+
+  it("is Ctrl/⌘+S too, which never opens the browser's own dialog", async () => {
+    await start();
+    expect(await ctrlS()).toBe(true);
+    expect(stored()).toEqual([]);
+    await draw("a");
+    await ctrlS({ repeat: true });
+    await ctrlS({ shiftKey: true });
+    expect(stored()).toEqual([]);
+    expect(await ctrlS({ ctrlKey: false, metaKey: true })).toBe(true);
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("takes a text still being typed on the page along", async () => {
+    await start();
+    await type("typed");
+    await ctrlS({}, document.querySelector("#memo [contenteditable]")!);
+    expect(stored()[0]?.shapes).toHaveLength(1);
+  });
+
+  it("leaves the key to the name being typed", async () => {
+    await start();
+    await draw("a");
+    const docs = document.body.appendChild(document.createElement("div"));
+    docs.className = "docs";
+    const field = docs.appendChild(document.createElement("input"));
+    field.className = "ni";
+    await ctrlS({}, field);
+    docs.remove();
+    expect(stored()).toEqual([]);
   });
 });
 
@@ -829,21 +1017,80 @@ describe("rename, delete and restore", () => {
     await start();
     await draw("a");
     await save("A");
-    await go(() => store.renameDrawing(idOf("A"), " B "));
+    await go(() => studio.api.renameDrawing(idOf("A"), " B "));
     await draw("b");
     expect(marksOf("B")).toEqual(["-:a", "-:b"]);
-    let undo = () => {};
-    await go(() => {
-      const gone = store.deleteDrawing(idOf("B"));
-      if (gone.ok) undo = () => store.restoreDrawing(gone.deleted);
-    });
-    expect([stored(), studio.api.openDrawingId]).toEqual([[], null]);
+    const undo = await remove("B");
+    expect([stored(), studio.api.openDrawingId, onPage()]).toEqual([[], null, []]); // its marks go with it
+    expect(studio.api.unsavedKeys.size).toBe(0);
     await go(undo);
+    expect([studio.api.openDrawingId, onPage()]).toEqual([idOf("B"), ["-:a", "-:b"]]);
     await draw("c");
     expect(marksOf("B")).toEqual(["-:a", "-:b", "-:c"]);
   });
 
-  it("an edit does not bring a deleted drawing back", async () => {
+  /** Deletes a drawing; the result brings it back. */
+  async function remove(name: string) {
+    let gone: RemovedDrawing | null = null;
+    await go(() => (gone = studio.api.deleteDrawing(idOf(name))));
+    return () => void studio.api.restoreDrawing(gone!);
+  }
+
+  it("the document's own marks take the place of a deleted drawing, and stay where they are when it is brought back", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await go(() => studio.api.openDoc("memo"));
+    await draw("mine");
+    await open("A");
+    const undo = await remove("A");
+    expect([onPage(), [...studio.api.unsavedKeys]]).toEqual([["-:mine"], ["web"]]);
+    await go(undo);
+    expect(onPage()).toEqual(["-:a"]);
+    await go(() => studio.api.openDoc("memo"));
+    expect(onPage()).toEqual(["-:mine"]);
+  });
+
+  it("a drawing that is not open leaves the page alone, also when it is brought back", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await save("B");
+    await draw("b");
+    await go(await remove("A"));
+    expect([studio.api.openDrawingName, onPage()]).toEqual(["B", ["-:a", "-:b"]]);
+    const undo = await remove("B");
+    await open("A");
+    await go(undo); // another one is open by now
+    expect([studio.api.openDrawingName, onPage()]).toEqual(["A", ["-:a"]]);
+    expect(stored().map((d) => d.name).sort()).toEqual(["A", "B"]);
+  });
+
+  it("says why it could not", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const undo = await remove("A");
+    await save("B"); // nothing is on the page
+    expect(stored()).toEqual([]);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "QuotaExceededError");
+    });
+    await go(undo);
+    expect(studio.api.toastMessage).toBe("Not brought back: no room left in this browser");
+    full.mockRestore();
+    await go(undo);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "SecurityError");
+    });
+    await go(() => studio.api.renameDrawing(idOf("A"), "Other"));
+    expect(studio.api.toastMessage).toMatch(/^Not renamed: /);
+    await go(() => expect(studio.api.deleteDrawing(idOf("A"))).toBeNull());
+    expect(studio.api.toastMessage).toMatch(/^Not deleted: /);
+    expect([studio.api.openDrawingName, onPage()]).toEqual(["A", ["-:a"]]);
+  });
+
+  it("an edit does not bring a drawing back that was deleted elsewhere", async () => {
     await start();
     await draw("a");
     await save("A");

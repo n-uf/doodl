@@ -1,0 +1,145 @@
+/*
+ * The sidebar's Documents, each with its saved drawings under it (documents.tsx), and the Save buttons. Comes after
+ * studio.css. A row's height is set by the script (documents-rows.ts ROW, DRAWER_ROW), as is the list's; everything that
+ * moves does so in 0.3 s along --ease.
+ */
+
+/* a veil under the white words of the wide sidebar, as dark as each sky needs it (documents-css.test.ts measures them);
+   the drawer has a ground of its own */
+.dl[data-space=dusk]{--sbv:rgba(38,10,46,.28)}
+.dl[data-space=ocean]{--sbv:rgba(10,24,46,.3)}
+.dl[data-space=sage]{--sbv:rgba(12,34,30,.45)}
+@media (min-width:960.02px),(min-width:900.02px) and (min-height:500.02px){
+.dl .sb::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,var(--sbv) 90%,transparent)}
+}
+
+/* ---- the list: it scrolls when there is more, with a soft edge where it goes on ---- */
+.dl .docs .dlist{height:var(--docs-h,auto);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;transition:height .3s var(--ease),--mt-fade-top .2s,--mt-fade-bottom .2s}
+.dl .docs .dlist::-webkit-scrollbar{display:none}
+.dl .docs .dlist-in{position:relative}
+/* the mark of what is open slides from row to row */
+.dl .docs .hl{position:absolute;left:0;right:0;top:0;border-radius:11px;background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3);transition:translate .3s var(--ease),height .3s var(--ease),left .3s var(--ease)}
+.dl .docs .rw{position:relative;overflow:hidden}
+.dl .docs :is(.dc,.dw,.dmo){position:relative;height:100%;border-radius:11px;transition:background-color .14s}
+/* pressing moves nothing here (the other buttons of the studio give a little) */
+.dl .docs button:active:not(:disabled),.dl .svb:active:not(:disabled){transform:none}
+.dl .docs button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.dl .docs .o{display:flex;align-items:center;width:100%;height:100%;padding:0;border-radius:11px;color:#fff;font-size:13.5px;text-align:left}
+.dl .docs .o:disabled{cursor:default}
+.dl .docs :is(.dn,.nm){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl .docs svg{width:17px;height:17px}
+.dl .docs .add{display:flex;align-items:center;gap:11px;width:100%;height:40px;padding:0 10px;border-radius:11px;color:#fff;font-size:13.5px;text-align:left}
+
+/* a document */
+.dl .docs .dc>.o{gap:11px;padding:0 46px 0 10px}
+.dl .docs .dc.kids>.o{padding-right:52px}
+.dl .docs .dc.own.kids>.o{padding-right:104px}
+.dl .docs .dc .i{position:relative;flex:none}
+.dl .docs .dc.gone .i path{stroke-dasharray:2.2 2.6}
+/* it has marks that are in no drawing */
+.dl .dot{position:absolute;right:-3px;bottom:-1px;width:7px;height:7px;border-radius:50%;background:#ffd166;scale:0;transition:scale .28s var(--ease)}
+.dl .loose .dot{scale:1}
+.dl .docs .tag{position:absolute;right:10px;top:0;font:600 9.5px/40px var(--ui);letter-spacing:.04em;color:#fff;pointer-events:none;transition:opacity .2s,translate .3s var(--ease)}
+.dl .docs .kids .tag{opacity:0}
+.dl .docs .kids.gone .tag{opacity:1;translate:-42px 0}
+.dl .docs .dx{position:absolute;right:4px;top:8px;width:24px;height:24px;display:grid;place-items:center;border-radius:12px;color:#fff;opacity:0;transition:opacity .16s,translate .3s var(--ease),background-color .14s}
+.dl .docs .dx svg{width:12px;height:12px}
+.dl .docs .kids .dx{translate:-46px 0}
+.dl .docs .dx:focus-visible{opacity:1}
+/* how many drawings it has; it folds them away */
+.dl .docs .tw{position:absolute;right:4px;top:6px;width:44px;height:28px;display:flex;align-items:center;justify-content:flex-end;gap:2px;padding:0 4px 0 0;border-radius:9px;color:#fff;font-size:12px;font-variant-numeric:tabular-nums;opacity:0;visibility:hidden;transition:opacity .2s,background-color .14s,visibility 0s .2s}
+.dl .docs .kids .tw{opacity:1;visibility:inherit;transition:opacity .2s,background-color .14s,visibility 0s}
+.dl .docs .tw svg{width:14px;height:14px;rotate:-90deg;transition:rotate .3s var(--ease)}
+.dl .docs .xp .tw svg{rotate:0deg}
+
+/* a drawing: its picture, its name and when it was last changed */
+.dl .docs .dw,.dl .docs .dmo{margin-left:28px}
+.dl .docs .dw>.o{gap:9px;padding:0 54px 0 10px;font-size:13px}
+.dl .docs .th{flex:none;width:30px;height:22px;border-radius:4px;background:#fbf7fb;color:#2f6df6;overflow:hidden;transition:opacity .2s}
+.dl .docs .th svg{width:30px;height:22px}
+.dl .docs .gone .th{opacity:.72}
+.dl .docs .nm,.dl .docs .tm{transition:opacity .16s}
+.dl .docs :is(.tm,.acts,.sq.ok,.un,.ni){position:absolute}
+.dl .docs .tm{right:10px;top:0;bottom:0;display:flex;align-items:center;font-size:11.5px;color:#fff;font-variant-numeric:tabular-nums;pointer-events:none}
+.dl .docs .acts{right:4px;top:0;bottom:0;display:flex;align-items:center;opacity:0;transition:opacity .16s}
+.dl .docs .sq{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;color:#fff}
+.dl .docs .sq svg{width:15px;height:15px}
+.dl .docs .dw:focus-within:has(.acts :focus-visible,.o:focus-visible) .acts{opacity:1}
+.dl .docs .dw:focus-within:has(.acts :focus-visible,.o:focus-visible) .tm{opacity:0}
+/* its name is typed in its place */
+.dl .docs .ni{left:44px;top:4px;width:calc(100% - 80px);height:26px;padding:0 5px;border:0;border-radius:6px;background:#fff;color:#1c1a1e;font:inherit;font-size:13px;opacity:0;visibility:hidden;user-select:text;-webkit-user-select:text;transition:opacity .16s,visibility 0s .16s}
+.dl .docs .ni:is(:focus,:focus-visible){outline:0}
+.dl .docs .ni::selection{background:#d9b6d5}
+.dl .docs .sq.ok{right:4px;top:4px;opacity:0;visibility:hidden;transition:opacity .16s,background-color .14s,visibility 0s .16s}
+.dl .docs .nam :is(.ni,.sq.ok){opacity:1;visibility:inherit;transition:opacity .16s,background-color .14s,visibility 0s}
+.dl .docs .nam :is(.nm,.tm),.dl .docs .nam .acts{opacity:0!important}
+.dl .docs :is(.nam,.dead) .acts{visibility:hidden}
+/* deleted, it can be brought back for a while */
+.dl .docs .un{right:4px;top:4px;height:26px;padding:0 10px;border-radius:9px;color:#fff;font-size:12px;font-weight:600;opacity:0;visibility:hidden;transition:opacity .16s,background-color .14s,visibility 0s .16s}
+.dl .docs .dead .un{opacity:1;visibility:inherit;transition:opacity .16s,background-color .14s,visibility 0s}
+.dl .docs .dead .tm,.dl .docs .dead .acts{opacity:0!important}
+.dl .docs .dead .th{opacity:.35}
+.dl .docs .nm{text-decoration:line-through transparent;transition:opacity .16s,text-decoration-color .2s}
+.dl .docs .dead .nm{text-decoration-color:rgba(255,255,255,.7)}
+.dl .docs .dmo .o{padding-left:49px;font-size:12px}
+
+/* a pointer that hovers: what a row can do shows in place of its time */
+@media (hover:hover){
+.dl .docs :is(.dc,.dw,.dmo):hover{background:rgba(255,255,255,.07)}
+.dl .docs .dw.cur:hover,.dl .docs .dc:has(>.o[aria-current]):hover{background:none}
+.dl .docs .add:hover{background:rgba(255,255,255,.12)}
+.dl .docs .own:hover .dx{opacity:1}
+.dl .docs .own:not(.kids):hover .tag{opacity:0}
+.dl .docs :is(.dx,.sq,.un):hover{background:rgba(0,0,0,.24)}
+.dl .docs .tw:hover{background:rgba(255,255,255,.14)}
+.dl .docs .dw:hover .acts{opacity:1}
+.dl .docs .dw:hover .tm{opacity:0}
+}
+/* a finger does not: the open drawing shows them, and each of the visitor's PDFs its cross */
+@media (hover:none){
+.dl .docs .own:not(.gone) .dx{opacity:1}
+.dl .docs .own:not(.kids,.gone) .tag{opacity:0}
+.dl .docs .dw:not(.cur) .acts{pointer-events:none}
+.dl .docs .dw.cur .acts{opacity:1}
+.dl .docs .dw.cur .tm{opacity:0}
+.dl .docs .dw.cur>.o{padding-right:84px}
+}
+
+/* the picture on its way from the page into the list */
+.dl .fly{position:absolute;z-index:30;left:0;top:0;transform-origin:0 0;border-radius:4px;overflow:hidden;background:#fbf7fb;color:#2f6df6;box-shadow:0 10px 30px rgba(40,10,50,.3);pointer-events:none}
+.dl .fly svg{width:100%;height:100%}
+
+/* ---- Save: two faces in one place, so that nothing beside it moves ---- */
+.dl .two{display:grid}
+.dl .two>*{grid-area:1/1;transition:opacity .2s,scale .3s var(--ease)}
+.dl .two>:last-child,.dl .kept .two>:first-child{opacity:0;scale:.5}
+.dl .kept .two>:last-child{opacity:1;scale:1}
+.dl .expb.sv:disabled{opacity:.45;cursor:default}
+.dl .expb.sv.kept{opacity:1;background:rgba(255,255,255,.08)}
+.dl .dact .ab.svb.kept{opacity:1}
+/* the phone's top row says it of the document on screen */
+.dl .addr .ic{position:relative}
+
+/* what could not be saved can be taken away */
+.dl .toast button{height:32px;margin:-6px -8px -6px 6px;padding:0 10px;border-radius:9px;color:#ffd9f4;font-weight:600}
+.dl .toast button:hover{background:rgba(255,255,255,.14)}
+.dl .toast button:active{transform:none}
+.dl .toast.keep{visibility:hidden;transition:opacity .2s,transform .2s,bottom .32s var(--ease),visibility 0s .2s}
+.dl .toast.keep.on{visibility:visible;pointer-events:auto;transition:opacity .2s,transform .2s,bottom .32s var(--ease),visibility 0s}
+
+/* ---- in the drawer everything is made for a finger ---- */
+@media (max-width:900px),(min-width:641px) and (max-width:960px) and (max-height:500px){
+.dl .docs .tw{top:2px;height:36px}
+.dl .docs .dx{top:2px;width:36px;height:36px}
+.dl .docs .kids .dx{translate:-48px 0}
+.dl .docs .dw .sq{width:38px;height:38px}
+.dl .docs .sq svg{width:17px;height:17px}
+.dl .docs .dw>.o{padding-right:84px}
+.dl .docs .ni{top:6px;width:calc(100% - 88px);height:32px;font-size:16px}
+.dl .docs .sq.ok{top:3px}
+.dl .docs .un{top:4px;height:36px}
+}
+/* a phone held sideways: the drawer scrolls as a whole */
+@media (min-width:641px) and (max-width:960px) and (max-height:500px){
+.dl .docs .dlist{height:auto;overflow:visible;-webkit-mask-image:none;mask-image:none}
+}

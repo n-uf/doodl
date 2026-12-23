@@ -31,7 +31,7 @@ describe("writing", () => {
     expect([s.toWrite("web", [])?.id, s.toWrite("p", [])?.id]).toEqual(["x", "y"]);
     s.setAside("p", [mark("mine", 1)], [], yes);
     s.keepOnly(["web"]);
-    expect([s.toWrite("web", [])?.id, s.toWrite("p", []), s.hasAside("p")]).toEqual(["x", null, false]);
+    expect([s.toWrite("web", [])?.id, s.toWrite("p", []), s.isCovered("p")]).toEqual(["x", null, false]);
   });
 
   it("never into a drawing that is only shown as a copy", () => {
@@ -54,10 +54,30 @@ describe("marks that are in no drawing", () => {
   it("are set aside per document and come back once", () => {
     const s = createDrawingSession();
     expect(s.setAside("web", [mark("a")], [mark("n")], yes)).toBe(true);
-    expect([s.hasAside("web"), s.hasAside("p")]).toEqual([true, false]);
+    expect([s.isCovered("web"), s.isCovered("p")]).toEqual([true, false]);
     s.follow("web", drawing("x"), [mark("n")]);
     expect(s.takeBack("web", [mark("n")], yes)).toEqual([mark("a")]);
-    expect([s.hasAside("web"), s.open("web")]).toEqual([false, null]);
+    expect([s.isCovered("web"), s.open("web")]).toEqual([false, null]);
+  });
+
+  it("are covered by a drawing or a copy, and choosing the document closes it", () => {
+    const s = createDrawingSession();
+    s.follow("web", drawing("x"), [mark("n")]);
+    s.copy("p", "old", [mark("o", 1)]);
+    expect([s.isCovered("web"), s.isCovered("p"), s.isCovered("q")]).toEqual([true, true, false]);
+    expect([s.takeBack("web", [mark("n")], yes), s.takeBack("p", [mark("o", 1)], yes)]).toEqual([[], []]);
+    expect([s.isCovered("web"), s.isCovered("p")]).toEqual([false, false]);
+  });
+
+  it("are told of, on the page and set aside, and not those a drawing has or will have", () => {
+    const s = createDrawingSession();
+    expect([s.hasUnsaved("web", [], yes), s.hasUnsaved("web", [mark("a")], yes)]).toEqual([false, true]);
+    s.follow("web", drawing("x"), [mark("a")]);
+    expect([s.hasUnsaved("web", [mark("a")], yes), s.hasUnsaved("web", [mark("a"), mark("b")], yes)]).toEqual([false, false]);
+    s.setAside("web", [mark("mine")], [mark("a")], no);
+    expect(s.hasUnsaved("web", [mark("a")], yes)).toBe(true);
+    s.copy("p", "old", [mark("o", 1)]);
+    expect([s.hasUnsaved("p", [mark("o", 1)], yes), s.hasUnsaved("p", [mark("o", 2)], yes)]).toEqual([false, true]);
   });
 
   it("an untouched copy of an old drawing is not mixed in, an edited one is", () => {

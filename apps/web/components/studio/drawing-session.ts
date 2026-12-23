@@ -1,9 +1,9 @@
 /**
  * Which saved drawing the marks on a document belong to. Plain state, no React (use-saved-drawings.ts drives it).
  *
- * Each document has at most one open drawing, and the marks on it are saved into that one. Leaving the document keeps it
- * open, so coming back goes on. Marks that are in no saved drawing are never thrown away when a drawing opens on their
- * document: they are set aside, one lot per document, and come back when the visitor chooses the document itself.
+ * Each document has at most one open drawing, and the marks on it are saved into that one, also while another document is
+ * on screen. Marks that are in no saved drawing are never thrown away when a drawing opens on their document: they are
+ * set aside, one lot per document, and come back when the visitor chooses the document itself, which closes the drawing.
  */
 
 import type { PlacedShape } from "@/lib/drawings";
@@ -36,7 +36,10 @@ export interface DrawingSession {
   toWrite: (key: string, marks: readonly PlacedShape[]) => OpenDrawing | null;
   /** Before `next` replaces the marks on a document: sets them aside unless they are saved. True when it did. */
   setAside: (key: string, marks: readonly PlacedShape[], next: readonly PlacedShape[], isSaved: (id: string) => boolean) => boolean;
-  hasAside: (key: string) => boolean;
+  /** The document's own marks are not (all) on it: a drawing or a copy of one is, or some were set aside. */
+  isCovered: (key: string) => boolean;
+  /** Marks of the document are in no drawing: on it, or set aside. */
+  hasUnsaved: (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => boolean;
   /** The marks set aside on a document, with those on the page when they too are in no drawing. Ends the open drawing. */
   takeBack: (key: string, marks: readonly PlacedShape[], isSaved: (id: string) => boolean) => PlacedShape[];
 }
@@ -90,7 +93,9 @@ export function createDrawingSession(): DrawingSession {
       aside.set(key, together(marks, aside.get(key) ?? []));
       return true;
     },
-    hasAside: (key) => aside.has(key),
+    isCovered: (key) => saved.has(key) || aside.has(key),
+    // (what an open drawing could not take yet is told on the drawing itself)
+    hasUnsaved: (key, marks, isSaved) => aside.has(key) || (!open.has(key) && unsaved(key, marks, isSaved)),
     takeBack: (key, marks, isSaved) => {
       const back = together(unsaved(key, marks, isSaved) ? marks : [], aside.get(key) ?? []);
       aside.delete(key);
