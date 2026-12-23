@@ -7,7 +7,7 @@
  * Built on @n-uf/doodl (engine), @n-uf/doodl-react (memo canvas, page layers) and @n-uf/doodl-react-pdf.
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { BottomPanel, ToolRow } from "./studio/bottom-panel";
 import { DocHeader, MobileTop } from "./studio/doc-header";
 import { MarkLine } from "./studio/mark-text-views";
@@ -23,8 +23,26 @@ import { Toast } from "./studio/toast";
 import type { StudioApi } from "./studio/types";
 import { useFloatingLayout } from "./studio/use-floating-layout";
 import { useMarkText } from "./studio/use-mark-text";
+import { useLeaveOnChoice, usePhoneView } from "./studio/use-phone-view";
+import { PhoneButton } from "./studio/phone-button";
 import { useStudioController, type StudioInternal } from "./studio/use-studio";
 import "./studio/studio.css";
+import "./studio/phone-view.css";
+
+/** The phone frame and its CSS load with the first opening of the phone view. A load that fails leaves the view. */
+const PhoneStage = lazy<React.ComponentType<{ on: boolean; onEscape: () => void }>>(() =>
+  import("./studio/phone-stage").then(
+    (m) => ({ default: m.PhoneStage }),
+    () => ({
+      default: function NoPhone({ on, onEscape }: { on: boolean; onEscape: () => void }) {
+        useEffect(() => {
+          if (on) onEscape();
+        }, [on, onEscape]);
+        return null;
+      },
+    }),
+  ),
+);
 
 /** Applies the saved theme before the first paint (same key and shape as use-studio.ts `PREFS_KEY`). */
 const PREFS_SCRIPT = `(function(){try{var s=document.currentScript.parentElement,p=JSON.parse(localStorage.getItem("doodl-studio-prefs")||"{}");if(p.theme==="dark"||p.theme==="light")s.setAttribute("data-theme",p.theme);if(p.space==="dusk"||p.space==="ocean"||p.space==="sage")s.setAttribute("data-space",p.space);if(p.collapsed===true)s.classList.add("col");if(typeof p.sbw==="number"&&p.sbw>=220&&p.sbw<=480)s.style.setProperty("--sbw",p.sbw+"px")}catch(e){}})()`;
@@ -73,7 +91,9 @@ function PointerChip({ api, internal }: { api: StudioApi; internal: StudioIntern
 }
 
 export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactElement {
-  const { api, internal } = useStudioController();
+  const phoneButton = useRef<HTMLAnchorElement | null>(null);
+  const phone = usePhoneView(phoneButton);
+  const { api, internal } = useStudioController({ covered: phone.on });
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
   // the text under the mark has one place at a time: the open sidebar where it has room, else a line over the document;
@@ -81,6 +101,11 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
   const mark = useMarkText(api);
   const sidebarOpen = !internal.isNarrow && !api.collapsed;
   const [sidebarRoom, setSidebarRoom] = useState(true);
+  // The phone view changes none of this: what it covers it only makes invisible (phone-view.css), so the text's place,
+  // the list's scroll and the room at the document's end are as they were on leaving.
+  const sidebarApi = useLeaveOnChoice(phone, api);
+  const { leave } = phone;
+  const leaveFromPhone = useCallback(() => leave(true), [leave]);
 
   const bar = <BottomPanel api={api} />;
 
@@ -92,6 +117,8 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
       data-theme={api.theme}
       data-space={api.space}
       data-doc={api.doc}
+      data-pv={phone.on ? "" : undefined}
+      data-framed={phone.framed ? "" : undefined}
       aria-label="doodl studio"
       suppressHydrationWarning
     >
@@ -100,15 +127,21 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
           same values, once it has read the prefs after hydration). */}
       <script dangerouslySetInnerHTML={{ __html: PREFS_SCRIPT }} />
       <div className="scrim" id="scrim" onClick={() => api.setDrawer(false)} />
-      <Sidebar api={api} mark={mark} open={sidebarOpen} onTextRoom={setSidebarRoom} />
+      <Sidebar api={sidebarApi} mark={mark} open={sidebarOpen} onTextRoom={setSidebarRoom} />
 
       <div className="main">
         <MobileTop api={api} />
         <div className="card" id="card" ref={internal.cardRef}>
           <div className="ov">
-            <DocHeader api={api} />
+            <DocHeader api={api} lead={<PhoneButton view={phone} linkRef={phoneButton} />} />
             <PdfBar api={api} />
           </div>
+          {/* after the button in the tab order, and above the document that stays mounted under it */}
+          {phone.opened && (
+            <Suspense fallback={null}>
+              <PhoneStage on={phone.on} onEscape={leaveFromPhone} />
+            </Suspense>
+          )}
           <div className="desk" id="desk" ref={internal.deskRef}>
             <div className="stage" id="stage">
               <MemoDoc api={api} internal={internal} siteDoc={siteDoc} />
