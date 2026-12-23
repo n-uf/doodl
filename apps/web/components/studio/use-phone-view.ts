@@ -76,6 +76,8 @@ export function usePhoneView(button: RefObject<HTMLAnchorElement | null>): Phone
     return () => {
       window.removeEventListener("popstate", onStep);
       wide.removeEventListener("change", onWidth);
+      steps.destroy();
+      address.current = null;
     };
   }, [show, leave]);
 

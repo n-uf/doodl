@@ -6,6 +6,10 @@
  * Going back ends later (`popstate`), and the visitor may have opened the view again by then: `wanted` has the last
  * word. Pages followed inside the framed copy are steps of the same history, so the step to go back to is found by its
  * key (the Navigation API); a browser without that goes back only while no step was added, else the address is replaced.
+ *
+ * After a reload the step to go back to may be another document, which takes as long as it takes to load. The
+ * Navigation API says when a step back was refused, so nothing is timed there. A browser without it can't tell a slow
+ * one from a refused one, so it goes back only within one page load, and replaces the address otherwise.
  */
 
 import { PHONE_VIEW_PATH, isPhoneViewPath } from "./phone-view";
@@ -27,10 +31,13 @@ export interface AddressWindow {
 interface Mark {
   home: string;
   key?: string;
+  /** The page load that made it. */
+  load: string;
 }
 const MARK = "phoneView";
+const THIS_LOAD = `${Date.now()}-${Math.random()}`;
 
-/** A step back that never came (the browser refused it): the address is put right without it. */
+/** Without the Navigation API: a step back that never came. The address is put right without it. */
 const PATIENCE_MS = 800;
 
 export interface PhoneAddress {
@@ -38,67 +45,90 @@ export interface PhoneAddress {
   leave: () => void;
   /** On `popstate`: whether the view is to be on now. */
   popped: () => boolean;
+  /** The page is taken down: nothing changes the address any more. */
+  destroy: () => void;
 }
 
-export function createPhoneAddress(win: AddressWindow): PhoneAddress {
+export function createPhoneAddress(win: AddressWindow, load = THIS_LOAD): PhoneAddress {
   const { history, location } = win;
   const here = () => isPhoneViewPath(location.pathname);
   let wanted = here();
-  let leaving: number | null = null;
+  /** A step back is under way; each has a number, so an old one's refusal says nothing of a new one. */
+  let leaving = 0;
+  let count = 0;
+  let timer: number | undefined;
+  let over = false;
   /** The number of steps when the view's own step was last reached. */
   let steps = history.length;
 
   const push = () => {
-    const mark: Mark = { home: location.pathname + location.search + location.hash, key: win.navigation?.currentEntry?.key };
+    const mark: Mark = { home: location.pathname + location.search + location.hash, key: win.navigation?.currentEntry?.key, load };
     history.pushState({ [MARK]: mark }, "", PHONE_VIEW_PATH);
     steps = history.length;
   };
   const markOf = (): Mark | undefined => (history.state as Record<string, Mark | undefined> | null)?.[MARK];
 
-  /** Starts the way back to the step the view was opened from; false when that step can't be reached for sure. */
-  const goBack = ({ key }: Mark): boolean => {
+  /**
+   * Starts the way back to the step the view was opened from; false when that step can't be reached for sure. `refused`
+   * is called when it did not come to pass.
+   */
+  const goBack = (mark: Mark, refused: () => void): boolean => {
     const { navigation } = win;
     if (navigation) {
-      if (!key || !navigation.entries().some((e) => e.key === key)) return false;
-      const { committed, finished } = navigation.traverseTo(key);
-      // a refusal is the timer's business
-      committed.catch(() => {});
+      if (!mark.key || !navigation.entries().some((e) => e.key === mark.key)) return false;
+      const { committed, finished } = navigation.traverseTo(mark.key);
+      committed.catch(refused);
       finished.catch(() => {});
       return true;
     }
-    if (history.length !== steps) return false;
+    if (mark.load !== load || history.length !== steps) return false;
     history.back();
+    timer = win.setTimeout(refused, PATIENCE_MS);
     return true;
+  };
+  const settled = () => {
+    leaving = 0;
+    if (timer !== undefined) win.clearTimeout(timer);
+    timer = undefined;
   };
 
   return {
     open() {
       wanted = true;
-      if (leaving === null && !here()) push();
+      if (!leaving && !here()) push();
     },
 
     leave() {
       wanted = false;
-      if (leaving !== null || !here()) return;
+      if (leaving || !here()) return;
       const mark = markOf();
       const replace = () => history.replaceState(null, "", mark?.home ?? "/");
-      if (!mark || !goBack(mark)) return replace();
-      leaving = win.setTimeout(() => {
-        leaving = null;
+      const mine = ++count;
+      leaving = mine;
+      const refused = () => {
+        if (over || leaving !== mine) return;
+        settled();
         if (!wanted && here()) replace();
-      }, PATIENCE_MS);
+      };
+      if (mark && goBack(mark, refused)) return;
+      settled();
+      replace();
     },
 
     popped() {
-      if (leaving === null) wanted = here();
+      if (!leaving) wanted = here();
       else {
-        win.clearTimeout(leaving);
-        leaving = null;
+        settled();
         // opened again before the step back had ended
         if (wanted && !here()) push();
       }
       if (here()) steps = history.length;
       return wanted;
+    },
+
+    destroy() {
+      over = true;
+      settled();
     },
   };
 }
