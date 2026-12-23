@@ -10,6 +10,7 @@ import {
   applyStrokePaint,
   resolveStrokeWidth,
 } from "../common/utils/stroke";
+import { traceFreehand } from "./outline";
 
 /**
  * Render a freehand path
@@ -34,30 +35,9 @@ export function renderFreehand(
   const pathMode = freehand.pathMode ?? "smooth";
 
   ctx.beginPath();
-  ctx.moveTo(freehand.points[0]!.x, freehand.points[0]!.y);
-
-  if (pathMode === "linear") {
-    // Sharp polyline — every vertex is a real corner (no quadratic ease).
-    for (let i = 1; i < freehand.points.length; i++) {
-      const point = freehand.points[i]!;
-      ctx.lineTo(point.x, point.y);
-    }
-  } else {
-    // Historical pen look: quadratic curves through mid-points.
-    for (let i = 1; i < freehand.points.length - 1; i++) {
-      const p1 = freehand.points[i]!;
-      const p2 = freehand.points[i + 1]!;
-      const midX = (p1.x + p2.x) / 2;
-      const midY = (p1.y + p2.y) / 2;
-      ctx.quadraticCurveTo(p1.x, p1.y, midX, midY);
-    }
-    const lastPoint = freehand.points[freehand.points.length - 1]!;
-    ctx.lineTo(lastPoint.x, lastPoint.y);
-  }
-
-  if (freehand.closed) {
-    ctx.closePath();
-  }
+  // Smooth is the historical pen look; linear has a real corner at every vertex.
+  // The hit test follows the same trace.
+  traceFreehand(ctx, freehand);
 
   applyShapeShadow(ctx, style.shadow);
 
