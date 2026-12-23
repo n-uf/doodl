@@ -16,14 +16,14 @@ function paragraphBox(page, bottomLimit) {
   }, bottomLimit);
 }
 
-async function desktop({ browser, url, out, ok }, theme, width, height) {
+async function desktop({ browser, url, picture, ok }, theme, width, height) {
   const context = await themedContext(browser, theme, { viewport: { width, height }, permissions: CLIPBOARD });
   const page = await context.newPage();
   const errors = collectErrors(page, { consoleErrors: true });
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForTimeout(900);
   const name = `${theme}-${width}x${height}`;
-  const shot = (suffix) => page.screenshot({ path: `${out}/${name}-${suffix}.png` });
+  const shot = (suffix) => picture(page, `${name}-${suffix}`);
   await shot("0");
 
   // Draw a rectangle over a whole paragraph.
@@ -81,7 +81,7 @@ async function desktop({ browser, url, out, ok }, theme, width, height) {
   await context.close();
 }
 
-async function phone({ browser, url, out, ok }, theme, width) {
+async function phone({ browser, url, picture, ok }, theme, width) {
   const context = await themedContext(browser, theme, {
     viewport: { width, height: width === 390 ? 844 : 640 },
     deviceScaleFactor: 2,
@@ -92,7 +92,7 @@ async function phone({ browser, url, out, ok }, theme, width) {
   const page = await context.newPage();
   const errors = collectErrors(page);
   const name = `${theme}-phone-${width}`;
-  const shot = (suffix) => page.screenshot({ path: `${out}/${name}-${suffix}.png` });
+  const shot = (suffix) => picture(page, `${name}-${suffix}`);
 
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const first = await boxes(page, ["#tray"]);
@@ -225,7 +225,7 @@ async function phone({ browser, url, out, ok }, theme, width) {
 }
 
 /** With a PDF open in a low window the sidebar has no height left for the text: the floating line shows it. */
-async function pdfInLowWindow({ browser, url, out, ok }) {
+async function pdfInLowWindow({ browser, url, picture, ok }) {
   const context = await themedContext(browser, "light", { viewport: { width: 1280, height: 640 } });
   const page = await context.newPage();
   await page.goto(url, { waitUntil: "networkidle" });
@@ -238,17 +238,17 @@ async function pdfInLowWindow({ browser, url, out, ok }) {
     return { shown: !!bar?.checkVisibility({ opacityProperty: true, visibilityProperty: true }), words: bar?.querySelector("p").textContent.trim() ?? "" };
   });
   ok(`${name} the floating line shows the words`, line.shown && line.words.length > 3, JSON.stringify(line.words.slice(0, 60)));
-  await page.screenshot({ path: `${out}/pdf-1280x640.png` });
+  await picture(page, "pdf-1280x640");
   await context.close();
 }
 
 /**
  * The home page's contents row counts 01 to 09. The numbers are CSS counter content, which the page's scripts and the
  * accessibility names don't give, so the check proves the parts they come from: the row has a box and resets one
- * counter, each of its nine links steps it once and prints it, and nothing between them resets it. A picture of the row
- * goes into the output folder.
+ * counter, each of its nine links steps it once and prints it, and nothing between them resets it. It takes a picture of
+ * the row too.
  */
-async function contentsRow({ browser, url, out, ok }) {
+async function contentsRow({ browser, url, picture, ok }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(url, { waitUntil: "networkidle" });
   const row = await page.evaluate(() => {
@@ -268,7 +268,7 @@ async function contentsRow({ browser, url, out, ok }) {
       otherSteps: between.filter((e) => e.tagName !== "A" && style(e).counterIncrement !== "none").map((e) => e.tagName),
     };
   });
-  if (row) await page.locator(".ds-contents").screenshot({ path: `${out}/contents-row.png` });
+  if (row) await picture(page.locator(".ds-contents"), "contents-row");
   ok(
     "contents row counts 01 to 09",
     !!row &&
@@ -286,9 +286,9 @@ async function contentsRow({ browser, url, out, ok }) {
 
 export default async function markText(run) {
   for (const theme of ["light", "dark"]) {
-    for (const [width, height] of [[1440, 900], [1280, 640], [820, 1100]]) await desktop(run, theme, width, height);
-    for (const width of [390, 360, 320]) await phone(run, theme, width);
+    for (const [width, height] of [[1440, 900], [1280, 640], [820, 1100]]) await run.scene(() => desktop(run, theme, width, height));
+    for (const width of [390, 360, 320]) await run.scene(() => phone(run, theme, width));
   }
-  await pdfInLowWindow(run);
-  await contentsRow(run);
+  await run.scene(() => pdfInLowWindow(run));
+  await run.scene(() => contentsRow(run));
 }
