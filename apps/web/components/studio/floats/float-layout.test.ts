@@ -9,6 +9,7 @@ import {
   homesBeside,
   isCovered,
   parseStore,
+  placeLine,
   popupRect,
   resolveFloats,
   serializeStore,
@@ -195,6 +196,55 @@ describe("the small phone's place", () => {
   it("changes nothing when there is no phone", () => {
     const out = resolveFloats({ card: c, margin: MARGIN, floats: all });
     for (const f of all) expect(out.get(f.id)).toEqual({ dx: 0, dy: 0 });
+  });
+});
+
+describe("the floating line and the status chip in a low window", () => {
+  // the homes of studio.css in a window under 621 px high; the sizes as measured in a 1280 x 600 one
+  const scene = (w: number, h: number, chipW = 338, anchor?: Anchor) => {
+    const c: Rect = { x: 288, y: 10, w, h };
+    const dock = input("tools", { x: c.x + (w - 475) / 2, y: c.y + h - 70, w: 475, h: 54 });
+    const chip = input("status", { x: c.x + 14, y: c.y + h - 44, w: chipW, h: 30 }, anchor);
+    const lineW = Math.min(400, w - 24);
+    const home: Rect = { x: c.x + (w - lineW) / 2, y: c.y + h - 118, w: lineW, h: 38 };
+    const floats = [dock, chip];
+    const offsets = resolveFloats({ card: c, margin: MARGIN, floats, line: home });
+    return { c, dock, home, chip: moved(chip, offsets.get("status")!), line: placeLine({ line: home, card: c, margin: MARGIN, floats, offsets }) };
+  };
+  const apart = (a: Rect, b: Rect) => !overlaps({ x: a.x - 7.9, y: a.y - 7.9, w: a.w + 15.8, h: a.h + 15.8 }, b);
+
+  // cards: a 641 px window, a lying iphone and android, 1280 px with the sidebar at its widest, open and closed
+  it.each([625, 776, 847, 790, 982, 1260])("have their own places in a card %i px wide, chip narrow or wide", (w) => {
+    for (const chipW of [300, 338, 420]) {
+      const s = scene(w, 336, chipW);
+      expect(apart(s.chip, s.line)).toBe(true);
+      expect(apart(s.chip, s.dock.home)).toBe(true);
+      expect(inside(s.chip, s.c) && inside(s.line, s.c)).toBe(true);
+      expect(s.line.w).toBeGreaterThanOrEqual(180);
+    }
+  });
+
+  it("overlapped before: the dock pushes the chip up into the line's row, in a real window as in the phone", () => {
+    for (const w of [776, 982]) expect(overlaps(scene(w, 336).chip, scene(w, 336).home)).toBe(true);
+  });
+
+  it("the line moves aside at its full width where the card has it, else it is shorter", () => {
+    expect(scene(982, 580).line).toMatchObject({ x: scene(982, 580).home.x + 80, w: 400 });
+    const small = scene(625, 336);
+    expect(small.line.w).toBeLessThan(400);
+    expect(small.line.x + small.line.w).toBe(small.c.x + small.c.w - MARGIN);
+  });
+
+  it("its buttons stay where they are when the chip gets a few px wider", () => {
+    expect(scene(982, 580, 341).line).toEqual(scene(982, 580, 338).line);
+  });
+
+  it("stays at home where the chip is out of its row, and under a chip the visitor dropped on it", () => {
+    const wide = scene(1500, 580);
+    expect(wide.line).toEqual(wide.home);
+    const own = scene(982, 580, 338, { corner: "bl", x: 300, y: 84 });
+    expect(own.line).toEqual(own.home);
+    expect(overlaps(own.chip, own.line)).toBe(true);
   });
 });
 

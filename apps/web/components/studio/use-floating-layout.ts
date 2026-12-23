@@ -14,6 +14,8 @@
  * - Floats left at home are kept clear of each other by priority; a dropped float stays where it was dropped.
  * - The small phone over the dock is no float: it keeps its place, the bars at home start at its right, and one dropped
  *   on it marks it `data-covered` (phone-view.css fades it out) until the place is free.
+ * - The floating line with the text under the mark is no float either: it steps aside for the status chip where the two
+ *   share a row (`--line-x`, and `--line-cut` where the card is too narrow for all of it), whether it shows or not.
  * - The card is observed, so a sidebar collapse, a drawer or a document switch re-fits every float (a window `resize`
  *   alone would miss those). Double click on a float's background resets it; `resetLayout()` resets all.
  * - At 640 px and below (PHONE_QUERY) the layout is fixed: the hook does nothing and CSS forces `translate:none`.
@@ -28,6 +30,7 @@ import {
   FLOAT_PRIORITY,
   isCovered,
   parseStore,
+  placeLine,
   resolveFloats,
   serializeStore,
   toAnchor,
@@ -59,6 +62,8 @@ const ROT_TRAVEL = 40;
 export const RESET_LAYOUT_EVENT = "doodl-studio-reset-layout";
 /** Space kept between a float and the card edge, and between floats at home. */
 const MARGIN = 8;
+/** The floating line closed (studio.css `.mline-bar`), at the bottom of its box. */
+const LINE_H = 38;
 /** Pointer travel (px) that turns a press into a drag: a finger needs more than a mouse or pen, so a tap with a little slip stays a tap. */
 const DRAG_THRESHOLD = { mouse: 4, pen: 4, touch: 8 } as const;
 /** id of the element and the part of it that grabs it (default: the whole element) */
@@ -176,7 +181,15 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       // not drawn (a narrow window, a framed page): it keeps no place
       const small = smallPhone();
       const kept = small && small.offsetWidth > 0 ? toRect(small.getBoundingClientRect()) : undefined;
-      const offsets = resolveFloats({ card: cardRect, margin: MARGIN, floats, kept });
+      const lineBox = root.querySelector<HTMLElement>(".mline");
+      const box = lineBox && lineBox.offsetWidth > 0 ? homeOf(lineBox) : undefined;
+      const line = box && { ...box, y: box.y + box.h - LINE_H, h: LINE_H };
+      const offsets = resolveFloats({ card: cardRect, margin: MARGIN, floats, kept, line });
+      if (lineBox && line) {
+        const at = placeLine({ line, card: cardRect, margin: MARGIN, floats, offsets });
+        lineBox.style.setProperty("--line-x", `${at.x - line.x}px`);
+        lineBox.style.setProperty("--line-cut", `${line.w - at.w}px`);
+      }
       for (const [f, o] of offsets) {
         write(f, o.dx, o.dy);
         // a float the user placed is drawn above the others (studio.css), so a drop onto another float stays visible
