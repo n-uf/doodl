@@ -145,7 +145,7 @@ function studio({ doc = "memo", blocks = 60, blockHeight = (width: number) => 40
       desk.scrollTop = y;
       frame();
     },
-    hand: (type: string) => win.dispatchEvent(new Event(type)),
+    hand: (type: string, more: object = {}) => win.dispatchEvent(Object.assign(new Event(type), more)),
   };
 }
 
@@ -205,13 +205,26 @@ describe("a turn", () => {
     expect(page.place()).toBeCloseTo(place, 5);
   });
 
-  it("is over once the visitor scrolls: their place is the one that counts", () => {
+  it.each(["touchstart", "pointerdown", "wheel", "keydown"])("is over once the visitor scrolls (%s): their place is the one that counts", (type) => {
     const page = studio();
     page.scrollTo(2000);
     page.turn(844, 390);
-    page.hand("touchmove");
+    page.hand(type);
     page.scrollTo(300);
     const place = page.place();
+    page.wait(5000);
+    page.turn(390, 844);
+    expect(page.place()).toBeCloseTo(place, 5);
+  });
+
+  it.each([["a finger that was down already", "touchmove", {}], ["a key held down", "keydown", { repeat: true }]])("goes on under %s", (_name, type, more) => {
+    const page = studio();
+    page.scrollTo(page.end() - 5);
+    const place = page.place();
+    page.turn(844, 390);
+    // the browser moves the page a little with it
+    page.hand(type, more);
+    page.scrollTo(page.end() - 40);
     page.wait(5000);
     page.turn(390, 844);
     expect(page.place()).toBeCloseTo(place, 5);
