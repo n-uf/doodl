@@ -33,3 +33,6 @@ What this module leaves out, and the library should do better:
 A site passes in its words, the frame's address, the first gesture (`firstGesture`) and what uses Escape before the stage
 does (`busy`), and sets the colours with `--pp-*` custom properties. The link that holds the small phone, its address and
 its focus are the site's. The words of a site live in one file of that site.
+
+`createPhoneAddress` (`address.ts`) keeps the address and Back and Forward right: the site says which address means that
+the phone is out, a path of its own or a fragment.
