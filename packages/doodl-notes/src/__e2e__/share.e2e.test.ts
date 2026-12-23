@@ -20,6 +20,8 @@ interface LinkHandle {
   state: string;
   getDocument(): { notes: Array<Record<string, any>> };
   getLink(): Promise<string | undefined>;
+  copyLink(): Promise<boolean>;
+  unmount(): void;
   importNotes(text: string): { ok: boolean; added: number; message: string };
   startHighlighting(): void;
 }
@@ -304,35 +306,148 @@ describe("share links", () => {
     expect(errors).toEqual([]);
   });
 
-  it("asks the clipboard within the click, as Safari wants it, and once for two quick clicks", async () => {
-    const { page } = await makeLink();
-    await page.evaluate(() => navigator.clipboard.writeText("nothing copied"));
-    // Safari's rule, played here: only what is asked for while the click is handled is granted.
-    await page.evaluate(() => {
-      const { clipboard } = navigator;
-      const [write, writeText] = [clipboard.write.bind(clipboard), clipboard.writeText.bind(clipboard)];
-      let inClick = false;
-      addEventListener("click", () => ((inClick = true), setTimeout(() => (inClick = false))), true);
-      const log = ((window as unknown as { __asked: string[] }).__asked = []) as string[];
-      const only = <A extends unknown[]>(name: string, real: (...args: A) => Promise<void>) => (...args: A) => {
-        log.push(`${name} ${inClick ? "in the click" : "too late"}`);
-        return inClick ? real(...args) : Promise.reject(new DOMException("not in a click", "NotAllowedError"));
-      };
-      clipboard.write = only("write", write);
-      clipboard.writeText = only("writeText", writeText);
-      document.execCommand = () => false;
+  describe("where the clipboard is open only within a click, as in Safari", () => {
+    /** What the page of these tests has on its window. */
+    interface Play {
+      /** Every time the clipboard was asked, and whether that was within the click. */
+      asked: string[];
+      /** Press the share button this many times, one right after the other. */
+      press(times: number): void;
+      /** The next write is left open, and put in `held`: the browser says nothing until it is finished or refused. `made`: how many links they waited for are there. */
+      hold: boolean;
+      held: Array<{ finish(): void; refuse(): void }>;
+      made: number;
+    }
+    type P = Window & { play: Play; overlay: LinkHandle };
+
+    /** A page with a note, no message on it and "nothing copied" on the clipboard, which plays Safari's rule from here on. */
+    async function safari() {
+      const { page, errors } = await makeLink();
+      // (The message of the copy that made the link is still there: what is waited for below is a new one.)
+      await toast(page).locator(".x").click();
+      await toast(page).waitFor({ state: "hidden" });
+      await page.evaluate(async () => {
+        const { clipboard } = navigator;
+        await clipboard.writeText("nothing copied");
+        const [write, writeText] = [clipboard.write.bind(clipboard), clipboard.writeText.bind(clipboard)];
+        // (Only while the press itself runs: anything after the first `await` is too late.)
+        let inClick = false;
+        const play: Play = {
+          asked: [],
+          press(times) {
+            const share = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock .share")!;
+            inClick = true;
+            for (let i = 0; i < times; i++) share.click();
+            inClick = false;
+          },
+          hold: false,
+          held: [],
+          made: 0,
+        };
+        (window as unknown as P).play = play;
+        const only = <A extends unknown[]>(name: string, real: (...args: A) => Promise<void>) => (...args: A) => {
+          play.asked.push(`${name} ${inClick ? "in the click" : "too late"}`);
+          return inClick ? real(...args) : Promise.reject(new DOMException("not in a click", "NotAllowedError"));
+        };
+        clipboard.write = only("write", (items: ClipboardItem[]) => {
+          if (!play.hold) return write(items);
+          play.hold = false;
+          void items[0]!.getType("text/plain").then(() => play.made++);
+          return new Promise<void>((resolve, reject) => {
+            play.held.push({ finish: () => resolve(write(items)), refuse: () => reject(new DOMException("another write", "NotAllowedError")) });
+          });
+        });
+        clipboard.writeText = only("writeText", writeText);
+        document.execCommand = () => false;
+      });
+      return { page, errors };
+    }
+    const asked = (page: Page) => page.evaluate(() => (window as unknown as P).play.asked);
+    const press = (page: Page, times = 1) => page.evaluate((n) => (window as unknown as P).play.press(n), times);
+    const pasted = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+    /** Press once, with the write left open, and wait until its link is made. */
+    async function pressAndHold(page: Page) {
+      const made = await page.evaluate(() => {
+        const { play } = window as unknown as P;
+        play.hold = true;
+        play.press(1);
+        return play.made;
+      });
+      await page.waitForFunction((before) => (window as unknown as P).play.made > before, made);
+    }
+    /** The browser's answer to a write that was left open. */
+    const answer = (page: Page, which: number, says: "finish" | "refuse") => page.evaluate(([at, how]) => (window as unknown as P).play.held[at]![how](), [which, says] as const);
+
+    it("asks the clipboard within the click, and once for two quick clicks", async () => {
+      const { page, errors } = await safari();
+      await press(page, 2);
+      await toast(page).filter({ hasText: "Copied the link" }).waitFor();
+      expect(await asked(page)).toEqual(["write in the click"]);
+      expect(await pasted(page)).toContain("#doodl=");
+      // And again, once the first copy is done.
+      await press(page);
+      expect(await asked(page)).toEqual(["write in the click", "write in the click"]);
+      expect(errors).toEqual([]);
     });
-    await page.evaluate(() => {
-      const share = document.querySelector("doodl-notes")!.shadowRoot!.querySelector<HTMLElement>(".dock .share")!;
-      share.click();
-      share.click();
+
+    it("copies on the next click when the browser never answers the first, and the first says nothing when it is cancelled later", async () => {
+      const { page, errors } = await safari();
+      await pressAndHold(page);
+      expect(await toast(page).isHidden()).toBe(true);
+      expect(await pasted(page)).toBe("nothing copied");
+
+      await press(page);
+      await toast(page).filter({ hasText: "Copied the link" }).waitFor();
+      expect(await pasted(page)).toContain("#doodl=");
+      // Now the first is refused, and so is what it tries then.
+      await answer(page, 0, "refuse");
+      await expect.poll(() => asked(page)).toEqual(["write in the click", "write in the click", "writeText too late"]);
+      await page.waitForTimeout(100);
+      expect(await toast(page).textContent()).toMatch(/^Copied the link\./);
+      expect(errors).toEqual([]);
     });
-    await toast(page).filter({ hasText: "Copied the link" }).waitFor();
-    expect(await page.evaluate(() => (window as unknown as { __asked: string[] }).__asked)).toEqual(["write in the click"]);
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("#doodl=");
-    // And again, once the first copy is done.
-    await page.locator(".dock .share").click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __asked: string[] }).__asked.length)).toBe(2);
+
+    it("does not say that it failed when a second write is refused because the first has just copied the link", async () => {
+      const { page } = await safari();
+      await pressAndHold(page);
+      await pressAndHold(page);
+      await answer(page, 0, "finish");
+      await toast(page).filter({ hasText: "Copied the link" }).waitFor();
+      await answer(page, 1, "refuse");
+      await expect.poll(async () => (await asked(page)).length).toBe(3);
+      await page.waitForTimeout(100);
+      expect(await toast(page).textContent()).toMatch(/^Copied the link\./);
+      expect(await pasted(page)).toContain("#doodl=");
+      // A later one that is refused says so again.
+      await pressAndHold(page);
+      await answer(page, 2, "refuse");
+      await toast(page).filter({ hasText: "Could not copy to the clipboard." }).waitFor();
+    });
+
+    it("says that it could not copy when the only copy is refused", async () => {
+      const { page } = await safari();
+      await pressAndHold(page);
+      await answer(page, 0, "refuse");
+      await toast(page).filter({ hasText: "Could not copy to the clipboard." }).waitFor();
+      expect(await pasted(page)).toBe("nothing copied");
+    });
+
+    it("answers false once the overlay is unmounted, with a copy still open", async () => {
+      const { page, errors } = await safari();
+      const answers = await page.evaluate(async () => {
+        const { play, overlay } = window as unknown as P;
+        play.hold = true;
+        play.press(1);
+        // (While the link is being made, and when it is there and the browser has not answered.)
+        overlay.unmount();
+        const early = await overlay.copyLink();
+        while (!play.made) await new Promise((done) => setTimeout(done, 5));
+        return [early, await overlay.copyLink()];
+      });
+      expect(answers).toEqual([false, false]);
+      expect(await asked(page)).toEqual(["write in the click"]);
+      expect(errors).toEqual([]);
+    });
   });
 
   it("copies a link that is near the limit, and says how near", async () => {
