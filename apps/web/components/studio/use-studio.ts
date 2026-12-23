@@ -41,6 +41,7 @@ import { leastScroll } from "./mark-nav";
 import { mergePrefs, readShowText } from "./mark-text";
 import { fadeIn } from "./motion";
 import { NARROW_QUERY, PHONE_QUERY, SIDEWAYS_QUERY, useMediaQuery } from "./use-media-query";
+import { isWriting } from "./use-escape";
 import { useSavedDrawings } from "./use-saved-drawings";
 import {
   type DocKind,
@@ -1104,7 +1105,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const activeDocument = pdfDocs.find((d) => d.id === activePdfId)!.document; // it is always in the list
   const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const listedPdfs = useMemo(() => pdfDocs.map(({ id, name, own, label, document }) => ({ id, name, own, label, document })), [pdfDocs]);
-  const { renameDrawing: renameStored } = useStudio();
+  const { renameDrawing: renameStored, readDrawing: readStored } = useStudio();
   const activePdfNow = () => pdfDocsRef.current.find((d) => d.id === activePdfRef.current)!.document;
   const chosen = () => (docNow.current === "pdf" ? activePdfNow() : WEB);
   const saved = useSavedDrawings({
@@ -1154,9 +1155,11 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
 
   // The name of a drawing is typed in its row of the sidebar's list, so saving shows the list.
   const [naming, setNaming] = useState<{ id: string; fresh: boolean } | null>(null);
-  const save = () => {
+  /** `inField`: the visitor is typing elsewhere in the studio, so the focus stays there and the message says what was saved. */
+  const save = (inField = false) => {
     const id = saved.save();
     if (id === null) return;
+    if (inField) return toast(`Saved “${readStored(id)?.name}”`);
     if (isNarrow) setDrawer(true);
     else if (collapsed) setCollapsedSaved(false);
     setNaming({ id, fresh: true });
@@ -1263,9 +1266,10 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       // Save works from a text being typed on the document too (it is part of what is saved), and never opens the browser's
       // own dialog. While a drawing is named, the name takes the key.
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
-        if ((e.target as Element | null)?.closest?.(".docs .ni")) return;
+        const target = e.target as Element | null;
+        if (target?.closest?.(".docs .ni")) return;
         e.preventDefault();
-        if (!e.repeat && !keyState.current.covered) actions.current.save();
+        if (!e.repeat) actions.current.save(isWriting(target) && !target?.closest("#memo, #pdf"));
         return;
       }
       if (e.defaultPrevented || e.isComposing || isEditableKeyboardTarget(e.composedPath?.()[0] ?? e.target)) return;
@@ -1406,7 +1410,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     // (a page that was cleared while the storage was full can be tried again too)
     canSave: !saved.kept && (entries.length > 0 || saved.unsavedHere),
     kept: saved.kept,
-    save,
+    save: () => save(),
     saveDrawing: saved.saveDrawing,
     naming,
     setNaming,

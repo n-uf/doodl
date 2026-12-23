@@ -1118,6 +1118,17 @@ describe("the Save button", () => {
     expect(stored()[0]?.shapes).toHaveLength(1);
   });
 
+  it("from a field elsewhere in the studio: saves, says so and leaves the focus there", async () => {
+    await start();
+    await draw("a");
+    const field = document.body.appendChild(document.createElement("textarea"));
+    field.focus();
+    expect(await ctrlS({}, field)).toBe(true);
+    expect([stored().length, studio.api.naming, studio.api.toastMessage]).toEqual([1, null, "Saved “Drawing 1”"]);
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
   it("leaves the key to the name being typed", async () => {
     await start();
     await draw("a");
