@@ -6,7 +6,7 @@
  * what is handed to `createDoodl`; here the real instance is asked.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   Doodl as DoodlEngine,
   registerBuiltinShapes,

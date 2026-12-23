@@ -14,9 +14,9 @@
  * the pointer events are the browser's own (`pointerType` "touch").
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp, userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "vitest/browser";
 import {
   registerBuiltinShapes,
   type DrawShape,

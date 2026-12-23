@@ -24,7 +24,7 @@
  * multi-page target, against a test adapter (`it.fails` until their stage).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import type { DrawShape } from "@n-uf/doodl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {

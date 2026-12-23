@@ -11,7 +11,7 @@
  *   should (every layout style is inline).
  */
 
-import { page, userEvent } from "@vitest/browser/context";
+import { page, userEvent } from "vitest/browser";
 import {
   createDoodl,
   createRectShape,

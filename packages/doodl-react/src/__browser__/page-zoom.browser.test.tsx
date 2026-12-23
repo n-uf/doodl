@@ -9,7 +9,7 @@
  * rest of the canvas is transparent).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { registerBuiltinShapes, type DrawShape, type DrawTool } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { flushSync } from "react-dom";

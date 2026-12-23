@@ -9,7 +9,7 @@
  * - placed text opened again with a double-click.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { registerBuiltinShapes, type TextShape } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";

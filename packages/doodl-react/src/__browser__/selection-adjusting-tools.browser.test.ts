@@ -9,9 +9,9 @@
  * point.
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp } from "@vitest/browser/context";
+import { cdp } from "vitest/browser";
 import { createDoodl, type Doodl, registerBuiltinShapes } from "@n-uf/doodl";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 

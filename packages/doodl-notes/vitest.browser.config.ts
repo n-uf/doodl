@@ -1,4 +1,4 @@
-import type {} from "@vitest/browser/providers/playwright";
+import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -25,10 +25,10 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: "playwright",
+      provider: playwright(),
       instances: [
-        { browser: "chromium", name: "dpr1", context: { deviceScaleFactor: 1 } },
-        { browser: "chromium", name: "dpr2", context: { deviceScaleFactor: 2 } },
+        { browser: "chromium", name: "dpr1", provider: playwright({ contextOptions: { deviceScaleFactor: 1 } }) },
+        { browser: "chromium", name: "dpr2", provider: playwright({ contextOptions: { deviceScaleFactor: 2 } }) },
       ],
       viewport: { width: 800, height: 900 },
       screenshotFailures: false,

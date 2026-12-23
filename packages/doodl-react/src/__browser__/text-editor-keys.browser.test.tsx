@@ -8,7 +8,7 @@
  * the caret stayed put. Each text here sits in a tall scrolling container.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import {
   createTextShape,
   DEFAULT_TEXT_STYLE,
