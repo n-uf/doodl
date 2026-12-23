@@ -1018,6 +1018,48 @@ describe("a drawing that is no longer stored is open nowhere", () => {
   });
 });
 
+describe("a file that is read slowly", () => {
+  /** Chooses a file whose reading lasts until the result is called. */
+  async function chooseSlow(name: string) {
+    let finish = () => {};
+    const slow = new File(["%PDF slow"], name, { type: "application/pdf" });
+    slow.slice = () => ({ arrayBuffer: () => new Promise<ArrayBuffer>((done) => (finish = () => done(new ArrayBuffer(1)))) }) as Blob;
+    await step(() => void studio.internal.onFile(slow));
+    return () => step(() => finish());
+  }
+
+  it("gives way to whatever the visitor chooses meanwhile", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    const others: [string, () => unknown][] = [
+      ["another file, though it is no PDF", () => studio.internal.onFile(new File(["x"], "x.txt", { type: "text/plain" }))],
+      ["a document", () => studio.api.openDoc("memo")],
+      ["a PDF", () => studio.api.openPdf("guide")],
+      ["a drawing", () => studio.api.openDrawing(idOf("A"))],
+    ];
+    for (const [what, other] of others) {
+      const finish = await chooseSlow("slow.pdf");
+      await step(other);
+      await finish();
+      expect(studio.api.pdfDocs.some((d) => d.own), what).toBe(false);
+    }
+  });
+
+  it("is the one the drawing waited for when it was chosen, whatever “Open PDF…” does meanwhile", async () => {
+    await start();
+    await openFile("lease.pdf", "%PDF lease");
+    await draw("l", 1);
+    await save("L");
+    await start();
+    await go(() => studio.api.openDrawing(idOf("L")));
+    const finish = await chooseSlow("other.pdf");
+    await go(() => studio.api.pdf.openPicker());
+    await finish();
+    expect([studio.api.toastMessage, studio.api.pdfDocs.some((d) => d.own)]).toEqual(["That is not the “lease.pdf” this drawing was made on", false]);
+  });
+});
+
 describe("the Save button", () => {
   const ctrlS = (init: KeyboardEventInit = {}, on: EventTarget = document.body) => {
     const e = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true, ...init });

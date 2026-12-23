@@ -1150,7 +1150,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     toast: toastWith,
     dropOffer: () => setToastShown((shown) => (shown?.keep ? null : shown)),
   });
-  const { documentChosen, fileChosen } = saved;
+  const { documentChosen, waitingFor, fileChosen } = saved;
 
   // The name of a drawing is typed in its row of the sidebar's list, so saving shows the list.
   const [naming, setNaming] = useState<{ id: string; fresh: boolean } | null>(null);
@@ -1162,24 +1162,26 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     setNaming({ id, fresh: true });
   };
 
+  /** Counts what the visitor chose, a file, a document or a drawing: a file that was still being read then gives way. */
   const lastPick = useRef(0);
   const onFile = useCallback(
     async (file: File | undefined) => {
       if (fileInputRef.current) fileInputRef.current.value = "";
       if (!file) return;
+      const pick = ++lastPick.current;
+      const waiting = waitingFor();
       if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
         toast("That is not a PDF file");
         return;
       }
-      const pick = ++lastPick.current;
       const fingerprint = await fileFingerprint(file).catch(() => null);
-      if (pick !== lastPick.current) return; // another file was chosen while this one was read
+      if (pick !== lastPick.current) return;
       if (fingerprint === null) {
         toast("That file could not be read");
         return;
       }
       const document: DrawingDocument = { kind: "file", name: file.name, fingerprint };
-      if (!fileChosen(document)) return;
+      if (!fileChosen(document, waiting)) return;
       const open = pdfDocsRef.current.find((d) => documentKey(d.document) === documentKey(document));
       if (open) {
         openPdf(open.id);
@@ -1197,7 +1199,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       }
       showPdf([...docs, entry], entry);
     },
-    [showPdf, openPdf, fileChosen, toast],
+    [showPdf, openPdf, waitingFor, fileChosen, toast],
   );
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -1324,6 +1326,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     doc,
     docName: isPdf ? pdfName : "doodl.n-uf.com",
     openDoc: (d) => {
+      lastPick.current++;
       documentChosen(d === "pdf" ? activePdfNow() : WEB);
       openDoc(d);
     },
@@ -1332,6 +1335,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     pdfDocs: listedPdfs,
     activePdfId,
     openPdf: (id) => {
+      lastPick.current++;
       const entry = pdfDocsRef.current.find((d) => d.id === id);
       if (entry) documentChosen(entry.document);
       openPdf(id);
@@ -1413,6 +1417,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     deleteDrawing: saved.removeDrawing,
     restoreDrawing: saved.bringBack,
     openDrawing: (id) => {
+      lastPick.current++;
       const outcome = saved.openDrawing(id);
       if (outcome === "needs-file") pickFile(); // in the same press, or the browser refuses
       return outcome;
