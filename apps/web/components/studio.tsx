@@ -22,6 +22,7 @@ import { StudioPanel } from "./studio/studio-panel";
 import { Toast } from "./studio/toast";
 import type { StudioApi } from "./studio/types";
 import { useFloatingLayout } from "./studio/use-floating-layout";
+import { useKeepPlace } from "./studio/use-keep-place";
 import { useMarkText } from "./studio/use-mark-text";
 import { useLeaveOnChoice, usePhoneView } from "./studio/use-phone-view";
 import { SmallPhone } from "./studio/small-phone";
@@ -101,6 +102,7 @@ export function Studio({ siteDoc }: { siteDoc: React.ReactNode }): React.ReactEl
   const { api, internal } = useStudioController({ covered: phone.on });
   const rootRef = useRef<HTMLElement | null>(null);
   useFloatingLayout(rootRef, internal.cardRef);
+  useKeepPlace(rootRef, internal.deskRef);
   const sideways = internal.isSideways;
   const handheld = internal.isPhone || sideways;
   // the text under the mark has one place at a time: the open sidebar where it has room, else a line over the document;
