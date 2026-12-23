@@ -10,7 +10,7 @@
 import "@n-uf/phone-sim/styles.css";
 import "./stage.css";
 import { definePhoneSimElement } from "@n-uf/phone-sim/element";
-import { PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type PhoneModel, type Turn } from "./geometry";
+import { CARD, PHONES, TURNS, flightFrom, islandBox, phoneSize, restTransform, stageLayout, type PhoneModel, type Turn } from "./geometry";
 import { cuesFor, type Cue, type Line, type Moment } from "./messages";
 
 export interface StageWords {
@@ -24,6 +24,8 @@ export interface StageWords {
   /** The comment over the code, and the card's link. */
   code: string;
   get: string;
+  /** Two lines between the code and the link. Without them the card has the code and the link alone. */
+  tease?: { title: string; text: string };
 }
 
 export interface PhoneStageOptions {
@@ -128,14 +130,16 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
   presetValue.classList.add("pp-preset");
   const name = (text: string) => el(doc, "span", "pp-attr", text);
   const mark = (text: string) => el(doc, "span", "pp-mark", text);
-  const card = el(
+  const code = el(
     doc,
     "div",
-    "pp-code",
+    "pp-part",
     el(doc, "div", "pp-note", words.code),
     el(doc, "pre", "", mark("<"), el(doc, "span", "pp-tag", "PhoneSim"), "\n  ", name("preset"), "=", presetValue, "\n  ", name("orientation"), "=", turnValue, "\n", mark("/>")),
-    get,
   );
+  const { tease } = words;
+  const more = el(doc, "div", "pp-part", ...(tease ? [el(doc, "p", "pp-tease", el(doc, "b", "", tease.title), " ", el(doc, "span", "", tease.text))] : []), get);
+  const card = el(doc, "div", "pp-code", code, more);
   const said = el(doc, "div", "pp-said");
   said.setAttribute("role", "status");
   const stage = el(doc, "div", "pp-stage", fly, card, said);
@@ -178,15 +182,27 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     const b = islandBox(model, turn, speaking !== null);
     Object.assign(island.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, borderRadius: `${b.radius}px` });
   }
+  /** The card's shape as it was laid out last. */
+  let wide: boolean | null = null;
   function layout(): void {
     const room = { w: host.clientWidth, h: host.clientHeight };
     if (!room.w || !room.h) return;
     const size = phoneSize(model, turn);
-    const at = stageLayout(room, size, { w: card.offsetWidth, h: card.offsetHeight }, turn);
+    const at = stageLayout(room, size, { code: sizeOf(code), more: sizeOf(more), mayWiden: !!tease }, turn);
+    if (wide !== null && wide !== at.card.wide) easeReshape();
+    wide = at.card.wide;
     Object.assign(fly.style, { width: `${size.w}px`, height: `${size.h}px`, transform: restTransform(at) });
-    card.style.transform = `translate(${Math.round(at.card.x)}px, ${Math.round(at.card.y)}px)`;
+    Object.assign(card.style, {
+      width: `${at.card.w}px`,
+      height: `${at.card.h}px`,
+      transform: `translate(${Math.round(at.card.x)}px, ${Math.round(at.card.y)}px)`,
+    });
+    code.style.transform = `translate(${CARD.padX}px, ${CARD.padY}px)`;
+    more.style.transform = `translate(${at.card.more.x}px, ${Math.round(at.card.more.y)}px)`;
     placeIsland();
   }
+  /** A part's size does not depend on the card's shape: its width is fixed (stage.css). */
+  const sizeOf = (part: HTMLElement) => ({ w: part.offsetWidth, h: part.offsetHeight });
   /** The transform that lays the phone over the small one, or null when there is none to see. */
   function overSmall(small: HTMLElement | null): string | null {
     const box = small?.getBoundingClientRect();
@@ -293,6 +309,12 @@ export function createPhoneStage(options: PhoneStageOptions): PhoneStage {
     presetValue.removeAttribute("data-swap");
     turnValue.removeAttribute("data-swap");
     layout();
+  }
+  /** The window made the card another shape: it moves there as after a click on the code. (During one it does already.) */
+  function easeReshape(): void {
+    if (turning || !on || calm()) return;
+    stage.setAttribute("data-turning", "");
+    turning = view.setTimeout(endTurn, TURN_MS);
   }
   /** Ends a change under way in the shape it was going to. */
   function endTurn(): void {

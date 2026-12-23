@@ -41,12 +41,15 @@
 .pp-island[data-line=home] .pp-ask{visibility:hidden}
 .pp-island :is(.pp-ask,.pp-home):focus-visible{outline:2px solid #fff;outline-offset:-5px}
 
-/* the code card */
-.pp-code{position:absolute;left:0;top:0;width:240px;padding:13px 15px;border-radius:16px;background:rgba(24,17,32,.88);color:#e9e2f0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(30,10,50,.32),inset 0 0 0 1px rgba(255,255,255,.1);font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace;opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
+/* the code card. Its size and the places of its two parts are geometry.ts's (`cardShape`): the parts keep their width, so
+   nothing wraps anew when the card goes from narrow to wide */
+.pp-code{position:absolute;left:0;top:0;border-radius:16px;background:rgba(24,17,32,.88);color:#e9e2f0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(30,10,50,.32),inset 0 0 0 1px rgba(255,255,255,.1);font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace;opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
 .pp-stage[data-on] .pp-code{opacity:1;visibility:visible;translate:0 0;transition:opacity .3s .62s,translate .5s var(--pp-soft) .58s,visibility 0s}
 .pp-stage[data-on][data-settled] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),visibility 0s}
-.pp-stage[data-on][data-turning=""] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),transform .5s var(--pp-soft),visibility 0s}
-.pp-code pre{margin:3px 0 9px;font:inherit;white-space:pre}
+.pp-stage[data-on][data-turning=""] .pp-code{transition:opacity .3s,translate .5s var(--pp-soft),transform .5s var(--pp-soft),width .5s var(--pp-soft),height .5s var(--pp-soft),visibility 0s}
+.pp-code .pp-part{position:absolute;left:0;top:0;width:210px;display:flow-root}
+.pp-stage[data-turning=""] .pp-part{transition:transform .5s var(--pp-soft)}
+.pp-code pre{margin:3px 0 0;font:inherit;white-space:pre}
 .pp-code :is(.pp-note,.pp-mark){color:#a797b8}
 .pp-code .pp-note{font-size:11.5px}
 .pp-code .pp-tag{color:#7fc4ff}
@@ -56,6 +59,9 @@
 .pp-code .pp-value:hover{background:rgba(255,195,138,.26)}
 .pp-code .pp-value span{display:inline-block;transition:opacity .13s,translate .2s var(--pp-soft)}
 .pp-code .pp-value[data-swap] span{opacity:0;translate:0 -5px}
+.pp-code .pp-tease{padding:3px 0 12px;font:12.5px/18px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#a797b8}
+.pp-code .pp-tease :is(b,span){display:block}
+.pp-code .pp-tease b{margin-bottom:4px;font-size:14.5px;line-height:19px;font-weight:650;letter-spacing:-.01em;color:#fff;text-wrap:balance}
 .pp-code .pp-get{display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 12px;border-radius:10px;background:#fff;color:#3a2340;text-decoration:none;font:650 13px ui-sans-serif,-apple-system,"Segoe UI",sans-serif}
 .pp-code .pp-get i{font-style:normal;transition:translate .2s var(--pp-soft)}
 .pp-code .pp-get:hover i{translate:4px 0}
