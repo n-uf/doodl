@@ -41,7 +41,7 @@ If you're looking for a react-pdf-highlighter alternative, start with why you're
 - A viewer with annotations built in: EmbedPDF is Apache-2.0 and active, with a long list of annotation types.
 - Marks over a react-pdf page, saved as JSON per page: doodl. It adds rectangles, ellipses, polygons and freehand lines, and stores the words under each mark. It's a much smaller project, and there is no migration tool from react-pdf-highlighter's data format, so plan to convert highlights yourself.
 
-## javascript annotation library
+## JavaScript annotation library
 
 If you want a JavaScript annotation library with no framework, the options here differ. doodl's core, `@n-uf/doodl`, has no dependencies and works on a plain canvas element. Its PDF components need React, `react-pdf` and `pdfjs-dist` today, and using the core with plain PDF.js is not documented yet. The commercial SDKs and EmbedPDF ship as embeddable viewers; check their pages for how they package for your stack.
 
