@@ -463,7 +463,17 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     ? new Observer(() => {
         if (!growing) reclamp();
       })
+    // The button with the focus went into a narrow bar's menu, or its add-on took it away: the menu's button has it now.
+    // (A browser takes the focus off a hidden button before or after this, or not at all. Not when something else has it.)
+    if (focused && !focused.offsetWidth) {
+      if ([null, focused].includes((bar.getRootNode() as ShadowRoot).activeElement as HTMLElement | null)) handoff.focus({ preventScroll: true });
+      focused = undefined;
+    }
     : undefined;
+  /** The control of the bar with the focus, also when it lost it by being hidden. */
+  let focused: HTMLElement | undefined;
+  bar.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
+  bar.addEventListener("focusout", () => focused?.offsetWidth && (focused = undefined));
   sized?.observe(bar);
   /** Slide from where the bar was to where it is now (a snap), unless the person asks for less motion. */
   const glide = (from: DOMRect): void => {
