@@ -16,6 +16,7 @@ import {
 import { Doodl, type DoodlRef } from "@n-uf/doodl-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Icon, type IconName } from "../studio/icons";
+import { useScrollFade } from "./scroll-fade";
 import "./demo.css";
 
 /** The default look of the studio: blue ink with a light fill. */
@@ -61,24 +62,29 @@ export interface ToolbarProps {
   onClear: () => void;
 }
 
+/** The bar holds still; the row of tools in it scrolls sideways, with a soft edge, where it is wider than the bar. */
 export function Toolbar(p: ToolbarProps): ReactElement {
+  const row = useRef<HTMLDivElement | null>(null);
+  useScrollFade(row);
   return (
     <div className="ds-demo-bar" role="toolbar" aria-label={p.label}>
-      {p.tools.map((t) => (
-        <button key={t.id} type="button" className="ds-demo-btn" aria-pressed={p.tool === t.id} aria-label={t.label} title={t.label} onClick={() => p.onTool(t.id)}>
-          <Icon name={t.icon} />
+      <div ref={row} className="ds-demo-tools ds-fade">
+        {p.tools.map((t) => (
+          <button key={t.id} type="button" className="ds-demo-btn" aria-pressed={p.tool === t.id} aria-label={t.label} title={t.label} onClick={() => p.onTool(t.id)}>
+            <Icon name={t.icon} />
+          </button>
+        ))}
+        <span className="ds-demo-sep" role="separator" aria-orientation="vertical" />
+        <button type="button" className="ds-demo-btn" aria-label="Undo" title="Undo" disabled={!p.canUndo} onClick={p.onUndo}>
+          <Icon name="undo" />
         </button>
-      ))}
-      <span className="ds-demo-sep" role="separator" aria-orientation="vertical" />
-      <button type="button" className="ds-demo-btn" aria-label="Undo" title="Undo" disabled={!p.canUndo} onClick={p.onUndo}>
-        <Icon name="undo" />
-      </button>
-      <button type="button" className="ds-demo-btn" aria-label="Redo" title="Redo" disabled={!p.canRedo} onClick={p.onRedo}>
-        <Icon name="redo" />
-      </button>
-      <button type="button" className="ds-demo-btn" aria-label="Clear all" title="Clear all" disabled={!p.canClear} onClick={p.onClear}>
-        <Icon name="trash" />
-      </button>
+        <button type="button" className="ds-demo-btn" aria-label="Redo" title="Redo" disabled={!p.canRedo} onClick={p.onRedo}>
+          <Icon name="redo" />
+        </button>
+        <button type="button" className="ds-demo-btn" aria-label="Clear all" title="Clear all" disabled={!p.canClear} onClick={p.onClear}>
+          <Icon name="trash" />
+        </button>
+      </div>
     </div>
   );
 }
