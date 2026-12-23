@@ -6,6 +6,8 @@ import {
   FLOAT_PRIORITY,
   LEFT_CENTRE,
   fromAnchor,
+  homesBeside,
+  isCovered,
   parseStore,
   popupRect,
   resolveFloats,
@@ -136,6 +138,63 @@ describe("resolveFloats", () => {
     // an anchor outside the card is clamped in
     const out2 = resolveFloats({ card: c, margin: MARGIN, floats: [input("status", home, { corner: "br", x: -50, y: -50 })] });
     expect(inside(moved(input("status", home), out2.get("status")!), c)).toBe(true);
+  });
+});
+
+describe("the small phone's place", () => {
+  // the card of a 1440 x 900 window with the sidebar open, and the homes of studio.css
+  const c: Rect = { x: 288, y: 10, w: 1142, h: 880 };
+  const kept: Rect = { x: c.x + 14, y: c.y + 12, w: 54, h: 114 };
+  const beside = kept.x + kept.w + MARGIN;
+  const dock = input("tools", { x: c.x + 14, y: c.y + 226, w: 54, h: 428 });
+  const pdfbar = input("pdfbar", { x: c.x + 14, y: c.y + 12, w: 420, h: 30 });
+  const find = input("find", { x: c.x + 14, y: c.y + 50, w: 300, h: 30 });
+  const addr = input("addr", { x: c.x + c.w - 44, y: c.y + 12, w: 30, h: 170 });
+  const actions = input("actions", { x: c.x + c.w - 44, y: c.y + 190, w: 30, h: 150 });
+  const all = [addr, actions, pdfbar, find, dock];
+  const place = (floats: FloatInput[], at = kept, on = c) => {
+    const out = resolveFloats({ card: on, margin: MARGIN, floats, kept: at });
+    return { rect: (f: FloatInput) => moved(f, out.get(f.id)!), covered: isCovered(at, floats, out) };
+  };
+
+  it("moves the PDF bar and the find bar to its right, at their own heights, and nothing else", () => {
+    const { rect, covered } = place(all);
+    expect(rect(pdfbar)).toEqual({ ...pdfbar.home, x: beside });
+    expect(rect(find)).toEqual({ ...find.home, x: beside });
+    for (const f of [addr, actions, dock]) expect(rect(f)).toEqual(f.home);
+    expect(covered).toBe(false);
+  });
+
+  it("pushes a whole row on in a low window, in its order and without a gap lost", () => {
+    const low: Rect = { x: 288, y: 10, w: 982, h: 590 };
+    const a = input("addr", { x: low.x + 14, y: low.y + 12, w: 200, h: 30 });
+    const b = input("actions", { x: low.x + 222, y: low.y + 12, w: 260, h: 30 });
+    const flat = input("tools", { x: low.x + 280, y: low.y + 524, w: 420, h: 50 });
+    const { rect } = place([a, b, flat], { ...kept, x: low.x + 14, y: low.y + 12 }, low);
+    expect(rect(a)).toEqual({ ...a.home, x: low.x + 76 });
+    expect(rect(b)).toEqual({ ...b.home, x: low.x + 76 + 200 + MARGIN });
+    expect(rect(flat)).toEqual(flat.home);
+  });
+
+  it("leaves a float the visitor dropped on it, and says that it is covered", () => {
+    const dropped = input("status", { x: c.x + 1000, y: c.y + 800, w: 54, h: 150 }, { corner: "tl", x: 20, y: 40 });
+    const { rect, covered } = place([...all, dropped]);
+    expect(rect(dropped)).toMatchObject({ x: c.x + 20, y: c.y + 40 });
+    expect(covered).toBe(true);
+    // dropped elsewhere, the place is free again
+    expect(place([...all, { ...dropped, anchor: { corner: "tl", x: 300, y: 300 } }]).covered).toBe(false);
+  });
+
+  it("does not move the dock, however close the phone comes, nor a float the visitor placed", () => {
+    const close = { ...kept, h: 210 };
+    expect(place(all, close).rect(dock)).toEqual(dock.home);
+    const own = { ...pdfbar, anchor: { corner: "tl", x: 14, y: 12 } as Anchor };
+    expect(homesBeside([own], kept, MARGIN).size).toBe(0);
+  });
+
+  it("changes nothing when there is no phone", () => {
+    const out = resolveFloats({ card: c, margin: MARGIN, floats: all });
+    for (const f of all) expect(out.get(f.id)).toEqual({ dx: 0, dy: 0 });
   });
 });
 
