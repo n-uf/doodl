@@ -68,6 +68,7 @@ import { colorIndexOf, deepActive, focusIsOurs, isBareKey, isEditable } from "./
 import { createNotesLayer } from "./layer";
 import { openMenu } from "./menu";
 import type { Menu, MenuItem } from "./menu";
+import type { IconName } from "./icons";
 import type { NotesLayer } from "./layer";
 import { briefFor, copyText, downloadText, fileStem, notesFileText, withStatus } from "./export";
 import { el } from "./dom";
@@ -1415,8 +1416,8 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     notify("All notes deleted.", { act: { label: "Undo", run: () => undoStep(step) }, ms: UNDO_ALL_TOAST_MS });
     toastStep = step;
     announce("All notes deleted");
-    // The menu closed with the focus on the arrow, which is hidden now (no notes): the "⋯" is the next control. (The list looks after its own focus.)
-    if (!fromList) dock.more.focus({ preventScroll: true });
+    // (The list looks after its own focus.)
+    if (!fromList) dock.handoff.focus({ preventScroll: true });
   }
 
   /** "N notes": open the list, or close it. It then stays open (through a pick, a page click, an open note, adding, scrolling) until it is closed on purpose. */
@@ -1699,8 +1700,10 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     items.push({ label: "Minimize to a strip", icon: "strip", name: "minimize", title: "Fold the dock to a thin strip at the side of the window", run: () => minimize() });
     items.push(...addons.menu().map((item) => ({ icon: "plus" as const, ...item, name: "addon" })));
     if (notes.length) items.push({ label: "Delete all notes…", icon: "trash", name: "delete-all", run: () => removeAll() });
-    // (Not where shared notes are only read, by touch: there is nothing to use a key for.)
+    // (Not where shared notes are only read, by touch: there is nothing to undo there, or to use a key for.)
     if (!reading()) {
+      // What a narrow bar has no room for.
+      items.unshift(...dock.overflow().map((made) => ({ label: made.ariaLabel!, icon: made.dataset.icon as IconName, name: "from-bar", disabled: made.ariaDisabled === "true", run: () => made.click() })));
       items.push({
         label: "Keyboard shortcuts",
         icon: "keyboard",
@@ -1717,7 +1720,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     menu = openMenu({
       doc,
       root: stack,
-      label: "More ways to share",
+      label: "More",
       items: items.map((item) => ({
         ...item,
         run() {
@@ -1736,7 +1739,7 @@ export function mount(options: MountOptions = {}): NotesOverlay {
     menu.destroy();
     menu = undefined;
     setState(state);
-    if (focus) [dock.handoff, dock.more, dock.strip].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
+    if (focus) [dock.handoff, dock.strip].find((e) => e.checkVisibility?.() !== false)?.focus({ preventScroll: true });
   }
 
   /** The person's switch for the keyboard shortcuts (the site's own `keys: false` wins over it). */

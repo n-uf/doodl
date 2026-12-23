@@ -18,7 +18,7 @@
  *   font are set !important too, or the reset would win over them.);
  * - the `@media print` rule comes after the display rule, so it wins at equal weight;
  * - `.dock` is the bar, by default at the bottom right (a `.grip`, then `.group`s of square icon buttons: `.launcher`,
- *   `.notes-list` with its `.count` and `.warn` dot, `.share`, `.handoff`, `.more`, and in the `.addons` group at the end the add-ons' buttons and `.copy`; while
+ *   `.notes-list` with its `.count` and `.warn` dot, `.share`, `.handoff`, and in the `.addons` group at the end the add-ons' buttons and `.copy`; while
  *   adding the `.tool`s, the `.swatch`es and `.done`); `.grip` is the handle of the dock and of each box, `.head` a box's header,
  *   `.tip` the line above it and `.hint` the first-contact bubble; `.menu` is its menu. Those, the list, the import panel and the toast are in `.stack`, one column 8 px above the dock (the toast on top), so none covers another; `--doodl-notes-ring` is the 1 px ring of a colour dot (it brings the yellow to 3:1 on the light dock);
  * - `.notes`: the layer sets the width to the page's own scroll width, so notes
@@ -72,26 +72,22 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
 
 /**
  * The bar's size: the shortcut keys are in the tooltips only (never written under the icons: see dock.ts), so the bar is
- * one height whatever the device and the shortcuts, 44 px (36 px buttons in a 34 px row, which the bar's padding and
- * border leave: the buttons stand 1 px into the padding):
- * - under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
+ * one height whatever the device and the shortcuts, 44 px (36 px buttons, 3 px of padding and the border). It has the
+ * same buttons with notes and without, so it is one width too. The tail of the idle bar (the add-ons' buttons and Copy for
+ * agent) goes to a second row, at the bar's end, only when the window has no room for it beside the rest.
+ * - Under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
  *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
- *   bar's own buttons keep the room), its rows 4 px apart; it sizes itself, and with one row it is 44 px too (3 px
- *   of padding above and below, as the buttons leave in the flat bar);
- * - wider than that the tail of the idle bar (the add-ons' buttons and Copy for agent, `.with-addons`) goes to a second
- *   row only when the window has no room for it beside the rest (on one row it is 44 px too: 3 px of padding as above). The adding bar has no add-ons' buttons, and no tail,
- *   so it never wraps for them.
+ *   bar's own buttons keep the room), its rows 4 px apart.
+ * - Up to 500 px the idle bar keeps to one row: undo, redo, share and the add-ons' buttons that are not on are in its menu
+ *   (`Dock.overflow`).
  */
 const SIZE = `@media (max-width:600px){
-.dock{width:max-content;height:auto;padding-block:3px;align-items:flex-start}
-.dock .group{flex:1 1 0;min-width:0;flex-wrap:wrap;height:auto}
+.dock{width:max-content;align-items:flex-start}
+.dock .group{flex:1 1 0;min-width:0;flex-wrap:wrap}
 .dock .addons{flex:none}
 .dock .addon svg+span,.dock .rule{display:none}
 }
-@media (min-width:601px){
-.dock.with-addons:not(.up){flex-wrap:wrap;height:auto;min-height:44px;padding-block:3px}
-.dock.with-addons:not(.up) .addons{margin-left:auto}
-}`;
+@media (max-width:500px){.idle :is(.undo,.redo,.share),.addon:not(.on){display:none!important}}`;
 
 /**
  * The bar standing up (`.dock.up`, set by dock.ts while the person wants it so, at a side edge, and the column fits the
@@ -106,8 +102,8 @@ const SIZE = `@media (max-width:600px){
  *   people's discs are a column, with the text under them.
  * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
  */
-const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-content;height:auto;max-width:none;padding-block:4px}
-.dock.up .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;height:auto;padding:0}
+const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-content;max-width:none;padding-block:4px}
+.dock.up .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;min-width:0;margin:0}
 .dock.up .grip{width:auto;height:16px;align-self:stretch}
 .dock.up .grip svg{transform:rotate(90deg)}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
@@ -116,7 +112,6 @@ const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-co
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
-.dock.up .more svg{transform:rotate(90deg)}
 .dock.up .addon{min-width:36px;padding:0 8px}
 .dock.up .addon svg+span{display:none}
 .dock.up .addons button.addon.people{flex-direction:column;height:auto;padding:7px 4px}
@@ -165,7 +160,7 @@ const SMALL = `@media (max-width:600px),(hover:none) and (pointer:coarse){
 .bar button,.pick{min-height:38px}
 .bar .primary{background:none;border-color:transparent;color:var(--doodl-notes-accent)}
 .head .head-action,.list .head .close-list{min-width:44px;min-height:44px;margin:-8px -6px -8px auto}
-.list .delete-all:disabled,.reading :is(.launcher,.undo,.redo,.share,.handoff,.addons){display:none}
+.list .delete-all:disabled,.reading :is(.launcher,.undo,.redo,.share,.addons){display:none}
 .quiet:hover{background:none}
 @media (prefers-reduced-motion:no-preference){.bar,.card,.list,.menu{animation:fade-in .16s ease-out}}
 }
@@ -203,8 +198,9 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;width:max-content;margin:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
-.dock{right:16px;bottom:16px;display:flex;align-items:center;gap:4px;height:44px;padding:4px;max-width:calc(100vw - 32px)}
+.dock{right:16px;bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:44px;padding:3px 4px;max-width:calc(100vw - 32px)}
 .group{display:flex;align-items:center;gap:4px}
+.addons{margin-left:auto}
 .dock{cursor:grab;touch-action:none;user-select:none}
 .grip{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:28px;border-radius:6px;color:var(--doodl-notes-quiet);cursor:grab;touch-action:none;user-select:none}
 .grip:hover{color:var(--doodl-notes-fg)}
@@ -214,7 +210,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock button,.menu button,.hint button{border:0;border-radius:8px;font-weight:600}
 .dock button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 10px;white-space:nowrap}
 .dock .quiet{color:var(--doodl-notes-fg)}
-.dock .launcher,.dock .notes-list,.dock .show-text,.dock .share,.dock .handoff,.dock .more{width:36px;padding:0}
+.dock .idle button,.dock .undo,.dock .redo{width:36px;padding:0}
 .dock .show-text[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .dock .copy{height:34px;gap:4px;padding:0 8px;background:var(--doodl-notes-ai-bg);color:var(--doodl-notes-ai-fg);font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .copy:hover{background:color-mix(in srgb,var(--doodl-notes-ai-bg) 85%,var(--doodl-notes-ai-fg))}
@@ -224,8 +220,8 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .dock .tool:hover{background:rgba(128,128,128,.16)}
 .dock .tool[aria-pressed="true"]{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
 .dock :disabled,.dock [aria-disabled="true"]{opacity:.5;cursor:default}
-.dock .undo,.dock .redo{width:36px;padding:0}
-.dock [aria-disabled="true"]:hover{background:transparent}
+.dock [aria-disabled="true"],.dock [aria-disabled="true"]:hover{color:var(--doodl-notes-fg);background:transparent}
+@media (prefers-reduced-motion:no-preference){.dock button{transition:opacity .15s}}
 .dock .addon{padding:0 10px 0 8px;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
 .dock .addon.bare{width:36px;padding:0}
 .dock .addon.on{background:var(--doodl-notes-tint);color:var(--doodl-notes-accent)}
@@ -244,11 +240,11 @@ ${UPRIGHT}
 ${MINI}
 .tip{max-width:min(520px,calc(100vw - 32px));padding:4px 10px;font-size:12px;color:var(--doodl-notes-quiet);border-radius:8px;pointer-events:none}
 .hint{width:300px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
-.menu .item span{max-width:calc(100% - 28px)}
 .hint button{padding:6px 12px}
 .menu{width:240px;padding:4px;display:flex;flex-direction:column;max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain}
 .menu>*{flex:none}
 .menu .item{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;width:100%;min-height:36px;padding:6px 10px;text-align:left;font-weight:400}
+.menu .item span{max-width:calc(100% - 28px)}
 .menu .item .muted{flex-basis:100%;padding-left:28px;font-size:12px}
 .menu .sep{margin-top:5px;border-top:1px solid var(--doodl-notes-line);border-radius:0 0 8px 8px}
 .menu [aria-disabled="true"]{opacity:.6;cursor:default}
