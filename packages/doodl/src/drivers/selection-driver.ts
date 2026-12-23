@@ -416,38 +416,25 @@ export class SelectionDriver {
       return;
     }
 
-    // Check if selection is within our container
-    if (!isSelectionWithinContainer(selection, this._textContainer)) {
-      this._endSelection(true);
-      return;
-    }
-
-    // Check minimum selection length
+    // Filtered selection rectangles: none if the selection is not within our
+    // container, or is too short
     const text = selection.toString();
-    if (text.length < this._minSelectionLength) {
-      this._endSelection(true);
-      return;
-    }
-
-    // Get filtered selection rectangles
-    let rects = this._getSelectionRects(selection);
-    if (rects.length === 0) {
-      this._endSelection(true);
-      return;
-    }
+    let rects =
+      isSelectionWithinContainer(selection, this._textContainer) &&
+      text.length >= this._minSelectionLength
+        ? this._getSelectionRects(selection)
+        : [];
 
     // Merge overlapping/adjacent rects if enabled
     if (this._mergeHighlights) {
       rects = mergeHighlightRects(rects);
     }
 
-    // Emit selection
-    this._callbacks.onSelectionEnd(rects, text);
+    // Emit selection, or cancel it
+    if (rects.length > 0) this._callbacks.onSelectionEnd(rects, text);
+    this._endSelection(rects.length === 0);
 
-    // End selection (no cancel callback)
-    this._endSelection(false);
-
-    // Clear native selection
+    // Clear native selection, also when nothing in it could be marked
     if (this._clearNativeSelection) {
       requestAnimationFrame(() => {
         selection.removeAllRanges();
