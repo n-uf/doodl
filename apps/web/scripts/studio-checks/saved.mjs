@@ -361,6 +361,54 @@ async function many({ browser, url, picture, ok }) {
   await context.close();
 }
 
+/** In a low window the actions and the document's pill share the top row: they stay whatever the name, and a long one is cut. */
+async function lowRow({ browser, url, picture, ok }, width) {
+  const context = await themedContext(browser, "light", { viewport: { width, height: 600 } });
+  const page = await context.newPage();
+  const errors = collectErrors(page, { consoleErrors: true });
+  const name = `documents ${width}x600`;
+  const ACTIONS = ["#dact", "#undo2", "#redo2", "#export2", "#save2"];
+  const loaded = async () => {
+    await page.locator(TEXT).first().waitFor({ state: "attached", timeout: 20000 });
+    await page.waitForTimeout(MOVED);
+  };
+  /** What the pill touches, or where it is not inside the card. */
+  const faults = () =>
+    page.evaluate(() => {
+      const rect = (s) => document.querySelector(s).getBoundingClientRect();
+      const pill = rect("#addrD");
+      const card = rect("#card");
+      const hit = (r) => r.width > 0 && pill.left < r.right - 0.5 && r.left < pill.right - 0.5 && pill.top < r.bottom - 0.5 && r.top < pill.bottom - 0.5;
+      const wrong = ["#dact", "#pdfbar", "#chip", "#bar"].filter((s) => hit(rect(s)));
+      if (pill.right > card.right - 7.5 || pill.left < card.left) wrong.push("the card's edge");
+      if (pill.left < rect("#dact").right) wrong.push("the actions are not first");
+      return wrong.join(", ");
+    });
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  ok(`${name}: the web page's pill is clear`, (await faults()) === "", await faults());
+  await keeps(page, ok, `${name}, to a PDF`, ACTIONS, () => documentRow(page, "sample:guide").locator(".o").click());
+  await loaded();
+  ok(`${name}: a PDF's pill is clear`, (await faults()) === "", await faults());
+  await keeps(page, ok, `${name}, to another PDF`, ACTIONS, () => documentRow(page, "sample:handbook").locator(".o").click());
+  await loaded();
+  const long = { name: `${"a very long name of a document ".repeat(6).trim()}.pdf`, mimeType: "application/pdf", buffer: await readFile(new URL("../../public/sample-services-agreement.pdf", import.meta.url)) };
+  const line = () => page.locator("#pdfbar").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const before = await line();
+  await keeps(page, ok, `${name}, to a long name`, ACTIONS, async () => {
+    const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10000 }), page.locator("#openPdf").click()]);
+    await picker.setFiles(long);
+  });
+  await loaded();
+  ok(`${name}: the PDF bar keeps its line`, (await line()) === before, `${before} -> ${await line()}`);
+  ok(`${name}: the long name's pill is clear`, (await faults()) === "", await faults());
+  ok(`${name}: the long name is cut`, await page.locator("#addrD .an").evaluate((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 40));
+  await picture(page, `saved-low-${width}`);
+  await keeps(page, ok, `${name}, back to the web page`, ACTIONS, () => documentRow(page, "web").locator(".o").click());
+  ok(`${name}: no page errors`, errors.length === 0, errors.slice(0, 2).join(" | "));
+  await context.close();
+}
+
 /** The list in the phone's drawer, upright and sideways. */
 async function inDrawer({ browser, url, picture, ok }, width, height) {
   const name = `saved ${width}x${height}`;
@@ -477,6 +525,8 @@ export default async function saved(run) {
   await run.scene(() => onPdf(run));
   await run.scene(() => onOwnPdf(run));
   await run.scene(() => many(run));
+  await run.scene(() => lowRow(run, 1440));
+  await run.scene(() => lowRow(run, 1000));
   await run.scene(() => inDrawer(run, 390, 844));
   await run.scene(() => inDrawer(run, 844, 390));
   await run.scene(() => inFrame(run));
