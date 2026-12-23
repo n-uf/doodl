@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /** What a session does over page loads, other paths, lost connections and someone who means harm (a made-up network, see `page.ts`). */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Note } from "@n-uf/doodl-notes";
 import { live } from "../index";
 import { SESSION_KEY, makeRoom, readInvite, saidByHost, signAs } from "../memory";
-import type { RoomKey } from "../room";
+import type { Room, RoomKey } from "../room";
 import { AGAIN_MS, GRACE_MS } from "../session";
 import { Network, Tab, note } from "./page";
 
@@ -322,14 +322,74 @@ describe("someone nobody heard coming in", () => {
     expect(ann.comments().one).toBe("by cat");
   });
 
-  it("also two who do not find each other in the room they moved to, though both are with someone else", async () => {
+  /** Four in a session, and the host removes one: in the room they move to, bob and cat do not find each other. */
+  async function removedAndApart(before = (): void => undefined): Promise<{ bob: Tab; cat: Tab }> {
     const { ann, bob, link } = await two();
     const [cat, dan] = [tab("cat"), tab("dan")];
     await join(cat, link);
     await join(dan, link);
     net.apart = (name, other, times) => times < 1 && [name, other].sort().join() === "bob,cat";
+    before();
     remove(ann, "dan");
     await settle(2000);
+    return { bob, cat };
+  }
+
+  /** The nth signature check from now on takes 60 ms of real time: which of bob, cat and dan moves last is a race. */
+  function slowCheck(nth: number): () => number {
+    const counted = crypto.subtle.verify;
+    let calls = 0;
+    const slowed = (...args: Parameters<typeof counted>): Promise<boolean> => {
+      if (++calls !== nth) return counted(...args);
+      busy++;
+      return new Promise((done) => tick(done, 60)).then(() => counted(...args)).finally(() => busy--);
+    };
+    Object.defineProperty(crypto.subtle, "verify", { configurable: true, value: slowed });
+    onTestFinished(() => void Object.defineProperty(crypto.subtle, "verify", { configurable: true, value: counted }));
+    return () => calls;
+  }
+
+  it.each([1, 2, 3])("who was never met hears nothing, also when signature check %i of the removal is slow", async (nth) => {
+    let calls = (): number => 0;
+    const { bob, cat } = await removedAndApart(() => (calls = slowCheck(nth)));
+    expect(calls()).toBeGreaterThanOrEqual(nth);
+    expect([about(bob, "cat"), about(cat, "bob")]).toEqual(["Reconnecting", "Reconnecting"]);
+  });
+
+  it("two kept apart hear nothing from each other until they meet", async () => {
+    const key = { id: "room" } as RoomKey;
+    const peer = (name: string): { room: Room; heard: unknown[]; gone: string[] } => {
+      const heard: unknown[] = [];
+      const gone: string[] = [];
+      const room = net.connect({ name, run: (work) => work() })(key, {
+        message: (data) => void heard.push(data),
+        joined: () => undefined,
+        left: (who) => void gone.push(who),
+        failed: () => undefined,
+      }) as Room;
+      return { room, heard, gone };
+    };
+    net.apart = (name, other, times) => times < 1 && [name, other].sort().join() === "bob,cat";
+    const [ann, bob, cat] = [peer("ann"), peer("bob"), peer("cat")];
+    await quiet();
+    bob.room.send({ to: "all" });
+    bob.room.send({ to: "cat" }, "cat");
+    expect([ann.heard, cat.heard]).toEqual([[{ to: "all" }], []]);
+    cat.room.again!();
+    await quiet();
+    bob.room.send({ to: "all, later" });
+    expect(cat.heard).toEqual([{ to: "all, later" }]);
+    // (Who was never met is not heard leaving either.)
+    const dan = peer("dan");
+    net.apart = (name, other) => [name, other].includes("eve");
+    const eve = peer("eve");
+    await quiet();
+    eve.room.leave();
+    expect([ann.gone, dan.gone]).toEqual([[], []]);
+  });
+
+  it("also two who do not find each other in the room they moved to, though both are with someone else", async () => {
+    const { bob, cat } = await removedAndApart();
     expect([about(bob, "cat"), about(cat, "bob")]).toEqual(["Reconnecting", "Reconnecting"]);
     expect(about(bob, "ann")).toBe("Host");
     await settle(AGAIN_MS[0]!);
