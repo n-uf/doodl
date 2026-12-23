@@ -176,6 +176,27 @@ describe("The text marker over large type on a PDF page", () => {
     expect(leftSelected()).toBe("");
   });
 
+  it("a right click on the page leaves text selected beside it", async () => {
+    await mount();
+    const aside = document.createElement("p");
+    aside.textContent = "an article";
+    aside.style.cssText = "position:absolute;left:10px;top:400px";
+    host!.append(aside);
+    window.getSelection()!.selectAllChildren(aside);
+    // Under the title, over no letter. (The events alone: on a real right click
+    // Firefox keeps the selection, Chromium and WebKit drop it themselves, and
+    // the menu WebKit opens would block the tests after this one)
+    const { left, bottom } = letters(TITLE);
+    const layer = host!.querySelector(".textLayer")!;
+    for (const type of ["mousedown", "mouseup"])
+      layer.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, button: 2, clientX: left + 100, clientY: bottom + 8 })
+      );
+    await settle();
+    expect(leftSelected()).toBe("an article");
+    expect(marks()).toEqual([]);
+  });
+
   it("ordinary text on a page zoomed in", async () => {
     await mount({ scale: 4 });
     await drag(...across(BODY[0]));
