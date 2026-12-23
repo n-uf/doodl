@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { toPhoneStyleVars } from "@n-uf/phone-sim";
 import { CASE, GAP, PAD, PHONES, TEASER, TURNS, flightFrom, islandBox, phoneGeometry, phoneSize, restTransform, stageLayout, type Box, type PhoneModel, type TeaserParts, type Turn } from "./geometry";
 
 const settings = { w: 240, h: 167 };
@@ -31,15 +32,23 @@ const shapes = PHONES.flatMap((m) => TURNS.map((t) => [m, t] as const));
 describe("the phones", () => {
   // The framed pages and the island are laid out for these: a new version of the library must not change them unnoticed.
   it.each([
-    ["iphone", "portrait", [390, 844], { top: 62, right: 2, bottom: 2, left: 2 }, 60],
-    ["iphone", "landscape", [844, 390], { top: 34, right: 2, bottom: 2, left: 49 }, 32],
-    ["android", "portrait", [412, 915], { top: 46, right: 2, bottom: 20, left: 2 }, 44],
-    ["android", "landscape", [915, 412], { top: 34, right: 2, bottom: 20, left: 34 }, 32],
-  ] as const)("%s, %s: its size, the page's margins and the height of the status bar", (model, turn, size, margins, bar) => {
+    ["iphone", "portrait", [390, 844, 40], { top: 62, right: 2, bottom: 2, left: 2 }, { left: 133, top: 11, width: 122, height: 36, radius: 18 }, null, { height: 60, trackWidth: 119, paddingBottom: 2 }],
+    ["iphone", "landscape", [844, 390, 40], { top: 34, right: 2, bottom: 2, left: 49 }, { left: 11, top: 133, width: 36, height: 122, radius: 18 }, null, { height: 32, trackWidth: 119, paddingBottom: 0, start: 49 }],
+    ["android", "portrait", [412, 915, 36], { top: 46, right: 2, bottom: 20, left: 2 }, { left: 195, top: 12, width: 20, height: 20, radius: 10 }, { width: 108, height: 4, offset: 8 }, { height: 44, trackWidth: 150, paddingBottom: 0 }],
+    ["android", "landscape", [915, 412, 36], { top: 34, right: 2, bottom: 20, left: 34 }, { left: 12, top: 195, width: 20, height: 20, radius: 10 }, { width: 108, height: 4, offset: 8 }, { height: 32, trackWidth: 150, paddingBottom: 0, start: 34 }],
+  ] as const)("%s, %s: its size and corners, the page's margins, the cutout, the home bar and the status bar", (model, turn, size, margins, cutout, homeBar, statusBar) => {
     const g = phoneGeometry(model, turn);
-    expect([g.width, g.height]).toEqual(size);
+    expect([g.width, g.height, g.cornerRadius]).toEqual(size);
     expect(g.safeArea).toEqual(margins);
-    expect(g.statusBar?.height).toBe(bar);
+    expect(g.cutout).toMatchObject(cutout);
+    expect(g.homeIndicator).toEqual(homeBar);
+    expect(g.statusBar).toMatchObject(statusBar);
+  });
+
+  it("the status bar of a lying one ends where stage.css says, under a name the library still has", () => {
+    const css = readFileSync(join(__dirname, "stage.css"), "utf8");
+    expect(css).toContain('.pp-phone[data-phone-sim-orientation="landscape"]{--phone-sim-status-end:10px!important}');
+    for (const model of PHONES) expect(toPhoneStyleVars(phoneGeometry(model, "landscape"))).toHaveProperty("--phone-sim-status-end");
   });
 });
 
