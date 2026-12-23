@@ -5,14 +5,14 @@
   "page": {
     "url": "https://doodl-notes.n-uf.com/demo/",
     "title": "Try doodl-notes: draw notes on a web page",
-    "exportedAt": "2026-12-23T03:01:46.044Z"
+    "exportedAt": "2026-12-23T03:13:47.019Z"
   },
   "notes": [
     {
-      "id": "34d745cd-b9d3-472c-9837-c484bd345c3c",
+      "id": "ec7f30ab-32ed-4e6c-b1bb-38cca7b1a89e",
       "kind": "highlight",
       "comment": "Can the time be changed? 9:00 is too early for clients in other time zones.",
-      "createdAt": "2026-12-23T03:01:43.279Z",
+      "createdAt": "2026-12-23T03:13:44.803Z",
       "viewport": {
         "width": 1440,
         "height": 900,
@@ -30,10 +30,10 @@
             "type": "TextQuoteSelector",
             "exact": "Reminders go out at 9:00 on the day an invoice is due",
             "prefix": "ils for you. Friendly reminders ",
-            "suffix": ", and again after a week. Every"
+            "suffix": ", then a week later and three we"
           }
         ],
-        "fingerprint": "t:e63a59",
+        "fingerprint": "t:5e1f44",
         "box": {
           "x": 490,
           "y": 905.3,
@@ -43,7 +43,7 @@
         "element": {
           "tag": "p",
           "path": "section#features > div.cards > article.card:nth-of-type(2) > p",
-          "nearbyText": "Reminders go out at 9:00 on the day an invoice is due, and again after a week. E"
+          "nearbyText": "Reminders go out at 9:00 on the day an invoice is due, then a week later and thr"
         }
       },
       "shapes": [],
@@ -51,10 +51,10 @@
       "status": "exact"
     },
     {
-      "id": "76956431-3352-4456-9cc4-24cb7a4769d0",
+      "id": "3f6b438a-0f0f-499b-a370-e699f3fa2d7f",
       "kind": "drawing",
       "comment": "Is a week too soon for this one? Say here that the day can be changed.",
-      "createdAt": "2026-12-23T03:01:43.665Z",
+      "createdAt": "2026-12-23T03:13:45.080Z",
       "viewport": {
         "width": 1440,
         "height": 900,
@@ -85,7 +85,7 @@
       },
       "shapes": [
         {
-          "id": "shape-1797994903655-e7rlce",
+          "id": "shape-1797995625070-tprhj8",
           "type": "rect",
           "x": 535,
           "y": -8.670000000000073,
@@ -104,10 +104,10 @@
       "status": "exact"
     },
     {
-      "id": "b8aecaf1-e978-4ca8-b9f1-52cec0e27fed",
+      "id": "f47a7505-3832-4739-8daf-5e867b1411bd",
       "kind": "drawing",
-      "comment": "Show a sample invoice right under the button.",
-      "createdAt": "2026-12-23T03:01:44.029Z",
+      "comment": "Say where this goes. A tour, a video, or the features below?",
+      "createdAt": "2026-12-23T03:13:45.440Z",
       "viewport": {
         "width": 1440,
         "height": 900,
@@ -148,7 +148,7 @@
       },
       "shapes": [
         {
-          "id": "shape-1797994904024-dpg5mc",
+          "id": "shape-1797995625436-hol61h",
           "type": "ellipse",
           "cx": 85,
           "cy": 24.870000000000005,
@@ -167,10 +167,10 @@
       "status": "exact"
     },
     {
-      "id": "afe78243-9207-41fe-a205-5901225583bf",
+      "id": "8216283e-a66a-4d64-9f3b-72b9c3f3b69d",
       "kind": "drawing",
       "comment": "The answer is one line. Add the file formats.",
-      "createdAt": "2026-12-23T03:01:45.963Z",
+      "createdAt": "2026-12-23T03:13:46.987Z",
       "viewport": {
         "width": 1440,
         "height": 900,
@@ -203,7 +203,7 @@
       },
       "shapes": [
         {
-          "id": "shape-1797994905960-e4ie0w",
+          "id": "shape-1797995626985-ihit76",
           "type": "freehand",
           "points": [
             {

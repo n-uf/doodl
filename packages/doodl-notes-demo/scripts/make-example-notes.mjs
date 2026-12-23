@@ -85,7 +85,7 @@ try {
     { x: cta.x - 14, y: cta.y - 12 },
     { x: cta.x + cta.width + 14, y: cta.y + cta.height + 12 },
   ]);
-  await comment("Show a sample invoice right under the button.");
+  await comment("Say where this goes. A tour, a video, or the features below?");
 
   // 4. A pen mark: a wavy underline under a question of the FAQ.
   await page.keyboard.press("p");
