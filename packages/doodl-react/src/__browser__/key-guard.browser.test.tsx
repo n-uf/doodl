@@ -15,7 +15,7 @@
  * so every listener has run by then.
  */
 
-import { cdp, userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "vitest/browser";
 import { createDoodl, registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";

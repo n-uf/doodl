@@ -17,7 +17,7 @@
  * document with the binder on its root, so the file has no `it.fails` left.
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountMultiPage, type MultiPageHarness } from "./adapter";
 import {

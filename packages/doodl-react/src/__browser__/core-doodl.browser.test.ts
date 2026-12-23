@@ -10,7 +10,7 @@
  * scrolling are the browser's own.
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
 import {
   createCoreDoodl,
@@ -26,7 +26,7 @@ import {
   type DoodlPart,
   type DrawShape,
 } from "@n-uf/doodl";
-import { cdp, userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "vitest/browser";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 registerBuiltinShapes();

@@ -5,7 +5,7 @@
  * it, and a later list is applied in place (the pages are not re-made).
  */
 
-import { userEvent } from "@vitest/browser/context";
+import { userEvent } from "vitest/browser";
 import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";

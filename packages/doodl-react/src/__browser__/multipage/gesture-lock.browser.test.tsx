@@ -11,9 +11,9 @@
  * unit-tested on the document model (`packages/doodl/src/document/__tests__/gestures.test.ts`).
  */
 
-/// <reference types="@vitest/browser/providers/playwright" />
+/// <reference types="@vitest/browser-playwright" />
 
-import { cdp, userEvent } from "@vitest/browser/context";
+import { cdp, userEvent } from "vitest/browser";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   mountMultiPage,

@@ -95,7 +95,7 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/react": "^19.2.14",
-    "@vitest/browser": "^3.2.7",
+    "@vitest/browser-playwright": "^4.1.12",
     "next": "^16.4.6",
     "pako": "^3.0.3",
     "playwright": "^1.58.2",
@@ -104,6 +104,6 @@
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }
