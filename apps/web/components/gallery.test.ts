@@ -47,10 +47,10 @@ it("says that drawings can't be read, beside those that can", async () => {
 });
 
 it("shows no date for a record that has none", async () => {
-  localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [{ id: "a", name: "Broken" }, { ...drawing, updatedAt: Date.UTC(2026, 11, 23, 12) }] }));
+  localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [{ id: "a", name: "Broken" }, { ...drawing, updatedAt: 1e12 }] }));
   const text = await show();
   expect(text).toContain("Can’t be readOPEN");
-  expect(text).toContain("0 shapes • Dec 23, 2026");
+  expect(text).toMatch(/0 shapes • [A-Z][a-z]{2} \d{1,2}, 2001/); // which day depends on the time zone
 });
 
 it("says that the browser blocks them", async () => {
