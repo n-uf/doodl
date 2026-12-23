@@ -40,6 +40,7 @@
 .dl .desk{transform-origin:50% 40%;transition:opacity .3s ease,scale .4s var(--ease),visibility 0s}
 .dl.app[data-pv] .desk{opacity:0;visibility:hidden;scale:.86;transition:opacity .22s ease,scale .36s var(--ease),visibility 0s .22s}
 .dl .ovr,.dl .mline,.dl .sbsplit{transition:opacity .26s ease,visibility 0s}
+.dl.app[data-floats-ready] .mline,
 .dl.app[data-floats-ready] :is(#addrD,#dact,#chip,#bar):not([data-dragging]){transition:translate .18s ease,opacity .26s ease,visibility 0s}
 .dl.app[data-pv][data-floats-ready] :is(#addrD,#dact,#chip,#bar),
 .dl.app[data-pv] :is(.ovr,.mline,.sbsplit,#clear){opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,visibility 0s .18s}
