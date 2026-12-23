@@ -3,7 +3,7 @@
 - url: `/docs/react-pdf-annotation`
 - main keyword: react pdf annotation (variants in body: react pdf annotation layer, pdf annotation react js, pdf annotation javascript, pdf.js annotation)
 - do not use: "viewer annotation(s)" as a phrase in prose (kavun's keyword). Component names in code are fine.
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-14), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
 - title: React PDF annotation: shapes, highlights and JSON [49]
 - description: React PDF annotation with doodl: draw rectangles, ellipses, polygons and freehand lines over PDF pages, highlight text and save the marks as JSON. [146]
 - h1: React PDF annotation: shapes, highlights and JSON
@@ -149,4 +149,4 @@ pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.
 - [Save a canvas drawing as JSON](/docs/drawing-json-format)
 - [React PDF annotation libraries compared](/compare/react-pdf-annotation-libraries)
 
-updated: 2026-12-14
+updated: 2026-12-23
