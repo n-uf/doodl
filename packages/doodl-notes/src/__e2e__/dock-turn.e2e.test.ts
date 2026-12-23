@@ -689,6 +689,9 @@ describe("the dock stands upright at a side edge", () => {
     expect(small.right).toBeLessThanOrEqual(700 - 8 + 0.5);
     expect(small.y).toBeGreaterThanOrEqual(8);
     expect(small.bottom).toBeLessThanOrEqual(500 - 8 + 0.5);
+    // The window has room for it on one row: it moves, and keeps its size.
+    near(small.width, before.width, 0.5);
+    near(small.height, before.height, 0.5);
     // Adding and ending, while it is small, writes nothing over the place.
     await startAdding(page);
     await endAdding(page);

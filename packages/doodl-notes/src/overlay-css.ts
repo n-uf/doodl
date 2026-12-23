@@ -73,16 +73,17 @@ const HALO = ["2px 0", "1.73px 1px", "1px 1.73px", "0 2px", "-1px 1.73px", "-1.7
 /**
  * The bar's size: the shortcut keys are in the tooltips only (never written under the icons: see dock.ts), so the bar is
  * one height whatever the device and the shortcuts, 44 px (36 px buttons, 3 px of padding and the border). It has the
- * same buttons with notes and without, so it is one width too. The tail of the idle bar (the add-ons' buttons and Copy for
- * agent) goes to a second row, at the bar's end, only when the window has no room for it beside the rest.
- * - Under 600 px wide the bar is as wide as its rows need (`max-content`, and never more than the window less 32 px,
- *   even when it was moved) and wraps (an add-on's button is its icon alone, in a group that does not shrink, so the
- *   bar's own buttons keep the room), its rows 4 px apart.
+ * same buttons with notes and without, so it is one width too: as wide as its rows need (`max-content`: sized by the room
+ * beside the place it was moved to, it would wrap near an edge), and never more than the window less 32 px. The tail of the
+ * idle bar (the add-ons' buttons and Copy for agent) goes to a second row, at the bar's end, only when the window has no
+ * room for it beside the rest.
+ * - Under 600 px wide the groups wrap too (an add-on's button is its icon alone, in a group that does not shrink, so the
+ *   bar's own buttons keep the room), their rows 4 px apart.
  * - Up to 500 px the idle bar keeps to one row: undo, redo, share and the add-ons' buttons that are not on are in its menu
  *   (`Dock.overflow`).
  */
 const SIZE = `@media (max-width:600px){
-.dock{width:max-content;align-items:flex-start}
+.dock{align-items:flex-start}
 .dock .group{flex:1 1 0;min-width:0;flex-wrap:wrap}
 .dock .addons{flex:none}
 .dock .addon svg+span,.dock .rule{display:none}
@@ -102,7 +103,7 @@ const SIZE = `@media (max-width:600px){
  *   people's discs are a column, with the text under them.
  * Written after the rules of the flat bar, at the same or a higher weight, so they win over the narrow-window rules too.
  */
-const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;width:max-content;max-width:none;padding-block:4px}
+const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;max-width:none;padding-block:4px}
 .dock.up .group{flex:none;flex-direction:column;flex-wrap:nowrap;align-items:center;min-width:0;margin:0}
 .dock.up .grip{width:auto;height:16px;align-self:stretch}
 .dock.up .grip svg{transform:rotate(90deg)}
@@ -198,7 +199,7 @@ kbd{margin-left:6px;font:11px/1 system-ui,sans-serif;opacity:.7}
 .draw{position:fixed;left:0;top:0;z-index:1;cursor:crosshair;pointer-events:auto}
 .bar{top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;width:max-content;margin:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100vw - 24px);padding:6px}
 .status{padding:0 6px;color:var(--doodl-notes-danger)}
-.dock{right:16px;bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:44px;padding:3px 4px;max-width:calc(100vw - 32px)}
+.dock{right:16px;bottom:16px;width:max-content;display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:44px;padding:3px 4px;max-width:calc(100vw - 32px)}
 .group{display:flex;align-items:center;gap:4px}
 .addons{margin-left:auto}
 .dock{cursor:grab;touch-action:none;user-select:none}
