@@ -161,14 +161,15 @@ export function useSavedDrawings(page: StudioPage) {
         return placed;
       };
       setOpening(null);
-      forgetProblem(at);
       if (id === null) {
+        forgetProblem(at);
         put(session.takeBack(at, marks, isSaved));
         showOpen();
         return;
       }
       const drawing = readDrawing(id); // as it is stored now: another tab may have changed it meanwhile
       if (!drawing || drawing.unreadable) return toast(notOpened(drawing ? "unreadable" : "missing"));
+      forgetProblem(at);
       const kept = session.setAside(at, marks, drawing.shapes, isSaved);
       session.end(at); // before the marks change: they are not an edit of the drawing that was open
       const placed = put(drawing.shapes);
