@@ -31,6 +31,7 @@ import {
   type PdfSource,
 } from "@n-uf/doodl-react-pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { flushSync } from "react-dom";
 import { documentKey, fileFingerprint, type DrawingDocument, type PlacedShape } from "@/lib/drawings";
 import { followDesktopLook, studioStorage } from "@/lib/preview-frame";
 import { RESET_LAYOUT_EVENT } from "./use-floating-layout";
@@ -144,6 +145,14 @@ export interface StudioInternal {
 /** The desk's height that nothing floats over at the bottom (studio.css: its scroll padding says how much does). */
 function clearHeight(desk: HTMLElement): number {
   return desk.getBoundingClientRect().height - (parseFloat(getComputedStyle(desk).scrollPaddingBottom) || 0);
+}
+
+/** Drops a polygon under way (the library does that when the tool changes) and the selection. */
+function stopWork(canvas: Pick<PageAnnotationController, "getTool" | "setTool" | "select">): void {
+  const tool = canvas.getTool();
+  canvas.setTool(tool === "select" ? "rect" : "select");
+  canvas.setTool(tool);
+  canvas.select([]);
 }
 
 function clampScale(s: number): number {
@@ -970,8 +979,17 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const [saveOpen, setSaveOpen] = useState(false);
 
   // ── doc switching / opening a PDF ───────────────────────────────────────
+  /**
+   * Commits a text still being typed, as Enter does, before the document or its marks change. By itself the editor would
+   * do so 100 ms after it lost the focus, into whatever marks are there by then.
+   */
+  const settle = useCallback(() => {
+    const editor = cardRef.current?.querySelector("[contenteditable]");
+    if (editor) flushSync(() => void editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  }, []);
   const openDoc = useCallback(
     (d: DocKind) => {
+      settle();
       setDoc(d);
       if (d === "pdf") setPdfMounted(true);
       if (!manualSpace.current) setSpaceState(d === "pdf" ? "ocean" : "dusk");
@@ -985,7 +1003,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         deskRef.current.scrollLeft = 0;
       }
     },
-    [find],
+    [find, settle],
   );
   const openPicker = useCallback(() => fileInputRef.current?.click(), []);
   // ── the open PDFs ───────────────────────────────────────────────────────
@@ -1010,6 +1028,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   /** Show `target` in the viewer (its marks restored); the one shown now is snapshotted into `docs` first. */
   const showPdf = useCallback(
     (docs: PdfDocEntry[], target: PdfDocEntry) => {
+      settle();
       const now = Date.now();
       const list = docs.map((d) =>
         d.id === activePdfRef.current ? { ...d, marks: new Map(annotationsRef.current), page: pageNow.current, used: now } : d,
@@ -1033,7 +1052,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       setPdfDocs(list.map((d) => (d.id === target.id ? { ...d, used: now } : d)));
       openDoc("pdf");
     },
-    [clearAllAnnotations, setPageAnnotations, openDoc],
+    [clearAllAnnotations, setPageAnnotations, openDoc, settle],
   );
   const openPdf = useCallback(
     (id: string) => {
@@ -1071,9 +1090,12 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   // ── saved drawings ──────────────────────────────────────────────────────
   const [pdfMarksKey, setPdfMarksKey] = useState(0);
   const activeDocument = pdfDocs.find((d) => d.id === activePdfId)?.document ?? WEB;
+  const openKeys = useMemo(() => [WEB, ...pdfDocs.map((d) => d.document)].map(documentKey), [pdfDocs]);
   const saved = useSavedDrawings({
     document: doc === "pdf" ? activeDocument : WEB,
     marks: entries,
+    openKeys,
+    settle,
     ready: doc === "memo" || pageCount > 0,
     show: (target) => {
       const key = documentKey(target);
@@ -1086,11 +1108,12 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       if (doc === "memo") {
         const canvas = doodlRef.current?.doodl;
         if (!canvas) return [];
-        canvas.select([]);
+        stopWork(canvas);
         canvas.setState(createFromShapes(marks.map((m) => m.shape))); // exactly as stored: setShapes would move marks onto the canvas
         canvas.clearHistory();
         return canvas.getShapes().map((shape) => ({ shape }));
       }
+      pageRefs.current.forEach((r) => r.current && stopWork(r.current));
       const next = new Map<number, DrawShape[]>();
       for (const { shape, page: p = 1 } of marks) next.set(p, [...(next.get(p) ?? []), shape]);
       clearAllAnnotations();
@@ -1103,11 +1126,11 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       }
       return [...next.keys()].sort((a, b) => a - b).flatMap((p) => next.get(p)!.map((shape) => ({ shape, page: p })));
     },
-    webText: () => cardRef.current?.querySelector(`#memo ${MEMO_SELECTOR}`)?.textContent ?? "",
     toast,
   });
-  const { documentChosen } = saved;
+  const { documentChosen, fileChosen } = saved;
 
+  const lastPick = useRef(0);
   const onFile = useCallback(
     async (file: File | undefined) => {
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -1116,13 +1139,15 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         toast("That is not a PDF file");
         return;
       }
+      const pick = ++lastPick.current;
       const fingerprint = await fileFingerprint(file).catch(() => null);
+      if (pick !== lastPick.current) return; // another file was chosen while this one was read
       if (fingerprint === null) {
         toast("That file could not be read");
         return;
       }
       const document: DrawingDocument = { kind: "file", name: file.name, fingerprint };
-      documentChosen(document);
+      fileChosen(document);
       const open = pdfDocsRef.current.find((d) => documentKey(d.document) === documentKey(document));
       if (open) {
         openPdf(open.id);
@@ -1140,7 +1165,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       }
       showPdf([...docs, entry], entry);
     },
-    [showPdf, openPdf, documentChosen, toast],
+    [showPdf, openPdf, fileChosen, toast],
   );
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -1336,7 +1361,6 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     saveDrawing: saved.saveDrawing,
     openDrawing: saved.openDrawing,
     openDrawingId: saved.openDrawingId,
-    documentOf: saved.documentOf,
   };
 
   const internal: StudioInternal = {

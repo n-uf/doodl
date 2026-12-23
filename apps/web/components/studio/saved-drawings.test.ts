@@ -6,7 +6,8 @@ import { act, createElement as h, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioProvider, useStudio } from "@/components/providers";
-import { DRAWINGS_KEY } from "@/lib/drawings";
+import { DRAWINGS_KEY, OLD_DRAWINGS_KEY } from "@/lib/drawings";
+import { REST } from "./use-saved-drawings";
 import { useStudioController } from "./use-studio";
 
 interface StoredDrawing {
@@ -16,15 +17,15 @@ interface StoredDrawing {
   shapes: { page?: number; shape: DrawShape }[];
 }
 
-const PASSAGE = "doodl is a React annotation library with a vanilla TypeScript core. You draw shapes and highlight text on a canvas.";
 const PAGES = 3;
 
-const rect = (id: string, x = 10) => ({ id, type: "rect", x, y: 10, width: 20, height: 20, style: {} }) as unknown as DrawShape;
-const marker = (text: string) =>
-  ({ id: "h", type: "text-highlight", rects: [{ x: 1, y: 2, width: 30, height: 4 }], text, style: {} }) as unknown as DrawShape;
+const style = { fill: "#2f6df6", fillOpacity: 1, stroke: "#2f6df6", strokeWidth: 1 };
+const rect = (id: string) => ({ id, type: "rect", x: 10, y: 10, width: 20, height: 20, style }) as unknown as DrawShape;
+/** As the first studio stored it. */
 const old = (id: string, shapes: DrawShape[]) => ({ id, name: id, shapes, createdAt: 1, updatedAt: 1 });
+const record = (id: string) => ({ ...old(id, []), version: 2, document: { kind: "web" }, shapes: [{ shape: rect(`in ${id}`) }] });
 
-const stored = (): StoredDrawing[] => JSON.parse(localStorage.getItem(DRAWINGS_KEY) ?? "[]");
+const stored = (): StoredDrawing[] => JSON.parse(localStorage.getItem(DRAWINGS_KEY) ?? '{"drawings":[]}').drawings;
 /** The marks of a stored drawing as "page:id". */
 const marksOf = (name: string) => stored().find((d) => d.name === name)?.shapes.map((m) => `${m.page ?? "-"}:${m.shape.id}`);
 
@@ -50,15 +51,14 @@ function Studio() {
         ref: internal.doodlRef,
         width: 500,
         height: 500,
-        withTextLayer: true,
-        textLayerContent: h("p", { "data-text-layer": "" }, PASSAGE),
         onShapesChange: internal.onMemoShapes,
         onHistoryChange: internal.onMemoHistory,
+        onToolChange: internal.onMemoTool,
       }),
     ),
     h(
       "div",
-      { key: `${internal.pdfFileKey}-${internal.pdfMarksKey}` },
+      { id: "pdf", key: `${internal.pdfFileKey}-${internal.pdfMarksKey}` },
       studio.api.pdf.pageCount > 0 &&
         Array.from({ length: PAGES }, (_, i) => i + 1).map((n) =>
           h(PageAnnotationLayer, {
@@ -66,6 +66,7 @@ function Studio() {
             pageWidth: 600,
             pageHeight: 800,
             scale: 1,
+            tool: studio.api.tool,
             shapes: internal.annotations.get(n),
             controllerRef: internal.getPageRef(n),
             onShapesChange: (shapes) => internal.onPageShapes(n, shapes),
@@ -76,12 +77,18 @@ function Studio() {
   );
 }
 
-/** Runs something as the visitor would, then lets the studio settle. */
-async function go(run: () => unknown) {
+const wait = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)));
+/** Runs something as the visitor would, and what follows from it at once. */
+async function step(run: () => unknown) {
   await act(async () => {
     await run();
   });
-  await act(() => new Promise((done) => setTimeout(done, 5)));
+  await wait(5);
+}
+/** `step`, and the marks written as after a rest (leaving the page writes them at once). */
+async function go(run: () => unknown) {
+  await step(run);
+  await act(async () => void window.dispatchEvent(new Event("pagehide")));
 }
 const show = (page: "studio" | "gallery") =>
   go(() => root!.render(h(StrictMode, null, h(StudioProvider, null, h(Store), page === "studio" ? h(Studio) : null))));
@@ -100,20 +107,37 @@ async function openFile(name: string, content: string) {
   await go(() => studio.internal.onFile(new File([content], name, { type: "application/pdf" })));
   await loadPdf();
 }
-const draw = (id: string, page?: number) =>
-  go(() =>
-    page === undefined
-      ? studio.internal.doodlRef.current!.doodl!.addShape(rect(id))
-      : studio.internal.getPageRef(page).current!.addShape(rect(id), { asEdit: true }),
-  );
+const canvas = () => studio.internal.doodlRef.current!.doodl!;
+const add = (id: string, page?: number) =>
+  page === undefined ? canvas().addShape(rect(id)) : studio.internal.getPageRef(page).current!.addShape(rect(id), { asEdit: true });
+const draw = (id: string, page?: number) => go(() => add(id, page));
+const pointer = (type: string, x: number, y: number, on: EventTarget = document.querySelector("#memo canvas")!) =>
+  step(() => {
+    const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const buttons = { button: 0, buttons: type === "pointerup" ? 0 : 1 };
+    on.dispatchEvent(new PointerEvent(type, { ...init, ...buttons }));
+    on.dispatchEvent(new MouseEvent(type.replace("pointer", "mouse"), { ...init, ...buttons })); // the canvas reads the mouse by these
+  });
+/** Opens the text editor on the document shown and types; the text is not committed. */
+async function type(text: string) {
+  const surface = studio.api.doc === "pdf" ? "#pdf" : "#memo";
+  await step(() => studio.api.setTool("text"));
+  await pointer("pointerdown", 50, 50, document.querySelector(`${surface} div[style*="cursor: text"]`)!);
+  await pointer("pointerup", 50, 50, window);
+  const editor = document.querySelector<HTMLElement>(`${surface} [contenteditable]`)!;
+  await step(() => {
+    editor.textContent = text;
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 const save = (name: string) => go(() => studio.api.saveDrawing(name));
 const idOf = (name: string) => stored().find((d) => d.name === name)!.id;
 const open = (name: string) => go(() => studio.api.openDrawing(idOf(name)));
 const onPage = () => studio.api.entries.map((e) => `${e.page ?? "-"}:${e.shape.id}`);
-/** Another tab writes the list. */
-const elsewhere = (list: unknown) =>
+/** Another tab writes the store. */
+const elsewhere = (drawings: unknown[]) =>
   go(() => {
-    localStorage.setItem(DRAWINGS_KEY, typeof list === "string" ? list : JSON.stringify(list));
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings }));
     window.dispatchEvent(new StorageEvent("storage", { key: DRAWINGS_KEY }));
   });
 
@@ -123,6 +147,14 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   const context: unknown = new Proxy({}, { get: (_, name) => (name === "measureText" ? () => ({ width: 10 }) : () => context), set: () => true });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as null);
+  // jsdom has neither of these
+  Object.assign(HTMLElement.prototype, { setPointerCapture() {}, releasePointerCapture() {}, scrollIntoView() {} });
+  Object.defineProperty(HTMLElement.prototype, "innerText", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.textContent;
+    },
+  });
   localStorage.clear();
 });
 afterEach(async () => {
@@ -189,20 +221,69 @@ describe("opening a saved drawing", () => {
     expect(studio.api.openDrawingId).toBeNull();
   });
 
-  it("on the visitor's own PDF: asks for the file, and knows it by its content", async () => {
+  it("on the visitor's own PDF: asks for the file, goes on asking after another one, and knows it by its content", async () => {
     await start();
     await openFile("lease.pdf", "%PDF lease");
     await draw("l", 2);
     await save("L");
     expect(localStorage.getItem(DRAWINGS_KEY)).not.toContain("%PDF");
     await start();
-    expect(studio.api.openDrawing(idOf("L"))).toBe("needs-file");
-    await openFile("lease.pdf", "%PDF another");
-    expect(onPage()).toEqual([]);
-    await go(() => studio.api.openDrawing(idOf("L")));
+    await go(() => expect(studio.api.openDrawing(idOf("L"))).toBe("needs-file"));
     expect(studio.api.toastMessage).toBe("Open “lease.pdf” to see this drawing");
+    await openFile("lease.pdf", "%PDF another");
+    expect(studio.api.toastMessage).toBe("That is not the “lease.pdf” this drawing was made on");
+    expect(onPage()).toEqual([]);
     await openFile("renamed.pdf", "%PDF lease");
     expect(onPage()).toEqual(["2:l"]);
+  });
+
+  it("a file that is read slowly does not replace the one chosen after it", async () => {
+    await start();
+    let finish = () => {};
+    const slow = new File(["%PDF slow"], "slow.pdf", { type: "application/pdf" });
+    slow.slice = () => ({ arrayBuffer: () => new Promise<ArrayBuffer>((done) => (finish = () => done(new ArrayBuffer(1)))) }) as Blob;
+    await step(() => void studio.internal.onFile(slow));
+    await openFile("quick.pdf", "%PDF quick");
+    await step(() => finish());
+    expect(studio.api.docName).toBe("quick.pdf");
+    expect(studio.api.pdfDocs.map((d) => d.name)).not.toContain("slow.pdf");
+  });
+
+  it("a text still being typed belongs to the marks that were there, on either surface", async () => {
+    await start();
+    for (const page of [undefined, 1]) {
+      if (page) await openPdf("guide");
+      const mark = `${page ?? "-"}:b`;
+      await draw("b", page);
+      await save(`B${page}`);
+      await save(`A${page}`);
+      await type("typed");
+      await step(() => studio.api.openDrawing(idOf(`B${page}`)));
+      await wait(150); // the editor commits by itself 100 ms after it lost the focus
+      await go(() => {});
+      expect(marksOf(`A${page}`)).toHaveLength(2);
+      expect(marksOf(`B${page}`)).toEqual([mark]);
+      expect(onPage()).toEqual([mark]);
+      await step(() => studio.api.setTool("select"));
+    }
+  });
+
+  it("nothing stays selected, and a polygon under way is dropped", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await start();
+    await draw("mine");
+    await go(() => canvas().select(["mine"]));
+    await go(() => studio.api.setTool("polygon"));
+    await go(() => canvas().clearHistory());
+    await pointer("pointerdown", 100, 100);
+    await pointer("pointerup", 100, 100);
+    expect(canvas().canUndo()).toBe(true); // the last point of the polygon under way
+    await open("A");
+    expect(canvas().getSelectedIds()).toEqual([]);
+    expect(canvas().canUndo()).toBe(false);
+    expect(studio.api.tool).toBe("polygon");
   });
 
   it("the undo history of what was on the page does not reach into the drawing", async () => {
@@ -212,8 +293,7 @@ describe("opening a saved drawing", () => {
       if (page) await openPdf("guide");
       await draw("a", page);
       await save(name);
-      await openPdf("review");
-      await (page ? openPdf("guide") : go(() => studio.api.openDoc("memo")));
+      await save(`${name}, second`);
       await draw("b", page);
       expect(studio.api.canUndo).toBe(true);
       await open(name);
@@ -236,15 +316,56 @@ describe("edits go only into the open drawing", () => {
     expect(marksOf("G")).toEqual(["1:g"]);
   });
 
-  it("coming back to the document writes into no drawing", async () => {
+  it("each document has its own, and coming back goes on with it", async () => {
     await start();
     await draw("a");
     await save("A");
     await openPdf("guide");
+    expect(studio.api.openDrawingId).toBeNull();
+    await draw("g", 1);
+    await save("G");
+    await go(() => studio.api.openDoc("memo"));
+    expect(studio.api.openDrawingId).toBe(idOf("A"));
+    await draw("b");
+    await go(() => studio.api.openPdf("guide"));
+    expect(studio.api.openDrawingId).toBe(idOf("G"));
+    await loadPdf();
+    await draw("h", 2);
+    expect([marksOf("A"), marksOf("G")]).toEqual([["-:a", "-:b"], ["1:g", "2:h"]]);
+  });
+
+  it("not after coming back to a drawing another tab has changed meanwhile", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await openPdf("guide");
+    await elsewhere(stored().map((d) => ({ ...d, shapes: [{ shape: rect("theirs") }], updatedAt: Date.now() + 1000 })));
     await go(() => studio.api.openDoc("memo"));
     await draw("b");
-    expect(onPage()).toEqual(["-:a", "-:b"]);
-    expect(marksOf("A")).toEqual(["-:a"]);
+    expect(marksOf("A")).toEqual(["-:theirs"]);
+    expect(studio.api.toastMessage).toBe("Not saved: “A” was changed in another tab");
+  });
+
+  it("a PDF that was closed and opened again comes back empty, and does not empty its drawing", async () => {
+    await start();
+    await openFile("lease.pdf", "%PDF lease");
+    await draw("l", 1);
+    await save("L");
+    await go(() => studio.api.closePdf(studio.api.activePdfId));
+    await openFile("lease.pdf", "%PDF lease");
+    expect([onPage(), studio.api.openDrawingId]).toEqual([[], null]);
+    await draw("new", 1);
+    expect(marksOf("L")).toEqual(["1:l"]);
+  });
+
+  it("saving under a new name leaves the first drawing as it was", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await step(() => add("b"));
+    await save("B"); // `b` was drawn while A was open
+    await draw("c");
+    expect([marksOf("A"), marksOf("B")]).toEqual([["-:a", "-:b"], ["-:a", "-:b", "-:c"]]);
   });
 
   it("changing from one drawing to another on one document leaves both as they are", async () => {
@@ -269,6 +390,101 @@ describe("edits go only into the open drawing", () => {
     await save("G");
     await go(() => studio.api.clear());
     expect(marksOf("G")).toEqual([]);
+  });
+});
+
+describe("when edits are written", () => {
+  const writes = () => vi.mocked(Storage.prototype.setItem).mock.calls.length;
+  async function withDrawing() {
+    await start();
+    await draw("a");
+    await save("A");
+    await go(() => studio.api.setTool("select"));
+    await go(() => canvas().select(["a"])); // a drag moves what is selected
+    vi.spyOn(Storage.prototype, "setItem");
+  }
+
+  it("once for a drag, after it has ended", async () => {
+    await withDrawing();
+    await pointer("pointerdown", 20, 20);
+    for (const x of [40, 60, 80, 100]) await pointer("pointermove", x, 20, window);
+    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 90 }); // the drag shows at once
+    await wait(REST + 50); // a pause with the button down is not its end
+    expect(writes()).toBe(0);
+    await pointer("pointerup", 100, 20, window);
+    await wait(REST + 50);
+    expect(writes()).toBe(1);
+    expect(stored()[0]!.shapes[0]!.shape).toMatchObject({ x: 90 });
+  });
+
+  it("not at all for a drag that Escape takes back, even when the page was hidden meanwhile", async () => {
+    await withDrawing();
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointermove", 100, 20, window);
+    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 90 });
+    await go(() => {});
+    await step(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await pointer("pointerup", 100, 20, window);
+    await wait(REST + 50);
+    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 10 });
+    expect(writes()).toBe(0);
+  });
+
+  it("once for changes that follow each other", async () => {
+    await withDrawing();
+    for (const id of ["b", "c", "d"]) await step(() => add(id));
+    expect(writes()).toBe(0);
+    await wait(REST + 50);
+    expect(writes()).toBe(1);
+    expect(marksOf("A")).toHaveLength(4);
+  });
+
+  it("never the marks from before a drawing opened under a pressed pointer", async () => {
+    await withDrawing();
+    await save("B");
+    await draw("b");
+    await pointer("pointerdown", 300, 300, document.body);
+    await go(() => studio.api.openDrawing(idOf("A")));
+    expect([marksOf("A"), marksOf("B")]).toEqual([["-:a"], ["-:a", "-:b"]]);
+  });
+
+  it("a release the page was not told of does not hold them back", async () => {
+    await withDrawing();
+    await pointer("pointerdown", 300, 300, document.body); // a context menu took the release
+    await step(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0 })));
+    await step(() => add("b"));
+    await wait(REST + 50);
+    expect(marksOf("A")).toHaveLength(2);
+  });
+
+  it("at once on leaving the document, opening another drawing, hiding the page and leaving the studio", async () => {
+    await withDrawing();
+    await step(() => add("b"));
+    await step(() => studio.api.openPdf("guide"));
+    expect(marksOf("A")).toHaveLength(2);
+    await step(() => studio.api.openDoc("memo"));
+    await save("B");
+    await step(() => add("c"));
+    await step(() => studio.api.openDrawing(idOf("A")));
+    expect(marksOf("B")).toHaveLength(3);
+    await step(() => add("d"));
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await step(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(marksOf("A")).toHaveLength(3);
+    await step(() => add("e"));
+    await act(async () => root!.render(h(StudioProvider, null, h(Store))));
+    expect(marksOf("A")).toHaveLength(4);
+  });
+
+  it("without reading the marks of the other drawings again", async () => {
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [record("Other")] }));
+    await start();
+    const other = store.drawings[0];
+    await draw("a");
+    await save("A");
+    await draw("b");
+    expect(store.drawings[0]).toBe(other);
+    expect(store.drawings[1]!.shapes).toHaveLength(2);
   });
 });
 
@@ -302,15 +518,28 @@ describe("two tabs", () => {
   it("a save keeps what the other tab saved", async () => {
     await start();
     await draw("a");
-    localStorage.setItem(DRAWINGS_KEY, JSON.stringify([old("Other", [rect("o")])])); // its event has not come yet
+    localStorage.setItem(DRAWINGS_KEY, JSON.stringify({ drawings: [record("Other")] })); // its event has not come yet
     await save("Mine");
     expect(stored().map((d) => d.name)).toEqual(["Other", "Mine"]);
   });
 
   it("the list follows the other tab", async () => {
     await start();
-    await elsewhere([old("Other", [rect("o")])]);
+    await elsewhere([record("Other")]);
     expect(store.drawings.map((d) => d.name)).toEqual(["Other"]);
+  });
+
+  it("a tab of the first studio rewrites its own list only", async () => {
+    await start();
+    await draw("a");
+    await save("A");
+    await go(() => {
+      localStorage.setItem(OLD_DRAWINGS_KEY, JSON.stringify([old("Theirs", [rect("o")])]));
+      window.dispatchEvent(new StorageEvent("storage", { key: OLD_DRAWINGS_KEY }));
+    });
+    expect(store.drawings.map((d) => [d.name, d.unreadable])).toEqual([["Theirs", false], ["A", false]]);
+    await draw("b");
+    expect(marksOf("A")).toEqual(["-:a", "-:b"]);
   });
 
   it("an edit does not replace marks changed there, and says so", async () => {
@@ -373,28 +602,42 @@ describe("the save message", () => {
 });
 
 describe("old drawings", () => {
-  it("one with a long passage of the web document opens there; its record changes with the first edit", async () => {
-    const list = [old("Web", [rect("a"), marker(PASSAGE.slice(0, 90))])];
-    localStorage.setItem(DRAWINGS_KEY, JSON.stringify(list));
+  const list = JSON.stringify([old("Any", [rect("a")])]);
+  async function openOld() {
+    localStorage.setItem(OLD_DRAWINGS_KEY, list);
     await start();
-    await open("Web");
-    expect(onPage()).toEqual(["-:a", "-:h"]);
-    expect(stored()).toEqual(list);
+    await openPdf("guide");
+    await go(() => studio.api.openDrawing("Any"));
+  }
+
+  it("open on the web page as a copy: no edit goes into them, and the copy can be saved under a name", async () => {
+    await openOld();
+    expect([studio.api.doc, onPage(), studio.api.openDrawingId]).toEqual(["memo", ["-:a"], null]);
+    expect(studio.api.toastMessage).toBe("Its document wasn’t recorded, so its marks are shown here. The saved drawing stays as it is");
     await draw("b");
-    expect(stored()[0]).toMatchObject({ version: 2, document: { kind: "web" }, createdAt: 1 });
-    expect(marksOf("Web")).toEqual(["-:a", "-:h", "-:b"]);
+    expect(localStorage.getItem(DRAWINGS_KEY)).toBeNull();
+    await save("Mine");
+    expect(stored()[0]).toMatchObject({ name: "Mine", document: { kind: "web" } });
+    expect(marksOf("Mine")).toEqual(["-:a", "-:b"]);
+    expect(store.drawings.map((d) => d.name)).toEqual(["Any", "Mine"]);
+    expect(localStorage.getItem(OLD_DRAWINGS_KEY)).toBe(list);
   });
 
-  it("one that could be from any document is kept and not opened", async () => {
-    const list = [old("Any", [rect("a")])];
-    localStorage.setItem(DRAWINGS_KEY, JSON.stringify(list));
-    await start();
-    expect(studio.api.documentOf(store.drawings[0]!)).toBeNull();
-    await open("Any");
-    expect(studio.api.toastMessage).toMatch(/document of this drawing is not known/);
+  it("an edited copy is not lost when a drawing opens", async () => {
+    await openOld();
     await draw("b");
-    expect(onPage()).toEqual(["-:b"]);
-    expect(stored()).toEqual(list);
+    await go(() => studio.api.openDrawing("Any"));
+    expect(onPage()).toEqual(["-:a"]);
+    await go(() => studio.api.openDoc("memo"));
+    expect(onPage()).toEqual(["-:a", "-:b"]);
+  });
+
+  it("a deleted one stays deleted after a reload", async () => {
+    await openOld();
+    await go(() => store.deleteDrawing("Any"));
+    await start();
+    expect(store.drawings).toEqual([]);
+    expect(localStorage.getItem(OLD_DRAWINGS_KEY)).toBe(list);
   });
 });
 
@@ -421,9 +664,10 @@ describe("rename, delete and restore", () => {
     await start();
     await draw("a");
     await save("A");
-    await go(() => store.deleteDrawing(idOf("A")));
+    await go(() => store.renameDrawing(idOf("A"), "Present name"));
+    await go(() => store.deleteDrawing(idOf("Present name")));
     await draw("b");
     expect(stored()).toEqual([]);
-    expect(studio.api.toastMessage).toBe("Not saved: “A” was deleted");
+    expect(studio.api.toastMessage).toBe("Not saved: “Present name” was deleted");
   });
 });

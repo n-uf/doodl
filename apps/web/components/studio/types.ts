@@ -7,7 +7,7 @@
 
 import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
 import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
-import type { Drawing, DrawingDocument } from "@/lib/drawings";
+import type { DrawingDocument } from "@/lib/drawings";
 
 export type ThemeMode = "light" | "dark";
 /** The three colour themes (the dots in the sidebar footer). */
@@ -200,19 +200,19 @@ export interface StudioApi {
   /** Save the open document's marks as a new drawing, which is then open: later edits go into it. The toast says how it went */
   saveDrawing: (name: string) => void;
   /**
-   * Open a saved drawing on its document. Marks that are in no drawing are set aside, and come back when the visitor
-   * chooses that document. Rename, delete and restore are `useStudio()`'s (components/providers.tsx).
+   * Open a saved drawing on its document. An old one that did not record it is shown on the web document as a copy: no
+   * drawing is open then. Marks that are in no drawing are set aside, and come back when the visitor chooses that
+   * document. Rename, delete and restore are `useStudio()`'s (components/providers.tsx).
    */
   openDrawing: (id: string) => OpenOutcome;
-  /** The drawing that edits are saved into, or `null`: leaving its document closes it */
+  /** The drawing that edits of the document on screen are saved into, or `null`. Each document keeps its own */
   openDrawingId: string | null;
-  /** A saved drawing's document; `null` for an old drawing whose document is not known */
-  documentOf: (drawing: Drawing) => DrawingDocument | null;
 }
 
 /**
  * What `openDrawing` did: `opening` (it shows once the document can take marks), or why not. `needs-file`: its PDF is
- * the visitor's own and not open; the drawing opens when they next choose that file. The studio toasts each refusal.
+ * the visitor's own and not open; the drawing opens when they choose that file. `unknown-document`: a sample that is no
+ * longer on the site. The studio toasts each refusal.
  */
 export type OpenOutcome = "opening" | "needs-file" | "unknown-document" | "unreadable" | "missing";
 
