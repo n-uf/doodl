@@ -883,7 +883,7 @@
 /* the counter is reset here and not on the list: the list and its items are display:contents, and an element without a box
    may not reset a counter (Chromium then numbered every entry 01) */
 .dl .sdoc .ds-contents{counter-reset:ct;display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;margin:6px auto 4px;padding:14px 0;border-block:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
-.dl .sdoc .ds-contents-h{font:600 11px/1 var(--ds-mono);letter-spacing:.1em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 55%,transparent);margin-right:6px}
+.dl .sdoc .ds-contents-h{font:600 11px/1 var(--ds-mono);letter-spacing:.1em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 65%,transparent);margin-right:6px}
 .dl .sdoc .ds-contents ol{display:contents;list-style:none;margin:0;padding:0}
 .dl .sdoc .ds-contents li{display:contents}
 .dl .sdoc .ds-contents a{counter-increment:ct;display:inline-flex;gap:9px;padding:5px 10px;border-radius:8px;font:500 11px/1.2 var(--ds-mono);letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--ink) 70%,transparent);background:color-mix(in srgb,var(--ink) 5%,transparent);text-decoration:none}
