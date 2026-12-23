@@ -341,6 +341,7 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
       };
       function up() {
         if (!abortDrag) return;
+        if (phone.matches) return abortDrag(); // the window is a phone's by now, and is only about to say so
         end();
         if (!moved) return;
         if (last) frame();
@@ -361,6 +362,11 @@ export function useFloatingLayout(rootRef: RefObject<HTMLElement | null>, cardRe
         end();
         dragging = false;
         rot = rotBefore;
+        try {
+          e.releasePointerCapture(ev.pointerId);
+        } catch {
+          /* it was not captured, or the pointer is gone */
+        }
         e.removeAttribute("data-dragging");
       };
       window.addEventListener("pointermove", move);

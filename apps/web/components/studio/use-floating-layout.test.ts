@@ -44,7 +44,9 @@ class Box extends EventTarget {
   setAttribute = (name: string, value: string) => void this.attributes.set(name, value);
   removeAttribute = (name: string) => void this.attributes.delete(name);
   toggleAttribute = (name: string, on: boolean) => void (on ? this.setAttribute(name, "") : this.removeAttribute(name));
-  setPointerCapture = () => {};
+  captured = false;
+  setPointerCapture = () => void (this.captured = true);
+  releasePointerCapture = () => void (this.captured = false);
   closest = (selectors: string) => (selectors.split(",").includes(`#${this.id}`) ? this : null);
 }
 
@@ -100,6 +102,8 @@ function studio() {
       draw();
     },
     release: (dx: number, dy: number) => win.dispatchEvent(pointer("pointerup", 1120 + dx, 620 + dy, 0)),
+    /** The window is one, but its queries have not told of it yet. */
+    becomePhone: () => void (handheld = true),
     turn(into: boolean) {
       handheld = into;
       for (const { query, target } of queries) if (query === HANDHELD_QUERY) target.dispatchEvent(new Event("change"));
@@ -150,5 +154,17 @@ describe("a bar that is dragged", () => {
     expect(page.stored().places).toBeDefined();
     // nor how it lay in the drag that was broken off
     expect(JSON.parse(page.stored().turned!)).toEqual({});
+  });
+
+  it("is not remembered either when it is let go before the window has said so; and the pointer is free", async () => {
+    const page = studio();
+    await start(page);
+    page.press();
+    page.drag(-20, -200);
+    expect(page.chip.captured).toBe(true);
+    page.becomePhone();
+    page.release(-20, -200);
+    expect(page.stored()).toEqual({ places: undefined, turned: undefined });
+    expect(page.chip.captured).toBe(false);
   });
 });
