@@ -1031,9 +1031,8 @@
 .dl .pmore{position:relative;display:grid}
 .dl .pmore>.ib{width:40px;border-radius:14px;color:inherit}
 .dl .pmore>.ib.on{background-color:color-mix(in srgb,var(--pick) 16%,transparent)}
-.dl .pstrip{position:absolute;right:calc(100% + 10px);top:50%;margin-top:-24px;display:flex;align-items:center;gap:2px;height:48px;padding:0 4px;border-radius:16px;white-space:nowrap;background:color-mix(in srgb,var(--pick) 5%,rgba(255,255,255,.97));color:var(--tint);box-shadow:0 14px 40px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline);opacity:0;visibility:hidden;translate:6px 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s .2s}
+.dl .pstrip{position:absolute;right:calc(100% + 10px);top:50%;margin-top:-24px;display:flex;align-items:center;gap:2px;height:48px;padding:0 4px;border-radius:16px;white-space:nowrap;color:var(--tint);box-shadow:0 14px 40px rgba(40,16,56,.28),inset 0 0 0 1px var(--glassline);opacity:0;visibility:hidden;translate:6px 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s .2s}
 .dl .pstrip.on{opacity:1;visibility:visible;translate:0 0;transition:opacity .18s,translate .26s var(--ease),visibility 0s}
-.dl[data-theme=dark] .pstrip{background:rgba(30,22,44,.97)}
 .dl .pstrip button{height:40px;min-width:40px;border-radius:12px;color:inherit}
 .dl .pstrip .zp{min-width:54px;padding:0 6px;font:500 12.5px/1 var(--ui);font-variant-numeric:tabular-nums}
 .dl .pstrip .tx{display:flex;align-items:center;gap:7px;padding:0 12px;font-size:12.5px}
@@ -1047,6 +1046,9 @@
 
 /* the line of the selected mark: it comes up between the rails, and its opened part grows upwards */
 .dl .tray{grid-area:auto;display:block;position:absolute;z-index:12;left:calc(var(--side-l) + 52px);right:calc(var(--side-r) + 52px);bottom:var(--side-b);height:0;color:var(--ink)}
+/* what lies on the document hides it: a text that shone through would be read with the one on it */
+.dl .tbox,.dl .pstrip,.dl .card>.bar .brow{background:color-mix(in srgb,var(--pick) 5%,#fff);backdrop-filter:none}
+.dl[data-theme=dark] :is(.tbox,.pstrip,.card>.bar .brow){background:color-mix(in srgb,var(--pick) 7%,#1b1427)}
 .dl .tbox{min-height:0;padding:0;border-radius:16px;overflow:hidden;box-shadow:0 -4px 22px rgba(40,16,56,.16),0 2px 10px rgba(40,16,56,.12),inset 0 0 0 1px rgba(255,255,255,.35);visibility:hidden;translate:0 calc(100% + var(--side-b) + 6px);transition:translate .32s var(--ease),visibility 0s .32s}
 .dl .tbox:has(>.mside.on){visibility:visible;translate:0 0;transition:translate .32s var(--ease),visibility 0s}
 .dl .mside{display:flex;align-items:center;height:44px;padding:0 4px}
