@@ -93,9 +93,11 @@ export function linkItem(item: Tokens.ListItem): { link: Tokens.Link; descriptio
   const [link, next, ...more] = (only as Tokens.Text).tokens ?? [];
   if (link?.type !== "link") return null;
   if (!next) return { link: link as Tokens.Link, description: [] };
-  const joined = next.type === "text" ? /^:\s+(.+)$/s.exec((next as Tokens.Text).text) : null;
+  const joined = next.type === "text" ? /^:\s+(.*)$/s.exec((next as Tokens.Text).text) : null;
   if (!joined) return null;
-  return { link: link as Tokens.Link, description: [{ ...next, raw: joined[1]!, text: joined[1]! } as Token, ...more] };
+  // nothing after the colon in this token: the description begins with `code`, bold text or the like
+  const first = joined[1] ? [{ ...next, raw: joined[1], text: joined[1] } as Token] : [];
+  return { link: link as Tokens.Link, description: [...first, ...more] };
 }
 
 /** The block token types components/site/md.tsx renders; anything else in the copy would be dropped silently, so loadPage throws instead. */
