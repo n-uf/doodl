@@ -87,7 +87,7 @@ Facts below come from each project's own npm page or GitHub README, `checked: 20
 | Save and export | JSON (`exportJSON`); no image export | PNG or JPEG data URL, SVG, paths you can reload | save data string, data URL |
 | Licence | PolyForm Perimeter 1.0.1 (source-available) | MIT | MIT |
 | Weekly downloads (2 Dec 2026) | 34 | 62,093 | 44,916 |
-| Latest release | 26.12.0, 14 Dec 2026 (changelog) | 8.0.0, 27 May 2026 | 1.2.1, 8 Nov 2021 |
+| Latest release | 26.12.1, 23 Dec 2026 (changelog) | 8.0.0, 27 May 2026 | 1.2.1, 8 Nov 2021 |
 | Stability | README: API and JSON not final | not stated | repository archived on GitHub |
 | checked | 2026-12-04 (downloads), 2026-12-14 (rest) | 2026-12-04 | 2026-12-04 |
 
@@ -118,7 +118,7 @@ A (47 words): No. doodl 26.12.0 has no image export; drawings save as JSON. That
 Install the two packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react react-dom
+pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 ```
 
 ## Related

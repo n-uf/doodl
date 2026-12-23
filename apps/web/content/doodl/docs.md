@@ -9,11 +9,11 @@
 
 ## Intro
 
-The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and save the result as JSON. Everything here was checked against `@n-uf/doodl` 26.12.0, published on 14 December 2026. The API is not final.
+The doodl documentation covers four npm packages for drawing and annotating in the browser: how to install them, draw on a React canvas, mark up PDF pages and save the result as JSON. Everything here was checked against `@n-uf/doodl` 26.12.1, published on 23 December 2026. The API is not final.
 
 ## Key takeaways
 
-- Four packages share one version (26.12.0): the core, React bindings, React with PDF, and a ready-made UI.
+- Four packages share one version (26.12.1): the core, React bindings, React with PDF, and a ready-made UI.
 - The quickstart below gets a canvas on screen and saved in three steps. The guides take it from there.
 - Pin an exact version. Versions are dates, and any release may break things, including saved drawings.
 - The licence is PolyForm Perimeter 1.0.1: source-available, not open source.
@@ -104,7 +104,7 @@ A (46 words): The source is on GitHub at n-uf/doodl, and issues go to the reposi
 Install with an exact version and work through the quickstart. Source and issues: [github.com/n-uf/doodl](https://github.com/n-uf/doodl).
 
 ```bash
-pnpm add @n-uf/doodl@26.12.0 @n-uf/doodl-react@26.12.0 react react-dom
+pnpm add @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom
 ```
 
 ## Related
