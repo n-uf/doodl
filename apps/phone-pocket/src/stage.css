@@ -31,16 +31,21 @@
 .pp-lockscreen b{font-size:19px;line-height:1.4;font-weight:550;opacity:.88}
 .pp-stage[data-unlocked] .pp-lockscreen{translate:0 -100%;opacity:0;pointer-events:none;transition:translate .5s cubic-bezier(.5,0,.2,1),opacity .2s .32s}
 
-/* the island: it lies on the frame's cutout and grows to speak */
-.pp-island{position:absolute;z-index:4;overflow:hidden;background:#0c0a0e;color:#fff;font-size:18px;line-height:1.2;font-weight:600;white-space:nowrap;transition:left .42s var(--pp-pop),top .42s var(--pp-pop),width .42s var(--pp-pop),height .42s var(--pp-pop),border-radius .42s var(--pp-soft)}
-.pp-island :is(.pp-ask,.pp-home){position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit}
-.pp-island .pp-home{display:flex;align-items:center;justify-content:center;text-decoration:none;white-space:pre}
+/* the island: it lies on the frame's cutout and grows to speak (geometry.ts, `islandBox`). The buttons are as large as it is;
+   only the words in them turn, so that on a lying phone they read along its short edge */
+.pp-island{position:absolute;z-index:4;overflow:hidden;background:#0c0a0e;color:#fff;transition:left .42s var(--pp-pop),top .42s var(--pp-pop),width .42s var(--pp-pop),height .42s var(--pp-pop),border-radius .42s var(--pp-soft)}
+.pp-island :is(.pp-ask,.pp-home){position:absolute;inset:0;display:block;border-radius:inherit;text-decoration:none}
 .pp-island b{font-weight:inherit;color:var(--pp-accent,#9ec1ff)}
-.pp-island :is(.pp-hello,.pp-nice){grid-area:1/1}
-.pp-island :is(.pp-hello,.pp-nice,.pp-home){opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
-.pp-island[data-line=hello] .pp-hello,.pp-island[data-line=nice] .pp-nice,.pp-island[data-line=home] .pp-home{opacity:1;visibility:inherit;transition:opacity .22s .18s,visibility 0s}
+.pp-words{position:absolute;left:50%;top:50%;translate:-50% -50%;font-size:18px;line-height:1.2;font-weight:600;white-space:pre;transition:rotate .42s var(--pp-soft),font-size .42s var(--pp-soft)}
+.pp-island[data-lying] .pp-words{rotate:-90deg;font-size:15px}
+/* a copy of its words as they are on a lying phone, to measure them by */
+.pp-measure{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden}
+.pp-measure .pp-words{translate:none;font-size:15px;transition:none!important}
+.pp-island :is(.pp-hello,.pp-nice,.pp-home){opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s,rotate .42s var(--pp-soft),font-size .42s var(--pp-soft)}
+.pp-island[data-line=hello] .pp-hello,.pp-island[data-line=nice] .pp-nice,.pp-island[data-line=home] .pp-home{opacity:1;visibility:inherit;transition:opacity .22s .18s,visibility 0s,rotate .42s var(--pp-soft),font-size .42s var(--pp-soft)}
 .pp-island[data-line=home] .pp-ask{visibility:hidden}
 .pp-island :is(.pp-ask,.pp-home):focus-visible{outline:2px solid #fff;outline-offset:-5px}
+.pp-island[data-lying] :is(.pp-ask,.pp-home):focus-visible{outline-offset:-3px}
 
 /* the two sides come out from behind the phone, the settings first; from then on they only move with it */
 .pp-stage :is(.pp-code,.pp-teaser){opacity:0;visibility:hidden;translate:-14px 0;transition:opacity .18s,translate .4s var(--pp-soft),visibility 0s .2s}
