@@ -290,18 +290,26 @@ describe("the cursor of every tool and state", () => {
         box.id = "own";
         box.innerHTML = `<a href="#x">link <b>bold</b></a><button>button</button><input value="field"><textarea>area</textarea>
           <select><option>one</option></select><label>label</label><input type="checkbox"><p contenteditable>edit <i>me</i></p>
-          <details><summary>more</summary>text</details><span role="button">role</span><span style="cursor:help">help</span>`;
+          <details><summary>more</summary>text</details><span style="cursor:help">help</span><div id="host"></div>
+          <em id="fixed" contenteditable="False">not editable</em>`;
+        for (const role of ["button", "link", "tab", "menuitem", "menuitemcheckbox", "checkbox", "textbox", "combobox", "radio", "switch", "option", "slider"]) {
+          box.append(Object.assign(document.createElement("span"), { role, textContent: role }));
+        }
         document.querySelector("main")!.prepend(box);
+        box.querySelector("#host")!.attachShadow({ mode: "open" }).innerHTML = `<button>in a shadow root</button>`;
       });
+      const cursorOf = (selector: string) => page.evaluate((at) => getComputedStyle(document.querySelector(at)!).cursor, selector);
       const own = () =>
         page.evaluate(() =>
-          [...document.querySelectorAll("#own a, #own b, #own button, #own input, #own textarea, #own select, #own label, #own [contenteditable], #own i, #own summary, #own span")].map(
-            (element) => `${element.localName} ${getComputedStyle(element).cursor}`,
-          ),
+          [
+            ...document.querySelectorAll("#own a, #own b, #own button, #own input, #own textarea, #own select, #own label, #own p, #own i, #own summary, #own span"),
+            document.querySelector("#host")!.shadowRoot!.querySelector("button")!,
+          ].map((element) => `${element.localName} ${element.role} ${getComputedStyle(element).cursor}`),
         );
       const before = await own();
       await highlighting(page);
       expect(await own()).toEqual(before);
+      expect(await cursorOf("#fixed")).toMatch(MARKER(YELLOW)); // (`False` is false: text like any other)
       expect(await at(page, ...(await centreOf(page.locator("#own a"))))).toMatchObject({ overlay: false, cursor: "pointer" });
       // (The page's own button, with the cursor the page gave it.)
       await cta(page).evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
@@ -344,6 +352,25 @@ describe("the cursor of every tool and state", () => {
       expect(after.sheets).toBe(before.sheets);
       expect(after.cursors.split(",").every((cursor) => !cursor.startsWith("url"))).toBe(true);
       expect(errors).toEqual([]);
+    });
+
+    it("goes from the page also when taking the overlay off fails half-way", async () => {
+      const { page } = await open();
+      await highlighting(page);
+      expect((await overHeading(page)).cursor).toMatch(MARKER(YELLOW));
+      const thrown = await page.evaluate(() => {
+        document.removeEventListener = () => {
+          throw new Error("the page's own");
+        };
+        try {
+          (window as unknown as { overlay: { unmount(): void } }).overlay.unmount();
+          return "nothing";
+        } catch (error) {
+          return String(error);
+        }
+      });
+      expect(thrown).toContain("the page's own");
+      expect(await page.evaluate(() => [document.adoptedStyleSheets.length, getComputedStyle(document.querySelector("h1")!).cursor])).toEqual([0, "auto"]);
     });
 
     // The strictest page that can load doodl-notes.js at all: no inline style, no image but its own. (`data:` in img-src or not.)
