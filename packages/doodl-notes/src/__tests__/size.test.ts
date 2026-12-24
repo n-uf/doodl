@@ -5,7 +5,9 @@
  */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Options } from "tsup";
 import { describe, expect, it } from "vitest";
+import config from "../../tsup.config";
 
 const script = await import(pathToFileURL(join(__dirname, "..", "..", "scripts", "size-check.mjs")).href);
 
@@ -34,6 +36,16 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
     expect(sizes.embed.code).toContain("doodl-notes");
   }, 120_000);
+
+  // The names of the private members are shortened in the one file that has everything that uses them, and in no other.
+  it("shortens private names in doodl-notes.js alone", () => {
+    const shortened = (config as Options[]).filter((each) => {
+      const options: { mangleProps?: RegExp } = {};
+      each.esbuildOptions?.(options, { format: "iife" });
+      return options.mangleProps !== undefined;
+    });
+    expect(shortened.map((each) => each.entry)).toEqual([{ "doodl-notes": "src/doodl-notes.ts" }]);
+  });
 
   // A production build of an app that uses `<DoodlNotes />` keeps only the wrapper: the `import()` of the overlay is
   // dead code behind `process.env.NODE_ENV`, so no overlay code (and no chunk for it) is left.
