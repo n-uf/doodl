@@ -621,8 +621,12 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   grip.addEventListener("dblclick", reset);
   reclamp();
 
-  /** The bar as it is on screen now, as a keyframe: what a change of its length grows or shrinks it from. (`up` is no CSS property.) */
-  const shape = () => ({ width: `${bar.offsetWidth}px`, height: `${bar.offsetHeight}px`, top: `${bar.offsetTop}px`, up: +upright });
+  /**
+   * The bar as it is on screen now, as a keyframe: what a change of its length grows or shrinks it from. (`up` is no CSS
+   * property.) A lying bar changes its width alone: its height is what its rows need at each width it passes, and held
+   * to another it would leave buttons outside (a narrow window, where the adding bar wraps).
+   */
+  const shape = () => ({ width: `${bar.offsetWidth}px`, up: +upright, ...(upright && { height: `${bar.offsetHeight}px`, top: `${bar.offsetTop}px` }) });
   // The bar's size is read once it has grown (while it grows, it is the animation's), and only then a bar that was put
   // near an edge is brought back on screen.
   const grown = (): void => {
@@ -641,7 +645,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // (The panels beside the bar are put by the size it will have, not by the one it passes through.)
     grown();
     const after = shape();
-    const changed = before.width !== after.width || (upright && before.height !== after.height);
+    const changed = before.width !== after.width || before.height !== after.height;
     // (A hidden bar measures nothing before and after alike, so it is not animated.)
     // (Every browser this is built for has `animate`.)
     if (animate && changed && before.up === after.up && !reduced()) {

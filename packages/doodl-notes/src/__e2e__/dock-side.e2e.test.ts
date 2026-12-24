@@ -461,6 +461,56 @@ for (const side of ["left", "right"] as const) {
   });
 }
 
+/**
+ * Presses a button of the bar, and lists the buttons that are not wholly in the bar at once and at each frame while it
+ * grows or shrinks (each as its name and the frame).
+ */
+const outsideWhilePressing = (page: Page, selector: string) =>
+  page.evaluate(async (s) => {
+    const root = document.querySelector("doodl-notes")!.shadowRoot!;
+    const dock = root.querySelector(".dock")!;
+    const out: string[] = [];
+    const look = (frame: number): void => {
+      const d = dock.getBoundingClientRect();
+      for (const button of dock.querySelectorAll<HTMLElement>(".group:not([hidden]) button")) {
+        const r = button.getBoundingClientRect();
+        if (r.width && (r.left < d.left - 0.5 || r.right > d.right + 0.5 || r.top < d.top - 0.5 || r.bottom > d.bottom + 0.5)) out.push(`${button.ariaLabel ?? button.textContent} at frame ${frame}`);
+      }
+    };
+    (root.querySelector(s) as HTMLElement).click();
+    look(0);
+    for (let frame = 1; frame < 30; frame++) {
+      await new Promise(requestAnimationFrame);
+      look(frame);
+    }
+    return out;
+  }, selector);
+
+describe("a lying bar in a narrow window, where the adding bar wraps into rows", () => {
+  for (const width of [320, 375, 390]) {
+    for (const live of [false, true]) {
+      it(`has every button in it while it grows and shrinks, ${width} px wide, in every corner and from both sides${live ? ", with Live's button" : ""}`, async () => {
+        for (const position of ["bottom-right", "bottom-left", "top-right", "top-left", "left", "right"]) {
+          const { page, errors } = await open({ position, width, height: 700 });
+          if (live) await addLive(page, ["AB", "CD"]);
+          await settled(page);
+          for (const press of [".dock .launcher", ".dock .done"]) {
+            expect(await outsideWhilePressing(page, press), `${position}, ${press}`).toEqual([]);
+            await settled(page);
+            const [bar, what] = [await read(page), `${position}, after ${press}`];
+            expect(bar.up, what).toBe(false);
+            expect(bar.x, what).toBeGreaterThanOrEqual(8);
+            expect(bar.right, what).toBeLessThanOrEqual(width - 8);
+            expect(bar.y, what).toBeGreaterThanOrEqual(8);
+            expect(bar.bottom, what).toBeLessThanOrEqual(700 - 8);
+          }
+          expect(errors, position).toEqual([]);
+        }
+      });
+    }
+  }
+});
+
 describe("a value of `data-position` that is not a corner or a side", () => {
   it("is the bottom right corner, the bar flat", async () => {
     for (const position of ["middle", "center-left", "bottom-middle"]) {
