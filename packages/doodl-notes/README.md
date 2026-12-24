@@ -6,10 +6,10 @@ Real-time collaboration. No backend.
 
 ![A web page for balloon rides with three doodl-notes on it: a red arrow, a green box around the balloon with its comment “Bigger.” open, and the highlighted word “Sunrise”; the notes panel stands at the right.](https://doodl-notes.n-uf.com/img/readme-notes.png)
 
-You draw on a live page, write what should change, and hand the notes to an AI coding agent or to a colleague. The
+You draw on a page, write what should change, and hand the notes to an AI coding agent or to a colleague. The
 agent gets text it can act on: your comment, the element it is about, a selector for it, and the words on it.
 
-[Website](https://doodl-notes.n-uf.com/) · [Try the demo](https://doodl-notes.n-uf.com/demo/) ·
+[Website](https://doodl-notes.n-uf.com/) · [Try the demo](https://doodl-notes.n-uf.com/) ·
 [Install page](https://doodl-notes.n-uf.com/install/) ·
 [Changelog](https://github.com/n-uf/doodl/blob/main/packages/doodl-notes/CHANGELOG.md)
 

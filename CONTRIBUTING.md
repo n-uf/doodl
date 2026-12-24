@@ -9,7 +9,7 @@ packages/doodl/            Canvas drawing and annotation library
 packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF annotation components
 packages/doodl-go/         Ready-to-use UI shell
-packages/doodl-notes/      Notes on live web pages (behaviour in detail: docs/behaviour.md)
+packages/doodl-notes/      Notes on web pages (behaviour in detail: docs/behaviour.md)
 packages/doodl-notes-live/ Its add-on for real-time collaboration
 packages/doodl-notes-demo/ The hosted demo of the two (private)
 apps/web/                  Showcase / docs site
