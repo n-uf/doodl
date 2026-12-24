@@ -161,6 +161,62 @@ describe("marks shown for editing", () => {
     expect(onEdit.mock.lastCall![1]).toBe("end");
   });
 
+  it("a release nobody saw, told by the mouse alone, ends the move where it is, and what follows moves nothing", () => {
+    const { onEdit, canvas } = setup({ tool: "select" });
+    session.show([mark()], ["n#0"]);
+    page.pointer(canvas, "down", 150, 100, { pointerId: 7 });
+    page.pointer(canvas, "move", 210, 140, { pointerId: 7 });
+    page.win.dispatchEvent(new page.win.MouseEvent("mousemove", { clientX: 210, clientY: 140, buttons: 0 }));
+    expect(session.gesturing()).toBe(false);
+    expect(onEdit.mock.lastCall![1]).toBe("end");
+    onEdit.mockClear();
+    page.pointer(canvas, "move", 310, 240, { pointerId: 7 });
+    page.pointer(canvas, "up", 310, 240, { pointerId: 7 });
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(box(session.shapes()[0])).toEqual([160, 140, 200, 100]);
+  });
+
+  /** A finger that taps: the browser sends the mouse's events after it was lifted, all at once. */
+  const tap = (canvas: HTMLElement, x: number, y: number): void => {
+    const finger = { bubbles: true, pointerId: 5, pointerType: "touch", isPrimary: true, clientX: x, clientY: y };
+    for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(new page.win.PointerEvent(type, finger));
+    for (const type of ["mousemove", "mousedown", "mouseup"]) canvas.dispatchEvent(new page.win.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: type === "mousedown" ? 1 : 0 }));
+  };
+
+  it("a tap off the mark closes the note's box and draws nothing, and the next mark is drawn as ever", () => {
+    const { onDone, onOutside, canvas } = setup({ tool: "rect" });
+    onOutside.mockReturnValue(true);
+    session.show([mark()], ["n#0"]);
+    session.setOffMark("next");
+    tap(canvas, 150, 100);
+    expect([onOutside.mock.calls.length, session.shapes().length]).toEqual([0, 1]);
+    tap(canvas, 600, 400);
+    expect([onOutside.mock.calls.length, session.shapes(), session.drawing()]).toEqual([1, [], false]);
+    // (A small one too: it does not begin off a box that is open any more.)
+    page.drag(canvas, [[600, 400], [603, 403]]);
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("a finger that swipes closes nothing: no mouse event follows it", () => {
+    const { onOutside, canvas } = setup({ tool: "rect" });
+    session.show([mark()], ["n#0"]);
+    session.setOffMark("next");
+    const finger = { bubbles: true, pointerId: 5, pointerType: "touch", isPrimary: true, clientX: 600, clientY: 400 };
+    for (const type of ["pointerdown", "pointermove", "pointercancel"]) canvas.dispatchEvent(new page.win.PointerEvent(type, finger));
+    expect(onOutside).not.toHaveBeenCalled();
+    expect(session.shapes()).toHaveLength(1);
+  });
+
+  it("with Select a tap takes a mark in hand, and one on empty page lets it go", () => {
+    const { onEdit, canvas } = setup({ tool: "select" });
+    session.show([mark(), mark("m#0", 500, 100)], ["n#0"]);
+    tap(canvas, 550, 100);
+    expect(session.selection()).toEqual(["m#0"]);
+    tap(canvas, 700, 700);
+    expect(session.selection()).toEqual([]);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it("a tool picked in the middle of a move waits for its end", () => {
     const { canvas } = setup({ tool: "select" });
     session.show([mark()], ["n#0"]);

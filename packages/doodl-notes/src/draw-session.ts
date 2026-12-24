@@ -390,7 +390,10 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     cursors: false,
     // Called at a press before the view reads it: what it changes (the tool, the selection, the marks) is what this very
     // press sees.
-    onBeforePress: (event) => beforePress(event),
+    onBeforePress(event) {
+      pointerId = event.pointerId;
+      beforePress(event);
+    },
   });
   view.resize(size);
   const message = options.onMessage;
@@ -510,7 +513,11 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   // ── The press, and the end of a gesture ──
   /** The press that is going on does not take the focus (a comment being typed keeps its caret). */
   let keepsFocus = false;
-  function beforePress(event: PointerEvent): void {
+  /** The pointer of the view's last press. */
+  let pointerId = 0;
+  /** The last press was a finger's or a pen's, which the view does not take (`touch: false`). */
+  let byTouch = false;
+  function beforePress(event: MouseEvent): void {
     swallowed = keepsFocus = false;
     // (The marks are where the page has them now, even if the page scrolled this very frame.)
     if (editing()) reproject();
@@ -555,7 +562,25 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       swallowed = !onMark(at);
     }
   }
+  /**
+   * A tap, which comes as the mouse events a browser sends after it (a swipe sends none: it scrolls the page). It draws
+   * nothing and moves nothing, but it is a press: off the marks it closes the note's box, and with Select it picks a mark.
+   */
+  const onTap = (event: MouseEvent): void => {
+    beforePress(event);
+    if (destroyed) return;
+    // (No stroke follows it.)
+    clickOutside = false;
+    if (toolNow() === "select" && !swallowed) {
+      const hit = markAt(last);
+      if (hit) doc.select([hit.id]);
+      else if (!onMark(last)) doc.clearSelection();
+    }
+    setCursor();
+  };
   const onMouseDown = (event: MouseEvent): void => {
+    // (Not beside a mouse that is in the middle of something.)
+    if (byTouch && event.button === 0 && !edit && !stroke) onTap(event);
     if (keepsFocus) event.preventDefault();
   };
   canvas.addEventListener("mousedown", onMouseDown);
@@ -576,11 +601,13 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     doc.setTool(tool);
   };
   // (Registered after the view's own on the same element, so each runs after it. `pointermove`: a release that nobody saw, outside
-  // the window, is found out by the next move, and the view ends its gesture then.)
+  // the window, is found out by the next move, and the view ends its gesture then; see `onMove` too.)
   const after = ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"] as const;
-  const onAfter = (event: Event): void => {
+  const onAfter = (event: PointerEvent): void => {
     settle();
-    if (!destroyed && event.type === "pointerdown") setCursor();
+    if (event.type !== "pointerdown") return;
+    byTouch = event.pointerType === "touch" || event.pointerType === "pen";
+    if (!destroyed) setCursor();
   };
   for (const type of after) canvas.addEventListener(type, onAfter);
 
@@ -588,7 +615,12 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   const onMove = (event: MouseEvent): void => {
     last = { x: event.clientX, y: event.clientY };
     down = event.buttons !== 0;
-    if (edit) return;
+    if (edit) {
+      // The button is up and the release never came, nor a move on the canvas that says so (the view ends the gesture at one): it is
+      // replayed for the view, which keeps the mark where it is now.
+      if (!down) canvas.dispatchEvent(new win.PointerEvent("pointerup", { pointerId, pointerType: "mouse", clientX: last.x, clientY: last.y }));
+      return;
+    }
     if (editing()) route();
     setCursor();
   };

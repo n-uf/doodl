@@ -82,6 +82,37 @@ describe("a note, drawn", () => {
     expect(notes()[0]).not.toHaveProperty("endTarget");
     expect(notes()[0]!.shapes).toMatchObject([{ width: 380, height: 120 }]);
   });
+
+  it("Escape leaves the session after a press that drew nothing; after a line of one move it closes the note's box first", () => {
+    start();
+    const escape = (): void => void page.doc.body.dispatchEvent(new page.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, composed: true }));
+    overlay.startDrawing();
+    page.drag(canvas, [[300, 100]]);
+    expect([overlay.state, notes().length]).toEqual(["drawing", 0]);
+    escape();
+    expect([overlay.state, query("canvas.draw")]).toEqual(["idle", null]);
+    overlay.startDrawing();
+    page.drag(canvas, [[300, 100], [380, 140]]);
+    expect([overlay.state, notes().length]).toEqual(["commenting", 1]);
+    escape();
+    expect([overlay.state, notes().length]).toEqual(["drawing", 1]);
+    escape();
+    expect([overlay.state, query("canvas.draw")]).toEqual(["idle", null]);
+  });
+
+  it("a finger's tap on empty page closes the note's box: the note stays, and the next mark can be drawn", () => {
+    start();
+    drawBox([40, 60], [220, 120]);
+    expect(overlay.state).toBe("commenting");
+    type(query<HTMLTextAreaElement>(".comment textarea")!, "first");
+    const at = { bubbles: true, cancelable: true, composed: true, clientX: 500, clientY: 700 };
+    for (const type of ["pointerdown", "pointerup"]) canvas().dispatchEvent(new page.win.PointerEvent(type, { ...at, pointerId: 5, pointerType: "touch", isPrimary: true }));
+    for (const type of ["mousemove", "mousedown", "mouseup"]) canvas().dispatchEvent(new page.win.MouseEvent(type, at));
+    expect([overlay.state, query(".comment")]).toEqual(["drawing", null]);
+    expect(notes().map(({ comment }) => comment)).toEqual(["first"]);
+    page.drag(canvas, [[300, 100], [350, 130], [400, 160]]);
+    expect([overlay.state, notes().length]).toEqual(["commenting", 2]);
+  });
 });
 
 describe("notes in something closed", () => {
