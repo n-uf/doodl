@@ -1,4 +1,4 @@
-import type { ShapeBehavior, ShapeBehaviorPreset, ShapeBehaviorValue } from "../contracts";
+import type { BaseShape, ShapeBehavior, ShapeBehaviorPreset, ShapeBehaviorValue } from "../contracts";
 
 /** The named behaviors. */
 export const BEHAVIORS: Readonly<Record<ShapeBehaviorPreset, ShapeBehavior>> = {
@@ -16,12 +16,20 @@ export const BEHAVIORS: Readonly<Record<ShapeBehaviorPreset, ShapeBehavior>> = {
   transient: { persisted: false, selectable: true, editable: true, tracked: false, deletable: true, zOrder: 200, styleMode: "normal" },
 };
 
-/** The behavior a shape's `behavior` field means. Not set: `interactive`. */
-export const resolveBehavior: (value: ShapeBehaviorValue | undefined) => ShapeBehavior = () => {
-  throw new Error("v2 stub: implemented in Stage 1");
-};
+/** The behavior a shape's `behavior` field means. Not set, or a name that is none (from a file): `interactive`. */
+export function resolveBehavior(value: ShapeBehaviorValue | undefined): ShapeBehavior {
+  if (typeof value === "object") return value;
+  return BEHAVIORS[value && Object.hasOwn(BEHAVIORS, value) ? value : "interactive"];
+}
 
 /** A preset with some of its fields changed. */
-export const extendBehavior: (base: ShapeBehaviorPreset, changes: Partial<ShapeBehavior>) => ShapeBehavior = () => {
-  throw new Error("v2 stub: implemented in Stage 1");
-};
+export function extendBehavior(base: ShapeBehaviorPreset, changes: Partial<ShapeBehavior>): ShapeBehavior {
+  return { ...BEHAVIORS[base], ...changes };
+}
+
+/** The paint tier of a shape. (Internal.) */
+export const tierOf = (shape: BaseShape): number => resolveBehavior(shape.behavior).zOrder;
+
+/** A new list in paint order: by tier, and inside a tier as they were. (Internal.) */
+export const sortByTier = <TShape extends BaseShape>(shapes: readonly TShape[]): TShape[] =>
+  [...shapes].sort((a, b) => tierOf(a) - tierOf(b));
