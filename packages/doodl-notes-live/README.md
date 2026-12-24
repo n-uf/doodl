@@ -37,6 +37,9 @@ Put these in the `<head>` of your page, in this order:
 
 Reload the page. The notes bar has a **Live** button now.
 
+Use the whole address of the file, as here, also with another CDN. Live loads a second file from beside it. On jsDelivr the
+short address, `https://cdn.jsdelivr.net/npm/@n-uf/doodl-notes-live`, does not lead to this script, and no button appears.
+
 These addresses always give the newest release. To stay on one, put the same version after both names, as in
 `@n-uf/doodl-notes@YY.M.R/dist/doodl-notes.js`.
 

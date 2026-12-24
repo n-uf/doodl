@@ -356,10 +356,10 @@ const unpkg = await serve((path) => {
   if (!version || !file) return { redirect: `/@n-uf/${name}@${manifest.version}${file ?? manifest.unpkg.slice(1)}` };
   return join(installed, name, normalize(file));
 });
-/** jsDelivr: the file at once, whatever the address leaves out. */
+/** jsDelivr: the file at once, whatever the address leaves out: the one `jsdelivr` names, or else `main`. */
 const jsdelivr = await serve((path) => {
   const [, name, file] = /^\/npm\/@n-uf\/([\w-]+)(?:@[\w.]+)?(\/.+)?$/.exec(path) ?? [];
-  return name && join(installed, name, normalize(file ?? manifestOf(name).jsdelivr));
+  return name && join(installed, name, normalize(file ?? manifestOf(name).jsdelivr ?? manifestOf(name).main));
 });
 const tags = {};
 const site = await serve((path) => (tags[path] ? { html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Site</title>${tags[path]}</head><body style="min-height:1600px"><h1>Pricing</h1><p>Teams ship faster with notes on the page.</p></body></html>` } : undefined));
@@ -371,6 +371,7 @@ tags["/unpkg-bare"] = `<script src="${unpkg.url}/@n-uf/doodl-notes"></script><sc
 tags["/unpkg"] = `<script src="${unpkg.url}/@n-uf/doodl-notes/dist/doodl-notes.js"></script><script type="module" src="${unpkg.url}/@n-uf/doodl-notes-live/dist/doodl-notes-live.js" ${own}></script><script defer src="${unpkg.url}/@n-uf/doodl-notes/dist/doodl-notes-anywhere.js"></script>`;
 tags["/jsdelivr"] = `<script src="${jsdelivr.url}/npm/@n-uf/doodl-notes/dist/doodl-notes.js"></script><script type="module" src="${jsdelivr.url}/npm/@n-uf/doodl-notes-live/dist/doodl-notes-live.js" ${own}></script>`;
 tags["/jsdelivr-bare"] = `<script src="${jsdelivr.url}/npm/@n-uf/doodl-notes"></script>`;
+tags["/jsdelivr-bare-live"] = `<script src="${jsdelivr.url}/npm/@n-uf/doodl-notes"></script><script type="module" src="${jsdelivr.url}/npm/@n-uf/doodl-notes-live" ${own}></script>`;
 
 for (const engine of engines) {
   await checkPage(`script tag, ${engine}: the bare unpkg address, a note, and its share link`, async () => {
@@ -400,6 +401,16 @@ await checkPage("script tag: Use on another site copies the script from the CDN"
   await page.getByRole("button", { name: "Copy script" }).click();
   await page.getByRole("button", { name: "Copied" }).waitFor();
   must((await page.evaluate(() => navigator.clipboard.readText())) === readFileSync(join(installed, "doodl-notes/dist/doodl-notes.js"), "utf8"), "another text than the file");
+  await close();
+});
+// jsDelivr does not redirect, so a script at the bare address would look for the room file one folder too high, and a session
+// would fail at its start. So that address is not the script's, as the README says: no button, rather than one that fails.
+await checkPage("Live, bare jsDelivr address: adds no button, and leaves the notes alone", async () => {
+  const { page, errors, asked, close } = await openPage(`${site.url}/jsdelivr-bare-live`);
+  await dock(page);
+  must(asked.includes(`${jsdelivr.url}/npm/@n-uf/doodl-notes-live`), "the address was not asked for");
+  must((await page.getByRole("button", { name: /together, live/ }).count()) === 0, "there is a Live button");
+  must(errors.length === 0, errors.join("\n"));
   await close();
 });
 /** The room files a page asked for. */
