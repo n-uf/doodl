@@ -106,7 +106,8 @@ export const COLLISION_ALLOWLIST = [
  * (2026-12-07). For the engine swap (stage 6b: createDoodl runs on the document)
  * the owner set it to 44.5 kB (2026-12-07, "Clean up, then 44.5 kB"), and to
  * 45.5 kB on 2026-12-12, for the faster redraw, pickable parts, the touch marker
- * and the frame grab: a ceiling, not a target.
+ * and the frame grab. On 2026-12-23 the owner set it to 46.5 kB, and the one of
+ * createCoreDoodl to 38.2 kB, for the tools' own cursors: a ceiling, not a target.
  */
 const CORE_SIZE_BUDGETS = [
   {
@@ -117,13 +118,13 @@ const CORE_SIZE_BUDGETS = [
   {
     label: "createDoodl",
     names: ["createDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 45_500,
+    maxGzipBytes: 46_500,
   },
   // Without parts: what the parts and the reader of saved drawings weigh is left out (2 % of room)
   {
     label: "createCoreDoodl",
     names: ["createCoreDoodl", "registerBuiltinShapes"],
-    maxGzipBytes: 37_400,
+    maxGzipBytes: 38_200,
   },
 ];
 
