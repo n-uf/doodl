@@ -422,18 +422,20 @@ for (const side of ["left", "right"] as const) {
     });
 
     it("has its top from the idle bar's length, not from the adding bar's: started minimized, and resized while adding", async () => {
-      // Folded from the start, then adding: the adding bar hangs where the idle one will.
+      // Folded from the start, then adding before the idle bar was ever seen: the adding bar's length is not kept.
       const folded = await open({ position: side, stored: { min: true } });
       await folded.page.keyboard.press("Alt+Shift+D");
       await folded.page.waitForFunction(() => (window as W).overlay!.state === "drawing");
       await settled(folded.page);
-      const top = (await read(folded.page)).y;
       await END_ADDING(folded.page);
       await settled(folded.page);
       await folded.page.locator(".dock .strip").click();
       await settled(folded.page);
       await inTheMiddle(folded.page, side);
-      near((await read(folded.page)).y, top, 0.5, "the top");
+      const top = (await read(folded.page)).y;
+      await START_ADDING(folded.page);
+      await settled(folded.page);
+      near((await read(folded.page)).y, top, 0.5, "the adding bar hangs from the idle one's top");
       expect(folded.errors).toEqual([]);
       // The window's width changes while adding: centred again, for the idle bar.
       const { page, errors } = await open({ position: side });

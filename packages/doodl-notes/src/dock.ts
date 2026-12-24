@@ -78,6 +78,8 @@ const TURN_OUT = 200;
 const TURN_TRAVEL = 40;
 /** Narrower than this (px) the bar lies flat: the panels need the room beside it. */
 const UP_MIN_WIDTH = 460;
+/** The length (px) of the idle bar standing, with no add-on's button. */
+const IDLE_LENGTH = 346;
 
 export type AddTool = "select" | "highlight" | "rect" | "ellipse" | "freehand";
 
@@ -378,6 +380,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
    * the bar back.
    */
   let hung: number | undefined;
+  /** The length of the idle bar standing, as last seen (0: not seen): the top is taken from it, never from the adding bar's. */
+  let long = 0;
 
   // ── Where the bar is ──
   const { stack, home } = place;
@@ -385,12 +389,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   /** The bar's size as last seen: a hidden bar (the import panel stands in its place) has none to measure. */
   const size = { width: 300, height: 44 };
   const measure = (): void => {
-    if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
+    // (The height to the fraction: a bar placed from its lower end keeps its top exactly, at any zoom.)
+    if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.getBoundingClientRect().height];
   };
-  /** The same form at the same place, to a pixel. */
-  const samePlace = (a: DockSpot, b: DockSpot): boolean => a.up === b.up && a.corner === b.corner && Math.abs(a.dx - b.dx) < 1 && Math.abs(a.dy - b.dy) < 1;
   // (A place the person chose has no `mid`: a bar put in the bottom corner of a side start is not the start place.)
-  const isHome = (s: DockSpot): boolean => s.mid === home.mid && samePlace(s, home);
+  const isHome = (s: DockSpot): boolean => s.up === home.up && s.mid === home.mid && s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
   /** The bar stands up now (the person's choice, and it fits the window as it is now: see `standsUp`). */
   let upright = false;
   /**
@@ -436,20 +439,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       dy: isTop ? top : height - top - size.height,
     };
   };
-  /** The length of the idle bar standing, whatever is shown now: measured on a copy that is never painted. */
-  const idleLength = (): number => {
-    const copy = bar.cloneNode(true) as HTMLElement;
-    copy.hidden = false;
-    copy.classList.add("up");
-    copy.classList.remove("min");
-    // (The bar's parts are the grip, the idle buttons, the tools, the add-ons' buttons and the strip's button: the third
-    // and the last are not the idle bar's.)
-    [...copy.children].forEach((part, at) => ((part as HTMLElement).hidden = at === 2 || at === 4));
-    bar.after(copy);
-    const length = copy.offsetHeight;
-    copy.remove();
-    return length;
-  };
   /** Put the bar, and the column of panels that goes with it, at `spot`. */
   function apply(): void {
     // (The spot is the person's; what is drawn is kept on the screen, so a window that is small for a while does not move it for good.)
@@ -461,10 +450,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // A side start: the standing bar is placed by its top (`hung`), and moves up by what is missing while a longer bar
     // does not fit below it. Its strip is in the middle of the height where the idle bar can stand, and else where the
     // flat bar is.
-    const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH && idleLength() + 2 * SCREEN_MARGIN <= height));
+    // (Until the idle bar has been seen standing, as after a start minimized, it is taken to be as long as with no
+    // add-on's button.)
+    const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH && (long || IDLE_LENGTH) + 2 * SCREEN_MARGIN <= height));
     let y = (height - size.height) >> 1;
     if (mid && upright) {
-      if (framed) hung ??= (height - idleLength()) >> 1;
+      if (!addingNow) long = size.height;
+      if (framed && long) hung ??= (height - long) >> 1;
       y = hung ?? y;
     }
     const dy = mid ? height - y - size.height : shown.dy;
@@ -474,9 +466,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     const rise = `max(${px(dy)}, env(safe-area-inset-${top ? "top" : "bottom"}, 0px) + 8px)`;
     /** This far from the two edges of the corner, and free of the other two. */
     const from = (dy: string, dx: number) => ({ top: top ? dy : "auto", bottom: top ? "auto" : dy, left: left ? px(dx) : "auto", right: left ? "auto" : px(dx) });
-    // (A side start's bar by its top, so that not a fraction of a pixel moves at that end; its panels as for the corner.
-    // The top is where `rise` puts the lower end: at `y`, and higher while the bar would pass the margin or the inset.)
-    Object.assign(bar.style, from(rise, shown.dx), mid && { top: `calc(100% - ${rise} - ${px(size.height)})`, bottom: "auto" });
+    // (A side start's bar too: its height is measured to the fraction, so its top is at `y`; a longer bar than fits below
+    // is held up by the margin and the inset that `rise` keeps.)
+    Object.assign(bar.style, from(rise, shown.dx));
     Object.assign(stack.style, { flexDirection: top ? "column" : "column-reverse", alignItems: left ? "flex-start" : "flex-end" });
     // (The side a standing bar is on: its arrow points to the middle of the page, where the menu opens.)
     bar.dataset.side = left ? "left" : "right";
@@ -563,14 +555,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     glide(from);
   };
   const reset = (): void => {
-    const from = bar.getBoundingClientRect();
     hung = undefined;
-    settle(from, undefined);
+    settle(bar.getBoundingClientRect(), undefined);
   };
   let started: DockSpot = spot;
   let origin: DOMRect;
-  /** Where the bar is drawn as a drag starts, and in which form. */
-  let was: DockSpot;
   /** Where the pointer holds the bar (from its top-left): a bar that turns mid-drag is picked up by its grip. */
   let held: { x: number; y: number } | undefined;
   /** Stand the bar up (`want`) or lay it flat while it is dragged. True when its form changed (it may not, when the window has no room to stand it up: the person's choice is kept). */
@@ -592,7 +581,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       grown();
       started = spot;
       origin = bar.getBoundingClientRect();
-      was = { ...spotAt(origin.left, origin.top), up: upright || undefined };
       held = undefined;
     },
     move(dx, dy, pointer) {
@@ -649,7 +637,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // It is put down as it is drawn: a bar that lies for want of room is not stored as one that stands.
       const next = kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy, up: upright || undefined });
       // A drop that leaves it where it was (a nudge that snaps back) leaves its place as it was: the start stays the start.
-      settle(dropped, samePlace(next, was) ? started : next);
+      const was = spotAt(origin.left, origin.top);
+      settle(dropped, next.corner === was.corner && Math.abs(next.dx - was.dx) + Math.abs(next.dy - was.dy) < 1 ? started : next);
     },
     cancel() {
       spot = started;
@@ -684,10 +673,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // (And the add-ons' buttons go to a second row, if they do, only at that size.)
       bar.style.overflow = "hidden";
       bar.style.flexWrap = "nowrap";
-      const made = (running = bar.animate([before, after], { duration: 200, easing: "ease-out" }));
+      running = bar.animate([before, after], { duration: 200, easing: "ease-out" });
       // The bar's size is read once it has grown (while it grows, it is the animation's). Also when the browser cancels
       // the growth; an animation that was ended or replaced here says nothing.
-      made.onfinish = made.oncancel = () => running === made && grown();
+      running.onfinish = running.oncancel = ({ target }) => target === running && grown();
     }
   };
 
