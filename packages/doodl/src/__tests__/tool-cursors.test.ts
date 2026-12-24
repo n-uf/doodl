@@ -72,6 +72,10 @@ describe("the cursor of each tool", () => {
     }
   });
 
+  it("a word that names no colour, and `none`, are taken as they are: the shape is left empty", () => {
+    for (const word of ["none", "blurple"]) expect(ink(getToolCursor("rect", word))).toBe(word);
+  });
+
   it("without a colour has the tool's own, or blue", () => {
     expect(ink(getToolCursor("text-highlight"))).toBe("#FFEB3B");
     expect(ink(getToolCursor("text-unhighlight"))).toBe("#ff6b6b");
