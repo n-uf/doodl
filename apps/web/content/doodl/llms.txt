@@ -1,14 +1,16 @@
 # doodl
 
-> doodl is a React annotation library with a vanilla TypeScript core. It draws rectangles, ellipses, polygons, freehand lines and text on a canvas, and highlights text on PDF pages (through react-pdf and PDF.js) and on plain HTML. Marks are saved as JSON; doodl does not write them into the PDF file. It is source-available under PolyForm Perimeter 1.0.1 (not open source), and its API and JSON format are not final: versions are dates (YY.M.R), so pin an exact version. Current version: 26.12.1. Packages: @n-uf/doodl, @n-uf/doodl-react, @n-uf/doodl-react-pdf, @n-uf/doodl-go.
+> doodl is a React annotation library with a vanilla TypeScript core. It draws rectangles, ellipses, polygons, lines, arrows, freehand strokes and text on a canvas, on PDF pages (with react-pdf 11.1.0 and pdfjs-dist 6.5.438) and on images, and highlights, underlines or strikes out text on PDF pages and on plain HTML. Marks are saved as JSON, and a drawing exports as SVG or PNG; doodl does not write marks into the PDF file. It is source-available under PolyForm Perimeter 1.0.1 (not open source), and its API and JSON format are not final: versions are dates (YY.M.R), so pin an exact version. Current version: 27.1.0, a new API; code written for 26.x has to be changed, saved drawings open. Packages: @n-uf/doodl, @n-uf/doodl-react, @n-uf/doodl-react-pdf, @n-uf/doodl-go.
 
 ## Docs
 
-- [doodl documentation](https://doodl.n-uf.com/docs): quickstart in three steps, the four packages, versions and stability.
-- [React PDF highlight text](https://doodl.n-uf.com/docs/react-pdf-highlight-text): highlight selected text in a PDF or on an HTML page, read the covered words back, erase, save as JSON.
-- [Annotate a PDF in React](https://doodl.n-uf.com/docs/react-pdf-annotation): shapes and highlights over PDF pages, tool and style props, load and save per-page JSON.
-- [React drawing canvas](https://doodl.n-uf.com/docs/react-drawing-canvas): the Doodl component, tools, undo and redo, and a dated comparison with react-sketch-canvas and react-canvas-draw.
-- [Save a canvas drawing as JSON](https://doodl.n-uf.com/docs/drawing-json-format): the DrawingState document field by field, serializeState, deserializeState and a round trip.
+- [doodl documentation](https://doodl.n-uf.com/docs): quickstart in three steps, the four packages, bundle sizes, versions and stability.
+- [Upgrade doodl from 26.x to 27.1.0](https://doodl.n-uf.com/docs/upgrade-from-26): old and new names for each package, what compiles but behaves differently, saved files, before and after code.
+- [React PDF highlight text](https://doodl.n-uf.com/docs/react-pdf-highlight-text): highlight, underline or strike out selected text in a PDF or on an HTML page, read the words back, find, erase, save as JSON.
+- [Annotate a PDF in React](https://doodl.n-uf.com/docs/react-pdf-annotation): usePdfAnnotations and PdfAnnotationViewer, tools, a toolbar, undo per page, load and save.
+- [React drawing canvas](https://doodl.n-uf.com/docs/react-drawing-canvas): the DoodlCanvas component, tools, undo and redo, export as SVG or PNG, the core in parts, and a dated comparison with react-sketch-canvas and react-canvas-draw.
+- [React image annotation](https://doodl.n-uf.com/docs/react-image-annotation): the ImageAnnotation component, coordinate spaces, saving with toImageDocument, and boxes for COCO, Pascal VOC, YOLO and W3C.
+- [Save a canvas drawing as JSON](https://doodl.n-uf.com/docs/drawing-json-format): the doodl.state document (version 2) field by field, serializeState, parseState and a round trip.
 
 ## Compare
 

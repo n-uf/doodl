@@ -11,6 +11,8 @@ Version 2: a new engine and a new API. Code written for 26.x has to be changed; 
 - Change: with a finger the text tools work only if you ask for it: `bindTextLayer(view, layer, { touch: true })`. Then one finger marks and erases, and two scroll and zoom. Without it a finger scrolls the page. A mouse and a pen always mark.
 - Change: `doc.effects.pingBounds(bounds, pageId)` plays an animation on a place that is no shape, a search hit for instance.
 - Change: `text-highlight` is `text-markup`, of the kind highlight, underline, strikeout or squiggly. It is drawn as a crisp box; the wavy marker is `organicMarker()`.
+- Change: `doc.setStyle(style)` replaces the whole `ShapeStyle`. In 26.x it took a partial style and merged it, and since every field is optional such a call still compiles: `setStyle({ stroke: "red" })` now drops the fill and the stroke width. Write `doc.setStyle({ ...doc.getSnapshot().style, stroke: "red" })`. `setTextStyle` still merges.
+- Change: area marks (`rect`, `ellipse`, `polygon`, `freehand`) no longer get the words under them in `text` when there is a text layer. Ask for the words with `extractTextInShape` or `extractTextInBounds` from `@n-uf/doodl/text-layer`.
 - Change: a text with `maxWidth` wraps its words. It was squeezed into one line.
 - Change: `rotation` is in radians and counts everywhere: in hit tests, bounds, resizing and the handles. It was in degrees, and only drawn.
 - Change: the `region` shape is gone. Make a shape of your own with `defineShape`; `parseState` hands you the saved ones to convert.

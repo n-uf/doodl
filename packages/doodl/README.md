@@ -202,9 +202,17 @@ and is no undo step. `{ recordHistory: false }` says so for any other change.
 
 ## Touch and pen
 
-A finger or a pen draws like the mouse (the primary pointer only). The view sets `touch-action` on the canvas: with a
-drawing tool one finger draws and two zoom; with Select, or a read-only view, the page scrolls under a finger unless it
-lands on something it can drag. The view option `touch: false` turns touch and pen off on the canvas:
+A finger or a pen draws like the mouse (the primary pointer only). The view sets `touch-action` on the canvas, and
+`bindTextLayer` sets it on the text layer:
+
+| Active | `touch-action` | A finger |
+| --- | --- | --- |
+| A drawing tool | `pinch-zoom` | One draws, two zoom |
+| Select | `pan-x pan-y pinch-zoom` | Scrolls and zooms the page; a drag that starts on a selected shape or a handle moves or resizes it |
+| `readOnly` | `pan-x pan-y pinch-zoom` | Scrolls and zooms the page |
+| A text tool (`bindTextLayer`) | `pinch-zoom` with `{ touch: true }`, otherwise not set | With `{ touch: true }` one marks and erases, two scroll and zoom; otherwise it scrolls the page |
+
+The view option `touch: false` turns touch and pen off on the canvas, and leaves its `touch-action` alone:
 
 ```ts
 mountView(doc, canvas, { touch: false });

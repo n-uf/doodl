@@ -20,7 +20,7 @@ export function serializeJsonLd(data: unknown): string {
 
 /**
  * FAQ text for JSON-LD with `&`, `<` and `>` written as entities. Google reads an Answer's text as HTML, so a component name
- * such as `<Doodl />` left raw would be taken for a tag and dropped ("mount , and call exportJSON()"); escaped, it
+ * such as `<DoodlCanvas />` left raw would be taken for a tag and dropped ("mount , and call exportJSON()"); escaped, it
  * stays the words the page shows.
  */
 export function faqText(text: string): string {

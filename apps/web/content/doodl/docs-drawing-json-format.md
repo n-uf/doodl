@@ -2,205 +2,291 @@
 
 - url: `/docs/drawing-json-format`
 - main keyword: save canvas drawing as json (also: export canvas json, canvas to json is not targeted: wrong job)
-- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-23), FAQPage
+- jsonld: BreadcrumbList, TechArticle (`dateModified` 2026-12-24), FAQPage
 - title: Save a canvas drawing as JSON with doodl [40]
-- description: How doodl saves a canvas drawing as JSON: the DrawingState document field by field, serializeState and deserializeState, and a round trip. [138]
+- description: How doodl saves a canvas drawing as JSON: the saved document field by field, serializeState and parseState, a round trip, and files from 26.x. [142]
 - h1: Save a canvas drawing as JSON with doodl
 
 > Demo slot: a round-trip widget. Left, the studio canvas; right, a textarea with the live JSON from `exportJSON()`. Edit the textarea, press "Import", the canvas updates. A visible "format not final" notice sits next to it.
 
 ## Intro
 
-This page is for version 26.12.1. Version 27.1.0 has a new API; see the changelog of each package until this page is updated.
-
-To save a canvas drawing as JSON with doodl, turn the shapes into a string with `serializeState` and store it. `setState(deserializeState(json))` checks the string and puts the shapes back. For a quick look at the document, `exportJSON()` on the instance returns it too. It's a `DrawingState`: a format name, a `version` number, a `shapeVersion`, a list of shapes and optional metadata. The API is not final and a release can change the format, but every release opens files saved by earlier ones and refuses files saved by a newer one.
+To save a canvas drawing as JSON with doodl, call `exportJSON()` on the `<DoodlCanvas />` ref and store the string. `importJSON(json)` checks it and puts the shapes back. Without React, `serializeState(doc)` and `parseState(json, schema)` from `@n-uf/doodl/state` do the same. The document has a format name, a version number and a list of pages, each with its shapes. Version 27.1.0 writes version 2 of the format and reads version 1, which 26.x wrote.
 
 ## Key takeaways
 
-- A drawing is `{ format, version, shapeVersion, shapes, metadata }`. The format is `"doodl.state"`, and the current `version` is `1` (`DRAWING_STATE_VERSION`).
-- Save with `serializeState` and load with `deserializeState` plus `setState`. `deserializeState` throws a `StateError` on bad JSON, a bad structure or a file made by a newer doodl.
-- PDF marks use a second document, `{ version: 1, pages: [{ pageNumber, shapes }] }`, from `usePdfAnnotations`.
-- Older files are converted when they are read. A file from a newer release is refused. Pin an exact version all the same.
+- A drawing is `{ format, version, pages, metadata }`. The format is `"doodl.state"`, the current `version` is `2` (`STATE_VERSION`), and each page is `{ id, size, shapes }`.
+- In React, save with `ref.current.exportJSON()` and load with `ref.current.importJSON(json)`.
+- With the core, save with `JSON.stringify(serializeState(doc))` and load with `parseState(json, schema)`, which throws for what is no saved drawing.
+- PDF annotations use the same format, with one page for each PDF page: `"1"`, `"2"` and so on.
+- 27.1.0 opens files of 26.x. 26.x does not open files of 27.1.0, so keep the old files until everyone has upgraded.
 
 ## What the document looks like
 
-This is an export from `@n-uf/doodl` 26.12.0: a rectangle, a freehand line and a text highlight. The first three fields are the envelope that 26.12.0 writes; files from earlier releases have no `format` or `shapeVersion` and are read as `doodl.state` version 1. Ids and timestamps vary.
+This is what 27.1.0 saves for a rectangle, a freehand line, an arrow and a text highlight. Ids vary, and the order of the fields can too.
 
 ```json
 {
   "format": "doodl.state",
-  "version": 1,
-  "shapeVersion": 1,
-  "shapes": [
+  "version": 2,
+  "pages": [
     {
-      "id": "shape-1796379073331-t87ujh",
-      "type": "rect",
-      "x": 40,
-      "y": 60,
-      "width": 200,
-      "height": 80,
-      "style": { "stroke": "#e11d48", "strokeWidth": 2 }
-    },
-    {
-      "id": "shape-1796379073331-0hqxm1",
-      "type": "freehand",
-      "points": [{ "x": 10, "y": 10 }, { "x": 30, "y": 25 }, { "x": 55, "y": 18 }],
-      "closed": false,
-      "style": {
-        "fill": "#3B82F6",
-        "fillOpacity": 0.3,
-        "stroke": "#3B82F6",
-        "strokeWidth": 2,
-        "strokeOpacity": 1,
-        "blendMode": "normal"
-      }
-    },
-    {
-      "id": "shape-1796379073331-e1yyr7",
-      "type": "text-highlight",
-      "rects": [{ "x": 72, "y": 120, "width": 96, "height": 14 }],
-      "text": "SOFTWARE DEVELOPMENT",
-      "style": {
-        "fill": "#FFEB3B",
-        "fillOpacity": 0.4,
-        "stroke": "none",
-        "strokeWidth": 0,
-        "blendMode": "multiply"
-      }
+      "id": "main",
+      "size": { "width": 800, "height": 500 },
+      "shapes": [
+        {
+          "id": "0my1qb6q90000m2euz77b",
+          "type": "rect",
+          "x": 40,
+          "y": 60,
+          "width": 200,
+          "height": 80,
+          "style": { "stroke": "#e11d48", "strokeWidth": 2 }
+        },
+        {
+          "id": "0my1qb6q90001zhmppxr8",
+          "type": "freehand",
+          "points": [{ "x": 10, "y": 10 }, { "x": 30, "y": 25 }, { "x": 55, "y": 18 }],
+          "closed": false,
+          "style": {
+            "fill": "#3B82F6",
+            "fillOpacity": 0.3,
+            "stroke": "#3B82F6",
+            "strokeWidth": 2,
+            "strokeOpacity": 1,
+            "blendMode": "normal"
+          }
+        },
+        {
+          "id": "0my1qb6q90002nzkl1q4j",
+          "type": "line",
+          "start": { "x": 260, "y": 180 },
+          "end": { "x": 180, "y": 130 },
+          "endHead": "arrow",
+          "style": { "stroke": "#e11d48", "strokeWidth": 2 }
+        },
+        {
+          "id": "0my1qb6q90003h5hwv064",
+          "type": "text-markup",
+          "kind": "highlight",
+          "rects": [{ "x": 72, "y": 120, "width": 96, "height": 14 }],
+          "text": "SOFTWARE DEVELOPMENT",
+          "style": {
+            "fill": "#FFEB3B",
+            "fillOpacity": 0.3,
+            "stroke": "none",
+            "strokeWidth": 0,
+            "blendMode": "multiply"
+          }
+        }
+      ]
     }
   ],
-  "metadata": {
-    "createdAt": "2026-12-04T10:11:13.331Z",
-    "modifiedAt": "2026-12-04T10:11:13.335Z",
-    "source": "docs-example"
-  }
+  "metadata": { "source": "docs-example" }
 }
 ```
 
 Top level:
 
 - `format`: the name of the format, `"doodl.state"`.
-- `version`: the format version, a number. `1` today.
-- `shapeVersion`: the version of the stored shape fields. `1` today. Together with `version` it decides whether a release can read the file.
-- `shapes`: the drawing, in z-order. Temporary shapes (a backdrop, a search hit) are left out.
-- `metadata` (optional): `createdAt` and `modifiedAt` as ISO 8601 strings, plus `source`, `pageIndex` and `custom`, which are yours to use.
+- `version`: the format version, a number. `2` today.
+- `pages`: the pages in order. A `<DoodlCanvas />` has one, `"main"`. `size` is there when the page has one, and `shapes` is in paint order, the lowest first. Shapes whose behavior is not persisted, a backdrop for instance, are left out.
+- `metadata` (optional): your own data. `serializeState(doc, { metadata })` writes it. `exportJSON()` writes none.
 
-Every shape has `id`, `type` and `style`. It may also have `text` (the words a mark covers) and `behavior`. The rest depends on the type:
+Every shape has `id`, `type` and `style`. It may also have `behavior`, `text`, `groupId`, `locked`, `hidden` and `meta`, an object for your own data that is kept through a save. The rest depends on the type:
 
 | `type` | Fields |
 |---|---|
 | `rect` | `x`, `y`, `width`, `height`, optional `rotation` |
 | `ellipse` | `cx`, `cy`, `rx`, `ry`, optional `rotation` |
+| `line` | `start`, `end`, optional `control` (the bend), `startHead` and `endHead` (`"none"` or `"arrow"`) |
 | `polygon` | `points` (vertices, closed automatically) |
-| `freehand` | `points`, `closed`, optional `pathMode` (`"smooth"` or `"linear"`) |
-| `text` | `text`, `x`, `y`, `fontSize`, `fontFamily`, optional weight, style, alignment, `maxWidth`, `rotation` |
-| `text-highlight` | `rects` (one per line), `text`, optional `anchor` with character offsets |
+| `freehand` | `points`, `closed`, optional `pathMode` (`"smooth"` or `"linear"`) and `pressures` (one per point, from a pen) |
+| `text` | `text`, `x`, `y`, `fontSize`, `fontFamily`, optional weight, style, alignment, baseline, `maxWidth`, `lineHeight`, `rotation` and `box` |
+| `text-markup` | `kind` (`"highlight"`, `"underline"`, `"strikeout"`, `"squiggly"`), `rects` (one per line), `text`, optional `anchor` with character offsets |
 
-`style` holds `fill`, `fillOpacity`, `stroke`, `strokeWidth`, `strokeOpacity`, `strokeDash`, `blendMode` and a few more, all optional. Coordinates are canvas pixels for a canvas drawing. On PDF pages they are the page's native units (PDF points), which keeps them independent of zoom.
+`rotation` is in radians, clockwise on screen. `style` holds `fill`, `fillOpacity`, `stroke`, `strokeWidth`, `strokeOpacity`, `strokeDash`, `blendMode` and more, all optional. Coordinates are page units: CSS pixels for a canvas at scale 1, PDF points on a PDF page, and a space of its own on [an image](/docs/react-image-annotation). They don't change with zoom.
 
 ## Save and load in code
 
-```ts
-import { createDoodl, createFromShapes, deserializeState, serializeState, StateError } from "@n-uf/doodl";
+In React the ref does both:
 
-const canvas = document.querySelector<HTMLCanvasElement>("#board")!;
-const doodl = createDoodl(canvas);
+```tsx
+import { useRef } from "react";
+import { DoodlCanvas, type DoodlCanvasRef } from "@n-uf/doodl-react";
 
-// Save: only the shapes you want kept
-const json = serializeState(createFromShapes(doodl.getShapes(), "my-app"));
-localStorage.setItem("drawing", json);
+export function SavedBoard() {
+  const drawing = useRef<DoodlCanvasRef>(null);
 
-// Load: validate first, then apply
-try {
-  doodl.setState(deserializeState(localStorage.getItem("drawing") ?? ""));
-} catch (error) {
-  if (error instanceof StateError) console.warn(error.message);
+  const save = () => localStorage.setItem("drawing", drawing.current?.exportJSON() ?? "");
+
+  const load = () => {
+    try {
+      const result = drawing.current?.importJSON(localStorage.getItem("drawing") ?? "");
+      if (result?.dropped) console.warn(`${result.dropped} shapes were not valid`);
+    } catch (error) {
+      console.warn("Not a drawing this version reads", error);
+    }
+  };
+
+  return (
+    <>
+      <button onClick={save}>Save</button>
+      <button onClick={load}>Load</button>
+      <DoodlCanvas ref={drawing} width={800} height={500} initialTool="freehand" />
+    </>
+  );
 }
 ```
 
-In React, skip `createDoodl`. The `<Doodl />` ref has `shapes` (all current shapes) and `setShapes()` from the first render, so save and load look like this:
+`importJSON` returns `{ version, dropped }`: the version the file had, and how many shapes were left out because they were not valid. When it throws, the drawing on the canvas stays as it was. After a load, undo begins anew. `importJSON` calls `onShapesChange` too, so if you save in that handler, set a flag while you load.
 
-```tsx
-// ref is the <Doodl /> ref
-const json = serializeState(createFromShapes(ref.current?.shapes ?? [], "my-app"));
-ref.current?.setShapes(deserializeState(json).shapes);
+Without React, `serializeState` gives an object, and you make the string:
+
+```ts
+import { createDoodl, selectTool } from "@n-uf/doodl";
+import { createHistory } from "@n-uf/doodl/history";
+import { standardShapes, standardTools } from "@n-uf/doodl/shapes";
+import { parseState, serializeState } from "@n-uf/doodl/state";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#board")!;
+const size = { width: 800, height: 500 };
+const { doc, view } = createDoodl(canvas, {
+  shapes: standardShapes,
+  tools: [selectTool(), ...standardTools],
+  tool: "freehand",
+  history: createHistory(),
+});
+doc.setPage("main", size); // the page, which shapes stay inside
+view.resize(size); // the canvas
+
+export function save(): void {
+  localStorage.setItem("drawing", JSON.stringify(serializeState(doc)));
+}
+
+export function load(): void {
+  const json = localStorage.getItem("drawing");
+  if (!json) return;
+  try {
+    // check first, then put the shapes in the place of what is there
+    const { state, dropped } = parseState(json, doc.schema);
+    doc.transact(
+      "Load",
+      (tx) => {
+        for (const { id } of doc.getPageSnapshot("main")) tx.remove(id);
+        for (const page of state.pages) for (const shape of page.shapes) tx.add("main", shape);
+      },
+      { origin: "sync" },
+    );
+    doc.clearHistory();
+    if (dropped.length) console.warn(`${dropped.length} shapes were not valid`);
+  } catch (error) {
+    console.warn("Not a drawing this version reads", error);
+  }
+}
+
+load(); // begin with what is stored
+// then save after every change; a drag is one, on release, and a load is none to save
+doc.on("change", ({ origin }) => {
+  if (origin !== "sync") save();
+});
 ```
 
-`ref.current.doodl` is the instance itself, and it is there from the parent's first `useEffect`.
+A transaction with the origin `"sync"` brings the drawing to what your own store says. It is no step of undo, but it does fire `change`, which is why the save handler looks at the origin. `clearHistory()` then drops the older steps: an undo would bring back shapes of the drawing before.
 
-`exportJSON()` is handy for looking at the document. Like `getShapes()`, it writes only the persisted shapes, not the temporary ones. It differs from `serializeState` in one way: `serializeState` refreshes `metadata.modifiedAt` and keeps `createdAt` if the state has one, while `exportJSON()` stamps both with the current time.
+Give `parseState` the schema of your document: a shape of a type the schema doesn't have is not valid there. Shapes passed as `initialShapes` or added in a transaction are taken as given, so run a stored file through `parseState` before you use its shapes.
 
 ## Round trip: export, edit, import
 
-Because the document is plain JSON you can change it between export and import. This recolours every shape:
+Because the document is plain JSON you can change it between export and import. This gives every shape a blue stroke:
 
 ```ts
-const state = deserializeState(json);
-state.shapes = state.shapes.map((shape) => ({
-  ...shape,
-  style: { ...shape.style, stroke: "#2563eb" },
-}));
-doodl.setState(state);
+import { annotationSchema, type DoodlCanvasRef } from "@n-uf/doodl-react";
+import { parseState } from "@n-uf/doodl/state";
+
+export function makeBlue(drawing: DoodlCanvasRef): void {
+  const { state } = parseState(drawing.exportJSON(), annotationSchema);
+  const pages = state.pages.map((page) => ({
+    ...page,
+    shapes: page.shapes.map((shape) => ({
+      ...shape,
+      style: { ...shape.style, stroke: "#2563eb" },
+    })),
+  }));
+  drawing.importJSON(JSON.stringify({ ...state, pages }));
+}
 ```
 
-`setState` replaces the persisted shapes on the canvas; temporary shapes stay. Two details from the 26.12.0 changelog:
-
-- A load is not an undo step. Undo takes back only its own step and leaves what the host changed with `setState`, `setShapes` or `importJSON` in place. Call `clearHistory()` if a loaded file should be the starting point.
-- Loading never applies the bounds policy: shapes that stick out of the canvas load exactly as saved, so a smaller canvas does not shift them. `setShapes` still applies the policy (`boundsPolicy` is `"constrain"` by default), and so do drawing and editing.
+If the user should be able to undo the change, don't go through JSON: change the shapes in one [`doc.transact`](/docs/react-drawing-canvas).
 
 ## Marks on PDF pages
 
-`usePdfAnnotations` from `@n-uf/doodl-react-pdf/hooks` exports a different wrapper: shapes grouped by 1-based page number, with empty pages left out.
+`usePdfAnnotations` from `@n-uf/doodl-react-pdf` saves the same format. The id of a page is its number, from 1, as text:
 
 ```json
 {
-  "version": 1,
+  "format": "doodl.state",
+  "version": 2,
   "pages": [
-    { "pageNumber": 1, "shapes": [{ "id": "a1", "type": "rect", "x": 40, "y": 60, "width": 200, "height": 80, "style": {} }] },
-    { "pageNumber": 3, "shapes": [{ "id": "b7", "type": "rect", "x": 10, "y": 10, "width": 50, "height": 20, "style": {} }] }
+    {
+      "id": "1",
+      "size": { "width": 595, "height": 842 },
+      "shapes": [{ "id": "a1", "type": "rect", "x": 40, "y": 60, "width": 200, "height": 80, "style": {} }]
+    },
+    { "id": "2", "size": { "width": 595, "height": 842 }, "shapes": [] }
   ]
 }
 ```
 
-`importAnnotations(json)` returns `false` and logs a warning if `version` is not `1` or `pages` is not an array. Use `exportAnnotations()` to get the string. [Annotate a PDF in React](/docs/react-pdf-annotation) has the full example.
+`exportAnnotations()` gives the string. `importAnnotations(json)` returns `false`, and changes nothing, for text that is no saved file, or for a file with shapes on a page that is no PDF page, such as the `"main"` of a canvas. A file with no marks in it is fine: it returns `true` and clears the pages. `parsePdfAnnotations(json)` reads a file without a component, on a server for instance. [Annotate a PDF in React](/docs/react-pdf-annotation) has the full example.
+
+## Files from 26.x
+
+`importJSON`, `importAnnotations`, `readImageDocument` and `parseState` all read what 26.x saved. On the way in:
+
+- `text-highlight` becomes `text-markup` with the kind `highlight`.
+- `rotation` is converted from degrees to radians.
+- A `region`, a type 27 doesn't have, is left out and counted, unless you convert it: `parseState(json, schema, { convertUnknown })` hands you each one.
+
+What you save next is version 2, which 26.x doesn't read. [The upgrade guide](/docs/upgrade-from-26) has an example with `convertUnknown`.
 
 ## Errors and validation
 
-- `deserializeState` throws a `StateError` with the message "Invalid JSON" when the string does not parse, and "Invalid drawing state structure" when `shapes` is not an array, a shape is not valid, or `metadata` is malformed.
-- It reads earlier versions and converts them. A file with a `version` or `shapeVersion` above what the release reads, made by a newer doodl, throws a `StateError` whose message says so. `setState`, `importJSON` and `serializeState` refuse such a file too, and `isValidState` is `false` for it.
-- `importJSON` is lenient where `deserializeState` is strict: it leaves out shapes that are not valid and returns `{ version, dropped }`, the file's version and how many shapes it dropped. It also fills in fields that a hand-written shape leaves out (`closed`, `fontSize`, `fontFamily`, `text`, `id`), never the geometry.
-- `repairState` returns a valid state from malformed input by dropping the shapes that fail validation. It does not repair a file from a newer doodl.
+- `parseState` throws an `Error` for text that is not JSON, for something that is no saved drawing, and for a file from a newer version of doodl. `importJSON` throws the same.
+- A shape that is not valid doesn't stop the rest. It is left out and listed in `dropped` with its page, its index and its raw value, so you can show or keep it.
+- `repairState(json, schema)` is for a damaged file: it takes what can be read and never throws. It also reads a newer version's file as far as this one knows it.
+- `validateShapes(list, schema)` sorts a bare list into `shapes` and `dropped`.
 
 ## Stability
 
-The README for `@n-uf/doodl` says the API is not final. Saved drawings are converted automatically: every release opens files saved by earlier releases and refuses one saved by a newer release. Version numbers are dates, so any release may break things. Pin an exact version, read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade, and keep a copy of your JSON before you try a new release.
+The README for `@n-uf/doodl` says the API is not final, and the format can change with it: 27.1.0 did change it. Version numbers are dates, so any release may break things. Pin an exact version, read the [CHANGELOG](https://github.com/n-uf/doodl/blob/main/packages/doodl/CHANGELOG.md) before you upgrade, and keep a copy of your JSON before you try a new release.
 
 ## FAQ
 
 **Q: How do I save a canvas drawing as JSON?**
-A (43 words): Build the string with `serializeState(createFromShapes(doodl.getShapes()))` and store it anywhere you like. Load it back with `setState(deserializeState(json))`, which validates the document first. In React, use `ref.current.shapes` to save and `ref.current.setShapes(deserializeState(json).shapes)` to load. To just look at the document, `exportJSON()` returns the same `DrawingState` shape.
+A (49 words): In React, call `ref.current.exportJSON()` on `<DoodlCanvas />` and store the string anywhere you like. Load it with `ref.current.importJSON(json)`, which checks the document first. Without React, use `JSON.stringify(serializeState(doc))` and `parseState(json, schema)` from `@n-uf/doodl/state`. To save as you go, use the document's `change` event, and leave out what a load does.
 
 **Q: What is in the version field?**
-A (52 words): A number that names the format. It is `1` in 26.12.1, exported as `DRAWING_STATE_VERSION`. The loader converts earlier versions and refuses a higher one with a `StateError`, saying the file was made by a newer doodl. A separate `shapeVersion` covers the stored shape fields. The format can still change in any release.
+A (54 words): A number that names the format: `2` in 27.1.0, exported as `STATE_VERSION`. Files of 26.x have `1`, and doodl converts them when it reads them. A file with a higher number than the release knows is refused with an error that says it was saved by a newer version. The format can still change.
 
 **Q: Can I export the canvas JSON for another tool?**
-A (57 words): The JSON is plain and documented above, so another program can read it. For marks on an image, `toBoxes` in `@n-uf/doodl-react` exports boxes in COCO, Pascal VOC, YOLO, percent and W3C formats. For a canvas drawing, doodl has no converter: mapping shapes to another tool's format is code you write, and the format may change between releases.
+A (50 words): The JSON is plain and documented above, so another program can read it. For a picture, `toSVG` and `toCanvasBlob` export the drawing as SVG or PNG. For marks on an image, `toBoxes` gives boxes for COCO, Pascal VOC, YOLO, percent and W3C. Any other format is code you write yourself.
 
 **Q: What happens if the JSON is invalid?**
-A (53 words): `deserializeState` throws a `StateError`: "Invalid JSON" when the text does not parse, "Invalid drawing state structure" when the document is wrong, and a newer-doodl message when the file is from a later release. Catch it and keep the current drawing. For PDF marks, `importAnnotations` returns `false` and logs a warning instead of throwing.
+A (52 words): `importJSON` and `parseState` throw an error when the text is no saved drawing or comes from a newer doodl, and the canvas keeps what it has. If only some shapes are wrong, the rest loads and the wrong ones are counted in `dropped`. For PDF marks, `importAnnotations` returns `false` instead of throwing.
 
 ## CTA
 
 Install the core and try the round trip. Pin the version, since the format is not final.
 
 ```bash
-pnpm add @n-uf/doodl@26.12.1
+pnpm add @n-uf/doodl@27.1.0
 ```
 
 ## Related
 
 - [React drawing canvas](/docs/react-drawing-canvas)
 - [Annotate a PDF in React](/docs/react-pdf-annotation)
-- [Highlight text in a PDF in React](/docs/react-pdf-highlight-text)
+- [Upgrade doodl from 26.x to 27](/docs/upgrade-from-26)
 
-updated: 2026-12-23
+updated: 2026-12-24
