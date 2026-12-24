@@ -94,10 +94,12 @@ export function Notes() {
 4. Whoever opens it reads who invites them and what happens. They give a name and press **Join**, or **Not now**. Nothing
    connects before Join.
 5. Work together. What one person adds, types, moves or deletes shows for everyone. So do pointers and clicks, and who has
-   the page in front of them.
-6. The bar shows who is there. Click it to see everyone, change your name, go to where someone points, or copy the link
-   again.
-7. Press **Leave** when you are done. The notes stay on your page.
+   the page in front of them. A mark shows as it is drawn, moved or resized, and a comment as it is typed.
+6. The bar shows who is there. Click it to see everyone, change your name, or copy the link again.
+7. Click someone in that list to follow them: your page scrolls to where they are, and opens the sections and tabs they open.
+   Scroll, click or press a key to stop. "Different view" next to a name says that their window is much wider or narrower than
+   yours, or has other sections open.
+8. Press **Leave** when you are done. The notes stay on your page.
 
 A reload brings you back into the session by itself. The session does not need its host: everyone has all the notes, so the
 others go on, and the link works for as long as someone is there.
@@ -115,6 +117,10 @@ If you had notes on the page before you joined, they stay yours. Only what you a
   the session gets that text.
 - **Pointers say where, not what.** They carry a place on the page, and no text from it. They do show which button is clicked,
   also on a keypad on the screen.
+- **What you draw and type shows before it is saved**, also what you then take back. With a mark go the first words of the place
+  it is on, 80 characters at most.
+- **The others know which part of the page you look at**: the size of your window, how far you scrolled, and which sections and
+  tabs are open. These are named by their CSS selectors, which can have an id of the page in them.
 - **People in a session can see each other's IP addresses.** A direct connection works that way.
 
 ## What the public servers see
