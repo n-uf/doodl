@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "A website annotation tool you embed with one script tag: draw notes on a live page, share them by link, and hand them to an AI coding agent. No backend.",
+  "description": "A website annotation tool you embed with one script tag: draw notes on a page, share them by link, and hand them to an AI coding agent. No backend.",
   "keywords": [
     "website-annotation",
     "annotation",
