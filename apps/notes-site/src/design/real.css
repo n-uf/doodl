@@ -1,5 +1,12 @@
 /* What the real site's home needs beyond its sketch's own rules (/install/'s sketch has its own for this). */
 
+/* From 1280 px the design keeps each line of the headline block whole. With a wider fallback font (DejaVu Sans, on a
+   Linux without Helvetica) the key line and the line under it then ran under the install card. They may wrap: where a
+   line fits, as in the design's own fonts, nothing moves. */
+.text .key, .text .more { white-space: normal; }
+/* The right column's three facts, the same way: too wide, they ran past the page's edge. */
+.text .facts { flex-wrap: wrap; }
+
 /* The steps under the window come after it in the HTML. Their row is held from the start, so that a page painted while
    it is still arriving does not move the window when they are there. (As the design's own rows, with the steps' row at
    the height the steps have; its two other templates, for a phone and a low wide window, are not touched.) */
