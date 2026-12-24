@@ -1,5 +1,17 @@
 # @n-uf/doodl
 
+## Unreleased
+
+- Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor. Select is a blue arrow; Rectangle, Ellipse and Polygon are a cross with the shape beside it; Freehand keeps its ring, now with a pen beside it; Highlight and the text marker are a text beam with a marker, the marker's eraser a beam with an eraser, Text a beam with a T. Each shows the colour a new mark gets and changes with it. They are at most 32 px, with the browser's cursor as the fallback. `move`, `grabbing` and the resize cursors are as before.
+  - To keep the old ones, pass `cursors: { select: "default", rect: "crosshair", ellipse: "crosshair", polygon: "crosshair", freehand: "crosshair", highlight: "crosshair", text: "text", "text-highlight": "text", "text-unhighlight": "text" }`, or the same in short, `cursors: false`. (Freehand was a ring without the pen.)
+  - Select has its arrow from the start, not only after a tool change, unless the page gives the canvas a cursor (on it, or on an element around it) or the drawing is read-only. If you change the cursor of an element around the canvas later, pass `cursors: { select: "inherit" }`.
+  - The cursors are `data:` images. Where a Content-Security-Policy blocks those, the browser's own cursor shows, and the console names the blocked image; `cursors: false` avoids that.
+  - If you compare `canvas.style.cursor` with `"crosshair"` or `"text"` in a test, compare it with `getToolCursor(tool, color)`.
+- New: `createDoodl` and `createCoreDoodl` take `cursors`: your own CSS cursors by tool, or `false` for the browser's (type `ToolCursors`).
+- New: `getToolCursor(tool, color, cursors)` gives a tool's cursor as a CSS value, for an element of your own, and `getToolColor(tool, style, textStyle)` the colour it shows. Both are pure functions and work on a server.
+- New: `SelectionDriver` has `setCursor(cursor)`, the cursor over the text while the driver is enabled.
+- Fix: leaving the text marker puts back the cursor the text layer had. It set it to `default`.
+
 ## 26.12.1 — 2026-12-23
 
 - Change: freehand strokes are now clicked along the curve you see. The click was tested against straight lines from point to point, so where the points are far apart a click on the stroke could miss, and one beside it could hit. A stroke with `pathMode: "linear"` is clicked as before.

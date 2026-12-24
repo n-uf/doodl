@@ -43,6 +43,36 @@ or moves it, as the Select tool would; a press anywhere else draws. Freehand and
 Highlight always draw. `selectionAdjustingTools` (or `setSelectionAdjustingTools()`)
 says which tools adjust; `[]` makes every press draw.
 
+## Cursors
+
+Each tool has a cursor of its own over the canvas: an arrow for Select, a cross with the
+shape for Rectangle, Ellipse and Polygon, a ring with a pen for Freehand (the ink starts
+in the ring), and a text beam with a marker, an eraser or a T for the tools that work on
+text. It shows the colour a new mark gets and follows it as it changes. Over the selection the cursor says what a press would do: `move`,
+`grabbing`, a handle's resize cursor.
+
+The option `cursors` replaces them, by tool, with any CSS `cursor` value; `false` is the
+browser's own for every tool:
+
+```ts
+createDoodl(canvas, { cursors: { rect: "crosshair", select: "inherit" } });
+createDoodl(canvas, { cursors: false });
+```
+
+A cursor the page gives the canvas (or an element around it) before the instance is made
+stays while Select is the tool, until the first tool change; one it sets on the canvas later stays until the next tool
+change. `destroy()` puts back what was there. `getToolCursor(tool, color)` gives the same
+cursor for an element of your own.
+
+The cursors are `data:` images. On a page whose Content-Security-Policy has an `img-src`
+without `data:`, the browser shows its own cursor in their place and reports the image it blocked in the
+console; `cursors: false` asks for no image.
+
+The text marker's cursor is on the `textLayer` element. A style sheet that gives the words
+in it a cursor of their own, as PDF.js's `pdf_viewer.css` and react-pdf's `TextLayer.css`
+do, covers it; `.textLayer span { cursor: inherit }`, with enough weight to win, shows it.
+(`@n-uf/doodl-react-pdf` has that rule.)
+
 ## Events and undo
 
 Every change fires `shapesChange`, `stateChange`, then `selectionChange` if the selection

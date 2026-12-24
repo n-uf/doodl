@@ -144,7 +144,9 @@ value getShapeTypes
 value getStyleMode
 value getTextBounds
 value getTextHighlightBounds
+value getToolColor
 value getToolConfig
+value getToolCursor
 value getToolTargetShape
 value getZOrder
 value hasTextInTextLayer
@@ -318,6 +320,7 @@ type TextMatch
 type TextShape
 type TextSnapMode
 type TextStyle
+type ToolCursors
 type Transform
 type TransformOrigin
 type TransformState
