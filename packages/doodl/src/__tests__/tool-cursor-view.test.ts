@@ -81,6 +81,47 @@ describe("the colour in use", () => {
   });
 });
 
+describe("a colour that is none, from a prop or a saved file", () => {
+  /** What a browser makes of the image in a cursor: the markup, parsed. */
+  const parse = (cursor: string): Document => {
+    const url = /^url\("data:image\/svg\+xml,([^"]*)"\) \d+ \d+, \w+$/.exec(cursor);
+    expect(url, cursor).not.toBeNull();
+    return new DOMParser().parseFromString(decodeURIComponent(url![1]!), "image/svg+xml");
+  };
+  const outline = (doc: Document): string[] =>
+    [...doc.querySelectorAll("*")].map((el) => `${el.localName} ${el.getAttributeNames().join(" ")}`);
+
+  it("adds nothing to the image, which stays the tool's own in the default ink", () => {
+    const own = getToolCursor("rect", undefined);
+    for (const hostile of [
+      `red'/><image href='https://example.com/x.png' width='32' height='32`,
+      `red' onload='alert(1)`,
+      `red'><script>alert(1)</script><path d='`,
+      `red"), url(https://example.com/x.png`,
+      `red</path><text>x</text>`,
+      `&lt;b&gt;`,
+      `$&$'$\``,
+      "\ud800",
+      "red;stroke:blue",
+      "url(https://example.com/x.svg#a)",
+    ]) {
+      const cursor = getToolCursor("rect", hostile);
+      const doc = parse(cursor);
+      expect(doc.querySelector("parsererror"), hostile).toBeNull();
+      expect(outline(doc), hostile).toEqual(outline(parse(own)));
+      expect(cursor, hostile).toBe(own);
+    }
+  });
+
+  it("does not stop the canvas from following the style", () => {
+    const { canvas, doodl } = make({ initialTool: "rect" });
+    doodl.setStyle({ stroke: `red' onload='alert(1)` });
+    expect(canvas.style.cursor).toBe(getToolCursor("rect"));
+    doodl.setStyle({ stroke: "green" });
+    expect(canvas.style.cursor).toBe(getToolCursor("rect", "green"));
+  });
+});
+
 describe("a host's own cursors (the `cursors` option)", () => {
   it("replace doodl's for the tools they name", () => {
     const { canvas, doodl } = make({ initialTool: "rect", cursors: { rect: "cell", select: "default" } });
