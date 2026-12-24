@@ -47,6 +47,8 @@ async function bundle(name, entry, minify) {
     esbuildOptions(options) {
       // Bundle the core from its TypeScript source: no `pnpm build` of the core first.
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
+      // Private names shortened as in the package's own doodl-notes.js (`tsup.config.ts`).
+      if (minify) options.mangleProps = /^_[a-z]/;
     },
     outExtension: () => ({ js: ".js" }),
   });
