@@ -82,10 +82,32 @@ const oneWay = (html: string): string => edit(cut(cut(html, /<div class="get-way
  */
 export const HINT_SEEN = `<script>try{localStorage.getItem("doodl-notes:settings")??localStorage.setItem("doodl-notes:settings",'{"hint":true}')}catch{}</script>`;
 
+/**
+ * A page whose script does not arrive stands as it would without script, with every word to be read: the mark that the
+ * sketch's styles go by is taken off again. (Only the design's own files: a note's box or a font is no reason.)
+ */
+export const UNSCRIPTED = `<script>addEventListener("error",(e)=>{e.target&&e.target.src&&e.target.src.includes("/_design/")&&document.documentElement.classList.remove("js")},true)</script>`;
+
+/**
+ * `/#live-sharing` is a place on the stage that the scroll has to reach. Without script there is no stage to scroll, and
+ * the name belongs to the Live sharing words themselves, with who can see what under them. So the place on the stage
+ * gets its name from a script, and the words get theirs, and that list, where there is none.
+ */
+function unscripted(body: string): string {
+  const who = take(body, /<div class="st-who" id="who-text"[^>]*>(<dl>[\s\S]*?<\/dl>)/);
+  const placed = edit(
+    body,
+    /<i class="place" id="live-sharing" style="top:625svh"><\/i>/,
+    '<i class="place" style="top:625svh"></i><script>document.currentScript.previousElementSibling.id="live-sharing"</script>',
+  );
+  // (The name at the section's head, so that the heading is what is come to.)
+  return swap(placed, /<section class="text with-act" data-text="live">/, 1, (whole, tag, end) => `${tag}<noscript><i id="live-sharing" class="here"></i></noscript>${whole.slice(tag.length, -end.length)}<noscript><div class="who-still">${who}</div></noscript>${end}`);
+}
+
 export interface Home {
   /**
    * script elements for <head>: the sketch's own line that marks a page with script and with less motion, before
-   * anything is drawn, and on the home also HINT_SEEN
+   * anything is drawn, the one for a script that does not arrive, and on the home also HINT_SEEN
    */
   head: string;
   /** the small example site's rules; the page gives them to its copies too, by this element's id */
@@ -102,9 +124,9 @@ export function homePage(source: string, { packages, faq, address }: { packages:
     body = cut(body, /<code data-code="(?:npm|pnpm|yarn|bun)">/, 4);
   }
   return {
-    head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/) + HINT_SEEN,
+    head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/) + UNSCRIPTED + HINT_SEEN,
     siteCss: take(source, /<style id="site-css">([\s\S]*?)<\/style>/),
-    body: deferred(body, "home", address),
+    body: deferred(unscripted(body), "home", address),
   };
 }
 
@@ -123,6 +145,10 @@ export function installPage(source: string, { packages, room, address }: { packa
       /<p>The same notes and the same options, from a package manager instead of a file\.<\/p>/,
       "<p>These imports use the planned npm names, and will work once the packages are published.</p>",
     );
+    // The TURN server is named in code, further down, under its own heading.
+    body = edit(body, /so use ones that expire, if your server can make them\.<\/p>/, "so use ones that expire, if your server can make them.</p><p>These imports use the planned npm names, and will work once the packages are published.</p>");
   }
-  return { head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "install", address) };
+  // (A space before the break: read without it, the heading ran two words into one.)
+  body = edit(body, /a website<br>with/, "a website <br>with");
+  return { head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/) + UNSCRIPTED, body: deferred(body, "install", address) };
 }

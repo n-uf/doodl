@@ -9,9 +9,10 @@ import { address, roomFile } from "../design/built";
 import { installPage } from "../design/port";
 import source from "../design/install/index.html?raw";
 import css from "../design/install/install.css?inline";
+import real from "../design/real-install.css?inline";
 
 const { head, body } = installPage(source, { packages: PACKAGES_ON_NPM, room: roomFile(), address });
 const schema = pageSchema(INSTALL, "Add notes to a website with doodl-notes");
 ---
 
-<Page title={INSTALL.title} description={INSTALL.description} path={INSTALL.path} schema={schema} head={head} css={css} body={body} toolSides />
+<Page title={INSTALL.title} description={INSTALL.description} path={INSTALL.path} schema={schema} head={head} css={css + real} body={body} toolSides />

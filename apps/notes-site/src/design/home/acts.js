@@ -29,7 +29,7 @@
 
   /* ---------- 3 who can see what: a sheet that comes up over the windows ---------- */
   const who = $("who"), sheetWho = $("who-text"), open = (on, back) => { if (on) { const o = box.getBoundingClientRect(), r = who.getBoundingClientRect(); sheetWho.style.setProperty("--from-l", `${Math.max(0, r.x - o.x).toFixed(0)}px`); sheetWho.style.setProperty("--from-r", `${Math.max(0, o.right - r.right).toFixed(0)}px`); sheetWho.offsetWidth; } wall.paused = on; who.setAttribute("aria-expanded", String(on)); sheetWho.toggleAttribute("data-open", on); sheetWho.inert = !on; if (on) sheetWho.focus({ preventScroll: true }); else if (back) who.focus({ preventScroll: true }); }; sheetWho.tabIndex = -1; open(false);
-  const shut = () => !sheetWho.hasAttribute("data-open"); who.addEventListener("click", () => open(shut(), true)); $("who-close").addEventListener("click", () => open(false, true)); addEventListener("pointerdown", (e) => { if (!shut() && !e.target.closest?.("#who, #who-text")) open(false, !e.target.closest?.("a, button")); });
+  const shut = () => !sheetWho.hasAttribute("data-open"); who.addEventListener("click", () => { wall.story?.take(); /* (who reads this is not carried on when it is closed) */ open(shut(), true); });$("who-close").addEventListener("click", () => open(false, true)); addEventListener("pointerdown", (e) => { if (!shut() && !e.target.closest?.("#who, #who-text")) open(false, !e.target.closest?.("a, button")); });
   addEventListener("keydown", (e) => e.key === "Escape" && !shut() && open(false, true)); hear.scene.push((n) => n !== "live" && !shut() && open(false));
 
   /* ---------- 4 the tracker: where one is in the story. A dot for each scene, where it begins in time, and one for the end; one balloon, which rises with the
@@ -56,7 +56,9 @@
   wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`;
 
   let air = [], side = 1, trailing, seen = true;
-  const asleep = () => document.hidden || !seen || !!wall.paused;
+  const asleep = () => document.hidden || !seen || !!wall.paused || !!wall.halted;
+  const toggle = make("button", "st-auto"), button = () => { toggle.setAttribute("aria-label", auto ? "Pause" : "Play"); toggle.toggleAttribute("data-going", auto); };
+  toggle.type = "button"; toggle.id = "auto"; toggle.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7.5 5.5v9M12.5 5.5v9"/><path class="play" d="M7.5 5.2L14.6 10l-7.1 4.8z"/></svg>'; if (!calm) nav.before(toggle);
   /** A dot answers with a short ring. */
   const ring = (b, delay = 0) => b.animate([{ boxShadow: "0 0 0 0 rgb(var(--sh) / 0.34), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)" }, { boxShadow: "0 0 0 5px rgb(var(--sh) / 0.16), inset 0 0 0 1.5px rgb(var(--sh) / 0.7)", offset: 0.4 }, { boxShadow: "0 0 0 9px rgb(var(--sh) / 0), inset 0 0 0 1.5px rgb(var(--sh) / 0.42)" }], { duration: 900, delay, easing: "ease-out", pseudoElement: "::before" });
 
@@ -93,8 +95,8 @@
   }
   /** The visitor is there: from here on the page moves only with them. */
   function take() { if (!auto) return; auto = false; going = want = undefined; seg = undefined; signs(); wake(); }
-  function goOn() { if (calm) return; auto = true; seg = undefined; signs(); wake(); }
-  for (const t of ["pointerdown", "wheel", "touchstart", "keydown"]) addEventListener(t, (e) => { if (!auto || !(e.isTrusted || e.detail === "test") || wall.paused || e.target.closest?.("#ship, #tracker button, .steps button, #who")) return; if (t === "keydown" && /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return; take(); }, { capture: true, passive: true });
+  function goOn() { if (calm) return; auto = true; wall.halted = false; seg = undefined; signs(); wake(); if (sway && seen) sway.play(); }
+  for (const t of ["pointerdown", "wheel", "touchstart", "keydown"]) addEventListener(t, (e) => { if (!auto || !(e.isTrusted || e.detail === "test") || wall.paused || e.target.closest?.("#ship, #tracker button, #steps button, #who, #auto")) return; if (t === "keydown" && /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return; take(); }, { capture: true, passive: true });
   addEventListener("scroll", () => { if (auto && going === undefined && there >= 0 && Math.abs(scrollY - wall.stage.place(there)) > 3) take(); else if (auto && want !== undefined && Math.abs(scrollY - want) > 60) take(); }, { passive: true });
 
   /** The burner: the flame flares, its light is in the envelope, and the balloon stretches and leans a little. It goes no way by that. */
@@ -117,6 +119,7 @@
   /** When the page no longer goes on by itself: the next scene's name stands at its dot once this one is over, and its own dot plays it again. */
   function signs() {
     const n = Math.round(x), rest = Math.abs(x - n) < 0.004 && !held?.on && !auto; dots.forEach((b, i) => { b.toggleAttribute("data-ahead", rest && i === n + 1 && (rail[i + 1] - rail[i]) * nav.clientHeight > 60 && (!PLAN[n].steps || !!over[n])); const own = rest && i === n && !!PLAN[n].steps && !!over[n], t = own ? "Play again" : NAME[i]; b.toggleAttribute("data-again", own); if (b.getAttribute("aria-label") !== t) { b.setAttribute("aria-label", t); b.firstElementChild.textContent = t; b.tabIndex = own ? 0 : -1; } });
+    button();
   }
   /** A scene stands. */
   function stand(n) { there = told2 = n; still = 0; if (auto) told.textContent = NAME[n]; mark(AT[n], PLAN[n].steps ? AT[n] + PLAN[n].pre : stay(n)); if (calm) return; if (!PLAN[n].steps) { flare(); send(TELLS[n], { delay: 160 }); if (auto) trail(TELLS[n]); } }
@@ -134,16 +137,21 @@
     over[n] = 0; playing = n; signs(); if (calm || !here) return; there = n; mark(offset(n, i), offset(n, i + 1)); flare(); const kind = TELLS[n][Math.min(i, TELLS[n].length - 1)]; send(kind, { delay: 160 }); trail(kind);
   };
   wall.lift = (strip, me, quiet) => { const n = STAGE[strip]; if (n !== undefined) wall.phase(n, me.i, quiet); };
-  /** A scene from its start, and the story goes on from there. */
-  function again(n) { goOn(); over[n] = 0; still = 0; if (n === 0) wall.replay(); else if (n === 4) wall.link.again(); else if (n === 5) wall.sim.again(); else if (n === LAST) wall.finale?.(); else jump(AT[n]); if (PLAN[n].steps) return; mark(AT[n], stay(n)); flare(); send(TELLS[n]); }
+  /** A scene from its start. Whether the story then goes on by itself stays as it was: a dot plays, it does not set going. */
+  function again(n) { wall.halted = false; over[n] = 0; still = 0; if (n === 0) wall.replay(); else if (n === 4) wall.link.again(); else if (n === 5) wall.sim.again(); else if (n === LAST) wall.finale?.(); else jump(AT[n]); if (PLAN[n].steps) return; mark(AT[n], stay(n)); flare(); send(TELLS[n]); }
   /** The balloon is pressed: on with the story, or, at its end or within a scene that was broken off, this scene once more. */
-  function press() { const n = clamp(Math.round(x), 0, LAST); if (calm) return; if (auto) return take(); if (n === LAST || (PLAN[n].steps && !over[n] && playing !== n)) return again(n); goOn(); }
+  function press() { const n = clamp(Math.round(x), 0, LAST); if (calm) return; if (auto) return take(); goOn(); if (n === LAST || (PLAN[n].steps && !over[n] && playing !== n)) again(n); }
+  // The story starts by itself and goes on for more than a moment, so there is a button that stops it: the page, the
+  // show under way, and what moves by the balloon. Stopped, only this button and the balloon set it going again.
+  toggle.addEventListener("click", () => { if (!auto) return press(); take(); wall.halted = true; wall.halt?.(); sway?.pause(); });
+  hear.scene.push(() => { wall.halted = false; });
   wall.story = { get auto() { return auto; }, get now() { return now; }, ALL, AT, play: goOn, take, height };
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (sway) seen && !document.hidden ? sway.play() : sway.pause(); }).observe(nav); document.addEventListener("visibilitychange", () => { then = 0; });
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (sway) seen && !document.hidden && !wall.halted ? sway.play() : sway.pause(); }).observe(nav); document.addEventListener("visibilitychange", () => { then = 0; });
   let sized; addEventListener("resize", () => { lay(); if (auto && there >= 0 && going === undefined) scrollTo({ top: wall.stage.place(there), behavior: "instant" }); clearTimeout(sized); sized = setTimeout(lay, 200); });
   requestAnimationFrame(function first() { if (!nav.clientHeight || !stage.style.getPropertyValue("--wh")) return requestAnimationFrame(first); lay(); });
   // It begins by itself where the page is opened at its start, and nobody has notes, a link or a session here.
   if (!calm && !location.hash && scrollY < 4) auto = true;
+  button();
 
   dots.forEach((b, i) => b.addEventListener("click", () => { if (Math.abs(x - i) < 0.01) return again(i); take(); wall.stage.go(i); }));
   ship.addEventListener("keydown", (e) => { const n = Math.round(x), to = { ArrowUp: n + 1, ArrowRight: n + 1, ArrowDown: n - 1, ArrowLeft: n - 1, Home: 0, End: LAST }[e.key]; if (held) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return press(); } if (to === undefined) return; e.preventDefault(); e.stopPropagation(); take(); wall.stage.go(clamp(to, 0, LAST)); });
@@ -267,6 +275,7 @@
     wish.style.setProperty("--star", `${size.toFixed(1)}px`); wish.style.maxWidth = `${room}px`; const w = wish.offsetWidth, h = wish.offsetHeight; wish.style.left = `${(l + Math.max(0, (room - w) * 0.42)).toFixed(1)}px`; wish.style.top = `${(geo.y + (small ? Math.max(2, (geo.hill - h) / 2 - 2) : Math.max(12, geo.hill * 0.27 - h / 2 + 6 * geo.sk))).toFixed(1)}px`; const p = wish.firstElementChild; sky = { x: wish.offsetLeft + p.clientLeft + p.parentElement.clientLeft + (wish.hasAttribute("data-tall") ? (w - size) / 2 : 8), y: wish.offsetTop + (wish.hasAttribute("data-tall") ? 6 : (h - size) / 2), k: size / 100 };
     // The heart: above the moon, where the balloon will be; without motion a small one at the right of the name.
     { const m = calm ? clamp(0.5 * sky.k, 0.2, 0.6) : clamp(1.15 * sky.k, 0.4, 1.36); love = calm ? { x: mark.x + 482 * mark.k + 6, y: mark.y + 70 * mark.k - 50 * m, k: m } : { x: geo.x - 50 * m, y: geo.y + Math.max(8, geo.hill * 0.44 - 50 * m), k: m }; heart.setAttribute("transform", `translate(${love.x.toFixed(1)} ${love.y.toFixed(1)}) scale(${m.toFixed(4)})`); }
+    wall.join?.go();
   }
   wall.end = (seen, geo, start) => {
     if (geo && (seen > 0 || !at.x)) { place(geo); if (!raf && !broke) been || calm ? whole() : none(); } if (start) return play(); if (seen < 1 && raf) { stop(); fold(true); broke = !been; } if (seen === 0 && broke) { broke = false; none(); }
@@ -276,12 +285,13 @@
   /* ---------- 6 the picture goes along to the questions: with the scroll the window gets smaller and glides into the left column, under the word
      "Questions"; the sky with the name, the balloon and the star stays, the ground with its small print goes. One number, `p` (0 … 1), and nothing else. ---------- */
   {
-    const stage = $("stage"), ask = $("questions"), list = ask.querySelector(".asked"), word = ask.querySelector("h2"), band = stage.querySelector(".band"), nav = $("tracker"); let G, p = -1, past = 0; const stars = () => [...(($("cut").shadowRoot ?? $("cut")).querySelectorAll(".stars > *"))];
+    const stage = $("stage"), ask = $("questions"), list = ask.querySelector(".asked"), word = ask.querySelector("h2"), band = stage.querySelector(".band"), nav = $("tracker"); let G, p = -1, past = 0, key; // (`key`: how the window and what is in it stood when the way was planned: a phone has another window for the last scene)
+    const stars = () => [...(($("cut").shadowRoot ?? $("cut")).querySelectorAll(".stars > *"))];
     /** Where it goes: in px of the unscaled window. */
     function plan() {
       const w = box.clientWidth, h = box.clientHeight, rim = parseFloat(getComputedStyle($("win")).paddingLeft), S = stage.clientHeight, one = list.offsetLeft < 0.4 * innerWidth, top = box.offsetTop, left = box.offsetLeft, u = innerWidth / 1440;
       const name = [mark.x, calm ? love.x + 96 * love.k : mark.x + 482 * mark.k], ship = [at.x, at.x + 160 * at.k], low = mark.y > at.y + 190 * at.k, wide = wish.offsetWidth, tag = wish.lastElementChild.offsetWidth, mid = wish.offsetLeft + wide / 2;
-      const col = one ? w : list.offsetLeft - left - Math.max(28, 40 * u), from = one ? parseFloat(getComputedStyle(stage).gridTemplateRows) + 6 : parseFloat(getComputedStyle(word).top) + word.offsetHeight + 20, tail = document.querySelector(".foot-line").offsetHeight, room = one ? S / 3 : S - from - 24 - tail; document.documentElement.style.setProperty("--foot", `${tail}px`);
+      const col = one ? w : list.offsetLeft - left - Math.max(28, 40 * u), from = one ? parseFloat(getComputedStyle(stage).gridTemplateRows) + 6 : parseFloat(getComputedStyle(word).top) + word.offsetHeight + 20, tail = document.querySelector(".foot-line").offsetHeight, room = one ? S / 3 : S - from - 24 - tail; document.documentElement.style.setProperty("--foot", `${tail}px`); /* (in one column "Questions" stands below other words) */ ask.style.scrollMarginTop = one ? `${(from + room + 30 - word.offsetTop).toFixed(0)}px` : "";
       let k = 0.7, near = 0, star = 0, cl = 0, cr = 0, cb = 0;
       for (let i = 0; i < 4; i++) { // (the words at the star stay readable, and what they need depends on the size)
         const label = Math.min(1.7, Math.max(1, 13.2 / (15 * k))); if (!low) { near = Math.max(0, ship[0] - name[1] - 0.03 * w); star = Math.min(0, ship[1] + 0.012 * w + (tag * label) / 2 - mid, w - rim - 14 - (tag * label) / 2 - mid); } else star = Math.max(0, rim + 9 + (tag * label) / 2 - mid);
@@ -293,15 +303,18 @@
       G.dim = stars().map((s) => { const r = s.getBoundingClientRect(), a = (r.x - o.x) / z, b = (r.right - o.x) / z, c = (r.y - o.y) / z, d = (r.bottom - o.y) / z; return b > x0 - half && a < x0 + half && d > y0 && c < y1; });
     }
     function go() {
-      if (!G) plan(); past = scrollY - ask.offsetTop; const s = past / G.S, q = calm ? (s > 0.3 ? 1 : 0) : clamp(s / 0.6, 0, 1); if (q === p) return; p = q; const e = ease(p), on = p > 0, st = box.style, k = 1 + (G.k - 1) * e;
+      const now = [box.clientWidth, box.clientHeight, box.offsetTop, stage.clientHeight, at.x, at.k, mark.x, mark.k, wish.offsetLeft, wish.offsetWidth].map(Math.round).join(); if (now !== key) { key = now; p = -1; plan(); } past = scrollY - ask.offsetTop; const s = past / G.S, q = calm ? (s > 0.3 ? 1 : 0) : clamp(s / 0.6, 0, 1); if (q === p) return; p = q; const e = ease(p), on = p > 0, st = box.style, k = 1 + (G.k - 1) * e;
       stage.toggleAttribute("data-ask", on); box.toggleAttribute("data-ask", on); wall.asking = p; wall.aside = 1 - part(p, 0, 0.4); const lim = $("limits"); if (wall.stage.x >= 6 && !lim.classList.contains("flat")) { lim.style.opacity = wall.aside; lim.style.visibility = wall.aside > 0 ? "visible" : "hidden"; }
       for (const [n, v] of [["--cl", G.cl], ["--cr", G.cr], ["--cb", G.cb]]) st.setProperty(n, `${(v * e).toFixed(2)}px`); st.transform = on ? `translate(${(G.x * e - G.cl * e * k).toFixed(2)}px,${((G.from - G.top) * e).toFixed(2)}px) scale(${k.toFixed(5)})` : "";
       stars().forEach((s, i) => { s.style.opacity = G.dim[i] ? 1 - e : ""; }); for (const g of calm ? [signed, heart] : [signed]) g.style.translate = `${(G.near * e).toFixed(2)}px 0`; wish.style.translate = `${(G.star * e).toFixed(2)}px 0`; wish.style.setProperty("--label", (1 + (G.label - 1) * e).toFixed(4));
       stage.style.setProperty("--ask", e.toFixed(3)); stage.style.setProperty("--lit", (1 - e).toFixed(3)); stage.style.setProperty("--veil", `${G.veil.toFixed(1)}px`); ask.style.setProperty("--here", part(p, 0.6, 1).toFixed(3)); ask.style.setProperty("--there", p > 0.6 ? "visible" : "hidden");
       band.style.opacity = 1 - part(p, 0, 0.42); band.style.visibility = p > 0.42 ? "hidden" : ""; band.inert = p > 0.2; nav.style.opacity = on ? 1 - part(p, 0.8, 1) : ""; nav.style.visibility = p >= 1 ? "hidden" : "";
     }
-    addEventListener("scroll", go, { passive: true }); addEventListener("resize", () => { if (past > 0) scrollTo({ top: ask.offsetTop + past, behavior: "instant" }); /* (who reads the questions stays with them) */ setTimeout(() => { G = undefined; p = -1; go(); }, 260); }); wall.join = { go() { G = undefined; p = -1; go(); }, get plan() { return G; } };
-    setTimeout(wall.join.go, 600);
+    addEventListener("scroll", go, { passive: true }); addEventListener("resize", () => { if (past > 0) scrollTo({ top: ask.offsetTop + past, behavior: "instant" }); /* (who reads the questions stays with them) */ setTimeout(() => { key = undefined; go(); }, 260); }); wall.join = { go, get plan() { return G; } };
+    setTimeout(go, 600);
+    // Opened at an address with a place in it: once everything has its size, the page stands there (unless the visitor has moved it by then).
+    let theirs = false; for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(t, () => (theirs = true), { capture: true, passive: true, once: true });
+    const arrive = () => { const e = !theirs && location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (e) { go(); e.scrollIntoView({ behavior: "instant" }); } }; if (document.readyState === "complete") setTimeout(arrive); else addEventListener("load", () => setTimeout(arrive)); setTimeout(arrive, 620);
   }
 
   /* ---------- 7 the questions: an answer opens and closes softly; only what is below it moves ---------- */

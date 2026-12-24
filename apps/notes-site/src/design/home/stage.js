@@ -102,12 +102,16 @@
       s.innerHTML = `${m.rect ? `<rect x="${X}" y="${Y}" width="${m.rect.width * c}" height="${m.rect.height * c}" fill="${m.color}" fill-opacity=".4"/>` : `<g transform="translate(${X} ${Y}) scale(${m.lk})" stroke="${m.color}">${m.ds.map((d) => `<path d="${d}" stroke-width="${m.width}"/>`).join("")}</g>`}<g transform="translate(${px} ${py})"><g class="pin"><g transform="scale(${c})${line ? " translate(-3 -5)" : ""}"><circle r="${few ? 8 : 9}" fill="${m.color}"/><text y="4" fill="${layers.inkOn(m.color)}">${m.i + 1}</text></g></g></g>`; e.append(s);
     }
   }
+  // A note can come from storage, a link or a session, and its mark goes into markup here (and in layers.js): only a shape
+  // whose places and width are numbers is drawn. (Its colour is checked in colorOf.)
+  const PLACE = { rect: ["x", "y", "width", "height"], ellipse: ["cx", "cy", "rx", "ry"] }, numbers = (o, keys) => keys.every((k) => Number.isFinite(o?.[k]));
+  const sound = (s) => (s.style?.strokeWidth === undefined || Number.isFinite(s.style.strokeWidth)) && (Object.hasOwn(PLACE, s.type) ? numbers(s, PLACE[s.type]) : Array.isArray(s.points) && s.points.length > 0 && s.points.every((p) => numbers(p, ["x", "y"])));
   /** What each note looks like on the page, and the point its thread goes through (its middle; for a line, where the pen began), in the page's own px. The page is laid flat to be measured; nobody sees it. */
   function measure(list) {
     live.style.scale = "none"; const o = live.getBoundingClientRect(), found = [];
     list.forEach((n, i) => {
       const css = n.target.selectors.find((s) => s.type === "CssSelector")?.value; let el; try { el = document.querySelector(css); } catch {}
-      if (!el || !live.contains(el)) return; const b = el.getBoundingClientRect(), k = clamp(b.width / n.target.box.width, 0.5, 2) || 1, m = { i, color: colorOf(n), say: n.comment, air: !!el.closest(".balloon"), k }; Object.assign(m, own(el, n, b));
+      if (!el || !live.contains(el) || (n.kind !== "highlight" && !n.shapes.every(sound))) return; const b = el.getBoundingClientRect(), k = clamp(b.width / n.target.box.width, 0.5, 2) || 1, m = { i, color: colorOf(n), say: n.comment, air: !!el.closest(".balloon"), k }; Object.assign(m, own(el, n, b));
       if (n.kind === "highlight") { const r = wordsIn(el, n.words ?? ""); if (!r) return; const q = r.getBoundingClientRect(); Object.assign(m, { rect: q, x: q.x - o.x, y: q.y - o.y, cx: q.x - o.x + q.width / 2, cy: q.y - o.y + q.height / 2 }); }
       else { const pts = n.shapes.flatMap((s) => s.points ?? [{ x: s.x ?? s.cx - s.rx, y: s.y ?? s.cy - s.ry }, { x: s.x === undefined ? s.cx + s.rx : s.x + s.width, y: s.y === undefined ? s.cy + s.ry : s.y + s.height }]); if (!pts.length) return; const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), l = b.x - o.x + Math.min(...xs) * k, t = b.y - o.y + Math.min(...ys) * k; Object.assign(m, { ds: n.shapes.map(trace), ax: b.x - o.x, ay: b.y - o.y, width: n.shapes[0]?.style?.strokeWidth ?? 3, x: l, y: t, cx: (l + b.x - o.x + Math.max(...xs) * k) / 2, cy: (t + b.y - o.y + Math.max(...ys) * k) / 2 }); { const y = Math.min(...ys), at = n.shapes[0].type === "freehand" ? pts.filter((p) => p.y < y + 3) : [{ x: (Math.min(...xs) + Math.max(...xs)) / 2 }]; m.tx = b.x - o.x + (at.reduce((q, p) => q + p.x, 0) / at.length) * k; m.ty = t; if (n.shapes[0].type === "freehand" && !n.shapes[0].closed) { const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (y + Math.max(...ys)) / 2, c = pts.reduce((q, p) => (Math.hypot(p.x - mx, p.y - my) < Math.hypot(q.x - mx, q.y - my) ? p : q)); m.tx = b.x - o.x + c.x * k; m.ty = b.y - o.y + c.y * k; } } // (where its word's line ends: at a calm point of the stroke)
         const f = n.shapes.length === 1 && n.shapes[0].type === "freehand" && !n.shapes[0].closed && n.shapes[0].points[0]; if (f) { m.cx = b.x - o.x + f.x * k; m.cy = b.y - o.y + f.y * k; } }
@@ -198,7 +202,10 @@ let leaves; function address(text) {
   /** The dock on its way: a picture of it is made when it sets out, and dropped when it is home. */
   function carry(x) {
     const d = wall.dock; if (!d || !wall.tool || calm) { if (d && wall.tool && calm) d.fade?.(x === 5); return; }
-    if (dock.x <= 0.0005 && dock.to === 0) { if (taken) { taken = false; d.paint(0); } return; }
+    // (A page opened at Live sharing: the window it goes to is not there yet, and the play may set the dock in it before this does. That picture
+    // is then taken over as it is, and dropped like any other when the dock goes home; else it stayed on the page.)
+    if (dock.x <= 0.0005 && dock.to === 0) { if (taken || d.up) { taken = false; d.paint(0); } return; }
+    if (!taken && d.up && dock.to === 1) { taken = true; dock.x = 1; dock.v = 0; }
     if (!taken) { wall.settle?.(); wall.sim?.prepare(); taken = wall.sim?.lend(d) ?? false; if (!taken) { dock.x = dock.v = 0; return; } }
     d.paint(dock.x);
   }
@@ -223,7 +230,7 @@ let leaves; function address(text) {
   pull.addEventListener("keydown", (e) => { const d = { ArrowRight: -2, ArrowUp: -2, ArrowLeft: 2, ArrowDown: 2 }[e.key]; if (d) { e.preventDefault(); turn(d); } if (e.key === "Home") { e.preventDefault(); yaw.to = 0; wake(); } });
 
   // What the tool doesn't do has no room in a small window.
-  const small = matchMedia("(max-width: 640px), (max-height: 539px)"), home2 = limits.previousElementSibling, lay = () => { const on = small.matches; if (on === limits.classList.contains("flat")) return; limits.classList.toggle("flat", on); if (on) document.getElementById("questions").prepend(limits); else home2.after(limits); };
+  const small = matchMedia("(max-width: 640px), (max-height: 539px), (max-height: 600px) and (max-width: 1099px) and (hover: hover) and (pointer: fine)"), home2 = limits.previousElementSibling, lay = () => { const on = small.matches; if (on === limits.classList.contains("flat")) return; limits.classList.toggle("flat", on); if (on) document.getElementById("questions").prepend(limits); else home2.after(limits); };
   lay(); small.addEventListener("change", () => { lay(); size(); fresh = true; look(); paint(); });
   document.fonts?.ready.then(() => room && furnish(room));
   size(); look(); addEventListener("scroll", look, { passive: true });

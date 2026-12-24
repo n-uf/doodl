@@ -15,8 +15,8 @@ After a change to a file in `src/design/` while `dev` runs, run `pnpm --filter d
 | Where | What |
 |---|---|
 | `src/design/home/`, `src/design/install/` | the two designs: each page's HTML, CSS and scripts, as their sketches have them but for a few lines |
-| `src/design/port.ts` | what is changed in the designs' HTML at build time: the questions, the file addresses, the npm switch |
-| `src/design/real.css` | what the home needs beyond its design's rules |
+| `src/design/port.ts` | what is changed in the designs' HTML at build time: the questions, the file addresses, the npm switch, what stands without script |
+| `src/design/real.css`, `real-install.css` | what each page needs beyond its design's rules: small and zoomed windows, the button that stops the story |
 | `scripts/build-design.mjs` | writes into `public/` (not committed) the tool's built files, and into `public/_design/` the scripts, `local.js` and the drawn browser's page, each under a name with a hash of its content |
 | `src/layouts/Page.astro`, `src/data/` | the head: titles, descriptions, share card, icons, JSON-LD, analytics |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
@@ -32,8 +32,8 @@ the package's file.
 are kept by a three-way merge with the commit that holds the sketch's copy:
 `git merge-file <file> <(git show <that commit>:apps/notes-site/src/design/home/<file>) <the sketch's file>`.
 `port.ts` fails the build when the new HTML no longer has a place it edits, and `build-design.mjs` when a script no
-longer names a file the way it did. The home's copy is the commit "the home's frozen design, as it is"; `home.js`,
-`acts.js` and `pane.js` carry the site's lines.
+longer names a file the way it did. The home's copy is the commit "the home's frozen design, as it is"; its scripts
+and `home.css` carry the site's lines on top (`git log -p` over `src/design/` shows them), as does `install.js`.
 
 **Caches.** The pages have their styles inside and ask for their scripts by hashed names (kept for good); the tool's
 files keep their names and are revalidated each time (`vercel.json`).

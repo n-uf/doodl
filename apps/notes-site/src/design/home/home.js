@@ -13,7 +13,8 @@
 
   /* ---------- 1 the ink: a breath of its colour where the pen is ---------- */
   const INKS = { red: "#e5484d", orange: "#f76b15", yellow: "#ffc53d", green: "#30a46c", blue: "#3e63dd", purple: "#8e4ec6" }, MIRA = INKS.red, MESA = INKS.green;
-  const colorOf = (n) => n.color ?? (n.kind === "highlight" ? INKS.yellow : INKS.red), glow = $("glow"), board = $("stage"); let shade;
+  // (Only a `#rrggbb` colour goes into the page's markup: a note can come from storage, a link or a session.)
+  const colorOf = (n) => (/^#[0-9a-f]{6}$/i.test(n.color) ? n.color : n.kind === "highlight" ? INKS.yellow : INKS.red), glow = $("glow"), board = $("stage"); let shade;
   function light(color, at) { clearTimeout(shade); glow.style.setProperty("--ink", color); if (at) shine(at); }
   function shine({ x, y }) { const o = board.getBoundingClientRect(); glow.style.transform = `translate(${Math.round(x - o.x)}px,${Math.round(y - o.y)}px)`; glow.dataset.on = ""; }
   function white(after = 0) { clearTimeout(shade); shade = setTimeout(() => delete glow.dataset.on, after); }
@@ -220,11 +221,12 @@
   const load = (src, module) => new Promise((ok, no) => { const s = document.createElement("script"); if (module) s.type = "module"; else { s.dataset.theme = "light"; if (innerWidth >= 1100) s.dataset.position = "right"; } s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); });
   // The site's own Live add-on. It steps aside while the demo has a second person, and comes back after: so it is taken in once,
   // and put on and off from here. `open`: the visitor pressed Live while the demo had its own, and their press counts.
-  let liveAddon, liveOff, stands = false; // `stands`: the demo's is in its place
+  let liveAddon, liveOff, liveRun, stands = false; // `stands`: the demo's is in its place; `liveRun`: what the button does
   function fetchLive() { return (real ??= (async () => { const use = tool.use; tool.use = (addon) => { if (addon.name !== "live" || liveAddon) return use.call(tool, addon); liveAddon = addon; return () => undefined; }; try { await load("./doodl-notes-live.js", true); } catch {} tool.use = use; })()); }
+  // (The demo's end puts the add-on back just before a press on Live that ended it is answered: the press counts either way.)
   async function realLive(open) {
-    await fetchLive(); if (!liveAddon || liveOff || stands) return; let run;
-    liveOff = tool.use(open ? { ...liveAddon, setup: (h) => liveAddon.setup(Object.create(h, { setButton: { value: (b) => { run = b?.run; h.setButton(b); } } })) } : liveAddon); if (open) run?.();
+    await fetchLive(); if (!liveAddon || stands) return;
+    liveOff ??= tool.use({ ...liveAddon, setup: (h) => liveAddon.setup(Object.create(h, { setButton: { value: (b) => { liveRun = b?.run; h.setButton(b); } } })) }); if (open) liveRun?.();
   }
   /** Is the visitor in a session of their own? Then the demo has no second person to add. */
   const busyLive = () => { try { return !!sessionStorage.getItem("doodl-notes:live"); } catch { return false; } };
@@ -242,13 +244,13 @@
       h.onNotes((c) => { const n = c.put.findLast((x) => !MINE.test(x.id)); if (n) { visited = true; light(colorOf(n)); } hear.notes.forEach((f) => f()); });
       const soon = (e) => { if (e.isTrusted) { if (e.type === "click" && e.composedPath().some((n) => n.classList?.contains("show-text"))) { textMine = false; textOwn = true; } setTimeout(look, 0); setTimeout(look, 130); } }; for (const t of ["click", "pointerup", "keyup"]) addEventListener(t, soon, true);
       // Whatever the visitor does ends the show, before it does what it does.
-      const enough = (e) => { if (!e.isTrusted || !show || (e.type === "pointerdown" && e.target.closest?.("#ship"))) return; // (only taking the balloon somewhere ends it)
+      const enough = (e) => { if (!e.isTrusted || !show || e.target.closest?.("#auto") || (e.type === "pointerdown" && e.target.closest?.("#ship"))) return; // (only taking the balloon somewhere ends it)
         const live = e.type === "pointerdown" && e.composedPath().some((n) => n.classList?.contains("addon")); show.stop(); told.textContent = ""; if (live) setTimeout(() => realLive(true), 80); };
       for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, enough, { capture: true, passive: true });
       addEventListener("pointermove", (e) => busy && tool.adding && shine({ x: e.clientX, y: e.clientY }), { capture: true, passive: true });
       addEventListener("keydown", (e) => { const c = Object.values(INKS)[+e.key - 1]; if (c && tool.state === "drawing" && !e.metaKey && !e.ctrlKey && !e.altKey) light(c); }, true);
     } });
-    strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; wall.story?.play(); start(SHOWS.slice(SHOWS.indexOf(b.dataset.step)), true); });
+    strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; start(SHOWS.slice(SHOWS.indexOf(b.dataset.step)), true); }); // (a step plays; it does not set a stopped story going)
     hear.ready.forEach((f) => f());
     if (kept) { wall.story?.take(); state(3, true); realLive(); if (linked) strangers(); return; }
     if (scene !== "draw") { state(3, true); fill(); realLive(); return; } // (the page was opened further down)
@@ -257,27 +259,32 @@
   /** A share link from another page (the former demo page, say): what it marks is not here. The notes can still be read, in the list. */
   function strangers() { setTimeout(() => { if (inside.q(".note.lost")) { inside.list(true); host.notify("These notes were made on another page. You can read them in the list."); } }, 2700); }
   addEventListener("pagehide", () => { if (!tool) return; show?.stop(); stage([]); textBack(); tool.save(); });
-  addEventListener("pageshow", (e) => { if (e.persisted && tool && !visited && !kept) state(3, true); });
+  // (Back from the browser's cache: the demo's notes, taken off on leaving, stand again.)
+  addEventListener("pageshow", (e) => { if (!e.persisted || !tool || visited || kept) return; only3 = false; state(3, true); fill(); setTimeout(() => textForShow(true), 80); });
 
   /** The demo's notes belong to this one tab. The tool keeps notes for a path and takes over what another tab of the page has kept: so a second tab, with its own
       demo, would change or clear the finished picture here. What is kept is only what is the visitor's; to this tab's tool the demo's are given back with it. */
   function apart() {
     const KEEP = "doodl-notes:notes:", P = Storage.prototype, { getItem, setItem } = P; let last; const none = (o) => !Object.keys(o ?? {}).length, but = (o, own) => Object.fromEntries(Object.entries(o ?? {}).filter(([id]) => MINE.test(id) === own));
-    const theirs = (text) => { const d = JSON.parse(text), notes = (d.notes ?? []).filter((n) => !MINE.test(n.id)), deleted = but(d.deleted, false); return !notes.length && none(deleted) && !d.unsupported?.length ? null : JSON.stringify({ ...d, notes, deleted: none(deleted) ? undefined : deleted }); };
-    P.setItem = function (key, text) { if (this !== localStorage || !String(key).startsWith(KEEP)) return setItem.call(this, key, text); let kept = text; try { kept = theirs(text); } catch {} if (kept === null) this.removeItem(key); else setItem.call(this, key, kept); last = { key, text, kept }; };
+    const own = (store) => { try { return store === localStorage; } catch { return false; } }; // (where storage is blocked, reading its name throws)
+    const theirs = (text) => { const d = JSON.parse(text); if (!d || typeof d !== "object" || Array.isArray(d)) return text; const notes = (d.notes ?? []).filter((n) => !MINE.test(n.id)), deleted = but(d.deleted, false); return !notes.length && none(deleted) && !d.unsupported?.length ? null : JSON.stringify({ ...d, notes, deleted: none(deleted) ? undefined : deleted }); };
+    P.setItem = function (key, text) { if (!own(this) || !String(key).startsWith(KEEP)) return setItem.call(this, key, text); let kept = text; try { kept = theirs(text); } catch {} if (kept === null) this.removeItem(key); else setItem.call(this, key, kept); last = { key, text, kept }; };
     P.getItem = function (key) {
-      const raw = getItem.call(this, key); if (this !== localStorage || !String(key).startsWith(KEEP)) return raw; if (last?.key === key && raw === last.kept) return last.text; if (raw === null) return raw;
+      const raw = getItem.call(this, key); if (!own(this) || !String(key).startsWith(KEEP)) return raw; if (last?.key === key && raw === last.kept) return last.text; if (raw === null) return raw;
       try { if (last?.key !== key) return theirs(raw); const d = JSON.parse(raw), m = JSON.parse(last.text), deleted = { ...but(d.deleted, false), ...but(m.deleted, true) }; return JSON.stringify({ ...d, notes: [...(d.notes ?? []).filter((n) => !MINE.test(n.id)), ...m.notes.filter((n) => MINE.test(n.id))], deleted: none(deleted) ? undefined : deleted }); } catch { return raw; }
     };
   }
   let shown = 3; // (without the tool: how many notes stand)
-  if (wants) apart(), load("./doodl-notes.js").then(() => { tool = window.doodlNotes; if (tool) begin(); }).catch((e) => { if (e instanceof Error) console.error(e); root.classList.add("no-tool"); });
+  let plain = !wants; // the page stands without the tool: on a phone, or when its file does not come
+  const without = () => { plain = true; root.classList.add("no-tool"); state(3, true); still(3); if (wall.steps) mark("", SHOWS); };
+  if (wants) apart(), load("./doodl-notes.js").then(() => { tool = window.doodlNotes; if (tool) begin(); else without(); }).catch((e) => { if (e instanceof Error) console.error(e); without(); });
   else { root.classList.add("no-tool"); state(3, true); still(3); let after; addEventListener("DOMContentLoaded", () => mark(""));
+    wall.halt = () => { clearTimeout(after); if (scene === "draw") { state(3, true); still(3); mark("", SHOWS); } };
     // (No tool on a phone: the marks come one after the other, as they would be drawn.)
     const roll = (i) => { clearTimeout(after); if (i >= SHOWS.length || calm) { state(3, calm); still(3); return mark("", calm ? [] : SHOWS); } const n = Math.min(3, i + 1), ms = i < 3 ? 1900 : 1100; wall.steps.draw.run(i, ms); if (i < 3) { state(n); still(n); } after = setTimeout(() => (scene === "draw" ? roll(i + 1) : (state(3, true), still(3), mark(""))), ms + 100); };
-    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { wall.story?.play(); roll(SHOWS.indexOf(b.dataset.step)); } }); addEventListener("load", () => setTimeout(() => wall.story?.auto && wall.replay(), 700)); addEventListener("resize", () => still(shown)); }
+    wall.replay = () => { if (!calm) { state(0, true); still(0); } roll(0); }; strip.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) roll(SHOWS.indexOf(b.dataset.step)); }); addEventListener("load", () => setTimeout(() => wall.story?.auto && wall.replay(), 700)); addEventListener("resize", () => still(shown)); }
   /** Without the tool (a phone): the marks and their words, drawn once, as the tool would show them. */
-  wall.remark = () => !wants && wall.stage?.marks(shown);
+  wall.remark = () => plain && wall.stage?.marks(shown);
   function still(n) { shown = n; setTimeout(() => wall.stage?.marks(n), calm || n === 3 ? 60 : 1950); }
 
   /* ---------- for the scroll (stage.js) and the simulation (sim.js) ---------- */
@@ -289,6 +296,8 @@
   Object.defineProperty(wall, "menu", { get: () => !!(tool && host && inside.q(".menu, .list, .comment")) }); // (something of the tool is open)
   wall.say = (text) => { if (tool && host && !tool.adding) host.notify(text); };
   wall.hush = () => { const on = !!show; show?.stop(); return on; }; if (wants) wall.replay = () => tool && start(SHOWS, true);
+  // The story is stopped: a show under way ends, and the page stands as the show would have left it.
+  if (wants) wall.halt = () => { if (!show) return; show.stop(); only3 = false; fill(); if (!textOwn) setTimeout(() => textForShow(true), 80); };
   wall.settle = () => { if (!tool) return; inside.list(false); if (tool.state === "viewing") tool.stopDrawing(); inside.hush(true); };
   function go(name) { if (scene === name) return; scene = name; if (name !== "draw") { show?.stop(); if (!tool) state(3, true); fill(); } else setTimeout(whole3, 60); board.dataset.sky = name === "live" ? "dusk" : name === "end" ? "night" : site.hasAttribute("data-dawn") ? "dawn" : "night"; }
   Object.defineProperties(wall, Object.getOwnPropertyDescriptors({ INKS, colorOf, calm, wants, clamp, go, mayPut, follow, local, plan: () => PLAN.map(whole), get tool() { return host && tool; }, get busy() { return busy; } }));

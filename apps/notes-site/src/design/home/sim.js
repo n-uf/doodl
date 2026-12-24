@@ -33,9 +33,9 @@
   const TEMPO = 0.6, steps = wall.steps.live, mark = (i, ms) => (i < 0 ? steps.reset() : i >= steps.N ? steps.end() : steps.run(i, ms * TEMPO)); // (how much quicker than a real hand)
   async function play() {
     const turn = ++run, check = () => { if (turn !== run) throw new Error("over"); };
-    const awake = async () => { while (document.hidden || wall.paused) await new Promise((ok) => setTimeout(ok, 120)); };
+    const awake = async () => { while (document.hidden || wall.paused || wall.halted) await new Promise((ok) => setTimeout(ok, 120)); }; // (`halted`: the visitor stopped the story)
     const wait = async (ms) => { await new Promise((ok) => setTimeout(ok, calm ? Math.min(ms, 30) : ms * TEMPO)); await awake(); check(); };
-    const frames = (ms, step) => new Promise((ok, no) => { if (calm) { step(1); return ok(); } let t = 0, was; const f = (n) => { if (turn !== run) return no(new Error("over")); if (!wall.paused) t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / (ms * TEMPO)); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
+    const frames = (ms, step) => new Promise((ok, no) => { if (calm) { step(1); return ok(); } let t = 0, was; const f = (n) => { if (turn !== run) return no(new Error("over")); if (!wall.paused && !wall.halted) t += Math.min(50, n - (was ?? n)); was = n; const k = Math.min(1, t / (ms * TEMPO)); step(k); k < 1 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); });
     const open = (v, url) => new Promise((ok) => { waiting = (w) => { waiting = undefined; v.view.dataset.on = ""; ok(w.pane); }; v.frame.src = url; });
     const glide = (p, to, ms) => { const a = { ...p.at }, z = to(), d = Math.hypot(z.x - a.x, z.y - a.y); return frames(ms ?? Math.min(850, 320 + d * 0.9), (k) => { const e = soft(k), t = to(); p.move(a.x + (t.x - a.x) * e, a.y + (t.y - a.y) * e - Math.sin(e * Math.PI) * Math.min(30, d * 0.09)); }); };
     const press = async (p, el, ready) => { await glide(p, () => { const r = el().getBoundingClientRect(); return { x: r.x + r.width * 0.55, y: r.y + r.height * 0.6 }; }); await wait(130); p.down(true); await wait(110); ready?.(); el().click(); p.down(false); };

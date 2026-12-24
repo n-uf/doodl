@@ -7,8 +7,11 @@
   const PUT = { npm: "npm install", pnpm: "pnpm add", yarn: "yarn add", bun: "bun add" };
   const choice = { position: "bottom-right", theme: "auto", key: KEY, keys: true, live: false, anywhere: false, way: "tag" }, ways = all("[data-way]");
   // A picture can start from any choice (?position=right&live=1); the way to get it is remembered by the home.
-  try { const w = localStorage.getItem("doodl-site:install"); if (PUT[w] && ways.length) choice.way = w; } catch {}
-  for (const [k, v] of new URLSearchParams(location.search)) if (k in choice) choice[k] = typeof choice[k] === "boolean" ? v === "1" : v;
+  try { const w = localStorage.getItem("doodl-site:install"); if (Object.hasOwn(PUT, w) && ways.length) choice.way = w; } catch {}
+  // (An address may be made by anybody, and what it names goes into the code to copy: only what the page itself offers is taken.
+  // A key: what recording one can give, so never a quote, an angle bracket or a backslash.)
+  const TAKES = { position: (v) => Object.hasOwn(NAMES, v), theme: (v) => ["auto", "light", "dark"].includes(v), way: (v) => ways.length > 0 && (v === "tag" || Object.hasOwn(PUT, v)), key: (v) => /^$|^(?:(?:Ctrl|Alt|Shift|Meta|Cmd)\+){0,4}(?:[A-Z0-9]|F\d{1,2}|[!#$%'(),\-./:;=?@[\]^_`{|}~])$/.test(v) };
+  for (const [k, v] of new URLSearchParams(location.search)) if (Object.hasOwn(choice, k)) { if (typeof choice[k] === "boolean") choice[k] = v === "1"; else if (TAKES[k](v)) choice[k] = v; }
   const packaged = () => choice.way !== "tag", side = () => choice.position === "left" || choice.position === "right", anywhere = () => choice.anywhere && !packaged();
 
   /* ---------- the code: one line, one name, so that a line that stays keeps its place ---------- */
@@ -102,7 +105,9 @@
 
   async function mount() {
     const old = window.doodlNotes, reads = old?.host?.shadowRoot.querySelector(".shared")?.offsetParent; old?.unmount(); delete window.doodlNotes;
-    if (reads && link) history.replaceState(history.state, "", location.href + (location.hash ? link.replace("#", "&") : link)); // (the notes of a link stay on the page, too)
+    // (The notes of a link stay on the page, too: its part goes back on the address, behind a place such as #options if
+    // the reader went to one. The tool reads `#doodl=` only, and takes off just that.)
+    if (reads && link && !location.hash.includes("#doodl=")) history.replaceState(history.state, "", `${location.href.split("#")[0]}${location.hash}#${link.slice(1)}`);
     // (The stand-in: 346 px tall, and 40 for each add-on. With no room to stand it lies in that side's bottom corner, as the option does.)
     const long = 346 + 40 * (choice.live + anywhere()), aside = side() && !SIDES, stand = aside && innerWidth >= 460 && innerHeight >= long + 16; let had = null, mine = {}; try { had = localStorage.getItem(SETTINGS); mine = JSON.parse(had ?? "{}") ?? {}; } catch {}
     try { localStorage.setItem(SETTINGS, JSON.stringify({ hint: true, ...(mine.text ? { text: true } : {}), ...(stand ? { dock: { corner: `bottom-${choice.position}`, dx: 16, dy: Math.max(8, (innerHeight - long) / 2), up: true } } : {}) })); } catch {}
@@ -117,7 +122,7 @@
       // What is open is closed first, and gently. (What was typed in it is kept: the tool saves it.)
       if (tool.adding) { tool.stopDrawing(); await wait(calm() ? 0 : 30); await Promise.all(dockNow().getAnimations().map((a) => a.finished.catch(() => undefined))); }
       const open = all(".card,.comment,.list,.menu,.import,.toast,.panel,.stack>*", tool.host.shadowRoot).filter((e) => e.offsetWidth); if (open.length && !calm()) { for (const e of open) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: "forwards", easing: "ease-out" }); await wait(150); }
-      if (move && !calm()) on = window.travel.start(tool, () => again);
+      if (move && !calm()) on = window.travel?.start(tool, () => again); // (without its file, the bar is simply there)
     }
     try { await mount(); if (on) await on.to(window.doodlNotes); } catch (e) { on?.drop(); throw e; }
   }

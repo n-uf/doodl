@@ -38,11 +38,12 @@ after(async () => {
   await site?.close();
 });
 
-/** A page that keeps what went wrong on it, what it asked for, and what moved by itself. */
-async function open(path, how, extra = {}) {
+/** A page that keeps what went wrong on it, what it asked for, and what moved by itself. `before`: what runs or is set up ahead of the page. */
+async function open(path, how, { before: ahead, ...extra } = {}) {
   const options = { ...how, ...extra, acceptDownloads: true, permissions: PERMISSIONS[ENGINE] };
   if (FIREFOX) delete options.isMobile;
   const context = await browser.newContext(options);
+  await ahead?.(context);
   // Each layout shift nobody asked for, with what moved (Chromium tells; a part in a shadow tree has no name).
   await context.addInitScript(() => {
     window.__shifts = [];
@@ -279,10 +280,14 @@ describe("the home", { skip: only("home") }, () => {
     await context.close();
   });
 
-  for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
-    test(`${name}: every control of every scene answers a real mouse at its middle`, { timeout: 90_000 }, async () => {
-      const { page, context, check } = await open("/", how, { reducedMotion: "reduce" });
-      await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+  for (const [name, how, motion] of [["1440", DESK, "reduce"], ["768", NARROW, "reduce"], ["1440, with motion", DESK, "no-preference"]]) {
+    test(`${name}: every control of every scene answers a real mouse at its middle`, { timeout: 150_000 }, async () => {
+      const { page, context, check } = await open("/", how, { reducedMotion: motion });
+      if (motion === "reduce") await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+      else {
+        await takeOver(page);
+        await page.waitForFunction(() => window.doodlNotes);
+      }
       const attribute = (selector, key) => page.locator(selector).getAttribute(key);
       const waitFor = (selector) => page.locator(selector).waitFor({ state: "attached", timeout: 5000 });
       // Draw: the card and the steps.
@@ -406,13 +411,224 @@ describe("the home", { skip: only("home") }, () => {
     await check();
     await context.close();
   });
+
+  test("without JavaScript: /#live-sharing comes to its words with who can see what, and nothing lies behind the picture", async () => {
+    const { page, context, check } = await open("/#live-sharing", DESK, { javaScriptEnabled: false });
+    const heading = await page.locator("[data-text=live] h2").boundingBox();
+    assert.ok(heading.y >= 0 && heading.y < 200, `the heading is at ${heading.y}`);
+    // (By its class: a search by text passes over what is in <noscript>.)
+    const first = page.locator(".who-still dt").first();
+    assert.ok(await first.isVisible());
+    assert.equal(await first.textContent(), "Whoever has the link");
+    const title = page.locator("#limits p");
+    await title.scrollIntoViewIfNeeded();
+    assert.ok(await title.evaluate((p) => {
+      const box = p.getBoundingClientRect();
+      return p.contains(document.elementFromPoint(box.x + 20, box.y + box.height / 2));
+    }), `"What it doesn't do" is covered`);
+    await check();
+    await context.close();
+  });
+
+  // The story starts by itself and goes on for more than a moment: there is a button that stops it, and nothing else the
+  // visitor presses in it sets it going again.
+  test("the story can be stopped, and only its button sets it going again", { timeout: 90_000 }, async () => {
+    const { page, context, check } = await open("/", DESK);
+    const toggle = page.locator("#auto");
+    const going = () => page.evaluate(() => window.wall.story.auto);
+    await page.waitForFunction(() => window.wall?.story?.auto && window.doodlNotes);
+    await page.waitForTimeout(1500);
+    assert.equal(await toggle.getAttribute("aria-label"), "Pause");
+    const box = await toggle.boundingBox();
+    await toggle.click();
+    assert.equal(await going(), false);
+    assert.equal(await toggle.getAttribute("aria-label"), "Play");
+    assert.deepEqual(await toggle.boundingBox(), box, "the button moved");
+    // The show under way ended as it would have: its three notes stand.
+    await page.waitForFunction(() => window.doodlNotes.getDocument().notes.length === 3);
+    await press(page, '#steps button[data-step="draw"]');
+    assert.equal(await going(), false, "a step set the story going");
+    await scene(page, 5, "live");
+    await page.locator("#tracker button >> nth=5").dispatchEvent("click");
+    assert.equal(await going(), false, "a dot set the story going");
+    const who = async () => {
+      await press(page, "#who");
+      await page.locator("#who-text[data-open]").waitFor();
+      await page.waitForTimeout(700); // (the sheet is still coming down)
+      await press(page, "#who-close");
+      await page.waitForFunction(() => document.getElementById("who").getAttribute("aria-expanded") === "false");
+      await page.waitForTimeout(700);
+    };
+    await who();
+    assert.equal(await going(), false, "closing who can see what set the story going");
+    const at = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(6000);
+    assert.equal(await page.evaluate(() => scrollY), at, "the page moved after it was stopped");
+    await press(page, "#auto");
+    assert.equal(await going(), true);
+    assert.equal(await toggle.getAttribute("aria-label"), "Pause");
+    // And who reads who can see what is not carried on afterwards.
+    await who();
+    assert.equal(await going(), false);
+    await check();
+    await context.close();
+  });
+
+  // A desktop page zoomed to 200 % is a window of these sizes: every word of the first screen can be read, every step
+  // can be pressed, and the picture is there.
+  for (const [width, height] of [[960, 540], [720, 450], [640, 400], [512, 384]]) {
+    test(`${width}x${height}, mouse (a page at 200 %): the words, the steps and the picture are all there`, async () => {
+      const { page, context, check } = await open("/", { viewport: { width, height } }, { reducedMotion: "reduce" });
+      await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+      await page.waitForTimeout(600);
+      const wrong = await page.evaluate(() => {
+        const found = [];
+        const band = document.querySelector(".stage .band").getBoundingClientRect();
+        for (const line of document.querySelectorAll("[data-text=draw] h1, [data-text=draw] .key, [data-text=draw] p.more:not(.phone), [data-text=draw] .side p, [data-text=draw] .facts li, .get-copy")) {
+          line.scrollIntoView({ block: "nearest" });
+          const box = line.getBoundingClientRect();
+          const name = line.id || line.className || line.localName;
+          if (!box.height) found.push(`${name} is not shown`);
+          else if (box.right > band.right + 1 || box.left < band.left - 1) found.push(`${name} is cut at the side`);
+          else if (box.top < band.top - 1 || box.top > band.bottom - 8) found.push(`${name} cannot be scrolled to`);
+        }
+        for (const step of document.querySelectorAll("#steps button")) {
+          const box = step.getBoundingClientRect();
+          if (!step.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) found.push(`step ${step.dataset.step} is covered or off the screen`);
+        }
+        if (document.getElementById("wall").clientHeight < 80) found.push("the picture has no height");
+        return found;
+      });
+      assert.deepEqual(wrong, []);
+      await check();
+      await context.close();
+    });
+  }
+
+  // On a phone the picture for the questions is another size than the one the way there was planned with.
+  test("375x812, touch: at the end of the page the picture covers neither a question nor the header", { skip: ENGINE !== "chromium" && "needs a touch gesture", timeout: 60_000 }, async () => {
+    const { page, context, check } = await open("/", { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+    const session = await context.newCDPSession(page);
+    for (let i = 0; i < 45; i++) {
+      await session.send("Input.synthesizeScrollGesture", { x: 188, y: 568, yDistance: -260, speed: 1600, gestureSourceType: "touch" });
+      await page.waitForTimeout(150);
+      if (await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY < 2)) break;
+    }
+    await page.waitForTimeout(1500);
+    const found = await page.evaluate(() => {
+      const covered = [...document.querySelectorAll(".asked summary")].filter((e) => {
+        const box = e.getBoundingClientRect();
+        const y = box.top + box.height / 2;
+        return y > 0 && y < innerHeight && !e.contains(document.elementFromPoint(box.left + 40, y));
+      });
+      return { covered: covered.map((e) => e.textContent.trim()), picture: document.getElementById("win").getBoundingClientRect().top, header: document.querySelector("header nav").getBoundingClientRect().bottom };
+    });
+    assert.deepEqual(found.covered, []);
+    assert.ok(found.picture >= found.header - 1, `the picture begins at ${found.picture}, over the header`);
+    await check();
+    await context.close();
+  });
+
+  // A note can come from storage, a link or a session. Its marks are put into the page's markup by the home, so what a
+  // shape holds that is not a number must not get there.
+  test("a kept note whose shape holds markup is not put into the page", { timeout: 60_000 }, async () => {
+    const source = await open("/", DESK, { reducedMotion: "reduce" });
+    await source.page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+    const kept = await source.page.evaluate(() => {
+      const doc = window.doodlNotes.getDocument();
+      const bad = structuredClone(doc.notes.find((note) => note.shapes[0]?.type === "rect"));
+      Object.assign(bad, { id: "11111111-1111-4111-8111-111111111111", comment: "theirs" });
+      bad.shapes[0].x = '0"/><img src="data:," onerror="window.__got=1">';
+      return JSON.stringify({ ...doc, notes: [bad] });
+    });
+    await source.context.close();
+    const { page, context } = await open("/", DESK, {
+      reducedMotion: "reduce",
+      before: (context) => context.addInitScript((text) => localStorage.getItem("doodl-notes:notes:/") ?? localStorage.setItem("doodl-notes:notes:/", text), kept),
+    });
+    await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.some((note) => note.comment === "theirs"));
+    await scene(page, 1, "apart");
+    assert.equal(await page.evaluate(() => window.__got), undefined);
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#wall img").length), 0);
+    await context.close();
+  });
+
+  test("back from the browser's cache the demo's notes stand again", async () => {
+    const { page, context, check } = await open("/", DESK, { reducedMotion: "reduce" });
+    const count = (n) => page.waitForFunction((n) => window.doodlNotes?.getDocument().notes.length === n, n, { timeout: 5000 });
+    await count(3);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    await count(0);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await count(3);
+    await check();
+    await context.close();
+  });
+
+  test("with storage blocked the page works", async () => {
+    const { page, context, check } = await open("/", DESK, {
+      reducedMotion: "reduce",
+      before: (context) => context.addInitScript(() => Object.defineProperty(window, "localStorage", { configurable: true, get: () => { throw new DOMException("blocked", "SecurityError"); } })),
+    });
+    await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+    assert.equal(await page.evaluate(() => (sessionStorage.setItem("kept", "yes"), sessionStorage.getItem("kept"))), "yes");
+    await check();
+    await context.close();
+  });
+
+  test("when the tool's file does not come, the page stands with its words and marks", async () => {
+    const { page, context } = await open("/", DESK, { reducedMotion: "reduce", before: (context) => context.route("**/doodl-notes.js", (route) => route.abort()) });
+    await page.waitForFunction(() => document.documentElement.classList.contains("no-tool") && document.querySelectorAll("#site .pinned").length === 3);
+    assert.ok(await page.locator("h1").isVisible());
+    await context.close();
+  });
+
+  test("when a script of the page does not come, every word is there as without script", async () => {
+    const { page, context } = await open("/", DESK, { before: (context) => context.route("**/_design/home-stage.*", (route) => route.abort()) });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("js"));
+    assert.ok(await page.getByRole("heading", { name: "Copy for agent" }).isVisible());
+    await context.close();
+  });
+
+  // Opened at Live sharing, the play may set the dock in its window before the scroll's own picture of it does.
+  test("opened at /#live-sharing and scrolled back, no picture of the dock is left behind", { timeout: 60_000 }, async () => {
+    const { page, context, check } = await open("/#live-sharing", DESK);
+    await page.waitForFunction(() => window.wall?.stage?.x === 5 && window.doodlNotes, undefined, { timeout: 20_000 });
+    await page.waitForTimeout(5000);
+    await page.locator("#ship").focus();
+    await page.keyboard.press("Home");
+    await page.waitForFunction(() => window.wall.stage.x === 0);
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator("[data-travel]").count(), 0);
+    assert.equal(await page.evaluate(() => getComputedStyle(window.doodlNotes.host.shadowRoot.querySelector(".dock")).visibility), "visible");
+    await check();
+    await context.close();
+  });
+
+  test("a press on Live while the demo has its second person opens Live", { timeout: 60_000 }, async () => {
+    const { page, context, check } = await open("/", DESK);
+    await page.waitForFunction(() => document.querySelector('#steps button[data-step="live"]')?.hasAttribute("aria-current"), undefined, { timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    const button = await page.evaluate(() => {
+      const box = window.doodlNotes.host.shadowRoot.querySelector(".dock .addon").getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await page.mouse.click(button.x, button.y);
+    await page.waitForFunction(() => window.doodlNotes.host.shadowRoot.querySelector(".live-field input")?.getClientRects().length, undefined, { timeout: 5000 });
+    await check();
+    await context.close();
+  });
 });
 
 describe("the home left alone", { skip: only("story") }, () => {
-  test("the story plays on by itself to its end", { timeout: 260_000 }, async () => {
+  test("the story plays on by itself to its end", { timeout: 330_000 }, async () => {
     const { page, context, check } = await open("/", DESK);
     await page.waitForFunction(() => window.wall?.stage?.x >= 5.99, undefined, { timeout: 240_000 });
     assert.ok(await page.evaluate(() => scrollY > innerHeight), "the page did not go on");
+    // The last scene plays to its end: then the story is over, with the star there and what the tool doesn't do.
+    await page.waitForFunction(() => !window.wall.story.auto && window.wall.story.now >= window.wall.story.ALL - 0.5, undefined, { timeout: 60_000 });
+    assert.ok(await page.locator("#wish").isVisible());
+    assert.ok(await page.evaluate(limitsShow), `the last scene lacks "What it doesn't do"`);
     await check();
     await context.close();
   });
@@ -446,8 +662,9 @@ describe("/install/", { skip: only("install") }, () => {
         page.evaluate(() => [...document.querySelectorAll("label.up.r, label.br, #theme label, #key button, .switch, #pane-tag .get-copy")].map((e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y + scrollY, r.width, r.height])[0]));
       const before = await places();
       const follows = () => page.waitForFunction(() => document.documentElement.dataset.dock === "on", undefined, { timeout: 15_000 });
-      for (const choice of ["input[name=live]", "input[name=anywhere]", "#theme input[value=dark]", "#theme input[value=auto]", "input[name=keys]", "input[name=keys]"]) {
-        await page.locator(choice).click({ force: true });
+      // (Each by its label, which is what a visitor presses.)
+      for (const choice of ["input[name=live]", "input[name=anywhere]", "input[value=dark]", "input[value=auto]", "input[name=keys]", "input[name=keys]"]) {
+        await page.locator(`label:has(${choice})`).first().click();
         await page.waitForTimeout(100);
         await follows();
         const moved = (await places()).filter((box, i) => box.some((value, side) => Math.abs(value - before[i][side]) > 0.5));
@@ -472,6 +689,49 @@ describe("/install/", { skip: only("install") }, () => {
       await context.close();
     });
   }
+
+  // What an address names goes into the code to copy and into the page: only what the page itself offers is taken.
+  for (const query of ["?way=npm", '?position="]', '?theme=x"y&key="><img src=x onerror=1>', "?position=__proto__&way=constructor"]) {
+    test(`/install/${query} shows the default tag`, async () => {
+      const { page, context, check } = await open(`/install/${query}`, DESK);
+      await page.waitForFunction(() => document.documentElement.dataset.dock === "on");
+      assert.equal((await page.locator("#code").innerText()).trim(), '<script src="/doodl-notes.js"></script>');
+      // (Taken for the package way, the card would go blank: nothing stands there for a package yet.)
+      assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-packaged")), false);
+      assert.ok(await page.locator("#pane-tag").isVisible());
+      await check();
+      await context.close();
+    });
+  }
+
+  test("/install/ takes what the page offers from its address, and its heading reads as words", async () => {
+    const { page, context, check } = await open("/install/?position=right&theme=dark&key=Ctrl%2B.", DESK);
+    await page.waitForFunction(() => document.documentElement.dataset.dock === "on");
+    const code = await page.locator("#code").innerText();
+    for (const part of ['data-position="right"', 'data-theme="dark"', 'data-key="Ctrl+."']) assert.ok(code.includes(part), code);
+    assert.match(await page.locator("h1").textContent(), /a website with/);
+    await check();
+    await context.close();
+  });
+
+  test("a share link stays on /install/ after the reader went to Options and made a choice", async () => {
+    const source = await open("/", DESK, { reducedMotion: "reduce" });
+    await source.page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
+    const link = await source.page.evaluate(() => window.doodlNotes.getLink());
+    await source.context.close();
+    const { page, context, check } = await open(`/install/${link.slice(link.indexOf("#"))}`, DESK);
+    const shared = () => page.waitForFunction(() => window.doodlNotes?.host.shadowRoot.querySelector(".shared")?.offsetParent, undefined, { timeout: 10_000 });
+    await shared();
+    await page.locator('.list a[href="#options"]').click();
+    await page.locator("label:has(input[value=dark])").first().click();
+    await page.waitForFunction(() => document.documentElement.dataset.dock === "on");
+    await shared();
+    // The tool has read its part and taken it off again: the reader's place in the address stays.
+    assert.equal(await page.evaluate(() => location.hash), "#options");
+    assert.match(await page.evaluate(() => window.doodlNotes.host.shadowRoot.querySelector(".shared").textContent), /^Shared notes \(3\)/);
+    await check();
+    await context.close();
+  });
 
   test("without JavaScript: a reference with the default tag", async () => {
     const { page, context, check } = await open("/install/", DESK, { javaScriptEnabled: false });
