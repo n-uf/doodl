@@ -598,8 +598,8 @@ offers to put their own back, and so does Undo. What they are typing at that mom
 
 ## Reading notes without the overlay
 
-`@n-uf/doodl-notes/format` holds the notes format and the agent brief only: `parseNotes`, `serializeNotes`, `migrate`,
-`cleanPageUrl`, `createNotesDocument`, `buildAgentBrief` and the types. It uses no DOM and nothing of the drawing
+`@n-uf/doodl-notes/format` holds the notes format and the agent brief only: `parseNotes`, `serializeNotes`,
+`createNotesDocument`, `buildAgentBrief`, `isKnownSelector`, `knownSelectors` and the types. It uses no DOM and nothing of the drawing
 engine at runtime, so a script, a test helper or a CLI can read notes in plain Node:
 
 ```ts
@@ -617,7 +617,7 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 63.5 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
+| The package code, without the drawing engine | 63.3 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
 | `doodl-notes.js`, with the drawing engine | 99.7 kB | 100 kB (same decision) |
 | `@n-uf/doodl-notes/format` | 4.7 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
@@ -649,6 +649,8 @@ repaints by itself, so they are skipped by `test:e2e` and do not gate pull reque
 tests by setting `DOODL_PERF=1` for `test:e2e`.
 
 ## Anchoring
+
+The functions named here are the package's own (`src/anchor.ts`), not exported: a user has the overlay, which calls them.
 
 - `createTarget` ties a note to the smallest element that holds 80 % of its box, with a CSS selector, a text quote,
   a fingerprint and facts for the brief;

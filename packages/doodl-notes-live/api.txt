@@ -8,7 +8,6 @@
 value live
 type Connect
 type LiveOptions
-type PeerOptions
 type Room
 type RoomEvents
 type RoomKey
