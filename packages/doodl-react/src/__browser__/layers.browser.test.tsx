@@ -63,6 +63,29 @@ function inkOf(): { left: number; top: number; right: number; bottom: number } {
   return { left: left / dpr, top: top / dpr, right: right / dpr, bottom: bottom / dpr };
 }
 
+/**
+ * The box of the words in an element. Without the spaces: the one a line is wrapped at hangs past the line's last letter,
+ * and a range counts it, while the canvas has nothing there.
+ */
+function lettersOf(element: HTMLElement): { left: number; top: number; right: number; bottom: number } {
+  const rects: DOMRect[] = [];
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    for (const { 0: word, index } of node.textContent!.matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      rects.push(...range.getClientRects());
+    }
+  }
+  return {
+    left: Math.min(...rects.map((rect) => rect.left)),
+    top: Math.min(...rects.map((rect) => rect.top)),
+    right: Math.max(...rects.map((rect) => rect.right)),
+    bottom: Math.max(...rects.map((rect) => rect.bottom)),
+  };
+}
+
 describe("the canvas", () => {
   it("covers its page, and paints a mark where it was drawn, also after a zoom", async () => {
     const docRef = createRef<Doc>();
@@ -119,9 +142,7 @@ describe("the text editor", () => {
       const { cx, cy } = doc.schema.getDef("text")!.getOBB(shape);
       await userEvent.dblClick(canvas(), { position: { x: cx, y: cy } } as Parameters<typeof userEvent.dblClick>[1]);
       await settle();
-      const range = document.createRange();
-      range.selectNodeContents(editor());
-      const letters = range.getBoundingClientRect();
+      const letters = lettersOf(editor());
       const origin = canvas().getBoundingClientRect();
       // (the line boxes are higher than the letters, and as wide)
       expect(Math.abs(letters.left - origin.left - ink.left)).toBeLessThanOrEqual(3);

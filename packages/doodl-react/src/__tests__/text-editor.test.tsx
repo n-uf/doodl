@@ -1,6 +1,8 @@
 /** The inline editor lays its text out as the canvas lays out a text shape. */
+import { createText } from "@n-uf/doodl/shapes";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
+import { annotationSchema } from "../annotation-document";
 import { TextEditor, type TextEditorProps } from "../components/text-editor";
 import { editorIn, press, setUpPage, type } from "./harness";
 
@@ -14,6 +16,23 @@ describe("TextEditor", () => {
   it("grows with a line, and wraps words where the text does", () => {
     expect(open().style).toMatchObject({ whiteSpace: "pre", width: "max-content", left: "20px", top: "40px", fontSize: "40px", lineHeight: "1.25" });
     expect(open({ maxWidth: 150, lineHeight: 1.5 }).style).toMatchObject({ whiteSpace: "pre-wrap", overflowWrap: "anywhere", width: "300px", lineHeight: "1.5" });
+  });
+
+  it("wraps at the canvas's width, where the canvas leaves out the space a line is wrapped at", () => {
+    // Arial's widths, in thousandths of the font size
+    const widths: Record<string, number> = { W: 944, o: 556, r: 333, d: 556, s: 500, t: 278, h: 556, a: 556, w: 722, p: 556, e: 556, i: 222, f: 278, x: 500, " ": 278 };
+    const measureWidth = (text: string, font: string): number => ([...text].reduce((sum, letter) => sum + widths[letter]!, 0) * parseFloat(/[\d.]+px/.exec(font)![0])) / 1000;
+    const shape = createText({ id: "t", text: "Words that wrap at the width of the text", x: 200, y: 100, fontSize: 24, fontFamily: "Arial", maxWidth: 120 });
+    const lines: string[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (known, name: string) => known[name] ?? (name === "fillText" ? (line: string) => lines.push(line) : name === "write" ? undefined : () => undefined) });
+    annotationSchema.render(ctx as unknown as CanvasRenderingContext2D, [shape], { scale: 1, dpr: 1, measure: { measureWidth } });
+    expect(lines).toEqual(["Words that", "wrap at the", "width of", "the text"]);
+    const widest = Math.max(...lines.map((line) => measureWidth(line, "24px")));
+    expect(widest).toBeCloseTo(118.7, 1);
+    // The editor keeps that space, which hangs over the edge and is not seen: whoever measures its letters leaves it out.
+    expect(widest + measureWidth(" ", "24px")).toBeGreaterThan(120);
+    const editor = open({ initialText: shape.text, fontSize: 24, maxWidth: 120, scale: 1 });
+    expect([editor.textContent, editor.style.width, editor.style.whiteSpace]).toEqual([shape.text, "120px", "pre-wrap"]);
   });
 
   it("puts the letters where the canvas does: half of the line's extra space is above them", () => {
