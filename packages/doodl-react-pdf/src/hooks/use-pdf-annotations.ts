@@ -85,8 +85,14 @@ export function usePdfAnnotations({
     (json: string): boolean => {
       try {
         const { state } = parsePdfAnnotations(json);
-        const saved = new Map(state.pages.map(({ id, shapes }) => [id, shapes]));
-        for (const { id, size } of state.pages) if (!doc.pageIds.includes(id)) doc.setPage(id, size);
+        // (shapes of a drawing that is no PDF's would be in the document, on a page that no one sees)
+        const pages = state.pages.filter(({ id, shapes }) => {
+          if (pdfPageNumber(id) !== null) return true;
+          if (shapes.length) throw new Error(`doodl: "${id}" is no page of a PDF`);
+          return false;
+        });
+        const saved = new Map(pages.map(({ id, shapes }) => [id, shapes]));
+        for (const { id, size } of pages) if (!doc.pageIds.includes(id)) doc.setPage(id, size);
         for (const pageId of doc.pageIds) setPageShapes(doc, pageId, saved.get(pageId) ?? [], { origin: "host" });
         doc.clearHistory();
         return true;

@@ -108,7 +108,8 @@ export interface UsePdfAnnotationsReturn {
   exportAnnotations: () => string;
   /**
    * Replaces the annotations by saved ones, also by those of 26.x. The undo begins anew. `false`, and nothing
-   * is changed, for JSON that holds none.
+   * is changed, for JSON that holds none, or that has shapes on a page that is no PDF page (`pdfPageNumber`): a
+   * drawing of a `<DoodlCanvas>`, say.
    */
   importAnnotations: (json: string) => boolean;
 }

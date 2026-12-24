@@ -5,7 +5,8 @@
  *
  * Features:
  * - Single page or scrollable multi-page view
- * - One document for the annotations of all pages: the host's (`doc`), or one of its own
+ * - One document for the annotations of all pages: the host's (`doc`, or that of a
+ *   `<DoodlDocumentProvider>` above), or one of its own
  * - Keyboard navigation (single mode)
  * - Text markup tools on the pages' text layers
  */
@@ -16,6 +17,7 @@ import {
   useDocumentEvents,
   useDocumentKeyboard,
   useDocumentSettings,
+  useProvidedDocument,
   type AnnotationShape,
 } from "@n-uf/doodl-react";
 import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
@@ -167,13 +169,15 @@ export const PdfAnnotationViewer = React.forwardRef<
         toolColors: toolColors ?? (style ? "document" : "tool"),
       })
     );
-    const doc = givenDoc ?? ownDoc;
+    const provided = useProvidedDocument();
+    const shared = givenDoc ?? provided;
+    const doc = shared ?? ownDoc;
     useImperativeHandle(docRef, () => doc, [doc]);
     useDocumentSettings(doc, { tool, style, textStyle, renderConfig });
     useDocumentEvents(doc, { onSelectionChange, onToolChange, onStyleChange, onTextStyleChange, onHistoryChange });
     const rootRef = useRef<HTMLDivElement>(null);
     const getRoot = useCallback(() => rootRef.current, []);
-    useDocumentKeyboard(doc, getRoot, keyboard ?? !givenDoc);
+    useDocumentKeyboard(doc, getRoot, keyboard ?? !shared);
 
     const [numPages, setNumPages] = useState(0);
     const [internalPage, setInternalPage] = useState(1);
