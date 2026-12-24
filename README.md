@@ -28,7 +28,8 @@ hit-testing, transforms, and JSON serialization.
 Repository: `n-uf/doodl` (renamed from `pdf-doodl`). Each `packages/<name>` folder
 publishes `@n-uf/<name>`. `@n-uf/doodl` is framework-agnostic; React support lives in
 `@n-uf/doodl-react`, PDF annotation in `@n-uf/doodl-react-pdf`, and the ready-to-use UI
-shell in `@n-uf/doodl-go`.
+shell in `@n-uf/doodl-go`. `@n-uf/doodl-notes` is a tool built on it: notes drawn on live web
+pages.
 
 ## Quick links
 
@@ -39,6 +40,9 @@ shell in `@n-uf/doodl-go`.
   - [`packages/doodl-react`](packages/doodl-react/README.md)
   - [`packages/doodl-react-pdf`](packages/doodl-react-pdf/README.md)
   - [`packages/doodl-go`](packages/doodl-go/README.md)
+  - [`packages/doodl-notes`](packages/doodl-notes/README.md)
+  - [`packages/doodl-notes-live`](packages/doodl-notes-live/README.md)
+- Website of doodl-notes: <https://doodl-notes.n-uf.com/>
 - GitHub issues: <https://github.com/n-uf/doodl/issues>
 
 ## Packages
@@ -49,6 +53,8 @@ shell in `@n-uf/doodl-go`.
 | `@n-uf/doodl-react` | React bindings and page annotation layer |
 | `@n-uf/doodl-react-pdf` | PDF annotation viewer/page components |
 | `@n-uf/doodl-go` | Ready-to-use drawing UI shell |
+| `@n-uf/doodl-notes` | A website annotation tool you embed with one script tag: notes on live pages, for people and coding agents |
+| `@n-uf/doodl-notes-live` | Real-time collaboration for doodl-notes, browser to browser |
 
 ## Install
 
@@ -73,6 +79,9 @@ packages/doodl/            Core published package
 packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF + React bindings
 packages/doodl-go/         UI shell
+packages/doodl-notes/      Notes on live web pages
+packages/doodl-notes-live/ Real-time collaboration for doodl-notes
+packages/doodl-notes-demo/ The hosted demo of the two (private)
 apps/web/                  Showcase / docs site (Next.js)
 apps/notes-site/           Product site of doodl-notes (Astro)
 _agent/                    Contributor architecture notes
