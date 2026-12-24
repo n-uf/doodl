@@ -64,9 +64,9 @@ describe("the README", () => {
   });
 });
 
-it.each(["doodl-notes", "doodl-notes-live"])("%s: neither the README nor the manifest says what must not be said", (name) => {
+it.each(["doodl-notes", "doodl-notes-live"])("%s: neither its texts nor the manifest say what must not be said", (name) => {
   const { description, keywords } = JSON.parse(read(`../../../${name}/package.json`)) as { description: string; keywords: string[] };
-  const text = `${read(`../../../${name}/README.md`)}\n${description}\n${keywords.join("\n")}`;
+  const text = [read(`../../../${name}/README.md`), read(`../../../${name}/docs/behaviour.md`), description, ...keywords].join("\n");
   // (The licence is no open-source one; nobody can promise the others.)
   for (const word of [/open[- ]source/i, /\bprivate\b/i, /\bsecure/i, /\bserverless\b/i, /leaves? the browser/i, /not (yet )?published/i]) expect(text, String(word)).not.toMatch(word);
 });
