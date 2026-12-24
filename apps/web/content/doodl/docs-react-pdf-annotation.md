@@ -21,15 +21,15 @@ React PDF annotation with doodl means drawing rectangles, ellipses, polygons, fr
 - `PdfAnnotationViewer` takes a `tool`, a `style` and per-page `annotations`; `usePdfAnnotations` holds the state and exports it as JSON.
 - Tools: select, rect, ellipse, polygon, freehand, text, text-highlight.
 - Marks are an overlay saved as JSON in page units (PDF points). doodl never modifies the PDF file.
-- Needs React 19, and `react-pdf` 10 with `pdfjs-dist` 5 or `react-pdf` 11 with `pdfjs-dist` 6. The API and the JSON are not final.
+- Needs React 19 and `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438. The API and the JSON are not final.
 
 ## Set up
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-From 26.12.0, doodl works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` and `pdfjs-dist` 6.2.108 or newer, the same version your `react-pdf` pins. Versions of pdf.js from 5.6.83 up to 6.2.107 have a security advisory: a crafted PDF could run JavaScript where scripting is enabled, which `react-pdf` does not enable. Keep one `pdfjs-dist` copy, because the worker version has to match.
+The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair doodl is tested with. Don't use `react-pdf` 10 for text: it brings `pdfjs-dist` 5.4.296, which leaves out a size doodl reads, so highlights land beside the words. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match.
 
 Call `configureDefaultPdfWorker()` once before the first render. It sets PDF.js's worker to a version-pinned file on jsDelivr, unless you already set one. Import the components with a dynamic import in a server-rendered app, since they run only in the browser.
 
@@ -126,7 +126,7 @@ PDF.js has its own annotation layer for things already inside the PDF, such as l
 ## FAQ
 
 **Q: How do I add annotations to a PDF in React?**
-A (56 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` 10 and `pdfjs-dist` 5.4.296, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
+A (56 words): Install `@n-uf/doodl-react-pdf`, `react-pdf` 11.1.0 and `pdfjs-dist` 6.5.438, call `configureDefaultPdfWorker()`, and render `PdfAnnotationViewer` with `tool`, `style`, `annotations` and `onAnnotationsChange`. Keep the tool and style in your component's state. Hold the marks with `usePdfAnnotations`, and save them with `exportAnnotations()`. The marks live in your JSON, not in the PDF file, and the viewer redraws them from that JSON.
 
 **Q: Which annotation shapes does doodl support?**
 A (53 words): Rectangle, ellipse, polygon, freehand lines, text notes and text highlights. You can select, move, resize and delete them. Style options include fill, stroke, width, opacity and dash. There are no arrows, stamps, signatures or comments in 26.12.1, and no built-in sticky notes. Undo and redo run through the controller ref, in single-page mode.
@@ -142,7 +142,7 @@ A (43 words): Yes. Pass `readOnly` to `PdfAnnotationViewer`. Drawing, editing, d
 Install the PDF packages and pin the exact version.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 ## Related

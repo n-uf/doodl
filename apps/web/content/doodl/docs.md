@@ -52,7 +52,7 @@ const json = ref.current?.exportJSON();
 localStorage.setItem("drawing", json ?? "");
 ```
 
-For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.296 (or `react-pdf` 11 with `pdfjs-dist` 6.2.108 or newer), and follow the PDF guides below.
+For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 11.1.0 and `pdfjs-dist` 6.5.438, and follow the PDF guides below.
 
 ## Guides
 
@@ -68,7 +68,7 @@ For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.2
 |---|---|---|
 | `@n-uf/doodl` | Vanilla core: shapes, rendering, hit-testing, history, JSON | nothing |
 | `@n-uf/doodl-react` | `<Doodl />`, `useDoodl`, page annotation layer | React 19 |
-| `@n-uf/doodl-react-pdf` | `PdfAnnotationViewer`, `usePdfAnnotations`, worker helper | React 19, `react-pdf` 10 with `pdfjs-dist` 5, or `react-pdf` 11 with `pdfjs-dist` 6 |
+| `@n-uf/doodl-react-pdf` | `PdfAnnotationViewer`, `usePdfAnnotations`, worker helper | React 19, `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438 |
 | `@n-uf/doodl-go` | Ready-made UI with toolbar, style bar, PDF and TEXT modes | the PDF packages; `react-pdf` and `pdfjs-dist` are optional peers |
 
 `@n-uf/doodl-react-pdf` and `@n-uf/doodl-go` expose their parts through subpaths: components from `@n-uf/doodl-react-pdf/components`, hooks from `@n-uf/doodl-react-pdf/hooks`.
@@ -94,7 +94,7 @@ doodl is young and still changing. Its API and the saved-drawing JSON are not fi
 A (43 words): Start with the three-step quickstart above: install `@n-uf/doodl` and `@n-uf/doodl-react`, mount `<Doodl />`, and call `exportJSON()`. For PDFs, read the guide on highlighting text in a PDF in React next, then the one on annotating with shapes. Both add `@n-uf/doodl-react-pdf`, `react-pdf` and `pdfjs-dist`.
 
 **Q: Which doodl package do I install?**
-A (53 words): For a canvas in React, install `@n-uf/doodl` and `@n-uf/doodl-react`. For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 10 and `pdfjs-dist` 5.4.296, or `react-pdf` 11 with `pdfjs-dist` 6. Without React, install only `@n-uf/doodl`. Add `@n-uf/doodl-go` only if you want the ready-made toolbar and style bar. All four packages share one version number, so install matching versions.
+A (47 words): For a canvas in React, install `@n-uf/doodl` and `@n-uf/doodl-react`. For PDFs, add `@n-uf/doodl-react-pdf` with `react-pdf` 11.1.0 and `pdfjs-dist` 6.5.438. Without React, install only `@n-uf/doodl`. Add `@n-uf/doodl-go` only if you want the ready-made toolbar and style bar. All four packages share one version number, so install matching versions.
 
 **Q: Which React version does doodl need?**
 A (55 words): React 19. Every React package lists `react` and `react-dom` `^19` as peer dependencies. The PDF packages also list `react-pdf` `^10 || ^11` and `pdfjs-dist` `^5 || ^6`: use 10 with 5 or 11 with 6. The vanilla core needs no framework and has no dependencies, so it works wherever you can get a canvas element.

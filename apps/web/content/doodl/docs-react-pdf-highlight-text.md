@@ -27,10 +27,10 @@ For React PDF highlight text, doodl gives you `PdfAnnotationViewer` from `@n-uf/
 Install the PDF packages and call `configureDefaultPdfWorker()` once before you render. It points PDF.js at a version-pinned worker on the jsDelivr CDN, which means your page fetches from jsDelivr. To host the worker yourself, set `pdfjs.GlobalWorkerOptions.workerSrc` before the helper runs; it leaves a value you set alone.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react react-dom react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
-From 26.12.0, doodl works with two pairs: `react-pdf` 10 with `pdfjs-dist` 5, and `react-pdf` 11 with `pdfjs-dist` 6. The command above installs the first pair with `pdfjs-dist` 5.4.296, the version `react-pdf` 10 pins. For the second pair, install `react-pdf@11` and `pdfjs-dist` 6.2.108 or newer, the same version your `react-pdf` pins (versions from 5.6.83 up to 6.2.107 have a pdf.js security advisory). Keep one `pdfjs-dist` copy, because the worker version has to match.
+The command installs `react-pdf` 11.1.0 with `pdfjs-dist` 6.5.438, the pair doodl is tested with. Don't use `react-pdf` 10 for text: it brings `pdfjs-dist` 5.4.296, which leaves out a size doodl reads, so highlights land beside the words. Without polyfills this `pdfjs-dist` needs Safari or iOS 26.2 or newer. Keep one `pdfjs-dist` copy, because the worker version has to match.
 
 ```tsx
 import { PdfAnnotationViewer, configureDefaultPdfWorker } from "@n-uf/doodl-react-pdf/components";
@@ -171,7 +171,7 @@ A (51 words): Only if the scan has a text layer. Text highlighting selects text 
 Install the PDF packages and pin the version. The API is not final.
 
 ```bash
-pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@10 pdfjs-dist@5.4.296
+pnpm add @n-uf/doodl-react-pdf@26.12.1 @n-uf/doodl@26.12.1 @n-uf/doodl-react@26.12.1 react-pdf@11.1.0 pdfjs-dist@6.5.438
 ```
 
 ## Related
