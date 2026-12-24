@@ -5,16 +5,20 @@ Vanilla-first canvas drawing and annotation library.
 > [!CAUTION]
 > ## Not yet stable
 >
-> **@n-uf/doodl is young and still changing. Its API is not final.**
+> **@n-uf/doodl is young and still changing. Its API is not final.** Version 2 (27.1.0) is a new engine with a new
+> API: code written for 26.x has to be changed.
 >
-> Saved drawings (the `doodl.state` JSON document, `DrawingState`) are converted automatically: every release opens
-> files saved by earlier releases, and refuses a file saved by a newer release with a `StateError` ("made by a newer
-> doodl"). The entry points that read a saved drawing, and so convert it, are `importJSON`, `importJSONInto`,
-> `setState`, the `initialState` option, `deserializeState` / `deserializeFromObject` and `repairState`. Shapes in a
-> file that are not valid are left out and counted (`importJSON` returns `{ version, dropped }`).
+> Saved drawings (the `doodl.state` JSON document) of 26.x open. `@n-uf/doodl/state` reads them and writes version 2
+> (`STATE_VERSION`), which 26.x does not read:
 >
-> `setShapes`, and doodl-react's `initialShapes`, take shapes as given: they are not read as a saved drawing, so they
-> are neither converted nor checked as one.
+> - `serializeState(doc)` gives the object to save.
+> - `parseState(input, schema)` reads version 2, version 1 and a bare list of version 1 shapes. It throws for what is
+>   no saved drawing, or was saved by a newer version. A shape that is not valid is left out and is in `dropped`.
+> - `repairState(input, schema)` takes what can be read from a damaged file, and never throws.
+> - `migrateV1State` and `migrateV1Shapes` convert version 1 data without checking the shapes.
+>
+> Shapes you give to `initialShapes` or add in a transaction are taken as given: they are neither converted nor read
+> as a saved drawing.
 >
 > Version numbers are dates (YY.M.R), not semantic versions, so any release may break things. Pin an
 > exact version and read the
@@ -27,157 +31,229 @@ Vanilla-first canvas drawing and annotation library.
 pnpm add @n-uf/doodl
 ```
 
+## Entries
+
+The package has eight, and no import has a side effect (`"sideEffects": false`): a bundle holds what you import.
+
+| Entry | What is in it |
+| --- | --- |
+| `@n-uf/doodl` | schema, document, view, `createDoodl`, `selectTool`, cursors, `defineShape` and `defineTool` |
+| `@n-uf/doodl/shapes` | the built-in shapes and the tools that draw them |
+| `@n-uf/doodl/text-layer` | marking and searching the text of a DOM text layer |
+| `@n-uf/doodl/history` | undo and redo |
+| `@n-uf/doodl/keyboard` | undo, redo, delete, escape, select all and nudge by keys |
+| `@n-uf/doodl/effects` | animations on a shape or a place |
+| `@n-uf/doodl/export` | the drawing as SVG or a picture file |
+| `@n-uf/doodl/state` | saving and opening drawings |
+
 ## Quick start
 
-```ts
-import { createDoodl } from "@n-uf/doodl";
+`createDoodl` makes a document of one page and its view on a canvas:
 
-const doodl = createDoodl(canvasElement);
+```ts
+import { createDoodl, selectTool } from "@n-uf/doodl";
+import { standardShapes, standardTools } from "@n-uf/doodl/shapes";
+import { createHistory } from "@n-uf/doodl/history";
+
+const { doc, view, destroy } = createDoodl(canvas, {
+  shapes: standardShapes,
+  tools: [selectTool(), ...standardTools],
+  tool: "rect",
+  history: createHistory(),
+});
+
+doc.setTool("freehand");
 ```
+
+`doc` holds the shapes, the selection, the tool and the styles; `view` shows it (`view.resize`, `view.setTransform`);
+`destroy()` ends both. The Text tool asks your editor for the text: pass `onEditText`.
+
+### In parts
+
+The same, put together yourself. A document touches no DOM, so it also works on a server or in a worker, and can have
+several pages and any number of views:
+
+```ts
+import { createDocument, createSchema, mountView, selectTool } from "@n-uf/doodl";
+import { drawingShapes, drawingTools } from "@n-uf/doodl/shapes";
+
+const doc = createDocument({
+  schema: createSchema(drawingShapes),
+  tools: [selectTool(), ...drawingTools],
+});
+const view = mountView(doc, canvas, { pageId: "main" });
+```
+
+`drawingShapes` is rect, ellipse, line and freehand; `standardShapes` adds polygon, text and text markup. Highlights
+are painted as crisp boxes; for the wavy marker give `renderConfig: { markupRenderer: organicMarker() }`
+(`organicMarker` is in `/shapes`).
+
+## Size
+
+Gzip (level 9) of a minified bundle of the ES module build:
+
+| What you import | Size |
+| --- | --- |
+| One shape: `createSchema`, `rectShape` | 3.3 kB (3,306 B) |
+| Painting only: `createSchema`, `paintShapes`, `standardShapes` | 9.1 kB (9,058 B) |
+| A document without a view: `createSchema`, `createDocument`, `drawingShapes` | 11.1 kB (11,050 B) |
+| Lean interactive: `createDocument`, `mountView`, `selectTool`, `drawingShapes` and `drawingTools` | 21.5 kB (21,521 B) |
+| Full interactive: `createDoodl`, `selectTool`, the standard shapes and tools, history, keyboard, text layer, effects and state | 37.0 kB (36,973 B) |
 
 ## Drawing tools and the selection
 
-A drawn shape is selected, and the drawing tool stays active. With Rectangle, Ellipse,
-Polygon or Text, a press on the selection's handles or on a selected shape then resizes
-or moves it, as the Select tool would; a press anywhere else draws. Freehand and
-Highlight always draw. `selectionAdjustingTools` (or `setSelectionAdjustingTools()`)
-says which tools adjust; `[]` makes every press draw.
+With Rectangle, Ellipse, Line, Arrow, Polygon or Text, what you draw is selected and the tool stays active. A press on
+the selection's handles or on a selected shape then resizes or moves it, as the Select tool would (`selectTool()` has
+to be among the tools); a press anywhere else draws. Freehand and Highlight always draw. The view option
+`selectionAdjustingTools` says which tools adjust; `[]` makes every press draw.
+
+`selectionChange` says who changed the selection: `"user"`, `"host"` (your own `doc.select`, unless you give it another
+`origin`), or the origin of the transaction that did.
+
+```ts
+doc.on("selectionChange", ({ ids, byPage, origin }) => {
+  if (origin === "user") openPanelFor(ids);
+});
+doc.select([id], "replace", { origin: "list" }); // false: it was selected already
+```
+
+## Shapes that can be clicked
+
+A shape whose behavior is `clickable` fires `shapeClick` by a click with the Select tool, and in a read-only view with
+any tool. It need not be selectable, so it can be a badge or a link on the page:
+
+```ts
+import { extendBehavior } from "@n-uf/doodl";
+
+const badge = { ...shape, behavior: extendBehavior("backdrop", { clickable: true, zOrder: 150 }) };
+
+doc.on("shapeClick", ({ id, bounds, modifiers }) => openPopover(id, view.toClient(bounds)));
+```
+
+The topmost shape under the pointer counts. A drag is no click: it moves a shape that can be moved, and from any other
+it draws the selection's box. Over a shape that can only be clicked the cursor is `pointer`.
+
+## Effects
+
+With `plugins: [effectsPlugin()]` a document shows where something is: `ping`, `locateFlash`, `pulse`, `halo` (a tint
+and a ring) or `spotlight`, which darkens the page but for its targets.
+
+```ts
+import { effectsPlugin } from "@n-uf/doodl/effects";
+
+const plugins = [effectsPlugin({ animations: { dot: (ctx, { bounds }) => ctx.fillRect(bounds.x, bounds.y, 4, 4) } })];
+
+doc.effects?.ping(ids, "main", { type: "spotlight" });
+doc.effects?.pingBounds(hits, "main", { type: "halo", fill: [255, 230, 0], stagger: 80, order: "reading" });
+```
+
+An animation of your own is a function that paints one target, or an object with `render`, `renderLayer` (all targets
+of a page at once, under what `render` paints), `duration`, `color` and `fill`.
 
 ## Cursors
 
-Each tool has a cursor of its own over the canvas: an arrow for Select, a cross with the
-shape for Rectangle, Ellipse and Polygon, a ring with a pen for Freehand (the ink starts
-in the ring), and a text beam with a marker, an eraser or a T for the tools that work on
-text. It shows the colour a new mark gets and follows it as it changes. Over the selection the cursor says what a press would do: `move`,
-`grabbing`, a handle's resize cursor.
+The built-in tools have cursors of their own, 24×24 SVG images, in the colour a new mark gets. Over the selection the
+cursor says what a press would do: `move`, or a handle's resize cursor. The view sets the cursor as the canvas's inline
+style, and `destroy()` puts back what was there.
 
-The option `cursors` replaces them, by tool, with any CSS `cursor` value; `false` is the
-browser's own for every tool:
+The view option `cursors` replaces them, by tool id, with any CSS `cursor` value; `false` sets no tool cursor:
 
 ```ts
-createDoodl(canvas, { cursors: { rect: "crosshair", select: "inherit" } });
-createDoodl(canvas, { cursors: false });
+mountView(doc, canvas, { cursors: { rect: "crosshair", select: "inherit" } });
+mountView(doc, canvas, { cursors: false });
 ```
 
-A cursor the page gives the canvas (or an element around it) before the instance is made
-stays while Select is the tool, until the first tool change; one it sets on the canvas later stays until the next tool
-change. A `readOnly` drawing has the page's cursor. `destroy()` puts back what was there. `getToolCursor(tool, color)` gives the same
-cursor for an element of your own.
+A read-only view shows no tool cursor, only `pointer` over a shape that can be clicked. `CURSORS` has the drawings, and
+`cursorToCss(cursor, color)` makes a CSS value of one for an element of your own.
 
-The cursors are `data:` images. On a page whose Content-Security-Policy has an `img-src`
-without `data:`, the browser shows its own cursor in their place and reports the image it blocked in the
-console; `cursors: false` asks for no image.
+The cursors are `data:` images. On a page whose Content-Security-Policy has an `img-src` without `data:`, the browser
+shows its own cursor in their place and reports the blocked image in the console; `cursors: false` asks for no image.
 
-The text marker's cursor is on the `textLayer` element. A style sheet that gives the words
-in it a cursor of their own, as PDF.js's `pdf_viewer.css` and react-pdf's `TextLayer.css`
-do, covers it; `.textLayer span { cursor: inherit }`, with enough weight to win, shows it.
-(`@n-uf/doodl-react-pdf` has that rule.)
+The text tools' cursors are set on the text layer. A style sheet that gives the words in it a cursor of their own, as
+PDF.js's `pdf_viewer.css` and react-pdf's `TextLayer.css` do, covers it; `.textLayer span { cursor: inherit }`, with
+enough weight to win, shows it. (`@n-uf/doodl-react-pdf` has that rule.)
 
-## Events and undo
+## Transactions and undo
 
-Every change fires `shapesChange`, `stateChange`, then `selectionChange` if the selection
-changed, then `historyChange` if the history changed. In each handler the instance already
-holds the new state. `shapesChange` also fires on every move of a drag; `stateChange` fires
-once, when the drag ends, so it is the one to save on. A call that changes nothing fires
-nothing, so a host can pass its shapes back with `setShapes` from a handler.
+Every change of the shapes is a transaction, and fires `change` once. A drag fires it on release, so it is the one to
+save on. `doc.transact(label, fn)` makes your own:
 
-Undo takes back one step and restores the selection from before it. Changes the host makes
-with `setShapes`, `setState` or `importJSON` are not steps, and an undo leaves them in
-place. `history: false` turns the history off for a host with its own.
+```ts
+import { serializeState } from "@n-uf/doodl/state";
+
+doc.on("change", () => save(serializeState(doc)));
+
+doc.transact("Add", (tx) => tx.add("main", shape));
+```
+
+For undo, either let doodl keep it, with `history: createHistory()` and `doc.undo()` / `doc.redo()`, or keep your own
+with the patches of the transactions:
+
+```ts
+doc.on("change", (tx) => {
+  if (tx.recordHistory) myStack.push(tx.patches);
+});
+
+doc.applyPatches(myStack.pop()!, "undo");
+```
+
+A change that only brings the document to what your own state says is `doc.transact(label, fn, { origin: "sync" })`,
+and is no undo step. `{ recordHistory: false }` says so for any other change.
 
 ## Touch and pen
 
-A finger or a pen draws like the mouse (the primary pointer only: a second finger is
-ignored). The instance sets `touch-action` on the canvas, so the page and the drawing
-share the finger:
-
-| Tool or mode | `touch-action` | A finger drag |
-| --- | --- | --- |
-| Rectangle, ellipse, polygon, freehand, highlight, text, text marker | `none` | draws; the page does not scroll |
-| Select | `pan-x pan-y pinch-zoom` | on empty page space or an unselected shape: the page scrolls, nothing changes. On a resize handle or a selected shape: resizes or moves it, and the page does not scroll |
-| `readOnly` (any tool) | `pan-x pan-y pinch-zoom` | the page scrolls; a tap selects |
-
-With Select the browser needs the answer before the drag starts, so the instance hit-tests
-at the finger-down and only a touch that lands on something it can drag is taken from
-the browser. A tap still selects the shape under it. When the browser cancels a touch
-(`pointercancel`) the gesture is cancelled like Escape: no shape, no undo step, the
-selection is kept (a polygon being drawn loses only that touch's point). While a polygon's vertices are being edited every touch is the
-drawing's, until a press off its vertices and edges ends the edit (that press does not
-scroll). The mouse is handled as before. `destroy()` clears the canvas's `touch-action`.
-
-`createDoodl(canvas, { touch: false })` turns touch and pen off, for a host with its
-own touch handling: the instance listens to no pointer or touch event and never sets
-`touch-action`, so the page scrolls under a finger.
-
-## A smaller doodl
-
-`createDoodl` has everything, and is the one to start with. When the size of your bundle matters and you need less,
-`createCoreDoodl` makes a doodl with only the parts you add:
+A finger or a pen draws like the mouse (the primary pointer only). The view sets `touch-action` on the canvas: with a
+drawing tool one finger draws and two zoom; with Select, or a read-only view, the page scrolls under a finger unless it
+lands on something it can drag. The view option `touch: false` turns touch and pen off on the canvas:
 
 ```ts
-import { createCoreDoodl, importJSONInto, textHighlighter, touchInput } from "@n-uf/doodl";
-
-const doodl = createCoreDoodl(canvas, {
-  initialTool: "rect",
-  parts: [touchInput(), textHighlighter({ mergeHighlights: false })],
-});
+mountView(doc, canvas, { touch: false });
 ```
 
-Without any part it has the mouse, every shape type, the selection, undo and all methods but `setState` and
-`importJSON`. Sizes are gzip, minified, for a bundler that reads the ES module build (`import`): it leaves out what you
-do not import. A CommonJS `require("@n-uf/doodl")` gets all of the package whatever you use, about 53 kB.
-
-| | Adds | Costs |
-| --- | --- | --- |
-| `createCoreDoodl(canvas)` | | 37.0 kB |
-| `keyboardInput()` | undo, redo, Delete and Escape on the keyboard | 1.7 kB |
-| `touchInput()` | drawing with a finger or a pen, and with `textHighlighter()` marking text with them | 0.6 kB |
-| `textHighlighter()` | the `text-highlight` and `text-unhighlight` tools (with the mouse; add `touchInput()` for a finger or a pen) | 5.3 kB |
-| `importJSONInto(doodl, text)` | opening saved drawings | 1.0 kB |
-| `createDoodl(canvas)` | all of it | 45.1 kB |
-
-- A part adds a way to work on a drawing. It never changes what a drawing shows or saves: a core doodl draws, moves and
-  saves text highlights without `textHighlighter()`, and stores the words under a shape drawn over a `textLayer`.
-- `textHighlighter()` merges overlapping highlights, also those added with `addShape`. Without it, or with
-  `mergeHighlights: false`, each highlight stays as it was given.
-- The options `keyboard`, `touch`, `mergeHighlights`, `selectionOptions` and `initialState` belong to `createDoodl`. Here
-  the part says it, and `textHighlighter()` takes the two that are its own. Setting one of them, or choosing a
-  text-highlight tool without its part, throws an error that names what to add.
-- Without `keyboardInput()` or `touchInput()` nothing tells you so: the page keeps its keys and touches.
-
-Saving is `doodl.exportJSON()`, as always. Opening is a function of its own, and does what `importJSON` does, for files
-of every earlier release too:
+Text marking by finger is opt-in. Without it a finger scrolls the page; a mouse and a pen always mark.
 
 ```ts
-const { version, dropped } = importJSONInto(doodl, text);
+import { bindTextLayer } from "@n-uf/doodl/text-layer";
+
+bindTextLayer(view, textLayerElement, { touch: true }); // one finger marks and erases, two scroll and zoom
 ```
+
+The text tools are `textMarkupTool()` and `textEraseTool()` of the same entry; add them to the document's `tools`.
 
 ## Text search with your own rule: `accept`
 
-`findTextInTextLayer` (and `findTextInTextLayerDetailed`, which also says whether `maxMatches` cut the list) finds a
-phrase in a text layer and returns each match with its text, offsets and boxes. Overlapping occurrences come back as
-one match covering them all. When what counts as a match is yours to decide (an edge rule, a token rule), pass
+`findTextInLayer` (and `findTextInLayerDetailed`, which also says whether `maxMatches` cut the list) finds a phrase in
+a text layer and returns each match with its text, offsets and boxes in page units. Overlapping occurrences come back
+as one match covering them all. When what counts as a match is yours to decide (an edge rule, a token rule), pass
 `accept`:
 
 ```ts
-import { findTextInTextLayer, type FindTextAccept } from "@n-uf/doodl";
+import { createTextLayerIndex, findTextInLayer, type FindTextOptions } from "@n-uf/doodl/text-layer";
 
 // Keep an amount glued to letters ("$10" in "US$10"), but not "$10" inside "$100"
-const amount: FindTextAccept = (text, start, end) =>
+const amount: NonNullable<FindTextOptions["accept"]> = (text, start, end) =>
   !/\d/.test(text[start - 1] ?? "") && !/[\p{L}\p{N}]/u.test(text[end] ?? "");
 
-const matches = findTextInTextLayer("$10", textLayer, { scale, accept: amount });
+const index = createTextLayerIndex(textLayerElement, { scale });
+const matches = findTextInLayer(index, "$10", { accept: amount });
 ```
 
-- `text` is the page's searched string, the one a match's `text`, `startIndex` and `endIndex` refer to. `start` and
-  `end` are UTF-16 offsets into it: `text.slice(start, end)` is the candidate.
+- `text` is the index's text, the one a match's `start` and `end` refer to. They are UTF-16 offsets into it:
+  `text.slice(start, end)` is the candidate.
 - It is asked once per candidate, after `matchMode` and before the candidate can join an overlapping match or have a
   box computed. Return false to drop it; a dropped candidate costs no geometry and never widens a match.
 - Accepted candidates that overlap still merge into one match.
-- Keep it pure and synchronous. Without it, every result is as before.
+- Keep it pure and synchronous.
 - `matchMode: "word"` runs first, so a candidate it drops is never offered. To decide edges yourself, search in
   `"substring"` mode (the default) and put the whole rule in `accept`.
 
 `usePdfFind` (`@n-uf/doodl-react-pdf`) takes the same `accept` and passes it to every page's search.
+
+## The cells of a table: `measureGaps`
+
+A PDF has nothing between the cells of a table, so "Amount" and "100" beside each other are the one word "Amount100".
+`createTextLayerIndex(layer, { measureGaps: true })` reads where the elements are and has a space for a gap one can
+see. It is off by default, as it reads the layout; `bindTextLayer` and `usePdfFind` have it on. The space counts in all
+offsets: give your own index the same setting as the text layer whose `anchor` you look up in it.
 
 See the [repository README](../../README.md) for package graph and docs links.

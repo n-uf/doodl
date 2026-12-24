@@ -2,4 +2,16 @@
 export * from "./format";
 export { mount, unmount } from "./overlay";
 export type { ImportResult, MountOptions, NotesOverlay, OverlayState } from "./overlay";
-export type { AddonButton, AddonHost, AddonMenuItem, AddonPanel, AddonPanelOptions, NotesAddon, NotesChange } from "./addons";
+export type {
+  AddonButton,
+  AddonHost,
+  AddonMenuItem,
+  AddonPanel,
+  AddonPanelOptions,
+  DraftComment,
+  LocalEphemeral,
+  NotesAddon,
+  NotesChange,
+  PeerEphemeral,
+  ViewportState,
+} from "./addons";

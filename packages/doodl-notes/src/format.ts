@@ -29,6 +29,7 @@ export type {
   NoteLabel,
   NotePin,
   NoteSelector,
+  NoteShape,
   NoteStatus,
   NoteTarget,
   NoteViewport,

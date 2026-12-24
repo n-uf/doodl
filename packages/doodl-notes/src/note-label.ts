@@ -23,7 +23,7 @@
  *   layer calls it when the page's theme changes).
  */
 
-import { guardKeys, MAX_COMMENT_CHARS, swapText } from "./comment";
+import { guardKeys, MAX_COMMENT_CHARS, swapText, typingTeller } from "./comment";
 import { el } from "./dom";
 import { draggable } from "./drag";
 import { haloFor } from "./label-halo";
@@ -43,6 +43,8 @@ export interface LabelHooks {
   edit(id: string, comment: string): void;
   /** A text is being edited (the overlay counts it as an open field), or the edit ended. */
   editing(on: boolean): void;
+  /** The person types in a text: what is in the field at each key, and undefined when they stopped a while ago or left the field. */
+  typing?(id: string, text: string | undefined): void;
 }
 
 /** What a text needs to know of its note's element. */
@@ -121,6 +123,7 @@ interface Editing {
   closed: boolean;
   /** Put in a comment that came from elsewhere. */
   show(comment: string): void;
+  typing: ReturnType<typeof typingTeller>;
 }
 
 const CORNERS = [
@@ -346,6 +349,7 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
       const value = open.area.value.trim();
       if (value !== comment) hooks?.edit(open.label.id, value);
     } else if (comment === "") remove(open.label);
+    open.typing.end();
     hooks?.editing(false);
     if (refocus && open.label.box.isConnected) open.label.box.focus({ preventScroll: true });
   }
@@ -372,11 +376,13 @@ export function createNoteLabels(doc: Document, hooks: LabelHooks | undefined): 
         swapText(area, comment);
         grow();
       },
+      typing: typingTeller(win, (text) => hooks?.typing?.(label.id, text)),
     };
     editing = edit;
     area.addEventListener("input", () => {
       edit.typed = true;
       grow();
+      edit.typing.typed(area.value);
     });
     win.addEventListener("pointerdown", pressAway, true);
     label.box.classList.add("editing");

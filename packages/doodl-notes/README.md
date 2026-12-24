@@ -263,6 +263,13 @@ note is found again:
 
 A lost note is never dropped. Move its mark to the right place, and it is tied to what is there.
 
+**Closed sections.** A note in a section that is closed is not drawn over what is there now. The section has a small button
+instead, such as "2 notes inside": press it to open the section and the first note. If your page opens the section with a script
+of its own, open it yourself; until then the list says "Hidden in current page state".
+
+**Drawings over several blocks** keep to the first and the last of them. A box around three questions of an FAQ grows when one
+of them opens.
+
 This is a best effort. When a page has several blocks that look and read the same, a note can end up on the wrong one. An
 `id` or a `data-testid` on the element avoids that.
 
@@ -361,6 +368,9 @@ const tracker: NotesAddon = {
 mount({ addons: [tracker] });
 ```
 
+For people who work on the notes at the same time, an add-on can also pass on, and show, what someone is drawing or typing at
+the moment (`onEphemeral`, `onDraftComment` and what goes with them).
+
 An add-on is code you trust, like any script on your page. All that it can do is in the type `AddonHost`.
 
 ## Reading notes in Node
@@ -409,7 +419,7 @@ engine of Safari, we checked these by script on a Mac, in December 2026: drawing
 list, notes after a reload, and copying and opening a share link. Not checked there: downloads, moving and resizing, and
 Safari itself.
 
-**Size.** `doodl-notes.js` is about 100 kB (gzip), with the drawing engine in it. While no notes are being added it costs the
+**Size.** `doodl-notes.js` is about 90 kB (gzip), with the drawing engine in it. While no notes are being added it costs the
 page next to nothing: no work per frame, and one look at the address every half second.
 
 **What it reads and keeps.**

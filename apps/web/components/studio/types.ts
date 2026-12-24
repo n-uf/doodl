@@ -5,10 +5,15 @@
  * and renders from it. Components never touch Doodl instances or PDF state directly.
  */
 
-import type { DrawShape, DrawTool, MarkerSettings, ShapeStyle } from "@n-uf/doodl";
+import type { ShapeStyle } from "@n-uf/doodl";
+import type { AnnotationShape, AnnotationToolId } from "@n-uf/doodl-react";
 import type { UsePdfFindReturn } from "@n-uf/doodl-react-pdf";
+import type { OrganicMarkerSettings } from "@n-uf/doodl/shapes";
 import type { DeletedDrawing, DrawingDocument } from "@/lib/drawings";
 import type { ClosedOn } from "./drawing-session";
+
+/** The settings of the wavy marker the Marker FX panel changes. */
+export type MarkerFx = Required<OrganicMarkerSettings>;
 
 export type ThemeMode = "light" | "dark";
 /** The three colour themes (the dots in the sidebar footer). */
@@ -44,7 +49,7 @@ export const SPACES: { id: SpaceId; name: string; color: string }[] = [
 
 /** One shape plus the page it sits on (1-indexed; `undefined` in the memo). */
 export interface ShapeEntry {
-  shape: DrawShape;
+  shape: AnnotationShape;
   page?: number;
 }
 
@@ -130,8 +135,8 @@ export interface StudioApi {
   closePdf: (id: string) => void;
 
   // ── tools & style ───────────────────────────────────────────────────────
-  tool: DrawTool;
-  setTool: (t: DrawTool) => void;
+  tool: AnnotationToolId;
+  setTool: (t: AnnotationToolId) => void;
   style: ShapeStyle;
   setStyle: (patch: Partial<ShapeStyle>) => void;
   /** Font of the Text tool's notes (and of the selected note): applied by the studio itself for now, see use-studio.ts */
@@ -146,7 +151,7 @@ export interface StudioApi {
   /** The one selected shape, when exactly one is */
   selected: ShapeEntry | null;
   /** Human name of a shape type: "Rectangle", "Highlight", ... */
-  shapeLabel: (shape: DrawShape) => string;
+  shapeLabel: (shape: AnnotationShape) => string;
   /** Select a shape: switches page / scrolls to it first in a PDF */
   select: (id: string) => void;
   /**
@@ -185,8 +190,8 @@ export interface StudioApi {
   setFindOpen: (v: boolean) => void;
 
   // ── marker FX, data, export, save ───────────────────────────────────────
-  fx: MarkerSettings;
-  setFx: (key: keyof MarkerSettings, value: number) => void;
+  fx: MarkerFx;
+  setFx: (key: keyof MarkerFx, value: number) => void;
   resetFx: () => void;
   /** Put every floating element back at its home position and forget the stored positions */
   resetLayout: () => void;
@@ -247,7 +252,7 @@ export interface RemovedDrawing {
 export type OpenOutcome = "opening" | "needs-file" | "unknown-document" | "unreadable" | "missing";
 
 /** Label/icon/key of the eight tools, in toolbar order. */
-export const TOOLS: { id: DrawTool; name: string; key: string; icon: ToolIconName; hint: string }[] = [
+export const TOOLS: { id: AnnotationToolId; name: string; key: string; icon: ToolIconName; hint: string }[] = [
   { id: "select", name: "Select", key: "V", icon: "select", hint: "Select and move shapes" },
   { id: "rect", name: "Rectangle", key: "R", icon: "rect", hint: "Draw a rectangle" },
   { id: "ellipse", name: "Ellipse", key: "O", icon: "ellipse", hint: "Draw an ellipse" },
@@ -255,7 +260,7 @@ export const TOOLS: { id: DrawTool; name: string; key: string; icon: ToolIconNam
   { id: "freehand", name: "Freehand", key: "F", icon: "freehand", hint: "Draw freely" },
   { id: "text", name: "Text", key: "T", icon: "text", hint: "Click to add a note" },
   { id: "text-highlight", name: "Marker", key: "M", icon: "marker", hint: "Drag across words to highlight" },
-  { id: "text-unhighlight", name: "Eraser", key: "U", icon: "unmarker", hint: "Drag across words to remove a highlight" },
+  { id: "text-erase", name: "Eraser", key: "U", icon: "unmarker", hint: "Drag across words to remove a highlight" },
 ];
 
 export type ToolIconName = "select" | "rect" | "ellipse" | "polygon" | "freehand" | "text" | "marker" | "unmarker";

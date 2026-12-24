@@ -442,12 +442,12 @@ for (const dpr of [1, 2]) {
       await close();
     });
 
-    it("leaves draw mode on Escape and removes the canvas (a stroke with nothing to anchor to makes no note)", async () => {
+    it("leaves draw mode on Escape and removes the canvas (a press that draws nothing makes no note)", async () => {
       const { page, errors, close } = await open();
       await startDrawing(page);
+      // (Not a line of one move: that is a mark, whose box the first Escape closes.)
       await page.mouse.move(300, 300);
       await page.mouse.down();
-      await page.mouse.move(380, 340);
       await page.mouse.up();
       expect(await page.locator("canvas.draw").count()).toBe(1);
       await page.keyboard.press("Escape");

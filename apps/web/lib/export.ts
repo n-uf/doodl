@@ -1,4 +1,4 @@
-import type { DrawShape } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 
 /**
  * Export shapes to JSON string

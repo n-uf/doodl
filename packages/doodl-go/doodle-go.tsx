@@ -5,19 +5,24 @@
  *
  * A complete drawing studio UI that wraps Doodl functionality
  * with tools, style controls, and panels. Supports both canvas and PDF modes.
+ *
+ * Each mode has one `DoodlDocument`, with an undo for each page. The tool, the
+ * styles, the selection, the undo and the shapes are read from it
+ * (`useDocument`), and every control changes it.
  */
 
+import type { DoodlDocument, PageSnapshot, RenderConfig, ShapeStyle } from "@n-uf/doodl";
 import {
-  DEFAULT_MARKER_SETTINGS,
-  DEFAULT_SHAPE_STYLE,
-  DEFAULT_TEXT_HIGHLIGHT_STYLE,
-  resolveBehavior,
-  setMarkerSettings,
-  type DrawShape,
-  type DrawTool,
-  type MarkerSettings,
-  type ShapeStyle,
-} from "@n-uf/doodl";
+  createAnnotationDocument,
+  createAnnotationTools,
+  DoodlCanvas,
+  setPageShapes,
+  useDocument,
+  useDocumentKeyboard,
+  useDocumentSettings,
+  type AnnotationShape,
+  type AnnotationToolId,
+} from "@n-uf/doodl-react";
 import {
   getAnnotationTextLayersByPage,
   PDF_FIT_CYCLE_BUTTON_CLASS,
@@ -25,18 +30,20 @@ import {
   PDF_FIT_CYCLE_LED_OFF_CLASS,
   PDF_FIT_CYCLE_LED_ON_CLASS,
   PDF_TEXT_LAYER_SELECTOR,
-  PDF_ZOOM_PERCENT_BUTTON_CLASS,
+  pdfPageId,
+  pdfPageNumber,
   useCyclingFitMode,
+  usePdfAnnotations,
   usePdfFind,
   usePdfViewportScale,
   type PdfFitMode,
+  type PdfPageShapes,
+  type PdfSource,
+  type PdfViewMode,
 } from "@n-uf/doodl-react-pdf";
 import { FindBar } from "@n-uf/doodl-react-pdf/components";
-import {
-  Doodl,
-  PageAnnotationController,
-  type DoodlRef,
-} from "@n-uf/doodl-react";
+import { organicMarker } from "@n-uf/doodl/shapes";
+import { parseState, serializeState } from "@n-uf/doodl/state";
 import React, {
   forwardRef,
   useCallback,
@@ -48,14 +55,20 @@ import React, {
   useState,
 } from "react";
 import { DoodlGoChromeStyles } from "./src/chrome-styles";
+import { download, exportPage } from "./src/export-page";
 import { useKeyboardShortcuts, useTheme } from "./src/hooks";
+import { DEFAULT_MARKER, MarkerPanel, type MarkerConfig } from "./src/studio/marker-panel";
+import { GRID_SIZE, TextFrameHandles, useTextFrame } from "./src/studio/text-frame";
+import { useDrag } from "./src/studio/use-drag";
 import {
+  getToolStyle,
   KEYBOARD_SHORTCUTS,
   PDF_KEYBOARD_SHORTCUTS,
   TOOL_DEFINITIONS,
   type Theme,
 } from "./src/tokens";
 import {
+  ArrangeBar,
   CanvasFrame,
   Header,
   Panel,
@@ -64,16 +77,13 @@ import {
   ShapeExplorer,
   ShortcutsList,
   StatusBar,
+  StudioZoomControls,
   StyleBar,
   Toolbar,
   ToolbarButton,
   ToolbarDivider,
   ToolSidebar,
   ToolSidebarToggle,
-  usePdfAnnotations,
-  type PageAnnotations,
-  type PdfSource,
-  type PdfViewMode,
 } from "./src/ui-blocks";
 
 // =============================================================================
@@ -88,7 +98,7 @@ export interface DoodleGoProps {
   /** Initial mode */
   initialMode?: DoodleGoMode;
   /** Initial tool */
-  initialTool?: DrawTool;
+  initialTool?: AnnotationToolId;
   /** Initial PDF source (URL or File) - defaults to sample PDF */
   initialPdfSource?: PdfSource;
   /**
@@ -109,8 +119,14 @@ export interface DoodleGoProps {
    * {@link DoodleGoProps.applyInitialFit} for viewport-relative defaults.
    */
   initialPdfScale?: number;
-  /** Callback when shapes change */
-  onShapesChange?: (shapes: DrawShape[]) => void;
+  /**
+   * How the shapes are painted. Default: highlights drawn with a marker,
+   * `{ markupRenderer: organicMarker() }`, with a panel for the marker's look.
+   * `{}` paints them as crisp boxes. Keep the object.
+   */
+  renderConfig?: RenderConfig;
+  /** Callback when shapes change, with the shapes of the page they are on */
+  onShapesChange?: (shapes: PageSnapshot<AnnotationShape>) => void;
   /** Callback when mode changes */
   onModeChange?: (mode: DoodleGoMode) => void;
   /** Title */
@@ -123,7 +139,7 @@ export interface DoodleGoProps {
   toolbarExtensions?: React.ReactNode;
   /** Hide the mode toggle (if you want external control) */
   hideModeToggle?: boolean;
-  /** Merge overlapping text highlight rects (default: true) */
+  /** Join a new text markup with those it touches (default: true) */
   mergeHighlights?: boolean;
   /** Additional class name */
   className?: string;
@@ -138,16 +154,22 @@ export interface DoodleGoRef {
   setMode: (mode: DoodleGoMode) => void;
   /** Get current mode */
   getMode: () => DoodleGoMode;
+  /** The document of the current mode */
+  getDocument: () => DoodlDocument<AnnotationShape>;
   /** Canvas undo */
   undo: () => void;
   /** Canvas redo */
   redo: () => void;
-  /** Clear all shapes */
+  /** Clear all shapes (of the page, where one is shown at a time) */
   clear: () => void;
-  /** Export shapes as JSON */
-  exportJSON: () => string | undefined;
+  /** The document of the current mode as JSON (`@n-uf/doodl/state`) */
+  exportJSON: () => string;
+  /** Replaces the shapes of the current mode by saved ones. `false`: it is no saved drawing, and nothing is changed. */
+  importJSON: (json: string) => boolean;
+  /** The marks of the active page as a picture, without what is under them */
+  exportPage: (format: "svg" | "png") => Promise<Blob>;
   /** Set active tool */
-  setTool: (tool: DrawTool) => void;
+  setTool: (tool: AnnotationToolId) => void;
   /** Set style */
   setStyle: (style: Partial<ShapeStyle>) => void;
   // PDF Navigation
@@ -162,7 +184,7 @@ export interface DoodleGoRef {
   /** Get total PDF pages */
   getTotalPages: () => number;
   /** Get all PDF annotations as Map */
-  getAllAnnotations: () => PageAnnotations;
+  getAllAnnotations: () => PdfPageShapes;
 }
 
 // =============================================================================
@@ -178,6 +200,11 @@ const MODE_OPTIONS: { value: DoodleGoMode; label: string }[] = [
 const DEFAULT_PDF_SOURCE =
   "/AtlasFinancialSystems-BlueForgeSoftwareEng-SoftwareDevelopmentAgreement-SAMPLE_XL.pdf";
 
+/** The one page of the text mode's document */
+const TEXT_PAGE = "main";
+/** Where the explorer reads the text mode's words */
+const TEXT_LAYER_CLASS = "doodl-go-text-layer";
+
 // =============================================================================
 // COMPONENT
 // =============================================================================
@@ -192,6 +219,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       initialFitMode = "width",
       applyInitialFit = false,
       initialPdfScale = 1,
+      renderConfig: givenRenderConfig,
       onShapesChange,
       onModeChange,
       title = "DOODL",
@@ -211,45 +239,74 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       toggle: toggleTheme,
     } = useTheme(initialTheme);
 
-    // Refs
-    const doodlRef = useRef<DoodlRef>(null);
-    const pdfControllerRef = useRef<PageAnnotationController | null>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const canvasContainerRef = useRef<HTMLDivElement>(null);
 
-    // Mode state
     const [mode, setModeState] = useState<DoodleGoMode>(initialMode);
     const [pdfSource, setPdfSource] = useState<PdfSource>(initialPdfSource);
 
-    // Common state
-    const [activeTool, setActiveTool] = useState<DrawTool>(initialTool);
-    const [currentStyle, setCurrentStyle] =
-      useState<ShapeStyle>(DEFAULT_SHAPE_STYLE);
-    const [shapeCount, setShapeCount] = useState(0);
-    const [canUndo, setCanUndo] = useState(false);
-    const [canRedo, setCanRedo] = useState(false);
+    // --- The documents ------------------------------------------------------
+
+    // The studio sets the style with the tool, so its tools draw in the document's style
+    const [initial] = useState(() => ({
+      tool: initialTool,
+      style: getToolStyle(initialTool),
+      history: { mode: "per-page" as const },
+    }));
+    const [textDoc] = useState(() =>
+      createAnnotationDocument({ ...initial, tools: createAnnotationTools({ colors: "document" }) }),
+    );
+    const pdf = usePdfAnnotations({ ...initial, toolColors: "document" });
+    const pdfDoc = pdf.doc;
+    const doc = mode === "text" ? textDoc : pdfDoc;
+    const { tool: activeTool, style: currentStyle, selection, history, pages } = useDocument(doc);
+
+    const [marker, setMarker] = useState<MarkerConfig>(DEFAULT_MARKER);
+    const renderConfig = useMemo<RenderConfig>(
+      () => givenRenderConfig ?? { markupRenderer: organicMarker(marker) },
+      [givenRenderConfig, marker],
+    );
+    useDocumentSettings(textDoc, { renderConfig });
+    useDocumentSettings(pdfDoc, { renderConfig });
+
+    const getRoot = useCallback(() => rootRef.current, []);
+    useDocumentKeyboard(doc, getRoot);
+
+    const onShapesChangeRef = useRef(onShapesChange);
+    useLayoutEffect(() => {
+      onShapesChangeRef.current = onShapesChange;
+    });
+    useEffect(
+      () =>
+        doc.on("change", ({ pageIds }) => {
+          for (const pageId of pageIds) onShapesChangeRef.current?.(doc.getPageSnapshot(pageId));
+        }),
+      [doc],
+    );
+
+    const shapeCount = useMemo(
+      () => [...pages.values()].reduce((sum, shapes) => sum + shapes.length, 0),
+      [pages],
+    );
+
+    // The document as text, which can be edited and imported until the next change
+    const [stateJson, setStateJson] = useState("{}");
+    useEffect(() => {
+      setStateJson(JSON.stringify(serializeState(doc), null, 2));
+      // (`pages` is another object when a shape changes)
+    }, [doc, pages]);
+
+    // --- Panels -------------------------------------------------------------
+
     const [showData, setShowData] = useState(true);
     const [showMarker, setShowMarker] = useState(false);
     const [showExplorer, setShowExplorer] = useState(true);
-    const [stateJson, setStateJson] = useState<string>("{}");
-    const [markerConfig, setMarkerConfig] = useState<MarkerSettings>({
-      ...DEFAULT_MARKER_SETTINGS,
-    });
-
-    // Shape explorer state
-    const [explorerShapes, setExplorerShapes] = useState<DrawShape[]>([]);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const textLayerRef = useRef<HTMLDivElement>(null);
-
-    // Right panel resize state
     const [rightPanelWidth, setRightPanelWidth] = useState(256); // Default w-64 = 256px
-    const [isResizingPanel, setIsResizingPanel] = useState(false);
-    const panelResizeStartRef = useRef<{
-      startX: number;
-      startWidth: number;
-    } | null>(null);
+    const { isDragging: isResizingPanel, begin: beginPanelResize } = useDrag();
 
-    // PDF state (managed in parent for header zoom controls)
+    // --- PDF ----------------------------------------------------------------
+
     const [pdfDimensions, setPdfDimensions] = useState<{
       width: number;
       height: number;
@@ -259,34 +316,28 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       containerRef: canvasContainerRef,
       initialScale: initialPdfScale,
     });
-    const {
-      scale: pdfScale,
-      zoomIn: handleZoomIn,
-      zoomOut: handleZoomOut,
-      resetZoom: handleZoomReset,
-    } = pdfViewport;
-    const fitCycle = useCyclingFitMode(pdfViewport, {
-      initialMode: initialFitMode,
-      applyInitialFit,
-    });
+    const { scale: pdfScale, zoomIn, zoomOut, resetZoom } = pdfViewport;
     const {
       descriptor: fitDescriptor,
       nextDescriptor: fitNextDescriptor,
       canFit: canFitPdf,
       isActive: fitIsActive,
       cycleFit: handleCycleFit,
-    } = fitCycle;
+    } = useCyclingFitMode(pdfViewport, {
+      initialMode: initialFitMode,
+      applyInitialFit,
+    });
     const fitCycleTitle =
       fitDescriptor.mode === fitNextDescriptor.mode
         ? `${fitDescriptor.title} — click to apply`
         : `${fitDescriptor.title} — click for ${fitNextDescriptor.label.toLowerCase()}`;
     const [pdfCurrentPage, setPdfCurrentPage] = useState(1);
     const [pdfTotalPages, setPdfTotalPages] = useState(0);
-    const [pdfViewMode, setPdfViewMode] = useState<PdfViewMode>("exploded");
+    const [pdfViewMode, setPdfViewMode] = useState<PdfViewMode>("scroll");
     const [showFindBar, setShowFindBar] = useState(false);
 
     // Find-in-PDF: searches whichever pages are currently mounted — the
-    // current page in "single" mode, all pages in "exploded" (scroll) mode
+    // current page in "single" mode, all pages in "scroll" mode
     // (PdfContent renders every page there, no virtualization yet).
     const findPages = useMemo(
       () =>
@@ -306,104 +357,38 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
     }, []);
     const getFindScale = useCallback(() => pdfScale, [pdfScale]);
     const pdfFind = usePdfFind({
+      doc: pdfDoc,
       pages: findPages,
       getTextLayer: getFindTextLayer,
       getScale: getFindScale,
     });
 
-    // Locate the active find match: switch to its page in single mode (ping
-    // fires once the page swap lands, below), or scroll it into view in
-    // exploded mode. v1 limitation: exploded mode scrolls but doesn't ping
-    // (no per-page controller map is threaded through PdfContent yet).
+    /** Shows a page: turns to it, or scrolls it into view. */
+    const showPage = useCallback(
+      (page: number) => {
+        if (pdfViewMode === "single") {
+          setPdfCurrentPage(page);
+          return;
+        }
+        canvasContainerRef.current
+          ?.querySelector<HTMLElement>(`[data-page-number="${page}"]`)
+          ?.scrollIntoView({
+            behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            block: "center",
+          });
+      },
+      [pdfViewMode],
+    );
     useEffect(() => {
-      if (mode !== "pdf" || !pdfFind.activeMatch) return;
-      if (
-        pdfViewMode === "single" &&
-        pdfFind.activeMatch.page !== pdfCurrentPage
-      ) {
-        setPdfCurrentPage(pdfFind.activeMatch.page);
-      }
+      if (mode === "pdf" && pdfFind.activeMatch) showPage(pdfFind.activeMatch.page);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per locateToken bump
     }, [pdfFind.locateToken]);
 
-    useEffect(() => {
-      if (mode !== "pdf" || !pdfFind.activeMatch) return;
-      const container = canvasContainerRef.current;
-      if (!container) return;
-
-      if (pdfViewMode === "single") {
-        if (pdfFind.activeMatch.page !== pdfCurrentPage) return;
-        pdfControllerRef.current?.ping(pdfFind.activeMatch.shapeId, {
-          type: "locateFlash",
-        });
-        return;
-      }
-
-      const pageEl = container.querySelector<HTMLElement>(
-        `[data-page-number="${pdfFind.activeMatch.page}"]`,
-      );
-      pageEl?.scrollIntoView({ behavior: "smooth", block: "center" });
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per locateToken bump (+ page landing in single mode)
-    }, [pdfFind.locateToken, pdfCurrentPage, mode, pdfViewMode]);
+    // --- Text mode ----------------------------------------------------------
 
     // Canvas dimensions - responsive to container, snapped to grid
-    const GRID_SIZE = 40;
     const [canvasSize, setCanvasSize] = useState({ width: 800, height: 560 });
-
-    // Text frame dimensions (resizable, constrained to canvas)
-    const [textFrameSize, setTextFrameSize] = useState({
-      width: 800,
-      height: 560,
-    });
-    const [isResizing, setIsResizing] = useState(false);
-    const resizeStartRef = useRef<{
-      corner: string;
-      startX: number;
-      startY: number;
-      startWidth: number;
-      startHeight: number;
-    } | null>(null);
-
-    // Constrain text frame to canvas bounds when canvas resizes
-    // Compute constrained size as derived value and update state asynchronously
-    const constrainedTextFrameSize = React.useMemo(() => {
-      const maxWidth = canvasSize.width - GRID_SIZE * 2; // Leave margin
-      const maxHeight = canvasSize.height - GRID_SIZE * 2;
-      return {
-        width: Math.min(textFrameSize.width, maxWidth),
-        height: Math.min(textFrameSize.height, maxHeight),
-      };
-    }, [
-      canvasSize.width,
-      canvasSize.height,
-      textFrameSize.width,
-      textFrameSize.height,
-    ]);
-
-    // Update state asynchronously when constraint changes to avoid cascading renders
-    const prevCanvasSizeRef = useRef(canvasSize);
-    useEffect(() => {
-      const prevCanvasSize = prevCanvasSizeRef.current;
-      const canvasShrunk =
-        canvasSize.width < prevCanvasSize.width ||
-        canvasSize.height < prevCanvasSize.height;
-
-      if (canvasShrunk) {
-        // Defer state update to avoid synchronous setState in effect
-        queueMicrotask(() => {
-          setTextFrameSize((prev) => {
-            const maxWidth = canvasSize.width - GRID_SIZE * 2;
-            const maxHeight = canvasSize.height - GRID_SIZE * 2;
-            return {
-              width: Math.min(prev.width, maxWidth),
-              height: Math.min(prev.height, maxHeight),
-            };
-          });
-        });
-      }
-
-      prevCanvasSizeRef.current = canvasSize;
-    }, [canvasSize]);
+    const { frame, beginResize } = useTextFrame(canvasSize);
 
     // Measure canvas container and update dimensions (snap to grid)
     useLayoutEffect(() => {
@@ -418,7 +403,9 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
         // Minimum size
         const finalWidth = Math.max(width, GRID_SIZE * 10); // min 400px
         const finalHeight = Math.max(height, GRID_SIZE * 8); // min 320px
-        setCanvasSize({ width: finalWidth, height: finalHeight });
+        setCanvasSize((was) =>
+          was.width === finalWidth && was.height === finalHeight ? was : { width: finalWidth, height: finalHeight },
+        );
       };
 
       updateSize();
@@ -429,136 +416,8 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       return () => resizeObserver.disconnect();
     }, [mode]);
 
-    // Text frame resize handlers - using document-level events for smooth dragging
-    const handleResizeStart = useCallback(
-      (corner: string, e: React.PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsResizing(true);
-        resizeStartRef.current = {
-          corner,
-          startX: e.clientX,
-          startY: e.clientY,
-          startWidth: textFrameSize.width,
-          startHeight: textFrameSize.height,
-        };
-      },
-      [textFrameSize],
-    );
+    // --- What the controls do -----------------------------------------------
 
-    // Document-level mouse move/up for resize
-    useEffect(() => {
-      if (!isResizing) return;
-
-      const handleMouseMove = (e: MouseEvent): void => {
-        if (!resizeStartRef.current) return;
-
-        const { corner, startX, startY, startWidth, startHeight } =
-          resizeStartRef.current;
-        const deltaX = e.clientX - startX;
-        const deltaY = e.clientY - startY;
-
-        let newWidth = startWidth;
-        let newHeight = startHeight;
-
-        // Calculate new dimensions based on which corner is dragged
-        if (corner.includes("right")) {
-          newWidth = startWidth + deltaX;
-        } else if (corner.includes("left")) {
-          newWidth = startWidth - deltaX;
-        }
-
-        if (corner.includes("bottom")) {
-          newHeight = startHeight + deltaY;
-        } else if (corner.includes("top")) {
-          newHeight = startHeight - deltaY;
-        }
-
-        // Snap to grid
-        newWidth = Math.round(newWidth / GRID_SIZE) * GRID_SIZE;
-        newHeight = Math.round(newHeight / GRID_SIZE) * GRID_SIZE;
-
-        // Enforce min/max bounds (constrained to canvas with margin)
-        const minWidth = GRID_SIZE * 8;
-        const minHeight = GRID_SIZE * 6;
-        const maxWidth = canvasSize.width - GRID_SIZE * 2;
-        const maxHeight = canvasSize.height - GRID_SIZE * 2;
-
-        newWidth = Math.max(minWidth, Math.min(newWidth, maxWidth));
-        newHeight = Math.max(minHeight, Math.min(newHeight, maxHeight));
-
-        setTextFrameSize({ width: newWidth, height: newHeight });
-      };
-
-      const handleMouseUp = (): void => {
-        setIsResizing(false);
-        resizeStartRef.current = null;
-      };
-
-      document.addEventListener("mousemove", handleMouseMove);
-      document.addEventListener("mouseup", handleMouseUp);
-
-      return () => {
-        document.removeEventListener("mousemove", handleMouseMove);
-        document.removeEventListener("mouseup", handleMouseUp);
-      };
-    }, [isResizing, canvasSize.width, canvasSize.height]);
-
-    // Right panel resize handler
-    const handlePanelResizeStart = useCallback(
-      (e: React.MouseEvent) => {
-        e.preventDefault();
-        setIsResizingPanel(true);
-        panelResizeStartRef.current = {
-          startX: e.clientX,
-          startWidth: rightPanelWidth,
-        };
-      },
-      [rightPanelWidth],
-    );
-
-    // Document-level mouse move/up for panel resize
-    useEffect(() => {
-      if (!isResizingPanel) return;
-
-      const handleMouseMove = (e: MouseEvent): void => {
-        if (!panelResizeStartRef.current) return;
-
-        const { startX, startWidth } = panelResizeStartRef.current;
-        const deltaX = startX - e.clientX; // Negative because dragging left increases width
-
-        let newWidth = startWidth + deltaX;
-
-        // Enforce min/max bounds
-        const minWidth = 200;
-        const maxWidth = 500;
-        newWidth = Math.max(minWidth, Math.min(newWidth, maxWidth));
-
-        setRightPanelWidth(newWidth);
-      };
-
-      const handleMouseUp = (): void => {
-        setIsResizingPanel(false);
-        panelResizeStartRef.current = null;
-      };
-
-      document.addEventListener("mousemove", handleMouseMove);
-      document.addEventListener("mouseup", handleMouseUp);
-
-      return () => {
-        document.removeEventListener("mousemove", handleMouseMove);
-        document.removeEventListener("mouseup", handleMouseUp);
-      };
-    }, [isResizingPanel]);
-
-    // PDF annotations (per-page storage)
-    const {
-      annotations: pdfAnnotations,
-      setPageAnnotations: setPdfPageAnnotations,
-      getAllShapesFlat: getAllPdfShapesFlat,
-    } = usePdfAnnotations();
-
-    // Mode change handler
     const handleModeChange = useCallback(
       (newMode: DoodleGoMode) => {
         setModeState(newMode);
@@ -567,232 +426,77 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
       [onModeChange],
     );
 
-    // Tool change handler
+    /** The style each tool was used with last */
+    const toolStyles = useRef(new Map<string, ShapeStyle>());
     const handleToolChange = useCallback(
-      (tool: DrawTool) => {
-        if (mode === "text") {
-          doodlRef.current?.setTool(tool);
-        } else {
-          pdfControllerRef.current?.setTool(tool);
+      (tool: AnnotationToolId) => {
+        for (const one of [textDoc, pdfDoc]) {
+          one.setTool(tool);
+          one.setStyle(toolStyles.current.get(tool) ?? getToolStyle(tool));
         }
-        setActiveTool(tool);
-
-        if (tool === "text-highlight") {
-          setCurrentStyle(DEFAULT_TEXT_HIGHLIGHT_STYLE);
-          setShowMarker(true);
-        } else {
-          setCurrentStyle(DEFAULT_SHAPE_STYLE);
-        }
+        if (tool === "text-highlight") setShowMarker(true);
       },
-      [mode],
+      [textDoc, pdfDoc],
     );
 
-    // Style change handler
     const handleStyleChange = useCallback(
       (updates: Partial<ShapeStyle>) => {
-        setCurrentStyle((prev) => {
-          const newStyle = { ...prev, ...updates };
-          if (mode === "text") {
-            doodlRef.current?.setStyle(newStyle);
-          } else {
-            pdfControllerRef.current?.setStyle(newStyle);
-          }
-          return newStyle;
-        });
+        const { style, tool } = doc.getSnapshot();
+        const next = { ...style, ...updates };
+        if (tool) toolStyles.current.set(tool, next);
+        for (const one of [textDoc, pdfDoc]) one.setStyle(next);
       },
-      [mode],
+      [doc, textDoc, pdfDoc],
     );
 
-    // Shapes change handler (text mode)
-    const handleTextShapesChange = useCallback(
-      (shapes: DrawShape[]) => {
-        setShapeCount(shapes.length);
-        setExplorerShapes(shapes);
-        setStateJson(JSON.stringify({ shapes }, null, 2));
-        onShapesChange?.(shapes);
-      },
-      [onShapesChange],
-    );
+    const handleUndo = useCallback(() => void doc.undo(), [doc]);
+    const handleRedo = useCallback(() => void doc.redo(), [doc]);
 
-    // Shapes change handler (PDF) - receives shapes for current page
-    // Strips ephemeral overlays (e.g. find-match highlights, behavior.persisted
-    // === false) before they touch shape counts, the explorer, or state JSON —
-    // those are render-only decorations, never real annotations.
-    const handlePdfShapesChange = useCallback(
-      (rawShapes: DrawShape[]) => {
-        const shapes = rawShapes.filter(
-          (shape) => resolveBehavior(shape.behavior).persisted,
-        );
-        // Get total count across all pages
-        const allShapes = getAllPdfShapesFlat();
-        // Update current page shapes in the count
-        const otherPagesCount =
-          allShapes.length - (pdfAnnotations.get(pdfCurrentPage)?.length ?? 0);
-        const totalCount = otherPagesCount + shapes.length;
-
-        setShapeCount(totalCount);
-        setExplorerShapes(shapes); // Current page shapes for explorer
-
-        // Build annotations object - always include current page shapes
-        // (fixes bug where empty map would miss the first shape)
-        const annotationsObj: Record<number, DrawShape[]> = {
-          [pdfCurrentPage]: shapes,
-        };
-        // Add shapes from other pages
-        for (const [page, pageShapes] of pdfAnnotations.entries()) {
-          if (page !== pdfCurrentPage) {
-            annotationsObj[page] = pageShapes;
-          }
-        }
-
-        setStateJson(
-          JSON.stringify(
-            {
-              currentPage: pdfCurrentPage,
-              totalPages: pdfTotalPages,
-              annotations: annotationsObj,
-            },
-            null,
-            2,
-          ),
-        );
-        onShapesChange?.(shapes);
-      },
-      [
-        onShapesChange,
-        pdfCurrentPage,
-        pdfTotalPages,
-        pdfAnnotations,
-        getAllPdfShapesFlat,
-      ],
-    );
-
-    // History change handler
-    const handleHistoryChange = useCallback(
-      (state: { canUndo: boolean; canRedo: boolean }) => {
-        setCanUndo(state.canUndo);
-        setCanRedo(state.canRedo);
-      },
-      [],
-    );
-
-    // Undo handler
-    const handleUndo = useCallback(() => {
-      if (mode === "text") {
-        doodlRef.current?.undo();
-      } else {
-        pdfControllerRef.current?.undo();
-      }
-    }, [mode]);
-
-    // Redo handler
-    const handleRedo = useCallback(() => {
-      if (mode === "text") {
-        doodlRef.current?.redo();
-      } else {
-        pdfControllerRef.current?.redo();
-      }
-    }, [mode]);
-
-    // Clear handler
+    const { clearAllAnnotations, importAnnotations } = pdf;
     const handleClear = useCallback(() => {
-      if (mode === "text") {
-        doodlRef.current?.clear();
-      } else {
-        pdfControllerRef.current?.clearShapes();
-        // Also clear from annotations map for current page
-        setPdfPageAnnotations(pdfCurrentPage, []);
-      }
-    }, [mode, pdfCurrentPage, setPdfPageAnnotations]);
+      if (mode === "pdf" && pdfViewMode === "scroll") clearAllAnnotations();
+      else setPageShapes(doc, mode === "text" ? TEXT_PAGE : pdfPageId(pdfCurrentPage), [], { origin: "user" });
+    }, [doc, mode, pdfViewMode, pdfCurrentPage, clearAllAnnotations]);
+
+    const exportJSON = useCallback(() => JSON.stringify(serializeState(doc), null, 2), [doc]);
+    const importJSON = useCallback(
+      (json: string): boolean => {
+        if (mode === "pdf") return importAnnotations(json);
+        try {
+          const { state } = parseState(json, textDoc.schema);
+          setPageShapes(textDoc, TEXT_PAGE, state.pages.flatMap(({ shapes }) => shapes), { origin: "host" });
+          textDoc.clearHistory();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      [mode, importAnnotations, textDoc],
+    );
+
+    const handleDownload = useCallback(
+      async (format: "svg" | "png") => {
+        const { activePageId } = doc.getSnapshot();
+        const name = mode === "pdf" ? `doodl-page-${activePageId}` : "doodl";
+        download(await exportPage(doc, format, activePageId), `${name}.${format}`);
+      },
+      [doc, mode],
+    );
 
     // PDF page navigation handlers
-    const handlePrevPage = useCallback(() => {
-      if (pdfCurrentPage > 1) {
-        setPdfCurrentPage(pdfCurrentPage - 1);
-      }
-    }, [pdfCurrentPage]);
-
-    const handleNextPage = useCallback(() => {
-      if (pdfCurrentPage < pdfTotalPages) {
-        setPdfCurrentPage(pdfCurrentPage + 1);
-      }
-    }, [pdfCurrentPage, pdfTotalPages]);
-
     const handleGoToPage = useCallback(
       (page: number) => {
-        const clampedPage = Math.max(1, Math.min(page, pdfTotalPages));
-        setPdfCurrentPage(clampedPage);
+        setPdfCurrentPage(Math.max(1, Math.min(page, pdfTotalPages)));
       },
       [pdfTotalPages],
     );
+    const handlePrevPage = useCallback(() => handleGoToPage(pdfCurrentPage - 1), [handleGoToPage, pdfCurrentPage]);
+    const handleNextPage = useCallback(() => handleGoToPage(pdfCurrentPage + 1), [handleGoToPage, pdfCurrentPage]);
 
     const handlePdfLoad = useCallback((numPages: number) => {
       setPdfTotalPages(numPages);
       setPdfCurrentPage(1);
     }, []);
-
-    // Handle annotations change for a specific page.
-    // Strips ephemeral overlays (find-match highlights, etc.) so they never
-    // get persisted into real page annotations — see handlePdfShapesChange.
-    const handlePdfAnnotationsChange = useCallback(
-      (page: number, rawShapes: DrawShape[]) => {
-        const shapes = rawShapes.filter(
-          (shape) => resolveBehavior(shape.behavior).persisted,
-        );
-        setPdfPageAnnotations(page, shapes);
-      },
-      [setPdfPageAnnotations],
-    );
-
-    // Export handler
-    const handleExport = useCallback(() => {
-      let json: string | undefined;
-      if (mode === "text") {
-        json = doodlRef.current?.exportJSON();
-      } else {
-        // Export all PDF annotations
-        const exportData = {
-          totalPages: pdfTotalPages,
-          annotations: Object.fromEntries(pdfAnnotations),
-        };
-        json = JSON.stringify(exportData, null, 2);
-      }
-      if (json) {
-        navigator.clipboard.writeText(json);
-      }
-    }, [mode, pdfTotalPages, pdfAnnotations]);
-
-    // Marker setting update
-    const updateMarkerSetting = useCallback(
-      (key: keyof MarkerSettings, value: number) => {
-        setMarkerConfig((prev) => {
-          const newConfig = { ...prev, [key]: value };
-          setMarkerSettings(newConfig);
-          doodlRef.current?.doodl?.render();
-          return newConfig;
-        });
-      },
-      [],
-    );
-
-    // Reset marker settings
-    const resetMarkerSettings = useCallback(() => {
-      setMarkerConfig({ ...DEFAULT_MARKER_SETTINGS });
-      setMarkerSettings(DEFAULT_MARKER_SETTINGS);
-      doodlRef.current?.doodl?.render();
-    }, []);
-
-    // Import JSON
-    const handleImport = useCallback(() => {
-      try {
-        if (mode === "text") {
-          doodlRef.current?.importJSON(stateJson);
-        }
-        // TODO: PDF import
-      } catch {
-        alert("Invalid JSON");
-      }
-    }, [stateJson, mode]);
 
     // File picker handler
     const handleFileSelect = useCallback(
@@ -831,20 +535,13 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
         openPdfPicker,
         setMode: handleModeChange,
         getMode: () => mode,
+        getDocument: () => doc,
         undo: handleUndo,
         redo: handleRedo,
         clear: handleClear,
-        exportJSON: () => {
-          if (mode === "text") {
-            return doodlRef.current?.exportJSON();
-          }
-          // Export all PDF annotations
-          const exportData = {
-            totalPages: pdfTotalPages,
-            annotations: Object.fromEntries(pdfAnnotations),
-          };
-          return JSON.stringify(exportData, null, 2);
-        },
+        exportJSON,
+        importJSON,
+        exportPage: (format) => exportPage(doc, format),
         setTool: handleToolChange,
         setStyle: handleStyleChange,
         // PDF Navigation
@@ -853,17 +550,20 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
         goToPage: handleGoToPage,
         getCurrentPage: () => pdfCurrentPage,
         getTotalPages: () => pdfTotalPages,
-        getAllAnnotations: () => pdfAnnotations,
+        getAllAnnotations: () => pdf.annotations,
       }),
       [
         mode,
+        doc,
         pdfTotalPages,
-        pdfAnnotations,
+        pdf.annotations,
         pdfCurrentPage,
         handleModeChange,
         handleUndo,
         handleRedo,
         handleClear,
+        exportJSON,
+        importJSON,
         handleToolChange,
         handleStyleChange,
         handlePrevPage,
@@ -876,12 +576,12 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
     // Status bar items
     const statusItems = [
       { label: "MODE", value: mode.toUpperCase() },
-      { label: "TOOL", value: activeTool.toUpperCase() },
+      { label: "TOOL", value: (activeTool ?? "none").toUpperCase() },
       { label: "OBJECTS", value: shapeCount },
       ...(mode === "pdf" && pdfTotalPages > 0 && pdfViewMode === "single"
         ? [{ label: "PAGE", value: `${pdfCurrentPage}/${pdfTotalPages}` }]
         : []),
-      ...(mode === "pdf" && pdfViewMode === "exploded"
+      ...(mode === "pdf" && pdfViewMode === "scroll"
         ? [{ label: "VIEW", value: "SCROLL" }]
         : []),
       ...(mode === "pdf" && pdfScale !== 1
@@ -918,31 +618,26 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
             FEATURES:
           </div>
           <ul className={`text-xs ${t.textDim} space-y-1`}>
-            <li>→ Highlight important passages</li>
+            <li>→ Highlight, underline and strike out passages</li>
             <li>→ Add annotations and notes</li>
-            <li>→ Draw shapes to emphasize</li>
-            <li>→ Export as JSON data</li>
+            <li>→ Draw shapes and arrows to emphasize</li>
+            <li>→ Export as JSON, SVG or PNG</li>
           </ul>
         </div>
       </div>
     );
 
-    // Dimension labels for canvas frame
-    const widthLabel =
-      mode === "text"
-        ? `${canvasSize.width}px`
-        : pdfDimensions
-          ? `${Math.round(pdfDimensions.width * pdfScale)}px`
-          : "...";
-    const heightLabel =
-      mode === "text"
-        ? `${canvasSize.height}px`
-        : pdfDimensions
-          ? `${Math.round(pdfDimensions.height * pdfScale)}px`
-          : "...";
+    // Dimension labels for the PDF's frame
+    const widthLabel = pdfDimensions
+      ? `${Math.round(pdfDimensions.width * pdfScale)}px`
+      : "...";
+    const heightLabel = pdfDimensions
+      ? `${Math.round(pdfDimensions.height * pdfScale)}px`
+      : "...";
 
     return (
       <div
+        ref={rootRef}
         className={`doodl-go h-screen flex flex-col ${t.bg} ${t.text} font-mono ${t.selection} transition-colors duration-300 overflow-hidden ${className}`}
       >
         <DoodlGoChromeStyles />
@@ -1014,29 +709,13 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                 )}
 
                 {/* Zoom controls */}
-                <ToolbarButton
-                  onClick={handleZoomOut}
+                <StudioZoomControls
+                  scale={pdfScale}
+                  onZoomIn={zoomIn}
+                  onZoomOut={zoomOut}
+                  onZoomReset={resetZoom}
                   tokens={t}
-                  isDark={isDark}
-                  title="Zoom out"
-                >
-                  −
-                </ToolbarButton>
-                <button
-                  onClick={handleZoomReset}
-                  className={`px-2 py-1.5 text-[10px] tracking-wider border-y ${t.border} transition-colors ${PDF_ZOOM_PERCENT_BUTTON_CLASS}`}
-                  title="Reset zoom to 100%"
-                >
-                  {Math.round(pdfScale * 100)}%
-                </button>
-                <ToolbarButton
-                  onClick={handleZoomIn}
-                  tokens={t}
-                  isDark={isDark}
-                  title="Zoom in"
-                >
-                  +
-                </ToolbarButton>
+                />
                 <ToolbarButton
                   onClick={handleCycleFit}
                   tokens={t}
@@ -1063,7 +742,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                 <ToolbarButton
                   onClick={() =>
                     setPdfViewMode(
-                      pdfViewMode === "single" ? "exploded" : "single",
+                      pdfViewMode === "single" ? "scroll" : "single",
                     )
                   }
                   tokens={t}
@@ -1080,10 +759,8 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                 {/* Find toggle */}
                 <ToolbarButton
                   onClick={() => {
-                    setShowFindBar((prev) => {
-                      if (prev) pdfFind.clear();
-                      return !prev;
-                    });
+                    if (showFindBar) pdfFind.clear();
+                    setShowFindBar(!showFindBar);
                   }}
                   tokens={t}
                   isDark={isDark}
@@ -1125,7 +802,7 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
               onClick={toggleTheme}
               tokens={t}
               isDark={isDark}
-              className="mr-2"
+              className="mr-2 min-w-[72px]"
               title={`Switch to ${isDark ? "light" : "dark"} mode`}
             >
               {isDark ? "◐ LIGHT" : "◑ DARK"}
@@ -1133,17 +810,19 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
 
             <ToolbarButton
               onClick={handleUndo}
-              disabled={!canUndo}
+              disabled={!history.canUndo}
               tokens={t}
               isDark={isDark}
+              title={history.undoLabel ? `Undo: ${history.undoLabel}` : "Undo"}
             >
               ← UNDO
             </ToolbarButton>
             <ToolbarButton
               onClick={handleRedo}
-              disabled={!canRedo}
+              disabled={!history.canRedo}
               tokens={t}
               isDark={isDark}
+              title={history.redoLabel ? `Redo: ${history.redoLabel}` : "Redo"}
             >
               REDO →
             </ToolbarButton>
@@ -1159,13 +838,26 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
               CLEAR
             </ToolbarButton>
             <ToolbarButton
-              onClick={handleExport}
+              onClick={() => void navigator.clipboard.writeText(exportJSON())}
               variant="success"
               tokens={t}
               isDark={isDark}
+              title="Copy the drawing as JSON"
             >
               EXPORT
             </ToolbarButton>
+            {(["svg", "png"] as const).map((format) => (
+              <ToolbarButton
+                key={format}
+                onClick={() => void handleDownload(format)}
+                variant="success"
+                tokens={t}
+                isDark={isDark}
+                title={`Save the marks of this page as ${format.toUpperCase()}`}
+              >
+                {format.toUpperCase()}
+              </ToolbarButton>
+            ))}
           </Toolbar>
         </Header>
 
@@ -1210,137 +902,37 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
             {/* Canvas container - fills available space */}
             <div ref={canvasContainerRef} className="flex-1 relative">
               {/* TEXT MODE */}
-              {mode === "text" &&
-                (() => {
-                  // Calculate centered position for text frame using constrained size
-                  const frameLeft =
-                    (canvasSize.width - constrainedTextFrameSize.width) / 2;
-                  const frameTop =
-                    (canvasSize.height - constrainedTextFrameSize.height) / 2;
-
-                  return (
-                    <>
-                      {/* Doodl canvas with text layer - fills entire area */}
-                      <Doodl
-                        ref={doodlRef}
-                        width={canvasSize.width}
-                        height={canvasSize.height}
-                        initialTool={initialTool}
-                        initialStyle={currentStyle}
-                        backgroundColor="transparent"
-                        withTextLayer
-                        textLayerContent={
-                          // Text content positioned absolutely
-                          <div
-                            ref={textLayerRef}
-                            data-text-layer="text-mode"
-                            className={`absolute p-8 ${t.textMuted} leading-relaxed ${t.surface} border ${t.border} overflow-auto`}
-                            style={{
-                              left: frameLeft,
-                              top: frameTop,
-                              width: constrainedTextFrameSize.width,
-                              height: constrainedTextFrameSize.height,
-                            }}
-                          >
-                            {textLayerContent ?? defaultTextContent}
-                          </div>
-                        }
-                        onShapesChange={handleTextShapesChange}
-                        onSelectionChange={setSelectedIds}
-                        onToolChange={setActiveTool}
-                        onStyleChange={setCurrentStyle}
-                        onHistoryChange={handleHistoryChange}
-                      />
-
-                      {/* Corner resize handles - positioned absolutely in canvas container */}
-                      {/* Top-left */}
+              {mode === "text" && (
+                <>
+                  {/* Doodl canvas with text layer - fills entire area */}
+                  <DoodlCanvas
+                    doc={textDoc}
+                    pageId={TEXT_PAGE}
+                    width={canvasSize.width}
+                    height={canvasSize.height}
+                    keyboard={false}
+                    mergeHighlights={mergeHighlights}
+                    withTextLayer
+                    textLayerClassName={TEXT_LAYER_CLASS}
+                    textLayerContent={
+                      // Text content positioned absolutely
                       <div
-                        className={`absolute w-4 h-4 border-t-2 border-l-2 ${accent.border} cursor-nwse-resize hover:border-amber-400 transition-colors`}
-                        style={{
-                          left: frameLeft - 8,
-                          top: frameTop - 8,
-                          zIndex: 50,
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          handleResizeStart(
-                            "top-left",
-                            e as unknown as React.PointerEvent,
-                          );
-                        }}
-                      />
-                      {/* Top-right */}
-                      <div
-                        className={`absolute w-4 h-4 border-t-2 border-r-2 ${accent.border} cursor-nesw-resize hover:border-amber-400 transition-colors`}
-                        style={{
-                          left: frameLeft + constrainedTextFrameSize.width - 8,
-                          top: frameTop - 8,
-                          zIndex: 50,
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          handleResizeStart(
-                            "top-right",
-                            e as unknown as React.PointerEvent,
-                          );
-                        }}
-                      />
-                      {/* Bottom-left */}
-                      <div
-                        className={`absolute w-4 h-4 border-b-2 border-l-2 ${accent.border} cursor-nesw-resize hover:border-amber-400 transition-colors`}
-                        style={{
-                          left: frameLeft - 8,
-                          top: frameTop + constrainedTextFrameSize.height - 8,
-                          zIndex: 50,
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          handleResizeStart(
-                            "bottom-left",
-                            e as unknown as React.PointerEvent,
-                          );
-                        }}
-                      />
-                      {/* Bottom-right */}
-                      <div
-                        className={`absolute w-4 h-4 border-b-2 border-r-2 ${accent.border} cursor-nwse-resize hover:border-amber-400 transition-colors`}
-                        style={{
-                          left: frameLeft + constrainedTextFrameSize.width - 8,
-                          top: frameTop + constrainedTextFrameSize.height - 8,
-                          zIndex: 50,
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          handleResizeStart(
-                            "bottom-right",
-                            e as unknown as React.PointerEvent,
-                          );
-                        }}
-                      />
-                      {/* Dimension labels */}
-                      <div
-                        className={`absolute text-[8px] ${t.textDimmer} tracking-wider pointer-events-none`}
-                        style={{
-                          left: frameLeft + constrainedTextFrameSize.width / 2,
-                          top: frameTop - 20,
-                          transform: "translateX(-50%)",
-                        }}
+                        data-text-layer="text-mode"
+                        className={`absolute p-8 ${t.textMuted} leading-relaxed ${t.surface} border ${t.border} overflow-auto`}
+                        style={frame}
                       >
-                        {constrainedTextFrameSize.width}px
+                        {textLayerContent ?? defaultTextContent}
                       </div>
-                      <div
-                        className={`absolute text-[8px] ${t.textDimmer} tracking-wider pointer-events-none`}
-                        style={{
-                          left: frameLeft - 32,
-                          top: frameTop + constrainedTextFrameSize.height / 2,
-                          transform: "translateY(-50%) rotate(-90deg)",
-                        }}
-                      >
-                        {constrainedTextFrameSize.height}px
-                      </div>
-                    </>
-                  );
-                })()}
+                    }
+                  />
+                  <TextFrameHandles
+                    frame={frame}
+                    beginResize={beginResize}
+                    tokens={t}
+                    accent={accent}
+                  />
+                </>
+              )}
 
               {/* PDF MODE */}
               {mode === "pdf" && (
@@ -1353,23 +945,16 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
                   >
                     <PdfContent
                       pdfSource={pdfSource}
-                      tool={activeTool}
-                      style={currentStyle}
+                      doc={pdfDoc}
                       scale={pdfScale}
                       tokens={t}
                       isDark={isDark}
                       viewMode={pdfViewMode}
                       currentPage={pdfCurrentPage}
                       onPageChange={setPdfCurrentPage}
-                      annotations={pdfAnnotations}
-                      onAnnotationsChange={handlePdfAnnotationsChange}
-                      onShapesChange={handlePdfShapesChange}
-                      onHistoryChange={handleHistoryChange}
-                      controllerRef={pdfControllerRef}
                       onDimensionsChange={setPdfDimensions}
                       onPdfLoad={handlePdfLoad}
                       mergeHighlights={mergeHighlights}
-                      getOverlayShapesForPage={pdfFind.getShapesForPage}
                     />
                   </CanvasFrame>
                 </div>
@@ -1383,7 +968,10 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
               tokens={t}
               isDark={isDark}
               className="mt-4"
-            />
+            >
+              <div className={`h-4 w-px ${t.border.replace("border", "bg")}`} />
+              <ArrangeBar doc={doc} tokens={t} />
+            </StyleBar>
           </main>
 
           {/* Right panels */}
@@ -1394,124 +982,45 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
             {/* Resize handle */}
             <div
               className={`absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize hover:bg-amber-400/30 transition-colors z-10 ${isResizingPanel ? (isDark ? "bg-amber-400/50" : "bg-orange-500/50") : ""}`}
-              onMouseDown={handlePanelResizeStart}
+              onMouseDown={(event) =>
+                // (dragging left makes it wider)
+                beginPanelResize(event, (dx) =>
+                  setRightPanelWidth(Math.max(200, Math.min(rightPanelWidth - dx, 500))),
+                )
+              }
             />
 
             {/* Shape Explorer panel */}
             {showExplorer && (
               <ShapeExplorer
-                shapes={mode === "text" ? explorerShapes : undefined}
-                shapesByPage={mode === "pdf" ? pdfAnnotations : undefined}
+                shapes={mode === "text" ? pages.get(TEXT_PAGE) : undefined}
+                shapesByPage={mode === "pdf" ? pdf.annotations : undefined}
                 textLayerSelector={
-                  mode === "pdf"
-                    ? ".react-pdf__Page__textContent"
-                    : "[data-text-layer]"
+                  mode === "pdf" ? PDF_TEXT_LAYER_SELECTOR : `.${TEXT_LAYER_CLASS}`
                 }
-                selectedIds={selectedIds}
+                selectedIds={selection.ids}
                 scale={mode === "pdf" ? pdfScale : 1}
                 tokens={t}
                 isDark={isDark}
                 onShapeSelect={(id) => {
-                  if (mode === "text") {
-                    doodlRef.current?.doodl?.select([id]);
-                  } else {
-                    pdfControllerRef.current?.select([id]);
-                  }
-                  setSelectedIds([id]);
+                  const found = doc.locate(id, { ping: { type: "locateFlash" } });
+                  const page = found && mode === "pdf" ? pdfPageNumber(found.pageId) : null;
+                  if (page) showPage(page);
                 }}
                 onShapeRemove={(id) => {
-                  if (mode === "text") {
-                    doodlRef.current?.doodl?.removeShape(id);
-                  } else {
-                    pdfControllerRef.current?.removeShape(id);
-                  }
+                  doc.transact("Delete", (tx) => tx.remove(id), { origin: "user" });
                 }}
               />
             )}
 
-            {/* Marker FX panel */}
-            {showMarker && (
-              <Panel
-                title="MARKER FX"
+            {/* Marker FX panel (a host with its own `renderConfig` paints its own marker) */}
+            {showMarker && !givenRenderConfig && (
+              <MarkerPanel
+                value={marker}
+                onChange={setMarker}
                 tokens={t}
-                action={{ label: "RESET", onClick: resetMarkerSettings }}
-              >
-                <div className="space-y-3">
-                  {[
-                    {
-                      key: "waveAmplitude",
-                      label: "WAVE",
-                      min: 0,
-                      max: 5,
-                      step: 0.5,
-                    },
-                    {
-                      key: "edgeSegments",
-                      label: "EDGE",
-                      min: 2,
-                      max: 20,
-                      step: 1,
-                    },
-                    {
-                      key: "endTaper",
-                      label: "TAPER",
-                      min: 0,
-                      max: 1,
-                      step: 0.1,
-                    },
-                    {
-                      key: "capsuleRatio",
-                      label: "CAPS",
-                      min: 0,
-                      max: 1,
-                      step: 0.1,
-                    },
-                    {
-                      key: "glowOpacity",
-                      label: "GLOW",
-                      min: 0,
-                      max: 1,
-                      step: 0.1,
-                    },
-                    {
-                      key: "mainOpacity",
-                      label: "MAIN",
-                      min: 0,
-                      max: 1,
-                      step: 0.1,
-                    },
-                  ].map(({ key, label, min, max, step }) => (
-                    <div key={key} className="flex items-center gap-2">
-                      <span className={`text-[9px] ${t.textDimmer} w-10`}>
-                        {label}
-                      </span>
-                      <input
-                        type="range"
-                        min={min}
-                        max={max}
-                        step={step}
-                        value={markerConfig[key as keyof MarkerSettings]}
-                        onChange={(e) =>
-                          updateMarkerSetting(
-                            key as keyof MarkerSettings,
-                            parseFloat(e.target.value),
-                          )
-                        }
-                        className={`flex-1 h-0.5 ${isDark ? "bg-zinc-800" : "bg-stone-300"} appearance-none cursor-pointer
-                        [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-1.5 [&::-webkit-slider-thumb]:h-3
-                        ${isDark ? "[&::-webkit-slider-thumb]:bg-amber-400" : "[&::-webkit-slider-thumb]:bg-orange-500"} [&::-webkit-slider-thumb]:cursor-pointer`}
-                      />
-                      <span
-                        className={`text-[9px] ${t.textDimmer} tabular-nums w-7 text-right`}
-                      >
-                        {markerConfig[key as keyof MarkerSettings].toFixed(
-                          step < 1 ? 1 : 0,
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
+                isDark={isDark}
+              />
             )}
 
             {/* Data panel */}
@@ -1519,11 +1028,17 @@ export const DoodleGo = forwardRef<DoodleGoRef, DoodleGoProps>(
               <Panel
                 title="STATE DATA"
                 tokens={t}
-                action={{ label: "IMPORT", onClick: handleImport }}
+                action={{
+                  label: "IMPORT",
+                  onClick: () => {
+                    if (!importJSON(stateJson)) alert("Invalid JSON");
+                  },
+                }}
               >
                 <textarea
                   value={stateJson}
                   onChange={(e) => setStateJson(e.target.value)}
+                  aria-label="State data"
                   className={`w-full h-48 ${t.input} border ${t.border} p-2 text-[9px] ${t.textDim} resize-none focus:outline-none`}
                   spellCheck={false}
                 />

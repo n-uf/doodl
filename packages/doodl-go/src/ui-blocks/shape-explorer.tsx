@@ -7,37 +7,34 @@
  * Text is extracted from shape properties or DOM intersection.
  */
 
-import {
-  extractShapeText,
-  type DrawShape,
-  type ExtractedText,
-  type TextExtractionContext,
-} from "@n-uf/doodl";
+import type { PageSnapshot } from "@n-uf/doodl";
+import type { AnnotationShape } from "@n-uf/doodl-react";
 import {
   getAnnotationTextLayer,
   getAnnotationTextLayersByPage,
   getAnnotationDisplayInfo,
+  getAnnotationType,
   compareAnnotationTypes,
+  type PdfPageShapes,
 } from "@n-uf/doodl-react-pdf";
+import { createTextLayerIndex } from "@n-uf/doodl/text-layer";
 import React, { useMemo, useState } from "react";
+import { readShapeText, type ShapeText } from "../shape-text";
 import type { ThemeTokens } from "../tokens/themes";
 
 // =============================================================================
 // TYPES
 // =============================================================================
 
-/** Per-page annotations map (page number → shapes) */
-export type PageAnnotationsMap = Map<number, DrawShape[]>;
-
 export interface ShapeExplorerProps {
   /** All shapes to display (flat array - single page or legacy mode) */
-  shapes?: DrawShape[];
+  shapes?: PageSnapshot<AnnotationShape>;
   /** Shapes organized by page (preferred for multipage documents) */
-  shapesByPage?: PageAnnotationsMap;
+  shapesByPage?: PdfPageShapes;
   /** CSS selector to find text layer element in DOM */
   textLayerSelector?: string;
   /** Currently selected shape IDs */
-  selectedIds: string[];
+  selectedIds: readonly string[];
   /** Canvas scale factor */
   scale: number;
   /** Theme tokens */
@@ -53,8 +50,8 @@ export interface ShapeExplorerProps {
 }
 
 interface ShapeWithPage {
-  shape: DrawShape;
-  text: ExtractedText;
+  shape: AnnotationShape;
+  text: ShapeText;
   pageNumber?: number;
 }
 
@@ -82,8 +79,8 @@ function getShapeLabel(type: string): { label: string; icon: string } {
 // =============================================================================
 
 interface ShapeNodeProps {
-  shape: DrawShape;
-  text: ExtractedText;
+  shape: AnnotationShape;
+  text: ShapeText;
   pageNumber?: number;
   isSelected: boolean;
   isExpanded: boolean;
@@ -160,16 +157,16 @@ const ShapeNode: React.FC<ShapeNodeProps> = ({
         <span
           className={`text-[9px] ${t.textDimmer} hidden group-hover:inline`}
           title={
-            text.source === "shape-property"
+            text.source === "shape"
               ? "From shape"
-              : text.source === "dom-intersection"
-                ? "From DOM"
+              : text.source === "text-layer"
+                ? "From the page's text"
                 : "No text"
           }
         >
-          {text.source === "shape-property"
+          {text.source === "shape"
             ? "●"
-            : text.source === "dom-intersection"
+            : text.source === "text-layer"
               ? "◐"
               : "○"}
         </span>
@@ -210,7 +207,7 @@ interface GroupNodeProps {
   group: ShapeGroup;
   isExpanded: boolean;
   expandedShapeIds: Set<string>;
-  selectedIds: string[];
+  selectedIds: readonly string[];
   onToggleGroup: () => void;
   onToggleShape: (id: string) => void;
   onSelectShape: (id: string) => void;
@@ -321,76 +318,37 @@ export const ShapeExplorer: React.FC<ShapeExplorerProps> = ({
 
   // Get all shapes as flat array (for counting and expand/collapse all)
   const allShapes = useMemo(() => {
-    if (shapesByPage) {
-      const all: DrawShape[] = [];
-      for (const pageShapes of shapesByPage.values()) {
-        all.push(...pageShapes);
-      }
-      return all;
-    }
+    if (shapesByPage) return [...shapesByPage.values()].flat();
     return shapes ?? [];
   }, [shapes, shapesByPage]);
 
   // Group shapes by type and extract text (with page info when available)
   const groups: ShapeGroup[] = useMemo(() => {
     const groupMap = new Map<string, ShapeGroup>();
-
-    // Process shapes with page information if available (multipage mode)
-    if (shapesByPage && shapesByPage.size > 0) {
-      // Build text layer map for all pages using shared utility
-      const textLayersByPage = getAnnotationTextLayersByPage(textLayerSelector);
-
-      // Get sorted page numbers for consistent ordering
-      const sortedPages = Array.from(shapesByPage.keys()).sort((a, b) => a - b);
-
-      for (const pageNumber of sortedPages) {
-        const pageShapes = shapesByPage.get(pageNumber) ?? [];
-
-        // Get the correct text layer for this page
-        const textLayer = textLayersByPage.get(pageNumber) ?? null;
-        const extractionContext: TextExtractionContext = {
-          textLayer,
-          scale,
-        };
-
-        for (const shape of pageShapes) {
-          const text = extractShapeText(shape, extractionContext);
-
-          if (!groupMap.has(shape.type)) {
-            const { label } = getShapeLabel(shape.type);
-            groupMap.set(shape.type, {
-              type: shape.type,
-              label,
-              shapes: [],
-            });
-          }
-
-          groupMap.get(shape.type)!.shapes.push({ shape, text, pageNumber });
+    /** Adds the shapes of one page, whose text layer is read once. */
+    const addPage = (
+      pageShapes: PageSnapshot<AnnotationShape>,
+      textLayer: HTMLElement | null,
+      pageNumber?: number
+    ): void => {
+      const index = textLayer && createTextLayerIndex(textLayer, { scale });
+      for (const shape of pageShapes) {
+        const type = getAnnotationType(shape);
+        let group = groupMap.get(type);
+        if (!group) {
+          groupMap.set(type, (group = { type, label: getShapeLabel(type).label, shapes: [] }));
         }
+        group.shapes.push({ shape, text: readShapeText(shape, index), pageNumber });
+      }
+    };
+
+    if (shapesByPage && shapesByPage.size > 0) {
+      const textLayersByPage = getAnnotationTextLayersByPage(textLayerSelector);
+      for (const [pageNumber, pageShapes] of [...shapesByPage].sort(([a], [b]) => a - b)) {
+        addPage(pageShapes, textLayersByPage.get(pageNumber) ?? null, pageNumber);
       }
     } else if (shapes) {
-      // Flat array mode (no page info) - use single text layer
-      const extractionContext: TextExtractionContext = {
-        textLayer: getAnnotationTextLayer(textLayerSelector),
-        scale,
-      };
-
-      for (const shape of shapes) {
-        const text = extractShapeText(shape, extractionContext);
-
-        if (!groupMap.has(shape.type)) {
-          const { label } = getShapeLabel(shape.type);
-          groupMap.set(shape.type, {
-            type: shape.type,
-            label,
-            shapes: [],
-          });
-        }
-
-        groupMap
-          .get(shape.type)!
-          .shapes.push({ shape, text, pageNumber: undefined });
-      }
+      addPage(shapes, getAnnotationTextLayer(textLayerSelector));
     }
 
     // Sort groups by predefined order (using shared utility)

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { type DrawTool, TOOL_CONFIGS } from "@n-uf/doodl";
+import { createAnnotationTools, type AnnotationToolId as DrawTool } from "@n-uf/doodl-react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,14 +115,16 @@ describe("isEditableKeyEvent", () => {
 });
 
 describe("tool shortcut tables", () => {
-  it("agree with doodl core TOOL_CONFIGS", () => {
-    for (const def of TOOL_DEFINITIONS) {
-      expect(def.key).toBe(TOOL_CONFIGS[def.id].shortcut);
-      expect(TOOL_KEYMAP[def.key.toLowerCase()]).toBe(def.id);
+  it("have every annotation tool once, with the core's key where it has one", () => {
+    const tools = createAnnotationTools();
+    expect(TOOL_DEFINITIONS.map(({ id }) => id).sort()).toEqual(tools.map(({ id }) => id).sort());
+    for (const { id, shortcut } of tools) {
+      const def = TOOL_DEFINITIONS.find((one) => one.id === id)!;
+      if (shortcut) expect(def.key).toBe(shortcut.toUpperCase());
+      if (def.key) expect(TOOL_KEYMAP[def.key.toLowerCase()]).toBe(id);
     }
-    for (const [key, tool] of Object.entries(TOOL_KEYMAP)) {
-      expect(TOOL_CONFIGS[tool].shortcut?.toLowerCase()).toBe(key);
-    }
+    // (no key is for two tools: the later one would have taken it)
+    expect(Object.keys(TOOL_KEYMAP)).toHaveLength(TOOL_DEFINITIONS.filter(({ key }) => key).length);
   });
 
   it("lists F for freehand in the shortcut help", () => {

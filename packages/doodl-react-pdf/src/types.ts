@@ -2,19 +2,11 @@
  * Types for PDF annotation functionality
  */
 
-import type {
-  ActivationAnimationType,
-  DoodlOptions,
-  DrawShape,
-  DrawTool,
-  ShapeStyle,
-  TextStyle,
-} from "@n-uf/doodl";
-import type {
-  PageAnnotationController,
-  PageAnnotations as _PageAnnotations,
-  SerializedPageAnnotations as _SerializedPageAnnotations,
-} from "@n-uf/doodl-react";
+import type { DoodlDocument, PageSnapshot } from "@n-uf/doodl";
+import type { AnnotationShape, PageAnnotationLayerProps } from "@n-uf/doodl-react";
+
+export type { PdfAnnotationPageProps } from "./components/pdf-annotation-page";
+export type { PdfAnnotationViewerProps } from "./components/pdf-annotation-viewer";
 
 // =============================================================================
 // PDF SOURCE
@@ -26,20 +18,11 @@ import type {
 export type PdfSource = string | File | null;
 
 // =============================================================================
-// ANNOTATIONS (re-exported from doodl-react for backwards compatibility)
+// ANNOTATIONS
 // =============================================================================
 
-/**
- * Per-page annotation storage
- * @see @n-uf/doodl-react for canonical definition
- */
-export type PageAnnotations = _PageAnnotations;
-
-/**
- * Serializable version of PageAnnotations
- * @see @n-uf/doodl-react for canonical definition
- */
-export type SerializedPageAnnotations = _SerializedPageAnnotations;
+/** Shapes by page number (from 1). Pages without shapes are left out. */
+export type PdfPageShapes = ReadonlyMap<number, PageSnapshot<AnnotationShape>>;
 
 // =============================================================================
 // VIEW MODES
@@ -79,102 +62,26 @@ export interface PageRenderResult {
 // =============================================================================
 
 /**
- * Base props for annotation-enabled PDF components
+ * What a PDF page and a PDF viewer hand on to `PageAnnotationLayer` of `@n-uf/doodl-react`: the document,
+ * its settings and events, and how the pages take the pointer and paint. See there.
  */
-export interface PdfAnnotationBaseProps {
-  /** Current annotation tool */
-  tool?: DrawTool;
-  /** Current annotation style */
-  style?: ShapeStyle;
-  /**
-   * The text style for new text (font family, size, weight, style, alignment,
-   * colour, opacity), as `textStyle` of `<Doodl>`; each page has its own
-   * annotation layer and takes it. Only new text takes it. The library loads
-   * no fonts.
-   */
-  textStyle?: Partial<TextStyle>;
-  /** Callback when the text style for new text changes (on any page) */
-  onTextStyleChange?: (style: TextStyle) => void;
+export interface PdfAnnotationBaseProps
+  extends Omit<
+    PageAnnotationLayerProps<AnnotationShape>,
+    | "pageId"
+    | "pageWidth"
+    | "pageHeight"
+    | "scale"
+    | "textLayerRef"
+    | "textLayerElement"
+    | "shapes"
+    | "onShapesChange"
+    | "enabled"
+    | "className"
+    | "style_"
+  > {
   /** Whether annotations are enabled (default: true) */
   annotationsEnabled?: boolean;
-  /**
-   * Selection-only mode (default: false).
-   * Disables draw/edit/drag/resize; pointer selection still works.
-   */
-  readOnly?: boolean;
-  /**
-   * Allow activation-frame `ping()` animation (default: true).
-   * When false, `ping()` is a no-op.
-   */
-  enablePing?: boolean;
-  /**
-   * Default `ping()` animation when `type` is omitted (default: `"ping"`).
-   * Built-ins: `"ping"` | `"locateFlash"` | `"pulse"`.
-   */
-  defaultActivationAnimation?: ActivationAnimationType;
-  /** Merge overlapping text highlight rects (default: true) */
-  mergeHighlights?: boolean;
-  /**
-   * The drawing tools that adjust the selection (the core's
-   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon",
-   * "text"]`): with one of these active, a press on a selected mark or its
-   * handles moves or resizes it instead of drawing. `[]`: every tool always
-   * draws. See `PageAnnotationLayer`.
-   */
-  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
-  /**
-   * Your own cursors for the tools (the core's `cursors`): CSS `cursor` values
-   * by tool, or `false` for the browser's own. See `PageAnnotationLayer`.
-   */
-  cursors?: DoodlOptions["cursors"];
-}
-
-/**
- * Props for a single annotated PDF page
- */
-export interface PdfAnnotationPageProps extends PdfAnnotationBaseProps {
-  /** Page number (1-indexed) */
-  pageNumber: number;
-  /** Current scale factor */
-  scale: number;
-  /** Shapes for this page */
-  shapes?: DrawShape[];
-  /** Callback when shapes change */
-  onShapesChange?: (shapes: DrawShape[]) => void;
-  /** Callback when history state changes */
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  /** Controller ref for external access */
-  controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
-  /** Additional className for the container */
-  className?: string;
-}
-
-/**
- * Props for multi-page PDF annotation viewer
- */
-export interface PdfAnnotationViewerProps extends PdfAnnotationBaseProps {
-  /** PDF source - URL or File */
-  source: PdfSource;
-  /** Current scale factor */
-  scale: number;
-  /** View mode */
-  viewMode?: PdfViewMode;
-  /** Current page (for single view mode, controlled) */
-  currentPage?: number;
-  /** Callback when current page changes */
-  onPageChange?: (page: number) => void;
-  /** Per-page annotations (controlled) */
-  annotations?: PageAnnotations;
-  /** Callback when annotations change for any page */
-  onAnnotationsChange?: (page: number, shapes: DrawShape[]) => void;
-  /** Callback when PDF loads successfully */
-  onPdfLoad?: (numPages: number) => void;
-  /** Callback when PDF dimensions are known */
-  onDimensionsChange?: (dimensions: PageDimensions | null) => void;
-  /** Gap between pages in scroll mode (default: 24) */
-  pageGap?: number;
-  /** Additional className */
-  className?: string;
 }
 
 // =============================================================================
@@ -185,19 +92,25 @@ export interface PdfAnnotationViewerProps extends PdfAnnotationBaseProps {
  * Return type for usePdfAnnotations hook
  */
 export interface UsePdfAnnotationsReturn {
-  /** Current annotations map */
-  annotations: PageAnnotations;
-  /** Set annotations for a specific page */
-  setPageAnnotations: (page: number, shapes: DrawShape[]) => void;
+  /** The document of the annotations, for `<PdfAnnotationViewer doc={doc}>` or a `<PdfAnnotationPage>` for each page */
+  doc: DoodlDocument<AnnotationShape>;
+  /** The shapes by page */
+  annotations: PdfPageShapes;
+  /** Makes a page hold these shapes. Undo does not take it back. */
+  setPageAnnotations: (page: number, shapes: PageSnapshot<AnnotationShape>) => void;
   /** Get annotations for a specific page */
-  getPageAnnotations: (page: number) => DrawShape[];
-  /** Clear all annotations */
+  getPageAnnotations: (page: number) => PageSnapshot<AnnotationShape>;
+  /** Clears every page, as one step of undo */
   clearAllAnnotations: () => void;
   /** Get all shapes as flat array */
-  getAllShapesFlat: () => DrawShape[];
-  /** Export annotations as JSON string */
+  getAllShapesFlat: () => AnnotationShape[];
+  /** The annotations as JSON, of the format of `@n-uf/doodl/state` */
   exportAnnotations: () => string;
-  /** Import annotations from JSON string */
+  /**
+   * Replaces the annotations by saved ones, also by those of 26.x. The undo begins anew. `false`, and nothing
+   * is changed, for JSON that holds none, or that has shapes on a page that is no PDF page (`pdfPageNumber`): a
+   * drawing of a `<DoodlCanvas>`, say.
+   */
   importAnnotations: (json: string) => boolean;
 }
 

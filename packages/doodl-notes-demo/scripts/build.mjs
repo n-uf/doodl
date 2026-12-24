@@ -15,17 +15,21 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "tsup";
 import { signScripts } from "../../../scripts/sign-scripts.mjs";
+import { minifyAgain } from "../../doodl-notes/scripts/minify-again.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = join(root, "..");
 export const dist = join(root, "dist");
 const site = join(root, "site");
 
-/** One tsup build of a sibling's script-tag files, with the options it uses itself (its name in the first line too). */
-async function bundle(sibling, entry, format, extra = {}) {
+/**
+ * One tsup build of a sibling's script-tag files, with the options it uses itself (its name in the first line too).
+ * `passes` are plugins for the finished file, and run before it is signed.
+ */
+async function bundle(sibling, entry, format, extra = {}, passes = []) {
   const manifest = JSON.parse(await readFile(join(packages, sibling, "package.json"), "utf8"));
   await build({
-    esbuildPlugins: [signScripts(manifest)],
+    esbuildPlugins: [...passes, signScripts(manifest)],
     entry,
     outDir: dist,
     format: [format],
@@ -51,8 +55,9 @@ async function bundle(sibling, entry, format, extra = {}) {
 export async function buildDemo() {
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
-  const notes = { "doodl-notes": join(packages, "doodl-notes/src/doodl-notes.ts"), "doodl-notes-anywhere": join(packages, "doodl-notes/src/doodl-notes-anywhere.ts") };
-  await bundle("doodl-notes", notes, "iife");
+  // (Two builds, as in the package's own: only `doodl-notes.js` gets the second minifying pass.)
+  await bundle("doodl-notes", { "doodl-notes": join(packages, "doodl-notes/src/doodl-notes.ts") }, "iife", {}, [minifyAgain()]);
+  await bundle("doodl-notes", { "doodl-notes-anywhere": join(packages, "doodl-notes/src/doodl-notes-anywhere.ts") }, "iife");
   await bundle("doodl-notes-live", { "doodl-notes-live": join(packages, "doodl-notes-live/src/doodl-notes-live.ts") }, "esm", { splitting: true });
   await cp(site, dist, { recursive: true });
   // Fail loudly rather than leave a folder the site would copy half-empty.

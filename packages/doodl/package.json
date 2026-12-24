@@ -33,7 +33,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "@n-uf/source": "./index.ts",
+      "@n-uf/source": "./src/entries/index.ts",
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.mjs"
@@ -42,18 +42,90 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./shapes": {
+      "@n-uf/source": "./src/entries/shapes.ts",
+      "import": {
+        "types": "./dist/shapes.d.ts",
+        "default": "./dist/shapes.mjs"
+      },
+      "require": {
+        "types": "./dist/shapes.d.cts",
+        "default": "./dist/shapes.cjs"
+      }
+    },
+    "./text-layer": {
+      "@n-uf/source": "./src/entries/text-layer.ts",
+      "import": {
+        "types": "./dist/text-layer.d.ts",
+        "default": "./dist/text-layer.mjs"
+      },
+      "require": {
+        "types": "./dist/text-layer.d.cts",
+        "default": "./dist/text-layer.cjs"
+      }
+    },
+    "./history": {
+      "@n-uf/source": "./src/entries/history.ts",
+      "import": {
+        "types": "./dist/history.d.ts",
+        "default": "./dist/history.mjs"
+      },
+      "require": {
+        "types": "./dist/history.d.cts",
+        "default": "./dist/history.cjs"
+      }
+    },
+    "./keyboard": {
+      "@n-uf/source": "./src/entries/keyboard.ts",
+      "import": {
+        "types": "./dist/keyboard.d.ts",
+        "default": "./dist/keyboard.mjs"
+      },
+      "require": {
+        "types": "./dist/keyboard.d.cts",
+        "default": "./dist/keyboard.cjs"
+      }
+    },
+    "./effects": {
+      "@n-uf/source": "./src/entries/effects.ts",
+      "import": {
+        "types": "./dist/effects.d.ts",
+        "default": "./dist/effects.mjs"
+      },
+      "require": {
+        "types": "./dist/effects.d.cts",
+        "default": "./dist/effects.cjs"
+      }
+    },
+    "./export": {
+      "@n-uf/source": "./src/entries/export.ts",
+      "import": {
+        "types": "./dist/export.d.ts",
+        "default": "./dist/export.mjs"
+      },
+      "require": {
+        "types": "./dist/export.d.cts",
+        "default": "./dist/export.cjs"
+      }
+    },
+    "./state": {
+      "@n-uf/source": "./src/entries/state.ts",
+      "import": {
+        "types": "./dist/state.d.ts",
+        "default": "./dist/state.mjs"
+      },
+      "require": {
+        "types": "./dist/state.d.cts",
+        "default": "./dist/state.cjs"
+      }
     }
   },
   "files": [
     "dist",
     "CHANGELOG.md"
   ],
-  "sideEffects": [
-    "./dist/index.mjs",
-    "./dist/index.cjs",
-    "./src/shapes/register-builtins.ts",
-    "./src/shapes/*/module.ts"
-  ],
+  "sideEffects": false,
   "scripts": {
     "build": "tsup",
     "check": "pnpm typecheck && pnpm test",
@@ -64,6 +136,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "fast-check": "^5.0.1",
     "jsdom": "^29.1.1",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",

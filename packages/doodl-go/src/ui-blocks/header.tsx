@@ -88,7 +88,7 @@ export const ModeToggle: React.FC<ModeToggleProps> = ({
   );
 };
 
-export interface ZoomControlsProps {
+export interface StudioZoomControlsProps {
   scale: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -97,7 +97,7 @@ export interface ZoomControlsProps {
   className?: string;
 }
 
-export const ZoomControls: React.FC<ZoomControlsProps> = ({
+export const StudioZoomControls: React.FC<StudioZoomControlsProps> = ({
   scale,
   onZoomIn,
   onZoomOut,
@@ -117,7 +117,7 @@ export const ZoomControls: React.FC<ZoomControlsProps> = ({
       <button
         onClick={onZoomReset}
         className={`px-2 py-1.5 text-[10px] tracking-wider border-y ${t.border} transition-colors ${PDF_ZOOM_PERCENT_BUTTON_CLASS}`}
-        title="Reset zoom"
+        title="Reset zoom to 100%"
       >
         {Math.round(scale * 100)}%
       </button>

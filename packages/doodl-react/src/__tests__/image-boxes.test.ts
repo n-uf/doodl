@@ -4,7 +4,7 @@
  * 1000 x 800 / 1200 = 666.6667): one factor, k = 1200 / 1000 = 1.2, on both axes.
  */
 
-import type { DrawShape } from "@n-uf/doodl";
+import type { BaseShape } from "@n-uf/doodl";
 import { describe, expect, it } from "vitest";
 import { toBoxes, type BoxesLayout } from "../image-boxes";
 import type { ImageSpace } from "../image-document";
@@ -14,7 +14,7 @@ const layout: BoxesLayout = {
   natural: { width: 1200, height: 800 },
 };
 
-const shape = (s: Record<string, unknown>): DrawShape => s as unknown as DrawShape;
+const shape = (s: Record<string, unknown>): BaseShape => s as unknown as BaseShape;
 
 // space units: x 100..350, y 50..150 -> pixels 120..420, 60..180
 const rect = shape({ id: "r1", type: "rect", x: 100, y: 50, width: 250, height: 100 });
@@ -26,7 +26,7 @@ const rotated = shape({
   y: 300,
   width: 200,
   height: 100,
-  rotation: 90,
+  rotation: Math.PI / 2,
 });
 const circle = shape({ id: "e1", type: "ellipse", cx: 600, cy: 400, rx: 100, ry: 100 });
 const tilted = shape({
@@ -36,7 +36,7 @@ const tilted = shape({
   cy: 400,
   rx: 100,
   ry: 50,
-  rotation: 90,
+  rotation: Math.PI / 2,
 });
 const triangle = shape({
   id: "p1",
@@ -58,7 +58,7 @@ const closedPath = shape({
   ],
 });
 // an open path along (100,100) (300,100) (300,200) with a 10-unit stroke: bounds 95..305 x 95..205
-const openPath = (extraStyle: Record<string, unknown> = {}): DrawShape =>
+const openPath = (extraStyle: Record<string, unknown> = {}): BaseShape =>
   shape({
     id: "o1",
     type: "freehand",
@@ -269,7 +269,7 @@ describe("toBoxes: clipped to the image", () => {
       y: -50,
       width: 100,
       height: 100,
-      rotation: 45,
+      rotation: Math.PI / 4,
     });
     const coco = toBoxes([diamond], layout, { format: "coco" }).boxes[0]!;
     expect(coco.bbox).toEqual([0, 0, 84.85, 84.85]);
@@ -378,7 +378,7 @@ describe("toBoxes: clipped to the image", () => {
         { x: 980, y: 700 },
       ],
     });
-    const diamond = shape({ id: "d", type: "rect", x: -50, y: -50, width: 100, height: 100, rotation: 45 });
+    const diamond = shape({ id: "d", type: "rect", x: -50, y: -50, width: 100, height: 100, rotation: Math.PI / 4 });
     const shapes = [corner, diamond, cutCircle, cutPolygon, rect, tilted];
     const { boxes, skipped } = toBoxes(shapes, layout, { format: "coco" });
     expect(skipped).toEqual([]);
@@ -471,13 +471,22 @@ describe("toBoxes: an open freehand path", () => {
     }).boxes;
     expect(box!.bbox).toEqual([120, 120, 240, 120]);
   });
+
+  it("a line is a stroke too, and a bent one reaches as far as its curve", () => {
+    const line = shape({ id: "l1", type: "line", start: { x: 100, y: 100 }, end: { x: 300, y: 200 }, style: { strokeWidth: 10 } });
+    const { boxes, skipped } = toBoxes([line], layout, { format: "coco" });
+    expect(boxes[0]!.bbox).toEqual([114, 114, 252, 132]);
+    expect(skipped[0]!.reason).toMatch(/segmentation/);
+    // the curve's highest point is half way to its control point
+    const bent = shape({ id: "l2", type: "line", start: { x: 100, y: 300 }, control: { x: 200, y: 100 }, end: { x: 300, y: 300 }, style: {} });
+    expect(toBoxes([bent], layout, { format: "coco" }).boxes[0]!.bbox).toEqual([120, 240, 240, 120]);
+  });
 });
 
 describe("toBoxes: what has no box", () => {
   const skipSet = [
     shape({ id: "t1", type: "text", text: "hi", x: 1, y: 1, fontSize: 16 }),
-    shape({ id: "h1", type: "text-highlight", rects: [] }),
-    shape({ id: "g1", type: "region", rects: [] }),
+    shape({ id: "h1", type: "text-markup", kind: "highlight", rects: [] }),
     shape({ id: "p2", type: "polygon", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }),
     shape({ id: "z1", type: "spiral" }),
     shape({ id: "n1", type: "rect", x: Number.NaN, y: 0, width: 1, height: 1 }),
@@ -488,8 +497,7 @@ describe("toBoxes: what has no box", () => {
     expect(boxes.map((b) => b.id)).toEqual(["r1"]);
     expect(skipped.map((s) => [s.id, s.type])).toEqual([
       ["t1", "text"],
-      ["h1", "text-highlight"],
-      ["g1", "region"],
+      ["h1", "text-markup"],
       ["p2", "polygon"],
       ["z1", "spiral"],
       ["n1", "rect"],
@@ -497,7 +505,6 @@ describe("toBoxes: what has no box", () => {
     const reason = (id: string): string => skipped.find((s) => s.id === id)!.reason;
     expect(reason("t1")).toMatch(/text has no box/);
     expect(reason("h1")).toMatch(/not a mark on an image/);
-    expect(reason("g1")).toMatch(/not a mark on an image/);
     expect(reason("p2")).toMatch(/fewer than 3 points/);
     expect(reason("z1")).toMatch(/no box for a "spiral"/);
     expect(reason("n1")).toMatch(/not finite/);

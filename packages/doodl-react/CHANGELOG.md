@@ -1,9 +1,37 @@
 # @n-uf/doodl-react
 
-## Unreleased
+## 27.1.0 (unreleased)
 
-- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, on the text layer of `<Doodl>` for the text marker and its eraser, and on the overlay of the Text tool. `cursors={false}` brings the browser's own back.
-- New: `<Doodl>`, `useDoodl`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`. It is read at mount.
+For version 2 of `@n-uf/doodl` (see its changelog). Code written for 26.x has to be changed; saved drawings open.
+
+- Change: a component shows a `DoodlDocument` of `@n-uf/doodl`, and what it did for the shapes, the tool, the selection and the undo is that document's. `createAnnotationDocument` makes one with everything; a component that is given none makes its own.
+- Change: `<Doodl>` is `<DoodlCanvas>`, with `DoodlCanvasProps` and `DoodlCanvasRef`. The ref has `doc`, `view`, `canvas`, `textLayer`, `exportJSON` and `importJSON`: `ref.current.setTool(t)` is `ref.current.doc.setTool(t)`, and `ref.current.doodl` is gone.
+- Change: `PageAnnotationLayer` has `docRef` and `viewRef` in place of `controllerRef`. `controller.getShapes()` is `doc.getPageSnapshot(pageId)`, `controller.ping(id)` is `doc.locate(id, { ping: true })`, and `updateShape`, `addShape` and `removeShape` are one `doc.transact`. Several layers share a document by the `doc` prop or a `<DoodlDocumentProvider>`; the undo and the selection of a page then outlive its layer.
+- Change: `onShapesChange` gives a readonly array (`PageSnapshot`), and `shapes` takes one.
+- Change: `DrawShape` is `AnnotationShape` and `DrawTool` is `AnnotationToolId`, exported here. The ids of the tools are the core's: `highlight` is `highlighter`, and `text-unhighlight` is `text-erase`.
+- Change: highlights are painted as crisp boxes. For the wavy marker pass a `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the component.
+- Change: Enter commits text and Shift+Enter starts a line, and now the lines stay lines: the text editor shows a text's lines, wrapping width, line height, alignment, turn and box as the canvas does, so nothing moves on commit. A press beside the editor commits and does no more. `TextEditorProps` has `textBaseline`, `lineHeight`, `maxWidth`, `rotation` and `box`; the opacity is that of `style`.
+- Change: `toToolItems()` has all fifteen tools, with line, arrow, eraser, and underline, strikeout and squiggly. To keep a short toolbar, name the tools: `toToolItems(undefined, { only: ["select", "text-highlight", "text-erase", "rect", "freehand"] })`. `shortcut` of a definition is optional.
+- Change: `toImageDocument` writes version 2 of the saved state, with the space in its metadata. `readImageDocument` reads both.
+- Change: `toBoxes` reads `rotation` as radians, as the shapes have it, and gives a line a box.
+- Change: Ctrl+A is left to the page. The arrow keys move the selection.
+- Change: the keys also work when an element around the drawing has the focus, as a press on the canvas gives it to a `<main tabindex="-1">`.
+- Removed: `useDoodl`, `usePageAnnotation`, `PageAnnotationController`, `useDocumentAnnotations`, `DocumentAnnotationManager`, `GlobalHistoryManager`, `PerPageHistoryManager` and their types, `HistoryState` among them. Use `createAnnotationDocument` with `useDocument` and `usePageView`; `history: { mode: "per-page" }` is an undo for each page.
+- Removed: `transformShapeCoords` and its siblings (`schema.transform` of the core scales a shape), `enablePing` and `defaultActivationAnimation` (`effects` of `createAnnotationDocument`), `registerBuiltinShapes` and `performanceConfig`.
+- New: `<DoodlDocumentProvider>` and `useDoodlDocument()`. `<DoodlCanvas>` and `PageAnnotationLayer` show the provider's document where they are given none.
+- New: `useProvidedDocument()`, the provider's document or `null`, for a component of yours that can also make its own.
+- Change: `acquire` of a `CanvasPool` takes a cap on the pixel ratio, and `PageAnnotationLayer` passes its `maxDevicePixelRatio`: a pooled canvas never has the full ratio first, which was too large for a tall page on a phone.
+- New: `useDocument(doc)` and `usePageShapes(doc, pageId)`, for components that show what a document says. Neither renders for what moves with the pointer.
+- New: `usePageView`, a view on a canvas of your own; `useDocumentSettings`, `useDocumentEvents` and `useDocumentKeyboard`, for a document with several layers; `setPageShapes` and `createAnnotationTools`.
+- Change: with a text tool a finger scrolls the page. With `textTouch` it marks and erases text, and two fingers scroll and zoom. A mouse and a pen always mark.
+- Change: what comes in by the `shapes` prop is a transaction of the origin `"sync"`. No undo holds it, also not that of a document you made with `createHistory` yourself, and `onShapesChange` does not report it.
+- New options `selectionMode`, `interceptErase`, `onPendingSelection` and `textControllerRef` of the layers: text that is selected can wait for the host.
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, and on the text layer for the text marker and its eraser. `cursors={false}` sets no tool cursor.
+- New: `<DoodlCanvas>`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`.
+- New option `onShapeClick` of `<DoodlCanvas>`, `PageAnnotationLayer` and `useDocumentEvents`: the user clicked a shape whose behavior is `clickable`. A `PageAnnotationLayer` tells of its own page only.
+- Change: `onSelectionChange` gets the event as its second argument, with `byPage` and `origin`: `"user"`, `"host"`, or the origin of the transaction.
+- Change: a key that is aimed at nothing (`<body>`) is for a document only if the last press was in its root, also when what was pressed is gone by then. Before, a press beside the drawing left the keys with it.
+- New options `outside` and `gapArea` of `useDocumentKeyboard` and of `keyboard` (types `DocumentKeyboardOptions` and `OutsideMatcher`): what is in the root and no part of the drawing, a side panel for instance, and the empty space around the pages, where a click clears the selection.
 - Fix: importing the package starts no timer. The shared canvas pool started its clean-up timer on import, so a Node script or test that imported `@n-uf/doodl-react` never ended by itself. The timer now runs only while the pool holds a canvas.
 
 ## 26.12.1 — 2026-12-23

@@ -84,7 +84,7 @@ export function BottomPanel({ api }: { api: StudioApi }) {
   const chipRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   // the eraser has no style, so its popover cannot stay open
-  const noStyle = api.tool === "text-unhighlight";
+  const noStyle = api.tool === "text-erase";
   const open = styleOpen && !noStyle;
   // the Text tool, or a selected note, shows the font controls
   const isNote = api.tool === "text" || api.selected?.shape.type === "text";
