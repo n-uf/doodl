@@ -21,6 +21,8 @@ interface Layer {
   readonly state: Record<string, unknown>;
   /** When it was painted last. */
   readonly last: number;
+  /** What the caller of its last targets said, for the frames after them. */
+  readonly reducedMotion?: boolean;
 }
 /** A host's animation can be a function, its `render`: one without a length and colours of its own. */
 type Animations = Readonly<Record<string, EffectAnimation | (NonNullable<EffectAnimation["render"]> & { readonly [name in keyof EffectAnimation]?: undefined })>>;
@@ -131,17 +133,21 @@ function createController<TShape extends BaseShape>(
         const items = shown.filter((item) => item.type === type);
         let layer = layers.get(key);
         // (a view that went away in the middle and comes back shows no rest of it)
-        if (layer && now - layer.last > STALE) layer = undefined;
+        if (layer && now - layer.last > STALE) {
+          layers.delete(key);
+          layer = undefined;
+        }
         if (!renderLayer || !(layer || items.length)) continue;
         const { state, last } = layer ?? { state: {}, last: now };
+        const { reducedMotion } = items[0] ?? layer!;
         const pageSize = givenSize ?? doc.getPageSize(pageId) ?? { width: ctx.canvas.width / scale, height: ctx.canvas.height / scale };
         const dt = Math.min(Math.max(now - last, 0), 100);
         ctx.save();
-        const isKept = renderLayer(ctx, { pageId, pageSize, items, scale, now, dt, reducedMotion: isStill(items[0]), state });
+        const isKept = renderLayer(ctx, { pageId, pageSize, items, scale, now, dt, reducedMotion: isStill({ reducedMotion }), state });
         ctx.restore();
         if (isKept || items.length) {
           isRunning = true;
-          layers.set(key, { state, last: now });
+          layers.set(key, { state, last: now, reducedMotion });
         } else layers.delete(key);
       }
 

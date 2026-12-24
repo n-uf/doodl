@@ -203,6 +203,38 @@ describe("renderLayer", () => {
     expect(frames).toHaveLength(1);
   });
 
+  it("keeps nothing of a layer that nobody painted for long, also when there is nothing to paint", () => {
+    const { frames, options } = layered(100);
+    const { effects } = setup(options);
+    const { ctx } = createContext();
+    effects.ping("left", "p1", { type: "layer" });
+    effects.paint(ctx, "p1", 5000, 1);
+    // no target is left, and the state goes with it
+    effects.paint(ctx, "p1", 60_000, 1);
+    // (a time that would be soon enough for the state of before)
+    effects.ping("left", "p1", { type: "layer" });
+    effects.paint(ctx, "p1", 5500, 1);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toMatchObject({ dt: 0, state: { count: 1 } });
+    expect(frames[1]!.state).not.toBe(frames[0]!.state);
+  });
+
+  it.each([true, false])("goes on as its last target was asked to, after it: reducedMotion %s", (reducedMotion) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: !reducedMotion }));
+    const { frames, options } = layered(3);
+    const { effects } = setup(options);
+    const { ctx } = createContext();
+    effects.ping("left", "p1", { type: "layer", reducedMotion });
+    for (const now of [5000, 5500, 6000, 6016, 6032]) effects.paint(ctx, "p1", now, 1);
+    expect(frames.map(({ items }) => items.length)).toEqual([1, 1, 0, 0, 0]);
+    expect(frames.map((frame) => frame.reducedMotion)).toEqual(Array(5).fill(reducedMotion));
+    // the next one does not say, and the system is asked again, to the end
+    vi.advanceTimersByTime(1040);
+    effects.ping("left", "p1", { type: "layer" });
+    for (const now of [6040, 6540, 7050]) effects.paint(ctx, "p1", now, 1);
+    expect(frames.slice(5).map((frame) => [frame.items.length, frame.reducedMotion])).toEqual([1, 1, 0].map((count) => [count, !reducedMotion]));
+  });
+
   it("knows whether less motion is asked for, by the caller or by the system", () => {
     const { frames, options } = layered();
     const { effects } = setup(options);
