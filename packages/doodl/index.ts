@@ -137,7 +137,9 @@ export {
 
 // Tools (client-facing config)
 export {
+  getToolColor,
   getToolConfig,
+  getToolCursor,
   getToolTargetShape,
   TOOL_CONFIGS,
   TOOL_TARGET_SHAPE,
@@ -146,6 +148,7 @@ export type {
   CanvasDrawTool,
   DrawTool,
   ToolConfig as DrawToolConfig,
+  ToolCursors,
 } from "./src/tools";
 
 // Controller interfaces

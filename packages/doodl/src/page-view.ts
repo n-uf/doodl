@@ -89,7 +89,7 @@ import type {
   TextHighlightShape,
 } from "./shapes/text-highlight";
 import { makeTextHighlighter, type TextHighlighter } from "./text-highlighter";
-import { selectsText } from "./tools";
+import { getToolColor, getToolCursor, selectsText, type ToolCursors } from "./tools";
 import type {
   Bounds,
   DoodlPerformanceConfig,
@@ -142,6 +142,8 @@ export interface PageViewOptions {
    * new text is the document's text style.
    */
   getText?: (position: Point) => string | null;
+  /** The host's own cursors for the tools (see `DoodlOptions.cursors`). */
+  cursors?: ToolCursors;
   /** Play `ping` animations (default true). */
   enablePing?: boolean;
   /** Animation when a ping names none (default "ping"). */
@@ -414,6 +416,8 @@ export class PageView {
   /** The guard went up in this very flush (the selection change that follows is part of it). */
   private _pointsFlush = false;
   private _pointsOrigin = "";
+  /** The host's choice of cursors (the `cursors` option). */
+  private _cursors: ToolCursors | undefined;
   /** The cursor over nothing: the tool's, once a tool gave one (null: the host's own). */
   private _restCursor: string | null = null;
   /** The canvas's own cursor, the one the view wrote over. */
@@ -476,6 +480,7 @@ export class PageView {
       }),
     };
 
+    this._cursors = options.cursors;
     this._hostCursor = this._shownCursor = this._cursor = canvas.style.cursor;
     const perf = createPerformanceConfig(options.performanceConfig);
     this._view = createView({
@@ -508,6 +513,7 @@ export class PageView {
       canvas,
       view: this._view,
       touch: this._touch,
+      cursor: () => this._toolCursor(),
       preview: (shape) => {
         if (!shape && this._preview?.id !== "preview-text-highlight") return;
         this._preview = shape;
@@ -591,6 +597,8 @@ export class PageView {
     this._unsubscribe.push(
       () => fonts?.removeEventListener("loadingdone", onFonts),
       doc.on("toolChange", () => this._onToolChange()),
+      doc.on("styleChange", () => this._onColorChange()),
+      doc.on("textStyleChange", () => this._onColorChange()),
       doc.on("readOnlyChange", () => this._onReadOnlyChange()),
       doc.on("gestureChange", (info, reason) => this._onGestureChange(info, reason)),
       // vertex editing is for one selected polygon of this page, while this is the active
@@ -616,9 +624,8 @@ export class PageView {
     );
 
     if (options.textLayer) this.setTextLayer(options.textLayer);
-    // A tool chosen before the view existed gets its cursor too (a tool change sets
-    // it; Select is left to the host's own)
-    if (doc.tool !== "select") this._setToolCursor();
+    // The tool chosen before the view existed gets its cursor too (a tool change sets it)
+    this._startCursor();
     this._invalidate(); // the first frame, with or without the handles
 
     let set = VIEWS.get(doc);
@@ -1078,6 +1085,7 @@ export class PageView {
 
   private _onReadOnlyChange(): void {
     this.cancel();
+    this._startCursor();
     this._updateTouchAction();
     this._highlighter?.update();
     this._invalidate(true); // the selection's frame comes or goes
@@ -1109,8 +1117,36 @@ export class PageView {
     this.cancel();
   }
 
+  /** The cursor of the active tool, in the colour in use. */
+  private _toolCursor(): string {
+    const { tool, style, textStyle } = this.document;
+    return getToolCursor(tool, getToolColor(tool, style, textStyle), this._cursors);
+  }
+
   private _setToolCursor(): void {
-    this._setCursor((this._restCursor = TOOL_CONFIGS[this.document.tool]?.cursor ?? "default"));
+    this._setCursor((this._restCursor = this._toolCursor()));
+  }
+
+  /**
+   * The tool's cursor for a view that has given none yet: a drawing tool's at once, and Select's
+   * own arrow where the host shows no cursor of its own, on the canvas or around it, and marks can
+   * be edited.
+   */
+  private _startCursor(): void {
+    if (
+      this._restCursor === null &&
+      (this.document.tool !== "select" ||
+        (!this.document.readOnly && /^(auto)?$/.test(getComputedStyle(this.canvas).cursor)))
+    ) {
+      this._setToolCursor();
+    }
+  }
+
+  /** The colour in use changed: the tool's cursor has it at once, unless another one is shown. */
+  private _onColorChange(): void {
+    if (this._restCursor === null) return;
+    this._restCursor = this._toolCursor();
+    this._updateCursor();
   }
 
   /**

@@ -98,6 +98,7 @@ export const TYPE_FLOW: Readonly<Record<string, Flow>> = {
   ShapeModule: "in",
   ShapeUpdate: "in",
   TextSnapMode: "in",
+  ToolCursors: "in",
   UnderlineAlign: "in",
   UnderlineBelowRectOptions: "in",
   UnderlineRect: "in",

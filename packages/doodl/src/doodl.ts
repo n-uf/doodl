@@ -47,7 +47,7 @@ import {
 } from "./shapes";
 import { generateShapeId } from "./shapes/common/registry";
 import type { TextHighlightShape } from "./shapes/text-highlight";
-import type { CanvasDrawTool } from "./tools";
+import type { CanvasDrawTool, ToolCursors } from "./tools";
 import type {
   DoodlPerformanceConfig,
   DrawingState,
@@ -169,6 +169,14 @@ export interface DoodlOptions {
    * never depends on the order of its own listeners and the instance's.
    */
   onBeforePress?: (event: MouseEvent, point: Point) => void;
+  /**
+   * Your own cursors for the tools: CSS `cursor` values by tool, `{ rect: "crosshair" }`, and a
+   * tool left out keeps doodl's (`TOOL_CONFIGS[tool].cursor`, in the colour in use). `false`: the
+   * browser's own for every tool (the arrow, the crosshair, the text cursor), for example on a page
+   * whose Content-Security-Policy allows no `data:` images. The cursors that say what a press
+   * would do (`move`, `grabbing`, the resize cursors) stay. Read once, at creation.
+   */
+  cursors?: ToolCursors;
   /**
    * Allow activation-frame `ping()` animation (default: true).
    * When false, `ping()` is a no-op (locate/select still work).
@@ -313,6 +321,7 @@ export class DoodlBase {
         performanceConfig: options.performanceConfig,
         clampInput: options.clampInput,
         boundsPolicy: options.boundsPolicy,
+        cursors: options.cursors,
         enablePing: options.enablePing,
         defaultActivationAnimation: options.defaultActivationAnimation,
         // the page follows the canvas (size / scale)

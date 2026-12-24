@@ -12,7 +12,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { DEFAULT_TEXT_TOOL_STYLE } from "../../shapes/text/types";
-import { TOOL_CONFIGS, type DrawTool } from "../../tools";
+import { getToolColor, getToolCursor, TOOL_CONFIGS, type DrawTool } from "../../tools";
 import { DEFAULT_SHAPE_STYLE, HIGHLIGHT_STYLE } from "../../types/style";
 import { createCanvas, dblclick, down, drag, hover, make, makeDoodl, move, tap, up, useRig, lastShape } from "./harness";
 
@@ -45,14 +45,14 @@ describe("createDoodl", () => {
     expect(doodl.getDefaultActivationAnimation()).toBe("ping");
     expect(doodl.hasTextLayer()).toBe(false);
     expect(doodl.getTextLayer()).toBeNull();
-    // Select leaves the host's cursor alone; the page scrolls under a finger
-    expect(canvas.style.cursor).toBe("");
+    // Select has its own arrow; the page scrolls under a finger
+    expect(canvas.style.cursor).toBe(getToolCursor("select"));
     expect(canvas.style.touchAction).toBe("pan-x pan-y pinch-zoom");
   });
 
   test("an initial tool other than Select gets its cursor and touch-action at once", () => {
     const { canvas } = make({ initialTool: "rect" });
-    expect(canvas.style.cursor).toBe("crosshair");
+    expect(canvas.style.cursor).toBe(getToolCursor("rect", DEFAULT_SHAPE_STYLE.stroke));
     expect(canvas.style.touchAction).toBe("none");
   });
 
@@ -120,24 +120,12 @@ describe("tool switching", () => {
 
   test("the canvas cursor follows the tool", () => {
     const { doodl, canvas } = make();
-    const expected: Record<DrawTool, string> = {
-      select: "default",
-      rect: "crosshair",
-      ellipse: "crosshair",
-      polygon: "crosshair",
-      freehand: TOOL_CONFIGS.freehand.cursor,
-      highlight: "crosshair",
-      text: "text",
-      "text-highlight": "text",
-      "text-unhighlight": "text",
-    };
-    for (const tool of Object.keys(expected) as DrawTool[]) {
+    for (const tool of Object.keys(TOOL_CONFIGS) as DrawTool[]) {
       doodl.setTool(tool === "select" ? "rect" : "select"); // never the same twice in a row
       doodl.setTool(tool);
-      expect(canvas.style.cursor, tool).toBe(expected[tool]);
+      expect(canvas.style.cursor, tool).toBe(getToolCursor(tool, getToolColor(tool, DEFAULT_SHAPE_STYLE)));
     }
-    // the freehand cursor is the pen ring, not the crosshair
-    expect(TOOL_CONFIGS.freehand.cursor).toContain("svg");
+    // (what each one is: `tool-cursors.test.ts`)
   });
 
   test("touch-action follows the tool: Select scrolls, every other tool takes the touch", () => {
