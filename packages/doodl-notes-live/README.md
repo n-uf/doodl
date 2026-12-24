@@ -5,7 +5,7 @@ Several people work on the notes of one web page at the same time.
 An add-on for [@n-uf/doodl-notes](https://www.npmjs.com/package/@n-uf/doodl-notes), the website annotation tool you embed
 with one script tag. Real-time collaboration. No backend.
 
-![The same web page in two browser windows: in both the same two notes, a named pointer of the other person, and the notes bar with the two people's initials](https://doodl-notes.n-uf.com/img/readme-live.png)
+![The same page in two browser windows, Mesa's and Mira's, during a Live session: both show the same two notes, a red ring around a balloon and a green line under a word, and each shows the other person's named pointer.](https://doodl-notes.n-uf.com/img/readme-live.png)
 
 You press Live and send a link. Whoever opens it and joins sees your notes and your pointer, and you see theirs. The
 browsers connect to each other directly. There is no server for you to run and no account to make.
