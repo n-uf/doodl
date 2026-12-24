@@ -6,8 +6,8 @@
 // and the core is bundled from its source, so no build has to run first), minified:
 // - the package code without the core (`index.ts`, the core left external): at most 100 kB gzip (it was 25.2 kB; the owner's decision of 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool; it measured about 28.5 kB after the note UX basics);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
-// - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 90 kB gzip (it was 100 kB with version 1 of the
-//   core), and nothing in it of the parts of the core that the notes do not use (`UNUSED_CORE`, read from esbuild's metafile);
+// - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 92 kB gzip (92,000 bytes, by the follow-up ruling of the
+//   doodl council of 2026-12-24; its hard cap stays 100,000), and nothing in it of the parts of the core that the notes do not use (`UNUSED_CORE`, read from esbuild's metafile);
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
 //   "production" and react external: at most 300 bytes gzip (184 measured), and none of the overlay in it (the dynamic import is
 //   dead code there, so the wrapper is all that is left);
@@ -43,7 +43,8 @@ export function gzipBytes(text) {
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
 export const BUDGETS = {
   packageWithoutCore: 100_000,
-  embedWithCore: 90_000,
+  // (the `doodl · Council` follow-up ruling of 2026-12-24; 100_000 is the hard cap, which does not move)
+  embedWithCore: 92_000,
   reactWrapperInProduction: 300,
 };
 
@@ -52,7 +53,7 @@ export const CORE_ENTRIES = ["@n-uf/doodl", "@n-uf/doodl/shapes", "@n-uf/doodl/t
 
 /** The parts of the core that no byte of may be in doodl-notes.js, by their place in the core's source. */
 export const UNUSED_CORE =
-  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard\.ts|shapes\/tools\/(?:polygon|text|eraser)-tool\.ts|text-layer\/(?:search|bind|markup-rects|text-tools|text-words)\.ts|(?:history|keyboard|effects|export|state)\/.*)$/;
+  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard\.ts|shapes\/tools\/(?:polygon|text|eraser)-tool\.ts|text-layer\/(?:search|bind|caret|markup-rects|text-tools|text-words)\.ts|(?:history|keyboard|effects|export|state)\/.*)$/;
 
 /** Bytes (minified, not gzipped) of each source file in the one output of a metafile, the largest first: those of the core by their place in its source, those of this package under `notes/`. */
 export function bundledFiles(metafile) {

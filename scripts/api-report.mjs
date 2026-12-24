@@ -54,9 +54,9 @@ export const COLLISION_ALLOWLIST = [];
 /**
  * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.
  * `imports` are the names a consumer takes from each subpath; they are bundled the way its
- * bundler sees them, minified and tree-shaken. The profiles are the v2 architecture council's (Q6). Its
- * ceilings were estimates from before the code, and every profile is above its own. These are about 5 %
- * above what the code weighs, measured on 2026-12-24:
+ * bundler sees them, minified and tree-shaken. The profiles are the v2 architecture council's (Q6). Its first
+ * ceilings were estimates from before the code. `doodl · Council` approved the ones below on 2026-12-24, about
+ * 5 % above what the code weighed then (the table), with no feature cut and every `excludes` as strict as before:
  *
  *   profile            v2        Q6        the nearest of v1 (df7d583c, same esbuild and pako)      saved
  *   single-shape        3,286 B   2,500 B  renderRect + createRectShape                  10,488 B   69 %

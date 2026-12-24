@@ -23,7 +23,7 @@ describe("size budgets (gzip, minified)", () => {
   // the owner then set the allowance to 100 kB for the package and for doodl-notes.js: the tight budgets are for the core,
   // which production apps carry; doodl-notes is a development tool. (The `./react` production wrapper keeps 0.3 kB:
   // that is what production apps carry.) With version 2 of the core doodl-notes.js went from 99.9 kB to under 90, with more
-  // in it, and 90 kB is its budget now.
+  // in it. Its budget is 92 kB (the doodl council's follow-up ruling of 2026-12-24), and the hard cap stays 100 kB.
   it("keeps the package code without the core within 100 kB", async () => {
     expect(script.BUDGETS.packageWithoutCore).toBe(100_000);
     const sizes = await script.measure();
@@ -32,10 +32,10 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
 
-  it("keeps doodl-notes.js with the core within 90 kB", async () => {
-    expect(script.BUDGETS.embedWithCore).toBe(90_000);
+  it("keeps doodl-notes.js with the core within 92 kB", async () => {
+    expect(script.BUDGETS.embedWithCore).toBe(92_000);
     const sizes = await script.measure();
-    expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(90_000);
+    expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(92_000);
     // (Measured as it ships: a site copies the file, so its first lines say whose it is.)
     expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
@@ -60,7 +60,7 @@ describe("size budgets (gzip, minified)", () => {
     const files = embed.files.map(({ file }) => file);
     // The list tells the files of the core apart, or the check below would pass on anything.
     expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "text-layer/extract.ts", "notes/overlay.ts"]));
-    for (const file of ["shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "state/parse.ts", "export/to-svg.ts"]) {
+    for (const file of ["shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "text-layer/caret.ts", "state/parse.ts", "export/to-svg.ts"]) {
       expect(script.UNUSED_CORE.test(file), file).toBe(true);
     }
     expect(files.filter((file) => script.UNUSED_CORE.test(file))).toEqual([]);
