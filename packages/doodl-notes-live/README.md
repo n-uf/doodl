@@ -205,6 +205,7 @@ Content-Security-Policy: script-src 'self'; connect-src 'self' wss://relay-1.exa
   a file.
 - **The last change wins.** When two people change the same note at the same moment, one version stays, the same one for
   everyone. What you are typing is not lost to that.
+- **Tested in Chromium only**, the engine of Chrome and Edge. We have not tried a session in Firefox or Safari yet.
 - **Drawing needs a mouse or a trackpad**, as in doodl-notes.
 - **It works on pages that have doodl-notes and Live.** The link opens your page, nothing else.
 
