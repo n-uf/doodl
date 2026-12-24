@@ -22,7 +22,7 @@
  *   4. The core's size budgets (pako level-9 gzip of a minified esbuild bundle of named imports).
  *
  * A published package is one under packages/ whose package.json is not private.
- * Private packages (today @n-uf/doodl-notes) are left out of the report.
+ * Private packages (today @n-uf/doodl-notes-demo) are left out of the report.
  *
  * The pure parts are exported and tested by scripts/api-report.test.mjs.
  */
@@ -55,6 +55,12 @@ export const COLLISION_ALLOWLIST = [
     packages: ["@n-uf/doodl", "@n-uf/doodl-react"],
     reason:
       "Two different types (core history driver, doodl-react document annotations). The design renames doodl-react's to DocumentAnnotationHistoryState; remove this entry then.",
+  },
+  {
+    name: "Point",
+    packages: ["@n-uf/doodl", "@n-uf/doodl-notes", "@n-uf/doodl-react"],
+    reason:
+      "The same two fields, x and y: doodl-notes keeps its own, so that its placement math needs nothing of the core. Remove this entry when doodl-notes stops exporting it.",
   },
   {
     name: "PageAnnotations",
@@ -150,7 +156,9 @@ export function publishedPackages(packagesDir = PACKAGES_DIR) {
 /**
  * Subpath entries (source files) of a package: the exports that carry the source
  * condition. An export without it is a failure, not a skip: the report would
- * silently leave that entry out. CSS files are not API; "./package.json" is data.
+ * silently leave that entry out. CSS files are not API; "./package.json" is data; a
+ * file for a <script> tag, exported under its own name ("./x.js": "./dist/x.js"), has
+ * no names to report.
  */
 export function entriesOf(pkg) {
   const entries = [];
@@ -162,7 +170,8 @@ export function entriesOf(pkg) {
     }
     const files = [source, ...(target && typeof target === "object" ? Object.values(target) : [target])];
     const isCss = files.some((f) => typeof f === "string" && f.endsWith(".css"));
-    if (isCss || subpath === "./package.json") continue;
+    const isScriptFile = subpath.endsWith(".js") && target === `./dist/${subpath.slice(2)}`;
+    if (isCss || isScriptFile || subpath === "./package.json") continue;
     throw new Error(
       `${pkg.name}: the export "${subpath}" has no "${SOURCE_CONDITION}" condition pointing at a .ts/.tsx source, so the API report cannot read it. Add the condition (the other exports show how).`
     );

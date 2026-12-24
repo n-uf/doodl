@@ -1,13 +1,21 @@
 {
   "name": "@n-uf/doodl-notes",
-  "version": "26.11.1",
-  "private": true,
-  "description": "Draw notes on live web pages and hand them to AI coding agents: the notes format and the agent brief (foundation, not yet published).",
+  "version": "26.12.1",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "A website annotation tool you embed with one script tag: draw notes on a live page, share them by link, and hand them to an AI coding agent. No backend.",
   "keywords": [
+    "website-annotation",
     "annotation",
     "notes",
-    "web-page",
+    "feedback",
+    "design-review",
+    "markup",
+    "overlay",
     "coding-agent",
+    "ai",
     "doodl"
   ],
   "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
@@ -16,7 +24,7 @@
     "url": "git+https://github.com/n-uf/doodl.git",
     "directory": "packages/doodl-notes"
   },
-  "homepage": "https://doodl.n-uf.com/",
+  "homepage": "https://doodl-notes.n-uf.com/",
   "bugs": {
     "url": "https://github.com/n-uf/doodl/issues"
   },
@@ -24,6 +32,8 @@
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "unpkg": "./dist/doodl-notes.js",
+  "jsdelivr": "./dist/doodl-notes.js",
   "exports": {
     ".": {
       "@n-uf/source": "./index.ts",
@@ -74,8 +84,10 @@
     "size": "node scripts/size-check.mjs",
     "brief": "node scripts/print-brief.mjs",
     "check": "pnpm typecheck && pnpm test",
+    "prepublishOnly": "pnpm build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node ../../scripts/api-report.mjs && vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:perf": "vitest run --config vitest.perf.config.ts",

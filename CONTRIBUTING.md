@@ -9,6 +9,9 @@ packages/doodl/            Canvas drawing and annotation library
 packages/doodl-react/      React bindings
 packages/doodl-react-pdf/  PDF annotation components
 packages/doodl-go/         Ready-to-use UI shell
+packages/doodl-notes/      Notes on live web pages (behaviour in detail: docs/behaviour.md)
+packages/doodl-notes-live/ Its add-on for real-time collaboration
+packages/doodl-notes-demo/ The hosted demo of the two (private)
 apps/web/                  Showcase / docs site
 apps/notes-site/           Product site of doodl-notes
 _agent/                    Contributor architecture notes
@@ -53,7 +56,7 @@ packages always share one version, kept in their `package.json` files. Which pac
 those are is derived, not listed: every public (not `"private": true`) package under
 `packages/`, minus the `FROZEN` set, in dependency order
 (`scripts/release-packages.mjs`; `node scripts/release-packages.mjs` prints the list).
-Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf` and `doodl-go`.
+Today that is `@n-uf/doodl`, `doodl-react`, `doodl-react-pdf`, `doodl-go`, `doodl-notes` and `doodl-notes-live`.
 
 - `pnpm release:next-version` prints the next version; `pnpm version:bump` writes it
   to every released `packages/*/package.json` (`scripts/calendar-version-bump.mjs`).

@@ -24,8 +24,7 @@
 // otherwise need a code change in the package (for example doodl-go, once the
 // engine's API changes under it); say in its README which core version it
 // works with. Add the npm name here, e.g. "@n-uf/doodl-go". Private packages
-// (doodl-notes until its first release) need no entry: they are left out
-// because they are private.
+// (doodl-notes-demo) need no entry: they are left out because they are private.
 //
 // Usage (from the repo root; `--root <dir>` points at another checkout). Every
 // command first checks lockstep versions, that each package is named

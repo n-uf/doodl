@@ -193,6 +193,12 @@ describe("export subpaths (finding 7)", () => {
     const entries = entriesOf(pkg({ ".": { "@n-uf/source": "./index.ts" }, "./styles.css": { "@n-uf/source": "./src/styles.css", default: "./dist/styles.css" }, "./raw.css": "./dist/raw.css" }));
     assert.deepEqual(entries.map((e) => e.subpath), ["."]);
   });
+  it("skips a file for a script tag, exported under its own name, and nothing that only looks like one", () => {
+    const main = { ".": { "@n-uf/source": "./index.ts" } };
+    assert.deepEqual(entriesOf(pkg({ ...main, "./x.js": "./dist/x.js" })).map((e) => e.subpath), ["."]);
+    assert.throws(() => entriesOf(pkg({ ...main, "./x": "./dist/x.js" })), /"\.\/x" has no/);
+    assert.throws(() => entriesOf(pkg({ ...main, "./x.js": { import: "./dist/x.js" } })), /"\.\/x\.js" has no/);
+  });
   it("reads every subpath that has the condition", () =>
     assert.deepEqual(entriesOf(pkg({ ".": { "@n-uf/source": "./index.ts" }, "./hooks": { "@n-uf/source": "./src/hooks/index.ts" } })).map((e) => e.subpath), [".", "./hooks"]));
 });
