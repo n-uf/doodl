@@ -75,7 +75,7 @@ checks:
   notes-site:
     - install
     - site-build
-    - { name: notes-site-browser, run: [pnpm, --filter, doodl-notes-site, "test:browser"], timeout: 12m, proving: true }
+    - { name: notes-site-browser, run: [pnpm, --filter, doodl-notes-site, "test:browser"], timeout: 14m, proving: true }
 
   # The same checks in Firefox, a set of its own: unlike the others it downloads a browser, and needs the system
   # libraries for it to be on the runner's image.

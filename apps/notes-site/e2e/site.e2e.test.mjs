@@ -1,12 +1,9 @@
 // The built site in headless Chromium: the home and /install/ on a desktop, a narrow window and a phone.
 // Build first (`pnpm --filter doodl-notes-site build`), then `pnpm --filter doodl-notes-site test:browser`.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { chromium, firefox } from "playwright";
 import { serveDist } from "../scripts/serve-dist.mjs";
-
-const HAS_APART = (await readFile(new URL("../src/design/home/home.js", import.meta.url), "utf8")).includes("function apart(");
 
 const DESK = { viewport: { width: 1440, height: 900 } };
 const NARROW = { viewport: { width: 768, height: 900 } };
@@ -73,12 +70,31 @@ const bar = (page) =>
     const box = dock.getBoundingClientRect();
     return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, window: document.documentElement.clientWidth };
   });
-/** The page has not moved by itself; if it has, what moved, the largest first. */
+/**
+ * The page has not moved by itself, measured as browsers count it for a real visitor (Cumulative Layout Shift): the
+ * worst burst of shifts, a burst ending after 1 s without one and lasting 5 s at most. (Over a whole show the shifts
+ * add up past that: the tool's list opens and closes in the demonstration.) If it has, what moved, the largest first.
+ */
 async function still(page) {
-  const shifts = await page.evaluate(() => window.__shifts);
-  const total = shifts.reduce((sum, shift) => sum + shift.value, 0);
-  const worst = shifts.sort((a, b) => b.value - a.value).slice(0, 12);
-  assert.ok(total < 0.05, `the page moved by itself (${total.toFixed(4)}):\n${worst.map((s) => `  ${s.at} ms, ${s.value.toFixed(4)}: ${s.moved.join(" | ")}`).join("\n")}`);
+  const shifts = (await page.evaluate(() => window.__shifts)).sort((a, b) => a.at - b.at);
+  let worstBurst = 0;
+  let burst = 0;
+  let from = -Infinity;
+  let last = -Infinity;
+  for (const shift of shifts) {
+    if (shift.at - last >= 1000 || shift.at - from >= 5000) [burst, from] = [0, shift.at];
+    burst += shift.value;
+    last = shift.at;
+    worstBurst = Math.max(worstBurst, burst);
+  }
+  const largest = [...shifts].sort((a, b) => b.value - a.value).slice(0, 12);
+  assert.ok(worstBurst < 0.05, `the page moved by itself (${worstBurst.toFixed(4)}):\n${largest.map((s) => `  ${s.at} ms, ${s.value.toFixed(4)}: ${s.moved.join(" | ")}`).join("\n")}`);
+}
+
+/** The home plays on by itself, scene after scene, until the visitor takes over; a check that looks at it takes over. */
+async function takeOver(page) {
+  await page.waitForFunction(() => window.wall?.story);
+  await page.evaluate(() => window.wall.story.take());
 }
 
 /** A real mouse at the middle of a control: it has to be the control that is there, not something lying over it. */
@@ -138,6 +154,7 @@ describe("the home", () => {
   for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
     test(`${name}, mouse: the show runs to its end with the bar at the right; Copy, Download, the tracker`, { timeout: SHOW_TAKES + 60_000 }, async () => {
       const { page, context, check } = await open("/", how);
+      await takeOver(page);
       assert.equal(await page.locator("h1").count(), 1);
       await page.waitForFunction(() => window.doodlNotes);
       const box = await bar(page);
@@ -161,6 +178,7 @@ describe("the home", () => {
   for (const [name, how] of [["768", TABLET], ["390", PHONE]]) {
     test(`${name}, touch: no bar, the marks are drawn to the end, Copy and Download`, { timeout: SHOW_TAKES, skip: NO_TOUCH }, async () => {
       const { page, context, check } = await open("/", how);
+      await takeOver(page);
       assert.equal(await page.locator("h1").count(), 1);
       await page.waitForFunction(() => document.querySelectorAll("#steps button[data-done]").length === 5, undefined, { timeout: 40_000 });
       assert.equal(await page.evaluate(() => !!window.doodlNotes), false);
@@ -172,12 +190,22 @@ describe("the home", () => {
     });
   }
 
+  test("left alone, the story plays on by itself to its end", { timeout: 260_000 }, async () => {
+    const { page, context, check } = await open("/", DESK);
+    await page.waitForFunction(() => window.wall?.stage?.x >= 5.99, undefined, { timeout: 240_000 });
+    assert.ok(await page.evaluate(() => scrollY > innerHeight), "the page did not go on");
+    await check();
+    await context.close();
+  });
+
   // The demonstration's notes stay out of the browser's storage (apart() in the home's home.js), so a second tab with
   // its own demonstration can't mix in; a visitor's own notes are stored and pass between tabs as the tool does it.
-  test("two tabs: both shows end right, and the visitor's own notes still pass between them", { timeout: SHOW_TAKES + 60_000, skip: !HAS_APART && "waits for the design's apart()" }, async () => {
+  test("two tabs: both shows end right, and the visitor's own notes still pass between them", { timeout: SHOW_TAKES + 60_000 }, async () => {
     const first = await open("/", DESK);
+    await takeOver(first.page);
     const second = { page: await first.context.newPage() };
     await second.page.goto(`${site.url}/`);
+    await takeOver(second.page);
     const pages = [first.page, second.page];
     const comments = (page) => page.evaluate(() => (window.doodlNotes.getDocument().notes ?? []).map((note) => note.comment));
     for (const page of pages) {
@@ -214,9 +242,8 @@ describe("the home", () => {
     await context.close();
   });
 
-  // (In the design now copied in, a scene's words lie over its button: its next copy mends that, and `todo` goes.)
   for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
-    test(`${name}: every control of every scene answers a real mouse at its middle`, { todo: "waits for the design whose words leave the buttons free", timeout: 90_000 }, async () => {
+    test(`${name}: every control of every scene answers a real mouse at its middle`, { timeout: 90_000 }, async () => {
       const { page, context, check } = await open("/", how, { reducedMotion: "reduce" });
       await page.waitForFunction(() => window.doodlNotes?.getDocument().notes.length === 3);
       const attribute = (selector, key) => page.locator(selector).getAttribute(key);
