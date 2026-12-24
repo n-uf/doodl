@@ -440,9 +440,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // up by what is missing while a longer bar does not fit below it.
     const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH));
     let y = (height - size.height) >> 1;
-    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
+    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below. A bar as wide as the window
+    // has no styles yet, as in WebKit's first frame: its length says nothing.)
     if (upright) {
-      if (framed && !running) hung ??= y;
+      if (framed && !running && size.width < width) hung ??= y;
       y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
     }
     const dy = mid ? height - y - size.height : shown.dy;

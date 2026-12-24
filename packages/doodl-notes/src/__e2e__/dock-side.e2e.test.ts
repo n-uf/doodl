@@ -44,11 +44,27 @@ interface Options {
   mount?: object;
   /** Mount with an add-on that has a button from the start. */
   addon?: boolean;
+  /** The overlay's style sheet takes effect a frame late. */
+  late?: boolean;
 }
 
-async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false }: Options = {}) {
+async function open({ position, width = 1100, height = 760, stored = {}, mount, addon = false, late = false }: Options = {}) {
   const context = await browser.newContext({ viewport: { width, height } });
   contexts.push(context);
+  if (late)
+    await context.addInitScript(() => {
+      const native = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "adoptedStyleSheets")!;
+      let wanted: CSSStyleSheet[] = [];
+      Object.defineProperty(ShadowRoot.prototype, "adoptedStyleSheets", {
+        configurable: true,
+        get: () => wanted,
+        set(this: ShadowRoot, sheets: CSSStyleSheet[]) {
+          wanted = sheets;
+          // (In the second frame: the observer of the first still sees the bar unstyled.)
+          requestAnimationFrame(() => requestAnimationFrame(() => native.set!.call(this, wanted)));
+        },
+      });
+    });
   await context.addInitScript(() => window.addEventListener("error", (event) => console.error(`window error: ${event.message}`)));
   await context.addInitScript((value) => {
     if (localStorage.getItem("doodl-notes:settings") === null) localStorage.setItem("doodl-notes:settings", JSON.stringify({ hint: true, ...value }));
@@ -348,6 +364,15 @@ for (const side of ["left", "right"] as const) {
       await settled(page);
       unmoved(await places(page, 7), at, "with a text add-on");
       near((await read(page)).width, idle.width, 0.5, "the width");
+      expect(errors).toEqual([]);
+    });
+
+    it("is centred by its styled length when its styles come a frame late, as in WebKit", async () => {
+      const { page, errors } = await open({ position: side, late: true });
+      await page.waitForFunction(() => (window as W).frames_!.length >= 20);
+      // (The case: the first frame had the bar unstyled, a block as wide as the window.)
+      expect((await page.evaluate(() => (window as W).frames_!))[0]![2]).toBeGreaterThan(1000);
+      await inTheMiddle(page, side);
       expect(errors).toEqual([]);
     });
 
