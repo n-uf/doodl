@@ -279,5 +279,5 @@ describe("the core's budgets", () => {
         ["full-interactive", 33_000],
       ]
     ));
-  it("the allowlist has no name of the core", () => assert.deepEqual(COLLISION_ALLOWLIST.filter((e) => e.packages.includes("@n-uf/doodl")), []));
+  it("no name is allowed to mean two things", () => assert.deepEqual(COLLISION_ALLOWLIST, []));
 });

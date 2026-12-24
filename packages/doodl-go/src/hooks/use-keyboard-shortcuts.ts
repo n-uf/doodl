@@ -1,11 +1,12 @@
 "use client";
 
-import { type DrawTool, isEditableKeyboardTarget } from "@n-uf/doodl";
+import type { AnnotationToolId } from "@n-uf/doodl-react";
+import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
 import { useEffect } from "react";
 import { TOOL_KEYMAP } from "../tokens/tools";
 
 export interface UseKeyboardShortcutsOptions {
-  onToolChange?: (tool: DrawTool) => void;
+  onToolChange?: (tool: AnnotationToolId) => void;
   enabled?: boolean;
 }
 
@@ -42,8 +43,8 @@ export function isEditableKeyEvent(
  */
 export function resolveToolShortcut(
   e: ToolShortcutKeyEvent,
-  keymap: Readonly<Record<string, DrawTool>> = TOOL_KEYMAP
-): DrawTool | null {
+  keymap: Readonly<Record<string, AnnotationToolId>> = TOOL_KEYMAP
+): AnnotationToolId | null {
   if (e.defaultPrevented || e.repeat || e.isComposing) return null;
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
 
