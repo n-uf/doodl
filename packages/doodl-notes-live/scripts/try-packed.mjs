@@ -3,10 +3,11 @@
 // Vite, Next, React and TypeScript from npm, so it needs the network and a few minutes, and CI does not run it.
 //
 //   pnpm --filter "@n-uf/doodl-notes-live..." build
-//   node packages/doodl-notes-live/scripts/try-packed.mjs [--keep] [--no-browsers] [--engines chromium,firefox,webkit]
+//   node packages/doodl-notes-live/scripts/try-packed.mjs [--keep] [--no-browsers] [--engines chromium,firefox,webkit] [--only Live]
 //
-// `--keep` leaves the projects there (the path is printed); `--no-browsers` leaves out what needs a page. Exits 1 when a
-// check fails.
+// `--keep` leaves the projects there (the path is printed); `--no-browsers` leaves out what needs a page; `--only` runs the
+// checks with these words in their name. Exits 1 when a check fails, and says at which step, with what each of its pages
+// shows, logged and could not load.
 //
 // - Node: each entry with `import` and with `require`, in a process that has to end by itself; `./format` on a notes file;
 //   `<DoodlNotes />` rendered on a server;
@@ -32,18 +33,29 @@ const PACKED = ["doodl", "doodl-notes", "doodl-notes-live"];
 const LIVE_MARKERS = ["#doodl-live=", "doodl-notes:live"];
 const flag = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const engines = (flag("--engines") ?? "chromium,firefox,webkit").split(",");
+const only = flag("--only");
 
 const work = mkdtempSync(join(tmpdir(), "doodl-notes-packed-"));
 let failed = 0;
 const closers = [];
+/** The step a check is at, and the pages it opened: what a failure says besides its error. */
+let doing = "";
+let pages = [];
+const step = (name) => void (doing = name);
 async function check(name, run) {
+  if (only && !name.includes(only)) return console.log(`left  ${name}`);
+  doing = "";
+  pages = [];
   try {
     const said = await run();
     console.log(`ok    ${name}${said ? `: ${said}` : ""}`);
   } catch (error) {
     failed += 1;
-    console.log(`FAIL  ${name}\n      ${String(error?.message ?? error).split("\n").slice(0, 25).join("\n      ")}`);
+    const lines = [...(doing ? [`while: ${doing}`] : []), ...String(error?.message ?? error).split("\n").slice(0, 25), ...(await Promise.all(pages.map((each) => each.tell()))).flat()];
+    console.log(`FAIL  ${name}\n      ${lines.join("\n      ")}`);
   }
+  // (Closed already, as a rule. One left open by a failure would be in the next check's way.)
+  for (const { close } of pages) await close().catch(() => undefined);
 }
 /** A check that opens a page: left out with `--no-browsers`. */
 const checkPage = (name, run) => (process.argv.includes("--no-browsers") ? console.log(`left  ${name}`) : check(name, run));
@@ -176,7 +188,7 @@ async function serve(answer) {
 }
 const inside = (dir) => (path) => join(dir, normalize(path === "/" ? "/index.html" : path));
 const browsers = {};
-async function openPage(url, engine = "chromium") {
+async function openPage(url, engine = "chromium", who = "the page") {
   browsers[engine] ??= await playwright[engine].launch(engine === "chromium" ? { args: ["--disable-features=WebRtcHideLocalIpsWithMdns"], ...(process.env.DOODL_CHROMIUM ? { executablePath: process.env.DOODL_CHROMIUM } : {}) } : {});
   const context = await browsers[engine].newContext({ viewport: { width: 1200, height: 800 } });
   if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
@@ -184,8 +196,23 @@ async function openPage(url, engine = "chromium") {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("console", (message) => message.type() === "error" && !/favicon/.test(message.location().url) && errors.push(message.text()));
+  /** Every file it asked for, and what did not come: files, and connections to relays. */
+  const asked = [];
+  const missing = [];
+  page.on("request", (request) => asked.push(request.url()));
+  page.on("requestfailed", (request) => missing.push(`${request.url()} (${request.failure()?.errorText})`));
+  page.on("response", (response) => response.status() >= 400 && !/favicon/.test(response.url()) && missing.push(`${response.url()} (${response.status()})`));
+  page.on("websocket", (socket) => socket.on("socketerror", (error) => missing.push(`${socket.url()} (${error})`)));
+  const tell = async () => {
+    const buttons = await page
+      .evaluate(() => [...(document.querySelector("doodl-notes")?.shadowRoot.querySelectorAll("button") ?? [])].filter((button) => button.checkVisibility()).map((button) => button.ariaLabel || button.textContent))
+      .catch((error) => [`(not to be read: ${String(error).split("\n")[0]})`]);
+    return [`${who}: opened ${url}`, `  is at ${page.url()}`, `  buttons: ${buttons.join(" | ") || "none"}`, `  errors: ${errors.join(" | ") || "none"}`, `  did not load: ${missing.join(" | ") || "nothing"}`];
+  };
+  const opened = { page, errors, asked, tell, close: () => context.close() };
+  pages.push(opened);
   await page.goto(url);
-  return { page, errors, close: () => context.close() };
+  return opened;
 }
 const dock = (page) => page.locator("doodl-notes .dock .launcher").waitFor({ timeout: 30_000 });
 /** Draws a box with the real mouse and types a comment. */
@@ -367,28 +394,41 @@ await checkPage("script tag: Use on another site copies the script from the CDN"
   must((await page.evaluate(() => navigator.clipboard.readText())) === readFileSync(join(installed, "doodl-notes/dist/doodl-notes.js"), "utf8"), "another text than the file");
   await close();
 });
+/** The room files a page asked for. */
+const rooms = ({ asked }) => asked.filter((url) => url.includes("-room-"));
 for (const [name, cdn] of [["unpkg-bare", unpkg], ["unpkg", unpkg], ["jsdelivr", jsdelivr]]) {
   await checkPage(`Live, ${name}: the room file comes from the CDN, and a note goes to the other browser`, async () => {
-    const ann = await openPage(`${site.url}/${name}`);
-    await dock(ann.page);
-    must(!cdn.asked.at(-1).includes("-room-"), "the room file was loaded with the page");
-    await ann.page.getByRole("button", { name: /together, live/ }).click();
+    step("Ann opens the page");
+    const ann = await openPage(`${site.url}/${name}`, "chromium", "Ann");
+    const live = ann.page.getByRole("button", { name: /together, live/ });
+    await live.waitFor();
+    must(rooms(ann).length === 0, "the room file was loaded with the page");
+    step("Ann starts the session and copies the link");
+    await live.click();
     await ann.page.getByRole("button", { name: "Start and copy link" }).click();
-    await ann.page.getByRole("button", { name: /Copy link|Link copied/ }).waitFor();
+    await ann.page.getByRole("button", { name: "Link copied" }).waitFor();
     const link = await ann.page.evaluate(() => navigator.clipboard.readText());
-    must(link.includes("#doodl-live="), `no link: ${link}`);
-    const bob = await openPage(link);
-    await bob.page.getByRole("button", { name: /invited to a live session/ }).click();
-    await bob.page.getByRole("button", { name: "Join" }).click();
+    must(link.startsWith(`${site.url}/${name}#doodl-live=`), `not a link to the session: ${link}`);
+    step("Bob opens the link and is asked to join");
+    const bob = await openPage(link, "chromium", "Bob");
+    // (The card is there by itself. A press on the button in the bar would close it.)
+    const yes = bob.page.getByRole("button", { name: "Join", exact: true });
+    await yes.waitFor();
+    must(rooms(bob).length === 0, "the room file was loaded before Join");
+    step("Bob joins, and the two meet");
+    await yes.click();
     await ann.page.getByRole("button", { name: /Live session, 2 people/ }).waitFor({ timeout: 30_000 });
+    step("Ann draws a note");
     await ann.page.keyboard.press("Escape");
     await draw(ann.page, "Seen by both");
+    step("Ann's note comes to Bob");
     await bob.page.waitForFunction(() => window.doodlNotes.getDocument().notes.some(({ comment }) => comment === "Seen by both"), undefined, { timeout: 15_000 });
-    const room = cdn.asked.findLast((path) => path.includes("-room-"));
-    must(room, "no room file was asked for");
+    for (const each of [ann, bob]) must(rooms(each).length > 0 && rooms(each).every((url) => url.startsWith(cdn.url)), `room files: ${rooms(each).join(", ") || "none"}`);
+    // (The library logs one at times for a channel that the other side closed, with no message lost: see `src/room.ts`.)
+    must([...ann.errors, ...bob.errors].filter((text) => !text.startsWith("Trystero peer error")).length === 0, "errors in the console");
     await ann.close();
     await bob.close();
-    return room;
+    return new URL(rooms(bob).at(-1)).pathname;
   });
 }
 
