@@ -1,12 +1,12 @@
 ---
-// No path, so no canonical, and robots says noindex.
-import Site from "../layouts/Site.astro";
+// No path, so no canonical, and robots says noindex. It wears /install/'s header, type and footer.
+import Page from "../layouts/Page.astro";
+import { LICENSE_URL, REPO_URL } from "../data/site.mjs";
+import css from "../design/install/install.css?inline";
+
+const body = `<header class="wrap"><a class="brand" href="/">doodl-notes</a><nav aria-label="Main"><a href="/install/">Install</a><a href="${REPO_URL}">GitHub</a></nav></header>
+<main><div class="wrap two band"><div><h1>Not found on this page</h1></div><div class="side"><p>There is nothing at this address. If you came from a link, it may be old or cut short.</p><p><a href="/">Try the demo</a></p></div></div></main>
+<footer class="wrap"><p>Made by <a href="https://n-uf.com">n-uf</a> on the <a href="https://doodl.n-uf.com">doodl drawing engine</a>. Source-available, and free to use in your own sites and apps: <a href="${LICENSE_URL}">PolyForm Perimeter 1.0.1</a>.</p></footer>`;
 ---
 
-<Site title="Page not found | doodl-notes" description="This address has no page on doodl-notes.n-uf.com.">
-  <div class="text">
-    <h1>Not found on this page</h1>
-    <p class="lead">There is nothing at this address. If you came from a link, it may be old or cut short.</p>
-    <p class="actions"><a class="button" href="/">Go to the home page</a><a class="button plain" href="/demo/">Try the demo</a></p>
-  </div>
-</Site>
+<Page title="Page not found | doodl-notes" description="This address has no page on doodl-notes.n-uf.com." css={css} body={body} />

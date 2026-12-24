@@ -4,5 +4,11 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter doodl-notes-site build",
   "outputDirectory": "dist",
-  "trailingSlash": true
+  "trailingSlash": true,
+  "redirects": [
+    { "source": "/live", "destination": "/#live-sharing", "permanent": true },
+    { "source": "/live/", "destination": "/#live-sharing", "permanent": true },
+    { "source": "/demo", "destination": "/", "permanent": true },
+    { "source": "/demo/", "destination": "/", "permanent": true }
+  ]
 }

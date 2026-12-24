@@ -3,24 +3,29 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
-  "description": "The product site of doodl-notes (doodl-notes.n-uf.com): a static Astro site, with the hosted demo at /demo/.",
+  "description": "The product site of doodl-notes (doodl-notes.n-uf.com): a static Astro site, its home and /install/.",
   "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
   "engines": {
     "node": ">=22.23.4"
   },
   "scripts": {
-    "predev": "pnpm --filter @n-uf/doodl-notes-demo build && node scripts/copy-demo.mjs",
+    "design": "pnpm --filter \"@n-uf/doodl-notes-live...\" build && node scripts/build-design.mjs",
+    "predev": "pnpm run design",
     "dev": "astro dev",
-    "prebuild": "pnpm --filter @n-uf/doodl-notes-demo build && node scripts/copy-demo.mjs",
+    "prebuild": "pnpm run design",
     "build": "astro build",
     "preview": "astro preview",
     "lint": "eslint .",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --test scripts/*.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 e2e/*.test.mjs"
   },
   "dependencies": {
     "astro": "^7.5.2"
   },
   "devDependencies": {
-    "@n-uf/doodl-notes-demo": "workspace:*"
+    "@n-uf/doodl-notes": "workspace:*",
+    "@n-uf/doodl-notes-live": "workspace:*",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.58.2"
   }
 }

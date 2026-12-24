@@ -1,8 +1,5 @@
 // @ts-check
-/**
- * The site's address, its shared head values and the n-uf Organization node. Plain JavaScript, so the Astro pages and
- * scripts/copy-demo.mjs (which writes the same tags into the hosted demo) read one source.
- */
+/** The site's address, its shared head values and the n-uf Organization node. Plain JavaScript, so scripts read it too. */
 
 export const SITE_URL = "https://doodl-notes.n-uf.com";
 export const SITE_NAME = "doodl-notes";
@@ -10,12 +7,20 @@ export const SITE_NAME = "doodl-notes";
 export const REPO_URL = "https://github.com/n-uf/doodl";
 export const LICENSE_URL = "https://github.com/n-uf/doodl/blob/main/LICENSE";
 
+/**
+ * Are @n-uf/doodl-notes and @n-uf/doodl-notes-live on npm? Until they are, the pages show only what works today: the
+ * script tag. Set to `true` with the release that publishes them: npm, pnpm, yarn and bun appear in the card, the parts
+ * of /install/ that need a package appear, llms.txt says so and the JSON-LD gets the npm pages.
+ */
+export const PACKAGES_ON_NPM = false;
+export const NPM_PACKAGES = ["@n-uf/doodl-notes", "@n-uf/doodl-notes-live"];
+
 /** The share card, public/og.png (scripts/render-assets.mjs). Raise `?v=` when it changes: networks cache it by address. */
 export const SHARE_IMAGE = {
-  url: `${SITE_URL}/og.png?v=1`,
+  url: `${SITE_URL}/og.png?v=2`,
   width: 1200,
   height: 630,
-  alt: "doodl-notes: a sentence on a web page with a highlight, an oval and two numbered notes",
+  alt: "doodl-notes: a balloon site with three notes drawn on it",
 };
 
 /** The icons of every page (scripts/render-assets.mjs draws them all from public/favicon.svg). */

@@ -1,0 +1,113 @@
+// What the real site does with the two design pages (home/index.html, install/index.html: the sketches' own output,
+// copied whole). Everything it changes is an edit named here, and an edit has to find exactly what it expects, so a
+// newer copy of a sketch that moved something fails the build instead of going out wrong.
+//
+// Plain functions on strings, without imports, so that the tests load this file in Node as it is.
+
+/** `from`, `times` times exactly, replaced by `to`. */
+export function edit(html: string, from: RegExp, to: string | ((...found: string[]) => string), times = 1): string {
+  const all = new RegExp(from.source, from.flags.includes("g") ? from.flags : `${from.flags}g`);
+  const found = html.match(all)?.length ?? 0;
+  if (found !== times) throw new Error(`design: ${from} was expected ${times} times, found ${found}`);
+  return html.replace(all, typeof to === "string" ? () => to : to);
+}
+
+/** Where the elements begin and end whose opening tag matches `open`: the whole element, and what is inside it. */
+function elements(html: string, open: RegExp): { start: number; inner: number; close: number; end: number }[] {
+  return [...html.matchAll(new RegExp(open.source, "g"))].map((match) => {
+    const name = /^<([a-z0-9-]+)/.exec(match[0])?.[1];
+    if (!name) throw new Error(`design: ${open} does not match an opening tag`);
+    const tags = new RegExp(`<(/?)${name}(?=[\\s/>])[^>]*>`, "g");
+    tags.lastIndex = match.index;
+    let depth = 0;
+    for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+      depth += tag[1] ? -1 : 1;
+      if (depth === 0) return { start: match.index, inner: match.index + match[0].length, close: tag.index, end: tags.lastIndex };
+    }
+    throw new Error(`design: ${match[0]} is never closed`);
+  });
+}
+
+/** The `times` elements that `open` opens, replaced by what `to` makes of each. */
+function swap(html: string, open: RegExp, times: number, to: (whole: string, tag: string, endTag: string) => string): string {
+  const found = elements(html, open);
+  if (found.length !== times) throw new Error(`design: ${open} was expected ${times} times, found ${found.length}`);
+  return found.reduceRight(
+    (out, at) => out.slice(0, at.start) + to(out.slice(at.start, at.end), out.slice(at.start, at.inner), out.slice(at.close, at.end)) + out.slice(at.end),
+    html,
+  );
+}
+const cut = (html: string, open: RegExp, times = 1): string => swap(html, open, times, () => "");
+const fill = (html: string, open: RegExp, content: string): string => swap(html, open, 1, (_, tag, end) => tag + content + end);
+
+/** The one group that `from` captures. */
+function take(html: string, from: RegExp): string {
+  const found = from.exec(html)?.[1];
+  if (found === undefined) throw new Error(`design: ${from} was not found`);
+  return found;
+}
+
+/** The name never breaks at its hyphen in running text (as in the sketch's build). */
+const whole = (text: string): string => text.replace(/doodl-notes(?![-.])/g, '<span class="nb">doodl-notes</span>');
+const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export interface Question {
+  q: string;
+  a: string;
+}
+
+const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"/></svg>';
+const asked = (faq: readonly Question[]): string =>
+  faq.map(({ q, a }) => `<details><summary>${whole(escape(q))}${PLUS}</summary><div class="answer"><p>${whole(escape(a))}</p></div></details>`).join("");
+
+/** The page's own scripts, in their order, deferred and from the folder the site serves them in. */
+const deferred = (html: string, folder: string): string => {
+  const count = html.match(/<script src="[\w-]+\.js"><\/script>/g)?.length ?? 0;
+  if (!count) throw new Error("design: the page has no script");
+  return edit(html, /<script src="([\w-]+\.js)"><\/script>/, (_, name) => `<script defer src="${folder}${name}"></script>`, count);
+};
+
+/** Without the packages on npm, the card shows the script tag alone: no one-item choice, nothing that stands for a package. */
+const oneWay = (html: string): string => edit(cut(cut(html, /<div class="get-ways"[^>]*>/), /<p data-next="package">/), /<div class="get-card">/, '<div class="get-card one-way">');
+
+export interface Home {
+  /** the sketch's own line in <head> that marks a page with script and with less motion, before anything is drawn */
+  calm: string;
+  /** the small example site's rules; the page gives them to its copies too, by this element's id */
+  siteCss: string;
+  body: string;
+}
+
+export function homePage(source: string, { packages, faq }: { packages: boolean; faq: readonly Question[] }): Home {
+  let body = take(source, /<body>([\s\S]*)<\/body>/);
+  body = fill(body, /<div class="asked">/, asked(faq));
+  body = edit(body, /href="\.\/tool\/doodl-notes\.js"/, 'href="/doodl-notes.js"');
+  if (!packages) {
+    body = oneWay(body);
+    body = cut(body, /<code data-code="(?:npm|pnpm|yarn|bun)">/, 4);
+  }
+  return {
+    calm: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/),
+    siteCss: take(source, /<style id="site-css">([\s\S]*?)<\/style>/),
+    body: deferred(body, "/"),
+  };
+}
+
+export function installPage(source: string, { packages, room }: { packages: boolean; room: string }): Omit<Home, "siteCss"> {
+  let body = take(source, /<body>([\s\S]*)<\/body>/);
+  body = edit(body, /(href=")\.\/tool\/(doodl-notes(?:-live|-anywhere)?\.js")/, (_, href, file) => `${href}/${file}`, 3);
+  // Live's room file is named after what is in it: the sketch has the name of the day it was built.
+  body = edit(body, /\.\/tool\/(?=doodl-notes-room-)/, "/");
+  body = edit(body, /doodl-notes-room-[A-Z0-9]+\.js/, room, 3);
+  if (!packages) {
+    body = oneWay(body);
+    body = cut(body, /<div class="pack" id="pane-code">/);
+    body = cut(body, /<div id="next-code">/);
+    body = edit(
+      body,
+      /<p>The same notes and the same options, from a package manager instead of a file\.<\/p>/,
+      "<p>These imports use the planned npm names, and will work once the packages are published.</p>",
+    );
+  }
+  return { calm: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "/install/") };
+}

@@ -1,0 +1,11 @@
+/* What the real site's home needs beyond its sketch's own rules (/install/'s sketch has its own for this). */
+
+/* Without the packages on npm the install card has one way only, so no row of choices: the line that says what to do
+   with the tag heads the card, and the field stands under it. */
+.get-card.one-way { grid-template: "next" var(--get-row) "field" var(--get-h) / minmax(0, 1fr); }
+.get-card.one-way .get-next { justify-items: start; padding: 0 0 0 calc(var(--get-x) + var(--get-in)); }
+/* A narrow card, as the sketch lays it out there: the line goes under the field. */
+@container (max-width: 497px) {
+  .get-card.one-way { grid-template: "field" var(--get-h) "next" 20px / minmax(0, 1fr); }
+  .get-card.one-way .get-next { padding-left: var(--get-x); }
+}
