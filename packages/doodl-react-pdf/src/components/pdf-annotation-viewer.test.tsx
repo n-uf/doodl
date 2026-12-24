@@ -1,11 +1,12 @@
 /** The viewer and its pages over one document. `react-pdf` is a stand-in here: a page is a box with a text layer. */
-import type { DoodlDocument } from "@n-uf/doodl";
+import { extendBehavior, type DoodlDocument } from "@n-uf/doodl";
 import { createRect } from "@n-uf/doodl/shapes";
 import { createAnnotationDocument, DoodlDocumentProvider, type AnnotationShape } from "@n-uf/doodl-react";
 import React, { act, createRef, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePdfAnnotations } from "../hooks/use-pdf-annotations";
 import { renderUi, type RenderedUi } from "../test-utils/dom";
+import { PdfAnnotationPage } from "./pdf-annotation-page";
 import { PdfAnnotationViewer, type PdfAnnotationViewerProps } from "./pdf-annotation-viewer";
 
 vi.mock("react-pdf/dist/Page/TextLayer.css", () => ({}));
@@ -75,6 +76,39 @@ describe("PdfAnnotationViewer", () => {
     expect(onAnnotationsChange.mock.calls[0]).toMatchObject([2, [{ type: "rect", x: 100, y: 100, width: 100, height: 100 }]]);
     // (once, not once for each page)
     expect(onSelectionChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells once of a click on a shape that can be clicked, on any page, and a page alone does too", () => {
+    const onShapeClick = vi.fn();
+    const badge: AnnotationShape = { ...rect("a"), behavior: extendBehavior("backdrop", { clickable: true }) };
+    const click = (canvas: HTMLCanvasElement): void => {
+      for (const type of ["pointerdown", "pointerup"]) {
+        act(() => void canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 20, clientY: 20 })));
+      }
+    };
+    show({ viewMode: "scroll", readOnly: true, annotations: new Map([[2, [badge]]]), onShapeClick });
+    click(canvases()[1]!);
+    expect(onShapeClick.mock.calls).toMatchObject([[{ id: "a", pageId: "2" }]]);
+    ui!.unmount();
+    onShapeClick.mockClear();
+    ui = renderUi(<PdfAnnotationPage pageNumber={2} scale={1} shapes={[badge]} onShapeClick={onShapeClick} />);
+    click(canvases()[0]!);
+    expect(onShapeClick.mock.calls).toMatchObject([[{ id: "a", pageId: "2" }]]);
+  });
+
+  it("clears the selection by a click between the pages, and takes a panel out of the keys, where it is told of them", () => {
+    const docRef = createRef<Doc>();
+    const onSelectionChange = vi.fn();
+    const props = { docRef, className: "viewer", viewMode: "scroll" as const, annotations: new Map([[1, [rect("a")]]]), onSelectionChange };
+    show({ ...props, keyboard: { gapArea: (target) => (target as Element).className === "viewer", outside: ".react-pdf__Page" } });
+    act(() => void docRef.current!.select(["a"]));
+    const press1 = (type: string, target: Element): void =>
+      act(() => void target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: 5, clientY: 5 })));
+    press1("pointerdown", document.querySelector(".react-pdf__Page")!);
+    expect(press("Escape").defaultPrevented).toBe(false);
+    for (const type of ["pointerdown", "pointerup"]) press1(type, document.querySelector(".viewer")!);
+    expect(docRef.current!.getSelection().ids).toEqual([]);
+    expect(onSelectionChange.mock.lastCall).toMatchObject([[], { origin: "user" }]);
   });
 
   it("keeps the shapes and the undo of a page while another is shown", () => {

@@ -141,6 +141,7 @@ export const PdfAnnotationViewer = React.forwardRef<
       renderConfig,
       keyboard,
       onSelectionChange,
+      onShapeClick,
       onToolChange,
       onStyleChange,
       onTextStyleChange,
@@ -174,7 +175,7 @@ export const PdfAnnotationViewer = React.forwardRef<
     const doc = shared ?? ownDoc;
     useImperativeHandle(docRef, () => doc, [doc]);
     useDocumentSettings(doc, { tool, style, textStyle, renderConfig });
-    useDocumentEvents(doc, { onSelectionChange, onToolChange, onStyleChange, onTextStyleChange, onHistoryChange });
+    useDocumentEvents(doc, { onSelectionChange, onShapeClick, onToolChange, onStyleChange, onTextStyleChange, onHistoryChange });
     const rootRef = useRef<HTMLDivElement>(null);
     const getRoot = useCallback(() => rootRef.current, []);
     useDocumentKeyboard(doc, getRoot, keyboard ?? !shared);

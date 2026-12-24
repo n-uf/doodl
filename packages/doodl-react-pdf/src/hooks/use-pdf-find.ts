@@ -107,6 +107,13 @@ export interface UsePdfFindOptions {
    * `useCallback`), as a new one on every render makes each search a full one.
    */
   accept?: FindTextOptions["accept"];
+  /**
+   * Whether a visible gap between two spans is a space (default: true), as in
+   * `createTextLayerIndex`: the cells of a table are words of their own then,
+   * which the PDF may not say. `startIndex` counts such a space. Read when a
+   * search runs, like `accept`.
+   */
+  measureGaps?: boolean;
   /** Style for non-active match highlights (default: amber fill, no stroke) */
   matchStyle?: ShapeStyle;
   /** Style for the active match highlight (default: stronger amber + stroke) */
@@ -220,6 +227,7 @@ const FIND_SHAPE_BEHAVIOR = {
   editable: false,
   tracked: false,
   deletable: false,
+  clickable: false,
   zOrder: 30,
   styleMode: "normal" as const,
 };
@@ -378,6 +386,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     debounceMs = DEFAULT_DEBOUNCE_MS,
     maxMatchesPerPage = DEFAULT_MAX_MATCHES_PER_PAGE,
     accept,
+    measureGaps = true,
     matchStyle = DEFAULT_MATCH_STYLE,
     activeMatchStyle = DEFAULT_ACTIVE_MATCH_STYLE,
   } = options;
@@ -401,6 +410,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   const maxMatchesRef = useRef(maxMatchesPerPage);
   const debounceMsRef = useRef(debounceMs);
   const acceptRef = useRef(accept);
+  const measureGapsRef = useRef(measureGaps);
   /** Bumped when `accept` changes; part of the cache key, so no page searched under the old one is reused. */
   const acceptGenerationRef = useRef(0);
   useLayoutEffect(() => {
@@ -411,6 +421,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     debounceMsRef.current = debounceMs;
     if (acceptRef.current !== accept) acceptGenerationRef.current += 1;
     acceptRef.current = accept;
+    measureGapsRef.current = measureGaps;
   });
   const queryRef = useRef("");
   /** The user's place in the results (see resolveActive). */
@@ -530,6 +541,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
           caseSensitiveRef.current,
           wholeWordRef.current,
           acceptGenerationRef.current,
+          measureGapsRef.current,
         ]);
         const previous = stateRef.current;
         const reuse = previous.key === key;
@@ -559,7 +571,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
             if (previousTruncated.has(page)) truncatedPages.push(page);
             continue;
           }
-          const index = createTextLayerIndex(layer, { scale: getScaleRef.current(page) });
+          const index = createTextLayerIndex(layer, { scale: getScaleRef.current(page), measureGaps: measureGapsRef.current });
           const found = findTextInLayerDetailed(index, searchQuery, {
             ignoreCase: !caseSensitiveRef.current,
             maxMatches: maxMatchesRef.current,

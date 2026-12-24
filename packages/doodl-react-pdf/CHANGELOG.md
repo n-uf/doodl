@@ -21,6 +21,9 @@ For version 2 of `@n-uf/doodl` and `@n-uf/doodl-react` (see their changelogs). C
 - New options `selectionMode`, `interceptErase` and `onPendingSelection` of the page and the viewer: selected text can wait for the host.
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). Over the words of a page the text marker and its eraser show theirs: `styles/text-layer.css` now has the words take the cursor of their text layer.
 - New: `PdfAnnotationPage` and `PdfAnnotationViewer` take `cursors`, the core's option: your own CSS cursors by tool, or `false` for the browser's own.
+- New option `onShapeClick` of the page and the viewer: the user clicked a shape whose behavior is `clickable`, also where nothing can be changed.
+- New options `outside` and `gapArea` of the viewer's `keyboard`: panels in the viewer that take no part in its keys, and the space around the pages, where a click clears the selection (see the `@n-uf/doodl-react` changelog).
+- Change: `usePdfFind` takes a visible gap between two spans for a space, so a whole-word search finds the cell of a table. `startIndex` counts such a space. `measureGaps: false` turns it off.
 
 ## 26.12.1 — 2026-12-23
 

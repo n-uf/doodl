@@ -593,6 +593,29 @@ describe("usePdfFind", () => {
     expect(hook.current.matches.map((m) => [m.startIndex, m.text])).toEqual([[0, "a a a"]]);
   });
 
+  it("finds the cell of a table as a whole word, unless gaps are not measured", async () => {
+    /** Two spans on one line, 34 px apart, with nothing between them in the markup. */
+    const table = (): HTMLElement => {
+      const layer = makeTextLayer("Amount");
+      addSpan(layer, "100").getBoundingClientRect = () => new DOMRect(94, 0, 30, 20);
+      return layer;
+    };
+    const layers: Layers = { 1: table(), 2: table() };
+    const { hook, options } = setup(layers, { wholeWord: true });
+    act(() => hook.current.setQuery("100"));
+    await elapse(DEBOUNCE);
+    expect(hook.current.matches.map((m) => [m.page, m.startIndex, m.text])).toEqual([[1, 7, "100"], [2, 7, "100"]]);
+
+    // A search of one page after the change does not keep what the other one had with the gaps.
+    hook.rerender({ ...options([1, 2]), measureGaps: false });
+    await act(async () => {
+      layers[2]!.append(document.createElement("i"));
+      await Promise.resolve();
+    });
+    await elapse(150);
+    expect(hook.current.matches).toHaveLength(0);
+  });
+
   it("shows the matches on the pages of a document, and nothing of them is in it", async () => {
     const doc = createAnnotationDocument({ pages: [{ id: "1" }, { id: "2" }] });
     const before = doc.getSnapshot();
