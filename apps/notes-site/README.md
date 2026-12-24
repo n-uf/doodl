@@ -17,7 +17,7 @@ After a change to a file in `src/design/` while `dev` runs, run `pnpm --filter d
 | `src/design/home/`, `src/design/install/` | the two designs: each page's HTML, CSS and scripts, as their sketches have them but for a few lines |
 | `src/design/port.ts` | what is changed in the designs' HTML at build time: the questions, the file addresses, the npm switch |
 | `src/design/real.css` | what the home needs beyond its design's rules |
-| `scripts/build-design.mjs` | writes into `public/` (not committed) the scripts, `local.js`, and the tool's built files |
+| `scripts/build-design.mjs` | writes into `public/` (not committed) the tool's built files, and into `public/_design/` the scripts, `local.js` and the drawn browser's page, each under a name with a hash of its content |
 | `src/layouts/Page.astro`, `src/data/` | the head: titles, descriptions, share card, icons, JSON-LD, analytics |
 | `src/data/faq.ts` | the home's questions, visible and as FAQPage JSON-LD |
 | `scripts/render-assets.mjs` | redraws the committed icons and share card, by hand |
@@ -31,7 +31,14 @@ the package's file.
 **A newer copy of a design.** A sketch's files are copied over the ones in `src/design/`; the lines the site changed
 are kept by a three-way merge with the commit that holds the sketch's copy:
 `git merge-file <file> <(git show <that commit>:apps/notes-site/src/design/home/<file>) <the sketch's file>`.
-`port.ts` fails the build when the new HTML no longer has a place it edits.
+`port.ts` fails the build when the new HTML no longer has a place it edits, and `build-design.mjs` when a script no
+longer names a file the way it did. The home's copy is the commit "the home's frozen design, as it is"; `home.js`,
+`acts.js` and `pane.js` carry the site's lines.
+
+**Caches.** The pages have their styles inside and ask for their scripts by hashed names (kept for good); the tool's
+files keep their names and are revalidated each time (`vercel.json`).
+
+**The share card** is the home's first screen: `node scripts/render-assets.mjs og` after a build, then raise `?v=`.
 
 **What the copy may say.** Source-available under PolyForm Perimeter 1.0.1. Never call it open source, private, secure
 or serverless; "Live" is only the feature's name. For Live: public Nostr relays only introduce the browsers to each
