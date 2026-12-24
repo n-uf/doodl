@@ -147,8 +147,9 @@ export function MemoDoc({
         width={w}
         height={h}
         maxDpr={maxRatio}
-        // a canvas of its own: the pool's would have the full pixel ratio first, too large for a phone here
+        // a canvas of its own: the pool is for the pages of a list, and would keep one this large after the page is left
         usePool={false}
+        textTouch
         keyboard={KEYS}
         backgroundColor="transparent"
         className="dlcv"

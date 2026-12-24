@@ -199,6 +199,7 @@ export function DoodlBoard({ onState, className }: { onState?: (json: string) =>
             doc={doc}
             width={box.w}
             height={box.h}
+            textTouch
             keyboard={DEMO_KEYS}
             backgroundColor="transparent"
             className="ds-demo-cv"

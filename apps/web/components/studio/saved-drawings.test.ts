@@ -49,7 +49,7 @@ function Studio() {
       "div",
       { id: "memo" },
       // as memo-doc.tsx has it
-      h(DoodlCanvas, { ref: internal.doodlRef, doc: internal.memoDoc, width: 500, height: 500, usePool: false, keyboard: { commands: ["escape"] } }),
+      h(DoodlCanvas, { ref: internal.doodlRef, doc: internal.memoDoc, width: 500, height: 500, usePool: false, textTouch: true, keyboard: { commands: ["escape"] } }),
     ),
     h(
       "div",

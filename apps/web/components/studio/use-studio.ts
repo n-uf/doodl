@@ -5,7 +5,7 @@
  * chrome one `StudioApi` (see types.ts). The surfaces (memo-doc.tsx, pdf-doc.tsx) get the `internal` bundle.
  */
 
-import { DEFAULT_STYLE, HIGHLIGHT_STYLE, type Bounds, type DoodlDocument, type PageId, type PageSnapshot, type ShapeStyle } from "@n-uf/doodl";
+import { DEFAULT_STYLE, HIGHLIGHT_STYLE, type DoodlDocument, type PageId, type PageSnapshot, type ShapeStyle } from "@n-uf/doodl";
 import {
   annotationSchema,
   createAnnotationDocument,
@@ -144,9 +144,6 @@ function loadPdfMarks(doc: DoodlDocument<AnnotationShape>, marks: PdfMarks): voi
   });
   doc.clearHistory();
 }
-
-/** Where the flash outline goes: a mark, or a stretch of a PDF page (a match of Find). */
-type FlashTarget = { id: string } | { page: number; box: Bounds };
 
 /** Everything the document surfaces need beyond the chrome API. */
 export interface StudioInternal {
@@ -590,15 +587,6 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   const getFindScale = useCallback(() => scale, [scale]);
   // the matches are shown by the document, on top of the marks and apart from them
   const find = usePdfFind({ pages: findPages, getTextLayer: getFindTextLayer, getScale: getFindScale, doc: pdfDoc });
-  const [flashTarget, setFlashTarget] = useState<FlashTarget | null>(null);
-  const [flash, setFlash] = useState<FlashRect | null>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Outlines a mark or a match for `ms`, or until another is asked for. */
-  const flashFor = useCallback((target: FlashTarget | null, ms?: number) => {
-    if (flashTimer.current) clearTimeout(flashTimer.current);
-    setFlashTarget(target);
-    if (ms !== undefined) flashTimer.current = setTimeout(() => setFlashTarget(null), ms);
-  }, []);
   const setFindOpen = useCallback(
     (v: boolean) => {
       setFindOpenState(v);
@@ -607,7 +595,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     [find],
   );
 
-  // Locate the active match once per next/previous step (not on every scroll): scroll it to the middle, then outline it.
+  // Scroll the active match to the middle once per next/previous step (not on every scroll). It flashes by itself.
   const lastLocate = useRef(0);
   useEffect(() => {
     const m = find.activeMatch;
@@ -625,9 +613,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
         desk.scrollTo({ top: Math.max(0, y - clearHeight(desk) / 2), behavior: "smooth" });
       }
     }
-    const { x, y, width, height } = match;
-    flashFor({ page: m.page, box: { x, y, width, height } }, 1100);
-  }, [find.locateToken, find.activeMatch, find.getShapesForPage, doc, view, scale, flashFor]);
+  }, [find.locateToken, find.activeMatch, find.getShapesForPage, doc, view, scale]);
 
   // ── shapes (entries, counts) ────────────────────────────────────────────
   const pdfEntries = useMemo<ShapeEntry[]>(() => {
@@ -794,27 +780,30 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
   }, [doc, memoDoc, pdfDoc]);
 
   // ── hover / locate outline ──────────────────────────────────────────────
+  /** The mark with the outline. */
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [flash, setFlash] = useState<FlashRect | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Outlines a mark for `ms`, or until another is asked for. */
+  const flashFor = useCallback((id: string | null, ms?: number) => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlashId(id);
+    if (ms !== undefined) flashTimer.current = setTimeout(() => setFlashId(null), ms);
+  }, []);
   // the outline rect of a shape in `.card` coordinates, from the latest state (callers run in timers)
   const latest = useRef({ entries, view, page, scale });
   useEffect(() => {
     latest.current = { entries, view, page, scale };
   });
   /** `placeholder`: a PDF page that is not drawn yet is measured by the box kept for it. */
-  const computeFlashFor = useCallback((target: FlashTarget | null, placeholder = false): FlashRect | null => {
+  const computeFlashFor = useCallback((id: string | null, placeholder = false): FlashRect | null => {
     const card = cardRef.current;
-    if (!target || !card) return null;
+    if (id === null || !card) return null;
     const { entries: es, view: v, page: pg, scale: sc } = latest.current;
-    let on: number | undefined;
-    let b: Bounds;
-    if ("id" in target) {
-      const e = es.find((x) => x.shape.id === target.id);
-      if (!e) return null;
-      on = e.page;
-      b = annotationSchema.bounds(e.shape);
-    } else {
-      on = target.page;
-      b = target.box;
-    }
+    const e = es.find((x) => x.shape.id === id);
+    if (!e) return null;
+    const on = e.page;
+    const b = annotationSchema.bounds(e.shape);
     let origin: HTMLElement | null;
     let z = 1;
     if (on === undefined) origin = card.querySelector<HTMLElement>("#memo");
@@ -830,17 +819,17 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
     return { x: or.left - cr.left + b.x * z - 4, y: or.top - cr.top + b.y * z - 4, w: b.width * z + 8, h: b.height * z + 8 };
   }, []);
   useEffect(() => {
-    setFlash(computeFlashFor(flashTarget));
+    setFlash(computeFlashFor(flashId));
     const desk = deskRef.current;
-    if (!flashTarget || !desk) return;
+    if (flashId === null || !desk) return;
     let raf = 0;
     const h = () => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; setFlash(computeFlashFor(flashTarget)); });
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; setFlash(computeFlashFor(flashId)); });
     };
     desk.addEventListener("scroll", h, { passive: true });
     return () => desk.removeEventListener("scroll", h);
-  }, [flashTarget, computeFlashFor, entries, view, page, scale]);
-  const hover = useCallback((id: string | null) => flashFor(id === null ? null : { id }), [flashFor]);
+  }, [flashId, computeFlashFor, entries, view, page, scale]);
+  const hover = useCallback((id: string | null) => flashFor(id), [flashFor]);
   /**
    * Scroll the shape into view: to the middle of the desk, or, when something covers the desk's bottom (`above` says
    * where it starts, in the window), the least that shows the shape above it.
@@ -850,7 +839,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       const desk = deskRef.current;
       const card = cardRef.current;
       if (!desk || !card) return;
-      const r = computeFlashFor({ id }, above !== undefined);
+      const r = computeFlashFor(id, above !== undefined);
       if (!r) {
         if (tries < 15) setTimeout(() => show(id, above, tries + 1), 100);
         return;
@@ -879,7 +868,7 @@ export function useStudioController({ covered = false }: { covered?: boolean } =
       const e = entryOf(id);
       if (!e) return;
       select(id, above !== undefined);
-      flashFor({ id }, 1800);
+      flashFor(id, 1800);
       // with a panel over the desk, its new text and height have to be there first
       setTimeout(() => reveal(id, above), above ? 240 : 60);
     },
