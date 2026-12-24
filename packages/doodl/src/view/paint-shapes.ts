@@ -1,23 +1,38 @@
-import type { BaseShape, Bounds, PaintOptions, Schema } from "../contracts";
+import type { BaseShape, Bounds, PaintOptions, Schema, ShapeStyle } from "../contracts";
+import { isPainted } from "../kernel/styles";
 import { overlaps } from "./bounds";
 
-/** CSS pixels that a stroke of a fixed width on screen can reach past a shape's bounds. */
+/** CSS pixels any shape may reach past its bounds: a host's own can paint something of a fixed size on screen. */
 const SCREEN_REACH = 64;
+
+/**
+ * How far a shape can reach past its bounds, in CSS pixels. Bounds know no scale, so they count every length of the
+ * style as page units. These are CSS pixels: zoomed out they are longer on the page than the bounds say.
+ */
+function reachOf({ stroke, strokeWidth = 2, screenSpaceStroke, miterLimit = 10, outline, shadow }: ShapeStyle, minStrokePx = 0): number {
+  const width = isPainted(stroke) && strokeWidth > 0 ? Math.max(screenSpaceStroke ? strokeWidth : 0, minStrokePx) : 0;
+  // (a mitred corner goes out by the miter limit times half of the width, the head of an arrow by three widths)
+  const line = width * Math.max(miterLimit / 2, 3);
+  const ring = outline && screenSpaceStroke ? ((outline.offset ?? 0) + (outline.strokeWidth ?? 2)) * Math.SQRT2 : 0;
+  // (a blur is gone within 1.5 times its size)
+  const glow = outline?.glow ? (outline.glow.blur ?? 12) * 1.5 : 0;
+  const { blur = 0, offsetX = 0, offsetY = 0 } = shadow ?? {};
+  return SCREEN_REACH + Math.max(line, ring + glow) + blur * 1.5 + Math.max(Math.abs(offsetX), Math.abs(offsetY));
+}
 
 /** The shapes of the schema that can show in `clip`. One whose bounds are not finite is kept. (Internal.) */
 export function cullShapes<TShape extends BaseShape>(
   schema: Schema<TShape>,
   shapes: readonly TShape[],
   clip: Bounds,
-  scale: number,
+  { scale = 1, minStrokePx }: PaintOptions,
   boundsOf: (shape: TShape) => Bounds
 ): readonly TShape[] {
-  const reach = SCREEN_REACH / scale;
-  const area = { x: clip.x - reach, y: clip.y - reach, width: clip.width + 2 * reach, height: clip.height + 2 * reach };
   return shapes.filter((shape) => {
     if (!schema.getDef(shape.type)) return false;
-    const bounds = boundsOf(shape);
-    return !Number.isFinite(bounds.x + bounds.y + bounds.width + bounds.height) || overlaps(bounds, area);
+    const { x, y, width, height } = boundsOf(shape);
+    const reach = reachOf(shape.style, minStrokePx) / scale;
+    return !Number.isFinite(x + y + width + height + reach) || overlaps({ x: x - reach, y: y - reach, width: width + 2 * reach, height: height + 2 * reach }, clip);
   });
 }
 
@@ -40,6 +55,6 @@ export function paintShapes<TShape extends BaseShape>(
   ctx.scale(dpr, dpr);
   if (offset) ctx.translate(offset.x, offset.y);
   ctx.scale(scale, scale);
-  schema.render(ctx, clip ? cullShapes(schema, shapes, clip, scale, (shape) => schema.bounds(shape, measure)) : shapes, look);
+  schema.render(ctx, clip ? cullShapes(schema, shapes, clip, look, (shape) => schema.bounds(shape, measure)) : shapes, look);
   ctx.restore();
 }

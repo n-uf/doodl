@@ -16,6 +16,9 @@ import type {
   ViewTransform,
 } from "../contracts";
 import { CURSORS, cursorToCss } from "../kernel/cursors";
+import { isSameList } from "../kernel/same-list";
+import { isPainted } from "../kernel/styles";
+import { READ_ONLY_CHANGE } from "../kernel/view-signal";
 import { isInside, shiftInto } from "./bounds";
 import { createMeasurer } from "./measure";
 import { cullShapes } from "./paint-shapes";
@@ -46,9 +49,6 @@ interface Open {
   /** Tells the document that it is over. */
   end(): void;
 }
-
-const isSameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((item, i) => item === b[i]);
-const isColor = (color: string | undefined): color is string => !!color && color !== "none";
 
 /** Shows a page of a document on a canvas and takes the pointer there. */
 export function mountView<TShape extends BaseShape>(
@@ -131,7 +131,7 @@ export function mountView<TShape extends BaseShape>(
 
     const paint = (ctx: CanvasRenderingContext2D, list: readonly TShape[], hidesIds?: ReadonlySet<ShapeId>): void => {
       ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offset.x, dpr * offset.y);
-      schema.render(ctx, cullShapes(schema, list, clip, scale, boundsOf), { ...renderConfig, scale, dpr, minStrokePx, measure, hidesIds });
+      schema.render(ctx, cullShapes(schema, list, clip, { scale, minStrokePx }, boundsOf), { ...renderConfig, scale, dpr, minStrokePx, measure, hidesIds });
     };
     const paintBase = (ctx: CanvasRenderingContext2D): void => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -218,8 +218,17 @@ export function mountView<TShape extends BaseShape>(
       else if (isPreviewed) doc.ephemeral.clear("local", pageId);
       isPreviewed = !!entry && !!open;
     },
+    /**
+     * The one place that selects what was drawn, in the transaction that adds it: one `change`, one
+     * `selectionChange`, and undo and redo bring the selection along. It does so for a tool that adjusts the
+     * selection (by itself or in this view), whose next press can then move what it drew. Of the built-in tools
+     * those are all but the freehand and the highlighter: ink goes on, stroke after stroke, and leaves the
+     * selection as it was.
+     */
     commit(shape, label = "Add") {
       if (isReadOnly()) return false;
+      const tool = toolNow();
+      const isSelected = !!tool?.adjustsSelection || adjusts(tool);
       const { boundsPolicy = "constrain" } = options;
       const pageSize = doc.getPageSize(pageId);
       let placed = shape;
@@ -236,7 +245,7 @@ export function mountView<TShape extends BaseShape>(
         label,
         (tx) => {
           tx.add(pageId, placed);
-          tx.select([placed.id]);
+          if (isSelected) tx.select([placed.id]);
         },
         { origin: "user" }
       );
@@ -484,9 +493,9 @@ export function mountView<TShape extends BaseShape>(
     const { stroke, fill } = context.style;
     const { color } = context.textStyle;
     // In the colour the tool draws in.
-    const ink = !tool.shapeType ? undefined : tool.shapeType === "text" ? (color ?? fill) : isColor(stroke) ? stroke : fill;
+    const ink = !tool.shapeType ? undefined : tool.shapeType === "text" ? (color ?? fill) : isPainted(stroke) ? stroke : fill;
     const from = [cursor, ink];
-    if (!drawn || !isSameList(from, drawn.from)) drawn = { from, css: cursorToCss(cursor, isColor(ink) ? ink : undefined) };
+    if (!drawn || !isSameList(from, drawn.from)) drawn = { from, css: cursorToCss(cursor, isPainted(ink) ? ink : undefined) };
     return drawn.css;
   };
 
@@ -601,6 +610,8 @@ export function mountView<TShape extends BaseShape>(
       if (open && isReadOnly() && !wasReadOnly) doc.cancelGesture();
       updateCursor(true);
       updateTouchAction();
+      // (after the cursor, which a text layer takes over)
+      if (isReadOnly() !== wasReadOnly) canvas.dispatchEvent(new Event(READ_ONLY_CHANGE));
       requestRender();
     },
     toPage: (client) => toPageBy(place(), client),

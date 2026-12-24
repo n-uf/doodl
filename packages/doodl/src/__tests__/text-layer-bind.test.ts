@@ -21,6 +21,7 @@ import type {
   ToolDef,
   TransactionBuilder,
 } from "../contracts";
+import { READ_ONLY_CHANGE } from "../kernel/view-signal";
 import { bindTextLayer } from "../text-layer/bind";
 import { subtractHighlightRects } from "../text-layer/markup-rects";
 import { textEraseTool, textMarkupTool } from "../text-layer/text-tools";
@@ -99,6 +100,7 @@ function setup(layer: HTMLElement, { tool = "text-highlight", scale = 1, tools =
     doc: rig.doc,
     canvas,
     pageId: PAGE,
+    readOnly: false,
     transform: { scale, offset: { x: 0, y: 0 } },
     toPage: ({ x, y }: { x: number; y: number }) => ({ x: (x - ORIGIN.x) / view.transform.scale, y: (y - ORIGIN.y) / view.transform.scale }),
     toClient: ({ x, y }: { x: number; y: number }) => ({ x: x * view.transform.scale + ORIGIN.x, y: y * view.transform.scale + ORIGIN.y }),
@@ -661,6 +663,54 @@ describe("when it works", () => {
     expect(layer.style.cursor).toBe("help");
     selectText(rig, "Reading");
     expect(rig.markups()).toEqual([]);
+  });
+
+  it("a view that only shows marks and erases nothing, also when its document can be changed", () => {
+    const rig = setup(pdfLines(TEXT));
+    selectText(rig, "is mostly");
+    const before = rig.markups();
+    // (nobody told the binding: it asks the view before it does something)
+    rig.view.readOnly = true;
+    drag(rig, 0, 7);
+    expect(rig.preview()).toBeUndefined();
+    runFrames();
+    rig.set({ tool: "text-erase" });
+    selectText(rig, "mostly");
+    expect(rig.markups()).toBe(before);
+    expect(rig.transactions).toHaveLength(1);
+    const asked = vi.fn();
+    const host = setup(pdfLines(TEXT), { selectionMode: "host", onPendingSelection: asked });
+    selectText(host, "mostly");
+    expect(asked).toHaveBeenCalledOnce();
+    host.view.readOnly = true;
+    expect(host.controller.commitTextSelection()).toBeNull();
+    expect(host.controller.pending).not.toBeNull();
+    selectText(host, "Reading");
+    expect(asked).toHaveBeenCalledOnce();
+    host.view.readOnly = false;
+    expect(host.controller.commitTextSelection()).not.toBeNull();
+  });
+
+  it("gives the canvas its pointer back while the view only shows, and takes it again after", () => {
+    const rig = setup(pdfLines(TEXT));
+    const become = (readOnly: boolean): void => {
+      rig.view.readOnly = readOnly;
+      rig.canvas.dispatchEvent(new Event(READ_ONLY_CHANGE));
+    };
+    drag(rig, 0, 7);
+    become(true);
+    expect(rig.canvas.style.pointerEvents).toBe("");
+    expect(rig.preview()).toBeUndefined();
+    runFrames();
+    expect(rig.markups()).toEqual([]);
+    become(false);
+    expect(rig.canvas.style.pointerEvents).toBe("none");
+    selectText(rig, "Reading");
+    expect(texts(rig)).toEqual(["Reading"]);
+    rig.controller.destroy();
+    become(true);
+    become(false);
+    expect(rig.canvas.style.pointerEvents).toBe("");
   });
 
   it("another button, a second finger and a cancelled press select nothing", () => {

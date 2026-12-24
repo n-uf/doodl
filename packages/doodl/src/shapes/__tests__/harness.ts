@@ -277,7 +277,18 @@ export function toolOn(id: string, shapes: readonly StandardShape[] = [], more: 
     style: { ...doc.getSnapshot().style, ...tool.styleOverride },
     textStyle: doc.getSnapshot().textStyle,
     preview: (entry) => void previews.push(entry),
-    commit: (shape, label = "Add") => doc.transact(label, (tx) => tx.add("main", shape as StandardShape), { origin: "user" }) !== null,
+    // (as a view does it, without the edges of the page)
+    commit(shape, label = "Add") {
+      const add = doc.transact(
+        label,
+        (tx) => {
+          tx.add("main", shape as StandardShape);
+          if (tool.adjustsSelection) tx.select([shape.id]);
+        },
+        { origin: "user" }
+      );
+      return add !== null;
+    },
     editText: (target) => void edited.push(target),
     ...more,
   };

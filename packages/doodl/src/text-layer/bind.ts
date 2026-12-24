@@ -14,8 +14,10 @@ import type {
   TextToolAction,
   ToolDef,
 } from "../contracts";
+import { resolveBehavior } from "../kernel/behavior";
+import { generateShapeId } from "../kernel/ids";
+import { READ_ONLY_CHANGE } from "../kernel/view-signal";
 import { readChars } from "./extract";
-import { newMarkupId } from "./markup-id";
 import { mergeHighlightRects, rectsTouch, subtractToPieces } from "./markup-rects";
 import { createTextLayerIndex } from "./text-layer-index";
 import { growToWords } from "./text-words";
@@ -42,9 +44,8 @@ interface Press {
   frame?: number;
 }
 
-/** Whether a text tool may change it. (Of the presets, only these two are the user's own.) */
-const isEditable = ({ locked, hidden, behavior = "interactive" }: BaseShape): boolean =>
-  !locked && !hidden && (typeof behavior === "string" ? behavior === "interactive" || behavior === "transient" : behavior.editable);
+/** Whether a text tool may change it. */
+const isEditable = ({ locked, hidden, behavior }: BaseShape): boolean => !locked && !hidden && resolveBehavior(behavior).editable;
 
 /** Ties a text layer to a view, so the text tools work there. */
 export const bindTextLayer: <TShape extends BaseShape>(
@@ -56,6 +57,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
   const { selectionMode = "commit", interceptErase, onPendingSelection, mergeHighlights = true, minSelectionLength = 1, clearNativeSelection = true } = options;
   const page = layer.ownerDocument;
   const win = page.defaultView!;
+  /** The view alone can be read-only, and its document not. */
+  const isReadOnly = (): boolean => view.readOnly || doc.getSnapshot().readOnly;
 
   // -- The index --------------------------------------------------------------
 
@@ -107,7 +110,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
   const makeShape = ({ rects, text, anchor }: Selected, tool: TextTool, overrides: TextSelectionOverrides = {}): TextMarkupShape => {
     const { textAction } = tool;
     return {
-      id: overrides.id ?? newMarkupId(),
+      id: overrides.id ?? generateShapeId(),
       type: "text-markup",
       kind: overrides.kind ?? (textAction.action === "markup" ? textAction.kind : "highlight"),
       rects,
@@ -164,7 +167,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
           // The first piece in reading order stays the shape it was, so what refers to it still does.
           if (first) tx.update(id, () => first as BaseShape as TShape);
           else tx.remove(id);
-          for (const piece of further) tx.add(pageId, { ...piece, id: newMarkupId() } as BaseShape as TShape, { splitFromId: id });
+          for (const piece of further) tx.add(pageId, { ...piece, id: generateShapeId() } as BaseShape as TShape, { splitFromId: id });
         }
       },
       { origin: "user" }
@@ -200,8 +203,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
       action,
       ...selected,
       commit(overrides) {
-        // (a document that only shows now: the selection goes on waiting)
-        if (doc.getSnapshot().readOnly || !settle()) return null;
+        // (a document or a view that only shows now: the selection goes on waiting)
+        if (isReadOnly() || !settle()) return null;
         return action === "erase" ? erase(selected.rects) : mark(selected, tool, overrides);
       },
       cancel: () => void settle(),
@@ -291,7 +294,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
   };
 
   const onSelectionChange = (): void => {
-    if (!press || !tool) return;
+    if (!press || !tool || isReadOnly()) return;
     if (press.dragged && press.frame === undefined) track(press);
     const selected = readSelection(page.getSelection(), tool);
     show(selected && { ...makeShape(selected, tool), id: PREVIEW });
@@ -304,7 +307,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
     press.frame = win.requestAnimationFrame(() => {
       const selection = page.getSelection();
       const isOurs = !!selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(layer);
-      const selected = tool ? readSelection(selection, tool) : null;
+      const selected = tool && !isReadOnly() ? readSelection(selection, tool) : null;
       press = null;
       if (selected && tool) take(selected, tool);
       else show(null);
@@ -363,8 +366,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
   };
 
   const update = (): void => {
-    const { tool: id, readOnly } = doc.getSnapshot();
-    const next = readOnly ? undefined : doc.tools.find((one): one is TextTool => one.id === id && !!one.textAction);
+    const { tool: id } = doc.getSnapshot();
+    const next = isReadOnly() ? undefined : doc.tools.find((one): one is TextTool => one.id === id && !!one.textAction);
     if (next === tool) return;
     dropPress();
     deactivate?.();
@@ -373,6 +376,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
   };
 
   const unsubscribe = doc.subscribe(update);
+  canvas.addEventListener(READ_ONLY_CHANGE, update);
   update();
 
   return {
@@ -388,6 +392,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
     cancelTextSelection: () => pending?.cancel(),
     destroy() {
       unsubscribe();
+      canvas.removeEventListener(READ_ONLY_CHANGE, update);
       dropPress();
       deactivate?.();
       deactivate = null;

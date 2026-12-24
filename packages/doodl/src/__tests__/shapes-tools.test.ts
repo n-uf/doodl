@@ -27,6 +27,19 @@ describe("the presets", () => {
   });
 });
 
+describe("the selection after drawing", () => {
+  it("is the drawn shape, except for the two that draw ink", () => {
+    const selecting = standardTools.filter((tool) => "adjustsSelection" in tool && tool.adjustsSelection).map(({ id }) => id);
+    expect(selecting).toEqual(["rect", "ellipse", "line", "arrow", "polygon", "text"]);
+  });
+
+  it("is left to the view: a tool selects nothing by itself, so nobody hears of it twice", () => {
+    const on = toolOn("rect", [], { commit: () => true });
+    drag(on, [[0, 0], [50, 50]]);
+    expect(on.doc.getSelection().ids).toEqual([]);
+  });
+});
+
 describe("rect and ellipse tools", () => {
   it("draw a box in any direction, show it on the way, and select it", () => {
     const on = toolOn("rect");

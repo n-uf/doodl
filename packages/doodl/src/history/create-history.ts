@@ -10,6 +10,7 @@ import type {
   ShapeId,
   ShapePatch,
 } from "../contracts";
+import { isSameList } from "../kernel/same-list";
 
 /** What one undo takes back: one transaction, or several that were joined. */
 interface Step<TShape extends BaseShape> {
@@ -29,8 +30,6 @@ interface Step<TShape extends BaseShape> {
 }
 
 const NO_PAGES: readonly PageId[] = [];
-
-const isSameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
 
 /** Adds patches at the end of a step. */
 function append<TShape extends BaseShape>(step: Step<TShape>, patches: readonly ShapePatch<TShape>[]): void {

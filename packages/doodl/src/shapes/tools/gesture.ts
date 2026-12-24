@@ -3,10 +3,10 @@ import type { BaseShape, Bounds, DrawModifiers, Point, ToolContext, ToolGesture,
 /** The smallest shape a drag makes, in CSS pixels: less is a click that slipped. */
 export const MIN_DRAG = 2;
 
-/** Adds a drawn shape and selects it, so the next press can adjust it. */
+/** Adds a drawn shape. The view selects it in the same transaction, as the tool says with `adjustsSelection`. */
 export function commitDrawn(ctx: ToolContext, shape: BaseShape | null, label: string): void {
   ctx.preview(null);
-  if (shape && ctx.commit(shape, label)) ctx.doc.select([shape.id]);
+  if (shape) ctx.commit(shape, label);
 }
 
 /** A press, a drag and a release that make one shape. `make` gives the shape for where the pointer is; `null`: too small. */

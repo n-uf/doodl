@@ -16,7 +16,7 @@ import type {
   ToolPointerEvent,
 } from "../contracts";
 import { resolveBehavior } from "../kernel/behavior";
-import { getBoxBounds, getBoxCorners, normalizeAngle, unionBounds } from "../kernel/geometry";
+import { getBoxBounds, getBoxCorners, normalizeAngle, toBox, unionBounds } from "../kernel/geometry";
 import { isInside, overlaps, shiftInto } from "./bounds";
 import { directionOf, fromLocal, getHandleCursor, HANDLE_SIZE, type HandleOptions, hitTestHandle, listHandles, toLocal } from "./handles";
 import type { ViewToolContext } from "./tool-context";
@@ -73,7 +73,7 @@ function frameOf(ctx: ToolContext, shapes: Shapes): Frame | null {
   if (isGroup) {
     const around = unionBounds(boxes.map(getBoxBounds));
     if (!around) return null;
-    box = { cx: around.x + around.width / 2, cy: around.y + around.height / 2, width: around.width, height: around.height, rotation: 0 };
+    box = toBox(around);
   }
   const hasHandles = isGroup || can("boxHandles");
   const options: HandleOptions = {
@@ -277,6 +277,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
     let isMoved = false;
     const planned = ({ point, modifiers }: ToolPointerEvent): Shapes => {
       isMoved ||= Math.hypot(point.x - start.point.x, point.y - start.point.y) * ctx.scale >= DRAG_SLOP;
+      // (from the document's own shapes each time, never from the preview: a handle that adds a vertex adds one, not one for each move)
       const now = isMoved ? shapesOf(ctx, ids) : [];
       return now.length ? plan(now, point, modifiers) : now;
     };

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDef, ToolGesture, ToolPointerEvent } from "../contracts";
 import { CURSORS, cursorToCss } from "../kernel/cursors";
+import { READ_ONLY_CHANGE } from "../kernel/view-signal";
 import { createTestHistory } from "../kernel/__tests__/harness";
 import { textMarkupTool } from "../text-layer/text-tools";
 import {
@@ -321,9 +322,41 @@ describe("a tool that adjusts the selection", () => {
     drag(overruled.canvas, [125, 125], [145, 165]);
     expect(boxOf(overruled.doc, "a").cx).toBe(125);
   });
+
+  it("selects what it drew with the change that adds it, and one that does not leaves the selection as it was", () => {
+    const drawWith = (adjustsSelection: boolean, options = {}) => {
+      const rig = mount([plate("a", 100, 100, 50, 50)], { doc: { tools: [selectTool(), { ...plateTool, adjustsSelection }] }, ...options });
+      rig.doc.setTool("plate");
+      rig.doc.select(["a"]);
+      const heard: string[] = [];
+      rig.doc.on("change", ({ selectionAfter }) => heard.push(`change ${selectionAfter.join()}`));
+      rig.doc.on("selectionChange", ({ ids }) => heard.push(`selection ${ids.join()}`));
+      drag(rig.canvas, [300, 300], [350, 350]);
+      return heard;
+    };
+    expect(drawWith(true)).toEqual(["change drawn", "selection drawn"]);
+    expect(drawWith(false)).toEqual(["change a"]);
+    // the view decides what a press does, and may add a tool; it does not take the selection from one that draws
+    expect(drawWith(false, { selectionAdjustingTools: ["plate"] })).toEqual(["change drawn", "selection drawn"]);
+    expect(drawWith(true, { selectionAdjustingTools: [] })).toEqual(["change drawn", "selection drawn"]);
+  });
 });
 
 describe("readOnly", () => {
+  it("of the view alone is told on its canvas, once for each change", () => {
+    const { doc, view, canvas } = mount([]);
+    const heard = vi.fn();
+    canvas.addEventListener(READ_ONLY_CHANGE, () => heard(view.readOnly));
+    view.setOptions({ readOnly: true });
+    view.setOptions({ readOnly: true, maxDpr: 1 });
+    view.setOptions({ readOnly: false });
+    expect(heard.mock.calls).toEqual([[true], [false]]);
+    // where the document is read-only the view stays so
+    doc.setReadOnly(true);
+    view.setOptions({ readOnly: true });
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it("is the view's or the document's, and shows and selects only", () => {
     const rig = mount([plate("a", 100, 100, 50, 50)]);
     const { doc, view, canvas } = rig;

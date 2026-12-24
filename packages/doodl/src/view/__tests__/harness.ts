@@ -152,7 +152,10 @@ function createContext(canvas: object): CanvasRenderingContext2D {
   return new Proxy(props, {
     get(target, name: string) {
       if (name in target) return target[name];
-      if (name === "measureText") return (text: string) => ({ width: text.length * 10 });
+      // Each letter is half as wide as the font is high.
+      if (name === "measureText") return (text: string) => ({ width: (text.length * Number(/([\d.]+)px/.exec(String(target.font))?.[1] ?? 20)) / 2 });
+      // (a shape knows an SVG's canvas by this one, which a real canvas has not)
+      if (name === "write") return undefined;
       return (...args: unknown[]) => {
         if (name === "setTransform") transform = args as number[];
         calls.push({ name, args, transform });
