@@ -67,6 +67,7 @@ export class PageAnnotationController {
   private _minStrokePx: number | undefined;
   // The tools that adjust the selection; undefined: the core's default list
   private _selectionAdjustingTools: readonly CanvasDrawTool[] | undefined;
+  private _cursors: PageAnnotationControllerOptions["cursors"];
 
   // Flag to prevent feedback loops during transform
   private _isTransforming = false;
@@ -93,6 +94,7 @@ export class PageAnnotationController {
     this._maxDevicePixelRatio = options.maxDevicePixelRatio;
     this._minStrokePx = options.minStrokePx;
     this._selectionAdjustingTools = options.selectionAdjustingTools;
+    this._cursors = options.cursors;
   }
 
   /**
@@ -171,6 +173,7 @@ export class PageAnnotationController {
           : undefined,
       minStrokePx: this._minStrokePx,
       selectionAdjustingTools: this._selectionAdjustingTools,
+      cursors: this._cursors,
     });
 
     // Load existing shapes (page → canvas coords)

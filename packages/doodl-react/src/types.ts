@@ -113,6 +113,11 @@ export interface PageAnnotationControllerOptions {
    * the next attach.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * The host's own cursors for the tools (the core's `cursors` option): CSS
+   * `cursor` values by tool, or `false` for the browser's own.
+   */
+  cursors?: DoodlOptions["cursors"];
 }
 
 /**

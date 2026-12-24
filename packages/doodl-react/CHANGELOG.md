@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). It is on the canvas, on the text layer of `<Doodl>` for the text marker and its eraser, and on the overlay of the Text tool. `cursors={false}` brings the browser's own back.
+- New: `<Doodl>`, `useDoodl`, `PageAnnotationLayer` and `ImageAnnotation` take `cursors`, the core's option: your own CSS cursors by tool (`cursors={{ rect: "crosshair" }}`), or `false`. It is read at mount.
 - Fix: importing the package starts no timer. The shared canvas pool started its clean-up timer on import, so a Node script or test that imported `@n-uf/doodl-react` never ended by itself. The timer now runs only while the pool holds a canvas.
 
 ## 26.12.1 — 2026-12-23

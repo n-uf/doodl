@@ -67,6 +67,16 @@ a new image); then the default applies.
 <ImageAnnotation src="/photo.jpg" alt="…" selectionAdjustingTools={[]} />
 ```
 
+Every tool has a cursor of its own, in the colour a new mark gets (see "Cursors" in the
+README of `@n-uf/doodl`). `cursors` replaces them, by tool, with any CSS `cursor` value, or
+all of them with the browser's own (`false`). The same four components take it; it is read
+at mount.
+
+```tsx
+<Doodl cursors={{ rect: "crosshair" }} />
+<Doodl cursors={false} />
+```
+
 ## Annotate an image
 
 `<ImageAnnotation>` draws marks (rectangles, ellipses, freehand, text) over an `<img>`. Give it the image and keep the shapes in your state:

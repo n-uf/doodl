@@ -16,6 +16,8 @@
 import {
   DEFAULT_SHAPE_STYLE,
   getShapeCreationBehavior,
+  getToolColor,
+  getToolCursor,
   getToolTargetShape,
   registerBuiltinShapes,
   type ActivationAnimationType,
@@ -161,6 +163,13 @@ export interface PageAnnotationLayerProps {
    * with `readOnly`.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * Your own cursors for the tools, the core's `cursors` option: CSS `cursor`
+   * values by tool (`{ rect: "crosshair" }`; a tool left out keeps doodl's), or
+   * `false` for the browser's own. It is read when the page's controller is
+   * made, not synced afterwards.
+   */
+  cursors?: DoodlOptions["cursors"];
   /** Callback when shapes change (receives page coordinates) */
   onShapesChange?: (shapes: DrawShape[]) => void;
   /** Callback when the text style for new text changes */
@@ -194,6 +203,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   maxDevicePixelRatio,
   minStrokePx,
   selectionAdjustingTools,
+  cursors,
   onShapesChange,
   onTextStyleChange,
   onHistoryChange,
@@ -221,6 +231,12 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
   // The `textStyle` prop as of the last render: a controller made later starts from it
   const textStyleRef = useRef(textStyle);
 
+  // The colour new text gets, for the text tool's cursor. It follows the
+  // controller, as a style can also be set on it (its ref), not only by a prop
+  const [textColor, setTextColor] = useState(() =>
+    getToolColor("text", style, textStyle)
+  );
+
   // The text tool's editor: a click places text, a double-click edits it
   const {
     flush: flushText,
@@ -240,6 +256,7 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     updateShape: (id, updates) => controllerRef.current?.updateShape(id, updates),
     hideShape: (id) => controllerRef.current?.hideShape(id) ?? null,
     showShape: (hidden) => controllerRef.current?.showShape(hidden) ?? true,
+    cursor: getToolCursor("text", textColor, cursors),
     // The layer's box does not take pointer events, its children opt in
     overlayStyle: { pointerEvents: "auto" },
     disabled: readOnly,
@@ -361,7 +378,13 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
       maxDevicePixelRatio,
       minStrokePx,
       selectionAdjustingTools,
+      cursors,
     });
+    const followTextColor = (): void =>
+      setTextColor(
+        getToolColor("text", controller.getStyle(), controller.getTextStyle())
+      );
+    followTextColor();
     // It starts from the prop: that is what the prop has been synced to
     syncedTextStyleRef.current = syncedOf(textStyleRef.current);
     // It starts with the prop's tools: that is what they have been synced to
@@ -371,6 +394,8 @@ export const PageAnnotationLayer: React.FC<PageAnnotationLayerProps> = ({
     controller.on("shapesChange", handleShapesChange);
     controller.on("textStyleChange", handleTextStyleChange);
     controller.on("historyChange", handleHistoryChange);
+    controller.on("styleChange", followTextColor);
+    controller.on("textStyleChange", followTextColor);
 
     controllerRef.current = controller;
     if (externalControllerRef) {

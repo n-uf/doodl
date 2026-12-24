@@ -125,7 +125,7 @@ const pointer = (type: string, x: number, y: number, on: EventTarget = document.
 async function type(text: string) {
   const surface = studio.api.doc === "pdf" ? "#pdf" : "#memo";
   await step(() => studio.api.setTool("text"));
-  await pointer("pointerdown", 50, 50, document.querySelector(`${surface} div[style*="cursor: text"]`)!);
+  await pointer("pointerdown", 50, 50, document.querySelector(`${surface} div[style*="cursor: url"]`)!);
   await pointer("pointerup", 50, 50, window);
   const editor = document.querySelector<HTMLElement>(`${surface} [contenteditable]`)!;
   await step(() => {
