@@ -65,6 +65,14 @@ function put(dir, files) {
 }
 const filesUnder = (dir) => readdirSync(dir, { recursive: true }).map((name) => join(dir, name)).filter((path) => statSync(path).isFile());
 
+// (An install with npm is the point: without it there is nothing to check, and another package manager is no stand-in.)
+const npm = spawnSync("npm", ["--version"], { encoding: "utf8" });
+if (npm.status !== 0) {
+  console.error(`try-packed needs npm on the PATH: ${npm.error?.message ?? npm.stderr}\nWhere Node comes without it: pnpm --package=npm@<version> dlx node packages/doodl-notes-live/scripts/try-packed.mjs`);
+  process.exit(1);
+}
+console.log(`npm ${npm.stdout.trim()}, node ${process.version}`);
+
 // ── Pack ──
 const tarballs = {};
 for (const name of PACKED) {
