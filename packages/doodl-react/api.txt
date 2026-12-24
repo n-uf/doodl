@@ -37,6 +37,7 @@ value useDocumentSettings
 value useDoodlDocument
 value usePageShapes
 value usePageView
+value useProvidedDocument
 type AnnotationDocumentOptions
 type AnnotationShape
 type AnnotationToolDefinition

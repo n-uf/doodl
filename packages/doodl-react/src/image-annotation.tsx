@@ -808,11 +808,9 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               selectionAdjustingTools={selectionAdjustingTools}
               cursors={cursors}
               maxDevicePixelRatio={maxRatio}
-              // Never pooled: a pooled canvas is sized at the full device ratio
-              // first, which a very large canvas may not survive, and whether
-              // the stage is capped changes as the container is resized. The
-              // pool is for the many pages of a scrolling document; a change of
-              // `usePool` would re-attach the canvas and drop undo.
+              // Never pooled: this is one canvas, which may be very large, and
+              // the pool would keep its memory for a while after the unmount.
+              // The pool is for the many pages of a scrolling document.
               usePool={false}
             />
           ) : null}

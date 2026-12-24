@@ -4,7 +4,7 @@ import React, { act } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { createAnnotationDocument, type AnnotationShape } from "../annotation-document";
-import { DoodlDocumentProvider, useDocument, useDoodlDocument, usePageShapes } from "../document-context";
+import { DoodlDocumentProvider, useDocument, useDoodlDocument, usePageShapes, useProvidedDocument } from "../document-context";
 import { setUpPage } from "./harness";
 
 const { host, render } = setUpPage();
@@ -75,5 +75,18 @@ describe("DoodlDocumentProvider", () => {
   it("is needed by useDoodlDocument", () => {
     const Lost = () => <p>{useDoodlDocument().pageIds}</p>;
     expect(() => renderToString(<Lost />)).toThrow(/DoodlDocumentProvider/);
+  });
+
+  it("is not needed by useProvidedDocument, which gives its document or none", () => {
+    const doc = createAnnotationDocument({ tool: "eraser" });
+    const Tool = () => <p>{useProvidedDocument()?.getSnapshot().tool ?? "none"}</p>;
+    expect(renderToString(<Tool />)).toBe("<p>none</p>");
+    expect(
+      renderToString(
+        <DoodlDocumentProvider doc={doc}>
+          <Tool />
+        </DoodlDocumentProvider>
+      )
+    ).toBe("<p>eraser</p>");
   });
 });

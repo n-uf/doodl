@@ -25,9 +25,12 @@ export function DoodlDocumentProvider<TShape extends BaseShape = AnnotationShape
   return <DocumentContext value={doc as unknown as DoodlDocument}>{children}</DocumentContext>;
 }
 
-/** The provider's document, or `null` without one. (Internal.) */
-export function useProvidedDocument(): DoodlDocument | null {
-  return useContext(DocumentContext);
+/**
+ * The document of the nearest `<DoodlDocumentProvider>`, or `null` without one: for a component that shows the
+ * provider's document and makes its own where there is none.
+ */
+export function useProvidedDocument<TShape extends BaseShape = AnnotationShape>(): DoodlDocument<TShape> | null {
+  return useContext(DocumentContext) as unknown as DoodlDocument<TShape> | null;
 }
 
 /**
@@ -42,9 +45,9 @@ export function useOwnDocument<TShape extends BaseShape>(given: DoodlDocument<TS
 
 /** The document of the nearest `<DoodlDocumentProvider>`. Throws without one. */
 export function useDoodlDocument<TShape extends BaseShape = AnnotationShape>(): DoodlDocument<TShape> {
-  const doc = useContext(DocumentContext);
+  const doc = useProvidedDocument<TShape>();
   if (!doc) throw new Error("useDoodlDocument needs a <DoodlDocumentProvider> above it");
-  return doc as unknown as DoodlDocument<TShape>;
+  return doc;
 }
 
 /**

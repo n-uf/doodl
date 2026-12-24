@@ -116,6 +116,20 @@ describe("a layer with a document of its own", () => {
     vi.unstubAllGlobals();
   });
 
+  it("caps a pooled canvas from the start: it never has the full pixel ratio, not for a moment", () => {
+    vi.stubGlobal("devicePixelRatio", 3);
+    const heights: number[] = [];
+    const { set } = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "height")!;
+    vi.spyOn(HTMLCanvasElement.prototype, "height", "set").mockImplementation(function (this: HTMLCanvasElement, value) {
+      heights.push(value);
+      set!.call(this, value);
+    });
+    render(<Layer pageHeight={8000} maxDevicePixelRatio={1.5} />);
+    expect(canvas().height).toBe(12000);
+    expect(new Set(heights)).toEqual(new Set([12000]));
+    vi.unstubAllGlobals();
+  });
+
   it("lays a style over the default one, and a text style field by field", () => {
     const docRef = createRef<Doc>();
     render(<Layer docRef={docRef} style={{ stroke: "#f00" }} textStyle={{ fontSize: 30 }} />);
