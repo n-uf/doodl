@@ -452,12 +452,14 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   function apply(): void {
     // (The spot is the person's; what is drawn is kept on the screen, so a window that is small for a while does not move it for good.)
     // (A strip is flush against the side edge of the corner the bar is in, at the bar's height there.)
-    const placed = isHome(spot) ? spot : kept(spot);
+    // (A strip is kept on the screen at the start place too: a window can be lower than the strip and its margin.)
+    const placed = isHome(spot) && !folded() ? spot : kept(spot);
     const shown = folded() ? { ...placed, dx: 0 } : placed;
     const { width, height } = viewportSize(doc);
-    // A side start: the strip is in the middle of the height; the standing bar is placed by its top (`hung`), and moves
-    // up by what is missing while a longer bar does not fit below it.
-    const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH));
+    // A side start: the standing bar is placed by its top (`hung`), and moves up by what is missing while a longer bar
+    // does not fit below it. Its strip is in the middle of the height where the idle bar can stand, and else where the
+    // flat bar is.
+    const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH && idleLength() + 2 * SCREEN_MARGIN <= height));
     let y = (height - size.height) >> 1;
     // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
     if (upright) {
