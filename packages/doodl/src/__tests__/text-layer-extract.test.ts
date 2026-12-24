@@ -338,6 +338,12 @@ describe("the text under a shape", () => {
     });
   });
 
+  it("a shape with no points holds nothing, not the text at the page's corner", () => {
+    const index = createTextLayerIndex(pdfLines(["hello brave world"]));
+    const none: FreehandShape = { id: "f", type: "freehand", style: { fill: "none" }, closed: false, points: [] };
+    expect(extractTextInShape(index, none, freehandShape, { snap: "word" })).toBe("");
+  });
+
   it("takes a schema, and gives nothing for a shape it does not have", () => {
     const index = createTextLayerIndex(pdfLines(["hello brave world"]));
     const schema = { getDef: (type: string) => (type === "rect" ? rectDef : undefined) } as unknown as Schema<RectShape>;

@@ -5,11 +5,9 @@
 // Usage: `esbuildPlugins: [minifyAgain(), signScripts(manifest)]` in a tsup build (an esbuild plugin, for the finished file;
 // before `signScripts`, whose comment has to stay).
 //
-// terser is the copy that comes with `next`, a development dependency of this package (for its Next test app), so the
-// lockfile pins it. To use terser itself: add it to `devDependencies` and import it here; nothing else changes.
-import { createRequire } from "node:module";
-
-const { minify } = createRequire(import.meta.url)("next/dist/compiled/terser");
+// terser is a development dependency of this package. The builds that use this plugin from another package (the demo's)
+// get the same copy, since it is resolved from here.
+import { minify } from "terser";
 
 export function minifyAgain() {
   return {

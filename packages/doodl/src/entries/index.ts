@@ -17,6 +17,7 @@ export type {
   BaseShape,
   Bounds,
   CursorDescriptor,
+  CursorName,
   DocumentOptions,
   DocumentPlugin,
   DocumentSnapshot,

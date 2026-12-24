@@ -34,6 +34,7 @@ value unionBounds
 type BaseShape
 type Bounds
 type CursorDescriptor
+type CursorName
 type DocumentOptions
 type DocumentPlugin
 type DocumentSnapshot

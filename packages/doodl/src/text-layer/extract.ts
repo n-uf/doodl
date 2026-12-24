@@ -224,8 +224,10 @@ export const extractTextInShape: <TShape extends BaseShape>(
 ) => string = (index, shape, def, options) => {
   const own = "getDef" in def ? def.getDef(shape.type) : (def as Pick<ShapeDef, "getOBB" | "getAABB" | "hitTest">);
   if (!own) return "";
-  const filled = { ...shape, style: { ...shape.style, fill: "#000", fillOpacity: 1 } };
   const { points } = shape as { points?: readonly Point[] };
+  // A shape made of points that has none is nowhere: its empty box, thickened, would meet the text at the origin.
+  if (points && !points.length) return "";
+  const filled = { ...shape, style: { ...shape.style, fill: "#000", fillOpacity: 1 } };
   const bounds = thicken(areaOfBox(own.getOBB(shape)).bounds);
   return readArea(
     index,
