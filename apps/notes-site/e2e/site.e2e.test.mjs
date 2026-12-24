@@ -1,9 +1,12 @@
 // The built site in headless Chromium: the home and /install/ on a desktop, a narrow window and a phone.
 // Build first (`pnpm --filter doodl-notes-site build`), then `pnpm --filter doodl-notes-site test:browser`.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
 import { serveDist } from "../scripts/serve-dist.mjs";
+
+const HAS_APART = (await readFile(new URL("../src/design/home/home.js", import.meta.url), "utf8")).includes("function apart(");
 
 const DESK = { viewport: { width: 1440, height: 900 } };
 const NARROW = { viewport: { width: 768, height: 900 } };
@@ -115,6 +118,40 @@ describe("the home", () => {
       await context.close();
     });
   }
+
+  // The demonstration's notes stay out of the browser's storage (apart() in the home's home.js), so a second tab with
+  // its own demonstration can't mix in; a visitor's own notes are stored and pass between tabs as the tool does it.
+  test("two tabs: both shows end right, and the visitor's own notes still pass between them", { timeout: SHOW_TAKES + 60_000, skip: !HAS_APART && "waits for the design's apart()" }, async () => {
+    const first = await open("/", DESK);
+    const second = { page: await first.context.newPage() };
+    await second.page.goto(`${site.url}/`);
+    const pages = [first.page, second.page];
+    const comments = (page) => page.evaluate(() => (window.doodlNotes.getDocument().notes ?? []).map((note) => note.comment));
+    for (const page of pages) {
+      await page.bringToFront();
+      await page.waitForFunction(() => document.documentElement.dataset.played, undefined, { timeout: SHOW_TAKES });
+    }
+    for (const page of pages) assert.deepEqual(await comments(page), ["Up.", "Bigger.", "Sunrise is prettier."]);
+    // Nothing of the demonstration is kept.
+    const kept = (page) => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("doodl-notes:notes:")).map(([, value]) => value).join(""));
+    assert.doesNotMatch(await kept(first.page), /00000000-0000-4000-8000-/);
+    // The visitor draws a box in the first tab and writes on it.
+    await first.page.bringToFront();
+    await first.page.evaluate(() => window.doodlNotes.startDrawing());
+    await first.page.mouse.move(200, 80);
+    await first.page.mouse.down();
+    await first.page.mouse.move(320, 150, { steps: 8 });
+    await first.page.mouse.up();
+    await first.page.keyboard.type("mine");
+    await first.page.evaluate(() => window.doodlNotes.stopDrawing());
+    await first.page.waitForFunction(() => window.doodlNotes.getDocument().notes.some((note) => note.comment === "mine"));
+    await second.page.bringToFront();
+    await second.page.waitForFunction(() => window.doodlNotes.getDocument().notes?.some((note) => note.comment === "mine"));
+    assert.match(await kept(second.page), /"mine"/);
+    assert.doesNotMatch(await kept(second.page), /00000000-0000-4000-8000-/);
+    await first.check();
+    await first.context.close();
+  });
 
   test("with less motion the page stands finished", async () => {
     const { page, context, check } = await open("/", DESK, { reducedMotion: "reduce" });
