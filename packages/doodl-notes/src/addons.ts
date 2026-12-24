@@ -15,10 +15,12 @@
  * - **An add-on that throws does not break the notes.** The error goes to the console and the notes go on.
  */
 
-import { changedBesideComment } from "./comment";
+import type { CursorDescriptor } from "@n-uf/doodl";
+import { MAX_COMMENT_CHARS, changedBesideComment } from "./comment";
 import type { IconName } from "./icons";
+import { toMarks } from "./marks";
 import { NOTES_FORMAT, NOTES_VERSION, parseNotes } from "./notes";
-import type { Note } from "./notes";
+import type { Note, NoteShape } from "./notes";
 import { marksExtent } from "./shape-geometry";
 import { takeFragment } from "./share";
 
@@ -63,6 +65,60 @@ export interface AddonPanelOptions {
 
 export interface AddonPanel {
   close(): void;
+}
+
+/**
+ * What someone is doing with a mark at this moment: drawing it, or moving or resizing marks that are there. Nothing of it is
+ * saved, and it is in no undo. Everything is said relative to an element of the page, so it is in the same place in a window
+ * of another size.
+ */
+export interface PeerEphemeral {
+  /** `transform`: marks of notes that are there (`noteIds`) are moved or resized. */
+  kind: "draw" | "transform";
+  /** The tool in hand: `freehand`, `rect`, `ellipse` or `select`, or one a later version has. */
+  tool: string;
+  /** `#rrggbb` */
+  color: string;
+  noteIds: string[];
+  /** The element it is said relative to: a CSS selector that matches it alone, and the size it has (CSS px). */
+  anchor: { selector: string; width: number; height: number };
+  /** The marks as they are at this moment, in px from the element's top left corner. Empty while there is nothing to see. */
+  shapes: NoteShape[];
+  /** Where the pointer is, in the same px. */
+  cursor?: { x: number; y: number };
+  /** A name to show at the pointer. */
+  label?: string;
+}
+
+/** The person's own gesture. It begins with `start` and ends with `commit` (the note follows, in `onNotes`) or `cancel`. */
+export interface LocalEphemeral extends PeerEphemeral {
+  phase: "start" | "move" | "commit" | "cancel";
+}
+
+/** What someone is typing in a note, before it is saved. */
+export interface DraftComment {
+  noteId: string;
+  text: string;
+  /** Who types. The overlay does not know the person's own name: an add-on adds it for the others. */
+  author?: string;
+  /** `#rrggbb`, of the one who types. */
+  color?: string;
+}
+
+/** What the person has before them: to tell people whose windows differ, and to follow one another. */
+export interface ViewportState {
+  /** The window, in CSS px. */
+  width: number;
+  height: number;
+  dpr: number;
+  scrollX: number;
+  scrollY: number;
+  /** The element in the middle of the window, and how far down in it the middle is (0 to 1). None: there is only the page. */
+  centre?: { selector: string; y: number };
+  /** The sections, tabs and panels that can be opened (the first 100), and how each is. */
+  disclosures: { selector: string; open: boolean }[];
+  /** The ids of the notes that are inside something closed. */
+  hidden: string[];
 }
 
 export interface AddonHost {
@@ -125,6 +181,36 @@ export interface AddonHost {
   notify(message: string, kind?: "info" | "error"): void;
   /** Copy text to the clipboard. Resolves to whether it was copied. */
   copy(text: string): Promise<boolean>;
+
+  // ── Working together, live ──
+  /**
+   * The person draws a mark, or moves or resizes marks: called as the gesture begins, with every move of the pointer (as often
+   * as the browser tells of one, so pass on what a connection can take), and as it ends.
+   */
+  onEphemeral(listener: (entry: LocalEphemeral) => void): void;
+  /**
+   * Show what someone else is doing with a mark now, and their pointer with the tool in hand, in the place of what was shown for
+   * `peerId` before. `null`: nothing any more. It is drawn over the page, and is no note. What comes from another person's
+   * browser can be given as it is: one that does not read is taken for `null`.
+   */
+  setPeerEphemeral(peerId: string, entry: PeerEphemeral | null): void;
+  /**
+   * The pointer of a tool as a drawing: the inside of a 24 by 24 `<svg>` in a colour, and the pixel of it that points. The
+   * overlay's own tools, and the core's, have one; for any other word it is Select's.
+   */
+  getCursorDescriptor(toolId: string): CursorDescriptor;
+  /** The person types in the comment of a note: told ten times a second at most, with the text as it is in the field. `null`: they stopped. (The saved comment comes with `onNotes`, as ever.) */
+  onDraftComment(listener: (draft: DraftComment | null) => void): void;
+  /** Show what someone else is typing now: at the note's pin, and in its box where it is open. `null`: nothing any more. */
+  setPeerDraftComment(peerId: string, draft: DraftComment | null): void;
+  /** What the person has before them now. (It is looked up on the page: ask when something changed, not all the time.) */
+  getViewportState(): ViewportState;
+  /**
+   * Open or close one `<details>`, or press one button that says it only does that (`aria-expanded`), or one tab, so that this
+   * page is in the state another person's is. False, and nothing is done, for anything else: a link, a field, a button that
+   * sends a form or opens a menu or a dialog, or a selector that does not match one element.
+   */
+  applySafeDisclosure(selector: string, open: boolean): boolean;
 }
 
 export interface NotesAddon {
@@ -153,10 +239,22 @@ export interface AddonsDeps {
   showOverPage(content: HTMLElement, styles?: string): () => void;
   notify(message: string, kind: "info" | "error"): void;
   copy(text: string): Promise<boolean>;
+  /** (`key` names one person of one add-on.) */
+  setPeerEphemeral(key: string, entry: PeerEphemeral | undefined): void;
+  setPeerDraft(key: string, draft: (DraftComment & { author: string; color: string }) | undefined): void;
+  cursor(toolId: string): CursorDescriptor;
+  viewport(): ViewportState;
+  disclose(selector: string, open: boolean): boolean;
 }
 
 export interface Addons {
   use(addon: NotesAddon): () => void;
+  /** Does an add-on watch the person's gestures? (Without one they are not worked out.) */
+  readonly watched: boolean;
+  /** The person's gesture went on. */
+  gesture(entry: LocalEphemeral): void;
+  /** The person typed in a note, or stopped (no text). */
+  typing(noteId: string, text: string | undefined): void;
   /** The notes may have changed: tell the add-ons what did. */
   changed(): void;
   /** The notes of another path are shown now. */
@@ -168,23 +266,54 @@ export interface Addons {
 /** A note is refused over this many characters of JSON (a long pen stroke is a few thousand). The page has a limit of its own for all of them. */
 export const MAX_ADDON_NOTE_CHARS = 100_000;
 
-/** The fields that place a shape, by its type: each a number. */
-const PLACE: Readonly<Record<string, readonly string[]>> = { rect: ["x", "y", "width", "height"], ellipse: ["cx", "cy", "rx", "ry"] };
-
-/** Can the layer draw this note's marks? (`parseNotes` leaves a shape's own fields to the core, which takes them as they are.) */
-function drawable({ shapes }: Note): boolean {
-  const numbers = (of: unknown, names: readonly string[]): boolean => names.every((name) => Number.isFinite((of as Record<string, unknown> | null)?.[name]));
-  const sound = shapes.every((shape) => {
-    const { strokeWidth } = shape.style;
-    if (strokeWidth !== undefined && !Number.isFinite(strokeWidth)) return false;
-    if (shape.type === "rect" || shape.type === "ellipse") return numbers(shape, PLACE[shape.type]!);
-    const { points } = shape as { points?: unknown };
-    return (shape.type === "freehand" || shape.type === "polygon") && Array.isArray(points) && points.length > 0 && points.every((point) => numbers(point, ["x", "y"]));
-  });
-  if (!sound) return false;
+/** Can the layer draw these shapes? (`parseNotes` leaves a shape's own fields to the core, which takes them as they are.) */
+function drawable(shapes: readonly NoteShape[]): boolean {
+  const marks = toMarks(shapes);
+  if (marks.length < shapes.length || marks.some(({ style }) => !Number.isFinite(style.strokeWidth ?? 0))) return false;
   // (What the layer does first with them: numbers that only overflow together are caught here.)
-  const box = marksExtent(shapes);
-  return shapes.length === 0 || (box !== undefined && numbers(box, ["x", "y", "width", "height"]));
+  const box = marksExtent(marks);
+  return shapes.length === 0 || (box !== undefined && Object.values(box).every(Number.isFinite));
+}
+
+/** The most characters of a selector, of a name and of a text that come from another person's browser. */
+const MAX_SELECTOR = 1000;
+const MAX_LABEL = 40;
+const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+const NO_COLOR = "#687076";
+
+/** A gesture from another person's browser, or undefined when it does not read. */
+export function readPeerEphemeral(raw: unknown): PeerEphemeral | undefined {
+  try {
+    const text = JSON.stringify(raw);
+    if (text === undefined || text.length > MAX_ADDON_NOTE_CHARS) return undefined;
+    const { kind, tool, color, noteIds, anchor, shapes, cursor, label } = JSON.parse(text) as Record<keyof PeerEphemeral, unknown>;
+    const { selector, width, height } = anchor as PeerEphemeral["anchor"];
+    if (typeof selector !== "string" || selector.length > MAX_SELECTOR || !(width > 0) || !(height > 0)) return undefined;
+    const sound = Array.isArray(shapes) && shapes.every((shape: NoteShape | null) => typeof shape?.id === "string" && typeof shape.style === "object" && shape.style !== null) && drawable(shapes);
+    const { x, y } = (cursor ?? {}) as { x?: unknown; y?: unknown };
+    const hasCursor = Number.isFinite(x) && Number.isFinite(y);
+    if (!sound || (shapes.length === 0 && !hasCursor)) return undefined;
+    return {
+      kind: kind === "transform" ? "transform" : "draw",
+      tool: typeof tool === "string" ? tool : "select",
+      color: isColor(color) ? color : NO_COLOR,
+      noteIds: Array.isArray(noteIds) ? noteIds.filter((id) => typeof id === "string") : [],
+      anchor: { selector, width, height },
+      shapes,
+      ...(hasCursor ? { cursor: { x: x as number, y: y as number } } : {}),
+      ...(typeof label === "string" ? { label: label.slice(0, MAX_LABEL) } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What someone types, from another person's browser, or undefined when it does not read. */
+export function readDraft(raw: unknown): (DraftComment & { author: string; color: string }) | undefined {
+  const { noteId, text, author, color } = (raw ?? {}) as Record<keyof DraftComment, unknown>;
+  if (typeof noteId !== "string" || typeof text !== "string") return undefined;
+  const name = typeof author === "string" ? author.trim().slice(0, MAX_LABEL) : "";
+  return { noteId, text: text.slice(0, MAX_COMMENT_CHARS), author: name || "Someone", color: isColor(color) ? color : NO_COLOR };
 }
 
 /** A note from elsewhere, read the way a file's notes are. Undefined when it is not one this version can show. */
@@ -194,7 +323,7 @@ export function readNote(raw: unknown): Note | undefined {
     if (text === undefined || text.length > MAX_ADDON_NOTE_CHARS) return undefined;
     const page = { url: "https://example.invalid/", exportedAt: "1970-01-01T00:00:00.000Z" };
     const [note] = parseNotes({ format: NOTES_FORMAT, version: NOTES_VERSION, page, notes: [JSON.parse(text)] }).notes;
-    if (!note || !drawable(note)) return undefined;
+    if (!note || !drawable(note.shapes)) return undefined;
     const { status: _status, ...rest } = note;
     return rest;
   } catch {
@@ -205,6 +334,9 @@ export function readNote(raw: unknown): Note | undefined {
 /** For an add-on, which may change what it gets. (As JSON, which is how notes are saved: a site may have put more on them.) */
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** The add-ons hear of what is typed this often (ms) at most. */
+const DRAFT_MS = 100;
+
 /** Changes go in for this long without a break. */
 const MAX_TURN_MS = 30;
 
@@ -212,6 +344,8 @@ interface Entry {
   name: string;
   notes: ((change: NotesChange) => void)[];
   paths: (() => void)[];
+  gestures: ((entry: LocalEphemeral) => void)[];
+  drafts: ((draft: DraftComment | null) => void)[];
   menu: readonly AddonMenuItem[];
   button: AddonButton | undefined;
   /** What to undo when it is taken off: its open panel, and what it shows over the page. */
@@ -257,6 +391,29 @@ export function createAddons(deps: AddonsDeps): Addons {
         if (entry !== from) for (const tell of entry.notes) safely(entry.name, () => tell(copy({ put, remove })));
       }
     });
+  }
+
+  // ── What the person is doing at this moment ──
+  function tellAll<T>(listeners: (entry: Entry) => readonly ((value: T) => void)[], value: T): void {
+    inTurn(() => {
+      for (const entry of [...entries.values()]) for (const tell of listeners(entry)) safely(entry.name, () => tell(copy(value)));
+    });
+  }
+  /** What is typed now, `null` when that was ended, and what the add-ons know of it. */
+  let draft: DraftComment | null = null;
+  let toldDraft: DraftComment | null = null;
+  /** The add-ons were told a moment ago. */
+  let resting = false;
+  function tellDraft(): void {
+    if (draft === toldDraft) return;
+    toldDraft = draft;
+    tellAll((entry) => entry.drafts, draft);
+    if (resting) return;
+    resting = true;
+    win.setTimeout(() => {
+      resting = false;
+      tellDraft();
+    }, DRAFT_MS);
   }
 
   // ── Changes go in one after the other, and wait for the pointer to be up ──
@@ -350,7 +507,7 @@ export function createAddons(deps: AddonsDeps): Addons {
         look();
         watchPointer(true);
       }
-      const entry: Entry = { name: addon.name, notes: [], paths: [], menu: [], button: undefined, made: new Set(), off: undefined };
+      const entry: Entry = { name: addon.name, notes: [], paths: [], gestures: [], drafts: [], menu: [], button: undefined, made: new Set(), off: undefined };
       entries.set(entry.name, entry);
       /** After it is taken off, an add-on's late calls (an answer from the network) do nothing. */
       const on = (): boolean => entries.get(entry.name) === entry;
@@ -359,6 +516,25 @@ export function createAddons(deps: AddonsDeps): Addons {
       if (payload !== undefined) {
         fragment = undefined;
         takeFragment(win, `#doodl-${addon.name}=`);
+      }
+      /** What takes away what is shown for each person. (It goes with the add-on.) */
+      const shown = new Map<string, () => void>();
+      function show<T>(peerId: string, what: string, value: T | undefined, set: (key: string, value: T | undefined) => void): void {
+        if (!on()) return;
+        const key = JSON.stringify([entry.name, peerId]);
+        const id = `${what} ${key}`;
+        const away = shown.get(id);
+        if (value === undefined) {
+          if (!away) return;
+          shown.delete(id);
+          entry.made.delete(away);
+          return away();
+        }
+        set(key, value);
+        if (away) return;
+        const undo = (): void => set(key, undefined);
+        shown.set(id, undo);
+        entry.made.add(undo);
       }
       const host: AddonHost = {
         linkPayload: payload,
@@ -420,6 +596,13 @@ export function createAddons(deps: AddonsDeps): Addons {
         },
         notify: (message, kind = "info") => void (on() && deps.notify(message, kind)),
         copy: deps.copy,
+        onEphemeral: (listener) => void entry.gestures.push(listener),
+        setPeerEphemeral: (peerId, given) => show(peerId, "gesture", given === null ? undefined : readPeerEphemeral(given), deps.setPeerEphemeral),
+        getCursorDescriptor: deps.cursor,
+        onDraftComment: (listener) => void entry.drafts.push(listener),
+        setPeerDraftComment: (peerId, given) => show(peerId, "draft", given === null ? undefined : readDraft(given), deps.setPeerDraft),
+        getViewportState: deps.viewport,
+        applySafeDisclosure: (selector, open) => on() && deps.disclose(selector, open),
       };
       const ran = safely(entry.name, () => {
         const off: unknown = addon.setup(host);
@@ -429,6 +612,19 @@ export function createAddons(deps: AddonsDeps): Addons {
       // (What an add-on that failed halfway had set up goes with it, and it can be tried again.)
       if (!ran) drop(entry);
       return () => drop(entry);
+    },
+    get watched() {
+      return [...entries.values()].some(({ gestures }) => gestures.length > 0);
+    },
+    gesture(entry) {
+      tellAll((each) => each.gestures, entry);
+    },
+    typing(noteId, text) {
+      if (![...entries.values()].some(({ drafts }) => drafts.length > 0)) return;
+      if (text === undefined && draft?.noteId !== noteId) return;
+      draft = text === undefined ? null : { noteId, text };
+      // (The first letter and the end are told at once, and what comes in between by the clock.)
+      if (!resting || draft === null) tellDraft();
     },
     changed: () => changed(),
     pathChanged() {

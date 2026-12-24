@@ -1,12 +1,13 @@
 /**
- * Geometry the overlay needs on the core's shapes: keeping marks inside the
- * area they were drawn in, and the box they cover.
+ * Geometry the overlay needs on the marks: keeping them inside the area they were drawn in, and the box they cover.
  *
  * Pure functions over plain shape data (no DOM), so they run in Node.
  */
 
-import { getShapeBounds } from "@n-uf/doodl";
-import type { DrawShape, EllipseShape, FreehandShape, PolygonShape, RectShape } from "@n-uf/doodl";
+import { getBoxBounds, unionBounds } from "@n-uf/doodl";
+import type { Point } from "@n-uf/doodl";
+import { moveMark, schema } from "./marks";
+import type { Mark } from "./marks";
 import type { NoteBox } from "./notes";
 
 /** Below this size (px) a rect or ellipse is a line or a dot, not a mark worth keeping. */
@@ -14,110 +15,65 @@ const MIN_EXTENT = 1;
 
 const clamp = (value: number, max: number): number => Math.min(max, Math.max(0, value));
 
+/** The box of a mark's geometry (turned, if it is), without its stroke. */
+const boxOf = (mark: Mark): NoteBox => getBoxBounds(schema.getDef(mark.type)!.getOBB(mark));
+
 /**
- * Clamp a shape to the canvas's logical size: a note never extends past the
+ * Clamp a mark to the canvas's logical size: a note never extends past the
  * area it was drawn in. Every point is moved inside `[0, width] x [0, height]`.
  *
  * Returns null when nothing usable is left (a rect or ellipse squeezed to a
  * line, a path squeezed to one point), which happens to a mark drawn entirely
- * outside the canvas. Shape types the overlay does not draw pass through
- * unchanged.
+ * outside the canvas. A turned rect or ellipse has no side to cut at the edge: it is
+ * kept whole while any of it is inside.
  */
-export function clampShape(shape: DrawShape, width: number, height: number): DrawShape | null {
-  switch (shape.type) {
-    case "rect": {
-      const rect = shape as RectShape;
-      const x1 = clamp(rect.x, width);
-      const y1 = clamp(rect.y, height);
-      const x2 = clamp(rect.x + rect.width, width);
-      const y2 = clamp(rect.y + rect.height, height);
-      if (x2 - x1 < MIN_EXTENT || y2 - y1 < MIN_EXTENT) return null;
-      return { ...rect, x: x1, y: y1, width: x2 - x1, height: y2 - y1 } as RectShape;
-    }
-    case "ellipse": {
-      const ellipse = shape as EllipseShape;
-      const x1 = clamp(ellipse.cx - ellipse.rx, width);
-      const y1 = clamp(ellipse.cy - ellipse.ry, height);
-      const x2 = clamp(ellipse.cx + ellipse.rx, width);
-      const y2 = clamp(ellipse.cy + ellipse.ry, height);
-      if (x2 - x1 < MIN_EXTENT || y2 - y1 < MIN_EXTENT) return null;
-      return {
-        ...ellipse,
-        cx: (x1 + x2) / 2,
-        cy: (y1 + y2) / 2,
-        rx: (x2 - x1) / 2,
-        ry: (y2 - y1) / 2,
-      } as EllipseShape;
-    }
-    case "freehand":
-    case "polygon": {
-      const path = shape as FreehandShape | PolygonShape;
-      const points = path.points.map((p) => ({ x: clamp(p.x, width), y: clamp(p.y, height) }));
-      const first = points[0];
-      if (!first || points.every((p) => p.x === first.x && p.y === first.y)) return null;
-      return { ...path, points } as FreehandShape | PolygonShape;
-    }
-    default:
-      return shape;
+export function clampShape(mark: Mark, width: number, height: number): Mark | null {
+  const inside = ({ x, y }: Point): Point => ({ x: clamp(x, width), y: clamp(y, height) });
+  const same = (points: readonly Point[]): boolean => points.every(({ x, y }) => x === points[0]!.x && y === points[0]!.y);
+  if (mark.type === "freehand") {
+    const points = mark.points.map(inside);
+    return same(points) ? null : { ...mark, points };
   }
+  if (mark.type === "line") {
+    const [start, end] = [inside(mark.start), inside(mark.end)];
+    return same([start, end]) ? null : { ...mark, start, end, ...(mark.control ? { control: inside(mark.control) } : {}) };
+  }
+  const box = boxOf(mark);
+  const [from, to] = [inside(box), inside({ x: box.x + box.width, y: box.y + box.height })];
+  const size = { width: to.x - from.x, height: to.y - from.y };
+  if (size.width < MIN_EXTENT || size.height < MIN_EXTENT) return null;
+  if (mark.rotation || (size.width === box.width && size.height === box.height)) return mark;
+  if (mark.type === "rect") return { ...mark, ...from, ...size };
+  return { ...mark, cx: (from.x + to.x) / 2, cy: (from.y + to.y) / 2, rx: size.width / 2, ry: size.height / 2 };
 }
 
 /**
- * A shape scaled by `scale` and moved by (dx, dy): a note's mark in anchor px put where it is on the screen. The stroke
- * is scaled with it (the layer draws marks through a scaled canvas). Shape types the overlay does not draw pass through.
+ * A mark scaled by `scale` and moved by (dx, dy): a note's mark in anchor px put where it is on the screen. The stroke
+ * is scaled with it (the layer draws marks through a scaled canvas).
  */
-export function placeShape(shape: DrawShape, scale: number, dx: number, dy: number): DrawShape {
-  const at = (x: number, y: number): { x: number; y: number } => ({ x: x * scale + dx, y: y * scale + dy });
-  const style = scale === 1 || shape.style.strokeWidth === undefined ? shape.style : { ...shape.style, strokeWidth: shape.style.strokeWidth * scale };
-  switch (shape.type) {
-    case "rect": {
-      const rect = shape as RectShape;
-      return { ...rect, ...at(rect.x, rect.y), width: rect.width * scale, height: rect.height * scale, style } as RectShape;
-    }
-    case "ellipse": {
-      const ellipse = shape as EllipseShape;
-      const c = at(ellipse.cx, ellipse.cy);
-      return { ...ellipse, cx: c.x, cy: c.y, rx: ellipse.rx * scale, ry: ellipse.ry * scale, style } as EllipseShape;
-    }
-    case "freehand":
-    case "polygon": {
-      const path = shape as FreehandShape | PolygonShape;
-      return { ...path, points: path.points.map((p) => at(p.x, p.y)), style } as FreehandShape | PolygonShape;
-    }
-    default:
-      return shape;
-  }
+export function placeShape(mark: Mark, scale: number, dx: number, dy: number): Mark {
+  if (scale === 1) return moveMark(mark, dx, dy);
+  const { strokeWidth } = mark.style;
+  const scaled = schema.transform(mark, { kind: "scale", origin: { x: 0, y: 0 }, sx: scale, sy: scale });
+  return moveMark(strokeWidth === undefined ? scaled : { ...scaled, style: { ...mark.style, strokeWidth: strokeWidth * scale } }, dx, dy);
 }
 
-/** The box that holds all shapes (their geometry, not their stroke), or null for none. */
-export function shapesBox(shapes: readonly DrawShape[]): NoteBox | null {
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const shape of shapes) {
-    const b = getShapeBounds(shape);
-    left = Math.min(left, b.x);
-    top = Math.min(top, b.y);
-    right = Math.max(right, b.x + b.width);
-    bottom = Math.max(bottom, b.y + b.height);
-  }
-  if (!(left <= right) || !(top <= bottom)) return null;
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
+/** The box that holds all marks (their geometry, not their stroke), or null for none. */
+export const shapesBox = (marks: readonly Mark[]): NoteBox | null => unionBounds(marks.map(boxOf));
 
 /** Half the widest stroke, plus a pixel for anti-aliasing: how far marks reach past their geometry. */
-export function strokePad(shapes: readonly DrawShape[]): number {
+export function strokePad(marks: readonly Mark[]): number {
   let widest = 0;
-  for (const shape of shapes) widest = Math.max(widest, shape.style.strokeWidth ?? 2);
+  for (const mark of marks) widest = Math.max(widest, mark.style.strokeWidth ?? 2);
   return Math.ceil(widest / 2) + 2;
 }
 
-/** The box the marks are drawn in, in anchor px: their geometry with room for the stroke. Undefined for no marks. */
-export function marksExtent(shapes: readonly DrawShape[]): NoteBox | undefined {
-  const box = shapesBox(shapes);
+/** The box the marks are drawn in, in anchor px: their geometry with room for the stroke (and for the heads of an arrow). Undefined for no marks. */
+export function marksExtent(marks: readonly Mark[]): NoteBox | undefined {
+  const heads = marks.filter((mark) => mark.type === "line").map((mark) => schema.bounds(mark));
+  const box = unionBounds([...marks.map(boxOf), ...heads]);
   if (!box) return undefined;
-  const pad = strokePad(shapes);
+  const pad = strokePad(marks);
   return { x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 };
 }
 

@@ -22,7 +22,8 @@ describe("size budgets (gzip, minified)", () => {
   // an open note with in-place edit and Delete with Undo, the Notes list, shortcut hints) took it to about 28.5 kB, and
   // the owner then set the allowance to 100 kB for the package and for doodl-notes.js: the tight budgets are for the core,
   // which production apps carry; doodl-notes is a development tool. (The `./react` production wrapper keeps 0.3 kB:
-  // that is what production apps carry.)
+  // that is what production apps carry.) With version 2 of the core doodl-notes.js went from 99.9 kB to under 90, with more
+  // in it, and 90 kB is its budget now.
   it("keeps the package code without the core within 100 kB", async () => {
     expect(script.BUDGETS.packageWithoutCore).toBe(100_000);
     const sizes = await script.measure();
@@ -31,10 +32,10 @@ describe("size budgets (gzip, minified)", () => {
     expect(sizes.format.gzip).toBeLessThan(sizes.lib.gzip);
   }, 120_000);
 
-  it("keeps doodl-notes.js with the core within 100 kB", async () => {
-    expect(script.BUDGETS.embedWithCore).toBe(100_000);
+  it("keeps doodl-notes.js with the core within 90 kB", async () => {
+    expect(script.BUDGETS.embedWithCore).toBe(90_000);
     const sizes = await script.measure();
-    expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(100_000);
+    expect(sizes.embed.gzip, `doodl-notes.js: ${sizes.embed.gzip} bytes gzip`).toBeLessThanOrEqual(90_000);
     // (Measured as it ships: a site copies the file, so its first lines say whose it is.)
     expect(sizes.embed.code.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
   }, 120_000);
@@ -44,15 +45,28 @@ describe("size budgets (gzip, minified)", () => {
     expect(signed.map((each) => Object.keys(each.entry as object))).toEqual([["doodl-notes-anywhere"], ["doodl-notes"]]);
   });
 
-  // The names of the private members are shortened in the one file that has everything that uses them, and in no other.
-  it("shortens private names in doodl-notes.js alone", () => {
-    const shortened = (config as Options[]).filter((each) => {
+  // (What is in a file by name is what the source calls it: a page, an add-on or a debugger can rely on it.)
+  it("renames no property in any file", () => {
+    const renaming = (config as Options[]).filter((each) => {
       const options: { mangleProps?: RegExp } = {};
       each.esbuildOptions?.(options, { format: "iife" });
       return options.mangleProps !== undefined;
     });
-    expect(shortened.map((each) => each.entry)).toEqual([{ "doodl-notes": "src/doodl-notes.ts" }]);
+    expect(renaming).toEqual([]);
   });
+
+  it("has no byte of the core's parts that the notes do not use in doodl-notes.js", async () => {
+    const { embed } = (await script.measure()) as { embed: { files: { file: string; bytes: number }[] } };
+    const files = embed.files.map(({ file }) => file);
+    // The list tells the files of the core apart, or the check below would pass on anything.
+    expect(files).toEqual(expect.arrayContaining(["view/mount-view.ts", "view/select-tool.ts", "shapes/rect.ts", "shapes/line.ts", "text-layer/extract.ts", "notes/overlay.ts"]));
+    for (const file of ["shapes/polygon.ts", "shapes/text.ts", "shapes/text-markup.ts", "shapes/organic-marker.ts", "history/create-history.ts", "keyboard/bind-keyboard.ts", "effects/effects-plugin.ts", "text-layer/search.ts", "text-layer/bind.ts", "state/parse.ts", "export/to-svg.ts"]) {
+      expect(script.UNUSED_CORE.test(file), file).toBe(true);
+    }
+    expect(files.filter((file) => script.UNUSED_CORE.test(file))).toEqual([]);
+    // The names of what is there prove the point from the other side: what only those parts say is nowhere in the file.
+    expect(files.filter((file) => /polygon|text-markup|organic|history\/|keyboard|effects|search|bind/.test(file))).toEqual([]);
+  }, 120_000);
 
   // A production build of an app that uses `<DoodlNotes />` keeps only the wrapper: the `import()` of the overlay is
   // dead code behind `process.env.NODE_ENV`, so no overlay code (and no chunk for it) is left.
@@ -75,11 +89,12 @@ describe("the core is imported by name only", () => {
     expect(script.coreNamespaceImports(`const m = await import("${core}");`)).toHaveLength(1);
     expect(script.coreNamespaceImports(`const m = require('${core}');`)).toHaveLength(1);
     expect(script.coreNamespaceImports(`import ${star} as core\n  from "${core}";`)).toHaveLength(1);
+    expect(script.coreNamespaceImports(`import ${star} as shapes from "${core}/shapes";`)).toHaveLength(1);
   });
 
   it("leaves named imports, type imports and other packages alone", () => {
-    expect(script.coreNamespaceImports(`import { renderShapes } from "${core}";`)).toEqual([]);
-    expect(script.coreNamespaceImports(`import type { DrawShape } from "${core}";`)).toEqual([]);
+    expect(script.coreNamespaceImports(`import { mountView } from "${core}";`)).toEqual([]);
+    expect(script.coreNamespaceImports(`import type { BaseShape } from "${core}";`)).toEqual([]);
     expect(script.coreNamespaceImports(`import ${star} as ns from "${core}-react";`)).toEqual([]);
   });
 
@@ -103,6 +118,9 @@ describe("the core is reached by its package name only", () => {
 
   it("leaves the package name, other packages and paths inside the package alone", () => {
     expect(script.strayCoreImports(`import { x } from "${core}";`, inPackage)).toEqual([]);
+    // (A public subpath is a part of the name.)
+    expect(script.strayCoreImports(`import { x } from "${core}/shapes";`, inPackage)).toEqual([]);
+    expect(script.strayCoreImports(`import { x } from "${core}/shapes/rect";`, inPackage)).toHaveLength(1);
     expect(script.strayCoreImports(`import type { Shape } from "${core}";`, inPackage)).toEqual([]);
     expect(script.strayCoreImports(`import { x } from "${core}-react";`, inPackage)).toEqual([]);
     expect(script.strayCoreImports(`import { x } from "./notes";`, inPackage)).toEqual([]);
@@ -126,7 +144,7 @@ describe("the core is reached by its package name only", () => {
   it("has none in the package source, and the built package code and /format entry import only what they may", async () => {
     expect(await script.findStrayCoreImports()).toEqual([]);
     const sizes = await script.measure();
-    expect(script.strayBundleImports(sizes.lib.code, [core])).toEqual([]);
+    expect(script.strayBundleImports(sizes.lib.code, [core, `${core}/shapes`, `${core}/text-layer`])).toEqual([]);
     expect(script.strayBundleImports(sizes.format.code, [])).toEqual([]);
     // The React entry (as a production build leaves it) imports react, and nothing else: no core, no deep path.
     expect(script.strayBundleImports(sizes.react.code, ["react"])).toEqual([]);

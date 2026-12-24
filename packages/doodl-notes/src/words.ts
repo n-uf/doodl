@@ -1,13 +1,14 @@
 /**
- * The words under a note's marks, read with the core's `extractShapeText`.
+ * The words under a note's marks, read with the core's `extractTextInShape`.
  *
- * The core reads every text node under the text layer, including the text of a
- * `contenteditable` region and anything a person typed there. A note must
- * never carry that, so the layer is refused when it holds user input.
+ * A note must never carry what a person typed, so there are two guards: a layer
+ * that holds user input is refused, and the core is told to pass over the text of
+ * fields and editable regions (`skipEditable`) in the ones that are read.
  */
 
-import { extractShapeText } from "@n-uf/doodl";
-import type { DrawShape } from "@n-uf/doodl";
+import { createTextLayerIndex, extractTextInShape } from "@n-uf/doodl/text-layer";
+import { schema } from "./marks";
+import type { Mark } from "./marks";
 import { isEditableRegion, isFormControl } from "./text-flow";
 
 /** What a person types into: form controls and editable regions. */
@@ -23,13 +24,14 @@ export function holdsUserInput(element: Element): boolean {
  * nearest non-inline ancestor), never the whole page, and never a layer that
  * holds user input: then nothing is read and the result is `undefined`.
  *
- * The offset is the text layer's top-left in canvas coordinates:
- * `layerRect - canvasRect`, read now. (The other sign returns nothing, silently.)
+ * The offset is where the canvas's top-left (the origin of the marks) is in the
+ * text layer: `canvasRect - layerRect`, read now. (The other sign, which version 1
+ * of the core wanted, returns nothing, silently.)
  */
 export function wordsUnder(
   doc: Document,
   anchor: Element,
-  shapes: readonly DrawShape[],
+  shapes: readonly Mark[],
   canvas: HTMLCanvasElement,
 ): string | undefined {
   const win = doc.defaultView as Window & typeof globalThis;
@@ -44,10 +46,11 @@ export function wordsUnder(
   if (holdsUserInput(layer)) return undefined;
   const layerRect = layer.getBoundingClientRect();
   const canvasRect = canvas.getBoundingClientRect();
-  const offset = { x: layerRect.left - canvasRect.left, y: layerRect.top - canvasRect.top };
+  const offset = { x: canvasRect.left - layerRect.left, y: canvasRect.top - layerRect.top };
+  const index = createTextLayerIndex(layer, { offset, skipEditable: true });
   const parts: string[] = [];
   for (const shape of shapes) {
-    const words = extractShapeText(shape, { textLayer: layer, scale: 1, offset }).content.trim();
+    const words = extractTextInShape(index, shape, schema).trim();
     if (words && !parts.includes(words)) parts.push(words);
   }
   return parts.length > 0 ? parts.join(" ") : undefined;

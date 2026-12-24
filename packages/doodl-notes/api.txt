@@ -22,8 +22,10 @@ type AddonMenuItem
 type AddonPanel
 type AddonPanelOptions
 type CssSelector
+type DraftComment
 type ImportResult
 type KnownSelector
+type LocalEphemeral
 type MountOptions
 type Note
 type NoteBox
@@ -32,6 +34,7 @@ type NoteKind
 type NoteLabel
 type NotePin
 type NoteSelector
+type NoteShape
 type NoteStatus
 type NoteTarget
 type NoteViewport
@@ -41,10 +44,12 @@ type NotesDocument
 type NotesOverlay
 type NotesPage
 type OverlayState
+type PeerEphemeral
 type PlacementMode
 type TextQuoteSelector
 type UnknownSelector
 type UnsupportedNote
+type ViewportState
 type WriterNote
 
 ## ./format
@@ -66,6 +71,7 @@ type NoteKind
 type NoteLabel
 type NotePin
 type NoteSelector
+type NoteShape
 type NoteStatus
 type NoteTarget
 type NoteViewport

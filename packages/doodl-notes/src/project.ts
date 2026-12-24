@@ -55,6 +55,35 @@ export function viewportToAnchor(point: Point, anchor: AnchorRect, scale: number
   return { x: (point.x - anchor.x) / scale, y: (point.y - anchor.y) / scale };
 }
 
+interface Box extends AnchorRect {
+  height: number;
+}
+
+/** Where a length `at` along a side that was `was` long is now that the side is `now` long: in proportion inside, and as far outside as it was. */
+const alongWidth = (at: number, was: number, now: number): number => (was > 0 && at > 0 ? (at < was ? (at * now) / was : now + at - was) : at);
+
+/** The same for a height. A block grows and shrinks between its edges (text that wraps, a section that opens), so what is near an edge stays by it. */
+const alongHeight = (at: number, was: number, now: number): number => (at <= was / 2 ? Math.min(at, now) : at > was ? now + at - was : Math.max(0, now - (was - at)));
+
+/**
+ * The box of a drawing that reaches over several blocks, now: its top left corner keeps to the first block, and its bottom
+ * right corner to the last one (`endTarget`), so it grows and shrinks with what opens and closes between them.
+ *
+ * `marks` is the box of the shapes in px of the first block. `start` and `end` are the two blocks, as recorded (in one space)
+ * and as they are now (in another). `closed`: what is given for the last block is what is left of the section it is in, so the
+ * corner is at its lower edge. The result is in px of the first block as it is now. Undefined: the corners have changed
+ * sides (the blocks are in another order now), so there is no such box.
+ */
+export function spanBox(marks: Box, start: { was: Box; now: Box }, end: { was: Box; now: Box; closed?: boolean }): Box | undefined {
+  const left = alongWidth(marks.x, start.was.width, start.now.width);
+  const top = alongHeight(marks.y, start.was.height, start.now.height);
+  const inEnd = { x: start.was.x + marks.x + marks.width - end.was.x, y: start.was.y + marks.y + marks.height - end.was.y };
+  const right = end.now.x + alongWidth(inEnd.x, end.was.width, end.now.width) - start.now.x;
+  const bottom = end.now.y + (end.closed ? end.now.height : alongHeight(inEnd.y, end.was.height, end.now.height)) - start.now.y;
+  const [width, height] = [right - left, bottom - top];
+  return width >= 1 && height >= 1 ? { x: left, y: top, width, height } : undefined;
+}
+
 /**
  * True when the viewport now falls on the other side of the breakpoint
  * (640 px) from the one the note was drawn in, so the note should carry a

@@ -12,9 +12,8 @@ import type { Note, NoteTarget, PlacementMode } from "./notes";
  * A note's target as `resolveTargets` wants it. A `fixed` note records its anchor's box in viewport px, and resolving
  * compares document px (the distance of a quote to the box): the box is moved by the page's scroll, here, now.
  */
-export function resolvable(note: Note, win: Window): NoteTarget {
-  const { target } = note;
-  return note.mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + win.scrollX, y: target.box.y + win.scrollY } } : target;
+export function resolvable({ mode, target }: Pick<Note, "mode" | "target">, win: Window): NoteTarget {
+  return mode === "fixed" ? { ...target, box: { ...target.box, x: target.box.x + win.scrollX, y: target.box.y + win.scrollY } } : target;
 }
 
 const SCROLLS = /auto|scroll/;
