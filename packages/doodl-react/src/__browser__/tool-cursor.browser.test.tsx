@@ -4,7 +4,7 @@
  * in the colour in use: on the canvas, on the text layer for the marker and its eraser, on the overlay of the Text tool.
  */
 
-import { getToolColor, getToolCursor, registerBuiltinShapes, TOOL_CONFIGS, type DrawTool } from "@n-uf/doodl";
+import { createRectShape, getToolColor, getToolCursor,registerBuiltinShapes, TOOL_CONFIGS, type DrawTool } from "@n-uf/doodl";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -109,6 +109,46 @@ describe("the cursor of each tool on <Doodl>", () => {
       await nextFrames();
       expect(cursorAt(200, 150), tool).toBe(cursor);
     }
+  });
+
+  it("a value the browser refuses leaves none of doodl's standing: not a handle's, not the last tool's", async () => {
+    const refused = "url(x.png) crosshair crosshair";
+    expect(asRead(refused)).toBe("");
+    await mount({ withTextLayer: true, cursors: { rect: refused, "text-unhighlight": refused } });
+    const { doodl, setTool } = doodlRef.current!;
+    doodl!.setShapes([{ ...createRectShape(100, 100, 80, 60, STYLE), id: "a" }]);
+    doodl!.select(["a"]);
+    setTool("rect");
+    const hover = (x: number, y: number): string => {
+      const canvas = doodlRef.current!.canvas!;
+      canvas.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+      return getComputedStyle(canvas).cursor;
+    };
+    expect(hover(180, 160)).toBe("nwse-resize");
+    expect(hover(300, 250)).toBe("auto");
+    for (const tool of ["text-highlight", "text-unhighlight"] as const) {
+      doodl!.setTool(tool);
+      await nextFrames();
+    }
+    expect(doodlRef.current!.textLayer!.style.cursor).toBe("");
+  });
+
+  it("a colour with a quote in it: the browser still reads the cursor, and shows its image", async () => {
+    await mount({ initialTool: "rect", initialStyle: { ...STYLE, stroke: `red'/><path d='M0 0h32v32H0z' fill='red` } });
+    const cursor = cursorAt(200, 150);
+    expect(cursor).toBe(asRead(getToolCursor("rect")));
+    const image = new Image();
+    image.src = /^url\("(.*)"\)/.exec(cursor)![1]!;
+    await image.decode();
+    expect(image.width).toBe(32);
+  });
+
+  it("switched to read-only shows no tool's cursor", async () => {
+    await mount({ initialTool: "rect" });
+    await mount({ initialTool: "rect", readOnly: true });
+    expect(cursorAt(200, 150)).toBe("auto");
+    await mount({ initialTool: "rect", readOnly: false });
+    expect(cursorAt(200, 150)).toBe(own("select"));
   });
 
   it("a cursor of the page around the canvas stays under Select, until a tool is chosen", async () => {
