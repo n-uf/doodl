@@ -1179,6 +1179,8 @@ export class PageView {
   private _setCursor(cursor: string): void {
     // A tool change writes over the host's: that one is what `destroy` gives back
     if (this.canvas.style.cursor !== this._shownCursor) this._hostCursor = this.canvas.style.cursor;
+    // Cleared first: a value the browser refuses (a host's own) would leave the last one standing
+    this.canvas.style.cursor = "";
     this.canvas.style.cursor = this._cursor = cursor;
     this._shownCursor = this.canvas.style.cursor;
   }
