@@ -387,8 +387,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   const measure = (): void => {
     if (bar.offsetWidth) [size.width, size.height] = [bar.offsetWidth, bar.offsetHeight];
   };
+  /** The same form at the same place, to a pixel. */
+  const samePlace = (a: DockSpot, b: DockSpot): boolean => a.up === b.up && a.corner === b.corner && Math.abs(a.dx - b.dx) < 1 && Math.abs(a.dy - b.dy) < 1;
   // (A place the person chose has no `mid`: a bar put in the bottom corner of a side start is not the start place.)
-  const isHome = (s: DockSpot): boolean => s.up === home.up && s.mid === home.mid && s.corner === home.corner && s.dx === home.dx && s.dy === home.dy;
+  const isHome = (s: DockSpot): boolean => s.mid === home.mid && samePlace(s, home);
   /** The bar stands up now (the person's choice, and it fits the window as it is now: see `standsUp`). */
   let upright = false;
   /**
@@ -567,6 +569,8 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
   let started: DockSpot = spot;
   let origin: DOMRect;
+  /** Where the bar is drawn as a drag starts, and in which form. */
+  let was: DockSpot;
   /** Where the pointer holds the bar (from its top-left): a bar that turns mid-drag is picked up by its grip. */
   let held: { x: number; y: number } | undefined;
   /** Stand the bar up (`want`) or lay it flat while it is dragged. True when its form changed (it may not, when the window has no room to stand it up: the person's choice is kept). */
@@ -588,6 +592,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       grown();
       started = spot;
       origin = bar.getBoundingClientRect();
+      was = { ...spotAt(origin.left, origin.top), up: upright || undefined };
       held = undefined;
     },
     move(dx, dy, pointer) {
@@ -641,7 +646,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       const snapX = upright ? near(spot.dx) : near(spot.dx) && near(spot.dy);
       const snapY = upright ? near(spot.dy) : snapX;
       const dropped = bar.getBoundingClientRect();
-      settle(dropped, kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy }));
+      // It is put down as it is drawn: a bar that lies for want of room is not stored as one that stands.
+      const next = kept({ ...spot, dx: snapX ? MARGIN : spot.dx, dy: snapY ? MARGIN : spot.dy, up: upright || undefined });
+      // A drop that leaves it where it was (a nudge that snaps back) leaves its place as it was: the start stays the start.
+      settle(dropped, samePlace(next, was) ? started : next);
     },
     cancel() {
       spot = started;

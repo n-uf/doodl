@@ -324,6 +324,32 @@ for (const side of ["left", "right"] as const) {
       expect(errors).toEqual([]);
     });
 
+    it("stores no standing for a bar moved while it lies for want of room, and a nudge that snaps back is the start", async () => {
+      for (const [width, height] of [[420, 760], [1100, 300]] as const) {
+        const { page, errors } = await open({ position: side, width, height });
+        // By its grip, a little and back into the corner: nothing is stored.
+        const grip = await read(page, ".dock .grip");
+        await dragGrip(page, { x: grip.x + grip.width / 2 + 6, y: grip.y + grip.height / 2 - 6 });
+        expect(await stored(page), "a nudge").toBeUndefined();
+        await inTheCorner(page, side);
+        // Away from the corner, within reach of a side edge: the person's place, flat.
+        await dragGrip(page, { x: side === "left" ? 90 : width - 90, y: 100 });
+        expect(await stored(page), "moved").toBeDefined();
+        expect(await stored(page)).not.toHaveProperty("up");
+        await resize(page, 1100, 760);
+        expect(await read(page)).toMatchObject({ up: false });
+        expect(errors).toEqual([]);
+      }
+      // A standing bar nudged sideways snaps back: still the start, centred again with the window.
+      const { page, errors } = await open({ position: side });
+      const grip = await read(page, ".dock .grip");
+      await dragGrip(page, { x: grip.x + grip.width / 2 + (side === "left" ? 8 : -8), y: grip.y + grip.height / 2 });
+      expect(await stored(page)).toBeUndefined();
+      await resize(page, 1100, 900);
+      await inTheMiddle(page, side);
+      expect(errors).toEqual([]);
+    });
+
     it("lies down for the adding bar alone when only that one does not fit the height", async () => {
       const { page, errors } = await open({ position: side, height: 440 });
       await inTheMiddle(page, side);
