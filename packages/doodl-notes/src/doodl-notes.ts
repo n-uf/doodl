@@ -1,7 +1,7 @@
 /**
  * The entry of `doodl-notes.js`, the script-tag build:
  *
- *   <script src="https://cdn.example/doodl-notes.js"data-key="Alt+Shift+D" data-theme="auto"></script>
+ *   <script src="https://cdn.example/doodl-notes.js" data-key="Alt+Shift+D" data-theme="auto"></script>
  *
  * It mounts the overlay when the script runs and leaves the handle on
  * `window.doodlNotes`. Data attributes:
