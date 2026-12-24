@@ -41,9 +41,10 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   clears the choice, so the notes follow it again; a system that changes by the time of day never changes a choice).
   It changes only doodl's bar, boxes, list, menu and tips: never the page, the marks'
   colours or the outline of a note's text, which follow the page.
-- `data-position`: the corner the dock starts in: `bottom-right` (default), `bottom-left`, `top-right` or `top-left`
-  (`position` in `mount()` and on `<DoodlNotes />`). It is only the default: where a person drops the dock is
-  remembered per site and wins over it.
+- `data-position`: where the dock starts (`position` in `mount()` and on `<DoodlNotes />`): a corner, `bottom-right`
+  (default), `bottom-left`, `top-right` or `top-left`, or `left` or `right`, where it stands upright at that side edge in
+  the middle of the window's height (see "A side start" below). Any other value is `bottom-right`. It is only the
+  default: where a person drops the dock is remembered per site and wins over it.
 
 `doodl-notes.js` ships in the package as `dist/doodl-notes.js` (and as `@n-uf/doodl-notes/doodl-notes.js`). One overlay at most is
 mounted on a page: including the script twice, or the script and the library, leaves the first one (and the first
@@ -289,7 +290,7 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   16 px margin on **both** sides) it snaps to the corner; dropped anywhere else it stays where it was dropped, kept as
   the nearest corner plus an offset, so a resize keeps its place. It is remembered per site, in the overlay's settings
   key (`doodl-notes:settings`), and double-clicking the grip (or Home or Enter on it) puts it back to the default
-  (`data-position`, bottom right unless set). The overlay reads left to right on a right-to-left page too; the menu, the list,
+  (`data-position`, the bottom right corner unless set). The overlay reads left to right on a right-to-left page too; the menu, the list,
   the import panel, the hint and the messages are anchored to the dock in whatever corner it is in, and open away from
   the screen's edge. With reduced motion the snap has no animation.
 - **The dock stands up at a side edge.** Dragged to the left or right edge of the window (the pointer within 70 px of
@@ -309,7 +310,8 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   about 380) lies flat, and stands again when there is room (the person's choice is kept, so each bar checks its own
   fit: at 500 px high the idle bar can stand while the adding one lies flat). The turn is remembered per site with the
   place, as `up: true` in the `dock` setting; a place stored without it (before the bar could stand) reads flat.
-  Double-clicking the grip, or Home or Enter on it, puts the bar back flat in its default corner. The arrow keys on the
+  Double-clicking the grip, or Home or Enter on it, puts the bar back at its start: flat in the default corner, or
+  standing at the default side. The arrow keys on the
   grip follow the same rule (a step that takes the bar to a side edge stands it up; one that ends beyond 200 px from it
   lays it flat); dropped near a margin a standing bar is pulled to 16 px from the edge and from its end, per axis,
   and the arrow keys never snap. The toolbar's `aria-orientation` is `vertical` while it stands. With reduced motion
@@ -320,6 +322,13 @@ is added, the mark stays selected); **Delete** or **Backspace** deletes the note
   The column of panels is never taller than the room the bar leaves (flat: the window less the bar and the margins;
   standing: the window less the margins): in a low window (320 px and up) the menu scrolls, its first row stays
   reachable, and a row focused with the arrow keys, Home or End scrolls into view.
+- **A side start.** With `data-position` (or `position`) `left` or `right` the dock stands at that edge from the first
+  frame, 16 px from it, in the middle of the window's height, and every rule of a standing bar above applies. It stays in
+  the middle when the window's height changes, when the adding bar takes the idle one's place and when an add-on puts a
+  button in it, and so does its minimized strip. In a window with no room for it to stand (under 460 px wide, or lower
+  than the bar) it lies flat in the bottom corner of that side, and it stands again when there is room. Nothing of this
+  is stored. Once the person moves the dock, their place wins; double-clicking the grip, or Home or Enter on it, brings it
+  back to the middle of the side.
 - **The comment box, an open note's card, the list and the import panel** move by their header (the card and the
   comment box by their frame too). Nothing of it is stored: a box that opens beside its mark or pin keeps the move
   for as long as it is open, and the list and the import panel are placed again from the dock when they open.
@@ -546,7 +555,7 @@ The notes JSON is attached under it.
 
 - Options: `toggleKey` (a key such as `"Ctrl+."`, or `false` for none), `keys` (`false` turns every shortcut off:
   no key listener on the window or the document), `launcher` (`false` hides the dock when no notes are being added),
-  `position` (the dock's default corner), `theme`, `onChange` (called after each change of the notes, and at each pause in
+  `position` (where the dock starts: a corner, or `"left"` or `"right"`; see `data-position` above), `theme`, `onChange` (called after each change of the notes, and at each pause in
   the typing of a comment: a moment after the last key).
 - Handle: `toggle()` (starts an adding session, or ends it), `startDrawing()`, `startHighlighting()` (the Highlight tool;
   the session goes on after each note until `stopDrawing()`, Done or Escape), `stopDrawing()`, `adding` (true while a
