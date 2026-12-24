@@ -365,7 +365,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   let lastColor: string | undefined;
   /** The bar is growing or shrinking (its size is the animation's until it ends). */
   let running: Animation | undefined;
-  /** The first frame has been laid out (the bar's observer says so). */
+  /**
+   * A frame has been laid out with the bar styled (the bar's observer says so). Its own `position` tells: WebKit applies
+   * the shadow root's constructed style sheet a frame late, and until then the bar is a block of the page, as wide as
+   * the page's own styles make it.
+   */
   let framed = false;
   /**
    * Where a side start's standing bar has its top (px). Until the first frame it is the middle for the length the bar
@@ -440,10 +444,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     // up by what is missing while a longer bar does not fit below it.
     const mid = shown.mid && (upright || (folded() && width >= UP_MIN_WIDTH));
     let y = (height - size.height) >> 1;
-    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below. A bar as wide as the window
-    // has no styles yet, as in WebKit's first frame: its length says nothing.)
+    // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
     if (upright) {
-      if (framed && !running && size.width < width) hung ??= y;
+      if (framed && !running) hung ??= y;
       y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
     }
     const dy = mid ? height - y - size.height : shown.dy;
@@ -511,11 +514,11 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   win.addEventListener("resize", recentre, { passive: true });
   // The bar's own size (it has none until it is on the page: a standing bar is measured then; fonts and a wrapped row
   // change it too): what sits by it is put again. (Not while it grows: its size is then the animation's.) The first call
-  // comes with the first frame.
+  // comes with the first frame, and one more when styles that are late change the size.
   const Observer = (win as Window & typeof globalThis).ResizeObserver;
   const sized = Observer
     ? new Observer(() => {
-        framed = true;
+        framed ||= win.getComputedStyle(bar).position === "fixed";
         if (!running) reclamp();
       })
     : undefined;
