@@ -110,7 +110,7 @@ const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;max-width:no
 .dock.up .grip svg{transform:rotate(90deg)}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
 .dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
-.dock.up .done{width:36px;padding:0;font-size:12px}
+.dock.up .done{width:36px;padding:0;font-size:12px;overflow:hidden}
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
