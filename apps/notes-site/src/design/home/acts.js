@@ -64,7 +64,7 @@
      `PLAN`: the way to a scene, the time before its steps, its steps, or how long it stands. What plays tells where it is (`mark`); the time runs on evenly and
      makes up what that differs, never slower than three fifths of its pace. By itself the page goes on from scene to scene (`auto`) until the visitor takes over;
      from then on the scroll leads, and the time follows it both ways. ---------- */
-  const GO = 1.9, PLAN = [{ go: 0, pre: 0.6, steps: [4, 3.9, 4.6, 2.2, 1.1] }, { go: GO, pre: 4.6 }, { go: GO, pre: 4.8 }, { go: 1.5, pre: 4.6 }, { go: GO, pre: 0.2, steps: [1.7, 2.9, 1.8] }, { go: GO, pre: 1, steps: [2.7, 1.7, 2.6, 7.2] }, { go: GO, pre: 0.1, steps: [2.9, 1.65, 3.15, 2] }];
+  const GO = 1.9, PLAN = [{ go: 0, pre: 0.6, steps: matchMedia("(hover:hover) and (pointer:fine)").matches ? [4, 3.9, 4.6, 2.2, 1.1] : [2, 2, 2, 1.2, 1.2] }, { go: GO, pre: 4.6 }, { go: GO, pre: 4.8 }, { go: 1.5, pre: 4.6 }, { go: GO, pre: 0.2, steps: [1.7, 2.9, 1.8] }, { go: GO, pre: 1, steps: [2.7, 1.7, 2.6, 7.2] }, { go: GO, pre: 0.1, steps: [2.9, 1.65, 3.15, 2] }];
   const sum = (l = []) => l.reduce((p, q) => p + q, 0), AT = []; { let t = 0; for (const p of PLAN) { AT.push((t += p.go)); t += p.pre + sum(p.steps); } AT.push(t); } // when each scene stands, and the end
   const ALL = AT.at(-1), stay = (n) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps), offset = (n, i) => AT[n] + PLAN[n].pre + sum(PLAN[n].steps?.slice(0, i));
   let now = 0, ref = 0, cap = 0, auto = false, off = 0, vel = 0, fly = 0, then = 0, there = -1, playing = -1, px = 0, told2 = 0, seg, passed = -1, rail = [], still = 0, going;
@@ -130,7 +130,7 @@
   };
   /** From what plays: step `i` of scene `n` begins, or (`i` as many as there are) they are over. */
   wall.phase = (n, i, quiet) => {
-    const N = PLAN[n].steps.length, here = there === n || (Math.abs(x - n) < 0.01 && !held?.on); if (i < 0 || i >= N) { over[n] = i >= N ? 1 : 0; const was = playing === n; playing = -1; still = 0; trail(); if (here && was && over[n] && !quiet) { mark(stay(n), n < LAST ? stay(n) + 0.6 : ALL); if (n === LAST) { auto = false; jump(ALL); } } else if (here) ref = cap = now; signs(); return wake(); }
+    const N = PLAN[n].steps.length, here = there === n || (Math.abs(x - n) < 0.01 && !held?.on); if (i < 0 || i >= N) { const was = playing === n; over[n] = i >= N && (!quiet || was) ? 1 : 0; /* (what has not played yet is not over) */ playing = -1; still = 0; trail(); if (here && was && over[n] && !quiet) { mark(stay(n), n < LAST ? stay(n) + 0.6 : ALL); if (n === LAST) { auto = false; jump(ALL); } } else if (here) ref = cap = now; signs(); return wake(); }
     over[n] = 0; playing = n; signs(); if (calm || !here) return; there = n; mark(offset(n, i), offset(n, i + 1)); flare(); const kind = TELLS[n][Math.min(i, TELLS[n].length - 1)]; send(kind, { delay: 160 }); trail(kind);
   };
   wall.lift = (strip, me, quiet) => { const n = STAGE[strip]; if (n !== undefined) wall.phase(n, me.i, quiet); };
@@ -294,7 +294,7 @@
     }
     function go() {
       if (!G) plan(); past = scrollY - ask.offsetTop; const s = past / G.S, q = calm ? (s > 0.3 ? 1 : 0) : clamp(s / 0.6, 0, 1); if (q === p) return; p = q; const e = ease(p), on = p > 0, st = box.style, k = 1 + (G.k - 1) * e;
-      stage.toggleAttribute("data-ask", on); box.toggleAttribute("data-ask", on); wall.asking = p; wall.aside = 1 - part(p, 0, 0.4); const lim = $("limits"); if (!lim.classList.contains("flat")) { lim.style.opacity = wall.aside; lim.style.visibility = wall.aside > 0 ? "visible" : "hidden"; }
+      stage.toggleAttribute("data-ask", on); box.toggleAttribute("data-ask", on); wall.asking = p; wall.aside = 1 - part(p, 0, 0.4); const lim = $("limits"); if (wall.stage.x >= 6 && !lim.classList.contains("flat")) { lim.style.opacity = wall.aside; lim.style.visibility = wall.aside > 0 ? "visible" : "hidden"; }
       for (const [n, v] of [["--cl", G.cl], ["--cr", G.cr], ["--cb", G.cb]]) st.setProperty(n, `${(v * e).toFixed(2)}px`); st.transform = on ? `translate(${(G.x * e - G.cl * e * k).toFixed(2)}px,${((G.from - G.top) * e).toFixed(2)}px) scale(${k.toFixed(5)})` : "";
       stars().forEach((s, i) => { s.style.opacity = G.dim[i] ? 1 - e : ""; }); for (const g of calm ? [signed, heart] : [signed]) g.style.translate = `${(G.near * e).toFixed(2)}px 0`; wish.style.translate = `${(G.star * e).toFixed(2)}px 0`; wish.style.setProperty("--label", (1 + (G.label - 1) * e).toFixed(4));
       stage.style.setProperty("--ask", e.toFixed(3)); stage.style.setProperty("--lit", (1 - e).toFixed(3)); stage.style.setProperty("--veil", `${G.veil.toFixed(1)}px`); ask.style.setProperty("--here", part(p, 0.6, 1).toFixed(3)); ask.style.setProperty("--there", p > 0.6 ? "visible" : "hidden");
