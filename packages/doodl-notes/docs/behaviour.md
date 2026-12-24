@@ -617,8 +617,8 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 
 | What | Size | Budget |
 |---|---|---|
-| The package code, without the drawing engine | 63.3 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
-| `doodl-notes.js`, with the drawing engine | 99.7 kB | 100 kB (same decision) |
+| The package code, without the drawing engine | 63.5 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool) |
+| `doodl-notes.js`, with the drawing engine | 99.9 kB | 100 kB (same decision) |
 | `@n-uf/doodl-notes/format` | 4.7 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
 
