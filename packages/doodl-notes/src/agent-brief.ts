@@ -43,7 +43,7 @@ export function buildAgentBrief(doc: NotesDocument): string {
   for (const note of doc.unsupported ?? []) lines.push(`- ${unsupportedLine(note)}`);
   lines.push("");
   lines.push(
-    "These notes were drawn on the live page by a person reviewing it. Each one is a change to make. " +
+    "These notes were drawn on the page in the browser by a person reviewing it. Each one is a change to make. " +
       "Find the element by its selector first, then by the selected text or nearby text. " +
       "Where the status is lost or moved, the page has changed since the note was made, so check the match before editing.",
   );

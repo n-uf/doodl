@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The first release. doodl-notes puts a small bar on a web page of yours. With it you draw on the live page, write a comment beside each mark, and hand the notes to an AI coding agent or to a colleague. You add it with one script tag; there is no server to run and no account to make.
+The first release. doodl-notes puts a small bar on a web page of yours. With it you draw on the page in the browser, write a comment beside each mark, and hand the notes to an AI coding agent or to a colleague. You add it with one script tag; there is no server to run and no account to make.
 
 - Five tools: Select, Highlight (for text), Box, Oval and Pen, in six colours. Each mark is a note with a comment. Marks can be moved, resized, recoloured and deleted, and every step can be undone.
 - "Copy for agent" copies a Markdown brief: for each note the comment, the element it is on, a CSS selector, the words there, and whether the note was found again. The notes follow as JSON.
