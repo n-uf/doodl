@@ -41,6 +41,7 @@ import {
   getCombinedBounds,
   getHandleCursor,
   getShapeBounds,
+  getToolCursor,
   hitTestHandle,
   isPointInShape,
   transformShape,
@@ -103,14 +104,13 @@ export interface DrawSessionOptions {
 }
 
 /**
- * The cursor of the canvas with the marks shown for editing: the arrow over empty page (with `next`, the drawing tool's),
- * `move` over a mark or inside the frame of the one in hand, the resize cursor of a handle of the selected mark; while a
- * mark is moved it is `grabbing`, and a resize keeps the handle's. (The pins are above the canvas, with the pointer of
- * their own.) The core writes the canvas's cursor too, over a handle or a selected mark, but never over one that was set
- * since its own: this session writes at every pointer move, before the core reads it, so what stands is this one's, and
- * where the core would write it is the same value.
+ * The cursor of the canvas with the marks shown for editing: Select's over empty page (with `next`, the drawing tool's, in
+ * its colour), `move` over a mark or inside the frame of the one in hand, the resize cursor of a handle of the selected
+ * mark; while a mark is moved it is `grabbing`, and a resize keeps the handle's. (The pins are above the canvas, with the
+ * pointer of their own.) The tools' cursors are the core's (`getToolCursor`). The core writes the canvas's cursor too, over
+ * a handle or a selected mark, but never over one that was set since its own: this session writes at every pointer move,
+ * before the core reads it, so what stands is this one's, and where the core would write it is the same value.
  */
-export const CURSOR_EMPTY = "default";
 export const CURSOR_MARK = "move";
 export const CURSOR_MOVING = "grabbing";
 
@@ -194,8 +194,6 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   });
   doodl.setDimensions(width, height);
   const message = options.onMessage;
-  /** The cursor the core gave the canvas for the drawing tool it is on: what the empty page shows with `next`. */
-  let drawCursor = canvas.style.cursor;
   /** What a press off the marks does, see `OffMark`. */
   let offMark: OffMark = "none";
   /** Marks are shown for editing (`show`), until a press off them starts the next mark. */
@@ -367,10 +365,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
   let pendingTool: DrawTool | undefined;
   const useTool = (tool: DrawTool): void => {
     pendingTool = undefined;
-    const was = doodl.getTool();
     doodl.setTool(tool);
-    // (Read only when the tool changed: the canvas may show a cursor of this session's own, a `move` or a handle's.)
-    if (tool !== "select" && tool !== was) drawCursor = canvas.style.cursor;
   };
   /** Show these marks again, the same ones selected (they are what a press or a move started from). */
   const putBack = (marks: DrawShape[]): void => {
@@ -391,13 +386,15 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
     const chosen = picked.length > 0 ? getCombinedBounds(doodl.getAllShapes().filter((shape) => picked.includes(shape.id))) : null;
     return chosen ? hitTestHandle(at, chosen, tolerance) : null;
   };
-  /** The cursor a press at `at` would have: see `CURSOR_*`; with `next` the empty page has the drawing tool's. */
+  /** The cursor a press at `at` would have: see `CURSOR_*`. */
   const cursorAt = (at: { x: number; y: number }): string => {
     const handle = handleAt(at);
     if (handle) return getHandleCursor(handle);
     if (doodl.getAllShapes().some((shape) => isPointInShape(at, shape)) || inFrame(at)) return CURSOR_MARK;
-    return drawingOn() ? drawCursor : CURSOR_EMPTY;
+    return emptyCursor();
   };
+  /** The cursor over empty page: the drawing tool's when a press there draws, else Select's. */
+  const emptyCursor = (): string => (drawingOn() ? getToolCursor(doodl.getTool(), doodl.getStyle().stroke) : getToolCursor("select"));
   /** Is the point inside the frame of the selected marks (their combined box), where the marks in hand are grabbed (see `frameGrab`)? */
   const inFrame = (at: { x: number; y: number }): boolean => {
     if (!editing() || !options.frameGrab?.()) return false;
@@ -530,7 +527,7 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       const hit = doodl.getAllShapes().reverse().find((shape) => isPointInShape(last, shape));
       if (!event.shiftKey && !handle && hit && !doodl.getSelectedIds().includes(hit.id)) doodl.select([hit.id]);
       // A move is `grabbing`; a resize keeps the cursor of its handle.
-      gesture = { before: doodl.getAllShapes(), key: shapesKey(), cursor: handle ? getHandleCursor(handle) : hit ? CURSOR_MOVING : CURSOR_EMPTY, from: last, reach: 0 };
+      gesture = { before: doodl.getAllShapes(), key: shapesKey(), cursor: handle ? getHandleCursor(handle) : hit ? CURSOR_MOVING : emptyCursor(), from: last, reach: 0 };
       win.addEventListener("mousemove", onGestureMove, true);
       setCursor();
       return;
@@ -595,7 +592,10 @@ export function startDrawSession(options: DrawSessionOptions): DrawSession {
       if (gesture) pendingTool = tool;
       else (useTool(tool), setCursor());
     },
-    setColor: (color) => doodl.setStyle({ stroke: color }),
+    setColor(color) {
+      doodl.setStyle({ stroke: color });
+      setCursor();
+    },
     show(shapes, selected = [], notify = true) {
       held.clear();
       shown = true;

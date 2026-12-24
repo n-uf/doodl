@@ -139,10 +139,16 @@ Redo, share and the add-ons' buttons (one that is on, such as a live session, st
    drawing tool it draws (and closes the open note's box), with Select it does nothing (but close the box); the page is
    usable between sessions. With Highlight the page gets the presses, as text is selected on it (a press there closes
    the open note's box too).
-   **The cursor** says what a press would do. With Select: the arrow over empty page (the canvas covers it), `move` over
-   a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`), `grabbing` while a mark is
-   moved (a resize keeps its handle's) and the pointer over a pin. Pen: a small ring (dark, with a white halo, its centre where the ink starts). Box and Oval: the crosshair. Highlight: the page's
-   own cursors (nothing of the overlay is over the page: the text cursor over text).
+   **The cursor** says which tool is on, and what a press would do. Each tool has its own, the drawing engine's
+   (`getToolCursor` of `@n-uf/doodl`), in the colour chosen in the bar. Select: a blue arrow over empty page (the canvas
+   covers it), `move` over a mark, the resize cursor of a handle of the selected mark (`nwse`, `nesw`, `ns`, `ew`),
+   `grabbing` while a mark is moved (a resize keeps its handle's) and the pointer over a pin. Pen: a ring with a pen (the
+   ink starts in the ring). Box and Oval: a cross with the shape. Highlight: a thin text beam with a marker, over the page
+   itself, as nothing of the overlay covers it; the page's links, buttons and fields keep their own cursor, because a click
+   there does what the page says. It is there only while Highlight is on (not with ⌘ held, nor after Done), from one
+   constructed style sheet that is taken off again, so the page's markup is not touched and a Content-Security-Policy has
+   nothing against it. The cursors are `data:` images: where the page's policy allows none (`img-src`), the browser shows its own
+   crosshair or text cursor and names the blocked image in the console.
    **Hold ⌘ (Ctrl off the Mac) to act as Select** with Highlight, Box, Oval or Pen on, and let go to have the tool back (its
    colour too; the tool is not changed or stored, so the next session starts with it, not with Select). The bar shows Select
    while the key is held, and the cursor, handles and pins are Select's; the presses work as they do with the tool picked
@@ -370,8 +376,8 @@ note have their frame and focus ring in the note's colour.
 
 To note a piece of text instead of drawing, pick the Highlight tool in the bar (or press H), select the words on the
 page as you always do, and let go of the mouse: the selection becomes a **highlight note**, and the session goes on
-(Done, or Escape, ends it). Nothing on the page changes while you do it: no cursor, no inline
-style, no cover over the text. A selection that starts or ends in a field or an editable region, or is made while
+(Done, or Escape, ends it). Nothing on the page changes while you do it but the cursor, which is the
+marker's: no inline style, no cover over the text. A selection that starts or ends in a field or an editable region, or is made while
 one has the focus, is never read, and the text of one in the middle of a selection is left out of it.
 
 ### Notes in scrolling panels and on fixed bars
