@@ -71,7 +71,7 @@ const rest = async (page) => {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 };
-const requests = (page) => page.evaluate(() => performance.getEntriesByType("resource").filter((entry) => /room-/.test(entry.name)).length);
+const requests = (page) => page.evaluate(() => performance.getEntriesByType("resource").filter((entry) => /doodl-notes-room-/.test(entry.name)).length);
 
 try {
   // ── Start ──

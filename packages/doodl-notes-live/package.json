@@ -20,13 +20,13 @@
         "default": "./dist/index.mjs"
       }
     },
-    "./live.js": "./dist/live.js"
+    "./doodl-notes-live.js": "./dist/doodl-notes-live.js"
   },
   "files": [
     "dist"
   ],
   "sideEffects": [
-    "./dist/live.js"
+    "./dist/doodl-notes-live.js"
   ],
   "scripts": {
     "build": "rm -rf dist && tsup",

@@ -249,7 +249,7 @@ function newId(win: Window): string {
 
 /**
  * The mounted overlay is kept on the window, under a registered symbol, not in a module variable: a page that
- * loads `embed.js` twice, or `embed.js` and the library from a bundler, has several copies of this module, and
+ * loads `doodl-notes.js` twice, or `doodl-notes.js` and the library from a bundler, has several copies of this module, and
  * they must all see the one overlay (two would autosave over each other).
  */
 const CURRENT = Symbol.for("doodl-notes.current");

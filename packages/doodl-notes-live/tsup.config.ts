@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
-// Two builds side by side (`pnpm build` clears `dist` first): the library, and `live.js` for a script tag. Both are
-// split, so the code that connects is a file of its own that loads when a session starts.
+// Two builds side by side (`pnpm build` clears `dist` first): the library, and `doodl-notes-live.js` for a script tag. Both
+// are split, so the code that connects is a file of its own that loads when a session starts.
 export default defineConfig([
   {
     entry: { index: "src/index.ts" },
@@ -14,7 +14,7 @@ export default defineConfig([
     outExtension: () => ({ js: ".mjs" }),
   },
   {
-    entry: { live: "src/live.ts" },
+    entry: { "doodl-notes-live": "src/doodl-notes-live.ts" },
     format: ["esm"],
     platform: "browser",
     target: "es2022",
@@ -23,6 +23,10 @@ export default defineConfig([
     minify: true,
     splitting: true,
     noExternal: [/.*/],
+    esbuildOptions(options) {
+      // A site copies the chunks next to its other files, so their names say whose they are too.
+      options.chunkNames = "doodl-notes-[name]-[hash]";
+    },
     outExtension: () => ({ js: ".js" }),
   },
 ]);

@@ -19,7 +19,7 @@ draw notes over the live page, and hand them to a coding agent as a Markdown bri
 One script tag, before the page's own scripts (see "Known limits"):
 
 ```html
-<script src="embed.js" data-key="Alt+Shift+D" data-theme="auto"></script>
+<script src="doodl-notes.js" data-key="Alt+Shift+D" data-theme="auto"></script>
 ```
 
 It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes are optional:
@@ -45,7 +45,7 @@ It mounts at once and leaves the handle on `window.doodlNotes`. Both attributes 
   (`position` in `mount()` and on `<DoodlNotes />`). It is only the default: where a person drops the dock is
   remembered per site and wins over it.
 
-`embed.js` ships in the package as `dist/embed.js` (and as `@n-uf/doodl-notes/embed.js`). One overlay at most is
+`doodl-notes.js` ships in the package as `dist/doodl-notes.js` (and as `@n-uf/doodl-notes/doodl-notes.js`). One overlay at most is
 mounted on a page: including the script twice, or the script and the library, leaves the first one (and the first
 `window.doodlNotes`) in place.
 
@@ -78,7 +78,7 @@ quick unmount mount nothing twice, and 100 mount and unmount cycles leave no lis
 **Production builds do not include the overlay.** The `import()` sits behind `process.env.NODE_ENV !== "production"`,
 which every bundler replaces with a constant, so a production build keeps only the wrapper (about 0.2 kB gzip) and no
 overlay code or chunk. `enabled={false}` switches it off in development; nothing switches it on in production. For
-a staging build, use the script tag (`embed.js`) or call `mount()` from the main entry behind your own flag.
+a staging build, use the script tag (`doodl-notes.js`) or call `mount()` from the main entry behind your own flag.
 
 ## Use it
 
@@ -507,7 +507,7 @@ Opening a link:
 - **It is taken off at mount, not before.** A script that ran before the overlay (a router, analytics, session replay,
   an error reporter) has already read the full address, and so has any script of an app whose overlay mounts later:
   with the React entry the overlay loads after the app's own code, so the app has seen the link. To keep the fragment
-  from scripts you control, put `embed.js` first in `<head>`, before every other script. Scripts of third parties that
+  from scripts you control, put `doodl-notes.js` first in `<head>`, before every other script. Scripts of third parties that
   record the address are the reason the warning above says "may record".
 - The notes are shown **read-only** over the page, with a bar that says so and two buttons: "Import to edit" merges
   them through the same path as "Import notes" (by note id: yours are kept), and "Close" drops them. Until then they are
@@ -524,7 +524,7 @@ Opening a link:
   found when they are not on this page).
 
 **Hash-routed apps.** A router that reads `location.hash` before the overlay's script has run sees `#/pricing#doodl=…`
-and can mis-route. Put the `embed.js` tag first in `<head>`, before the router's script (or mount before the router starts): the overlay
+and can mis-route. Put the `doodl-notes.js` tag first in `<head>`, before the router's script (or mount before the router starts): the overlay
 then takes its fragment off first, and the router sees `#/pricing`. A test covers both orders.
 
 ### What the agent gets
@@ -563,7 +563,7 @@ What only some people need is not in this package: it is an add-on, with its own
 what takes it off again.
 
 - `@n-uf/doodl-notes-live`: several people work on one page's notes at the same time.
-- `anywhere.js` (in this package, a file of its own: `<script src="/anywhere.js"></script>` after `embed.js`): a button,
+- `doodl-notes-anywhere.js` (in this package, a file of its own: `<script src="/doodl-notes-anywhere.js"></script>` after `doodl-notes.js`): a button,
   "Use on another site", that says how to run the notes on a page that does not have them. The person copies the script
   and runs it as a snippet in the browser's developer tools; nothing is installed on the other site.
 
@@ -601,14 +601,14 @@ Gzip, minified (`pnpm --filter @n-uf/doodl-notes size`, also run by the tests):
 | What | Size | Budget |
 |---|---|---|
 | The package code, without the drawing engine | 28.5 kB | 100 kB (the owner's decision, 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool; it was 25.2 kB, and the share link and the note UX basics took it to 28.5 kB; the clean-up after the redesign takes it back toward 18 kB) |
-| `embed.js`, with the drawing engine | 57.9 kB | 100 kB (same decision; it was 55 kB) |
+| `doodl-notes.js`, with the drawing engine | 57.9 kB | 100 kB (same decision; it was 55 kB) |
 | `@n-uf/doodl-notes/format` | 4.5 kB | |
 | `@n-uf/doodl-notes/react` in a production build | 0.2 kB | 0.3 kB |
 
 The sizes are computed with pako (a JavaScript port of zlib, level 9) rather than `node:zlib`, so every machine gets
 the same number; Node builds that link different zlibs differ by about 130 bytes on these bundles.
 
-The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `embed.js`.
+The engine (`@n-uf/doodl`) is imported by name only, so what the overlay does not use is left out of `doodl-notes.js`.
 
 ## Try the overlay
 
@@ -703,7 +703,7 @@ covered by tests:
   only ever copied or saved by the person using it.
 - **Hash routers.** The first path is read when the overlay mounts, and later route changes are caught by
   `hashchange` or the 500 ms check (so a change made with `history.pushState` shows up to half a second late). Place
-  the `embed.js` tag before the app's router script, so the overlay is already watching when the router sets the
+  the `doodl-notes.js` tag before the app's router script, so the overlay is already watching when the router sets the
   first route. The same order matters for a share link: a router that reads the fragment before the overlay has taken
   `#doodl=…` off it can mis-route (see "Share by a link").
 
