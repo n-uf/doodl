@@ -197,18 +197,30 @@ describe("CanvasPool", () => {
   });
 
   describe("prune timer", () => {
+    // Made and destroyed under the fake timers, so every timer it starts counts
+    let pool: CanvasPool;
+
     beforeEach(() => {
       vi.useFakeTimers();
+      pool = new CanvasPool({ staleTimeout: 1000, pruneInterval: 500 });
     });
 
     afterEach(() => {
+      pool.destroy();
       vi.useRealTimers();
     });
 
     test("a new pool starts no timer", () => {
-      const idle = new CanvasPool();
       expect(vi.getTimerCount()).toBe(0);
-      idle.destroy();
+    });
+
+    test("the timer stops when a smaller size empties the pool", () => {
+      pool.release(pool.acquire(100, 100));
+      expect(vi.getTimerCount()).toBe(1);
+
+      pool.setMaxSize(0);
+      expect(pool.getStats().total).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     test("the timer runs from the first canvas until the pool is empty", () => {
