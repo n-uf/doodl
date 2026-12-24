@@ -406,6 +406,10 @@ describe("repairState", () => {
   });
 
   it("takes the shapes of a version 1 file where a host put a `pages` of its own beside them", () => {
+    // (a file that names no version is one of version 1, for `parseState` too)
+    const unnamed = { pages: [], shapes: [{ id: "a", type: "polygon", points: [], style: {} }] };
+    expect(repairState(unnamed, schema)).toEqual(parseState(unnamed, schema));
+    expect(repairState(unnamed, schema)).toMatchObject({ sourceVersion: 1, state: { pages: [{ id: "main", shapes: [{ id: "a" }] }] } });
     const { state, sourceVersion } = repairState({ version: 1, pages: ["host"], shapes: [{ id: "a", type: "polygon", points: [], style: {} }] }, schema);
     expect([sourceVersion, state.pages.length, shapesOf(state).length]).toEqual([1, 1, 1]);
   });

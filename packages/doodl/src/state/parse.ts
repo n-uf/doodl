@@ -128,8 +128,9 @@ export const repairState = <TShape extends BaseShape>(
     file = null;
   }
   const { version, shapes, pages: list, metadata } = isRecord(file) ? file : {};
-  // (a version 1 file kept every field a host put beside its own, so there `pages` can be anything)
-  const hasPages = Array.isArray(list) && !(version === 1 && Array.isArray(shapes));
+  // (a version 1 file, also one that names no version, kept every field a host put beside its own, so there `pages`
+  // can be anything)
+  const hasPages = Array.isArray(list) && !((version === undefined || version === 1) && Array.isArray(shapes));
   let raw: readonly RawPage[];
   if (hasPages) {
     const ids = new Set<PageId>();
