@@ -975,6 +975,7 @@ export interface PageView<TShape extends BaseShape = BaseShape> {
   readonly doc: DoodlDocument<TShape>;
   readonly canvas: HTMLCanvasElement;
   readonly pageId: PageId;
+  readonly readOnly: boolean;
   readonly transform: ViewTransform;
   setTransform(transform: Partial<ViewTransform>): void;
   /** The canvas's size in CSS pixels. */
