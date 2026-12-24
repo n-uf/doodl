@@ -8,7 +8,6 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
  * moves the start edge to its inner side. Without JavaScript the box simply scrolls.
  * Returns whether the box is to be a keyboard stop: while there is anything to scroll, and until it loses the focus. True
  * until it is measured, so the server's HTML has the stop.
- * The notes site has the same logic as a plain script (apps/notes-site/src/scripts/scroll-fade.ts): keep the two alike.
  */
 export function useScrollFade(ref: RefObject<HTMLElement | null>): boolean {
   const [scrolls, setScrolls] = useState(true);
