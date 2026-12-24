@@ -114,6 +114,13 @@ export interface UseDoodlOptions
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
   /**
+   * Your own cursors for the tools, the core's `cursors` option: CSS `cursor`
+   * values by tool (`{ rect: "crosshair" }`; a tool left out keeps doodl's), or
+   * `false` for the browser's own. It is read when the instance is created (at
+   * mount), not synced afterwards.
+   */
+  cursors?: DoodlOptions["cursors"];
+  /**
    * `false`: keep no undo history (a host with its own undo), the core's
    * `history` option. It is read when the instance is created (at mount), not
    * synced afterwards: the core has no setter, so a later change does nothing.
@@ -236,6 +243,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
     mergeHighlights,
     minStrokePx,
     selectionAdjustingTools,
+    cursors,
     history,
     onBeforePress,
     performanceConfig,
@@ -359,6 +367,7 @@ export function useDoodl(options: UseDoodlOptions = {}): UseDoodlReturn {
       mergeHighlights,
       minStrokePx,
       selectionAdjustingTools,
+      cursors,
       history,
       // The core takes the hook once: a wrapper that calls the latest function
       // (so a hook set after mount, or a new one each render, works)

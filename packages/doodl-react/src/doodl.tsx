@@ -9,6 +9,8 @@
 
 import {
   getShapeCreationBehavior,
+  getToolColor,
+  getToolCursor,
   getToolTargetShape,
   type Doodl as DoodlInstance,
   type DrawShape,
@@ -149,6 +151,7 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     mergeHighlights,
     minStrokePx,
     selectionAdjustingTools,
+    cursors,
     history,
     onBeforePress,
     performanceConfig,
@@ -206,6 +209,7 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     mergeHighlights,
     minStrokePx,
     selectionAdjustingTools,
+    cursors,
     history,
     onBeforePress,
     performanceConfig,
@@ -248,6 +252,8 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
     updateShape: (id, updates) => doodl?.updateShapes([{ id, updates }]),
     hideShape: (id) => (doodl ? hideShape(doodl, id) : null),
     showShape: (hidden) => (doodl ? showShape(doodl, hidden) : true),
+    // The overlay covers the canvas, so it shows the tool's cursor in its place
+    cursor: getToolCursor("text", getToolColor("text", style, textStyle), cursors),
     // A read-only instance opens no editor, whatever tool it is given
     disabled: readOnly,
   });
@@ -347,7 +353,8 @@ export const Doodl = forwardRef<DoodlRef, DoodlProps>(function Doodl(
             overflow: "auto",
             zIndex: 1,
             userSelect: isTextSelectionMode ? "text" : "none",
-            cursor: isTextSelectionMode ? "text" : "default",
+            // (the core shows the marker's here while its tool is on, and puts this back)
+            cursor: "default",
             ...textLayerStyle,
           }}
         >

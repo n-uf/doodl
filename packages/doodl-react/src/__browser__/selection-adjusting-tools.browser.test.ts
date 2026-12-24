@@ -138,7 +138,7 @@ describe("with the Rect tool active, the shape just drawn can be adjusted", () =
     expect(isWhite([200, 160])).toBe(true);
     expect(await cursorAt([200, 160])).toBe("nwse-resize");
     expect(await cursorAt([130, 110])).toBe("move");
-    expect(await cursorAt([400, 200])).toBe("crosshair");
+    expect(await cursorAt([400, 200])).toMatch(/^url\(.*\) 10 10, crosshair$/); // the tool's own
 
     await mouseDrag([200, 160], [260, 200]);
     expect(rects()).toEqual([[60, 60, 200, 140]]);

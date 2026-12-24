@@ -158,6 +158,11 @@ export interface ImageAnnotationProps {
    * always draws.
    */
   selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  /**
+   * Your own cursors for the tools, as of `PageAnnotationLayer` (the core's
+   * `cursors`): CSS `cursor` values by tool, or `false` for the browser's own.
+   */
+  cursors?: DoodlOptions["cursors"];
   /** The text style for new text, as of `PageAnnotationLayer`. */
   textStyle?: Partial<TextStyle>;
   /** Called when the text style for new text changes. */
@@ -375,6 +380,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   strokeScaling = "image",
   minStrokePx = 1,
   selectionAdjustingTools,
+  cursors,
   textStyle,
   onTextStyleChange,
   onHistoryChange,
@@ -839,6 +845,7 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               controllerRef={layerControllerRef}
               minStrokePx={minStrokePx}
               selectionAdjustingTools={selectionAdjustingTools}
+              cursors={cursors}
               maxDevicePixelRatio={maxRatio}
               // Never pooled: a pooled canvas is sized at the full device ratio
               // first, which a very large canvas may not survive, and whether
