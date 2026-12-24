@@ -1,4 +1,4 @@
-/** How a shape gets on a canvas. An SVG is painted by the same calls, see `svg.ts`. */
+/** How a shape gets on a canvas. An SVG is painted by the same calls, see `export/svg-canvas.ts`. */
 import type { Bounds, OrientedBox, ShapeRenderContext, ShapeShadow, ShapeStyle } from "../../contracts";
 import { isPainted } from "../../kernel/styles";
 

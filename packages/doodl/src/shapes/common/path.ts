@@ -41,7 +41,9 @@ export function pathPoints(trace: Trace, isHull = false): readonly PathPoint[] {
       add(x, y);
     },
     ellipse() {},
-    closePath: () => add(points[0]!.x, points[0]!.y),
+    closePath() {
+      if (points.length) add(points[0]!.x, points[0]!.y);
+    },
   });
   return points;
 }

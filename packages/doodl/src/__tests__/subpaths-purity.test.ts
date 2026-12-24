@@ -56,7 +56,33 @@ const SCENARIO = /* js */ `
     const svg = exporting.toSVG({ doc }, schema);
     const names = [shapes.standardShapes.length, textLayer.textMarkupTool().id];
     doc.destroy();
-    return JSON.stringify({ x, isSame: JSON.stringify(read.state) === saved, kind: old.pages[0].shapes[0].kind, svg, names, listeners: listeners.size });
+
+    // Every built-in shape, by its own definition and in a file.
+    const style = { fill: "#fdd835", stroke: "#1e88e5", strokeWidth: 2 };
+    const all = [
+      shapes.createRect({ id: "r", x: 10, y: 20, width: 60, height: 40, style }),
+      shapes.createEllipse({ id: "e", cx: 40, cy: 40, rx: 30, ry: 20, style }),
+      shapes.createLine({ id: "l", start: { x: 10, y: 20 }, end: { x: 70, y: 60 }, endHead: "arrow", style }),
+      shapes.createFreehand({ id: "f", points: [{ x: 10, y: 20 }, { x: 40, y: 60 }, { x: 70, y: 20 }], pressures: [0.2, 0.9, 0.4], closed: true, style }),
+      shapes.createPolygon({ id: "p", points: [{ x: 10, y: 20 }, { x: 70, y: 30 }, { x: 40, y: 60 }], style }),
+      shapes.createText({ id: "t", text: "two words", x: 10, y: 20, fontSize: 16, fontFamily: "Arial", style }),
+      shapes.createTextMarkup({ id: "m", kind: "highlight", text: "marked", rects: [{ x: 10, y: 20, width: 60, height: 14 }], style }),
+    ];
+    const standard = index.createSchema(shapes.standardShapes);
+    const isBox = (box) => Object.values(box).every(Number.isFinite) && box.width > 0 && box.height > 0;
+    const builtIn = all.map((shape) => {
+      const def = standard.getDef(shape.type);
+      const box = def.getOBB(shape);
+      const bounds = def.getAABB(shape);
+      const moved = def.applyTransform(shape, { kind: "translate", dx: 100, dy: 0 });
+      const isMoved = Math.abs(def.getOBB(moved).cx - box.cx - 100) < 1e-6;
+      const isHit = def.hitTest(shape, { x: 40, y: 27 }, 40).hit && !def.hitTest(moved, { x: -900, y: 27 }, 0).hit;
+      const file = exporting.toSVG([shape], standard);
+      return [shape.type, isBox(box) && isBox(bounds), isHit, isMoved, def.validate(moved), /<(path|text) /.test(file) && !/NaN|undefined/.test(file)];
+    });
+    const marker = { markupRenderer: shapes.organicMarker() };
+    const [crisp, wavy] = [{}, marker].map((options) => exporting.toSVG(all, standard, options).match(/<path /g).length);
+    return JSON.stringify({ x, isSame: JSON.stringify(read.state) === saved, kind: old.pages[0].shapes[0].kind, svg, names, listeners: listeners.size, builtIn, marked: wavy - crisp });
   }
 `;
 
@@ -165,6 +191,9 @@ describe("property 10: the eight built subpaths", () => {
       svg: `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="2 2 10 10"><rect x="2"/></svg>`,
       names: [7, "text-highlight"],
       listeners: 0,
+      builtIn: ["rect", "ellipse", "line", "freehand", "polygon", "text", "text-markup"].map((type) => [type, true, true, true, true, true]),
+      // three layers in the place of one box
+      marked: 2,
     });
   });
 

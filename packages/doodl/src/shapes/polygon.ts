@@ -1,9 +1,8 @@
 import type { HandleDef, OrientedBox, Point, PolygonShape, ShapeDef, ShapeInit } from "../contracts";
-import { defineShape } from "../kernel/define";
+import { defineBuiltIn } from "./common/built-in";
 import { isPoint, isShape, makeShape } from "./common/fields";
 import { paint, type Trace, type View } from "./common/paint";
 import { boxAround, hitPath, pathBounds, pathOf, pointMap } from "./common/path";
-import { svgOf } from "./common/svg";
 
 const MIN_VERTICES = 3;
 
@@ -29,7 +28,7 @@ const parseHandle = ({ points }: PolygonShape, id: string): { readonly isMiddle:
 };
 
 /** A closed polygon. Its vertices are its handles in vertex mode. */
-export const polygonShape: ShapeDef<"polygon", PolygonShape> = /* @__PURE__ */ defineShape<"polygon", PolygonShape>({
+export const polygonShape: ShapeDef<"polygon", PolygonShape> = /* @__PURE__ */ defineBuiltIn<"polygon", PolygonShape>({
   type: "polygon",
   capabilities: { rotatable: true, resizable: true, editModes: ["vertex"] },
   getOBB: boxOf,
@@ -37,7 +36,6 @@ export const polygonShape: ShapeDef<"polygon", PolygonShape> = /* @__PURE__ */ d
   hitTest: (shape, point, tolerance) => hitPath(pathOf(shape, trace(shape)), point, shape.style, true, tolerance),
   applyTransform: (shape, op) => ({ ...shape, points: shape.points.map(pointMap(op, boxOf(shape))) }),
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   getHandles({ points }, editMode) {
     if (editMode !== "vertex") return [];
     const middle = (point: Point, i: number): Point => {

@@ -1,4 +1,5 @@
 import type { ToolDef } from "../../contracts";
+import { TEXT_CURSOR } from "../../kernel/cursors";
 import { defineTool } from "../../kernel/define";
 
 /** Places a text. */
@@ -6,7 +7,7 @@ export const textTool: ToolDef<"text"> = /* @__PURE__ */ defineTool({
   id: "text",
   label: "Text",
   shortcut: "T",
-  cursor: "text",
+  cursor: TEXT_CURSOR,
   shapeType: "text",
   adjustsSelection: true,
   begin: (ctx, { point }) => ({

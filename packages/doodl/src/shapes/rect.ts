@@ -1,9 +1,8 @@
 import type { OrientedBox, RectShape, ShapeDef, ShapeInit } from "../contracts";
-import { defineShape } from "../kernel/define";
 import { boxReach, hitBox, paintBox, transformBox } from "./common/box";
+import { defineBuiltIn } from "./common/built-in";
 import { isShape, makeShape } from "./common/fields";
 import { paintedBounds, type View } from "./common/paint";
-import { svgOf } from "./common/svg";
 
 const boxOf = ({ x, y, width, height, rotation = 0 }: RectShape): OrientedBox => ({
   cx: x + width / 2,
@@ -26,7 +25,7 @@ function render(ctx: CanvasRenderingContext2D, shape: RectShape, view: View): vo
 }
 
 /** A rectangle. */
-export const rectShape: ShapeDef<"rect", RectShape> = /* @__PURE__ */ defineShape<"rect", RectShape>({
+export const rectShape: ShapeDef<"rect", RectShape> = /* @__PURE__ */ defineBuiltIn<"rect", RectShape>({
   type: "rect",
   capabilities: { rotatable: true, resizable: true },
   getOBB: boxOf,
@@ -41,7 +40,6 @@ export const rectShape: ShapeDef<"rect", RectShape> = /* @__PURE__ */ defineShap
     return { ...shape, x: cx - width / 2, y: cy - height / 2, width, height, rotation };
   },
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   validate: (raw): raw is RectShape => isShape<RectShape>(raw, "rect", ["x", "y", "width", "height"]),
 });
 

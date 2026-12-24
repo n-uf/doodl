@@ -2,6 +2,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Bounds, Point, ShapeStyle, ShapeStyleMode } from "../contracts";
+import { toSVG } from "../export/to-svg";
 import { createEllipse, ellipseShape } from "../shapes/ellipse";
 import { createRect, rectShape } from "../shapes/rect";
 import { anyShape, fakeCanvas, halfWide, oneOfEach, type Painted, paintedBy, schema, TYPES } from "../shapes/__tests__/harness";
@@ -70,7 +71,7 @@ describe.each(oneOfEach().map((shape) => [shape.type, shape] as const))("%s", (_
   it("paints nothing without a colour, and is no SVG then", () => {
     const { box: _, ...rest } = withStyle({ fill: "none", stroke: "none" }) as typeof shape & { box?: unknown };
     expect(paintedBy(rest as typeof shape)).toEqual([]);
-    expect(schema.getDef(shape.type)!.toSVG!(rest, { uniqueId: (prefix) => prefix })).toBe("");
+    expect(toSVG([rest as typeof shape], schema)).toMatch(/^<svg[^>]*><\/svg>$/);
   });
 });
 
@@ -252,6 +253,7 @@ describe("what is not a shape", () => {
       if (typeof value === "number") broken.push({ ...shape, [name]: null }, { ...shape, [name]: "1" }, { ...shape, [name]: Infinity });
       if (Array.isArray(value)) broken.push({ ...shape, [name]: null }, { ...shape, [name]: {} }, { ...shape, [name]: [null, ...value] }, { ...shape, [name]: [{ x: 1 }, ...value] });
     }
+    if (shape.type === "text") broken.push({ ...shape, lineHeight: 0 }, { ...shape, lineHeight: -1 }, { ...shape, lineHeight: NaN }, { ...shape, maxWidth: -1 });
     for (const raw of broken) expect(def.validate(raw), JSON.stringify(raw)).toBe(false);
     if ("rotation" in shape || ["rect", "ellipse", "text"].includes(shape.type)) expect(def.validate({ ...shape, rotation: "90" })).toBe(false);
   });

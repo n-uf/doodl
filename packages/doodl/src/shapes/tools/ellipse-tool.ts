@@ -1,4 +1,5 @@
 import type { ToolDef } from "../../contracts";
+import { ELLIPSE_CURSOR } from "../../kernel/cursors";
 import { defineTool } from "../../kernel/define";
 import { generateShapeId } from "../../kernel/ids";
 import { createEllipse } from "../ellipse";
@@ -9,7 +10,7 @@ export const ellipseTool: ToolDef<"ellipse"> = /* @__PURE__ */ defineTool({
   id: "ellipse",
   label: "Ellipse",
   shortcut: "O",
-  cursor: "ellipse",
+  cursor: ELLIPSE_CURSOR,
   shapeType: "ellipse",
   adjustsSelection: true,
   begin(ctx, { point }) {

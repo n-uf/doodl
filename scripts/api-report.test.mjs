@@ -272,12 +272,28 @@ describe("the core's budgets", () => {
     assert.deepEqual(
       CORE_SIZE_BUDGETS.map((b) => [b.label, b.maxGzipBytes]),
       [
-        ["single-shape", 4_100],
-        ["render-only", 10_200],
-        ["headless-doc", 12_200],
-        ["lean-interactive", 23_000],
-        ["full-interactive", 33_000],
+        ["single-shape", 3_450],
+        ["render-only", 9_500],
+        ["headless-doc", 11_500],
+        ["lean-interactive", 22_100],
+        ["full-interactive", 36_200],
       ]
     ));
+  it("no profile holds how an SVG is written", () => {
+    for (const { label, excludes } of CORE_SIZE_BUDGETS) assert.ok(excludes.includes("export/"), label);
+  });
+  it("a bundle has the cursors of the tools in it, and no others", async () => {
+    const core = publishedPackages().find((pkg) => pkg.name === "@n-uf/doodl");
+    const cursorsOf = async (label) => {
+      const { code } = await bundleImports(loadEsbuild(), core, CORE_SIZE_BUDGETS.find((b) => b.label === label).imports, { minify: false });
+      return [...code.matchAll(/^var (\w+)_CURSOR = /gm)].map(([, name]) => name).sort();
+    };
+    assert.deepEqual(await cursorsOf("single-shape"), []);
+    assert.deepEqual(await cursorsOf("render-only"), []);
+    assert.deepEqual(await cursorsOf("headless-doc"), []);
+    const lean = ["ARROW", "ELLIPSE", "FREEHAND", "HIGHLIGHTER", "LINE", "RECT", "SELECT"];
+    assert.deepEqual(await cursorsOf("lean-interactive"), lean);
+    assert.deepEqual(await cursorsOf("full-interactive"), [...lean, "ERASER", "POLYGON", "TEXT", "TEXT_ERASE", "TEXT_MARKUP"].sort());
+  });
   it("the allowlist has no name of the core", () => assert.deepEqual(COLLISION_ALLOWLIST.filter((e) => e.packages.includes("@n-uf/doodl")), []));
 });

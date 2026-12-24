@@ -110,6 +110,34 @@ describe("a text that is resized", () => {
     expect(resize(0.5, 0.5).fontSize).toBe(5);
   });
 
+  /** The top edge is dragged up by a part of the height (and its left one by a part of the width), as the box is turned. */
+  const pullUp = (of: TextShape, up: number, left = 0): TextShape => {
+    const box = obb(of);
+    const middle = rotatePoint({ x: box.cx - (box.width * left) / 2, y: box.cy - (box.height * up) / 2 }, { x: box.cx, y: box.cy }, box.rotation);
+    const target = { cx: middle.x, cy: middle.y, width: box.width * (1 + left), height: box.height * (1 + up), rotation: box.rotation };
+    return textShape.applyTransform(of, { kind: "resizeOBB", box: target, flipX: false, flipY: false }, halfWide);
+  };
+
+  it.each([0, 0.7, Math.PI / 2])("stays where it is when only its top is dragged up, turned by %s", (rotation) => {
+    const turned = { ...shape, rotation };
+    for (const up of [0.1, 1, 5]) {
+      const same = pullUp(turned, up);
+      expect(same.fontSize).toBe(10);
+      expect([same.x, same.y].map((value) => Number(value.toFixed(6)))).toEqual([shape.x, shape.y]);
+      expect(obb(same)).toMatchObject({ width, height });
+    }
+    // with narrower lines it is higher, or its letters are larger: then its top goes to the new top
+    const larger = pullUp(shape, 1, 1);
+    expect(larger.fontSize).toBe(20);
+    expect(topLeft(larger)).toEqual([cx - width / 2 - width, cy - height / 2 - height].map((value) => Number(value.toFixed(6))));
+    expect(topLeft(pullUp(shape, -0.5))).toEqual([cx - width / 2, cy].map((value) => Number(value.toFixed(6))));
+  });
+
+  it("goes along where a group is scaled: its box moves as a whole", () => {
+    const scaled = textShape.applyTransform(shape, { kind: "scale", origin: { x: cx, y: cy + height / 2 }, sx: 1, sy: 2 }, halfWide);
+    expect(topLeft(scaled)).toEqual([cx - width / 2, cy - height * 1.5].map((value) => Number(value.toFixed(6))));
+  });
+
   it("jumps nowhere on the way, and stays a text", () => {
     expect(resize(1.5, 1.0001).fontSize).toBeCloseTo(resize(1.5, 1).fontSize, 2);
     for (const [by, down] of [[0, 0], [0, 1], [1, 0]] as const) {

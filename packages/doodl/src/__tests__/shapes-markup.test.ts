@@ -131,6 +131,23 @@ describe("organicMarker", () => {
     expect(paintWith({}, markup("highlight", { rects: [] }))).toHaveLength(3);
   });
 
+  it("is one layer of glass, as light as a crisp one's, with its outline", () => {
+    const glass = { markupRenderer: organicMarker(), styleMode: "glass" } as const;
+    const [crisp] = paintedBy(markup("highlight"), { styleMode: "glass" });
+    const painted = paintedBy(markup("highlight"), glass);
+    expect(painted).toHaveLength(1);
+    expect(painted[0]!.state).toMatchObject({ fillStyle: crisp!.state.fillStyle, globalAlpha: 1, globalCompositeOperation: "multiply" });
+    expect(painted[0]!.parts).toEqual(paintWith()[1]!.parts);
+    expect(paintedBy(markup("highlight", { style: { ...HIGHLIGHT_STYLE, outline: { stroke: "#00f" } } }), glass).map(({ op }) => op)).toEqual(["fill", "stroke"]);
+  });
+
+  it("paints the same where there is no `Path2D`", () => {
+    const shape = markup("highlight", { style: { ...HIGHLIGHT_STYLE, outline: { stroke: "#00f" } } });
+    const painted = paintWith({}, shape);
+    vi.stubGlobal("Path2D", undefined);
+    expect(paintWith({}, shape)).toEqual(painted);
+  });
+
   it("paints an outline once, on top", () => {
     const outlined = paintWith({}, markup("highlight", { style: { ...HIGHLIGHT_STYLE, outline: { stroke: "#00f" } } }));
     expect(outlined.map(({ op }) => op)).toEqual(["fill", "fill", "fill", "stroke"]);

@@ -39,9 +39,12 @@ describe("a bundle that only extracts text", () => {
     expect(gzip).toBeLessThan(2_600);
   });
 
-  it("the tools are only themselves", async () => {
-    const { files } = await bundle("textMarkupTool, textEraseTool");
-    expect(files.sort()).toEqual(["src/kernel/styles.ts", "src/text-layer/text-tools.ts"]);
+  it("the tools are only themselves, with the cursors they hold", async () => {
+    const { files, code } = await bundle("textMarkupTool");
+    expect(files.sort()).toEqual(["src/kernel/cursors.ts", "src/kernel/styles.ts", "src/text-layer/text-tools.ts"]);
+    expect(code).toContain("M8.5 14l1.8-2.5");
+    expect(code).not.toContain("M8.5 12.5v-2l6.1");
+    expect((await bundle("textEraseTool")).code).toContain("M8.5 12.5v-2l6.1");
   });
 
   it("nothing is left of the entry when nothing of it is used", async () => {

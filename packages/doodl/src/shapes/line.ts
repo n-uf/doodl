@@ -1,10 +1,9 @@
 import type { HandleDef, LineShape, OrientedBox, Point, ShapeDef, ShapeInit } from "../contracts";
-import { defineShape } from "../kernel/define";
+import { defineBuiltIn } from "./common/built-in";
 import { isPoint, isShape, makeShape } from "./common/fields";
 import { snapAngle } from "./common/snap-angle";
 import { paint, strokeWidthOf, type Trace, type View } from "./common/paint";
 import { boxAround, hitPath, pathBounds, pathOf, pathPoints, pointMap } from "./common/path";
-import { svgOf } from "./common/svg";
 
 const traceShaft =
   ({ start, end, control }: LineShape): Trace =>
@@ -76,7 +75,7 @@ const middleOf = ({ start, end, control }: LineShape): Point => {
 };
 
 /** A line, an arrow or a curve with one bend. Its handles are its ends and its middle. */
-export const lineShape: ShapeDef<"line", LineShape> = /* @__PURE__ */ defineShape<"line", LineShape>({
+export const lineShape: ShapeDef<"line", LineShape> = /* @__PURE__ */ defineBuiltIn<"line", LineShape>({
   type: "line",
   capabilities: { rotatable: true, resizable: true, boxHandles: false },
   getOBB: boxOf,
@@ -94,7 +93,6 @@ export const lineShape: ShapeDef<"line", LineShape> = /* @__PURE__ */ defineShap
     return { ...shape, start: move(shape.start), end: move(shape.end), ...(shape.control && { control: move(shape.control) }) };
   },
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   getHandles: (shape): readonly HandleDef[] => [
     { id: "start", point: shape.start, kind: "vertex" },
     { id: "end", point: shape.end, kind: "vertex" },

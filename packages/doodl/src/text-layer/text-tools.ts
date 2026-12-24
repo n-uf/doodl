@@ -1,4 +1,5 @@
 import type { ShapeStyle, TextEraseToolOptions, TextMarkupKind, TextMarkupToolOptions, ToolDef } from "../contracts";
+import { TEXT_ERASE_CURSOR, TEXT_MARKUP_CURSOR } from "../kernel/cursors";
 import { HIGHLIGHT_STYLE } from "../kernel/styles";
 
 const LABELS: Readonly<Record<TextMarkupKind, string>> = {
@@ -15,7 +16,7 @@ const LINE_STYLE: ShapeStyle = { fill: "none", blendMode: "normal" };
 export const textMarkupTool: (options?: TextMarkupToolOptions) => ToolDef = ({ kind = "highlight", style } = {}) => ({
   id: `text-${kind}`,
   label: LABELS[kind],
-  cursor: "text-markup",
+  cursor: TEXT_MARKUP_CURSOR,
   shapeType: "text-markup",
   styleOverride: { ...(kind === "highlight" ? HIGHLIGHT_STYLE : LINE_STYLE), ...style },
   textAction: { action: "markup", kind },
@@ -25,6 +26,6 @@ export const textMarkupTool: (options?: TextMarkupToolOptions) => ToolDef = ({ k
 export const textEraseTool: (options?: TextEraseToolOptions) => ToolDef<"text-erase"> = ({ snap = "word" } = {}) => ({
   id: "text-erase",
   label: "Erase text markup",
-  cursor: "text-erase",
+  cursor: TEXT_ERASE_CURSOR,
   textAction: { action: "erase", snap },
 });

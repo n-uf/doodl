@@ -89,18 +89,17 @@ export const COLLISION_ALLOWLIST = [
  * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.
  * `imports` are the names a consumer takes from each subpath; they are bundled the way its
  * bundler sees them, minified and tree-shaken. The profiles are the v2 architecture council's (Q6). Its
- * ceilings were estimates from before the code (2,500, 6,000, 6,800, 15,000 and 26,500 B). These are 5 to 8 %
- * above what the five slices weigh together, measured on 2026-12-24:
+ * ceilings were estimates from before the code, and every profile is above its own. These are about 5 %
+ * above what the code weighs, measured on 2026-12-24:
  *
- *   profile            v2        the nearest of v1 (df7d583c, same esbuild and pako)      saved
- *   single-shape        3,868 B  renderRect + createRectShape                  10,488 B   63 %
- *   render-only         9,572 B  renderShapes and three helpers                10,499 B    9 %
- *   headless-doc       11,517 B  none: v1 had no document without its view
- *   lean-interactive   21,771 B  createCoreDoodl + registerBuiltinShapes       38,094 B   43 %
- *   full-interactive   31,040 B  createDoodl + registerBuiltinShapes           46,354 B   33 %
+ *   profile            v2        Q6        the nearest of v1 (df7d583c, same esbuild and pako)      saved
+ *   single-shape        3,286 B   2,500 B  renderRect + createRectShape                  10,488 B   69 %
+ *   render-only         9,037 B   6,000 B  renderShapes and three helpers                10,499 B   14 %
+ *   headless-doc       10,938 B   6,800 B  none: v1 had no document without its view
+ *   lean-interactive   21,020 B 15,000 B  createCoreDoodl + registerBuiltinShapes       38,094 B   45 %
+ *   full-interactive   34,466 B 26,500 B  createDoodl + registerBuiltinShapes           46,354 B   26 %
  *
- * `full-interactive` names no `selectTool`, which v1's createDoodl always had. With it v2 is 34,916 B: like
- * for like the saving there is 25 %.
+ * `full-interactive` has `selectTool`, which v1's createDoodl always had.
  *
  * `excludes` are the parts, below src/, that must not reach that bundle: a folder ends with
  * a slash, and a module goes without its extension, so "shapes/line" is shapes/line.ts and
@@ -110,7 +109,7 @@ export const CORE_SIZE_BUDGETS = [
   {
     label: "single-shape",
     imports: { ".": ["createSchema"], "./shapes": ["rectShape"] },
-    maxGzipBytes: 4_100,
+    maxGzipBytes: 3_450,
     excludes: [
       "shapes/ellipse",
       "shapes/line",
@@ -132,17 +131,19 @@ export const CORE_SIZE_BUDGETS = [
   {
     label: "render-only",
     imports: { ".": ["createSchema", "paintShapes"], "./shapes": ["standardShapes"] },
-    maxGzipBytes: 10_200,
+    maxGzipBytes: 9_500,
+    excludes: ["export/"],
   },
   {
     label: "headless-doc",
     imports: { ".": ["createSchema", "createDocument"], "./shapes": ["drawingShapes"] },
-    maxGzipBytes: 12_200,
+    maxGzipBytes: 11_500,
+    excludes: ["export/", "view/", "kernel/cursors"],
   },
   {
     label: "lean-interactive",
     imports: { ".": ["createSchema", "createDocument", "mountView", "selectTool"], "./shapes": ["drawingShapes", "drawingTools"] },
-    maxGzipBytes: 23_000,
+    maxGzipBytes: 22_100,
     excludes: [
       "shapes/polygon",
       "shapes/text",
@@ -161,7 +162,7 @@ export const CORE_SIZE_BUDGETS = [
   {
     label: "full-interactive",
     imports: {
-      ".": ["createDoodl"],
+      ".": ["createDoodl", "selectTool"],
       "./shapes": ["standardShapes", "standardTools", "organicMarker"],
       "./history": ["createHistory"],
       "./keyboard": ["bindKeyboard"],
@@ -169,7 +170,8 @@ export const CORE_SIZE_BUDGETS = [
       "./effects": ["effectsPlugin"],
       "./state": ["serializeState", "parseState", "migrateV1State"],
     },
-    maxGzipBytes: 33_000,
+    maxGzipBytes: 36_200,
+    excludes: ["export/"],
   },
 ];
 
@@ -533,12 +535,13 @@ export function loadEsbuild(pkgRoot = path.join(PACKAGES_DIR, "doodl")) {
 /**
  * Bundles named imports of a package as a consumer would: through its `exports` (with the
  * source condition, so no build is needed) and its `sideEffects`.
- * Returns { gzip, inputs }; `inputs` are the files whose code is in the bundle, relative to the package.
+ * Returns { gzip, inputs, code }; `inputs` are the files whose code is in the bundle, relative to the package.
+ * With `minify: false` the code keeps its names, for a look at what of a file is in it.
  *
  * They are the inputs of the output, not the metafile's own `inputs`: that list has every file
  * esbuild read, and to see that `ellipseShape` is not used it has to read the shapes entry.
  */
-export async function bundleImports(esbuild, pkg, imports) {
+export async function bundleImports(esbuild, pkg, imports, { minify = true } = {}) {
   const contents = Object.entries(imports)
     .map(([subpath, names]) => `export { ${names.join(", ")} } from ${JSON.stringify(pkg.name + subpath.slice(1))};`)
     .join("\n");
@@ -547,7 +550,8 @@ export async function bundleImports(esbuild, pkg, imports) {
     absWorkingDir: pkg.root,
     conditions: [SOURCE_CONDITION],
     bundle: true,
-    minify: true,
+    minify,
+    treeShaking: true,
     metafile: true,
     format: "esm",
     platform: "browser",
@@ -559,6 +563,7 @@ export async function bundleImports(esbuild, pkg, imports) {
   return {
     gzip: gzipBytes(result.outputFiles[0].contents),
     inputs: Object.keys(output.inputs).filter((file) => file !== BUDGET_ENTRY),
+    code: result.outputFiles[0].text,
   };
 }
 

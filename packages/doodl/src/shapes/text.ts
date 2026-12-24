@@ -1,11 +1,11 @@
 import type { OrientedBox, Point, ShapeDef, ShapeInit, ShapeStyle, TextMeasurer, TextShape, TransformOp } from "../contracts";
-import { defineShape } from "../kernel/define";
+import type { SvgCanvas } from "../export/svg-canvas";
 import { normalizeAngle, rotatePoint } from "../kernel/geometry";
 import { isPainted } from "../kernel/styles";
 import { hitBox, movePoint, transformBox } from "./common/box";
+import { defineBuiltIn } from "./common/built-in";
 import { isNumber, isShape, makeShape } from "./common/fields";
 import { type Mark, paint, paintedBounds, strokeWidthOf, type Tone, traceBox, type View } from "./common/paint";
-import { attribute, escapeXml, type SvgCanvas, svgOf } from "./common/svg";
 
 /** New text is black and has no stroke: the drawing style's would outline its letters. */
 const TEXT_STYLE: ShapeStyle = { fill: "#000000", fillOpacity: 1, stroke: "none", strokeWidth: 0 };
@@ -122,15 +122,18 @@ function lettersOf(shape: TextShape, { lines, first }: Layout): Mark {
       const y = first.y + i * fontSize * lineHeight;
       if (!write) ctx[isStroke ? "strokeText" : "fillText"](line, first.x, y);
       else if (line) {
-        // (from the middle of the letters to the line they stand on: not every reader of an SVG knows another baseline)
-        const place = attribute("x", first.x) + attribute("y", y + 0.31 * fontSize);
-        const font =
-          attribute("font-family", fontFamily) +
-          attribute("font-size", fontSize) +
-          attribute("font-weight", fontWeight) +
-          attribute("font-style", fontStyle) +
-          attribute("text-anchor", { left: "start", center: "middle", right: "end" }[textAlign]);
-        write(`<text${place}${font} xml:space="preserve">${escapeXml(line)}</text>`, isStroke);
+        const attributes = {
+          x: first.x,
+          // (from the middle of the letters to the line they stand on: not every reader of an SVG knows another baseline)
+          y: y + 0.31 * fontSize,
+          "font-family": fontFamily,
+          "font-size": fontSize,
+          "font-weight": fontWeight,
+          "font-style": fontStyle,
+          "text-anchor": { left: "start", center: "middle", right: "end" }[textAlign],
+          "xml:space": "preserve",
+        };
+        write("text", attributes, isStroke, line);
       }
     });
     return true;
@@ -166,7 +169,8 @@ function render(ctx: CanvasRenderingContext2D, shape: TextShape, view: View): vo
 
 /**
  * A resize sets the width the words wrap at, and the letters grow only as far as both sides do, so they are
- * never squeezed. The top left corner of the text goes to the new box's.
+ * never squeezed. The top left corner of the text goes to the new box's; but where the bottom edge is the one that
+ * stays (its top is dragged) and the text is as high as it was, the bottom left one does, and the text stays too.
  */
 function transform(shape: TextShape, op: TransformOp, measure?: TextMeasurer): TextShape {
   if (op.kind === "translate" || op.kind === "rotate") {
@@ -188,15 +192,19 @@ function transform(shape: TextShape, op: TransformOp, measure?: TextMeasurer): T
     ...(shape.box?.padding && { box: { ...shape.box, padding } }),
     ...(!isEven && { maxWidth: Math.max(target.width - 2 * padding, 1) }),
   };
+  const after = layoutOf(next, measure).box;
+  /** Where the new box's bottom edge is, down from the old one's, as the old box is turned. */
+  const bottom = rotatePoint({ x: target.cx, y: target.cy }, { x: box.cx, y: box.cy }, -box.rotation).y - box.cy + (target.height - box.height) / 2;
+  const side = op.kind === "resizeOBB" && Math.abs(bottom) < 1e-6 && Math.abs(after.height - box.height) < 1e-6 ? 1 : -1;
   const corner = ({ cx, cy, width, height, rotation }: OrientedBox): Point =>
-    rotatePoint({ x: cx - width / 2, y: cy - height / 2 }, { x: cx, y: cy }, rotation);
-  const from = corner(layoutOf(next, measure).box);
+    rotatePoint({ x: cx - width / 2, y: cy + (side * height) / 2 }, { x: cx, y: cy }, rotation);
+  const from = corner(after);
   const to = corner(target);
   return { ...next, x: next.x + to.x - from.x, y: next.y + to.y - from.y };
 }
 
 /** Text of one or more lines, with a box behind it if you like. */
-export const textShape: ShapeDef<"text", TextShape> = /* @__PURE__ */ defineShape<"text", TextShape>({
+export const textShape: ShapeDef<"text", TextShape> = /* @__PURE__ */ defineBuiltIn<"text", TextShape>({
   type: "text",
   capabilities: { rotatable: true, resizable: true, editModes: ["text"] },
   getOBB: (shape, measure) => layoutOf(shape, measure).box,
@@ -206,14 +214,21 @@ export const textShape: ShapeDef<"text", TextShape> = /* @__PURE__ */ defineShap
   hitTest: (shape, point, tolerance, measure) => hitBox({ fill: "#000", stroke: "none" }, layoutOf(shape, measure).box, point, tolerance),
   applyTransform: transform,
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   validate: (raw): raw is TextShape =>
     isShape<TextShape>(
       raw,
       "text",
       ["x", "y", "fontSize"],
       ({ text, fontSize, fontFamily, maxWidth = 0, lineHeight = 1, box = {} }) =>
-        typeof text === "string" && typeof fontFamily === "string" && fontSize > 0 && isNumber(maxWidth) && isNumber(lineHeight) && !!box && typeof box === "object"
+        typeof text === "string" &&
+        typeof fontFamily === "string" &&
+        fontSize > 0 &&
+        isNumber(maxWidth) &&
+        maxWidth >= 0 &&
+        isNumber(lineHeight) &&
+        lineHeight > 0 &&
+        !!box &&
+        typeof box === "object"
     ),
 });
 

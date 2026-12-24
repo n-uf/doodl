@@ -16,6 +16,7 @@ import type {
   ToolPointerEvent,
 } from "../contracts";
 import { resolveBehavior } from "../kernel/behavior";
+import { SELECT_CURSOR } from "../kernel/cursors";
 import { getBoxBounds, getBoxCorners, normalizeAngle, toBox, unionBounds } from "../kernel/geometry";
 import { isInside, overlaps, shiftInto } from "./bounds";
 import { directionOf, fromLocal, getHandleCursor, HANDLE_SIZE, type HandleOptions, hitTestHandle, listHandles, toLocal } from "./handles";
@@ -324,7 +325,7 @@ export function selectTool({ snap }: SelectToolOptions = {}): ToolDef<"select"> 
     id: "select",
     label: "Select",
     shortcut: "v",
-    cursor: "select",
+    cursor: SELECT_CURSOR,
 
     ownsTouch: (ctx, point) => grabAt(ctx, point, true) !== null,
 

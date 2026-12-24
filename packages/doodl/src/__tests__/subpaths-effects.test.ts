@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EffectAnimation, EffectFrame, EffectsOptions } from "../contracts";
 import { effectsPlugin, locateFlash, ping, pulse } from "../entries/effects";
+import type { RepaintSource } from "../kernel/view-signal";
 import { box, createBoxes } from "../kernel/__tests__/harness";
 
 /** A canvas context that notes what is painted: strokes and fills with their style, and every number given. */
@@ -150,24 +151,27 @@ describe("effectsPlugin", () => {
     expect(effects.getActive("p1")[0]!.type).toBe("ping");
   });
 
-  it("wakes the views and leaves nothing behind: no change, no entry", () => {
+  it("wakes the views, once for each page, and tells nobody else: no change, no entry", () => {
     const { doc, effects } = setup();
     const onEphemeral = vi.fn();
     const onSnapshot = vi.fn();
+    const onRepaint = vi.fn();
+    const off = (effects as typeof effects & RepaintSource).onRepaint(onRepaint);
     doc.subscribeEphemeral(onEphemeral);
     doc.subscribe(onSnapshot);
     const before = doc.getSnapshot();
     effects.ping("a", "p1");
     effects.ping("c", "p2");
-    const calls = onEphemeral.mock.calls.length;
-    expect(calls).toBeGreaterThan(0);
     effects.clear("nobody");
-    expect(onEphemeral).toHaveBeenCalledTimes(calls);
+    expect(onRepaint.mock.calls).toEqual([["p1"], ["p2"]]);
     effects.clear("a");
-    expect(onEphemeral.mock.calls.length).toBeGreaterThan(calls);
+    expect(onRepaint.mock.calls).toEqual([["p1"], ["p2"], ["p1"]]);
     expect([effects.getActive("p1").length, effects.getActive("p2").length]).toEqual([0, 1]);
+    off();
     effects.clear();
+    expect(onRepaint).toHaveBeenCalledTimes(3);
     expect(effects.getActive("p2")).toEqual([]);
+    expect(onEphemeral).not.toHaveBeenCalled();
     expect(doc.getEphemeralSnapshot()).toEqual([]);
     expect(doc.getSnapshot()).toBe(before);
     expect(onSnapshot).not.toHaveBeenCalled();

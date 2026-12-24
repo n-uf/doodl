@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDef, ToolGesture, ToolPointerEvent } from "../contracts";
 import { CURSORS, cursorToCss } from "../kernel/cursors";
-import { READ_ONLY_CHANGE } from "../kernel/view-signal";
+import { VIEW_CHANGE } from "../kernel/view-signal";
 import { createTestHistory } from "../kernel/__tests__/harness";
 import { textMarkupTool } from "../text-layer/text-tools";
 import {
@@ -125,6 +125,29 @@ describe("the pointer", () => {
     expect(rig.doc.ephemeral.get("local", "p")).toBeUndefined();
     expect(rig.doc.hasGesture).toBe(false);
     expect(rig.doc.getPageSnapshot("p")).toEqual([]);
+  });
+
+  it("lets go of a pointer it captured when its press is dropped, and hears the end of that once", () => {
+    const { tool, names } = probe();
+    const { canvas } = mount([], withTools(tool));
+    canvas.setPointerCapture = vi.fn();
+    // (a browser tells of it later; at once is the harder case)
+    const letGo = vi.fn((id: number) => void send(canvas, "lostpointercapture", 0, 0, { pointerId: id }));
+    canvas.releasePointerCapture = letGo;
+    send(canvas, "pointerdown", 10, 10, touch);
+    send(canvas, "pointerdown", 90, 90, secondTouch);
+    expect(letGo.mock.calls).toEqual([[touch.pointerId]]);
+    expect(names()).toEqual(["begin", "cancel"]);
+    // a pointer that is gone: the browser throws
+    letGo.mockImplementation(() => {
+      throw new DOMException("no such pointer", "NotFoundError");
+    });
+    send(canvas, "pointerdown", 10, 10, touch);
+    send(canvas, "pointercancel", 10, 10, touch);
+    expect(letGo).toHaveBeenCalledTimes(2);
+    expect(names()).toEqual(["begin", "cancel", "begin", "cancel"]);
+    click(canvas, 10, 10, touch);
+    expect(names().slice(4)).toEqual(["begin", "up"]);
   });
 
   it("lets a gesture go when the tool changes, and the rest of the press is nothing", () => {
@@ -346,7 +369,7 @@ describe("readOnly", () => {
   it("of the view alone is told on its canvas, once for each change", () => {
     const { doc, view, canvas } = mount([]);
     const heard = vi.fn();
-    canvas.addEventListener(READ_ONLY_CHANGE, () => heard(view.readOnly));
+    canvas.addEventListener(VIEW_CHANGE, () => heard(view.readOnly));
     view.setOptions({ readOnly: true });
     view.setOptions({ readOnly: true, maxDpr: 1 });
     view.setOptions({ readOnly: false });
@@ -425,6 +448,18 @@ describe("the cursor", () => {
     expect(canvas.style.cursor).toBe("cell");
     view.setOptions({ cursors: false });
     expect(canvas.style.cursor).toBe("");
+  });
+
+  it("is a drawing the tool holds: a name alone is none, and the host gives it one", () => {
+    const { doc, view, canvas } = mount([], withTools(selectTool(), { ...plateTool, cursor: "rect" }));
+    doc.setTool("plate");
+    expect(canvas.style.cursor).toBe("");
+    const heard = vi.fn();
+    canvas.addEventListener(VIEW_CHANGE, heard);
+    view.setOptions({ cursors: { plate: "cell" } });
+    view.setOptions({ cursors: { plate: "cell" }, maxDpr: 1 });
+    expect(canvas.style.cursor).toBe("cell");
+    expect(heard).toHaveBeenCalledOnce();
   });
 
   it("goes back to what the host had, with the rest of the canvas's style", () => {

@@ -1,4 +1,5 @@
 import type { Point, ToolDef } from "../../contracts";
+import { POLYGON_CURSOR } from "../../kernel/cursors";
 import { defineTool } from "../../kernel/define";
 import { generateShapeId } from "../../kernel/ids";
 import { createPolygon } from "../polygon";
@@ -13,7 +14,7 @@ export const polygonTool: ToolDef<"polygon"> = /* @__PURE__ */ defineTool({
   id: "polygon",
   label: "Polygon",
   shortcut: "P",
-  cursor: "polygon",
+  cursor: POLYGON_CURSOR,
   shapeType: "polygon",
   adjustsSelection: true,
   begin(ctx, { point }) {

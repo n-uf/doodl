@@ -1,7 +1,6 @@
 import type {
   BaseShape,
   Bounds,
-  CursorDescriptor,
   DoodlDocument,
   PageView,
   PageViewOptions,
@@ -15,10 +14,10 @@ import type {
   ToolPointerEvent,
   ViewTransform,
 } from "../contracts";
-import { CURSORS, cursorToCss } from "../kernel/cursors";
+import { cursorToCss } from "../kernel/cursors";
 import { isSameList } from "../kernel/same-list";
 import { isPainted } from "../kernel/styles";
-import { READ_ONLY_CHANGE } from "../kernel/view-signal";
+import { type RepaintSource, VIEW_CHANGE } from "../kernel/view-signal";
 import { isInside, shiftInto } from "./bounds";
 import { createMeasurer } from "./measure";
 import { cullShapes } from "./paint-shapes";
@@ -304,7 +303,14 @@ export function mountView<TShape extends BaseShape>(
 
   /** The browser took the pointer away, or a second finger came: what the press did is taken back. */
   const dropPress = (): void => {
+    const { id } = press!;
+    // (first: a capture that ends asks here again whether there is a press)
     press = edit = null;
+    try {
+      canvas.releasePointerCapture(id);
+    } catch {
+      // (the pointer is gone, or it never was captured)
+    }
     // Of an open polygon only this press's own point goes.
     if (open && !(open.isKept && open.gesture?.takeBack?.())) doc.cancelGesture();
   };
@@ -488,8 +494,9 @@ export function mountView<TShape extends BaseShape>(
     const { cursors } = options;
     const own = cursors && cursors[tool.id];
     if (cursors === false || own !== undefined) return own || "";
-    if (!tool.cursor) return "";
-    const cursor: CursorDescriptor = typeof tool.cursor === "string" ? CURSORS[tool.cursor] : tool.cursor;
+    const { cursor } = tool;
+    // A name says nothing here: to look it up, every view would bring all drawings along. A tool holds its own.
+    if (!cursor || typeof cursor === "string") return "";
     const { stroke, fill } = context.style;
     const { color } = context.textStyle;
     // In the colour the tool draws in.
@@ -554,6 +561,9 @@ export function mountView<TShape extends BaseShape>(
     doc.on("locate", (event) => {
       if (event.pageId === pageId) requestRender();
     }),
+    (doc.effects as Partial<RepaintSource> | null)?.onRepaint?.((id) => {
+      if (id === pageId) requestRender();
+    }),
   ];
   canvas.addEventListener("pointerdown", onDown, { signal });
   canvas.addEventListener("pointermove", onMove, { signal });
@@ -606,12 +616,13 @@ export function mountView<TShape extends BaseShape>(
     },
     setOptions(next) {
       const wasReadOnly = isReadOnly();
+      const lastCursor = shownCursor;
       options = { ...options, ...next };
       if (open && isReadOnly() && !wasReadOnly) doc.cancelGesture();
       updateCursor(true);
       updateTouchAction();
       // (after the cursor, which a text layer takes over)
-      if (isReadOnly() !== wasReadOnly) canvas.dispatchEvent(new Event(READ_ONLY_CHANGE));
+      if (isReadOnly() !== wasReadOnly || shownCursor !== lastCursor) canvas.dispatchEvent(new Event(VIEW_CHANGE));
       requestRender();
     },
     toPage: (client) => toPageBy(place(), client),
@@ -629,7 +640,7 @@ export function mountView<TShape extends BaseShape>(
       press = null;
       win.cancelAnimationFrame(frame);
       listeners.abort();
-      for (const off of unsubscribe) off();
+      for (const off of unsubscribe) off?.();
       // (in reverse: where a prefixed property is the same one, the host's value comes last)
       for (const [name, value] of [...hostStyle].reverse()) canvas.style.setProperty(name, value);
     },

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BaseShape, ShapeRenderContext, TextMeasurer } from "../contracts";
 import { toCanvasBlob, toSVG } from "../entries/export";
 import { createDocument, createSchema, defineShape, extendBehavior } from "../entries/index";
+import { createRect, rectShape } from "../entries/shapes";
 
 interface TileShape extends BaseShape<"tile"> {
   readonly x: number;
@@ -76,6 +77,15 @@ describe("toSVG", () => {
     const svg = toSVG(shapes, schema);
     expect(idsIn(svg)).toEqual(["low", "one", "two", "top"]);
     expect(svg).toContain(`viewBox="0 0 40 10"`);
+  });
+
+  it("writes a built-in shape by what it paints, and a copy of one as the copy says", () => {
+    const rect = createRect({ x: 0, y: 0, width: 10, height: 10, style: { fill: "#f00", stroke: "none" } });
+    const own = { ...rectShape, type: "own" as const };
+    const defs = [rectShape, own, { ...own, type: "silent" as const, toSVG: undefined }, { ...own, type: "loud" as const, toSVG: () => "<b/>" }];
+    const written = (type: string): string => toSVG([{ ...rect, type }] as never, createSchema(defs as never)).replace(/^<svg[^>]*>|<\/svg>$/g, "");
+    expect(written("rect")).toBe(`<path fill="#f00" fill-opacity="1" d="M0 0L10 0L10 10L0 10Z"/>`);
+    expect([written("own"), written("silent"), written("loud")]).toEqual([written("rect"), "", "<b/>"]);
   });
 
   it("measures text with what it is given", () => {

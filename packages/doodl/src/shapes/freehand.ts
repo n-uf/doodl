@@ -1,14 +1,14 @@
 import type { FreehandShape, OrientedBox, Point, ShapeDef, ShapeInit } from "../contracts";
-import { defineShape } from "../kernel/define";
+import { defineBuiltIn } from "./common/built-in";
 import { isNumber, isPoint, isShape, makeShape } from "./common/fields";
 import { paint, strokeWidthOf, traceBox, type Trace, type View } from "./common/paint";
 import { boxAround, hitPath, pathBounds, pathOf, type PathPoint, pathPoints, pointMap } from "./common/path";
-import { svgOf } from "./common/svg";
 
 /** The middle of the pen's way: curves through the middles between the points, or straight from point to point. */
 const trace =
   ({ points, pathMode, closed }: FreehandShape): Trace =>
   (path) => {
+    if (!points.length) return;
     points.forEach(({ x, y }, i) => {
       const next = points[i + 1];
       if (!i) path.moveTo(x, y);
@@ -108,7 +108,7 @@ function render(ctx: CanvasRenderingContext2D, shape: FreehandShape, view: View)
 }
 
 /** A stroke of a pen, as wide as it was pressed where the pen says so. */
-export const freehandShape: ShapeDef<"freehand", FreehandShape> = /* @__PURE__ */ defineShape<"freehand", FreehandShape>({
+export const freehandShape: ShapeDef<"freehand", FreehandShape> = /* @__PURE__ */ defineBuiltIn<"freehand", FreehandShape>({
   type: "freehand",
   capabilities: { rotatable: true, resizable: true },
   getOBB: boxOf,
@@ -122,7 +122,6 @@ export const freehandShape: ShapeDef<"freehand", FreehandShape> = /* @__PURE__ *
     hitPath(pathOf(shape, trace(shape)), point, shape.style, shape.closed, tolerance, pressedWidth(shape) ?? undefined),
   applyTransform: (shape, op) => ({ ...shape, points: shape.points.map(pointMap(op, boxOf(shape))) }),
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   validate: (raw): raw is FreehandShape =>
     isShape<FreehandShape>(
       raw,

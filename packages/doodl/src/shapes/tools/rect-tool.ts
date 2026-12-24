@@ -1,4 +1,5 @@
 import type { ToolDef } from "../../contracts";
+import { RECT_CURSOR } from "../../kernel/cursors";
 import { defineTool } from "../../kernel/define";
 import { generateShapeId } from "../../kernel/ids";
 import { createRect } from "../rect";
@@ -9,7 +10,7 @@ export const rectTool: ToolDef<"rect"> = /* @__PURE__ */ defineTool({
   id: "rect",
   label: "Rectangle",
   shortcut: "R",
-  cursor: "rect",
+  cursor: RECT_CURSOR,
   shapeType: "rect",
   adjustsSelection: true,
   begin(ctx, { point }) {

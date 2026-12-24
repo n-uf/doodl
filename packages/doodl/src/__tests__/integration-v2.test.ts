@@ -416,6 +416,29 @@ describe("the text layer on a real view", () => {
   });
 });
 
+describe("the cursor over the text", () => {
+  it("follows the style and the view's options, without the pointer leaving the layer", () => {
+    const rig = studio();
+    const { doc, view, canvas, layer } = rig;
+    layer.style.cursor = "help";
+    doc.setTool("text-erase");
+    doc.setTool("text-highlight");
+    const drawn = canvas.style.cursor;
+    expect(drawn).not.toBe("");
+    expect(layer.style.cursor).toBe(drawn);
+    view.setOptions({ cursors: { "text-highlight": "cell" } });
+    expect(layer.style.cursor).toBe("cell");
+    view.setOptions({ cursors: undefined });
+    expect(layer.style.cursor).toBe(drawn);
+    // what the host sets meanwhile stays until the tool's cursor is another one
+    layer.style.cursor = "wait";
+    doc.setStyle({ stroke: "#123456" });
+    expect(layer.style.cursor).toBe("wait");
+    doc.setTool("select");
+    expect(layer.style.cursor).toBe("wait");
+  });
+});
+
 describe("effects", () => {
   it("wake a view that rests, run in it, and leave nothing behind", async () => {
     const rig = studio([{ id: "r", type: "rect", x: 100, y: 100, width: 50, height: 50, style: { fill: "#f00" } }]);
@@ -425,7 +448,6 @@ describe("effects", () => {
     rig.doc.subscribeEphemeral(heard);
     rig.doc.subscribe(changed);
     rig.doc.effects!.ping("r", PAGE, { duration: 30 });
-    expect(heard).toHaveBeenCalled();
     expect(pendingFrames()).toBe(1);
     callsOn(rig.canvas).length = 0;
     runFrame();
@@ -436,6 +458,18 @@ describe("effects", () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     runFrame();
     expect(pendingFrames()).toBe(0);
+    // one that is taken away has its last frame painted over, and a view that is gone hears nothing
+    rig.doc.effects!.ping("r", PAGE);
+    runFrame();
+    runFrame();
+    rig.doc.effects!.clear();
+    runFrame();
+    expect(pendingFrames()).toBe(0);
+    rig.view.destroy();
+    rig.doc.effects!.ping("r", PAGE);
+    expect(pendingFrames()).toBe(0);
+    // who listens to the ephemeral store, to send it to others for instance, is told of nobody
+    expect(heard).not.toHaveBeenCalled();
     expect(rig.doc.getEphemeralSnapshot()).toEqual([]);
     expect(changed).not.toHaveBeenCalled();
   });
@@ -450,9 +484,10 @@ describe("export and save", () => {
     expect(root.querySelector("parsererror")).toBeNull();
     expect(root.tagName).toBe("svg");
     expect(svg).not.toMatch(/NaN|undefined|Infinity/);
-    // each shape alone gives something, and the whole has all of it
+    // each shape alone gives something, and the whole has all of it, the highlight by the document's marker
+    const markupRenderer = organicMarker();
     for (const shape of shapes) {
-      const alone = toSVG([shape], schema, { measure }).replace(/^<svg[^>]*>|<\/svg>$/g, "");
+      const alone = toSVG([shape], schema, { measure, markupRenderer }).replace(/^<svg[^>]*>|<\/svg>$/g, "");
       expect(alone.length, shape.type).toBeGreaterThan(20);
       expect(svg, shape.type).toContain(alone);
     }

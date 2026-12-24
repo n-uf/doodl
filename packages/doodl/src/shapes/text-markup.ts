@@ -1,12 +1,11 @@
 import type { Bounds, OrientedBox, ShapeDef, ShapeInit, ShapeStyle, TextMarkupShape, TransformOp } from "../contracts";
-import { defineShape } from "../kernel/define";
 import { toBox, unionBounds } from "../kernel/geometry";
 import { DEFAULT_STYLE, HIGHLIGHT_STYLE } from "../kernel/styles";
 import { movePoint } from "./common/box";
+import { defineBuiltIn } from "./common/built-in";
 import { isNumber, isPoint, isShape, makeShape } from "./common/fields";
 import { paint, paintedBounds, strokeWidthOf, traceBox, type Trace, type View } from "./common/paint";
 import { boxAround, pointMap } from "./common/path";
-import { svgOf } from "./common/svg";
 
 const boxOf = ({ rects }: TextMarkupShape): OrientedBox => toBox(unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 });
 
@@ -65,7 +64,7 @@ function transform(shape: TextMarkupShape, op: TransformOp): TextMarkupShape {
 }
 
 /** A highlight, underline, strikeout or squiggly line on the text of a page. */
-export const textMarkupShape: ShapeDef<"text-markup", TextMarkupShape> = /* @__PURE__ */ defineShape<"text-markup", TextMarkupShape>({
+export const textMarkupShape: ShapeDef<"text-markup", TextMarkupShape> = /* @__PURE__ */ defineBuiltIn<"text-markup", TextMarkupShape>({
   type: "text-markup",
   capabilities: { rotatable: false, resizable: false },
   getOBB: boxOf,
@@ -77,7 +76,6 @@ export const textMarkupShape: ShapeDef<"text-markup", TextMarkupShape> = /* @__P
       : { hit: false },
   applyTransform: transform,
   render,
-  toSVG: (shape, svg) => svgOf(render, shape, svg),
   validate: (raw): raw is TextMarkupShape =>
     isShape<TextMarkupShape>(
       raw,

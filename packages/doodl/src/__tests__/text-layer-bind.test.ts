@@ -21,7 +21,8 @@ import type {
   ToolDef,
   TransactionBuilder,
 } from "../contracts";
-import { READ_ONLY_CHANGE } from "../kernel/view-signal";
+import { TEXT_ERASE_CURSOR, TEXT_MARKUP_CURSOR } from "../kernel/cursors";
+import { VIEW_CHANGE } from "../kernel/view-signal";
 import { bindTextLayer } from "../text-layer/bind";
 import { subtractHighlightRects } from "../text-layer/markup-rects";
 import { textEraseTool, textMarkupTool } from "../text-layer/text-tools";
@@ -665,6 +666,28 @@ describe("when it works", () => {
     expect(rig.markups()).toEqual([]);
   });
 
+  it("takes the canvas's cursor over with the change that gives it another one, and only then", () => {
+    const layer = pdfLines(TEXT);
+    layer.style.cursor = "help";
+    const rig = setup(layer);
+    rig.canvas.style.cursor = "crosshair";
+    rig.set({ style: { ...DOC_STYLE, stroke: "#ff0000" } });
+    expect(layer.style.cursor).toBe("crosshair");
+    layer.style.cursor = "wait";
+    rig.set({ style: DOC_STYLE });
+    expect(layer.style.cursor).toBe("wait");
+    layer.style.cursor = "crosshair";
+    rig.canvas.style.cursor = "";
+    rig.set({});
+    expect(layer.style.cursor).toBe("text");
+    rig.set({ tool: "rect" });
+    expect(layer.style.cursor).toBe("help");
+    // without a text tool it is not the binding's
+    rig.canvas.style.cursor = "cell";
+    rig.set({});
+    expect(layer.style.cursor).toBe("help");
+  });
+
   it("a view that only shows marks and erases nothing, also when its document can be changed", () => {
     const rig = setup(pdfLines(TEXT));
     selectText(rig, "is mostly");
@@ -695,7 +718,7 @@ describe("when it works", () => {
     const rig = setup(pdfLines(TEXT));
     const become = (readOnly: boolean): void => {
       rig.view.readOnly = readOnly;
-      rig.canvas.dispatchEvent(new Event(READ_ONLY_CHANGE));
+      rig.canvas.dispatchEvent(new Event(VIEW_CHANGE));
     };
     drag(rig, 0, 7);
     become(true);
@@ -760,9 +783,9 @@ describe("when it works", () => {
 describe("the tools", () => {
   it("say what they do and hold nothing that runs", () => {
     expect(["highlight", "underline", "strikeout", "squiggly"].map((kind) => textMarkupTool({ kind: kind as "highlight" })).map(({ id, cursor, textAction }) => ({ id, cursor, textAction }))).toEqual(
-      ["highlight", "underline", "strikeout", "squiggly"].map((kind) => ({ id: `text-${kind}`, cursor: "text-markup", textAction: { action: "markup", kind } }))
+      ["highlight", "underline", "strikeout", "squiggly"].map((kind) => ({ id: `text-${kind}`, cursor: TEXT_MARKUP_CURSOR, textAction: { action: "markup", kind } }))
     );
-    expect(textEraseTool()).toMatchObject({ id: "text-erase", cursor: "text-erase", textAction: { action: "erase", snap: "word" } });
+    expect(textEraseTool()).toMatchObject({ id: "text-erase", cursor: TEXT_ERASE_CURSOR, textAction: { action: "erase", snap: "word" } });
     expect(textMarkupTool({ style: { fill: "pink" } }).styleOverride).toMatchObject({ fill: "pink", blendMode: "multiply" });
   });
 });

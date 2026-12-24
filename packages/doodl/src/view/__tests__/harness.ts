@@ -1,6 +1,7 @@
 /** What the view's tests share: shapes of their own, a canvas that writes down what is painted, frames and pointers by hand. */
 import { vi } from "vitest";
 import type { BaseShape, DocumentOptions, DoodlDocument, HandleDef, OrientedBox, PageViewOptions, Point, ShapeDef, ToolDef } from "../../contracts";
+import { RECT_CURSOR } from "../../kernel/cursors";
 import { defineShape } from "../../kernel/define";
 import { createDocument } from "../../kernel/document";
 import { getBoxBounds, isPointInBox, normalizeAngle, rotatePoint } from "../../kernel/geometry";
@@ -113,7 +114,7 @@ export const wire = (id: string, ...points: readonly (readonly [number, number])
 export const plateTool: ToolDef<"plate"> = {
   id: "plate",
   label: "Plate",
-  cursor: "rect",
+  cursor: RECT_CURSOR,
   shapeType: "plate",
   begin(ctx, { point: from }) {
     const shapeTo = (to: Point): PlateShape => ({

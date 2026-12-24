@@ -16,7 +16,7 @@ import type {
 } from "../contracts";
 import { resolveBehavior } from "../kernel/behavior";
 import { generateShapeId } from "../kernel/ids";
-import { READ_ONLY_CHANGE } from "../kernel/view-signal";
+import { VIEW_CHANGE } from "../kernel/view-signal";
 import { readChars } from "./extract";
 import { mergeHighlightRects, rectsTouch, subtractToPieces } from "./markup-rects";
 import { createTextLayerIndex } from "./text-layer-index";
@@ -321,7 +321,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
 
   // -- While a text tool is active ----------------------------------------------
 
-  let deactivate: (() => void) | null = null;
+  let active: { readonly end: () => void; readonly syncCursor: () => void } | null = null;
 
   /** Sets a property and gives back the call that undoes it, unless the host has set another value since. */
   const setStyle = ({ style }: HTMLElement, name: string, value: string): (() => void) => {
@@ -333,11 +333,12 @@ export const bindTextLayer: <TShape extends BaseShape>(
     };
   };
 
-  const activate = (): (() => void) => {
+  const activate = (): NonNullable<typeof active> => {
     const listeners = new AbortController();
     const { signal } = listeners;
     // The view has drawn the tool's cursor on its canvas; the pointer is over the layer now.
-    const showCursor = (): (() => void) => setStyle(layer, "cursor", canvas.style.cursor || "text");
+    let drawn: string;
+    const showCursor = (): (() => void) => setStyle(layer, "cursor", (drawn = canvas.style.cursor) || "text");
     let hideCursor = showCursor();
     const undo = [
       setStyle(canvas, "pointer-events", "none"),
@@ -346,37 +347,41 @@ export const bindTextLayer: <TShape extends BaseShape>(
       setStyle(layer, "user-select", "text"),
       () => hideCursor(),
     ];
-    layer.addEventListener(
-      "pointerenter",
-      () => {
-        hideCursor();
-        hideCursor = showCursor();
-      },
-      { signal }
-    );
+    const copyCursor = (): void => {
+      hideCursor();
+      hideCursor = showCursor();
+    };
+    layer.addEventListener("pointerenter", copyCursor, { signal });
     layer.addEventListener("pointerdown", onDown, { signal, capture: true });
     page.addEventListener("pointermove", onMove, { signal, capture: true, passive: true });
     page.addEventListener("pointerup", onUp, { signal, capture: true });
     page.addEventListener("pointercancel", onCancel, { signal, capture: true });
     page.addEventListener("selectionchange", onSelectionChange, { signal });
-    return () => {
-      listeners.abort();
-      for (const back of undo.reverse()) back();
+    return {
+      end() {
+        listeners.abort();
+        for (const back of undo.reverse()) back();
+      },
+      // (only one that is new: the host may have set another on the layer since)
+      syncCursor() {
+        if (canvas.style.cursor !== drawn) copyCursor();
+      },
     };
   };
 
   const update = (): void => {
     const { tool: id } = doc.getSnapshot();
     const next = isReadOnly() ? undefined : doc.tools.find((one): one is TextTool => one.id === id && !!one.textAction);
-    if (next === tool) return;
+    // (the tool's cursor can be another one: it has the colour of the style)
+    if (next === tool) return active?.syncCursor();
     dropPress();
-    deactivate?.();
+    active?.end();
     tool = next;
-    deactivate = next ? activate() : null;
+    active = next ? activate() : null;
   };
 
   const unsubscribe = doc.subscribe(update);
-  canvas.addEventListener(READ_ONLY_CHANGE, update);
+  canvas.addEventListener(VIEW_CHANGE, update);
   update();
 
   return {
@@ -392,10 +397,10 @@ export const bindTextLayer: <TShape extends BaseShape>(
     cancelTextSelection: () => pending?.cancel(),
     destroy() {
       unsubscribe();
-      canvas.removeEventListener(READ_ONLY_CHANGE, update);
+      canvas.removeEventListener(VIEW_CHANGE, update);
       dropPress();
-      deactivate?.();
-      deactivate = null;
+      active?.end();
+      active = null;
       tool = undefined;
       pending?.cancel();
     },

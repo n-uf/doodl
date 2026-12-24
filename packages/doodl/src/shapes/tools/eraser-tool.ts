@@ -1,6 +1,7 @@
 import type { Point, ShapeId, ToolDef, ToolPointerEvent } from "../../contracts";
-import { defineTool } from "../../kernel/define";
 import { resolveBehavior } from "../../kernel/behavior";
+import { ERASER_CURSOR } from "../../kernel/cursors";
+import { defineTool } from "../../kernel/define";
 
 /** Half of the eraser's width, in CSS pixels. */
 const RADIUS = 6;
@@ -10,7 +11,7 @@ export const eraserTool: ToolDef<"eraser"> = /* @__PURE__ */ defineTool({
   id: "eraser",
   label: "Eraser",
   shortcut: "E",
-  cursor: "eraser",
+  cursor: ERASER_CURSOR,
   begin(ctx, event) {
     const { doc, pageId, measure } = ctx;
     const radius = RADIUS / ctx.scale;

@@ -1,11 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { FreehandShape, Point } from "../contracts";
+import { toSVG } from "../export/to-svg";
 import { createFreehand, freehandShape } from "../shapes/freehand";
 import { createInkBrackets, createUnderline } from "../shapes/ink-chrome";
 import { simplifyPath } from "../shapes/simplify-path";
 import { distanceToSegment } from "../shapes/common/path";
-import { anyPoint, fakeCanvas, type Painted, paintedBy, turnsAround } from "../shapes/__tests__/harness";
+import { anyPoint, fakeCanvas, type Painted, paintedBy, schema, turnsAround } from "../shapes/__tests__/harness";
+import { parseState, repairState } from "../state/parse";
 
 const ZIGZAG: readonly Point[] = [{ x: 0, y: 0 }, { x: 40, y: 80 }, { x: 80, y: 0 }, { x: 120, y: 80 }];
 const ink = (more: Partial<FreehandShape> = {}): FreehandShape => createFreehand({ points: ZIGZAG, closed: false, style: { fill: "none", stroke: "#000", strokeWidth: 4 }, ...more });
@@ -59,6 +61,33 @@ describe("a freehand stroke", () => {
     expect(paintedBy(none)).toEqual([]);
     expect(hit(none, 0, 0).hit).toBe(false);
     expect(Object.values(freehandShape.getAABB(none)).every(Number.isFinite)).toBe(true);
+  });
+
+  it.each([true, false])("without points can be asked for anything, and saved: closed %s", (closed) => {
+    const plain: FreehandShape = { id: "none", type: "freehand", points: [], closed, style: {} };
+    const styled: FreehandShape = { ...plain, id: "styled", pressures: [], style: { fill: "#ff0", stroke: "#000", strokeWidth: 4, outline: { stroke: "#f00" } } };
+    const straight: FreehandShape = { ...styled, pathMode: "linear" };
+    for (const shape of [plain, styled, straight]) {
+      expect(freehandShape.getOBB(shape)).toEqual({ cx: 0, cy: 0, width: 0, height: 0, rotation: 0 });
+      expect(Object.values(freehandShape.getAABB(shape)).every(Number.isFinite)).toBe(true);
+      expect(hit(shape, 0, 0, 5).hit).toBe(false);
+      for (const op of [
+        { kind: "translate", dx: 1, dy: 2 },
+        { kind: "rotate", origin: { x: 0, y: 0 }, deltaRad: 1 },
+        { kind: "scale", origin: { x: 0, y: 0 }, sx: 2, sy: 2 },
+        { kind: "resizeOBB", box: { cx: 0, cy: 0, width: 9, height: 9, rotation: 0 }, flipX: false, flipY: false },
+      ] as const) {
+        expect(freehandShape.applyTransform(shape, op)).toEqual(shape);
+      }
+      expect(paintedBy(shape)).toEqual([]);
+      expect(toSVG([shape], schema)).toMatch(/^<svg[^>]*><\/svg>$/);
+    }
+    const file = { version: 2, pages: [{ id: "p", shapes: [plain, styled] }] };
+    for (const read of [parseState, repairState]) {
+      const { state, dropped } = read(JSON.stringify(file), schema);
+      expect(dropped).toEqual([]);
+      expect(state.pages[0]!.shapes).toEqual([plain, styled]);
+    }
   });
 
   it("mitres the corners of straight pieces, inside of its bounds", () => {

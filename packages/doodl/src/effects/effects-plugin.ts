@@ -1,7 +1,6 @@
 import type { ActiveEffect, BaseShape, DocumentPlugin, DoodlDocument, EffectAnimation, EffectsController, EffectsOptions, PageId, ShapeId } from "../contracts";
+import type { RepaintSource } from "../kernel/view-signal";
 import { locateFlash, ping, pulse } from "./animations";
-
-const ACTOR = "effects";
 
 const isOver = ({ startTime, duration }: ActiveEffect, now: number): boolean => !(now < startTime + duration);
 
@@ -9,20 +8,25 @@ function createController<TShape extends BaseShape>(
   doc: DoodlDocument<TShape>,
   defaultType: string,
   animations: Readonly<Record<string, EffectAnimation>>
-): EffectsController {
+): EffectsController & RepaintSource {
   /** One per shape: a new one begins in the place of the old. */
   const active = new Map<ShapeId, ActiveEffect>();
+  /** The views. */
+  const listeners = new Set<(pageId: PageId) => void>();
 
-  /** Has the page's views paint: they listen to the ephemeral store. Nothing stays in it. */
+  /** Has the page's views paint. */
   const wake = (pageId: PageId): void => {
-    doc.ephemeral.set({ actorId: ACTOR, pageId, kind: "custom" });
-    doc.ephemeral.clear(ACTOR, pageId);
+    for (const listener of listeners) listener(pageId);
   };
   const prune = (now: number): void => {
     for (const [id, effect] of active) if (isOver(effect, now)) active.delete(id);
   };
 
   return {
+    onRepaint(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     ping(shapeId, pageId, { type = defaultType, duration, color } = {}) {
       const now = performance.now();
       prune(now);

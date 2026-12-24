@@ -83,23 +83,29 @@ export const organicMarker: (settings?: OrganicMarkerSettings) => MarkupRenderer
   return (ctx, { rects, style }, view) => {
     const box = toBox(unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 });
     const { fillOpacity = 0.4 } = style;
-    layers.forEach(({ opacity, wave, grow, paths }, layer) => {
-      let path = paths.get(rects);
-      if (!path) {
-        const drawn = (path = new Path2D());
+    // An SVG's canvas writes down the calls that are made to it, and a server's may have no `Path2D`.
+    const hasPaths = typeof Path2D === "function" && !("write" in ctx);
+    // Glass has one opacity, whatever a layer's is: one on the other, the three would not let the text through.
+    const shown = view.styleMode === "glass" ? layers.slice(1, 2) : layers;
+    shown.forEach(({ opacity, wave, grow, paths }, layer) => {
+      const draw = (path: PathSink): void =>
         rects.forEach((rect, i) => {
           if (rect.width < 2 || rect.height < 2) return;
           const [dx, dy] = grow(rect.height);
           const seed = rect.x * 1000 + rect.y * 100 + rect.width + i;
-          trace(drawn, { x: rect.x - dx, y: rect.y - dy, width: rect.width + 2 * dx, height: rect.height + 2 * dy }, seed, wave);
+          trace(path, { x: rect.x - dx, y: rect.y - dy, width: rect.width + 2 * dx, height: rect.height + 2 * dy }, seed, wave);
         });
+      let path = paths.get(rects);
+      if (hasPaths && !path) {
+        path = new Path2D();
+        draw(path);
         paths.set(rects, path);
       }
-      const drawn = path;
       // (the outline goes on top, once)
-      paint(ctx, { ...style, fillOpacity: fillOpacity * opacity, outline: layer === 2 ? style.outline : undefined }, view, box, (pen) =>
+      paint(ctx, { ...style, fillOpacity: fillOpacity * opacity, outline: layer === shown.length - 1 ? style.outline : undefined }, view, box, (pen) =>
         pen.fill(() => {
-          ctx.fill(drawn);
+          if (!hasPaths) return draw(ctx);
+          ctx.fill(path!);
           return true;
         })
       );

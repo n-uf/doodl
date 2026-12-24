@@ -1,17 +1,19 @@
 import * as fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import type { ShapeStyle, SvgRenderContext } from "../contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MarkupRenderer, ShapeStyle, SvgExportOptions } from "../contracts";
+import { toSVG as fileOf } from "../export/to-svg";
 import { createEllipse } from "../shapes/ellipse";
 import { createFreehand } from "../shapes/freehand";
 import { createLine } from "../shapes/line";
+import { organicMarker } from "../shapes/organic-marker";
 import { createPolygon } from "../shapes/polygon";
 import { createRect } from "../shapes/rect";
 import { createText } from "../shapes/text";
 import { createTextMarkup } from "../shapes/text-markup";
-import { anyShape, halfWide, oneOfEach, schema, type StandardShape, TYPES } from "../shapes/__tests__/harness";
+import { anyShape, FakePath, halfWide, oneOfEach, schema, type StandardShape, TYPES } from "../shapes/__tests__/harness";
 
-const svg: SvgRenderContext = { measure: halfWide, uniqueId: (prefix) => prefix };
-const toSVG = (shape: StandardShape): string => schema.getDef(shape.type)!.toSVG!(shape, svg);
+/** What the file has of the shape. */
+const toSVG = (shape: StandardShape, options: SvgExportOptions = {}): string => fileOf([shape], schema, { measure: halfWide, ...options }).replace(/^<svg[^>]*>|<\/svg>$/g, "");
 
 /** Its elements in order, each as its name with its attributes. It throws for what is not well formed. */
 function parse(markup: string): { readonly name: string; readonly attributes: Record<string, string>; readonly text: string }[] {
@@ -86,6 +88,64 @@ describe("the SVG of", () => {
     expect(of("underline")).toMatchObject({ d: "M0 9L40 9", stroke: "#3B82F6" });
     expect(of("strikeout").d).toBe("M0 5.5L40 5.5");
     expect(of("squiggly").d).toMatch(/^M0 [\d.]+(Q[\d. ]+){10}$/);
+  });
+});
+
+describe("the SVG of a highlight with a marker", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const highlight = createTextMarkup({ kind: "highlight", text: "x", rects: [{ x: 0, y: 0, width: 40, height: 10 }, { x: 0, y: 14, width: 30, height: 10 }] });
+  const drawnBy = (markupRenderer: MarkupRenderer, shape = highlight) => parse(toSVG(shape, { markupRenderer })).filter(({ name }) => name === "path");
+
+  it("is the marker's, with a `Path2D` on the page and without one", () => {
+    expect(typeof Path2D).toBe("undefined");
+    const markupRenderer = organicMarker();
+    const without = drawnBy(markupRenderer);
+    expect(without.map(({ attributes }) => attributes["fill-opacity"])).toEqual(["0.09", "0.24", "0.15"]);
+    for (const { attributes } of without) {
+      expect(attributes.fill).toBe("#FFEB3B");
+      // the wavy outline of both boxes: eight pieces for each edge, and round ends
+      expect(attributes.d!.match(/M/g)).toHaveLength(2);
+      expect(attributes.d!.match(/L/g)).toHaveLength(32);
+      expect(attributes.d!.match(/Q/g)).toHaveLength(8);
+      expect(attributes.d).not.toMatch(/NaN|undefined/);
+    }
+    expect(new Set(without.map(({ attributes }) => attributes.d)).size).toBe(3);
+    const Path = vi.fn(FakePath);
+    vi.stubGlobal("Path2D", Path);
+    expect(drawnBy(markupRenderer)).toEqual(without);
+    expect(drawnBy(organicMarker())).toEqual(without);
+    expect(Path).not.toHaveBeenCalled();
+    // one that a document sets counts as well
+    const doc = { getSnapshot: () => ({ activePageId: "p" }), getPageSnapshot: () => [highlight], getPageSize: () => null, renderConfig: { markupRenderer } };
+    expect(fileOf({ doc } as never, schema)).toContain(`d="${without[0]!.attributes.d}"`);
+  });
+
+  it("is the host's, painted from the state of a new canvas and with one for each box", () => {
+    const boxes: MarkupRenderer = (ctx, { rects }) => {
+      for (const { x, y, width, height } of rects) {
+        ctx.save();
+        ctx.translate(1, 2);
+        ctx.fillStyle = "#0f0";
+        ctx.fillRect(x, y, width, height);
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.rect(0, 0, 5, 5);
+      ctx.fill();
+    };
+    expect(drawnBy(boxes).map(({ attributes }) => attributes)).toEqual([
+      { transform: "translate(1 2)", fill: "#0f0", "fill-opacity": "1", d: "M0 0L40 0L40 10L0 10Z" },
+      { transform: "translate(1 2)", fill: "#0f0", "fill-opacity": "1", d: "M0 14L30 14L30 24L0 24Z" },
+      { fill: "#000000", "fill-opacity": "1", d: "M0 0L5 0L5 5L0 5Z" },
+    ]);
+  });
+
+  it("is the crisp box where the host's needs more of a canvas than an SVG has", () => {
+    const gradient: MarkupRenderer = (ctx) => {
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillStyle = ctx.createLinearGradient(0, 0, 1, 1);
+    };
+    expect(toSVG(highlight, { markupRenderer: gradient })).toBe(toSVG(highlight));
   });
 });
 
