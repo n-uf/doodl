@@ -1,240 +1,40 @@
-# Doodl PDF React Package Architecture
+# doodl-react-pdf architecture
 
-## Overview
+`react-pdf` pages under the layers of `@n-uf/doodl-react`: one `DoodlDocument` for a PDF, with a page for each PDF page.
 
-`@n-uf/doodl-react-pdf` provides React components for PDF annotation by composing `react-pdf` with `@n-uf/doodl-react`'s annotation layer.
-
-## Design Philosophy
-
-- **Composition Over Inheritance**: Wraps existing components
-- **Controlled/Uncontrolled**: Supports both controlled and uncontrolled annotation state
-- **Per-Page Storage**: Annotations stored per page for multi-page documents
-- **PDF.js Integration**: Uses react-pdf for PDF rendering
-
-## Package Structure
-
-```
-packages/doodl-react-pdf/
-├── index.ts                           # Public exports
-├── src/
-│   ├── index.ts                       # Re-exports
-│   ├── types.ts                       # Type definitions
-│   │
-│   ├── components/
-│   │   ├── index.ts
-│   │   ├── pdf-annotation-page.tsx    # Single page + annotation layer
-│   │   └── pdf-annotation-viewer.tsx  # Multi-page viewer
-│   │
-│   └── hooks/
-│       ├── index.ts
-│       ├── use-pdf-annotations.ts     # Per-page annotation state
-│       └── use-pdf-text-layer.ts      # Text layer capture
+```mermaid
+flowchart TD
+  usePdfAnnotations --> doc[(DoodlDocument)]
+  PdfAnnotationViewer --> PdfAnnotationPage
+  PdfAnnotationPage --> Page["react-pdf Page: canvas and text layer"]
+  PdfAnnotationPage --> PageAnnotationLayer --> doc
+  usePdfFind --> index["createTextLayerIndex, findTextInLayerDetailed"]
+  usePdfFind -- ephemeral entries --> doc
+  PdfZoomControls --> usePdfViewportScale
 ```
 
-## Layer Diagram
+## Files
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                         Consumer (App / doodl-go)                        │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  ┌────────────────────────────────────────────────────────────────────┐ │
-│  │                     PdfAnnotationViewer                            │ │
-│  │  - Multi-page viewer with single/scroll modes                      │ │
-│  │  - Per-page annotation storage                                     │ │
-│  │  - Keyboard navigation (single mode)                               │ │
-│  └────────────────────────────────────────────────────────────────────┘ │
-│                                │                                         │
-│                                ▼                                         │
-│  ┌────────────────────────────────────────────────────────────────────┐ │
-│  │                     PdfAnnotationPage                              │ │
-│  │  - Single page composition                                         │ │
-│  │  - Text layer capture                                              │ │
-│  │  - Dimensions extraction                                           │ │
-│  └────────────────────────────────────────────────────────────────────┘ │
-│                    │                           │                         │
-│                    ▼                           ▼                         │
-│  ┌──────────────────────────┐  ┌─────────────────────────────────────┐ │
-│  │  react-pdf Page          │  │  PageAnnotationLayer                │ │
-│  │  (from react-pdf)        │  │  (from @n-uf/doodl-react)      │ │
-│  └──────────────────────────┘  └─────────────────────────────────────┘ │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+| File | What it owns |
+|---|---|
+| `pdf-document.ts` | page ids (`pdfPageId`: the number as text) and reading saved annotations, also those of 26.x |
+| `hooks/use-pdf-annotations.ts` | the document of a PDF, and what it says by page number |
+| `hooks/use-pdf-find.ts` | search over the mounted text layers, the active match, and its highlights |
+| `hooks/use-pdf-text-layer.ts` | finding react-pdf's text layer element |
+| `hooks/use-pdf-viewport-scale.ts`, `fit-scale.ts`, `use-cycling-fit-mode.ts` | zoom and fit |
+| `components/pdf-annotation-page.tsx` | one page: react-pdf's, and the layer over it |
+| `components/pdf-annotation-viewer.tsx` | the document's pages, one at a time or all |
+| `components/find-bar.tsx`, `pdf-zoom-controls.tsx` | optional controls |
 
-## Component Interactions
+## Rules
 
-```
-PdfAnnotationViewer
-├── onAnnotationsChange ←→ usePdfAnnotations (or controlled state)
-├── Document (react-pdf)
-│   └── PdfAnnotationPage (per visible page)
-│       ├── Page (react-pdf)
-│       │   └── TextLayer (DOM) ← captured via querySelector
-│       └── PageAnnotationLayer (doodl-react)
-│           └── textLayerElement prop receives captured element
-```
-
-## Data Flow
-
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│                      Annotation Data Flow                                 │
-├──────────────────────────────────────────────────────────────────────────┤
-│                                                                           │
-│  User draws/highlights                                                    │
-│        │                                                                  │
-│        ▼                                                                  │
-│  PageAnnotationLayer.onShapesChange(shapes)                              │
-│        │                                                                  │
-│        ▼                                                                  │
-│  PdfAnnotationPage forwards to parent                                    │
-│        │                                                                  │
-│        ▼                                                                  │
-│  PdfAnnotationViewer.handleShapesChangeForPage(pageNum, shapes)          │
-│        │                                                                  │
-│        ├──▶ [Controlled] onAnnotationsChange(pageNum, shapes)            │
-│        │                                                                  │
-│        └──▶ [Uncontrolled] setInternalAnnotations(prev => new Map(...)) │
-│                                                                           │
-└──────────────────────────────────────────────────────────────────────────┘
-```
-
-## Usage
-
-### Basic Single Page
-
-```tsx
-import { Document } from "react-pdf";
-import { PdfAnnotationPage } from "@n-uf/doodl-react-pdf";
-
-<Document file={pdfFile}>
-  <PdfAnnotationPage
-    pageNumber={1}
-    scale={1.5}
-    tool="text-highlight"
-    shapes={shapes}
-    onShapesChange={setShapes}
-  />
-</Document>
-```
-
-### Multi-Page Viewer with State Hook
-
-```tsx
-import {
-  PdfAnnotationViewer,
-  usePdfAnnotations,
-} from "@n-uf/doodl-react-pdf";
-
-function App() {
-  const { annotations, setPageAnnotations, exportAnnotations } =
-    usePdfAnnotations();
-
-  return (
-    <>
-      <PdfAnnotationViewer
-        source="/document.pdf"
-        scale={1.5}
-        viewMode="scroll"
-        annotations={annotations}
-        onAnnotationsChange={setPageAnnotations}
-        tool="rect"
-      />
-      <button onClick={() => console.log(exportAnnotations())}>
-        Export
-      </button>
-    </>
-  );
-}
-```
-
-### Uncontrolled Mode
-
-```tsx
-<PdfAnnotationViewer
-  source={pdfFile}
-  scale={1}
-  viewMode="single"
-  tool="freehand"
-  // No annotations/onAnnotationsChange - uses internal state
-/>
-```
-
-## API Reference
-
-### PdfAnnotationPage Props
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `pageNumber` | `number` | required | Page number (1-indexed) |
-| `scale` | `number` | required | Scale factor |
-| `shapes` | `DrawShape[]` | `[]` | Shapes for this page |
-| `tool` | `DrawTool` | `"select"` | Current tool |
-| `style` | `ShapeStyle` | - | Shape style |
-| `annotationsEnabled` | `boolean` | `true` | Enable annotation layer |
-| `readOnly` | `boolean` | `false` | View-only mode |
-| `mergeHighlights` | `boolean` | `true` | Merge adjacent highlights |
-| `onShapesChange` | `(shapes) => void` | - | Shape change callback |
-| `controllerRef` | `MutableRefObject` | - | Access to controller |
-
-### PdfAnnotationViewer Props
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `source` | `PdfSource` | required | PDF URL or File |
-| `scale` | `number` | required | Scale factor |
-| `viewMode` | `"single" \| "scroll"` | `"single"` | View mode |
-| `currentPage` | `number` | - | Current page (controlled) |
-| `onPageChange` | `(page) => void` | - | Page change callback |
-| `annotations` | `PageAnnotations` | - | Per-page annotations (controlled) |
-| `onAnnotationsChange` | `(page, shapes) => void` | - | Annotation change callback |
-| `pageGap` | `number` | `24` | Gap between pages (scroll mode) |
-
-### usePdfAnnotations Hook
-
-```typescript
-const {
-  annotations,           // Map<number, DrawShape[]>
-  setPageAnnotations,    // (page: number, shapes: DrawShape[]) => void
-  getPageAnnotations,    // (page: number) => DrawShape[]
-  clearAllAnnotations,   // () => void
-  getAllShapesFlat,      // () => DrawShape[]
-  exportAnnotations,     // () => string (JSON)
-  importAnnotations,     // (json: string) => boolean
-} = usePdfAnnotations(initialAnnotations?);
-```
-
-## Dependencies
-
-```
-@n-uf/doodl-react-pdf
-├── @n-uf/doodl (peer: types)
-├── @n-uf/doodl-react (PageAnnotationLayer, PageAnnotationController)
-├── react-pdf (Document, Page)
-└── pdfjs-dist (PDF.js core)
-```
-
-## Integration with @workspace/pdf
-
-For integrating with existing PDF dossiers:
-
-```tsx
-// In PDFDossierKavun or PDFDossierHarbuz
-import { PdfAnnotationPage } from "@n-uf/doodl-react-pdf";
-
-// Replace PDFPage with PdfAnnotationPage when annotations enabled
-{annotationsEnabled ? (
-  <PdfAnnotationPage
-    pageNumber={pageNumber}
-    pdfDocument={pdfDocument}
-    scale={scale}
-    shapes={getPageAnnotations(pageNumber)}
-    onShapesChange={(s) => setPageAnnotations(pageNumber, s)}
-    tool={annotationTool}
-  />
-) : (
-  <PDFPage pageNumber={pageNumber} width={width} />
-)}
-```
-
+- **The main entry is SSR-safe.** What imports `react-pdf` is only in `/components`.
+- **One document.** The viewer hands its document to every page, and binds the keys, settings and events once.
+  A page that is not mounted keeps its shapes and its undo.
+- **An undo for each page.** `usePdfAnnotations` and the viewer's own document use `history: { mode: "per-page" }`, and in
+  single mode the page that is shown is the active one.
+- **Search hits are not annotations.** With a `doc` they are ephemeral entries of the actor `pdf-find`: in no
+  transaction, no undo and no file. `getShapesForPage` is for a host that shows them itself. The active one flashes by
+  `doc.effects.pingBounds`, which the document keeps with its start time, so a page that is mounted by the jump shows it.
+- **`accept` is asked first.** `usePdfFind` hands it to the core, which asks it before it joins or measures a match.
+- **The text-layer stylesheet** is scoped to `[data-doodl-page]`, the wrapper `PdfAnnotationPage` renders.

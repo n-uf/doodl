@@ -18,10 +18,34 @@ Ready-to-use UI shell for doodl canvas drawing and PDF annotation.
 pnpm add @n-uf/doodl-go @n-uf/doodl @n-uf/doodl-react @n-uf/doodl-react-pdf react react-dom
 ```
 
+## The studio
+
+```tsx
+import { useRef } from "react";
+import { DoodleGo, type DoodleGoRef } from "@n-uf/doodl-go";
+
+export function Studio() {
+  const studio = useRef<DoodleGoRef>(null);
+  return <DoodleGo ref={studio} initialMode="pdf" initialPdfSource="/contract.pdf" initialTool="text-highlight" />;
+}
+```
+
+- All tools of `@n-uf/doodl-react`: shapes, line and arrow, freehand and highlighter, text, eraser, and highlight,
+  underline, strikeout and squiggly on the page's text.
+- Shapes are turned by their handle, or by quarter turns in the bar below, which also changes their order. Each is
+  a step of undo, and each page has an undo of its own.
+- Highlights are painted with a wavy marker, with a panel for its look. `renderConfig={{}}` paints them as crisp
+  boxes, and `renderConfig={{ markupRenderer }}` your own way. Keep the object.
+- EXPORT copies the drawing as JSON; SVG and PNG save the marks of the page, without the page under them. The ref has
+  `exportJSON`, `importJSON` and `exportPage("svg" | "png")`, and `getDocument()` gives the `DoodlDocument`.
+
+The blocks it is made of (`ToolSidebar`, `StyleBar`, `ArrangeBar`, `PdfContent`, `ShapeExplorer`, `StudioZoomControls`,
+...) can be used alone.
+
 ## Keyboard shortcuts
 
-`useKeyboardShortcuts` switches tools with single keys (V, R, O, P, F, T, M, U,
-matching `TOOL_CONFIGS` in `@n-uf/doodl`). It ignores Ctrl/Cmd/Alt combinations
+`useKeyboardShortcuts` switches tools with single keys (V, R, O, P, L, A, F, H, T, E, M, U:
+`TOOL_KEYMAP`). It ignores Ctrl/Cmd/Alt combinations
 (so Cmd+R, Cmd+P and Cmd+T keep their browser meaning), key auto-repeat, IME
 composition, events already handled (`defaultPrevented`) and typing in inputs,
 textareas, selects or contentEditable elements, and calls `preventDefault` only

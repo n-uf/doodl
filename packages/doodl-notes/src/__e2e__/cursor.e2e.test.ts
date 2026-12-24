@@ -43,11 +43,11 @@ afterAll(async () => {
 });
 
 /** A cursor of the core's as the browser shows it, in this colour (none: any): told from the others by its hot spot and its fallback. */
-const drawn = (at: string, color = "") => new RegExp(`^url\\("data:image/svg\\+xml,.*${color.replace("#", "fill='%23")}.*"\\) ${at}$`);
+const drawn = (at: string, color = "") => new RegExp(`^url\\("data:image/svg\\+xml,.*${color.replace("#", encodeURIComponent('fill="#'))}.*"\\) ${at}$`);
 const ARROW = drawn("3 3, default");
-const CROSS = (color?: string) => drawn("10 10, crosshair", color);
-const PEN = (color?: string) => drawn("8 24, crosshair", color);
-const MARKER = (color?: string) => drawn("6 21, text", color);
+const CROSS = (color?: string) => drawn("8 8, crosshair", color);
+const PEN = (color?: string) => drawn("5 19, crosshair", color);
+const MARKER = (color?: string) => drawn("4 15, text", color);
 const RED = "#e5484d";
 const YELLOW = "#ffc53d";
 const GREEN = "#30a46c";
@@ -73,7 +73,6 @@ describe("the cursor of every tool and state", () => {
     return { page, errors };
   }
 
-  const state = (page: Page) => page.evaluate(() => (window as W).overlay!.state);
   const waitState = (page: Page, want: string) => page.waitForFunction((s) => (window as W).overlay?.state === s, want);
   const cta = (page: Page) => page.locator('[data-testid="pricing-cta"]');
   const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));

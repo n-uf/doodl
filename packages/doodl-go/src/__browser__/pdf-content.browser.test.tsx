@@ -16,6 +16,7 @@ import { pdfjs } from "react-pdf";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { themes } from "../tokens/themes";
+import { createAnnotationDocument } from "@n-uf/doodl-react";
 import { PdfContent, type PdfViewMode } from "../ui-blocks/pdf-content";
 import { makePdf, until } from "./pdf-fixture";
 
@@ -80,6 +81,8 @@ const brokenFile = () =>
   });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const doc = createAnnotationDocument({ pages: [{ id: "1" }] });
+
 function content(
   file: File,
   viewMode: PdfViewMode,
@@ -88,8 +91,7 @@ function content(
   return (
     <PdfContent
       pdfSource={file}
-      tool="select"
-      style={{}}
+      doc={doc}
       scale={1}
       tokens={themes.light}
       isDark={false}
@@ -101,7 +103,7 @@ function content(
 }
 
 describe("PdfContent loading and errors", () => {
-  for (const viewMode of ["single", "exploded"] as const) {
+  for (const viewMode of ["single", "scroll"] as const) {
     it(`a broken file in ${viewMode} mode shows its error text and leaves the app up`, async () => {
       // pdf.js logs the failure; the Boundary logs what it catches
       vi.spyOn(console, "error").mockImplementation(() => {});

@@ -3,11 +3,13 @@
  *
  * Shared, UI-free data for doodl's annotation tools. Toolbars render them
  * through `toToolItems()` (see `./tool-items`), which maps these definitions to
- * generic toolbar items. Shortcut keys follow doodl core's `TOOL_CONFIGS`.
+ * generic toolbar items. The ids are those of `createAnnotationTools`, and the
+ * shortcut keys follow the core's tools.
  */
 
+import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
 import { useEffect } from "react";
-import type { DrawTool } from "@n-uf/doodl";
+import type { AnnotationToolId } from "./annotation-document";
 
 // =============================================================================
 // TYPES
@@ -17,12 +19,12 @@ import type { DrawTool } from "@n-uf/doodl";
  * Annotation tool definition - pure data, no rendering
  */
 export interface AnnotationToolDefinition {
-  /** Tool identifier (matches DrawTool) */
-  id: DrawTool;
+  /** Tool identifier (for `doc.setTool`) */
+  id: AnnotationToolId;
   /** Human-readable label */
   label: string;
-  /** Keyboard shortcut key */
-  shortcut: string;
+  /** Keyboard shortcut key, where the tool has one */
+  shortcut?: string;
   /** Optional description for tooltips */
   description?: string;
   /** Tool category for grouping */
@@ -34,7 +36,7 @@ export interface AnnotationToolDefinition {
 // =============================================================================
 
 /**
- * Standard annotation tools available for PDF annotation
+ * Every annotation tool, in the order of a toolbar. `toToolItems(undefined, { only })` picks some.
  */
 export const ANNOTATION_TOOL_DEFINITIONS: AnnotationToolDefinition[] = [
   {
@@ -52,10 +54,28 @@ export const ANNOTATION_TOOL_DEFINITIONS: AnnotationToolDefinition[] = [
     category: "highlight",
   },
   {
-    id: "text-unhighlight",
-    label: "Unhighlight",
+    id: "text-underline",
+    label: "Underline",
+    description: "Underline text",
+    category: "highlight",
+  },
+  {
+    id: "text-strikeout",
+    label: "Strike out",
+    description: "Strike out text",
+    category: "highlight",
+  },
+  {
+    id: "text-squiggly",
+    label: "Squiggly",
+    description: "Underline text with a wavy line",
+    category: "highlight",
+  },
+  {
+    id: "text-erase",
+    label: "Unmark",
     shortcut: "U",
-    description: "Remove text highlights",
+    description: "Remove text markup",
     category: "highlight",
   },
   {
@@ -66,10 +86,59 @@ export const ANNOTATION_TOOL_DEFINITIONS: AnnotationToolDefinition[] = [
     category: "shape",
   },
   {
+    id: "ellipse",
+    label: "Ellipse",
+    shortcut: "O",
+    description: "Draw ellipses and circles",
+    category: "shape",
+  },
+  {
+    id: "polygon",
+    label: "Polygon",
+    shortcut: "P",
+    description: "Draw a shape point by point",
+    category: "shape",
+  },
+  {
+    id: "line",
+    label: "Line",
+    shortcut: "L",
+    description: "Draw a line",
+    category: "shape",
+  },
+  {
+    id: "arrow",
+    label: "Arrow",
+    shortcut: "A",
+    description: "Draw an arrow",
+    category: "shape",
+  },
+  {
+    id: "text",
+    label: "Text",
+    shortcut: "T",
+    description: "Write on the page",
+    category: "draw",
+  },
+  {
     id: "freehand",
     label: "Pencil",
     shortcut: "F",
     description: "Freehand drawing",
+    category: "draw",
+  },
+  {
+    id: "highlighter",
+    label: "Highlighter",
+    shortcut: "H",
+    description: "Freehand marker",
+    category: "draw",
+  },
+  {
+    id: "eraser",
+    label: "Eraser",
+    shortcut: "E",
+    description: "Erase the shapes you sweep over",
     category: "draw",
   },
 ];
@@ -78,7 +147,7 @@ export const ANNOTATION_TOOL_DEFINITIONS: AnnotationToolDefinition[] = [
  * Get tool definition by ID
  */
 export function getToolDefinition(
-  toolId: DrawTool
+  toolId: string
 ): AnnotationToolDefinition | undefined {
   return ANNOTATION_TOOL_DEFINITIONS.find((t) => t.id === toolId);
 }
@@ -98,22 +167,20 @@ export function getToolsByCategory(
 
 export interface UseAnnotationShortcutsOptions {
   /** Callback when tool changes via shortcut */
-  onToolChange: (tool: DrawTool) => void;
+  onToolChange: (tool: AnnotationToolId) => void;
   /** Whether shortcuts are enabled (default: true) */
   enabled?: boolean;
   /** Tools to include (default: all) */
-  tools?: DrawTool[];
+  tools?: readonly AnnotationToolId[];
 }
 
 /**
  * Hook for annotation tool keyboard shortcuts
  *
  * @deprecated Use the generic toolbar's `useToolShortcuts` from
- * `@n-uf/angiospermae` with `toToolItems()` instead. Kept for compatibility,
- * with its original, weaker ignore rules: it skips Ctrl/Cmd/Alt combos and
- * typing in input/textarea only. It does not skip select or contentEditable
- * targets, IME composition, key repeat or already-handled
- * (`defaultPrevented`) events.
+ * `@n-uf/angiospermae` with `toToolItems()` instead. Kept for compatibility.
+ * It skips Ctrl/Cmd/Alt combos, a key that somebody handled before and one
+ * that is typed into a field.
  *
  * @example
  * ```tsx
@@ -132,11 +199,7 @@ export function useAnnotationShortcuts({
     if (!enabled) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Skip if typing in input/textarea
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      if (e.defaultPrevented || e.isComposing || isEditableKeyboardTarget(e)) {
         return;
       }
 
@@ -149,7 +212,7 @@ export function useAnnotationShortcuts({
         // Check if tool is in allowed list
         if (tools && !tools.includes(t.id)) return false;
         // Match shortcut (case-insensitive)
-        return t.shortcut.toLowerCase() === e.key.toLowerCase();
+        return t.shortcut?.toLowerCase() === e.key.toLowerCase();
       });
 
       if (matchingTool) {
@@ -181,6 +244,5 @@ export function formatShortcut(shortcut: string): string {
  * `@n-uf/angiospermae` with `toToolItems()` instead. Kept for compatibility.
  */
 export function getToolTooltip(tool: AnnotationToolDefinition): string {
-  return `${tool.label} (${formatShortcut(tool.shortcut)})`;
+  return tool.shortcut ? `${tool.label} (${formatShortcut(tool.shortcut)})` : tool.label;
 }
-

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The studio's controller with its real provider, storage, canvas and page layers; only react-pdf is left out.
-import type { DrawShape } from "@n-uf/doodl";
-import { Doodl, PageAnnotationLayer } from "@n-uf/doodl-react";
+import { DoodlCanvas, PageAnnotationLayer, type AnnotationShape as DrawShape } from "@n-uf/doodl-react";
+import { pdfPageId } from "@n-uf/doodl-react-pdf";
 import { act, createElement as h, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,31 +48,15 @@ function Studio() {
     h(
       "div",
       { id: "memo" },
-      h(Doodl, {
-        ref: internal.doodlRef,
-        width: 500,
-        height: 500,
-        onShapesChange: internal.onMemoShapes,
-        onHistoryChange: internal.onMemoHistory,
-        onToolChange: internal.onMemoTool,
-      }),
+      // as memo-doc.tsx has it
+      h(DoodlCanvas, { ref: internal.doodlRef, doc: internal.memoDoc, width: 500, height: 500, usePool: false, textTouch: true, keyboard: { commands: ["escape"] } }),
     ),
     h(
       "div",
-      { id: "pdf", key: `${internal.pdfFileKey}-${internal.pdfMarksKey}` },
+      { id: "pdf", key: internal.pdfFileKey },
       studio.api.pdf.pageCount > 0 &&
         Array.from({ length: PAGES }, (_, i) => i + 1).map((n) =>
-          h(PageAnnotationLayer, {
-            key: n,
-            pageWidth: 600,
-            pageHeight: 800,
-            scale: 1,
-            tool: studio.api.tool,
-            shapes: internal.annotations.get(n),
-            controllerRef: internal.getPageRef(n),
-            onShapesChange: (shapes) => internal.onPageShapes(n, shapes),
-            onHistoryChange: (history) => internal.onPageHistory(n, history),
-          }),
+          h(PageAnnotationLayer<DrawShape>, { key: n, doc: internal.pdfDoc, pageId: pdfPageId(n), pageWidth: 600, pageHeight: 800, scale: 1 }),
         ),
     ),
   );
@@ -110,23 +94,25 @@ async function openFile(name: string, content: string) {
   await choose(name, content);
   await loadPdf();
 }
-const canvas = () => studio.internal.doodlRef.current!.doodl!;
-const add = (id: string, page?: number) =>
-  page === undefined ? canvas().addShape(rect(id)) : studio.internal.getPageRef(page).current!.addShape(rect(id), { asEdit: true });
+const canvas = () => studio.internal.memoDoc;
+/** A mark the visitor adds. */
+const add = (id: string, page?: number) => {
+  const doc = page === undefined ? studio.internal.memoDoc : studio.internal.pdfDoc;
+  doc.transact("Add", (tx) => tx.add(page === undefined ? "main" : pdfPageId(page), rect(id)), { origin: "user" });
+};
 const draw = (id: string, page?: number) => go(() => add(id, page));
 const pointer = (type: string, x: number, y: number, on: EventTarget = document.querySelector("#memo canvas")!) =>
   step(() => {
     const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true };
-    const buttons = { button: 0, buttons: type === "pointerup" ? 0 : 1 };
-    on.dispatchEvent(new PointerEvent(type, { ...init, ...buttons }));
-    on.dispatchEvent(new MouseEvent(type.replace("pointer", "mouse"), { ...init, ...buttons })); // the canvas reads the mouse by these
+    on.dispatchEvent(new PointerEvent(type, { ...init, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
   });
 /** Opens the text editor on the document shown and types; the text is not committed. */
 async function type(text: string) {
   const surface = studio.api.doc === "pdf" ? "#pdf" : "#memo";
   await step(() => studio.api.setTool("text"));
-  await pointer("pointerdown", 50, 50, document.querySelector(`${surface} div[style*="cursor: url"]`)!);
-  await pointer("pointerup", 50, 50, window);
+  const page = document.querySelector(`${surface} canvas`)!;
+  await pointer("pointerdown", 50, 50, page);
+  await pointer("pointerup", 50, 50, page);
   const editor = document.querySelector<HTMLElement>(`${surface} [contenteditable]`)!;
   await step(() => {
     editor.textContent = text;
@@ -207,7 +193,7 @@ describe("opening a saved drawing", () => {
     expect(onPage()).toEqual([]);
     await loadPdf();
     expect(onPage()).toEqual(["1:one", "3:three"]);
-    expect(studio.internal.getPageRef(3).current!.getShapes().map((s) => s.id)).toEqual(["three"]);
+    expect(studio.internal.pdfDoc.getPageSnapshot(pdfPageId(3)).map((s) => s.id)).toEqual(["three"]);
     await draw("two", 2);
     expect(marksOf("R")).toEqual(["1:one", "2:two", "3:three"]);
   });
@@ -299,7 +285,7 @@ describe("opening a saved drawing", () => {
     await pointer("pointerup", 100, 100);
     expect(canvas().canUndo()).toBe(true); // the last point of the polygon under way
     await open("A");
-    expect(canvas().getSelectedIds()).toEqual([]);
+    expect(canvas().getSelection().ids).toEqual([]);
     expect(canvas().canUndo()).toBe(false);
     expect(studio.api.tool).toBe("polygon");
   });
@@ -510,13 +496,16 @@ describe("two things done before React has drawn the first", () => {
     expect([marksOf("New name"), studio.api.unsavedKeys.size]).toEqual([["-:a", "-:b"], 0]);
   });
 
-  it("a change from a page of the PDF just left is not the new one's", async () => {
+  it("a mark being drawn on a page of the PDF just left goes nowhere", async () => {
     await twoPdfs();
-    const page = studio.internal.getPageRef(1).current!;
-    await atOnce(() => {
-      studio.api.openPdf("review");
-      page.addShape(rect("late"), { asEdit: true });
-    });
+    await step(() => studio.api.setTool("rect"));
+    const page = document.querySelector("#pdf canvas")!;
+    await pointer("pointerdown", 100, 100, page);
+    await pointer("pointermove", 160, 160, page);
+    expect(studio.internal.pdfDoc.hasGesture).toBe(true);
+    await atOnce(() => void studio.api.openPdf("review"));
+    await pointer("pointerup", 160, 160, page);
+    await wait(REST);
     expect([onPage(), both()]).toEqual([["1:r"], [["1:g"], ["1:r"]]]);
   });
 });
@@ -535,32 +524,28 @@ describe("when edits are written", () => {
   const escape = () => step(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   const placeOf = (name: string) => (stored().find((d) => d.name === name)!.shapes[0]!.shape as unknown as { x: number }).x;
 
-  it("not at each step of a drag: when it pauses, and when it has ended", async () => {
+  it("not while a drag is under way, also when it pauses: when it has ended", async () => {
     await withDrawing();
     await pointer("pointerdown", 20, 20);
-    for (const x of [40, 60, 80]) await pointer("pointermove", x, 20, window);
-    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 70 }); // the drag shows at once
+    for (const x of [40, 60, 80]) await pointer("pointermove", x, 20);
+    await wait(REST);
+    expect(studio.api.entries[0]!.shape).toMatchObject({ x: 10 }); // the drag is a preview of the canvas
     expect(writes()).toBe(0);
+    await pointer("pointerup", 100, 20);
     await wait(REST);
-    expect([writes(), placeOf("A")]).toEqual([1, 70]);
-    await pointer("pointermove", 100, 20, window);
-    await pointer("pointerup", 100, 20, window);
-    await wait(REST);
-    expect([writes(), placeOf("A")]).toEqual([2, 90]);
+    expect([writes(), placeOf("A")]).toEqual([1, 90]);
   });
 
-  it("not at all for a drag that Escape takes back at once, and back again after a pause", async () => {
+  it("not at all for a drag that Escape takes back, at once or after a pause", async () => {
     await withDrawing();
     for (const pause of [0, REST]) {
       await pointer("pointerdown", 20, 20);
-      await pointer("pointermove", 100, 20, window);
+      await pointer("pointermove", 100, 20);
       await wait(pause);
-      expect(placeOf("A")).toBe(pause ? 90 : 10);
       await escape();
-      await pointer("pointerup", 100, 20, window);
+      await pointer("pointerup", 100, 20);
       await wait(REST);
-      expect(placeOf("A")).toBe(10);
-      expect(writes()).toBe(pause ? 2 : 0);
+      expect([placeOf("A"), writes()]).toEqual([10, 0]);
     }
   });
 
@@ -573,7 +558,7 @@ describe("when edits are written", () => {
     await open("A");
     await go(() => canvas().select(["a"])); // showing the PDF let go of it
     await pointer("pointerdown", 20, 20);
-    await pointer("pointermove", 60, 20, window);
+    await pointer("pointermove", 60, 20);
     await step(() => studio.api.openDrawing(idOf("G")));
   }
 
@@ -586,9 +571,9 @@ describe("when edits are written", () => {
 
   it("on the document before, for a drag that ends after another one is shown", async () => {
     await dragOverTheChange();
-    expect(placeOf("A")).toBe(50);
-    await pointer("pointermove", 100, 20, window);
-    await pointer("pointerup", 100, 20, window);
+    expect(placeOf("A")).toBe(10);
+    await pointer("pointermove", 100, 20);
+    await pointer("pointerup", 100, 20);
     await wait(REST);
     expect(placeOf("A")).toBe(90);
     expect(marksOf("G")).toEqual(["1:g"]);
@@ -1395,5 +1380,41 @@ describe("rename, delete and restore", () => {
     expect(stored()).toEqual([]);
     expect(studio.api.toastMessage).toBe("Not saved: “Present name” was deleted");
     expect([studio.api.openDrawingId, studio.api.unsaved]).toEqual([null, true]);
+  });
+});
+
+describe("Data: the JSON of a document, and Import", () => {
+  const mark = (id: string) => ({ id, type: "text-highlight", rects: [{ x: 1, y: 2, width: 30, height: 10 }], text: "words", style: {} });
+  const json = () => JSON.parse(studio.api.json);
+  const take = async (text: unknown) => {
+    let result: ReturnType<typeof studio.api.importJson> | null = null;
+    await go(() => (result = studio.api.importJson(typeof text === "string" ? text : JSON.stringify(text))));
+    return result;
+  };
+
+  it("on the web page: a file of doodl 26.x is converted, and shapes it cannot read are counted", async () => {
+    await start();
+    expect(await take({ version: 1, shapes: [mark("h"), { id: "?", type: "region" }] })).toEqual({ ok: true, dropped: 1 });
+    expect(onPage()).toEqual(["-:h"]);
+    expect(json()).toMatchObject({ format: "doodl.state", version: 2, pages: [{ id: "main", shapes: [{ id: "h", type: "text-markup", kind: "highlight" }] }] });
+    expect(studio.api.shapeLabel(studio.api.entries[0]!.shape)).toBe("Highlight");
+  });
+
+  it("says that a newer doodl is needed", async () => {
+    await start();
+    await draw("a");
+    expect(await take({ format: "doodl.state", version: 3, pages: [] })).toEqual({ ok: false, message: "That was saved by a newer doodl. Update @n-uf/doodl to open it" });
+    expect(await take("not JSON")).toEqual({ ok: false, message: "That is not valid doodl JSON" });
+    expect(onPage()).toEqual(["-:a"]);
+  });
+
+  it("on a PDF: the pages of a 26.x file, and not a drawing of the web page", async () => {
+    await start();
+    await openPdf("guide");
+    expect(await take({ version: 1, pages: [{ pageNumber: 2, shapes: [mark("h")] }] })).toEqual({ ok: true, dropped: 0 });
+    expect(onPage()).toEqual(["2:h"]);
+    expect(json().pages.map((p: { id: string }) => p.id)).toEqual(["2"]);
+    expect(await take({ version: 1, shapes: [rect("web")] })).toEqual({ ok: false, message: "That is not valid doodl JSON" });
+    expect(onPage()).toEqual(["2:h"]);
   });
 });

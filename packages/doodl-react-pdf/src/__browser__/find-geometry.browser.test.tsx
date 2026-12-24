@@ -2,7 +2,7 @@
  * The rect of a find match on a real pdf.js text layer (real Chromium), whose
  * spans are stretched with `scaleX`.
  *
- * `findTextInTextLayer` measures each matched character with a Range and builds
+ * `findTextInLayer` measures each matched character with a Range and builds
  * the rect from those glyph boxes. Under `scaleX` the old code sliced the span's
  * box by character count, which drifts off the glyphs of a proportional font; a
  * Range on a sub-range of a transformed span was thought unreliable. This checks
@@ -14,7 +14,7 @@
  * are computed in the page; the tolerance is 1.5 px (sub-pixel text layout).
  */
 
-import { findTextInTextLayer } from "@n-uf/doodl";
+import { createTextLayerIndex, findTextInLayer } from "@n-uf/doodl/text-layer";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { Document, pdfjs } from "react-pdf";
@@ -86,10 +86,10 @@ describe("find match rect under a pdf.js scaleX text layer", () => {
     const query = "text";
     const full = span.textContent!;
     const start = full.indexOf(query);
-    const [match] = findTextInTextLayer(query, layer, { scale: SCALE });
+    const [match] = findTextInLayer(createTextLayerIndex(layer, { scale: SCALE }), query);
     expect(match).toBeDefined();
-    expect(match!.bounds).toHaveLength(1);
-    const bounds = match!.bounds[0]!;
+    expect(match!.rects).toHaveLength(1);
+    const bounds = match!.rects[0]!;
 
     // Where the glyphs are: the span's left edge plus the stretched advances
     const layerRect = layer.getBoundingClientRect();

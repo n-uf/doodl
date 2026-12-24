@@ -363,7 +363,7 @@ describe("known limits: a wrong exact the checks cannot see", () => {
     // The fingerprint, the prefix and the suffix are the same for the card now in that place.
     const result = resolveTarget(target, { document: page.doc });
     expect(result.status).toBe("exact");
-    expect(result.status === "exact" && result.element).toBe(buttons[0]); // not buttons[1]: documented in the README
+    expect(result.status === "exact" && result.element).toBe(buttons[0]); // not buttons[1]: documented in docs/behaviour.md, "Known limits of anchoring"
   });
 
   it("a text-less image gallery does the same with img:nth-of-type", async () => {

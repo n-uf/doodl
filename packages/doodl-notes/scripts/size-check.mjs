@@ -6,13 +6,14 @@
 // and the core is bundled from its source, so no build has to run first), minified:
 // - the package code without the core (`index.ts`, the core left external): at most 100 kB gzip (it was 25.2 kB; the owner's decision of 2026-12-05: the tight budgets are for the core, which production apps carry, and doodl-notes is a development tool; it measured about 28.5 kB after the note UX basics);
 //   (gzip sizes come from pako, not node:zlib, so they are the same on every machine);
-// - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 100 kB gzip (it was 55 kB; same decision);
+// - `doodl-notes.js` with the core (`src/doodl-notes.ts`, an IIFE): at most 92 kB gzip (92,000 bytes, by the follow-up ruling of the
+//   doodl council of 2026-12-24; its hard cap stays 100,000), and nothing in it of the parts of the core that the notes do not use (`UNUSED_CORE`, read from esbuild's metafile);
 // - the React entry (`src/react.ts`) as a production build leaves it, with `process.env.NODE_ENV` set to
 //   "production" and react external: at most 300 bytes gzip (184 measured), and none of the overlay in it (the dynamic import is
 //   dead code there, so the wrapper is all that is left);
 // and checks that no file imports or re-exports `* from "@n-uf/doodl"` (a namespace import defeats tree-shaking),
-// and that the core is reached only by its package name (no deep path, no relative path out of the package; the built
-// package code imports nothing else, and the `/format` entry nothing at all).
+// and that the core is reached only by its package name or one of its public subpaths (no deep path, no relative path out
+// of the package; the built package code imports nothing else, and the `/format` entry nothing at all).
 // `src/__tests__/size.test.ts` runs the same checks. Exits 1 when a rule fails.
 import { randomUUID } from "node:crypto";
 import { readFile, readdir, rm } from "node:fs/promises";
@@ -20,8 +21,11 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzip } from "pako";
 import { build } from "tsup";
+import { signScripts } from "../../../scripts/sign-scripts.mjs";
+import { minifyAgain } from "./minify-again.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const outDir = join(root, "node_modules/.cache/doodl-notes-size");
 
 /**
@@ -39,9 +43,27 @@ export function gzipBytes(text) {
 /** In bytes of gzip output. 1 kB = 1000 bytes. */
 export const BUDGETS = {
   packageWithoutCore: 100_000,
-  embedWithCore: 100_000,
+  // (the `doodl · Council` follow-up ruling of 2026-12-24; 100_000 is the hard cap, which does not move)
+  embedWithCore: 92_000,
   reactWrapperInProduction: 300,
 };
+
+/** What the package code imports of the core. */
+export const CORE_ENTRIES = ["@n-uf/doodl", "@n-uf/doodl/shapes", "@n-uf/doodl/text-layer"];
+
+/** The parts of the core that no byte of may be in doodl-notes.js, by their place in the core's source. */
+export const UNUSED_CORE =
+  /^(?:shapes\/(?:polygon|text|text-markup|organic-marker|ink-chrome)\.ts|shapes\/presets\/standard\.ts|shapes\/tools\/(?:polygon|text|eraser)-tool\.ts|text-layer\/(?:search|bind|caret|markup-rects|text-tools|text-words)\.ts|(?:history|keyboard|effects|export|state)\/.*)$/;
+
+/** Bytes (minified, not gzipped) of each source file in the one output of a metafile, the largest first: those of the core by their place in its source, those of this package under `notes/`. */
+export function bundledFiles(metafile) {
+  const [{ inputs }] = Object.values(metafile.outputs);
+  return Object.entries(inputs)
+    // (The paths are from the folder the build ran in: this package's, or the repository's.)
+    .map(([path, { bytesInOutput }]) => ({ file: path.replace(/^(?:.*\/)?doodl\/src\//, "").replace(/^(?:.*\/)?src\//, "notes/"), bytes: bytesInOutput }))
+    .filter(({ bytes }) => bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes);
+}
 
 async function bundle(outDir, name, entry, { format, external, production }) {
   await build({
@@ -58,19 +80,19 @@ async function bundle(outDir, name, entry, { format, external, production }) {
     dts: false,
     silent: true,
     config: false,
-    ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/] }),
+    // (doodl-notes.js with its first line, as it ships.)
+    ...(external ? { external: production ? ["@n-uf/doodl", "react"] : ["@n-uf/doodl"] } : { noExternal: [/.*/], metafile: true, esbuildPlugins: [minifyAgain(), signScripts(manifest)] }),
     esbuildOptions(options) {
       // The core from its TypeScript source: no `pnpm build` of the core first.
       options.conditions = ["@n-uf/source", "module", "browser", "import"];
       // A production build of an app: a bundler replaces this, and what sits behind it is dead code.
       if (production) options.define = { "process.env.NODE_ENV": '"production"' };
-      // (doodl-notes.js only, as in `tsup.config.ts`.)
-      if (!external) options.mangleProps = /^_[a-z]/;
     },
     outExtension: () => ({ js: ".js" }),
   });
   const code = await readFile(join(outDir, `${name}.js`), "utf8");
-  return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code) };
+  const files = external ? [] : bundledFiles(JSON.parse(await readFile(join(outDir, `metafile-${format}.json`), "utf8")));
+  return { code, raw: Buffer.byteLength(code), gzip: gzipBytes(code), files };
 }
 
 /** Sizes of the bundles, and the code of the `/format` one (for the "no core, no DOM" check) and the `./react` one (for the "no overlay" check). */
@@ -98,9 +120,9 @@ async function* walk(dir) {
   }
 }
 
-const NAMESPACE_IMPORT = /\b(?:import|export)\s*\*(?:\s+as\s+[\w$]+)?\s*from\s*["']@n-uf\/doodl["']/;
-const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']@n-uf\/doodl["']\s*\)/;
-const REQUIRE = /\brequire\s*\(\s*["']@n-uf\/doodl["']\s*\)/;
+const NAMESPACE_IMPORT = /\b(?:import|export)\s*\*(?:\s+as\s+[\w$]+)?\s*from\s*["']@n-uf\/doodl(?:\/[\w-]+)?["']/;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']@n-uf\/doodl(?:\/[\w-]+)?["']\s*\)/;
+const REQUIRE = /\brequire\s*\(\s*["']@n-uf\/doodl(?:\/[\w-]+)?["']\s*\)/;
 
 /** The places in `text` that take the core as a namespace: `import * as`, `export *`, `import()`, `require()`. */
 export function coreNamespaceImports(text) {
@@ -129,17 +151,22 @@ export async function findNamespaceImports() {
 // A module specifier as written in an import, an `export … from`, a dynamic `import()` or a `require()`.
 const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
 
+/** The core's public subpaths: a part of its package name, not a way into its files. */
+const SUBPATH = /^@n-uf\/doodl\/(?:shapes|text-layer|history|keyboard|effects|export|state)$/;
+
 /**
- * The specifiers in `text` (the source of `file`) that reach the core in any way but its package name, `@n-uf/doodl`:
+ * The specifiers in `text` (the source of `file`) that reach the core in any way but its package name, `@n-uf/doodl`, or a public subpath of it:
  * a deep path into it (`@n-uf/doodl/dist/…`), or a relative path that leaves the package (`../../doodl/src/…`, a copy
  * of its source). Either one would bundle the core into the package code, or pull in a second copy of it.
+ * (The build scripts all packages share, in the repository's `scripts/`, are not the core's.)
  */
 export function strayCoreImports(text, file = join(root, "index.ts")) {
   const found = [];
   for (const match of text.matchAll(SPECIFIER)) {
     const specifier = match[1];
-    const leaves = specifier.startsWith(".") && relative(root, join(dirname(file), specifier)).startsWith("..");
-    if (leaves || specifier.startsWith("@n-uf/doodl/")) {
+    const to = relative(root, join(dirname(file), specifier));
+    const leaves = specifier.startsWith(".") && to.startsWith("..") && !to.startsWith(join("..", "..", "scripts", "/"));
+    if (leaves || (specifier.startsWith("@n-uf/doodl/") && !SUBPATH.test(specifier))) {
       found.push({ line: text.slice(0, match.index).split("\n").length, text: match[0].replace(/\s+/g, " ") });
     }
   }
@@ -195,6 +222,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${kb(size)} gzip (budget ${kb(budget)})`);
   }
   console.log(`     /format entry: ${kb(sizes.format.gzip)} gzip`);
+  const unused = sizes.embed.files.filter(({ file }) => UNUSED_CORE.test(file));
+  if (unused.length > 0) {
+    failed = true;
+    console.log("FAIL parts of the core that the notes do not use are in doodl-notes.js:");
+    for (const { file, bytes } of unused) console.log(`  ${file}: ${bytes} bytes`);
+  } else {
+    console.log("ok   nothing of the core's unused parts in doodl-notes.js");
+  }
+  // `--files`: what is in doodl-notes.js, by file.
+  if (process.argv.includes("--files")) {
+    console.log(`     doodl-notes.js: ${sizes.embed.gzip} bytes gzip, ${sizes.embed.raw} bytes minified`);
+    for (const { file, bytes } of sizes.embed.files) console.log(`${String(bytes).padStart(8)}  ${file}`);
+  }
   if (namespaces.length > 0) {
     failed = true;
     console.log('FAIL namespace imports of "@n-uf/doodl":');
@@ -204,7 +244,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const strays = [
     ...(await findStrayCoreImports()),
-    ...strayBundleImports(sizes.lib.code, ["@n-uf/doodl"]).map((line) => `package code: ${line}`),
+    ...strayBundleImports(sizes.lib.code, CORE_ENTRIES).map((line) => `package code: ${line}`),
     // The package code does import the core: a bundle read as importing nothing means the check cannot see its imports.
     ...(bundleImports(sizes.lib.code).length > 0 ? [] : ["package code: no import of the core found in the bundle"]),
     ...strayBundleImports(sizes.format.code, []).map((line) => `/format entry: ${line}`),

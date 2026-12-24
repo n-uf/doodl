@@ -1,17 +1,35 @@
 # @n-uf/doodl
 
-## Unreleased
+## 27.1.0 — 2026-12-24
 
-- Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor. Select is a blue arrow; Rectangle, Ellipse and Polygon are a cross with the shape beside it; Freehand keeps its ring, now with a pen beside it; Highlight and the text marker are a text beam with a marker, the marker's eraser a beam with an eraser, Text a beam with a T. Each shows the colour a new mark gets and changes with it. They are at most 32 px, with the browser's cursor as the fallback. `move`, `grabbing` and the resize cursors are as before.
-  - To keep the old ones, pass `cursors: { select: "default", rect: "crosshair", ellipse: "crosshair", polygon: "crosshair", freehand: "crosshair", highlight: "crosshair", text: "text", "text-highlight": "text", "text-unhighlight": "text" }`, or the same in short, `cursors: false`. (Freehand was a ring without the pen.)
-  - Select has its arrow from the start, not only after a tool change, unless the page gives the canvas a cursor (on it, or on an element around it) or the drawing is read-only. If you change the cursor of an element around the canvas later, pass `cursors: { select: "inherit" }`.
-  - A read-only drawing shows no tool's cursor, but the page's own, also one that is switched to read-only.
-  - The cursors are `data:` images. Where a Content-Security-Policy blocks those, the browser's own cursor shows, and the console names the blocked image; `cursors: false` avoids that.
-  - If you compare `canvas.style.cursor` with `"crosshair"` or `"text"` in a test, compare it with `getToolCursor(tool, color)`.
-- New: `createDoodl` and `createCoreDoodl` take `cursors`: your own CSS cursors by tool, or `false` for the browser's (type `ToolCursors`).
-- New: `getToolCursor(tool, color, cursors)` gives a tool's cursor as a CSS value, for an element of your own, and `getToolColor(tool, style, textStyle)` the colour it shows. Both are pure functions and work on a server.
-- New: `SelectionDriver` has `setCursor(cursor)`, the cursor over the text while the driver is enabled.
+Version 2: a new engine and a new API. Code written for 26.x has to be changed; saved drawings open.
+
+- Change: the package has eight entries, and a bundle holds only what you import: `@n-uf/doodl` (schema, document, view), `/shapes`, `/text-layer`, `/history`, `/keyboard`, `/effects`, `/export` and `/state`. No import has side effects, and no list of shapes is shared by the page: `createSchema([rectShape, lineShape])` makes one, and TypeScript knows its shapes from it.
+- Change: one `createDocument` holds the shapes of one or many pages, and `mountView` shows a page on a canvas, as often as you like. They replace the `Doodl` class and its page views. `createDoodl(canvas, options)` stays for one page and gives `{ doc, view, destroy }`.
+- Change: undo is a part you add, `createHistory` from `/history`. Without it a host keeps its own undo, with the patches of the `change` event and `doc.applyPatches`. The order of shapes can be undone.
+- Change: a transaction says whether it is a step of undo (`recordHistory`), for `createHistory` and for a host's own undo alike. `doc.transact(label, fn, { origin: "sync" })` brings a document to what your own state says and is no step; `{ recordHistory: false }` says so for any other change.
+- Change: with a finger the text tools work only if you ask for it: `bindTextLayer(view, layer, { touch: true })`. Then one finger marks and erases, and two scroll and zoom. Without it a finger scrolls the page. A mouse and a pen always mark.
+- Change: `doc.effects.pingBounds(bounds, pageId)` plays an animation on a place that is no shape, a search hit for instance.
+- Change: `text-highlight` is `text-markup`, of the kind highlight, underline, strikeout or squiggly. It is drawn as a crisp box; the wavy marker is `organicMarker()`.
+- Change: a text with `maxWidth` wraps its words. It was squeezed into one line.
+- Change: `rotation` is in radians and counts everywhere: in hit tests, bounds, resizing and the handles. It was in degrees, and only drawn.
+- Change: the `region` shape is gone. Make a shape of your own with `defineShape`; `parseState` hands you the saved ones to convert.
+- Change: `/state` reads the files of 26.x and writes version 2. 26.x does not read those.
+- New: `lineShape` with `lineTool` and `arrowTool`, for lines, arrows and curves with one bend.
+- New: `eraserTool`, which deletes the shapes it sweeps over.
+- New: `toSVG` and `toCanvasBlob`, the drawing as an SVG or a picture file.
+- Change: the default cursors are doodl's own, one for each tool, in place of the browser's arrow, crosshair and text cursor: 24×24 SVG images in the colour a new mark gets, with the browser's cursor as the fallback. `move` and the resize cursors are as before. `cursors: false` sets no tool cursor, and `cursors: { select: "inherit" }` replaces one. A read-only view shows none.
+  - They are `data:` images. Where a Content-Security-Policy blocks those, the browser's own cursor shows, and the console names the blocked image; `cursors: false` avoids that.
+  - A test that compares `canvas.style.cursor` with `"crosshair"` or `"text"` has to compare it with `cursorToCss(CURSORS.rect, color)`, or set `cursors: false`.
+- New: `createDoodl` and `mountView` take `cursors`: your own CSS cursors by tool, or `false` for the browser's.
+- New: `CURSORS`, the drawings of the built-in tools' cursors, and `cursorToCss(cursor, color)`, which makes a CSS value of one for an element of your own (types `CursorDescriptor` and `CursorName`).
+- New option `clickable` of a shape's behavior: a click on the shape fires `shapeClick` of the document, also in a read-only view and for a shape that is locked or not selectable. Over one that can only be clicked the cursor is `pointer`. A tool of your own tells of a click with `ctx.emitShapeClick`.
+- Change: `selectionChange` has the `origin` of the change: `"user"`, `"host"`, or that of the transaction. `doc.select`, `doc.selectAll` and `doc.clearSelection` take an `origin` (default `"host"`) and return whether the selection changed.
+- New: `halo` and `spotlight`, two more animations of `effectsPlugin`: a tint with a ring, and a page that gets dark but for the targets.
+- Change: `ping` and `pingBounds` take one target or several, with `stagger`, `order`, `fill` and `reducedMotion` among the options. An animation of your own can be a plain function, and can paint a page as a whole with `renderLayer`.
+- New option `measureGaps` of `createTextLayerIndex` and `bindTextLayer`: a visible gap between two spans is a space, so the cells of a table in a PDF are words of their own. It is on for `bindTextLayer`, so the offsets of a text markup's `anchor` count such spaces.
 - Fix: leaving the text marker puts back the cursor the text layer had. It set it to `default`.
+- Fix: a CommonJS file in TypeScript with `moduleResolution` `node16` or `nodenext` gets the types for `require`. It got the ones of the ES module, and error TS1479.
 
 ## 26.12.1 — 2026-12-23
 

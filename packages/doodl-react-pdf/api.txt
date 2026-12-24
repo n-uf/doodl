@@ -47,10 +47,14 @@ value getAnnotationDisplayInfo
 value getAnnotationTextLayer
 value getAnnotationTextLayerForPage
 value getAnnotationTextLayersByPage
+value getAnnotationType
 value getPdfFitCycleTitle
 value getPdfFitModeDescriptor
 value isFitScaleActive
 value nextPdfFitMode
+value parsePdfAnnotations
+value pdfPageId
+value pdfPageNumber
 value resolveFitScale
 value resolveMeasuredAvailableSize
 value useCyclingFitMode
@@ -71,7 +75,6 @@ type FitAvailableSize
 type FitScaleClampRange
 type FitScaleMode
 type MeasureBoxInsets
-type PageAnnotations
 type PageDimensions
 type PageRenderResult
 type PdfAnnotationBaseProps
@@ -81,12 +84,13 @@ type PdfAnnotationViewerProps
 type PdfFitMode
 type PdfFitModeDescriptor
 type PdfMeasureBox
+type PdfPageShapes
 type PdfPageSize
 type PdfSource
 type PdfViewMode
-type SerializedPageAnnotations
 type UseCyclingFitModeOptions
 type UseCyclingFitModeReturn
+type UsePdfAnnotationsOptions
 type UsePdfAnnotationsReturn
 type UsePdfFindOptions
 type UsePdfFindReturn
@@ -113,7 +117,7 @@ value FindBar
 value PdfAnnotationPage
 value PdfAnnotationViewer
 value PdfDocument
-value ZoomControls
+value PdfZoomControls
 value configureDefaultPdfWorker
 value pdfWorkerCdnUrl
 value pdfjs
@@ -125,7 +129,7 @@ type FindBarProps
 type PdfAnnotationPageProps
 type PdfAnnotationViewerHandle
 type PdfAnnotationViewerProps
-type ZoomControlsProps
+type PdfZoomControlsProps
 
 ## ./hooks
 value PDF_FIT_CYCLE_ACTIVE_CLASS
@@ -172,20 +176,20 @@ type PdfMeasureBox
 type PdfPageSize
 type UseCyclingFitModeOptions
 type UseCyclingFitModeReturn
+type UsePdfAnnotationsOptions
 type UsePdfFindOptions
 type UsePdfFindReturn
 type UsePdfViewportScaleOptions
 type UsePdfViewportScaleReturn
 
 ## ./types
-type PageAnnotations
 type PageDimensions
 type PageRenderResult
 type PdfAnnotationBaseProps
 type PdfAnnotationPageProps
 type PdfAnnotationViewerProps
+type PdfPageShapes
 type PdfSource
 type PdfViewMode
-type SerializedPageAnnotations
 type UsePdfAnnotationsReturn
 type UsePdfTextLayerReturn

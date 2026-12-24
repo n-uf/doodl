@@ -172,10 +172,9 @@
 [data-theme="dark"] .ds-demo .ds-demo-paper {
   background: #e9e8e6;
 }
+/* (on the drawing layer around the canvas: the library sets the canvas's `touch-action` by the tool) */
 .ds-demo .ds-demo-cv {
   mix-blend-mode: multiply;
-  /* the drawing surface owns touch gestures (the rest of the page still scrolls); the library sets it too, but not reliably after a re-render */
-  touch-action: none;
 }
 .ds-demo .ds-demo-layer {
   overflow: hidden;

@@ -79,6 +79,13 @@ export function renderUi(ui: ReactElement): RenderedUi {
 const LINE_HEIGHT = 20;
 const CHAR_WIDTH = 10;
 
+/** The box of a stretch of a span's text: jsdom has no layout, so it is made up from the span's own box. */
+Range.prototype.getClientRects = function (this: Range): DOMRectList {
+  const { left, top, height } = this.startContainer.parentElement!.getBoundingClientRect();
+  const width = (this.endOffset - this.startOffset) * CHAR_WIDTH;
+  return [{ left: left + this.startOffset * CHAR_WIDTH, top, width, height }] as unknown as DOMRectList;
+};
+
 /**
  * Append a text span laid out on its own line (jsdom has no layout, so the
  * rect is faked from the span's position among its siblings).

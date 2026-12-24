@@ -5,7 +5,7 @@
  * Open marks, a circle around two buttons and a circle around nothing keep the 80 % rule.
  */
 
-import { createEllipseShape, createFreehandShape, createRectShape } from "@n-uf/doodl";
+import { createEllipse, createFreehand, createRect } from "@n-uf/doodl/shapes";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTarget, findAnchorElement } from "../anchor";
 import type { NoteTarget } from "../notes";
@@ -39,15 +39,15 @@ function around(box: Box, grow: number) {
   const rx = (box.width / 2) * grow;
   const ry = (box.height / 2) * grow;
   return {
-    oval: createEllipseShape(cx, cy, rx, ry),
-    box: createRectShape(cx - rx, cy - ry, rx * 2, ry * 2),
-    pen: createFreehandShape(
-      Array.from({ length: 41 }, (_, i) => ({
+    oval: createEllipse({ cx, cy, rx, ry }),
+    box: createRect({ x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2 }),
+    pen: createFreehand({
+      points: Array.from({ length: 41 }, (_, i) => ({
         x: cx + rx * Math.cos((i / 40) * Math.PI * 2),
         y: cy + ry * Math.sin((i / 40) * Math.PI * 2),
       })),
-      false,
-    ),
+      closed: false,
+    }),
   };
 }
 
@@ -111,11 +111,14 @@ describe("closed shapes anchor to what they enclose", () => {
     const cta = page.get('[data-testid="pricing-cta"]');
     await page.scrollTo(boxOf(cta).y - 400);
     const r = cta.getBoundingClientRect();
-    const underline = createFreehandShape([
-      { x: r.left, y: r.bottom + 4 },
-      { x: r.left + r.width / 2, y: r.bottom + 7 },
-      { x: r.right, y: r.bottom + 4 },
-    ]);
+    const underline = createFreehand({
+      points: [
+        { x: r.left, y: r.bottom + 4 },
+        { x: r.left + r.width / 2, y: r.bottom + 7 },
+        { x: r.right, y: r.bottom + 4 },
+      ],
+      closed: false,
+    });
     const marks = boxOf(cta);
     const lineBox = { x: marks.x, y: marks.y + marks.height, width: marks.width, height: 8 };
     expect(findAnchorElement(lineBox, { document: page.doc, shapes: [underline] })).toBe(findAnchorElement(lineBox, { document: page.doc }));
@@ -130,7 +133,7 @@ describe("closed shapes anchor to what they enclose", () => {
   it("keeps today's anchor for a circle around empty space", async () => {
     page = await loadPage(PAIR_HTML);
     const card = page.get(".card").getBoundingClientRect();
-    const empty = createEllipseShape(card.right + 80, card.top + 60, 40, 30);
+    const empty = createEllipse({ cx: card.right + 80, cy: card.top + 60, rx: 40, ry: 30 });
     const box = { x: card.right + 40, y: card.top + 30, width: 80, height: 60 };
     expect(findAnchorElement(box, { document: page.doc, shapes: [empty] })).toBe(findAnchorElement(box, { document: page.doc }));
   });

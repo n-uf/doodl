@@ -272,7 +272,7 @@ for (const dpr of [1, 2]) {
       expect(lines[3]).toMatch(/^- Exported: \d{4}-\d\d-\d\dT[\d:.]+Z$/);
       expect(lines[4]).toBe("- Notes: 2 (1 exact, 1 lost)");
       expect(lines[5]).toBe("");
-      expect(lines[6]).toMatch(/^These notes were drawn on the live page by a person reviewing it\./);
+      expect(lines[6]).toMatch(/^These notes were drawn on the page in the browser by a person reviewing it\./);
       expect(lines[7]).toBe("");
       const headings = lines.filter((line) => /^#{1,2} /.test(line));
       expect(headings).toEqual(["# Review notes: Overlay fixture: Lumen", "## Note 1 of 2: drawing", "## Note 2 of 2: drawing", "## Notes JSON"]);

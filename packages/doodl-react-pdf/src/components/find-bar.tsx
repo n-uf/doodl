@@ -11,7 +11,7 @@
  * 2. **Hook** — pass `find={usePdfFind(...)}` for a one-liner PDF find strip
  *
  * Layout is a single `inline-flex` cluster (no `flex-1` between input and
- * controls). Shared control height is 28px (`h-7`) to align with ZoomControls.
+ * controls). Shared control height is 28px (`h-7`) to align with PdfZoomControls.
  *
  * ## Theming
  * Pass `unstyled` + slot `*ClassName` props to replace default Tailwind chrome

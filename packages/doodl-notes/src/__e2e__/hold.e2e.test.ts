@@ -84,7 +84,6 @@ describe("hold the modifier for Select", () => {
   const pinOf = (page: Page, n = 1) => page.locator(`.badge[aria-label="Open note ${n}"]`);
   const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const centre = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  const noteCanvas = (page: Page) => box(page.locator(".note canvas").first());
   const markAt = (note: Record<string, any>) => ({ x: note.target.box.x + note.shapes[0].x, y: note.target.box.y + note.shapes[0].y });
   const undoLabel = (page: Page) => page.locator(".dock .undo:visible").getAttribute("title");
   /** The tool pressed in the bar. */

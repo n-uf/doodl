@@ -5,8 +5,8 @@ PDF annotation components and hooks for React.
 > [!CAUTION]
 > ## Not yet stable
 >
-> **@n-uf/doodl-react-pdf is young and still changing. Its API and the saved-annotation JSON (the per-page
-> `SerializedPageAnnotations` from `usePdfAnnotations`) are not final.**
+> **@n-uf/doodl-react-pdf is young and still changing. Its API and the saved-annotation JSON (of
+> `@n-uf/doodl/state`, from `usePdfAnnotations`) are not final.**
 >
 > Version numbers are dates (YY.M.R), not semantic versions, so any release may break things, including
 > saved annotations that need converting. Pin an exact version and read the
@@ -30,15 +30,47 @@ pnpm, an `overrides` entry keeps one copy), as the worker version has to match t
 
 Import browser-only components via dynamic import to avoid SSR issues.
 
+## Annotate a PDF
+
+```tsx
+import { usePdfAnnotations, usePdfFind } from "@n-uf/doodl-react-pdf";
+
+// client-only: import it dynamically where you render on a server
+import { PdfAnnotationViewer } from "@n-uf/doodl-react-pdf/components";
+
+export function Contract() {
+  const { doc, annotations, exportAnnotations, importAnnotations } = usePdfAnnotations();
+  return <PdfAnnotationViewer source="/contract.pdf" scale={1.5} viewMode="scroll" doc={doc} tool="text-highlight" />;
+}
+```
+
+- One `DoodlDocument` holds the annotations of the whole PDF. A page has the id `pdfPageId(number)`, and an undo of
+  its own. A page that is scrolled or turned away keeps both.
+- `exportAnnotations()` gives JSON of the format of `@n-uf/doodl/state`; `importAnnotations(json)` reads it, and what
+  26.x saved. `parsePdfAnnotations` reads both without a component.
+- To keep the shapes yourself, pass `annotations` (a map by page number) and `onAnnotationsChange` instead of `doc`.
+- `PdfAnnotationPage` is one page, for a list or a viewer of your own. Give every page the same `doc`.
+- The text tools are `text-highlight`, `text-underline`, `text-strikeout`, `text-squiggly` and `text-erase`. With
+  `selectionMode="host"` a selection waits for `onPendingSelection` to commit or cancel it, and with
+  `interceptErase` erasing does too. With `textTouch` a finger marks and erases text, and two fingers scroll and zoom;
+  without it a finger scrolls.
+- Highlights are crisp boxes. A `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the
+  component, paints them with a wavy marker.
+
+## Find
+
+`usePdfFind({ doc, pages, getTextLayer, getScale })` searches the text layers of the pages you name and shows the
+matches on the pages of `doc`, on top of the annotations and never among them. `accept(text, start, end)` drops a
+candidate before anything of it is measured. `<FindBar find={find} />` is a bar for it. Scroll to `find.activeMatch`
+when `find.locateToken` changes; the match flashes by itself.
+
 ## Adjusting a mark you just drew
 
 `PdfAnnotationViewer` and `PdfAnnotationPage` take `selectionAdjustingTools`, the core's
 option of the same name (see `@n-uf/doodl-react`): the drawing tools with which a press on
-the selected mark or its handles moves or resizes it instead of drawing. The default is
-`["rect", "ellipse", "polygon", "text"]`; `<PdfAnnotationViewer selectionAdjustingTools={[]} />`
-makes every tool always draw. Every page takes it, and a change is applied in place. A prop that is dropped keeps the
-list on a page until that page is made anew (a page turn in single view, a page size
-change); then the default applies.
+the selected mark or its handles moves or resizes it instead of drawing. The default is all but the freehand and the
+highlighter; `<PdfAnnotationViewer selectionAdjustingTools={[]} />` makes every tool always draw. Every page takes it,
+and a change is applied in place.
 
 ## Cursors
 

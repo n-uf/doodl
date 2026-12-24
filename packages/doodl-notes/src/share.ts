@@ -12,9 +12,9 @@
  * mounts after it. `doodl-notes.js` first in `<head>` is the way to keep the fragment from scripts you control.
  */
 
-import { simplifyPath } from "@n-uf/doodl";
-import type { DrawShape, Point } from "@n-uf/doodl";
-import type { NoteLabel, NotesDocument } from "./notes";
+import type { Point } from "@n-uf/doodl";
+import { simplifyPath } from "@n-uf/doodl/shapes";
+import type { NoteLabel, NoteShape, NoteTarget, NotesDocument } from "./notes";
 import { ADDON_FRAGMENT } from "./storage";
 
 export const LINK_KEY = "#doodl=";
@@ -46,28 +46,38 @@ export function linkVerdict(length: number): { size: "ok" | "near" | "over"; mes
 
 /** The shape fields that are positions or sizes, in px. */
 const GEOMETRY = ["x", "y", "width", "height", "cx", "cy", "rx", "ry"];
+/** The points of a line. */
+const ENDS = ["start", "end", "control"];
 
-function compactShape(shape: DrawShape): DrawShape {
+const wholePoint = (point: Point): Point => ({ ...point, x: Math.round(point.x), y: Math.round(point.y) });
+
+function compactShape(shape: NoteShape): NoteShape {
   const out: Record<string, unknown> = { ...shape };
   for (const key of GEOMETRY) if (typeof out[key] === "number") out[key] = Math.round(out[key]);
+  if (shape.type === "line") for (const key of ENDS) if (out[key]) out[key] = wholePoint(out[key] as Point);
   if (Array.isArray(out.points)) {
-    const whole = (out.points as Point[]).map((p) => ({ ...p, x: Math.round(p.x), y: Math.round(p.y) }));
-    // Only a pen path is simplified: a polygon's points are its corners.
-    out.points = shape.type === "freehand" ? simplifyPath(whole, 1) : whole;
+    const whole = (out.points as Point[]).map(wholePoint);
+    // Only a pen path is simplified (a polygon's points are its corners), and not one with a pressure for each point.
+    out.points = shape.type === "freehand" && !out.pressures ? simplifyPath(whole, 1) : whole;
   }
-  return out as unknown as DrawShape;
+  return out as unknown as NoteShape;
 }
+
+const compactTarget = (target: NoteTarget): NoteTarget => {
+  const { box } = target;
+  return { ...target, box: { ...box, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } };
+};
 
 /** The notes with whole-pixel coordinates and 1 px freehand paths: the same v1 document, smaller. Notes of a newer kind are left as they are. */
 export function compactForLink(doc: NotesDocument): NotesDocument {
   return {
     ...doc,
     notes: doc.notes.map((note) => {
-      const { box } = note.target;
       const { label, ...rest } = note;
       return {
         ...rest,
-        target: { ...note.target, box: { ...box, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } },
+        target: compactTarget(note.target),
+        ...(note.endTarget ? { endTarget: compactTarget(note.endTarget) } : {}),
         shapes: note.shapes.map(compactShape),
         // (The pin's offset is kept, in whole pixels.)
         ...(note.pin ? { pin: { dx: Math.round(note.pin.dx), dy: Math.round(note.pin.dy) } } : {}),

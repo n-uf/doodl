@@ -20,8 +20,8 @@ import { el } from "./dom";
 import { SCREEN_MARGIN, clampTo, gripFor, movable, viewportSize } from "./drag";
 import type { Note } from "./notes";
 import { colorOf, pressSwatch, swatches } from "./palette";
-import { action, placeNear } from "./ui";
-import type { Span } from "./ui";
+import { action, draftLine, placeNear } from "./ui";
+import type { PeerDraft, Span } from "./ui";
 
 export interface NoteViewOptions {
   doc: Document;
@@ -43,6 +43,8 @@ export interface NoteViewOptions {
   onSave(comment: string, leaving: boolean): void;
   /** The comment was changed elsewhere while it is edited here, and the person typed: see `CommentFormOptions.onElsewhere`. */
   onElsewhere?(kept: boolean, other: string): void;
+  /** The person types in the comment, see `CommentFormOptions.onTyping`. */
+  onTyping?(text: string | undefined): void;
   onColor(color: string): void;
   onDelete(): void;
   /** The box is to close (Esc outside an edit, or "Close" of a read-only note). */
@@ -64,6 +66,8 @@ export interface NoteView {
   submit(): void;
   /** What is said beside the number now ("not found", "page changed here", or nothing): it changes when the note is found again. */
   setStatus(text: string | undefined): void;
+  /** What someone else is typing in this note now, or nothing. */
+  setDraft(draft: PeerDraft | undefined): void;
   /** Save what is typed now, if it was not saved yet (the page is left); `force`: also a composition not ended (the note goes). */
   flush(force?: boolean): void;
   /** Esc: leave the edit, or close the note. */
@@ -127,6 +131,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
   // that follows it picks the colour.
   colors.addEventListener("mousedown", (event) => event.preventDefault());
 
+  const draft = draftLine(doc);
   const card = el<HTMLDivElement>(doc, "div", { className: "card" }, head);
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", `Note ${options.number}`);
@@ -209,7 +214,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
 
   /** The box with the header, the comment (as text, or as the field while it is edited) and the colours. */
   function layout(comment: HTMLElement): void {
-    card.replaceChildren(head, comment, ...(readOnly ? [] : [colors]));
+    card.replaceChildren(head, comment, draft.element, ...(readOnly ? [] : [colors]));
     place();
   }
   /** Leave the edit (what was typed is saved first), and show the text. */
@@ -234,7 +239,14 @@ export function openNoteView(options: NoteViewOptions): NoteView {
     stopWatching = undefined;
   }
   function startEdit(): void {
-    form = commentForm({ doc, value: note.comment, inline: { onGrow: place }, onChange: options.onSave, onElsewhere: (kept, other) => options.onElsewhere?.(kept, other) });
+    form = commentForm({
+      doc,
+      value: note.comment,
+      inline: { onGrow: place },
+      onChange: options.onSave,
+      onElsewhere: (kept, other) => options.onElsewhere?.(kept, other),
+      onTyping: (text) => options.onTyping?.(text),
+    });
     escTip.hidden = false;
     layout(form.form);
     form.focus();
@@ -287,6 +299,7 @@ export function openNoteView(options: NoteViewOptions): NoteView {
       text.focus();
     },
     setStatus: showStatus,
+    setDraft: draft.show,
     flush: (force) => form?.flush(force),
     place,
     dismiss() {

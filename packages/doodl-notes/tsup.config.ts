@@ -1,6 +1,9 @@
 import { defineConfig, type Options } from "tsup";
+import { signScripts } from "../../scripts/sign-scripts.mjs";
+import manifest from "./package.json";
+import { minifyAgain } from "./scripts/minify-again.mjs";
 
-/** A file for a plain <script> tag: one minified IIFE with everything in it. */
+/** A file for a plain <script> tag: one minified IIFE with everything in it, that says whose it is in its first line. */
 const script = {
   format: ["iife"],
   platform: "browser",
@@ -10,6 +13,7 @@ const script = {
   sourcemap: false,
   minify: true,
   noExternal: ["@n-uf/doodl"],
+  esbuildPlugins: [signScripts(manifest)],
   outExtension: () => ({ js: ".js" }),
 } satisfies Options;
 
@@ -64,10 +68,6 @@ export default defineConfig([
     // (No `treeshake`: that is a second pass, by Rollup, which writes esbuild's minified code out again a little longer.)
     entry: { "doodl-notes": "src/doodl-notes.ts" },
     ...script,
-    esbuildOptions(options) {
-      // The private members of the core's classes (`_view`, `_onStart`, …) get short names: everything that uses them is in
-      // this one file. It takes 1.2 kB off its gzip size. (A name with two underscores, a framework's, is left alone.)
-      options.mangleProps = /^_[a-z]/;
-    },
+    esbuildPlugins: [minifyAgain(), signScripts(manifest)],
   },
 ]);

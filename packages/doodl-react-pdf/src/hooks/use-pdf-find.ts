@@ -3,34 +3,28 @@
 /**
  * usePdfFind - Reusable find-in-PDF state machine
  *
- * Wraps `findTextInTextLayerDetailed` (from `@n-uf/doodl`) with:
+ * Wraps `findTextInLayerDetailed` (from `@n-uf/doodl/text-layer`) with:
  * - debounced multi-page search across whatever text layers the consumer
  *   currently has rendered (single page, exploded/scroll, virtualized, …)
  * - a re-search when the page list changes or a page's text layer renders /
  *   re-renders (a MutationObserver per searched layer), keeping the active
  *   match by identity so a virtualised scroll does not jump back to match 1
- * - ephemeral highlight shapes per match (backdrop behavior: not
- *   persisted/selectable/tracked — safe to merge into a page's shape array
- *   without touching real annotations or undo history)
+ * - highlights of the matches on the pages of a `doc`, as ephemeral entries of
+ *   the document: they are in no transaction, no undo and no saved file. Or as
+ *   shapes, from `getShapesForPage`, for a host that shows them itself
  * - next/prev navigation with wraparound
- * - a `locateToken` consumers can watch to scroll-into-view + `ping()` the
- *   active match, mirroring the existing locate pattern used for
- *   selection/keyboard navigation elsewhere in these apps
+ * - a `locateToken` consumers can watch to scroll the active match into view
  *
- * This hook does NOT touch the DOM for scrolling and does NOT call
- * `PageAnnotationController.ping()` itself — different consumers have very
- * different scroll containers/strategies (single page vs. virtualized
+ * This hook does NOT touch the DOM for scrolling — different consumers have
+ * very different scroll containers/strategies (single page vs. virtualized
  * scroll), so that stays the consumer's responsibility. Watch
  * `activeMatch` + `locateToken` in an effect to do so.
  */
 
-import {
-  findTextInTextLayerDetailed,
-  type DrawShape,
-  type FindTextAccept,
-  type RectShape,
-  type ShapeStyle,
-} from "@n-uf/doodl";
+import type { Bounds, DoodlDocument, PageSnapshot, ShapeStyle } from "@n-uf/doodl";
+import type { AnnotationShape } from "@n-uf/doodl-react";
+import type { RectShape } from "@n-uf/doodl/shapes";
+import { createTextLayerIndex, findTextInLayerDetailed, type FindTextOptions } from "@n-uf/doodl/text-layer";
 import {
   useCallback,
   useEffect,
@@ -38,6 +32,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { pdfPageId } from "../pdf-document";
 
 // =============================================================================
 // TYPES
@@ -55,7 +50,7 @@ export interface FindMatchRef {
    * match (`matchIndexOnPage` can shift when matches appear before it).
    */
   startIndex: number;
-  /** Shape id of the match's primary (first-bound) highlight rect — ping target */
+  /** Shape id of the match's primary (first-bound) highlight rect in `getShapesForPage` */
   shapeId: string;
   /** Matched text */
   text: string;
@@ -78,6 +73,14 @@ export interface UsePdfFindOptions {
    * layer/annotation layer is rendered at for correct highlight coords).
    */
   getScale: (page: number) => number;
+  /**
+   * The document of the pages. The matches are shown on its pages, on top of
+   * the shapes, in every view of them, for as long as they are found, and the
+   * one that becomes active flashes (if the document has `effectsPlugin`).
+   * Without it nothing is shown: merge `getShapesForPage` into the shapes of a
+   * page.
+   */
+  doc?: DoodlDocument<AnnotationShape>;
   /** Case-sensitive search (default: false) */
   caseSensitive?: boolean;
   /**
@@ -88,13 +91,13 @@ export interface UsePdfFindOptions {
   /** Debounce (ms) before re-searching on query/option changes (default: 200) */
   debounceMs?: number;
   /**
-   * Max matches per page passed to `findTextInTextLayerDetailed`
+   * Max matches per page passed to `findTextInLayerDetailed`
    * (default: 50). Pages cut short are listed in `truncatedPages`.
    */
   maxMatchesPerPage?: number;
   /**
    * A host's test every candidate must pass, passed to each page's
-   * `findTextInTextLayerDetailed` as `accept` (default: none). Asked with the
+   * `findTextInLayerDetailed` as `accept` (default: none). Asked with the
    * page's searched string and the candidate's UTF-16 offsets, before
    * overlapping candidates merge and before any box is computed. Read when a
    * search runs, like `getTextLayer`: a new function is used from the next
@@ -103,7 +106,14 @@ export interface UsePdfFindOptions {
    * pages searched under the old and the new one; pass a stable function (one
    * `useCallback`), as a new one on every render makes each search a full one.
    */
-  accept?: FindTextAccept;
+  accept?: FindTextOptions["accept"];
+  /**
+   * Whether a visible gap between two spans is a space (default: true), as in
+   * `createTextLayerIndex`: the cells of a table are words of their own then,
+   * which the PDF may not say. `startIndex` counts such a space. Read when a
+   * search runs, like `accept`.
+   */
+  measureGaps?: boolean;
   /** Style for non-active match highlights (default: amber fill, no stroke) */
   matchStyle?: ShapeStyle;
   /** Style for the active match highlight (default: stronger amber + stroke) */
@@ -131,7 +141,8 @@ export interface UsePdfFindReturn {
    * Bumped whenever the active match changes (new search landing, next, prev,
    * or a re-search that had to move the active match). A re-search that keeps
    * the same active match (pages changed, a layer rendered) does not bump it.
-   * Watch this (plus `activeMatch`) to scroll-into-view + ping.
+   * Watch this (plus `activeMatch`) to scroll the match into view. With a
+   * `doc` it flashes by itself.
    */
   locateToken: number;
   /** Move to the next match (wraps around) */
@@ -140,8 +151,13 @@ export interface UsePdfFindReturn {
   prev: () => void;
   /** Clear the query, matches, and highlights */
   clear: () => void;
-  /** Ephemeral highlight shapes for a page — merge into that page's shapes prop */
-  getShapesForPage: (page: number) => DrawShape[];
+  /**
+   * The highlights of a page as shapes, for a host that gives no `doc`: they
+   * are not persisted, selectable or tracked, so they can be merged into the
+   * page's `shapes` prop. (`onShapesChange` then has them too: leave out what
+   * is not persisted before you save.)
+   */
+  getShapesForPage: (page: number) => PageSnapshot<RectShape>;
   /** True while a debounced search is pending/running */
   isSearching: boolean;
   /**
@@ -180,7 +196,7 @@ const FIND_SHAPE_PREFIX = "find-match";
 
 /**
  * Non-active matches: cool amber fill, no stroke — clearly a find hit but
- * quieter than the current match. Avoid DEFAULT_SHAPE_STYLE blue so find
+ * quieter than the current match. Not the blue of new shapes, so find
  * highlights never read as overlay annotation boxes.
  */
 const DEFAULT_MATCH_STYLE: ShapeStyle = {
@@ -201,13 +217,17 @@ const DEFAULT_ACTIVE_MATCH_STYLE: ShapeStyle = {
   blendMode: "multiply",
 };
 
-/** Ephemeral, non-interactive, not persisted/tracked — safe to merge into any shapes array. */
+/** Whose ephemeral entries the highlights are in a document. */
+const FIND_ACTOR = "pdf-find";
+
+/** Non-interactive, not persisted/tracked — safe to merge into any shapes array. */
 const FIND_SHAPE_BEHAVIOR = {
   persisted: false,
   selectable: false,
   editable: false,
   tracked: false,
   deletable: false,
+  clickable: false,
   zOrder: 30,
   styleMode: "normal" as const,
 };
@@ -226,7 +246,7 @@ interface PageMatches {
   matches: {
     text: string;
     startIndex: number;
-    bounds: { x: number; y: number; width: number; height: number }[];
+    bounds: readonly Bounds[];
   }[];
 }
 
@@ -360,11 +380,13 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     pages,
     getTextLayer,
     getScale,
+    doc,
     caseSensitive: caseSensitiveProp,
     wholeWord: wholeWordProp,
     debounceMs = DEFAULT_DEBOUNCE_MS,
     maxMatchesPerPage = DEFAULT_MAX_MATCHES_PER_PAGE,
     accept,
+    measureGaps = true,
     matchStyle = DEFAULT_MATCH_STYLE,
     activeMatchStyle = DEFAULT_ACTIVE_MATCH_STYLE,
   } = options;
@@ -388,6 +410,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   const maxMatchesRef = useRef(maxMatchesPerPage);
   const debounceMsRef = useRef(debounceMs);
   const acceptRef = useRef(accept);
+  const measureGapsRef = useRef(measureGaps);
   /** Bumped when `accept` changes; part of the cache key, so no page searched under the old one is reused. */
   const acceptGenerationRef = useRef(0);
   useLayoutEffect(() => {
@@ -398,6 +421,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     debounceMsRef.current = debounceMs;
     if (acceptRef.current !== accept) acceptGenerationRef.current += 1;
     acceptRef.current = accept;
+    measureGapsRef.current = measureGaps;
   });
   const queryRef = useRef("");
   /** The user's place in the results (see resolveActive). */
@@ -517,6 +541,7 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
           caseSensitiveRef.current,
           wholeWordRef.current,
           acceptGenerationRef.current,
+          measureGapsRef.current,
         ]);
         const previous = stateRef.current;
         const reuse = previous.key === key;
@@ -546,8 +571,8 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
             if (previousTruncated.has(page)) truncatedPages.push(page);
             continue;
           }
-          const found = findTextInTextLayerDetailed(searchQuery, layer, {
-            scale: getScaleRef.current(page),
+          const index = createTextLayerIndex(layer, { scale: getScaleRef.current(page), measureGaps: measureGapsRef.current });
+          const found = findTextInLayerDetailed(index, searchQuery, {
             ignoreCase: !caseSensitiveRef.current,
             maxMatches: maxMatchesRef.current,
             matchMode: wholeWordRef.current ? "word" : "substring",
@@ -559,8 +584,8 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
               page,
               matches: found.matches.map((m) => ({
                 text: m.text,
-                startIndex: m.startIndex,
-                bounds: m.bounds,
+                startIndex: m.start,
+                bounds: m.rects,
               })),
             });
           }
@@ -745,11 +770,11 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
   }, [commitState, disconnectObservers]);
 
   const getShapesForPage = useCallback(
-    (page: number): DrawShape[] => {
+    (page: number): PageSnapshot<RectShape> => {
       const pageEntry = pageMatches.find((p) => p.page === page);
       if (!pageEntry) return [];
 
-      const shapes: DrawShape[] = [];
+      const shapes: RectShape[] = [];
       pageEntry.matches.forEach((match, matchIndexOnPage) => {
         const isActive =
           activeMatch !== null &&
@@ -775,6 +800,33 @@ export function usePdfFind(options: UsePdfFindOptions): UsePdfFindReturn {
     },
     [pageMatches, activeMatch, matchStyle, activeMatchStyle]
   );
+
+  // The highlights on the document's pages: an entry for each page with matches, and none left behind
+  const shownPagesRef = useRef<readonly number[]>([]);
+  const shownKey = JSON.stringify([matchStyle, activeMatchStyle]);
+  useEffect(() => {
+    if (!doc) return;
+    const pages = pageMatches.map(({ page }) => page);
+    for (const page of shownPagesRef.current) if (!pages.includes(page)) doc.ephemeral.clear(FIND_ACTOR, pdfPageId(page));
+    for (const page of pages) {
+      doc.ephemeral.set({ actorId: FIND_ACTOR, pageId: pdfPageId(page), kind: "custom", shapes: getShapesForPage(page) });
+    }
+    shownPagesRef.current = pages;
+    // (styles that are written in the call are other objects with every render)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, pageMatches, activeMatch, shownKey]);
+  useEffect(() => () => doc?.ephemeral.clear(FIND_ACTOR), [doc]);
+
+  // A flash on the match that was gone to. The document keeps it with its start time, so a page that a virtualized
+  // viewer mounts only now joins it. (Once for each jump, not for a re-search that keeps the match.)
+  const flashedRef = useRef(0);
+  useEffect(() => {
+    if (locateToken === flashedRef.current) return;
+    flashedRef.current = locateToken;
+    const bounds =
+      activeMatch && pageMatches.find(({ page }) => page === activeMatch.page)?.matches[activeMatch.matchIndexOnPage]?.bounds[0];
+    if (bounds) doc?.effects?.pingBounds(bounds, pdfPageId(activeMatch.page), { type: "locateFlash" });
+  }, [doc, locateToken, activeMatch, pageMatches]);
 
   return {
     query,

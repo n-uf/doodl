@@ -1,3 +1,4 @@
+export * from "./arrange-bar";
 export * from "./canvas-frame";
 export * from "./header";
 export * from "./panel";

@@ -9,7 +9,7 @@
 
 export const SETTINGS_KEY = "doodl-notes:settings";
 
-/** The corners the dock sits in (and the values of `data-position` and the `position` option). */
+/** The corners the dock sits in (and, with `left` and `right`, the values of `data-position` and the `position` option). */
 export const CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"] as const;
 export type Corner = (typeof CORNERS)[number];
 
@@ -20,10 +20,23 @@ export interface DockSpot {
   dy: number;
   /** True when the person stood the bar up at a side edge (it lies flat again when it does not fit the window); absent for flat, and for a place stored before the bar could stand. */
   up?: true;
+  /** Only in a site's side start (`homeSpot`): while the bar stands it is in the middle of the window's height, whatever `dy` says (`dy` is for when it lies). Never stored. */
+  mid?: true;
 }
 
-/** A corner name as a value of `data-position` or of the option: anything else is not one. */
+/** A corner name as a value of the stored place: anything else is not one. */
 export const asCorner = (value: unknown): Corner | undefined => CORNERS.find((corner) => corner === value);
+
+/**
+ * The site's default place, by `data-position` or the `position` option: a corner, where the bar lies, or `left` or
+ * `right`, where it stands at that side (and lies in that side's bottom corner while the window has no room for that).
+ * Anything else is the bottom right corner.
+ */
+export function homeSpot(position: unknown): DockSpot {
+  const side = position === "left" || position === "right";
+  const corner = asCorner(side ? `bottom-${position}` : position) ?? "bottom-right";
+  return { corner, dx: 16, dy: 16, ...(side && { up: true as const, mid: true as const }) };
+}
 
 export interface Settings {
   /** False when the person turned the keyboard shortcuts off. */

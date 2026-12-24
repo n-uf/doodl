@@ -13,7 +13,8 @@
  */
 
 import { userEvent } from "vitest/browser";
-import { isPersisted, registerBuiltinShapes, type DrawShape, type DrawTool } from "@n-uf/doodl";
+import type { TextMarkupShape as Mark } from "@n-uf/doodl/shapes";
+import type { AnnotationShape as DrawShape, AnnotationToolId as DrawTool } from "@n-uf/doodl-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,10 +24,6 @@ import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PdfAnnotationPage } from "../components/pdf-annotation-page";
 import { makePdf, until } from "./pdf-fixture";
 
-registerBuiltinShapes();
-
-type Mark = DrawShape & { text: string; rects: { x: number; y: number; width: number; height: number }[] };
-
 /** A title over two lines of body text; 40 and 12 pt */
 const TITLE = "Big title";
 const BODY = ["First line of the text", "Second line of the text"] as const;
@@ -34,13 +31,13 @@ const PAGE =
   `BT /F1 40 Tf 30 130 Td (${TITLE}) Tj ET ` +
   `BT /F1 12 Tf 30 80 Td (${BODY[0]}) Tj 0 -16 Td (${BODY[1]}) Tj ET`;
 
-let shapes: DrawShape[] = [];
+let shapes: readonly DrawShape[] = [];
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let file: { data: Uint8Array };
 
 function Harness({ tool, scale }: { tool: DrawTool; scale: number }) {
-  const [own, setOwn] = useState<DrawShape[]>([]);
+  const [own, setOwn] = useState<readonly DrawShape[]>([]);
   shapes = own;
   return (
     <Document file={file}>
@@ -49,7 +46,7 @@ function Harness({ tool, scale }: { tool: DrawTool; scale: number }) {
         scale={scale}
         tool={tool}
         shapes={own}
-        onShapesChange={(next) => setOwn(next.filter((s) => isPersisted(s.behavior)))}
+        onShapesChange={setOwn}
       />
     </Document>
   );
@@ -61,7 +58,7 @@ const settle = async (): Promise<void> => {
 };
 
 const page = (): HTMLElement => host!.querySelector<HTMLElement>("[data-doodl-page]")!;
-const marks = (): Mark[] => shapes.filter((s) => s.type === "text-highlight") as Mark[];
+const marks = (): Mark[] => shapes.filter((s) => s.type === "text-markup");
 const leftSelected = (): string => window.getSelection()!.toString();
 const spanOf = (text: string): HTMLElement | undefined =>
   [...host!.querySelectorAll<HTMLElement>(".textLayer span:not(.markedContent)")].find((s) => s.textContent === text);
@@ -156,7 +153,7 @@ describe("The text marker over large type on a PDF page", () => {
       await drag(a, b, steps);
       expect(marks().map((m) => m.text)).toEqual([TITLE]);
       expect(leftSelected()).toBe("");
-      await setTool("text-unhighlight");
+      await setTool("text-erase");
       await drag(from, to);
       expect(marks()).toEqual([]);
       expect(leftSelected()).toBe("");
