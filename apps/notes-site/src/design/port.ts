@@ -57,8 +57,10 @@ export interface Question {
 }
 
 const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"/></svg>';
+// (A summary is a flex row of two: the question and the sign. Without the span, the span around the name would cut the
+// question into three pieces with the row's gap between them.)
 const asked = (faq: readonly Question[]): string =>
-  faq.map(({ q, a }) => `<details><summary>${whole(escape(q))}${PLUS}</summary><div class="answer"><p>${whole(escape(a))}</p></div></details>`).join("");
+  faq.map(({ q, a }) => `<details><summary><span>${whole(escape(q))}</span>${PLUS}</summary><div class="answer"><p>${whole(escape(a))}</p></div></details>`).join("");
 
 /** The page's own scripts, in their order, deferred and from the folder the site serves them in. */
 const deferred = (html: string, folder: string): string => {

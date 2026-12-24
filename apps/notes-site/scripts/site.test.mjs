@@ -71,6 +71,8 @@ test("the home's questions are on the page word for word as in its JSON-LD: six"
   const seen = [...markup(home).matchAll(/<details><summary>([\s\S]*?)<\/summary><div class="answer"><p>([\s\S]*?)<\/p>/g)].map((m) => ({ q: text(m[1]), a: text(m[2]) }));
   assert.equal(seen.length, 6);
   assert.deepEqual(seen, HOME_FAQ);
+  // The summary is a flex row: the question has to be one piece of it (the browser set measures its word gaps).
+  assert.equal(markup(home).match(/<summary><span>(?:[^<]|<span class="nb">[^<]*<\/span>)*<\/span><svg/g)?.length, 6);
   const faq = nodesOf(home).find((node) => node["@type"] === "FAQPage");
   assert.deepEqual(faq.mainEntity.map((q) => ({ q: q.name, a: q.acceptedAnswer.text })), seen);
 });
