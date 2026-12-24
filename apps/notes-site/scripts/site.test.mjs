@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { HOME_FAQ } from "../src/data/faq.ts";
 import { HOME, INSTALL } from "../src/data/pages.ts";
 import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
-import { edit, homePage, installPage } from "../src/design/port.ts";
+import { HINT_SEEN, edit, homePage, installPage } from "../src/design/port.ts";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(app, "dist");
@@ -177,6 +177,17 @@ test("the switch for the packages works both ways", async () => {
   for (const part of ["get-ways", 'id="pane-code"', 'id="next-code"', "from a package manager instead of a file"]) assert.ok(all.includes(part) && !tag.includes(part), part);
   assert.ok(tag.includes("These imports use the planned npm names"));
   assert.ok(tag.includes(`href="/${room}"`));
+});
+
+test("the home tells the tool that its hint was seen, only where nothing is stored", () => {
+  assert.ok(home.indexOf(HINT_SEEN) > 0 && home.indexOf(HINT_SEEN) < home.indexOf('src="/home.js"'), "before the script that loads the tool");
+  const run = (stored) => {
+    const kept = new Map(stored === null ? [] : [["doodl-notes:settings", stored]]);
+    new Function("localStorage", HINT_SEEN.replace(/<\/?script>/g, ""))({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) });
+    return kept.get("doodl-notes:settings");
+  };
+  assert.equal(run(null), '{"hint":true}');
+  assert.equal(run('{"keys":false}'), '{"keys":false}');
 });
 
 test("an edit that no longer finds its place fails", () => {

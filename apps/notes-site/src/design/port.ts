@@ -70,9 +70,19 @@ const deferred = (html: string, folder: string): string => {
 /** Without the packages on npm, the card shows the script tag alone: no one-item choice, nothing that stands for a package. */
 const oneWay = (html: string): string => edit(cut(cut(html, /<div class="get-ways"[^>]*>/), /<p data-next="package">/), /<div class="get-card">/, '<div class="get-card one-way">');
 
+/**
+ * The tool greets a first visit with a hint above its bar, which would open over the home's demonstration. The page
+ * tells it, before it loads, that the hint was seen (its own setting), and only where nothing is stored yet. So the
+ * hint never comes on this site. (/install/ needs nothing: its design says so while it puts the tool on the page.)
+ */
+export const HINT_SEEN = `<script>try{localStorage.getItem("doodl-notes:settings")??localStorage.setItem("doodl-notes:settings",'{"hint":true}')}catch{}</script>`;
+
 export interface Home {
-  /** the sketch's own line in <head> that marks a page with script and with less motion, before anything is drawn */
-  calm: string;
+  /**
+   * script elements for <head>: the sketch's own line that marks a page with script and with less motion, before
+   * anything is drawn, and on the home also HINT_SEEN
+   */
+  head: string;
   /** the small example site's rules; the page gives them to its copies too, by this element's id */
   siteCss: string;
   body: string;
@@ -87,7 +97,7 @@ export function homePage(source: string, { packages, faq }: { packages: boolean;
     body = cut(body, /<code data-code="(?:npm|pnpm|yarn|bun)">/, 4);
   }
   return {
-    calm: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/),
+    head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/) + HINT_SEEN,
     siteCss: take(source, /<style id="site-css">([\s\S]*?)<\/style>/),
     body: deferred(body, "/"),
   };
@@ -109,5 +119,5 @@ export function installPage(source: string, { packages, room }: { packages: bool
       "<p>These imports use the planned npm names, and will work once the packages are published.</p>",
     );
   }
-  return { calm: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "/install/") };
+  return { head: take(source, /(<script>document\.documentElement[\s\S]*?<\/script>)/), body: deferred(body, "/install/") };
 }

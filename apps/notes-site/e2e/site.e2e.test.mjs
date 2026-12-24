@@ -57,6 +57,8 @@ const bar = (page) =>
     const box = dock.getBoundingClientRect();
     return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, window: document.documentElement.clientWidth };
   });
+const hintShows = (page) => page.evaluate(() => !!window.doodlNotes.host.shadowRoot.querySelector(".hint")?.getClientRects().length);
+
 /** Against the right edge: upright there, or lying in that corner. */
 const atTheRight = (box) => box && box.right <= box.window + 0.5 && box.window - box.right <= 40 && (box.left + box.right) / 2 > box.window / 2;
 
@@ -92,6 +94,8 @@ describe("the home", () => {
       await page.waitForFunction(() => window.doodlNotes);
       const box = await bar(page);
       assert.ok(atTheRight(box), JSON.stringify(box));
+      // A first visit, and the tool's own hint does not open over the show.
+      assert.equal(await hintShows(page), false);
       // On a wide screen it stands at the side edge (data-position="right"); under 1100 px it lies in the corner.
       assert.equal(box.height > box.width, how.viewport.width >= 1100, JSON.stringify(box));
       await page.waitForFunction(() => document.documentElement.dataset.played, undefined, { timeout: SHOW_TAKES });
@@ -179,6 +183,7 @@ describe("/install/", () => {
       assert.equal(await page.locator("h1").count(), 1);
       await page.waitForFunction(() => document.documentElement.dataset.dock === "on");
       assert.ok(atTheRight(await bar(page)), JSON.stringify(await bar(page)));
+      assert.equal(await hintShows(page), false);
       await page.locator("label.up.r").click();
       await page.waitForFunction(() => document.getElementById("code").textContent.includes('data-position="right"'));
       await page.waitForFunction(() => {

@@ -11,7 +11,7 @@ import source from "../design/home/index.html?raw";
 import css from "../design/home/home.css?inline";
 import real from "../design/real.css?inline";
 
-const { calm, siteCss, body } = homePage(source, { packages: PACKAGES_ON_NPM, faq: HOME_FAQ });
+const { head, siteCss, body } = homePage(source, { packages: PACKAGES_ON_NPM, faq: HOME_FAQ });
 ---
 
-<Page title={HOME.title} description={HOME.description} path={HOME.path} schema={homeSchema(HOME_FAQ)} calm={calm} css={css + real} siteCss={siteCss} body={body} />
+<Page title={HOME.title} description={HOME.description} path={HOME.path} schema={homeSchema(HOME_FAQ)} head={head} css={css + real} siteCss={siteCss} body={body} />

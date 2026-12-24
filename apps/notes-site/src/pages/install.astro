@@ -13,8 +13,8 @@ import css from "../design/install/install.css?inline";
 // Live's room file is named after what is in it (scripts/build-design.mjs puts the one of this build into public/).
 const room = readdirSync("public").find((name) => /^doodl-notes-room-[A-Z0-9]+\.js$/.test(name));
 if (!room) throw new Error("install: public/ has no doodl-notes-room-*.js (run scripts/build-design.mjs)");
-const { calm, body } = installPage(source, { packages: PACKAGES_ON_NPM, room });
+const { head, body } = installPage(source, { packages: PACKAGES_ON_NPM, room });
 const schema = pageSchema(INSTALL, "Add notes to a website with doodl-notes");
 ---
 
-<Page title={INSTALL.title} description={INSTALL.description} path={INSTALL.path} schema={schema} calm={calm} css={css} body={body} toolSides />
+<Page title={INSTALL.title} description={INSTALL.description} path={INSTALL.path} schema={schema} head={head} css={css} body={body} toolSides />

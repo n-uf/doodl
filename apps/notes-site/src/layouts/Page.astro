@@ -9,8 +9,8 @@ interface Props {
   /** the page's own path, with its trailing slash; without one (the 404) the page is kept out of search */
   path?: string;
   schema?: object[];
-  /** the design's own script for <head>, as a whole element */
-  calm?: string;
+  /** script elements that have to run before anything is drawn (src/design/port.ts) */
+  head?: string;
   css: string;
   /** rules that a page's script reads again, by the id "site-css" */
   siteCss?: string;
@@ -18,7 +18,7 @@ interface Props {
   /** /install/: the tool has the sides as its own option, so the sketch's stand-in for them stays off */
   toolSides?: boolean;
 }
-const { title, description, path, schema = [], calm, css, siteCss, body, toolSides } = Astro.props;
+const { title, description, path, schema = [], head, css, siteCss, body, toolSides } = Astro.props;
 ---
 
 <!doctype html>
@@ -50,7 +50,7 @@ const { title, description, path, schema = [], calm, css, siteCss, body, toolSid
     {schema.map((data) => <script is:inline type="application/ld+json" set:html={jsonLd(data)} />)}
     <script is:inline set:html={ANALYTICS_INLINE} />
     <script is:inline defer src={ANALYTICS_SRC}></script>
-    <Fragment set:html={calm} />
+    <Fragment set:html={head} />
     <style is:inline set:html={css}></style>
     {siteCss && <style is:inline id="site-css" set:html={siteCss}></style>}
   </head>
