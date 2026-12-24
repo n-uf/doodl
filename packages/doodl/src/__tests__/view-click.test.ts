@@ -198,6 +198,66 @@ describe("a finger", () => {
     expect(rig.clicked()).toEqual([]);
     expect(rig.doc.hasGesture).toBe(false);
   });
+
+  // A tap may drift by 10 pixels, where a mouse has 3 before it drags.
+  describe.each([
+    ["a finger", finger],
+    ["a pen", { pointerType: "pen", pointerId: 9 }],
+  ])("whose tap drifts: %s", (_, how) => {
+    /** Down at a place, and up `by` pixels to the right of it. */
+    const tap = (rig: Rig, x: number, y: number, by = 6): void => {
+      send(rig.canvas, "pointerdown", x, y, how);
+      send(rig.canvas, "pointermove", x + by, y, how);
+      send(rig.canvas, "pointerup", x + by, y, how);
+    };
+
+    it("clicks one that is not selectable, and neither clears the selection nor draws a box", () => {
+      const rig = setup([plate("mine", 300, 300, 50, 50), badge("a", 100, 100)]);
+      rig.doc.select(["mine"]);
+      const onSelection = vi.fn();
+      rig.doc.on("selectionChange", onSelection);
+      tap(rig, 125, 125);
+      tap(rig, 125, 125, 10);
+      expect(rig.clicks.map(({ id, point }) => [id, point])).toEqual(Array(2).fill(["a", { x: 125, y: 125 }]));
+      expect(onSelection).not.toHaveBeenCalled();
+      expect(rig.ids()).toEqual(["mine"]);
+      // farther it is no tap
+      rig.clicked();
+      tap(rig, 125, 125, 11);
+      expect(rig.clicked()).toEqual([]);
+      expect(rig.ids()).toEqual(["mine"]);
+    });
+
+    it("clicks in a read-only view, and one that is locked", () => {
+      const shapes = [badge("a", 100, 100), plate("locked", 300, 100, 50, 50, { behavior: OWN, locked: true })];
+      for (const readOnly of [true, false]) {
+        const rig = setup(shapes, { readOnly });
+        tap(rig, 125, 125);
+        tap(rig, 325, 125);
+        expect([readOnly, rig.clicked(), rig.ids()]).toEqual([readOnly, ["a", "locked"], ["locked"]]);
+      }
+    });
+
+    it("selects and clicks one that can be moved, and leaves it where it is", () => {
+      const rig = setup([plate("a", 100, 100, 50, 50, { behavior: OWN })], { scale: 2 });
+      const before = rig.doc.getPageSnapshot("p");
+      tap(rig, 250, 250);
+      expect([rig.clicked(), rig.ids()]).toEqual([["a"], ["a"]]);
+      expect(rig.doc.getPageSnapshot("p")).toBe(before);
+    });
+  });
+
+  it("is let go for the tool where it was pressed, with the points of the press", () => {
+    const up = vi.fn(() => "done" as const);
+    const tool: ToolDef = { id: "own", label: "Own", ownsTouch: () => false, begin: () => ({ up, cancel() {} }) };
+    const rig = setup([], { tools: [tool] });
+    rig.doc.setTool("own");
+    send(rig.canvas, "pointerdown", 20, 20, finger);
+    send(rig.canvas, "pointerup", 26, 20, { ...finger, shiftKey: true });
+    const point = { x: 20, y: 20 };
+    expect(up).toHaveBeenCalledOnce();
+    expect(up).toHaveBeenCalledWith(expect.objectContaining({ point, coalesced: [expect.objectContaining({ point })], modifiers: { ...NO_MODIFIERS, shift: true } }));
+  });
 });
 
 describe("the pointer over a shape that can be clicked", () => {

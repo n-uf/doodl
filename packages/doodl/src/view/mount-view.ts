@@ -481,7 +481,9 @@ export function mountView<TShape extends BaseShape>(
     press = { id: event.pointerId, type: event.pointerType };
     countClick(event);
     start({ ...tap.event, clickCount: click.count });
-    release(read(event));
+    // (where it was pressed: what a tap may drift would be a drag to the tool)
+    const { point, coalesced } = tap.event;
+    release({ ...read(event), point, coalesced });
   };
 
   const onCancel = (event: PointerEvent): void => {
