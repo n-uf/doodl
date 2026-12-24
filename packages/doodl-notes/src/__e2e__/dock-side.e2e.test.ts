@@ -375,6 +375,33 @@ for (const side of ["left", "right"] as const) {
       expect(errors).toEqual([]);
     });
 
+    it("has its top from the idle bar's length, not from the adding bar's: started minimized, and resized while adding", async () => {
+      // Folded from the start, then adding: the adding bar hangs where the idle one will.
+      const folded = await open({ position: side, stored: { min: true } });
+      await folded.page.keyboard.press("Alt+Shift+D");
+      await folded.page.waitForFunction(() => (window as W).overlay!.state === "drawing");
+      await settled(folded.page);
+      const top = (await read(folded.page)).y;
+      await END_ADDING(folded.page);
+      await settled(folded.page);
+      await folded.page.locator(".dock .strip").click();
+      await settled(folded.page);
+      await inTheMiddle(folded.page, side);
+      near((await read(folded.page)).y, top, 0.5, "the top");
+      expect(folded.errors).toEqual([]);
+      // The window's width changes while adding: centred again, for the idle bar.
+      const { page, errors } = await open({ position: side });
+      const at = await places(page);
+      await START_ADDING(page);
+      await settled(page);
+      await resize(page, 1050, 760);
+      await END_ADDING(page);
+      await settled(page);
+      await inTheMiddle(page, side);
+      unmoved(await places(page), side === "left" ? at : at.map(([x, y]) => [x! - 50, y!]), "after Done");
+      expect(errors).toEqual([]);
+    });
+
     it("ends cleanly when the browser cancels its growth, and ends a growth that runs before it folds or goes back", async () => {
       const { page, errors } = await open({ position: side });
       const [at, bar] = [await places(page), await read(page)];

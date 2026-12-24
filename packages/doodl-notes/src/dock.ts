@@ -372,9 +372,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
    */
   let framed = false;
   /**
-   * Where a side start's standing bar has its top (px). Until the first frame it is the middle for the length the bar
-   * has then, add-ons' buttons and all; from then on it stays, so that a bar that grows or shrinks does so at its lower
-   * end. It is forgotten, and the bar centred again, when the window's size changes or the person sends the bar back.
+   * Where a side start's standing bar has its top (px): the middle for the length of the idle bar, add-ons' buttons and
+   * all, whichever bar is shown. It is taken at the first frame and then stays, so that a bar that grows or shrinks does
+   * so at its lower end. It is forgotten, and the bar centred again, when the window's size changes or the person sends
+   * the bar back.
    */
   let hung: number | undefined;
 
@@ -433,6 +434,20 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       dy: isTop ? top : height - top - size.height,
     };
   };
+  /** The length of the idle bar standing, whatever is shown now: measured on a copy that is never painted. */
+  const idleLength = (): number => {
+    const copy = bar.cloneNode(true) as HTMLElement;
+    copy.hidden = false;
+    copy.classList.add("up");
+    copy.classList.remove("min");
+    // (The bar's parts are the grip, the idle buttons, the tools, the add-ons' buttons and the strip's button: the third
+    // and the last are not the idle bar's.)
+    [...copy.children].forEach((part, at) => ((part as HTMLElement).hidden = at === 2 || at === 4));
+    bar.after(copy);
+    const length = copy.offsetHeight;
+    copy.remove();
+    return length;
+  };
   /** Put the bar, and the column of panels that goes with it, at `spot`. */
   function apply(): void {
     // (The spot is the person's; what is drawn is kept on the screen, so a window that is small for a while does not move it for good.)
@@ -446,7 +461,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     let y = (height - size.height) >> 1;
     // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
     if (upright) {
-      if (framed) hung ??= y;
+      if (framed) hung ??= (height - idleLength()) >> 1;
       y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
     }
     const dy = mid ? height - y - size.height : shown.dy;
