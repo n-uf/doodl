@@ -634,6 +634,16 @@ describe("destroy", () => {
     expect(takePainted(canvas)).toEqual([]);
     expect(doc.getPageSnapshot("p")).toBe(before);
   });
+
+  it("leaves no listener on the window: each it adds has a signal, which is aborted", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const { view } = mount([]);
+    const added = add.mock.calls.map(([type, , options]) => ({ type, signal: (options as AddEventListenerOptions).signal! }));
+    add.mockRestore();
+    expect(added.map(({ type, signal }) => [type, signal.aborted])).toEqual([["resize", false]]);
+    view.destroy();
+    expect(added[0]!.signal.aborted).toBe(true);
+  });
 });
 
 describe("paintShapes", () => {

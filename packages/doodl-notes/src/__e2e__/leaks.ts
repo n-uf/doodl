@@ -44,7 +44,12 @@ export const INSTALL_LEAK_COUNTERS = () => {
   const remove = proto.removeEventListener;
   proto.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) {
     const key = name(this, type, fn, opts);
-    if (key) listeners.set(key, 1);
+    // (A listener with a signal goes when that is aborted, without a call of `removeEventListener`: the core's view ends its own so.)
+    const signal = typeof opts === "object" ? opts?.signal : undefined;
+    if (key && !signal?.aborted) {
+      listeners.set(key, 1);
+      if (signal) add.call(signal, "abort", () => listeners.delete(key), { once: true });
+    }
     return add.call(this, type, fn, opts);
   };
   proto.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) {
