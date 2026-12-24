@@ -20,9 +20,12 @@ export interface SitePage {
 export const SITE_PAGES: readonly SitePage[] = [
   { href: "/", file: "home.md", label: "doodl home and live studio", kind: "home" },
   { href: "/docs", file: "docs.md", label: "doodl documentation", kind: "hub" },
-  { href: "/docs/react-pdf-highlight-text", file: "docs-react-pdf-highlight-text.md", label: "Highlight text in a PDF in React", kind: "guide" },
-  { href: "/docs/react-pdf-annotation", file: "docs-react-pdf-annotation.md", label: "Annotate a PDF in React", kind: "guide" },
+  // the guides in the order of the docs hub's "Guides"
+  { href: "/docs/upgrade-from-26", file: "docs-upgrade-from-26.md", label: "Upgrade from 26.x", kind: "guide" },
   { href: "/docs/react-drawing-canvas", file: "docs-react-drawing-canvas.md", label: "React drawing canvas", kind: "guide" },
+  { href: "/docs/react-pdf-annotation", file: "docs-react-pdf-annotation.md", label: "Annotate a PDF in React", kind: "guide" },
+  { href: "/docs/react-pdf-highlight-text", file: "docs-react-pdf-highlight-text.md", label: "Highlight text in a PDF in React", kind: "guide" },
+  { href: "/docs/react-image-annotation", file: "docs-react-image-annotation.md", label: "Annotate an image in React", kind: "guide" },
   { href: "/docs/drawing-json-format", file: "docs-drawing-json-format.md", label: "Save a canvas drawing as JSON", kind: "guide" },
   { href: "/compare/react-pdf-annotation-libraries", file: "compare-react-pdf-annotation-libraries.md", label: "React PDF annotation libraries compared", kind: "compare" },
   // the left panel lists the blog's index in a group of its own; the articles are linked from there and from /docs
@@ -32,7 +35,7 @@ export const SITE_PAGES: readonly SitePage[] = [
 ];
 
 /** Reserved by the SEO plan: never built, never linked, never in the sitemap. Documentation only: no code reads this list. */
-export const RESERVED_PATHS = ["/docs/highlight-text-in-pdf-javascript", "/docs/react-image-annotation"] as const;
+export const RESERVED_PATHS = ["/docs/highlight-text-in-pdf-javascript"] as const;
 
 export interface TocItem {
   /** anchor id of the h2 */
