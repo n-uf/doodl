@@ -16,11 +16,11 @@ const build = `git clone https://github.com/n-uf/doodl.git
 cd doodl
 pnpm install
 pnpm --filter "@n-uf/doodl-notes-live..." build`;
-const tag = `<script src="/embed.js" data-key="Alt+Shift+D" data-theme="auto"></script>`;
-const live = `<script src="/embed.js"></script>
-<script type="module" src="/live.js"></script>`;
-const anywhere = `<script src="/embed.js"></script>
-<script src="/anywhere.js"></script>`;
+const tag = `<script src="/doodl-notes.js" data-key="Alt+Shift+D" data-theme="auto"></script>`;
+const live = `<script src="/doodl-notes.js"></script>
+<script type="module" src="/doodl-notes-live.js"></script>`;
+const anywhere = `<script src="/doodl-notes.js"></script>
+<script src="/doodl-notes-anywhere.js"></script>`;
 const bundler = `import { mount } from "@n-uf/doodl-notes";
 
 const notes = mount({ toggleKey: "Alt+Shift+D", theme: "auto" });
@@ -49,9 +49,9 @@ const react = `import { DoodlNotes } from "@n-uf/doodl-notes/react";
       <Snippet code={build} lang="sh" />
       <p>Then copy the files you need to your site:</p>
       <ul>
-        <li><code>packages/doodl-notes/dist/embed.js</code>: the notes, with the drawing engine inside. This one is enough.</li>
-        <li><code>packages/doodl-notes/dist/anywhere.js</code>: the “Use on another site” add-on.</li>
-        <li><code>packages/doodl-notes-live/dist/live.js</code> and the <code>room-*.js</code> file next to it: the Live add-on.</li>
+        <li><code>packages/doodl-notes/dist/doodl-notes.js</code>: the notes, with the drawing engine inside. This one is enough.</li>
+        <li><code>packages/doodl-notes/dist/doodl-notes-anywhere.js</code>: the “Use on another site” add-on.</li>
+        <li><code>packages/doodl-notes-live/dist/doodl-notes-live.js</code> and the <code>doodl-notes-room-*.js</code> file next to it: the Live add-on.</li>
       </ul>
     </div>
     <div class="notes">
@@ -84,10 +84,10 @@ const react = `import { DoodlNotes } from "@n-uf/doodl-notes/react";
     <div class="text">
       <h2>3. Add what you need</h2>
       <h3>Live sharing</h3>
-      <p>Load <code>live.js</code> after <code>embed.js</code>, and the dock gets a Live button. <a href="/live/">Read who can see what</a> before you put it on an internal site.</p>
+      <p>Load <code>doodl-notes-live.js</code> after <code>doodl-notes.js</code>, and the dock gets a Live button. <a href="/live/">Read who can see what</a> before you put it on an internal site.</p>
       <Snippet code={live} lang="html" />
       <h3>Use on another site</h3>
-      <p>With <code>anywhere.js</code>, the dock can hand out the script for a page that doesn't have doodl-notes. You run it there as a snippet from the browser's developer tools.</p>
+      <p>With <code>doodl-notes-anywhere.js</code>, the dock can hand out the script for a page that doesn't have doodl-notes. You run it there as a snippet from the browser's developer tools.</p>
       <Snippet code={anywhere} lang="html" />
     </div>
   </section>

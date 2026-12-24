@@ -64,11 +64,11 @@ test("the copy replaces an old one, and a bad page leaves the old one alone", as
   await assert.rejects(copyDemo(from, to), /found 0/);
   assert.ok(existsSync(join(to, "stale.js")));
   await writeFile(join(from, "index.html"), page());
-  await writeFile(join(from, "embed.js"), "1");
+  await writeFile(join(from, "doodl-notes.js"), "1");
   await copyDemo(from, to);
   assert.match(await readFile(join(to, "index.html"), "utf8"), /rel="canonical"[\s\S]*class="strip-home"/);
   assert.ok(!existsSync(join(to, "stale.js")));
-  assert.equal(await readFile(join(to, "embed.js"), "utf8"), "1");
+  assert.equal(await readFile(join(to, "doodl-notes.js"), "utf8"), "1");
 });
 
 test("analytics never sends the query or the fragment, which can carry notes or a session's key", () => {

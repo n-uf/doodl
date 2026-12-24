@@ -7,7 +7,7 @@ The output is a static folder, `dist/`, that the site copies into its `public/de
 the page is relative, so the folder works under any base path and from a plain static server.
 
 **The trailing slash is a rule, not a hint.** The page must be reached as `/demo/`: the site has to link `/demo/` and
-redirect `/demo` to `/demo/`. From `/demo` (no slash) the browser resolves `./styles.css`, `./embed.js` and
+redirect `/demo` to `/demo/`. From `/demo` (no slash) the browser resolves `./styles.css`, `./doodl-notes.js` and
 `./example-notes.json` against the root, and the page loses its styles and scripts.
 
 The page carries one `<!-- site-head -->` marker inside `<head>`, where the site injects its own tags
@@ -24,8 +24,9 @@ pnpm --filter @n-uf/doodl-notes-demo test:e2e                   # builds, serves
 ```
 
 `dist/` holds `index.html`, `styles.css`, `page.js` (the strip's two buttons), `example-notes.json`, and the bundles from
-the sibling packages' source, minified: `embed.js` (the overlay), `anywhere.js` ("Use on another site"), `live.js` and
-its `room-*.js` chunk (live sharing; the chunk loads only when a session starts).
+the sibling packages' source, minified: `doodl-notes.js` (the overlay), `doodl-notes-anywhere.js` ("Use on another
+site"), `doodl-notes-live.js` and its `doodl-notes-room-*.js` chunk (live sharing; the chunk loads only when a session
+starts).
 
 ## The example notes
 

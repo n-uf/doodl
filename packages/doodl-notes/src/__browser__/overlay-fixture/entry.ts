@@ -2,7 +2,7 @@
  * The fixture's programmatic entry: `mount` and `unmount` as a global
  * (`window.doodlNotesApi`), for pages and tests that mount by hand (the
  * hostile-CSS page, the mount/unmount checks). The script-tag entry is
- * `src/embed.ts` (`/embed.js`), which mounts by itself and sets
+ * `src/doodl-notes.ts` (`/doodl-notes.js`), which mounts by itself and sets
  * `window.doodlNotes`.
  */
 import { mount, unmount } from "../../index";

@@ -58,16 +58,16 @@
         "default": "./dist/react.cjs"
       }
     },
-    "./embed.js": "./dist/embed.js",
-    "./anywhere.js": "./dist/anywhere.js"
+    "./doodl-notes.js": "./dist/doodl-notes.js",
+    "./doodl-notes-anywhere.js": "./dist/doodl-notes-anywhere.js"
   },
   "files": [
     "dist",
     "CHANGELOG.md"
   ],
   "sideEffects": [
-    "./dist/embed.js",
-    "./dist/anywhere.js"
+    "./dist/doodl-notes.js",
+    "./dist/doodl-notes-anywhere.js"
   ],
   "scripts": {
     "build": "rm -rf dist && tsup",
