@@ -2,6 +2,18 @@
  * Tool configuration for Doodl (client-facing)
  */
 
+import {
+  ELLIPSE_CURSOR,
+  HIGHLIGHT_CURSOR,
+  INK,
+  PEN_CURSOR,
+  POLYGON_CURSOR,
+  RECT_CURSOR,
+  SELECT_CURSOR,
+  TEXT_CURSOR,
+  TEXT_HIGHLIGHT_CURSOR,
+  TEXT_UNHIGHLIGHT_CURSOR,
+} from "./cursors";
 import { DEFAULT_TEXT_HIGHLIGHT_STYLE } from "./shapes/text-highlight/factory";
 import type { ShapeStyle } from "./types/style";
 import { HIGHLIGHT_STYLE } from "./types/style";
@@ -45,13 +57,7 @@ export function selectsText(tool: DrawTool): boolean {
 // TOOL CONFIGURATION
 // =============================================================================
 
-/**
- * The Pen's pointer: a small neutral ring (dark, with a white halo so it shows on any ground), 16 px box, about 10 px
- * across, hotspot at its centre (where the ink starts). A fixed size (it does not follow the stroke width). An SVG, so
- * it stays crisp on a high-density screen; `crosshair` is the fallback.
- */
-export const PEN_CURSOR =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='white' stroke-width='3'/%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='%23111' stroke-width='1.4'/%3E%3C/svg%3E\") 8 8, crosshair";
+export { PEN_CURSOR } from "./cursors";
 
 /**
  * Tool configuration (UI + runtime)
@@ -65,7 +71,10 @@ export interface ToolConfig {
   shortcut?: string;
   /** Tool icon (emoji or icon name) */
   icon: string;
-  /** Cursor style */
+  /**
+   * The tool's cursor, a CSS value with the browser's own after the comma. The canvas shows it in
+   * the colour in use (see `getToolCursor`); a value of your own here is shown as it is.
+   */
   cursor: string;
   /** Style override (e.g., highlight uses HIGHLIGHT_STYLE) */
   styleOverride?: ShapeStyle;
@@ -80,28 +89,28 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     name: "Select",
     shortcut: "V",
     icon: "cursor",
-    cursor: "default",
+    cursor: SELECT_CURSOR,
   },
   rect: {
     id: "rect",
     name: "Rectangle",
     shortcut: "R",
     icon: "square",
-    cursor: "crosshair",
+    cursor: RECT_CURSOR,
   },
   ellipse: {
     id: "ellipse",
     name: "Ellipse",
     shortcut: "O",
     icon: "circle",
-    cursor: "crosshair",
+    cursor: ELLIPSE_CURSOR,
   },
   polygon: {
     id: "polygon",
     name: "Polygon",
     shortcut: "P",
     icon: "pentagon",
-    cursor: "crosshair",
+    cursor: POLYGON_CURSOR,
   },
   freehand: {
     id: "freehand",
@@ -115,7 +124,7 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     name: "Highlight",
     shortcut: "H",
     icon: "marker",
-    cursor: "crosshair",
+    cursor: HIGHLIGHT_CURSOR,
     styleOverride: HIGHLIGHT_STYLE,
   },
   text: {
@@ -123,14 +132,14 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     name: "Text",
     shortcut: "T",
     icon: "text",
-    cursor: "text",
+    cursor: TEXT_CURSOR,
   },
   "text-highlight": {
     id: "text-highlight",
     name: "Text Highlight",
     shortcut: "M",
     icon: "marker",
-    cursor: "text",
+    cursor: TEXT_HIGHLIGHT_CURSOR,
     styleOverride: DEFAULT_TEXT_HIGHLIGHT_STYLE,
   },
   "text-unhighlight": {
@@ -138,7 +147,7 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
     name: "Unhighlight Text",
     shortcut: "U",
     icon: "eraser",
-    cursor: "text",
+    cursor: TEXT_UNHIGHLIGHT_CURSOR,
     styleOverride: {
       ...DEFAULT_TEXT_HIGHLIGHT_STYLE,
       fill: "#ff6b6b", // Red-ish for eraser preview
@@ -152,6 +161,48 @@ export const TOOL_CONFIGS: Record<DrawTool, ToolConfig> = {
  */
 export function getToolConfig(tool: DrawTool): ToolConfig {
   return TOOL_CONFIGS[tool];
+}
+
+// =============================================================================
+// CURSORS
+// =============================================================================
+
+/**
+ * The cursors a host wants in place of doodl's: CSS `cursor` values by tool, shown as they are (a
+ * tool left out keeps doodl's), or `false` for the browser's own (the arrow, the crosshair, the
+ * text cursor).
+ */
+export type ToolCursors = Partial<Record<DrawTool, string>> | false;
+
+/**
+ * The colour a new mark of this tool gets, as the tool's cursor shows it: the stroke, or the fill
+ * where there is no stroke; the text's colour for Text; the marker's own for the tools with a
+ * style of their own. Undefined for Select, and where the style has no colour.
+ */
+export function getToolColor(
+  tool: DrawTool,
+  style?: ShapeStyle,
+  textStyle?: { color?: string }
+): string | undefined {
+  const { fill, stroke } = TOOL_CONFIGS[tool]?.styleOverride ?? style ?? {};
+  // (new text with no colour of its own over a "none" fill is black)
+  const colors = tool === "text" ? [textStyle?.color, fill, "#000"] : [stroke, fill];
+  return tool === "select" ? undefined : colors.find((color) => color && color !== "none");
+}
+
+/**
+ * A tool's cursor as a CSS `cursor` value: `TOOL_CONFIGS[tool].cursor` in `color` (any CSS colour;
+ * not given: the tool's own, or blue). At most 32 px, with the browser's own cursor after the
+ * comma, for where the image cannot show. A pure function: the canvas shows it by itself; call it
+ * to show the same cursor on an element of your own. `cursors` is a host's own choice, the
+ * `cursors` option of `createDoodl`.
+ */
+export function getToolCursor(tool: DrawTool, color = getToolColor(tool), cursors?: ToolCursors): string {
+  const cursor = TOOL_CONFIGS[tool]?.cursor ?? "default";
+  // (`false`: what is after the last space, the browser's own)
+  if (cursors === false) return cursor.replace(/.* /, "");
+  // (A colour that is none makes an image the browser cannot read: its own cursor shows.)
+  return cursors?.[tool] ?? cursor.replace(INK, () => (color ? encodeURIComponent(color) : INK));
 }
 
 // =============================================================================

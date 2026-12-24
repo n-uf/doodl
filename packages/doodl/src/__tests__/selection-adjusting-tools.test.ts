@@ -17,7 +17,7 @@ import { createAnnotationDocument, type AnnotationDocument } from "../document/a
 import type { AnnotationDocumentOptions } from "../document/types";
 import { createDoodl, type Doodl, type DoodlOptions } from "../doodl";
 import type { PageViewOptions } from "../page-view";
-import type { CanvasDrawTool } from "../tools";
+import { getToolCursor, type CanvasDrawTool } from "../tools";
 import type { DrawShape, DrawTool } from "../types";
 import {
   addView,
@@ -283,7 +283,7 @@ describe("the adjusting press keeps its gesture", () => {
     doc.setReadOnly(true);
     expect(doc.gesture).toBeNull();
     expect(mark(doc)).toMatchObject(A);
-    expect(canvas.style.cursor).toBe("crosshair");
+    expect(canvas.style.cursor).toBe(getToolCursor("rect", doc.style.stroke));
     move(130, 95);
     doc.setReadOnly(false); // the same press goes on, and does nothing
     move(140, 95);

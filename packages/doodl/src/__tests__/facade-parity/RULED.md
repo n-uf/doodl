@@ -686,8 +686,10 @@ S2, handles and cursor:
 10. **The hover cursor lives in the page view** (facts addendum 1), under Select too: a handle's resize cursor
     (`getHandleCursor`), which stays for the whole of a resize; `move` over a selected, editable mark and `grabbing`
     from the press to the release of a move (the hub's ruling of round 2, as doodl-notes does it, in place of the
-    addendum's "during an adjust"); else the tool's cursor (under Select before any tool change: the host's own, so an
-    element around the canvas shows its cursor again when the pointer leaves the mark). While a drawing is under way,
+    addendum's "during an adjust"); else the tool's cursor (under Select before any tool change: the host's own, where it
+    has one when the view is made, on the canvas or around it, so an element around the canvas shows its cursor again when
+    the pointer leaves the mark; else, since the tools have cursors of their own (operator, 2026-12-24), Select's arrow,
+    but not in read-only). While a drawing is under way,
     in vertex editing and in read-only it is the tool's (as before). The test runs only with a selection on the page and a tool that adjusts; it
     goes through the spatial index, and `hitTest` no longer filters the page's marks before it knows the point is near
     one.
