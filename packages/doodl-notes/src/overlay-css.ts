@@ -95,6 +95,7 @@ const SIZE = `@media (max-width:600px){
  * window): one column in the same order, the buttons the same size, the dividers across, the grip across the top with
  * its dots turned.
  * - the column is as narrow as an icon: there are no key captions to make room for (the keys are in the tooltips);
+ *   Done and an add-on's button are that wide too, so no button moves sideways when adding starts or an add-on comes;
  * - the arrow (▾) is a button of its own and points to the middle of the page, where the menu opens (`data-side`), the
  *   count badge and the amber dot stay on the list button, and Copy for agent (the AI button) ends the column, below the
  *   add-ons' buttons;
@@ -109,11 +110,11 @@ const UPRIGHT = `.dock.up{flex-direction:column;align-items:stretch;max-width:no
 .dock.up .grip svg{transform:rotate(90deg)}
 .dock.up .rule{display:block;width:20px;height:1px;margin:4px 8px}
 .dock.up .swatches{flex-direction:column;gap:6px;padding:4px 0}
-.dock.up .done{align-self:stretch;width:auto}
+.dock.up .done{width:36px;padding:0;font-size:12px}
 .dock.up .copy{flex-direction:column;gap:2px;width:36px;height:36px;padding:0}
 .dock.up[data-side="left"] .handoff svg{transform:rotate(-90deg)}
 .dock.up[data-side="right"] .handoff svg{transform:rotate(90deg)}
-.dock.up .addon{min-width:36px;padding:0 8px}
+.dock.up .addon{width:36px;padding:0;overflow:hidden}
 .dock.up .addon svg+span{display:none}
 .dock.up .addons button.addon.people{flex-direction:column;height:auto;padding:7px 4px}
 .dock.up .discs{flex-direction:column}
