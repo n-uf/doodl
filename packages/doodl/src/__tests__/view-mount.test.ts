@@ -450,8 +450,8 @@ describe("the cursor", () => {
     expect(canvas.style.cursor).toBe("");
   });
 
-  it("is a drawing the tool holds: a name alone is none, and the host gives it one", () => {
-    const { doc, view, canvas } = mount([], withTools(selectTool(), { ...plateTool, cursor: "rect" }));
+  it("is the browser's for a tool without one, and the host gives it one", () => {
+    const { doc, view, canvas } = mount([], withTools(selectTool(), { ...plateTool, cursor: undefined }));
     doc.setTool("plate");
     expect(canvas.style.cursor).toBe("");
     const heard = vi.fn();

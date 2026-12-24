@@ -117,8 +117,8 @@ function createController<TShape extends BaseShape>(
 
   return {
     record(transaction) {
-      const { id, label, origin, patches, selectionBefore, selectionAfter, coalesceKey, time } = transaction;
-      if (!patches.length || origin === "undo" || origin === "redo") return;
+      const { id, label, patches, selectionBefore, selectionAfter, coalesceKey, time } = transaction;
+      if (!patches.length || !transaction.recordHistory) return;
       if (!open || !joins(open, transaction)) {
         open = { ids: [], label, patches: [], pageIds: NO_PAGES, selectionBefore, selectionAfter, coalesceKey, time };
         done = [...done, open];

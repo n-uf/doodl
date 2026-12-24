@@ -18,6 +18,7 @@ import type {
   TextStyle,
   ToolId,
   TransactionBuilder,
+  TransactOptions,
 } from "../contracts";
 import { resolveBehavior, sortByTier, tierOf } from "./behavior";
 import { createChannels } from "./channel";
@@ -235,9 +236,11 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
   const run = (
     label: string,
     fn: (tx: Transaction<TShape>) => void,
-    { origin = "host", coalesceKey }: { readonly origin?: string; readonly coalesceKey?: string } = {},
-    { record = true, exactSelection = false } = {}
+    how: TransactOptions = {},
+    exactSelection = false
   ): DocumentTransaction<TShape> | null => {
+    const { origin = "host", coalesceKey } = how;
+    const recordHistory = how.recordHistory ?? (origin !== "undo" && origin !== "redo" && origin !== "host-undo" && origin !== "sync");
     if (readOnly && origin === "user") return null;
     // (a transaction in a transaction is a part of it)
     if (running) {
@@ -266,6 +269,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
           id: ++transactionId,
           label,
           origin,
+          recordHistory,
           pageIds: [...lists.keys()],
           patches,
           selectionBefore,
@@ -276,7 +280,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
         emit("change", transaction);
       }
       if (isSelectionNew) tell("selectionChange", selection);
-      if (transaction && record && patches.length) {
+      if (transaction && recordHistory && patches.length) {
         history?.record(transaction);
         syncHistory();
       }
@@ -386,7 +390,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
       outside();
       if (!history) return false;
       return batch(() => {
-        const isDone = history!.amend(id, () => run("Amend", fn, {}, { record: false })?.patches ?? []);
+        const isDone = history!.amend(id, () => run("Amend", fn, { recordHistory: false })?.patches ?? []);
         syncHistory();
         return isDone;
       });
@@ -399,7 +403,7 @@ export function createDocument<TShape extends BaseShape>(options: DocumentOption
           if (selected) tx.select(selected);
         },
         { origin },
-        { record: origin !== "undo" && origin !== "redo", exactSelection: true }
+        true
       );
     },
     reprojectPage(pageId, mapShape) {

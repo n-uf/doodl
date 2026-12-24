@@ -495,8 +495,7 @@ export function mountView<TShape extends BaseShape>(
     const own = cursors && cursors[tool.id];
     if (cursors === false || own !== undefined) return own || "";
     const { cursor } = tool;
-    // A name says nothing here: to look it up, every view would bring all drawings along. A tool holds its own.
-    if (!cursor || typeof cursor === "string") return "";
+    if (!cursor) return "";
     const { stroke, fill } = context.style;
     const { color } = context.textStyle;
     // In the colour the tool draws in.

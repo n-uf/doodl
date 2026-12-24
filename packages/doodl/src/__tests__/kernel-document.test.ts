@@ -603,6 +603,48 @@ describe("plugins", () => {
     expect(doc.getSnapshot().history.canRedo).toBe(false);
   });
 
+  it("every transaction says whether it is a step of undo, and only those are recorded", () => {
+    const history = createTestHistory();
+    const doc = createBoxes({ history });
+    const changes = recordChanges(doc);
+    let count = 0;
+    const make = (options?: Parameters<BoxDocument["transact"]>[2]): void => void doc.transact("Add", (tx) => tx.add("main", box(`n${count++}`)), options);
+    const cases: [Parameters<typeof make>[0], boolean][] = [
+      [undefined, true],
+      [{ origin: "user" }, true],
+      [{ origin: "peer" }, true],
+      [{ origin: "sync" }, false],
+      [{ origin: "host-undo" }, false],
+      [{ recordHistory: false }, false],
+      [{ origin: "user", recordHistory: false }, false],
+      [{ origin: "sync", recordHistory: true }, true],
+    ];
+    for (const [options] of cases) make(options);
+    expect(changes.map(({ recordHistory }) => recordHistory)).toEqual(cases.map(([, isStep]) => isStep));
+    expect(changes.map(({ origin }) => origin)).toEqual(cases.map(([options]) => options?.origin ?? "host"));
+    expect(history.recorded).toEqual(changes.filter(({ recordHistory }) => recordHistory));
+
+    changes.length = 0;
+    doc.undo();
+    doc.redo();
+    doc.amendTransaction(history.recorded[0]!.id, (tx) => tx.update("n0", { x: 5 }));
+    expect(changes.map(({ origin, recordHistory }) => [origin, recordHistory])).toEqual([["undo", false], ["redo", false], ["host", false]]);
+    expect(history.recorded).toHaveLength(4);
+  });
+
+  it("the ids of transactions go up, also of those that are no step, and without a history", () => {
+    for (const history of [createTestHistory(), false as const]) {
+      const doc = createBoxes({ history });
+      const changes = recordChanges(doc);
+      doc.transact("Draw", (tx) => tx.add("main", box("a")), { origin: "user" });
+      doc.transact("Load", (tx) => tx.add("main", box("b")), { origin: "sync" });
+      doc.transact("Nothing", () => undefined, { origin: "sync" });
+      doc.transact("Tidy", (tx) => tx.remove("b"), { recordHistory: false });
+      doc.applyPatches(changes[0]!.patches, "undo", { origin: "host-undo" });
+      expect(changes.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
+    }
+  });
+
   it("an amendment is undone with the step it belongs to", () => {
     const history = createTestHistory();
     const doc = createBoxes({ history });

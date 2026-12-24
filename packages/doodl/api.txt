@@ -60,6 +60,7 @@ type ShapeRenderContext
 type ShapeStyle
 type TextMeasurer
 type TextStyle
+type ToolDef
 type TransformOp
 
 ## ./shapes

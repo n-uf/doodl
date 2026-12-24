@@ -84,8 +84,8 @@ describe("effectsPlugin", () => {
     effects.ping("b", "p1", { type: "pulse", duration: 1000, color: [9, 9, 9] });
     effects.ping("c", "p2");
     expect(effects.getActive("p1")).toEqual([
-      { shapeId: "a", pageId: "p1", type: "ping", startTime: 5000, duration: 1200, color: [59, 130, 246] },
-      { shapeId: "b", pageId: "p1", type: "pulse", startTime: 5400, duration: 1000, color: [9, 9, 9] },
+      { kind: "shape", shapeId: "a", pageId: "p1", type: "ping", startTime: 5000, duration: 1200, color: [59, 130, 246] },
+      { kind: "shape", shapeId: "b",pageId: "p1", type: "pulse", startTime: 5400, duration: 1000, color: [9, 9, 9] },
     ]);
     vi.advanceTimersByTime(800);
     expect(effects.getActive("p1").map(({ shapeId }) => shapeId)).toEqual(["b"]);
@@ -182,6 +182,63 @@ describe("effectsPlugin", () => {
     effects.ping("a", "p1");
     doc.destroy();
     expect(effects.getActive("p1")).toEqual([]);
+  });
+});
+
+describe("pingBounds", () => {
+  const HIT = { x: 5, y: 6, width: 70, height: 8 };
+
+  it("plays on a place that is no shape, for a view that comes later too, and is over in time", () => {
+    const own = probe(1000);
+    const { effects, ctx } = setup({ animations: { own } });
+    effects.pingBounds(HIT, "p1", { type: "own" });
+    expect(effects.getActive("p1")).toEqual([{ kind: "bounds", bounds: HIT, pageId: "p1", type: "own", startTime: 5000, duration: 1000, color: [1, 2, 3] }]);
+    expect(effects.paint(ctx, "p2", 5000, 1)).toBe(false);
+    expect(effects.paint(ctx, "p1", 5250, 2)).toBe(true);
+    expect(own.frames).toEqual([{ t: 0.25, bounds: HIT, color: [1, 2, 3], scale: 2 }]);
+    expect(effects.paint(ctx, "p1", 6000, 1)).toBe(false);
+    expect(own.frames).toHaveLength(1);
+    expect(effects.getActive("p1")).toEqual([]);
+  });
+
+  it("takes the options of ping, and begins anew on the same place", () => {
+    const { effects } = setup();
+    effects.pingBounds(HIT, "p1");
+    vi.advanceTimersByTime(100);
+    effects.pingBounds({ ...HIT }, "p1", { type: "pulse", duration: 50, color: [9, 9, 9] });
+    effects.pingBounds({ ...HIT, x: 6 }, "p1");
+    effects.pingBounds(HIT, "p2");
+    expect(effects.getActive("p1")).toMatchObject([{ type: "pulse", startTime: 5100, duration: 50, color: [9, 9, 9] }, { type: "ping", bounds: { x: 6 } }]);
+    expect(effects.getActive("p2")).toHaveLength(1);
+  });
+
+  it("is beside the pings of shapes, whatever their ids are, and goes with clear()", () => {
+    const { doc, effects } = setup();
+    const id = JSON.stringify(["p1", 5, 6, 70, 8]);
+    doc.transact("Add", (tx) => tx.add("p1", box(id)));
+    effects.ping(id, "p1");
+    effects.pingBounds(HIT, "p1");
+    expect(effects.getActive("p1").map(({ kind }) => kind)).toEqual(["shape", "bounds"]);
+    effects.clear(id);
+    expect(effects.getActive("p1").map(({ kind }) => kind)).toEqual(["bounds"]);
+    effects.clear();
+    expect(effects.getActive("p1")).toEqual([]);
+  });
+
+  it("wakes the page's views, and tells nobody else: no change, no entry", () => {
+    const { doc, effects } = setup();
+    const onEphemeral = vi.fn();
+    const onSnapshot = vi.fn();
+    const onRepaint = vi.fn();
+    (effects as typeof effects & RepaintSource).onRepaint(onRepaint);
+    doc.subscribeEphemeral(onEphemeral);
+    doc.subscribe(onSnapshot);
+    effects.pingBounds(HIT, "p2");
+    effects.clear();
+    expect(onRepaint.mock.calls).toEqual([["p2"], ["p2"]]);
+    expect(onEphemeral).toHaveBeenCalledTimes(0);
+    expect(doc.getEphemeralSnapshot()).toEqual([]);
+    expect(onSnapshot).not.toHaveBeenCalled();
   });
 });
 

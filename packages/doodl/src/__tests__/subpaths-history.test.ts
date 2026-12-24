@@ -150,18 +150,44 @@ describe("one stack for the document", () => {
     expect(one.undo()).toBe(true);
   });
 
-  it("does not record its own undo, but records one that a host plays", () => {
+  it("does not record its own undo, nor one that a host plays, but patches of another origin", () => {
     const doc = createDoc();
     const changes = recordChanges(doc);
     add(doc, "a");
     doc.undo();
     doc.redo();
     expect(undoAll(doc)).toBe(1);
-    doc.redo();
-    doc.applyPatches(changes[0]!.patches, "undo", { origin: "host-undo" });
+    const { patches } = changes[0]!;
+    doc.applyPatches(patches, "redo", { origin: "host-undo" });
+    expect(idsOn(doc, "p1")).toEqual(["a"]);
+    expect(doc.canUndo()).toBe(false);
+    doc.applyPatches(patches, "undo", { origin: "peer" });
     expect(idsOn(doc, "p1")).toEqual([]);
     expect(doc.undo()).toBe(true);
     expect(idsOn(doc, "p1")).toEqual(["a"]);
+  });
+
+  it("passes over a sync and what says so itself, and keeps what could be undone and redone", () => {
+    const doc = createDoc();
+    add(doc, "a");
+    add(doc, "b");
+    doc.undo();
+    const before = doc.historyState();
+    doc.transact("Load", (tx) => tx.add("p1", box("loaded")), { origin: "sync" });
+    doc.transact("Tidy", (tx) => tx.add("p1", box("tidy")), { recordHistory: false });
+    doc.transact("Draw", (tx) => tx.add("p1", box("drawn")), { origin: "user", recordHistory: false });
+    expect(doc.historyState()).toBe(before);
+    expect(doc.redo()).toBe(true);
+    expect(undoAll(doc)).toBe(2);
+    expect(idsOn(doc, "p1")).toEqual(["loaded", "tidy", "drawn"]);
+  });
+
+  it("records a sync that asks for it", () => {
+    const doc = createDoc();
+    doc.transact("Load", (tx) => tx.add("p1", box("loaded")), { origin: "sync", recordHistory: true });
+    expect(doc.historyState().undoLabel).toBe("Load");
+    expect(doc.undo()).toBe(true);
+    expect(idsOn(doc, "p1")).toEqual([]);
   });
 
   it("can be cleared", () => {
@@ -271,13 +297,14 @@ describe("joined steps", () => {
       return { pageId: "p1", id, before: shape(from), after: shape(to), beforePrevId, afterPrevId };
     };
     const lists = [[patch("a", 0, 1, "b", "c")], [patch("a", 1, 2, "c", null), patch("b", 0, null, "a")], [patch("a", 2, 2, null, "c")]];
-    const record = (id: number, patches: readonly ShapePatch[], origin = "user"): void =>
-      history.record({ id, label: "Drag", origin, pageIds: ["p1"], patches, selectionBefore: [`${id}`], selectionAfter: [`${id + 1}`], time: id, coalesceKey: "drag" } as DocumentTransaction);
+    const record = (id: number, patches: readonly ShapePatch[], recordHistory = true): void => {
+      const step: DocumentTransaction = { id, label: "Drag", origin: "user", recordHistory, pageIds: ["p1"], patches, selectionBefore: [`${id}`], selectionAfter: [`${id + 1}`], time: id, coalesceKey: "drag" };
+      history.record(step);
+    };
     record(1, lists[0]!);
     record(2, lists[1]!);
     record(3, []);
-    record(4, lists[1]!, "undo");
-    record(5, lists[1]!, "redo");
+    record(4, lists[1]!, false);
     // the step is found by each transaction that is in it
     expect(history.amend(1, () => lists[2]!)).toBe(true);
     expect(history.amend(2, () => [])).toBe(true);

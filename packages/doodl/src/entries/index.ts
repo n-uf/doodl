@@ -13,8 +13,6 @@ export { mountView } from "../view/mount-view";
 export { paintShapes } from "../view/paint-shapes";
 export { selectTool } from "../view/select-tool";
 
-// (`ToolDef` is not here yet: @n-uf/doodl-go still exports a type of that name, and the API report allows no new
-// collision. It joins this list when Stage 3 renames doodl-go's.)
 export type {
   BaseShape,
   Bounds,
@@ -45,5 +43,6 @@ export type {
   ShapeStyle,
   TextMeasurer,
   TextStyle,
+  ToolDef,
   TransformOp,
 } from "../contracts";

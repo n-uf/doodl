@@ -4,6 +4,7 @@ import type {
   DocumentTransaction,
   PageView,
   PendingTextSelection,
+  Point,
   ShapeStyle,
   TextAnchor,
   TextLayerController,
@@ -17,6 +18,7 @@ import type {
 import { resolveBehavior } from "../kernel/behavior";
 import { generateShapeId } from "../kernel/ids";
 import { VIEW_CHANGE } from "../kernel/view-signal";
+import { type Caret, createCaretFinder } from "./caret";
 import { readChars } from "./extract";
 import { mergeHighlightRects, rectsTouch, subtractToPieces } from "./markup-rects";
 import { createTextLayerIndex } from "./text-layer-index";
@@ -33,6 +35,11 @@ type Selected = Pick<TextMarkupShape, "rects" | "text"> & { readonly anchor: Tex
 /** A press in the layer, until its selection is taken. */
 interface Press {
   readonly pointerId: number;
+  readonly pointerType: string;
+  /** For a finger or a pen: the text at a point in client coordinates. */
+  readonly caretAt?: (point: Point) => Caret | null;
+  /** The text where the finger or the pen went down. */
+  readonly from?: Caret | null;
   /** Where the pointer is, in client coordinates. */
   x: number;
   y: number;
@@ -54,7 +61,7 @@ export const bindTextLayer: <TShape extends BaseShape>(
   options?: TextLayerOptions
 ) => TextLayerController = <TShape extends BaseShape>(view: PageView<TShape>, layer: HTMLElement, options: TextLayerOptions = {}) => {
   const { doc, canvas, pageId } = view;
-  const { selectionMode = "commit", interceptErase, onPendingSelection, mergeHighlights = true, minSelectionLength = 1, clearNativeSelection = true } = options;
+  const { selectionMode = "commit", interceptErase, onPendingSelection, mergeHighlights = true, minSelectionLength = 1, clearNativeSelection = true, touch = false } = options;
   const page = layer.ownerDocument;
   const win = page.defaultView!;
   /** The view alone can be read-only, and its document not. */
@@ -271,17 +278,43 @@ export const bindTextLayer: <TShape extends BaseShape>(
 
   const dropPress = (): void => {
     if (!press) return;
-    if (press.frame !== undefined) win.cancelAnimationFrame(press.frame);
+    const { frame, from, dragged } = press;
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
     press = null;
+    // (half of a selection that was made here, and not by the browser)
+    if (from && dragged) page.getSelection()?.removeAllRanges();
     show(null);
   };
 
+  /** The text at a point, read once for a press: the layout is the same until the zoom or the text is another. */
+  const createCaretAt = (): ((point: Point) => Caret | null) => {
+    let read: TextLayerIndex | null = null;
+    let find: ReturnType<typeof createCaretFinder>;
+    return (point) => {
+      const now = getIndex();
+      if (now !== read) find = createCaretFinder((read = now));
+      return find(view.toPage(point));
+    };
+  };
+
+  /** A finger that comes to one that marks, anywhere on the page: the two scroll or zoom, and nothing is marked. */
+  const onAnyDown = ({ pointerType, pointerId }: PointerEvent): void => {
+    if (pointerType === "touch" && press?.pointerType === "touch" && press.frame === undefined && press.pointerId !== pointerId) dropPress();
+  };
+
   const onDown = (event: PointerEvent): void => {
+    const { pointerId, pointerType, clientX: x, clientY: y } = event;
     if (event.button !== 0 || !event.isPrimary) return;
+    // (a palm beside the pen, or a finger during a drag of the mouse, is no press either)
+    if (pointerType === "touch" && (!touch || (press && press.frame === undefined))) return;
     // (the second press of a double click: the first one's selection is not taken)
     dropPress();
-    const { y } = view.toPage({ x: event.clientX, y: event.clientY });
-    press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, top: y, bottom: y, dragged: false };
+    // A browser selects nothing by a drag of a finger, and by one of a pen only some do: that is done here.
+    const caretAt = pointerType === "touch" || pointerType === "pen" ? createCaretAt() : undefined;
+    const { y: line } = view.toPage({ x, y });
+    press = { pointerId, pointerType, caretAt, from: caretAt?.({ x, y }), x, y, top: line, bottom: line, dragged: false };
+    // (no mouse events after those of the pen, which would select as well)
+    if (pointerType === "pen") event.preventDefault();
   };
 
   const onMove = (event: PointerEvent): void => {
@@ -291,6 +324,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
     press.x = event.clientX;
     press.y = event.clientY;
     track(press);
+    const to = press.from && press.caretAt!(press);
+    if (to) page.getSelection()?.setBaseAndExtent(...press.from!, ...to);
   };
 
   const onSelectionChange = (): void => {
@@ -319,6 +354,15 @@ export const bindTextLayer: <TShape extends BaseShape>(
     if (event.pointerId === press?.pointerId) dropPress();
   };
 
+  /** While a pen marks, the page does not scroll under it. (`touch-action` cannot tell it from a finger.) */
+  const onTouchMove = (event: TouchEvent): void => {
+    if (press?.pointerType === "pen" && event.cancelable) event.preventDefault();
+  };
+  /** A finger that rests before it drags asks for a menu, and the browser would select a word. */
+  const onContextMenu = (event: Event): void => {
+    if (press?.pointerType === "touch") event.preventDefault();
+  };
+
   // -- While a text tool is active ----------------------------------------------
 
   let active: { readonly end: () => void; readonly syncCursor: () => void } | null = null;
@@ -345,6 +389,8 @@ export const bindTextLayer: <TShape extends BaseShape>(
       // (the prefixed one first: where both are one property, the undo in reverse order ends at the host's value)
       setStyle(layer, "-webkit-user-select", "text"),
       setStyle(layer, "user-select", "text"),
+      // One finger is the tool's, and two are the browser's. (iOS: no callout on a finger that rests.)
+      ...(touch ? [setStyle(layer, "touch-action", "pinch-zoom"), setStyle(layer, "-webkit-touch-callout", "none")] : []),
       () => hideCursor(),
     ];
     const copyCursor = (): void => {
@@ -352,7 +398,10 @@ export const bindTextLayer: <TShape extends BaseShape>(
       hideCursor = showCursor();
     };
     layer.addEventListener("pointerenter", copyCursor, { signal });
+    page.addEventListener("pointerdown", onAnyDown, { signal, capture: true });
     layer.addEventListener("pointerdown", onDown, { signal, capture: true });
+    layer.addEventListener("touchmove", onTouchMove, { signal, passive: false });
+    layer.addEventListener("contextmenu", onContextMenu, { signal });
     page.addEventListener("pointermove", onMove, { signal, capture: true, passive: true });
     page.addEventListener("pointerup", onUp, { signal, capture: true });
     page.addEventListener("pointercancel", onCancel, { signal, capture: true });

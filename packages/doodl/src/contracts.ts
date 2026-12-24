@@ -354,7 +354,15 @@ export interface ShapeDef<TType extends string = string, TShape extends BaseShap
   applyTransform(shape: TShape, op: TransformOp, measure?: TextMeasurer): TShape;
   /** `ctx` is already in page units. */
   render(ctx: CanvasRenderingContext2D, shape: TShape, renderCtx: ShapeRenderContext): void;
-  /** SVG markup in page units. A shape without it is left out of `toSVG`. */
+  /**
+   * SVG markup in page units, for `toSVG` of `@n-uf/doodl/export`.
+   *
+   * - The built-in shapes leave it out on purpose: `toSVG()` knows how to write them by an internal symbol, so a
+   *   bundle that does not export holds nothing of `/export`.
+   * - A shape of your own says it here. Without it the shape is left out of the SVG.
+   * - A copy of a built-in definition (`{ ...rectShape, … }`): a `toSVG` function of its own goes first, an own
+   *   `toSVG: undefined` leaves the shape out, and one that does not name it is written as the built-in shape.
+   */
   toSVG?(shape: TShape, renderCtx: SvgRenderContext): string;
   getHandles?(shape: TShape, editMode: "select" | "vertex"): readonly HandleDef[];
   applyHandle?(shape: TShape, handleId: string, point: Point, mods: DrawModifiers): TShape;
@@ -471,8 +479,13 @@ export interface DocumentTransaction<TShape extends BaseShape = BaseShape> {
   /** Goes up by at least one with every transaction of a document. */
   readonly id: number;
   readonly label: string;
-  /** Who made it: `"user"`, `"host"`, `"undo"`, `"redo"`, or a caller's own word. */
+  /**
+   * Who made it: `"user"`, `"host"`, `"sync"` (brings the document to what a host's own state says, which knows of it
+   * already), `"undo"`, `"redo"`, `"host-undo"` (the undo of a host that keeps its own), or a caller's own word.
+   */
   readonly origin: string;
+  /** Whether it is a step of undo, also for a host that keeps its own: `if (!tx.recordHistory) return`. */
+  readonly recordHistory: boolean;
   readonly pageIds: readonly PageId[];
   readonly patches: readonly ShapePatch<TShape>[];
   readonly selectionBefore: readonly ShapeId[];
@@ -484,8 +497,10 @@ export interface DocumentTransaction<TShape extends BaseShape = BaseShape> {
 }
 
 export interface TransactOptions {
-  /** Default `"host"`. */
+  /** Default `"host"`. The words that mean something are at `DocumentTransaction.origin`. */
   readonly origin?: string;
+  /** Whether undo takes it back. Default: yes, but for the origins `"undo"`, `"redo"`, `"host-undo"` and `"sync"`. */
+  readonly recordHistory?: boolean;
   readonly coalesceKey?: string;
 }
 
@@ -592,7 +607,7 @@ export interface EphemeralStore<TShape extends BaseShape = BaseShape> {
  * and is not asked to record those.
  */
 export interface HistoryController<TShape extends BaseShape = BaseShape> {
-  /** Called once for every transaction that has a tracked change, after it is made. */
+  /** Called once for every transaction with `recordHistory` that has a tracked change, after it is made. */
   record(transaction: DocumentTransaction<TShape>): void;
   /** `false`: there was nothing to undo. `pageId` counts in `"per-page"` mode only. */
   undo(pageId?: PageId): boolean;
@@ -615,21 +630,25 @@ export interface PingOptions {
   readonly color?: readonly [r: number, g: number, b: number];
 }
 
+/** What an animation is on: a shape, wherever it is by then, or a place on the page that is no shape. */
+export type EffectTarget =
+  | { readonly kind: "shape"; readonly shapeId: ShapeId; readonly bounds?: undefined }
+  | { readonly kind: "bounds"; readonly bounds: Bounds; readonly shapeId?: undefined };
+
 /** An animation that runs. It has a start time, so a view that is mounted later joins it where it is. */
-export interface ActiveEffect {
-  readonly shapeId: ShapeId;
+export type ActiveEffect = EffectTarget & {
   readonly pageId: PageId;
   readonly type: string;
   /** On the clock of `performance.now()`. */
   readonly startTime: number;
   readonly duration: number;
   readonly color: readonly [r: number, g: number, b: number];
-}
+};
 
 export interface EffectFrame {
   /** Progress, 0 to 1. */
   readonly t: number;
-  /** The shape's bounds in page units. */
+  /** The bounds of the shape or the place, in page units. */
   readonly bounds: Bounds;
   readonly color: readonly [r: number, g: number, b: number];
   readonly scale: number;
@@ -645,6 +664,9 @@ export interface EffectAnimation {
 /** The animations of one document. The document's `locate` and the views call it. */
 export interface EffectsController {
   ping(shapeId: ShapeId, pageId: PageId, options?: PingOptions): void;
+  /** The same on a place that is no shape, in page units: a search hit. */
+  pingBounds(bounds: Bounds, pageId: PageId, options?: PingOptions): void;
+  /** Ends the animation of a shape, or without an id all of them. */
   clear(shapeId?: ShapeId): void;
   getActive(pageId: PageId): readonly ActiveEffect[];
   /** Paints a page's animations at `now`. `true`: one still runs, so paint another frame. */
@@ -746,8 +768,8 @@ export interface ToolDef<TId extends ToolId = ToolId> {
   readonly label: string;
   /** A suggestion for a toolbar's key. */
   readonly shortcut?: string;
-  /** A name of `CURSORS`, so that a tool does not bring the drawings along, or a drawing of your own. */
-  readonly cursor?: CursorName | CursorDescriptor;
+  /** A drawing from `CURSORS` (`CURSORS.rect`), or a `CursorDescriptor` of your own. Left out: the browser's own cursor. */
+  readonly cursor?: CursorDescriptor;
   /** The shape type it makes. The document's schema has to have it. */
   readonly shapeType?: string;
   readonly styleOverride?: ShapeStyle;
@@ -1118,6 +1140,11 @@ export interface TextLayerOptions extends Pick<TextLayerIndexOptions, "skipEdita
   readonly minSelectionLength?: number;
   /** Takes the browser's own selection away afterwards (default `true`). */
   readonly clearNativeSelection?: boolean;
+  /**
+   * `true`: a finger marks and erases text by dragging over it, and two fingers scroll and zoom. Default `false`: a
+   * finger scrolls the page, and a long press selects as the browser does. A mouse and a pen always drag.
+   */
+  readonly touch?: boolean;
 }
 
 /** A text layer tied to a view. */

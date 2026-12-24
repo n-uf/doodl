@@ -780,6 +780,148 @@ describe("when it works", () => {
   });
 });
 
+describe("a finger and a pen", () => {
+  const FINGER: PointerEventInit = { pointerType: "touch", pointerId: 7 };
+  const SECOND: PointerEventInit = { pointerType: "touch", pointerId: 8, isPrimary: false };
+  /** The middle of a character, a little to its left or right, in client coordinates. */
+  const at = (char: number, line = 0, dx = 0): [number, number] => [ORIGIN.x + (char + 0.5) * CHAR + dx, ORIGIN.y + (line + 0.5) * LINE];
+  /** From before one character to after another, without what a browser would select. */
+  const swipe = (rig: Rig, from: [number, number], to: [number, number], init = FINGER): void => {
+    pointer("pointerdown", rig.layer, ...from, init);
+    pointer("pointermove", rig.layer, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, init);
+    pointer("pointermove", rig.layer, ...to, init);
+    document.dispatchEvent(new Event("selectionchange"));
+  };
+  const lift = (rig: Rig, [x, y]: [number, number], init = FINGER): void => {
+    pointer("pointerup", rig.layer, x, y, init);
+    runFrames();
+  };
+
+  it("by default a finger is the browser's: it marks nothing, and what a long press selects stays", () => {
+    const rig = setup(pdfLines(TEXT));
+    expect(rig.layer.style.getPropertyValue("touch-action")).toBe("");
+    swipe(rig, at(0, 0, -3), at(6, 0, 3));
+    expect(document.getSelection()!.isCollapsed).toBe(true);
+    expect(rig.preview()).toBeUndefined();
+    // a long press selects a word, natively
+    document.getSelection()!.setBaseAndExtent(...nodeAt(rig, 0, "start"), ...nodeAt(rig, 7, "end"));
+    document.dispatchEvent(new Event("selectionchange"));
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    rig.layer.dispatchEvent(menu);
+    lift(rig, at(6));
+    expect(menu.defaultPrevented).toBe(false);
+    expect(document.getSelection()!.toString()).toBe("Reading");
+    expect(rig.preview()).toBeUndefined();
+    expect(rig.markups()).toEqual([]);
+  });
+
+  it("touch: true marks what one finger is dragged over, over several lines, and shows it meanwhile", () => {
+    const rig = setup(pdfLines(TEXT), { touch: true });
+    swipe(rig, at(18, 0, -3), at(9, 1, 3));
+    expect(rig.preview()).toMatchObject({ kind: "text-selection", shapes: [{ text: "a matter of finding" }] });
+    lift(rig, at(9, 1, 3));
+    expect(rig.markups()).toMatchObject([{ text: "a matter of finding", rects: [lines(18, 26), lines(0, 10, 1)] }]);
+    expect(rig.transactions).toHaveLength(1);
+    expect(document.getSelection()!.rangeCount).toBe(0);
+  });
+
+  it("touch: true erases, and marks backwards", () => {
+    const rig = setup(pdfLines(TEXT), { touch: true });
+    swipe(rig, at(16, 0, 3), at(8, 0, -3));
+    lift(rig, at(8, 0, -3));
+    expect(texts(rig)).toEqual(["is mostly"]);
+    rig.set({ tool: "text-erase" });
+    swipe(rig, at(8, 0, -3), at(9, 0, 3));
+    lift(rig, at(9, 0, 3));
+    expect(texts(rig)).toEqual(["mostly"]);
+  });
+
+  it("goes to the nearest text where the finger is over none, at any zoom", () => {
+    const rig = setup(pdfLines(TEXT, 2), { touch: true, scale: 2 });
+    // from left of the second line to far below and right of the last one
+    swipe(rig, [ORIGIN.x - 5, ORIGIN.y + 1.5 * LINE * 2], [ORIGIN.x + 1500, ORIGIN.y + 1500]);
+    lift(rig, [ORIGIN.x + 1500, ORIGIN.y + 1500]);
+    expect(texts(rig)).toEqual(["of finding the three or four sentences that carry it"]);
+  });
+
+  it("a second finger cancels at once, wherever it comes down, and the first one does not go on", () => {
+    for (const where of ["layer", "page"] as const) {
+      const rig = setup(pdfLines(TEXT), { touch: true });
+      swipe(rig, at(0, 0, -3), at(6, 0, 3));
+      expect(rig.preview()).toBeDefined();
+      pointer("pointerdown", where === "layer" ? rig.layer : document.body, ...at(3, 2), SECOND);
+      expect(rig.preview()).toBeUndefined();
+      expect(document.getSelection()!.rangeCount).toBe(0);
+      pointer("pointermove", rig.layer, ...at(20), FINGER);
+      pointer("pointermove", rig.layer, ...at(9, 2), SECOND);
+      lift(rig, at(9, 2), SECOND);
+      lift(rig, at(20));
+      expect(document.getSelection()!.isCollapsed).toBe(true);
+      expect(rig.transactions).toEqual([]);
+      // and the next finger marks again
+      swipe(rig, at(0, 0, -3), at(6, 0, 3));
+      lift(rig, at(6, 0, 3));
+      expect(texts(rig)).toEqual(["Reading"]);
+      rig.controller.destroy();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("a drag that the browser takes for a scroll leaves nothing, and a tap leaves the page's selection", () => {
+    const rig = setup(pdfLines(TEXT), { touch: true });
+    swipe(rig, at(0, 0, -3), at(6, 0, 3));
+    pointer("pointercancel", rig.layer, ...at(6), FINGER);
+    runFrames();
+    expect(rig.preview()).toBeUndefined();
+    expect(document.getSelection()!.rangeCount).toBe(0);
+    const outside = element("p", "outside");
+    document.body.append(outside);
+    document.getSelection()!.selectAllChildren(outside);
+    pointer("pointerdown", rig.layer, ...at(3), FINGER);
+    lift(rig, at(3));
+    expect(document.getSelection()!.toString()).toBe("outside");
+    expect(rig.markups()).toEqual([]);
+  });
+
+  it("no menu opens while a finger marks", () => {
+    const rig = setup(pdfLines(TEXT), { touch: true });
+    const menu = (): boolean => !rig.layer.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(menu()).toBe(false);
+    pointer("pointerdown", rig.layer, ...at(3), FINGER);
+    expect(menu()).toBe(true);
+    lift(rig, at(3));
+    expect(menu()).toBe(false);
+  });
+
+  it("a pen drags with and without touch, the page does not scroll under it, and a palm changes nothing", () => {
+    const PEN: PointerEventInit = { pointerType: "pen", pointerId: 3 };
+    for (const touch of [false, true]) {
+      const rig = setup(pdfLines(TEXT), { touch });
+      const scrolls = (): boolean => rig.layer.dispatchEvent(new Event("touchmove", { bubbles: true, cancelable: true }));
+      expect(scrolls()).toBe(true);
+      swipe(rig, at(0, 0, -3), at(6, 0, 3), PEN);
+      expect(scrolls()).toBe(false);
+      pointer("pointerdown", rig.layer, ...at(5, 2), FINGER);
+      lift(rig, at(5, 2));
+      lift(rig, at(6, 0, 3), PEN);
+      expect(texts(rig)).toEqual(["Reading"]);
+      expect(scrolls()).toBe(true);
+      rig.controller.destroy();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("text beside a short line and a slanted watermark are not taken for the text that is meant", () => {
+    const mark = element("span", row("DRAFT", 0, 0));
+    mark.style.transform = "matrix(0.7, 0.7, -0.7, 0.7, 0, 0)";
+    const layer = mountLayer(mark, element("span", row("short", 0, 0)), element("br"), element("span", row("a longer line", 0, LINE)), element("br"), element("span", row("the next column", 300, 0)));
+    const rig = setup(layer, { touch: true });
+    swipe(rig, at(0, 0, -3), at(11));
+    lift(rig, at(11));
+    expect(texts(rig)).toEqual(["short"]);
+  });
+});
+
 describe("the tools", () => {
   it("say what they do and hold nothing that runs", () => {
     expect(["highlight", "underline", "strikeout", "squiggly"].map((kind) => textMarkupTool({ kind: kind as "highlight" })).map(({ id, cursor, textAction }) => ({ id, cursor, textAction }))).toEqual(
