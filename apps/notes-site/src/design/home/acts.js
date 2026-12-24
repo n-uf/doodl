@@ -53,7 +53,7 @@
   const TELLS = { 0: ["arrow", "box", "marker", "number", "cloud"], 1: "sheets", 2: "spark", 3: "pin", 4: ["plane", "plane", "arrow"], 5: ["mira", "plane", "mesa", "hands"], 6: ["star", "star", "heart", "heart"] };
   cloth.insertAdjacentHTML("beforeend", '<defs><linearGradient id="tl" x1="0" y1="0" x2="1" y2="1"><stop offset=".1" stop-color="#fff" stop-opacity=".42"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a0a3a" stop-opacity=".16"/></linearGradient></defs><path class="warm" d="M80 6C144 6 198 92 99 168L61 168C-38 92 16 6 80 6Z" fill="#ffe08a" opacity="0"/><g class="flame" opacity="0"><path d="M80 116C88 134 104 146 104 166A24 24 0 0 1 56 166C56 146 72 134 80 116Z" fill="#ffb224"/><path d="M80 142C85 152 92 158 92 168A12 12 0 0 1 68 168C68 158 75 152 80 142Z" fill="#fff6d5"/></g>');
   const [warm, flame] = [".warm", ".flame"].map((s) => sail.querySelector(s)), stage = $("stage"), sky = document.createElement("span"); sky.className = "tr-air"; sky.setAttribute("aria-hidden", "true"); ship.before(sky);
-  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`; wall.papers = Object.keys(PAPER);
+  wall.paper = (name) => `<svg viewBox="0 0 28 28">${PAPER[name]}</svg>`;
 
   let air = [], side = 1, trailing, seen = true;
   const asleep = () => document.hidden || !seen || !!wall.paused;
