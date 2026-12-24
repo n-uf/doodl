@@ -65,6 +65,6 @@ export default defineConfig([
     languageOptions: { globals: { ...globals.node } },
   },
   // These scripts' page.evaluate callbacks run in the browser.
-  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs", "packages/doodl-notes*/scripts/*.mjs"], languageOptions: { globals: { ...globals.browser } } },
+  { files: ["packages/doodl/scripts/capture-text-fixtures.mjs", "packages/doodl-notes*/scripts/*.mjs", "apps/notes-site/e2e/*.mjs", "apps/notes-site/scripts/render-assets.mjs"], languageOptions: { globals: { ...globals.browser } } },
   { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs", globals: { ...globals.node } } },
 ]);

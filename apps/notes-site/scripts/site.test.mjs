@@ -1,0 +1,196 @@
+// What the built site (dist/) must be, and what src/design/port.ts does with the designs. Build first:
+// `pnpm --filter doodl-notes-site build`, then `pnpm --filter doodl-notes-site test`.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { HOME_FAQ } from "../src/data/faq.ts";
+import { HOME, INSTALL } from "../src/data/pages.ts";
+import { ANALYTICS_INLINE, PACKAGES_ON_NPM, SHARE_IMAGE, SITE_URL } from "../src/data/site.mjs";
+import { edit, homePage, installPage } from "../src/design/port.ts";
+
+const app = fileURLToPath(new URL("..", import.meta.url));
+const dist = join(app, "dist");
+if (!existsSync(join(dist, "index.html"))) throw new Error("site.test: there is no dist/; run `pnpm --filter doodl-notes-site build` first");
+
+const read = (file) => readFile(join(dist, file), "utf8");
+const home = await read("index.html");
+const install = await read("install/index.html");
+const notFound = await read("404.html");
+const llms = await read("llms.txt");
+const PAGES = { "/": home, "/install/": install, "/404.html": notFound };
+
+const decode = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+/** A page as markup only: what is inside its scripts and styles left out. */
+const markup = (html) => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "");
+/** What a person reads or hears on a page: its text and the values of the attributes that are said or shown. */
+const words = (html) => {
+  const bare = markup(html);
+  const spoken = [...bare.matchAll(/\s(?:aria-label|title|alt|placeholder)="([^"]*)"/g)].map((m) => m[1]);
+  return decode([bare.replace(/<[^>]+>/g, ""), ...spoken].join("\n"));
+};
+const jsonLdOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+const nodesOf = (html) => jsonLdOf(html).flatMap((data) => data["@graph"] ?? [data]);
+const meta = (html, key) => new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)"`).exec(html)?.[1];
+
+test("the site has its pages, and no longer /live/ or /demo/", () => {
+  for (const file of ["index.html", "install/index.html", "404.html", "pane.html", "llms.txt", "sitemap.xml", "robots.txt", "og.png"]) assert.ok(existsSync(join(dist, file)), `dist/${file} is missing`);
+  for (const gone of ["live", "demo"]) assert.ok(!existsSync(join(dist, gone)), `dist/${gone} is still there`);
+});
+
+test("each page has one h1 and its own head; only the home and /install/ are indexed", async () => {
+  for (const [html, page] of [[home, HOME], [install, INSTALL]]) {
+    assert.equal(markup(html).match(/<h1[\s>]/g)?.length, 1);
+    assert.equal(decode(/<title>([^<]*)<\/title>/.exec(html)[1]), page.title);
+    assert.equal(decode(meta(html, "description")), page.description);
+    assert.equal(decode(meta(html, "og:description")), page.description);
+    assert.equal(decode(meta(html, "twitter:description")), page.description);
+    assert.equal(meta(html, "robots"), "index, follow");
+    assert.match(html, new RegExp(`<link rel="canonical" href="${SITE_URL}${page.path}">`));
+  }
+  assert.equal(meta(notFound, "robots"), "noindex");
+  assert.doesNotMatch(notFound, /rel="canonical"/);
+  assert.match(await read("pane.html"), /<meta name="robots" content="noindex">/);
+  assert.deepEqual([...(await read("sitemap.xml")).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [`${SITE_URL}/`, `${SITE_URL}/install/`]);
+});
+
+test("the share card is 1200 x 630, at a new address, with its words", async () => {
+  const png = await readFile(join(dist, "og.png"));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  for (const html of [home, install]) {
+    assert.equal(meta(html, "og:image"), `${SITE_URL}/og.png?v=2`);
+    assert.equal(meta(html, "twitter:image"), SHARE_IMAGE.url);
+    assert.equal(meta(html, "og:image:alt"), "doodl-notes: a balloon site with three notes drawn on it");
+  }
+});
+
+test("the home's questions are on the page word for word as in its JSON-LD: six", () => {
+  const text = (part) => decode(part.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, ""));
+  const seen = [...markup(home).matchAll(/<details><summary>([\s\S]*?)<\/summary><div class="answer"><p>([\s\S]*?)<\/p>/g)].map((m) => ({ q: text(m[1]), a: text(m[2]) }));
+  assert.equal(seen.length, 6);
+  assert.deepEqual(seen, HOME_FAQ);
+  const faq = nodesOf(home).find((node) => node["@type"] === "FAQPage");
+  assert.deepEqual(faq.mainEntity.map((q) => ({ q: q.name, a: q.acceptedAnswer.text })), seen);
+});
+
+test("structured data: the site and the software on the home, the page and its breadcrumb on /install/", () => {
+  assert.deepEqual(nodesOf(home).map((n) => n["@type"]), ["WebSite", "SoftwareSourceCode", "Organization", "FAQPage"]);
+  for (const node of nodesOf(home).filter((n) => n.description)) assert.equal(node.description, HOME.description);
+  assert.equal("sameAs" in nodesOf(home).find((n) => n["@type"] === "SoftwareSourceCode"), PACKAGES_ON_NPM);
+  const types = nodesOf(install).map((n) => n["@type"]);
+  for (const type of ["WebPage", "BreadcrumbList", "Organization"]) assert.ok(types.includes(type), type);
+  assert.ok(!types.includes("FAQPage"), "no question stands twice on the site");
+});
+
+/** The addresses a page really uses (not the ones it shows as code). */
+const addresses = (html) => [...markup(html.replace(/<script\b([^>]*)>[\s\S]*?<\/script>/g, "<script$1></script>")).matchAll(/<(?:a|link|img|iframe)\b[^>]*?\s(?:href|src)="([^"]*)"/g), ...html.matchAll(/<script\b[^>]*?\ssrc="([^"]*)"/g)].map((m) => decode(m[1]));
+const hasId = (html, id) => new RegExp(`\\sid="${id}"`).test(markup(html));
+
+test("every address on a page leads somewhere", () => {
+  const outside = ["https://github.com/n-uf/doodl", "https://github.com/n-uf/doodl/blob/main/LICENSE", "https://n-uf.com", "https://doodl.n-uf.com"];
+  for (const [path, html] of Object.entries(PAGES)) {
+    for (const address of addresses(html)) {
+      if (address.startsWith(SITE_URL) || address.startsWith("data:")) continue;
+      if (/^https?:/.test(address)) assert.ok(outside.includes(address), `${path}: ${address} leaves the site`);
+      else {
+        const url = new URL(address, `https://site${path}`);
+        if (url.pathname.startsWith("/_vercel/")) continue; // (Vercel serves it)
+        const file = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;
+        assert.ok(existsSync(join(dist, file)), `${path}: ${address} has no file`);
+        if (url.hash) assert.ok(hasId(PAGES[url.pathname], url.hash.slice(1)), `${path}: ${address} has no element`);
+      }
+    }
+  }
+  for (const id of ["live-sharing", "questions"]) assert.ok(hasId(home, id), `the home has no #${id}`);
+  for (const id of ["tag", "options", "bundler", "live", "anywhere", "source", "limits", "stable"]) assert.ok(hasId(install, id), `/install/ has no #${id}`);
+});
+
+test("the old addresses redirect for good, with and without the slash", async () => {
+  const { redirects, trailingSlash } = JSON.parse(await readFile(join(app, "vercel.json"), "utf8"));
+  assert.equal(trailingSlash, true);
+  assert.deepEqual(redirects, [
+    { source: "/live", destination: "/#live-sharing", permanent: true },
+    { source: "/live/", destination: "/#live-sharing", permanent: true },
+    { source: "/demo", destination: "/", permanent: true },
+    { source: "/demo/", destination: "/", permanent: true },
+  ]);
+});
+
+/** Every file of the site that is text, but the tool's own (their packages answer for them). */
+async function ours() {
+  const all = await readdir(dist, { recursive: true });
+  const names = all.filter((name) => /\.(html|js|txt|xml)$/.test(name) && !/^doodl-notes[\w-]*\.js$/.test(name));
+  return Promise.all(names.map(async (name) => [name, await read(name)]));
+}
+
+test("no local address and nothing of the sketches is left", async () => {
+  for (const [name, text] of await ours()) {
+    for (const trace of [/localhost:\d/, /127\.0\.0\.1/, /\/room\//, /\.\/tool\//, /_doodl-hub|\/opt\/projects/]) assert.doesNotMatch(text, trace, `${name}: ${trace}`);
+  }
+});
+
+test("words the site never says", () => {
+  for (const [where, text] of [["/", words(home)], ["/install/", words(install)], ["/404", words(notFound)], ["llms.txt", llms]]) {
+    for (const word of [/\bprivate\b/i, /\bsecure/i, /serverless/i, /\bMCP\b/, /\b(?:still|go|goes|going) live\b/i, /\blive page\b/i, /\bsite is live\b/i]) assert.doesNotMatch(text, word, `${where}: ${word}`);
+  }
+});
+
+test("local.js asks no network and keeps nothing", async () => {
+  assert.doesNotMatch(await read("local.js"), /wss:\/\/|stun:|RTCPeer|sessionStorage|localStorage/);
+});
+
+test("the tool's files are the packages' own, byte for byte", async () => {
+  const notes = join(app, "../../packages/doodl-notes/dist");
+  const live = join(app, "../../packages/doodl-notes-live/dist");
+  const room = (await readdir(live)).filter((name) => /^doodl-notes-room-.+\.js$/.test(name));
+  assert.equal(room.length, 1);
+  assert.deepEqual((await readdir(dist)).filter((name) => /^doodl-notes-room-.+\.js$/.test(name)), room);
+  for (const [folder, name] of [[notes, "doodl-notes.js"], [notes, "doodl-notes-anywhere.js"], [live, "doodl-notes-live.js"], [live, room[0]]]) {
+    assert.ok((await readFile(join(dist, name))).equals(await readFile(join(folder, name))), `dist/${name} differs from its package's`);
+  }
+  assert.ok(install.includes(`href="/${room[0]}"`), "/install/ offers the room file of this build");
+});
+
+test("while the packages are not on npm, nothing offers them", { skip: PACKAGES_ON_NPM && "they are" }, () => {
+  for (const html of [home, install]) {
+    assert.doesNotMatch(markup(html), /get-ways|data-next="package"|pane-code|next-code/);
+    assert.doesNotMatch(words(html), /\b(?:npm install|pnpm add|yarn add|bun add)\b/);
+  }
+  assert.match(llms, /Planned npm names, not published yet/);
+});
+
+test("the switch for the packages works both ways", async () => {
+  const source = (name) => readFile(join(app, "src/design", name, "index.html"), "utf8");
+  const [a, b] = [await source("home"), await source("install")];
+  const on = homePage(a, { packages: true, faq: HOME_FAQ }).body;
+  const off = homePage(a, { packages: false, faq: HOME_FAQ }).body;
+  assert.equal(on.match(/data-way="(?:tag|npm|pnpm|yarn|bun)"/g).length, 5);
+  assert.equal(on.match(/data-code=/g).length, 5);
+  assert.ok(!off.includes("get-ways"));
+  assert.equal(off.match(/data-code=/g).length, 1);
+  assert.ok(!on.includes("one-way") && off.includes('class="get-card one-way"'));
+  const room = "doodl-notes-room-TEST.js";
+  const all = installPage(b, { packages: true, room }).body;
+  const tag = installPage(b, { packages: false, room }).body;
+  for (const part of ["get-ways", 'id="pane-code"', 'id="next-code"', "from a package manager instead of a file"]) assert.ok(all.includes(part) && !tag.includes(part), part);
+  assert.ok(tag.includes("These imports use the planned npm names"));
+  assert.ok(tag.includes(`href="/${room}"`));
+});
+
+test("an edit that no longer finds its place fails", () => {
+  assert.throws(() => edit("<a></a>", /<b>/, ""), /expected 1 times, found 0/);
+  assert.throws(() => edit("<b><b>", /<b>/, ""), /found 2/);
+  assert.throws(() => homePage("<body></body>", { packages: false, faq: [] }), /design:/);
+});
+
+test("analytics never sends the query or the fragment, which can carry notes or a session's key", () => {
+  const window = {};
+  new Function("window", ANALYTICS_INLINE)(window);
+  const [name, beforeSend] = window.vaq[0];
+  assert.equal(name, "beforeSend");
+  const sent = beforeSend({ type: "pageview", url: "https://doodl-notes.n-uf.com/?a=1#doodl=secret" });
+  assert.deepEqual(sent, { type: "pageview", url: "https://doodl-notes.n-uf.com/" });
+  assert.equal(beforeSend({ type: "pageview", url: "not an address" }), null);
+});

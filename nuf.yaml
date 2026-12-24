@@ -16,6 +16,8 @@
 #   - `browser`: the five `test:browser` suites of the `browser` job.
 #   - `e2e-1`, `e2e-2`: the two shards of the `e2e` job, which can run side by side (one half each of the doodl-notes
 #     suite; the first, the quicker one, also runs the doodl-notes-demo test).
+#   - `notes-site`: the built doodl-notes site in Chromium (apps/notes-site/e2e): the home and /install/ on a desktop, a
+#     narrow window and a phone. Not part of CI.
 #   - `mutants`: find's host-test mutants (packages/doodl/scripts/find-accept-mutants.mjs). Not part of CI.
 #   - `notes-packed`: the tarballs of doodl-notes and doodl-notes-live, installed in empty projects and used from Node, Vite,
 #     React 18 and 19, Next and script tags (packages/doodl-notes-live/scripts/try-packed.mjs). It installs those projects from
@@ -48,8 +50,8 @@ checks:
     - { name: lint-scripts, run: [pnpm, exec, eslint, scripts, eslint.config.mjs, --max-warnings, "0"], timeout: 1m, proving: true }
     - { name: build-packages, run: [pnpm, build:packages], timeout: 2m, proving: true }
     - { name: site-lint, run: [pnpm, --filter, doodl-notes-site, lint], timeout: 1m, proving: true }
-    - { name: site-test, run: [pnpm, --filter, doodl-notes-site, test], timeout: 1m, proving: true }
     - { name: site-build, run: [pnpm, --filter, doodl-notes-site, build], timeout: 2m, proving: true }
+    - { name: site-test, run: [pnpm, --filter, doodl-notes-site, test], timeout: 1m, proving: true }
     - { name: typecheck, run: [pnpm, typecheck], timeout: 2m, proving: true }
     - { name: test, run: [pnpm, test], timeout: 6m, proving: true }
 
@@ -69,6 +71,11 @@ checks:
   e2e-2:
     - install
     - { name: e2e-doodl-notes-2, run: [pnpm, --filter, "@n-uf/doodl-notes", "test:e2e", "--shard=2/2"], timeout: 17m, proving: true }
+
+  notes-site:
+    - install
+    - site-build
+    - { name: notes-site-browser, run: [pnpm, --filter, doodl-notes-site, "test:browser"], timeout: 12m, proving: true }
 
   mutants:
     - install
