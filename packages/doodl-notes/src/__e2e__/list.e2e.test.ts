@@ -367,13 +367,14 @@ describe("the list of notes and the way to a note", () => {
       await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, { x: l.x + l.width / 2, y: l.y + l.height / 2 });
       await clear(page, "the box dropped on the list");
       // The box a person put somewhere clear stays there (it is not pulled back to the pin).
+      const before = await box(card(page));
       head = await box(card(page).locator(".head"));
       const l2 = await box(list(page));
       const free = l2.x > 500 ? { x: 120, y: 120 } : { x: VIEW.width - 400, y: 120 };
       await dragBy(page, { x: head.x + 60, y: head.y + 8, width: 0, height: 0 }, free);
       const placed = await box(card(page));
       await clear(page, "the box dropped clear");
-      expect(Math.abs(placed.x - c.x) + Math.abs(placed.y - c.y)).toBeGreaterThan(100);
+      expect(Math.abs(placed.x - before.x) + Math.abs(placed.y - before.y)).toBeGreaterThan(100);
       expect(errors).toEqual([]);
     });
 
