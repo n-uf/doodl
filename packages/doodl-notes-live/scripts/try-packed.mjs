@@ -179,10 +179,8 @@ for (const [name, dir] of [["18", r18], ["19", r19]]) {
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json" };
 /** `answer(path)`: a file to send, `{ html }`, `{ redirect }`, or undefined. */
 async function serve(answer) {
-  const asked = [];
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    asked.push(path);
     const found = answer(path);
     const cors = { "access-control-allow-origin": "*" };
     if (found?.html) return res.writeHead(200, { "content-type": TYPES[".html"] }).end(found.html);
@@ -192,7 +190,7 @@ async function serve(answer) {
   });
   await new Promise((done) => server.listen(0, "localhost", done));
   closers.push(() => new Promise((done) => server.close(done)));
-  return { url: `http://localhost:${server.address().port}`, asked };
+  return { url: `http://localhost:${server.address().port}` };
 }
 const inside = (dir) => (path) => join(dir, normalize(path === "/" ? "/index.html" : path));
 const browsers = {};
