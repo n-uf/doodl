@@ -20,7 +20,7 @@ import { SELECT_CURSOR } from "../kernel/cursors";
 import { getBoxBounds, getBoxCorners, normalizeAngle, toBox, unionBounds } from "../kernel/geometry";
 import { isInside, overlaps, shiftInto } from "./bounds";
 import { directionOf, fromLocal, getHandleCursor, HANDLE_SIZE, type HandleOptions, hitTestHandle, listHandles, toLocal } from "./handles";
-import { clickGesture, findAt, isClickable, isDragged, tellClick, type ViewToolContext } from "./tool-context";
+import { clickGesture, findAt, isClickable, isDragged, isPickable, isSelectable, tellClick, type ViewToolContext } from "./tool-context";
 
 const COLOR = "#3b82f6";
 const MARQUEE_FILL = "rgba(59,130,246,.1)";
@@ -58,9 +58,8 @@ const boundsOf = (ctx: ToolContext, shapes: Shapes): Bounds | null => ctx.doc.sc
 /** The shapes of these ids that are still there. */
 const shapesOf = ({ doc }: ToolContext, ids: readonly ShapeId[]): Shapes => ids.flatMap((id) => doc.getShape(id) ?? []);
 const selectedOf = (ctx: ToolContext): Shapes => shapesOf(ctx, ctx.doc.getSelection().byPage.get(ctx.pageId) ?? []);
-const isSelectable = ({ behavior }: BaseShape): boolean => resolveBehavior(behavior).selectable;
-/** The topmost shape a press does something with: one that can only be clicked covers what is under it. */
-const shapeAt = (ctx: ToolContext, point: Point): BaseShape | null => findAt(ctx, point, (shape) => !shape.hidden && (isSelectable(shape) || isClickable(shape)));
+/** The topmost shape a press does something with. */
+const shapeAt = (ctx: ToolContext, point: Point): BaseShape | null => findAt(ctx, point, isPickable);
 
 function frameOf(ctx: ToolContext, shapes: Shapes): Frame | null {
   if (!shapes.length) return null;

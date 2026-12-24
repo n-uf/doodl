@@ -337,10 +337,42 @@ describe("a read-only view", () => {
     expect(rig.ids()).toEqual(["mine"]);
   });
 
-  it("is of the topmost that can be clicked, and passes over one that is hidden", () => {
-    const rig = setup([badge("low", 100, 100, { behavior: { ...BADGE, zOrder: 10 } }), plate("mine", 100, 100, 50, 50), badge("hidden", 100, 100, { hidden: true })], { readOnly: true });
-    click(rig.canvas, 125, 125);
-    expect([rig.clicked(), rig.ids()]).toEqual([["low"], ["mine"]]);
+  /** One that can be clicked, under one that can be selected only, under two that are not there for a press. */
+  const stack = [
+    badge("low", 100, 100, { behavior: { ...BADGE, zOrder: 10 } }),
+    plate("mine", 100, 100, 50, 50),
+    badge("hidden", 100, 100, { hidden: true }),
+    plate("hidden-too", 100, 100, 50, 50, { hidden: true }),
+  ];
+
+  it("is of the topmost shape, whichever of the two it can do, and passes over one that is hidden", () => {
+    const rig = setup(stack, { readOnly: true });
+    for (const tool of ["select", "plate"]) {
+      rig.doc.setTool(tool);
+      for (const how of [{}, finger]) {
+        rig.doc.clearSelection();
+        click(rig.canvas, 125, 125, how);
+        expect([rig.clicked(), rig.ids()]).toEqual([[], ["mine"]]);
+      }
+      hover(rig.canvas, 125, 125);
+      expect(rig.canvas.style.cursor).toBe("");
+    }
+    // what can be clicked is on top: it is clicked, and nothing under it is selected
+    const over = setup([plate("mine", 100, 100, 50, 50), badge("a", 100, 100)], { readOnly: true });
+    hover(over.canvas, 125, 125);
+    expect(over.canvas.style.cursor).toBe("pointer");
+    click(over.canvas, 125, 125);
+    expect([over.clicked(), over.ids()]).toEqual([["a"], []]);
+  });
+
+  it("is of the topmost that can be clicked where nothing can be selected: there is no select tool", () => {
+    for (const tools of [[], [plateTool]]) {
+      const rig = setup(stack, { readOnly: true, tools });
+      hover(rig.canvas, 125, 125);
+      expect(rig.canvas.style.cursor).toBe("pointer");
+      click(rig.canvas, 125, 125);
+      expect([rig.clicked(), rig.ids()]).toEqual([["low"], []]);
+    }
   });
 
   it("is none when the pointer is dragged away, is taken away, or `touch` is off for a finger", () => {

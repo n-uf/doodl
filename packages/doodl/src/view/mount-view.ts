@@ -21,7 +21,7 @@ import { type ClickSink, type RepaintSource, SHAPE_CLICK, VIEW_CHANGE } from "..
 import { isInside, shiftInto } from "./bounds";
 import { createMeasurer } from "./measure";
 import { cullShapes } from "./paint-shapes";
-import { clickGesture, findAt, isClickable, type ViewToolContext } from "./tool-context";
+import { clickGesture, findAt, isClickable, isPickable, type ViewToolContext } from "./tool-context";
 
 /** With more shapes than this, those that rest are painted once while something is drawn or dragged. */
 const DENSE_PAGE = 150;
@@ -267,8 +267,15 @@ export function mountView<TShape extends BaseShape>(
   // Gestures
   // ---------------------------------------------------------------------------
 
-  /** Where nothing can be changed: the shape a press here clicks, whatever the tool. (Else the select tool tells of clicks.) */
-  const clickableAt = (point: Point): BaseShape | null => (isReadOnly() ? findAt(toolContext, point, isClickable) : null);
+  /**
+   * Where nothing can be changed: the shape a press here clicks, whatever the tool. (Else the select tool tells of clicks.)
+   * One on top of it that the press selects covers it.
+   */
+  const clickableAt = (point: Point): BaseShape | null => {
+    // (a page that has nothing to click here is not searched for what covers it)
+    const shape = isReadOnly() ? findAt(toolContext, point, isClickable) : null;
+    return shape && select && findAt(toolContext, point, isPickable) !== shape ? null : shape;
+  };
 
   /** The gesture came to its own end. */
   const finish = (own: Open): void => {

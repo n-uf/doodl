@@ -17,6 +17,9 @@ export interface ViewToolContext<TShape extends BaseShape = BaseShape> extends T
 }
 
 export const isClickable = ({ hidden, behavior }: BaseShape): boolean => !hidden && resolveBehavior(behavior).clickable;
+export const isSelectable = ({ behavior }: BaseShape): boolean => resolveBehavior(behavior).selectable;
+/** Whether a press of the select tool does something with it: one that can only be clicked covers what is under it, and the other way round. */
+export const isPickable = (shape: BaseShape): boolean => !shape.hidden && (isSelectable(shape) || isClickable(shape));
 
 /** The topmost of the shapes at a point that `filter` lets through, in the reverse of the paint order. */
 export const findAt = ({ doc, pageId, scale, measure }: ToolContext, point: Point, filter: (shape: BaseShape) => boolean): BaseShape | null =>
