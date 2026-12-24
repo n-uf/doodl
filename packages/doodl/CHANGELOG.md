@@ -12,6 +12,7 @@
 - New: `getToolCursor(tool, color, cursors)` gives a tool's cursor as a CSS value, for an element of your own, and `getToolColor(tool, style, textStyle)` the colour it shows. Both are pure functions and work on a server.
 - New: `SelectionDriver` has `setCursor(cursor)`, the cursor over the text while the driver is enabled.
 - Fix: leaving the text marker puts back the cursor the text layer had. It set it to `default`.
+- Fix: a CommonJS file in TypeScript with `moduleResolution` `node16` or `nodenext` gets the types for `require`. It got the ones of the ES module, and error TS1479.
 
 ## 26.12.1 — 2026-12-23
 
