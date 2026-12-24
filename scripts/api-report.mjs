@@ -46,44 +46,10 @@ const SOURCE_CONDITION = "@n-uf/source";
  * declaration (a re-export of one declaration needs no entry: api.txt marks it
  * `<- @n-uf/other`). Every entry needs a reason; `packages` must list every package
  * that exports the name. Source: round-1 council design Q1b.
+ *
+ * Empty since 27.1.0, and meant to stay so: rename one of the two instead.
  */
-export const COLLISION_ALLOWLIST = [
-  {
-    name: "PageAnnotations",
-    packages: ["@n-uf/doodl-go", "@n-uf/doodl-react", "@n-uf/doodl-react-pdf"],
-    reason:
-      "doodl-react-pdf keeps a type alias of the doodl-react type for now (the canonical type moves to doodl-react-pdf with the PDF format stage); doodl-go re-exports that alias.",
-  },
-  {
-    name: "SerializedPageAnnotations",
-    packages: ["@n-uf/doodl-react", "@n-uf/doodl-react-pdf"],
-    reason: "Same alias as PageAnnotations.",
-  },
-  {
-    name: "PdfViewMode",
-    packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason:
-      "Different members; only doodl-go is out of step. Renamed in doodl-go stage G4; remove this entry then.",
-  },
-  {
-    name: "ZoomControls",
-    packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason:
-      "Different components with different props. Renamed in doodl-go stage G4; remove this entry then.",
-  },
-  {
-    name: "ZoomControlsProps",
-    packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason:
-      "Props of the two ZoomControls. Renamed in doodl-go stage G4; remove this entry then.",
-  },
-  {
-    name: "usePdfAnnotations",
-    packages: ["@n-uf/doodl-go", "@n-uf/doodl-react-pdf"],
-    reason:
-      "doodl-go exports a const alias of the doodl-react-pdf hook: same function, a separate declaration.",
-  },
-];
+export const COLLISION_ALLOWLIST = [];
 
 /**
  * What the core may weigh in a consumer's bundle, in bytes of gzip: ceilings, not targets.

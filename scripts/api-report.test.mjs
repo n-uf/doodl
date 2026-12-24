@@ -295,5 +295,5 @@ describe("the core's budgets", () => {
     assert.deepEqual(await cursorsOf("lean-interactive"), lean);
     assert.deepEqual(await cursorsOf("full-interactive"), [...lean, "ERASER", "POLYGON", "TEXT", "TEXT_ERASE", "TEXT_MARKUP"].sort());
   });
-  it("the allowlist has no name of the core", () => assert.deepEqual(COLLISION_ALLOWLIST.filter((e) => e.packages.includes("@n-uf/doodl")), []));
+  it("no name is allowed to mean two things", () => assert.deepEqual(COLLISION_ALLOWLIST, []));
 });

@@ -1,3 +1,4 @@
+import { createAnnotationDocument } from "@n-uf/doodl-react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addSpan, makeTextLayer, renderHookLite } from "../test-utils/dom";
@@ -590,6 +591,31 @@ describe("usePdfFind", () => {
     act(() => hook.current.setQuery("a a"));
     await elapse(DEBOUNCE);
     expect(hook.current.matches.map((m) => [m.startIndex, m.text])).toEqual([[0, "a a a"]]);
+  });
+
+  it("shows the matches on the pages of a document, and nothing of them is in it", async () => {
+    const doc = createAnnotationDocument({ pages: [{ id: "1" }, { id: "2" }] });
+    const before = doc.getSnapshot();
+    const layers: Layers = { 1: makeTextLayer("foo", "a foo"), 2: makeTextLayer("bar") };
+    const { hook } = setup(layers, { doc, getScale: () => 2 });
+    const shownOn = (page: string) => doc.getEphemeralSnapshot(page).flatMap(({ shapes = [] }) => shapes);
+
+    act(() => hook.current.setQuery("foo"));
+    await elapse(DEBOUNCE);
+    // the second line, 10 px a letter, at scale 2
+    expect(shownOn("1")).toMatchObject([{ x: 0, y: 0, width: 15, height: 10 }, { x: 10, y: 10, width: 15, height: 10 }]);
+    const strokes = () => shownOn("1").map(({ style }) => style.strokeWidth);
+    expect(strokes()).toEqual([2, 0]);
+    act(() => hook.current.next());
+    expect(strokes()).toEqual([0, 2]);
+
+    act(() => hook.current.setQuery("bar"));
+    await elapse(DEBOUNCE);
+    expect([shownOn("1").length, shownOn("2").length]).toEqual([0, 1]);
+    expect(doc.getSnapshot()).toBe(before);
+
+    hook.unmount();
+    expect(doc.getEphemeralSnapshot()).toEqual([]);
   });
 
   it("clear() drops results and cancels a pending search", async () => {

@@ -14,6 +14,7 @@ export {
   ANNOTATION_TYPE_ICONS,
   ANNOTATION_TYPE_ORDER,
   getAnnotationDisplayInfo,
+  getAnnotationType,
   compareAnnotationTypes,
   type AnnotationDisplayInfo,
 } from "./annotation-display";

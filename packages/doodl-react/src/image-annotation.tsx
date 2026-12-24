@@ -34,15 +34,7 @@
  * No new engine code: this file only measures, sizes and rounds what it emits.
  */
 
-import {
-  DEFAULT_SHAPE_STYLE,
-  type ActivationAnimationType,
-  type DoodlOptions,
-  type DrawShape,
-  type DrawTool,
-  type ShapeStyle,
-  type TextStyle,
-} from "@n-uf/doodl";
+import type { DoodlDocument, PageSnapshot, PageView, ShapeStyle, TextStyle } from "@n-uf/doodl";
 import React, {
   useCallback,
   useEffect,
@@ -51,9 +43,9 @@ import React, {
   useRef,
   useState,
 } from "react";
+import type { AnnotationShape } from "./annotation-document";
 import { warnOnce as warnOnceShared } from "./dev-warn";
-import type { PageAnnotationController } from "./page-annotation-controller";
-import { PageAnnotationLayer } from "./page-annotation-layer";
+import { PageAnnotationLayer, type PageAnnotationLayerProps } from "./page-annotation-layer";
 
 /**
  * The coordinate space shapes are stored in: a preset or an explicit
@@ -118,19 +110,22 @@ export interface ImageAnnotationProps {
    * Shapes in the coordinate space (see `coordinateSpace`), so a saved file
    * does not depend on how large the image is shown.
    */
-  shapes?: DrawShape[];
+  shapes?: PageSnapshot<AnnotationShape>;
   /**
    * Called with the shapes in the coordinate space when they change. Numbers
    * of a shape that changed are rounded to 2 decimals; shapes you passed in
    * and did not touch come back as the same objects.
    */
-  onShapesChange?: (shapes: DrawShape[]) => void;
-  /** Current tool (default `"select"`) */
-  tool?: DrawTool;
+  onShapesChange?: (shapes: PageSnapshot<AnnotationShape>) => void;
+  /** The document of the marks, as of `PageAnnotationLayer` (default: one of its own) */
+  doc?: DoodlDocument<AnnotationShape>;
+  /** Which page of the document the image is (default `"main"`) */
+  pageId?: string;
+  /** Current tool (default: the document's own, at first `"select"`) */
+  tool?: string;
   /**
    * Style of new shapes. Its sizes (stroke width, font size) are in space units
-   * too, so they scale with the image. (`style` is the CSS of the wrapper, as
-   * on `<Doodl>`.)
+   * too, so they scale with the image. (`style` is the CSS of the wrapper.)
    */
   shapeStyle?: ShapeStyle;
   /**
@@ -151,32 +146,32 @@ export interface ImageAnnotationProps {
    */
   minStrokePx?: number;
   /**
-   * The drawing tools that adjust the selection, as of `PageAnnotationLayer`
-   * (the core's `selectionAdjustingTools`; default `["rect", "ellipse",
-   * "polygon", "text"]`): with one of these active, a press on a selected mark
-   * or its handles moves or resizes it instead of drawing. `[]`: every tool
-   * always draws.
+   * The drawing tools that adjust the selection, as of `PageAnnotationLayer`:
+   * with one of these active, a press on a selected mark or its handles moves
+   * or resizes it instead of drawing. `[]`: every tool always draws.
    */
-  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
+  selectionAdjustingTools?: PageAnnotationLayerProps["selectionAdjustingTools"];
   /**
-   * Your own cursors for the tools, as of `PageAnnotationLayer` (the core's
-   * `cursors`): CSS `cursor` values by tool, or `false` for the browser's own.
+   * Your own cursors for the tools, as of `PageAnnotationLayer`: CSS `cursor`
+   * values by tool, or `false` for the browser's own.
    */
-  cursors?: DoodlOptions["cursors"];
+  cursors?: PageAnnotationLayerProps["cursors"];
+  /** How the document paints, as of `PageAnnotationLayer`. */
+  renderConfig?: PageAnnotationLayerProps["renderConfig"];
+  /** The document's keys, as of `PageAnnotationLayer`. */
+  keyboard?: PageAnnotationLayerProps["keyboard"];
   /** The text style for new text, as of `PageAnnotationLayer`. */
   textStyle?: Partial<TextStyle>;
   /** Called when the text style for new text changes. */
   onTextStyleChange?: (style: TextStyle) => void;
+  /** Called when the ids that are selected change. */
+  onSelectionChange?: PageAnnotationLayerProps["onSelectionChange"];
   /** Called when undo or redo becomes (un)available. */
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  onHistoryChange?: PageAnnotationLayerProps["onHistoryChange"];
   /** Selection only: no drawing, editing, dragging or resizing (default false). */
   readOnly?: boolean;
   /** Whether the annotation layer is mounted (default true); the image shows either way. */
   enabled?: boolean;
-  /** Allow activation-frame `ping()` animation (default true). */
-  enablePing?: boolean;
-  /** Default `ping()` animation when `type` is omitted. */
-  defaultActivationAnimation?: ActivationAnimationType;
   /**
    * CSS width of the component: a number (px) or any CSS length. Default
    * `"100%"`: the image fits its container's width, keeps its aspect ratio and
@@ -224,12 +219,13 @@ export interface ImageAnnotationProps {
    */
   annotationsLabel?: string;
   /**
-   * Expose the page controller (the layer's, in the coordinate space). Its
-   * `getShapes()` returns the same rounded shapes `onShapesChange` emits; the
-   * controller's events (`on("shapesChange")`) carry the stored, unrounded
-   * values.
+   * The document of the marks (in the coordinate space), while the layer is there.
+   * It holds what was drawn as it was drawn; once you pass back what
+   * `onShapesChange` gave you it holds the rounded values.
    */
-  controllerRef?: React.RefObject<PageAnnotationController | null>;
+  docRef?: React.Ref<DoodlDocument<AnnotationShape>>;
+  /** The view of the marks, while the layer is there. */
+  viewRef?: React.Ref<PageView<AnnotationShape>>;
   /** The `<img>`'s `crossOrigin` (needed to read the pixels back, e.g. to export a flattened PNG). */
   crossOrigin?: React.ImgHTMLAttributes<HTMLImageElement>["crossOrigin"];
   /** The `<img>`'s `referrerPolicy`. */
@@ -287,8 +283,8 @@ const round2 = (n: number): number => {
   return r === 0 ? 0 : r;
 };
 
-/** Keys whose numbers are not coordinates (angles, styles, metadata, ids). */
-const NOT_COORDINATES = new Set(["id", "type", "style", "rotation", "metadata"]);
+/** Keys whose numbers are not coordinates (angles, styles, the host's data, offsets into a text). */
+const NOT_COORDINATES = new Set(["id", "type", "style", "rotation", "meta", "behavior", "lineHeight", "fontWeight", "anchor"]);
 
 /** `value` with its numbers rounded to 2 decimals; the same object when nothing changes. */
 function roundValue(value: unknown): unknown {
@@ -375,19 +371,22 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   coordinateSpace = "relative",
   shapes,
   onShapesChange,
-  tool = "select",
+  doc,
+  pageId,
+  tool,
   shapeStyle,
   strokeScaling = "image",
   minStrokePx = 1,
   selectionAdjustingTools,
   cursors,
+  renderConfig,
+  keyboard,
   textStyle,
   onTextStyleChange,
+  onSelectionChange,
   onHistoryChange,
   readOnly = false,
   enabled = true,
-  enablePing,
-  defaultActivationAnimation,
   width = "100%",
   maxHeight,
   zoom = 1,
@@ -396,7 +395,8 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
   children,
   onLayout,
   annotationsLabel,
-  controllerRef,
+  docRef,
+  viewRef,
   crossOrigin,
   referrerPolicy,
   loading,
@@ -653,19 +653,19 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
 
   // What leaves the component is rounded to 2 decimals, for shapes that
   // changed only: the shapes the host passed in come back as the same objects,
-  // and a shape is rounded once (the controller keeps its own copy, so the
-  // same edited shape comes back as the same rounded object)
+  // and a shape is rounded once (the same edited shape comes back as the same
+  // rounded object)
   const canonicalRef = useRef(new WeakSet<object>());
-  const roundedRef = useRef(new WeakMap<object, DrawShape>());
+  const roundedRef = useRef(new WeakMap<object, AnnotationShape>());
   if (shapes) for (const shape of shapes) canonicalRef.current.add(shape);
-  const toOutput = useCallback((next: DrawShape[]): DrawShape[] => {
+  const toOutput = useCallback((next: PageSnapshot<AnnotationShape>): PageSnapshot<AnnotationShape> => {
     const canonical = canonicalRef.current;
     const rounded = roundedRef.current;
     return next.map((shape) => {
       if (canonical.has(shape)) return shape;
       let result = rounded.get(shape);
       if (!result) {
-        result = roundValue(shape) as DrawShape;
+        result = roundValue(shape) as AnnotationShape;
         rounded.set(shape, result);
         canonical.add(result);
       }
@@ -673,18 +673,18 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
     });
   }, []);
   const handleShapesChange = useCallback(
-    (next: DrawShape[]) => onShapesChangeRef.current?.(toOutput(next)),
+    (next: PageSnapshot<AnnotationShape>) => onShapesChangeRef.current?.(toOutput(next)),
     [toOutput],
   );
 
   // The style of new shapes, as the layer is given it (a partial style: the
-  // layer sends what is given and the controller merges it, so a style the host
-  // set with `controllerRef.current.setStyle` keeps the fields this does not
-  // name). With `strokeScaling="screen"` it carries `screenSpaceStroke`, so a
-  // shape keeps its stroke width in CSS pixels when the image is zoomed; the
-  // flag is stored on the shape. Back to `"image"` it carries `false`, since
-  // the controller's style would otherwise keep the `true`; before any
-  // `"screen"` the field is left off, so image shapes do not carry it at all.
+  // layer lays it over the document's, so a style the host set with
+  // `doc.setStyle` keeps the fields this does not name). With
+  // `strokeScaling="screen"` it carries `screenSpaceStroke`, so a shape keeps
+  // its stroke width in CSS pixels when the image is zoomed; the flag is stored
+  // on the shape. Back to `"image"` it carries `false`, since the document's
+  // style would otherwise keep the `true`; before any `"screen"` the field is
+  // left off, so image shapes do not carry it at all.
   const usedScreenRef = useRef(false);
   if (strokeScaling === "screen") usedScreenRef.current = true;
   const newShapeStyle = useMemo<ShapeStyle | undefined>(
@@ -696,52 +696,6 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
           : shapeStyle,
     [strokeScaling, shapeStyle],
   );
-  // A controller starts from this complete style: the engine's initial style
-  // replaces its defaults rather than merging into them, so a partial one
-  // would leave new shapes with no fill or stroke
-  const startStyleRef = useRef<ShapeStyle>(DEFAULT_SHAPE_STYLE);
-  startStyleRef.current = { ...DEFAULT_SHAPE_STYLE, ...newShapeStyle };
-
-  // The controller the host gets through `controllerRef` is the layer's, seen
-  // through a thin wrapper whose `getShapes` returns what `onShapesChange`
-  // emits (rounded), so the two never disagree. Everything else is the
-  // controller's own. The layer writes its controller to this ref object.
-  const externalRef = useRef(controllerRef);
-  externalRef.current = controllerRef;
-  const layerControllerRef = useMemo(() => {
-    const wrappers = new WeakMap<
-      PageAnnotationController,
-      PageAnnotationController
-    >();
-    const expose = (controller: PageAnnotationController) => {
-      let wrapper = wrappers.get(controller);
-      if (!wrapper) {
-        wrapper = new Proxy(controller, {
-          get(target, prop) {
-            if (prop === "getShapes") return () => toOutput(target.getShapes());
-            const value = Reflect.get(target, prop, target);
-            return typeof value === "function" ? value.bind(target) : value;
-          },
-        });
-        wrappers.set(controller, wrapper);
-      }
-      return wrapper;
-    };
-    let inner: PageAnnotationController | null = null;
-    return {
-      get current(): PageAnnotationController | null {
-        return inner;
-      },
-      set current(controller: PageAnnotationController | null) {
-        inner = controller;
-        // a new controller (its own initial style is the partial one): complete it
-        if (controller) controller.setStyle(startStyleRef.current);
-        const external = externalRef.current;
-        if (external) external.current = controller ? expose(controller) : null;
-      },
-    };
-  }, [toOutput]);
-
   // The sizer's width: the wrapper's, up to `maxHeight` at the image's aspect
   let sizerMaxWidth = "100%";
   if (nat && maxHeight !== undefined && maxHeight !== null) {
@@ -828,6 +782,10 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
           />
           {nat && reference && stage ? (
             <PageAnnotationLayer
+              // A space of another size is another picture: its marks and its undo begin anew
+              key={`${reference.width} ${pageHeight}`}
+              doc={doc}
+              pageId={pageId}
               pageWidth={reference.width}
               pageHeight={pageHeight}
               scale={stage.scale}
@@ -835,14 +793,17 @@ export const ImageAnnotation: React.FC<ImageAnnotationProps> = ({
               onShapesChange={handleShapesChange}
               tool={tool}
               style={newShapeStyle}
+              toolColors={shapeStyle ? "document" : "tool"}
               textStyle={textStyle}
               onTextStyleChange={onTextStyleChange}
+              onSelectionChange={onSelectionChange}
               onHistoryChange={onHistoryChange}
               readOnly={readOnly}
               enabled={enabled}
-              enablePing={enablePing}
-              defaultActivationAnimation={defaultActivationAnimation}
-              controllerRef={layerControllerRef}
+              renderConfig={renderConfig}
+              keyboard={keyboard}
+              docRef={docRef}
+              viewRef={viewRef}
               minStrokePx={minStrokePx}
               selectionAdjustingTools={selectionAdjustingTools}
               cursors={cursors}

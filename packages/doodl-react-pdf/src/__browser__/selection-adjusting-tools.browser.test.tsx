@@ -6,7 +6,7 @@
  */
 
 import { userEvent } from "vitest/browser";
-import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape } from "@n-uf/doodl-react";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -17,10 +17,8 @@ import {
   PdfAnnotationViewer,
   type PdfAnnotationViewerProps,
 } from "../components/pdf-annotation-viewer";
-import type { PageAnnotations } from "../types";
+import type { PdfPageShapes } from "../types";
 import { makePdf, until } from "./pdf-fixture";
-
-registerBuiltinShapes();
 
 const nextFrames = async (n = 3): Promise<void> => {
   for (let i = 0; i < n; i++) {
@@ -74,10 +72,10 @@ describe.each(["single", "scroll"] as const)(
       const file = new File([makePdf(2) as BlobPart], "good.pdf", {
         type: "application/pdf",
       });
-      const log: Array<{ page: number; shapes: DrawShape[] }> = [];
+      const log: Array<{ page: number; shapes: readonly DrawShape[] }> = [];
       // A host that keeps the marks (the viewer reports changes in controlled mode)
       function Host(props: Partial<PdfAnnotationViewerProps>): React.ReactElement {
-        const [annotations, setAnnotations] = React.useState<PageAnnotations>(
+        const [annotations, setAnnotations] = React.useState<PdfPageShapes>(
           new Map(),
         );
         return (

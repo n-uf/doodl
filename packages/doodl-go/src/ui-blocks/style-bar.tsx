@@ -10,7 +10,12 @@ export interface StyleBarProps {
   tokens: ThemeTokens;
   isDark: boolean;
   className?: string;
+  /** More controls at the end of the bar */
+  children?: React.ReactNode;
 }
+
+/** A colour the browser's colour field can show (`"none"` is none) */
+const toColor = (color: string | undefined): string => (color?.startsWith("#") ? color : "#3B82F6");
 
 export const StyleBar: React.FC<StyleBarProps> = ({
   style,
@@ -18,6 +23,7 @@ export const StyleBar: React.FC<StyleBarProps> = ({
   tokens: t,
   isDark,
   className = "",
+  children,
 }) => {
   const sliderThumb = isDark
     ? "[&::-webkit-slider-thumb]:bg-amber-400"
@@ -27,7 +33,7 @@ export const StyleBar: React.FC<StyleBarProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-6 py-3 px-4 border ${t.border} ${t.surface}/50 ${className}`}
+      className={`flex flex-wrap items-center gap-x-6 gap-y-2 py-3 px-4 border ${t.border} ${t.surface}/50 ${className}`}
     >
       <div className={`text-[8px] ${t.textDimmer} tracking-[0.2em]`}>STYLE</div>
       <div className={`h-4 w-px ${t.border.replace("border", "bg")}`} />
@@ -40,11 +46,11 @@ export const StyleBar: React.FC<StyleBarProps> = ({
         >
           <div
             className="absolute inset-0.5"
-            style={{ backgroundColor: style.fill ?? "#3B82F6" }}
+            style={{ backgroundColor: toColor(style.fill) }}
           />
           <input
             type="color"
-            value={style.fill ?? "#3B82F6"}
+            value={toColor(style.fill)}
             onChange={(e) => onStyleChange({ fill: e.target.value })}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
@@ -82,11 +88,11 @@ export const StyleBar: React.FC<StyleBarProps> = ({
         >
           <div
             className="absolute inset-0.5"
-            style={{ backgroundColor: style.stroke ?? "#3B82F6" }}
+            style={{ backgroundColor: toColor(style.stroke) }}
           />
           <input
             type="color"
-            value={style.stroke ?? "#3B82F6"}
+            value={toColor(style.stroke)}
             onChange={(e) => onStyleChange({ stroke: e.target.value })}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
@@ -113,6 +119,7 @@ export const StyleBar: React.FC<StyleBarProps> = ({
           {style.strokeWidth ?? 2}px
         </span>
       </label>
+      {children}
     </div>
   );
 };

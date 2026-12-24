@@ -5,25 +5,27 @@
  *
  * Features:
  * - Single page or scrollable multi-page view
- * - Per-page annotation storage
+ * - One document for the annotations of all pages: the host's (`doc`), or one of its own
  * - Keyboard navigation (single mode)
- * - Text-highlight tool support via text layer capture
+ * - Text markup tools on the pages' text layers
  */
 
-import type {
-  ActivationAnimationType,
-  DoodlOptions,
-  DrawShape,
-  DrawTool,
-  ShapeStyle,
-  TextStyle,
-} from "@n-uf/doodl";
-import type { PageAnnotationController } from "@n-uf/doodl-react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { PageSnapshot } from "@n-uf/doodl";
+import {
+  createAnnotationDocument,
+  useDocumentEvents,
+  useDocumentKeyboard,
+  useDocumentSettings,
+  type AnnotationShape,
+} from "@n-uf/doodl-react";
+import { isEditableKeyboardTarget } from "@n-uf/doodl/keyboard";
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Document } from "react-pdf";
+import { pdfPageId } from "../pdf-document";
 import type {
-  PageAnnotations,
   PageDimensions,
+  PdfAnnotationBaseProps,
+  PdfPageShapes,
   PdfSource,
   PdfViewMode,
 } from "../types";
@@ -35,6 +37,8 @@ import { PdfAnnotationPage } from "./pdf-annotation-page";
 
 /** Default gap between pages in scroll mode */
 const DEFAULT_PAGE_GAP = 24;
+
+const NO_SHAPES: PageSnapshot<AnnotationShape> = [];
 
 /**
  * react-pdf 11 suspends while a PDF loads and sends a failure to the nearest
@@ -50,7 +54,7 @@ const DOCUMENT_OWN_LOADING = { suspense: false };
 // TYPES
 // =============================================================================
 
-export interface PdfAnnotationViewerProps {
+export interface PdfAnnotationViewerProps extends PdfAnnotationBaseProps {
   /** PDF source - URL string or File object */
   source: PdfSource;
   /** Current scale factor */
@@ -61,57 +65,21 @@ export interface PdfAnnotationViewerProps {
   currentPage?: number;
   /** Callback when current page changes */
   onPageChange?: (page: number) => void;
-  /** Per-page annotations */
-  annotations?: PageAnnotations;
+  /**
+   * Annotations by page, for a host that keeps them itself. Leave it out with a `doc`: the document has them.
+   */
+  annotations?: PdfPageShapes;
   /** Callback when annotations change for a page */
-  onAnnotationsChange?: (page: number, shapes: DrawShape[]) => void;
-  /** Current annotation tool */
-  tool?: DrawTool;
-  /** Current annotation style */
-  style?: ShapeStyle;
-  /** The text style for new text, on every page (see `PdfAnnotationPageProps`) */
-  textStyle?: Partial<TextStyle>;
-  /** Callback when the text style for new text changes (on any page) */
-  onTextStyleChange?: (style: TextStyle) => void;
-  /** Whether annotations are enabled (default: true) */
-  annotationsEnabled?: boolean;
-  /** Selection-only mode (draw/edit disabled; select still works) */
-  readOnly?: boolean;
-  /** Allow activation-frame `ping()` animation (default: true) */
-  enablePing?: boolean;
-  /**
-   * Default `ping()` animation when `type` is omitted (default: `"ping"`).
-   */
-  defaultActivationAnimation?: ActivationAnimationType;
-  /** Merge overlapping text highlight rects (default: true) */
-  mergeHighlights?: boolean;
-  /**
-   * The drawing tools that adjust the selection (the core's
-   * `selectionAdjustingTools`; default `["rect", "ellipse", "polygon",
-   * "text"]`): with one of these active, a press on a selected mark or its
-   * handles moves or resizes it instead of drawing. `[]`: every tool always
-   * draws. Every page takes it; see `PageAnnotationLayer`.
-   */
-  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
-  /**
-   * Your own cursors for the tools (the core's `cursors`): CSS `cursor` values
-   * by tool, or `false` for the browser's own. Every page takes it; see
-   * `PageAnnotationLayer`.
-   */
-  cursors?: DoodlOptions["cursors"];
+  onAnnotationsChange?: (page: number, shapes: PageSnapshot<AnnotationShape>) => void;
   /** Callback when PDF loads */
   onPdfLoad?: (numPages: number) => void;
   /** Callback when PDF load fails */
   onPdfError?: (error: Error) => void;
-  /** Callback when page dimensions are known */
+  /** Callback when page dimensions are known (of the first page in scroll mode) */
   onDimensionsChange?: (dimensions: PageDimensions | null) => void;
-  /** Callback when history changes (single mode) */
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  /** Controller ref for external access (single mode) */
-  controllerRef?: React.MutableRefObject<PageAnnotationController | null>;
   /** Gap between pages in scroll mode */
   pageGap?: number;
-  /** Render text layer (required for text-highlight) */
+  /** Render text layer (required for the text markup tools) */
   renderTextLayer?: boolean;
   /** Custom loading component */
   loadingComponent?: React.ReactNode;
@@ -137,77 +105,6 @@ export interface PdfAnnotationViewerHandle {
 }
 
 // =============================================================================
-// SCROLL MODE PAGE COMPONENT
-// =============================================================================
-
-interface ScrollModePageProps {
-  pageNumber: number;
-  scale: number;
-  tool: DrawTool;
-  style?: ShapeStyle;
-  textStyle?: Partial<TextStyle>;
-  onTextStyleChange?: (style: TextStyle) => void;
-  shapes: DrawShape[];
-  annotationsEnabled: boolean;
-  readOnly: boolean;
-  enablePing: boolean;
-  defaultActivationAnimation: ActivationAnimationType;
-  mergeHighlights: boolean;
-  selectionAdjustingTools?: DoodlOptions["selectionAdjustingTools"];
-  cursors?: DoodlOptions["cursors"];
-  onShapesChange: (shapes: DrawShape[]) => void;
-  onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
-  onDimensionsChange?: (dims: PageDimensions) => void;
-  renderTextLayer: boolean;
-}
-
-const ScrollModePage: React.FC<ScrollModePageProps> = ({
-  pageNumber,
-  scale,
-  tool,
-  style,
-  textStyle,
-  onTextStyleChange,
-  shapes,
-  annotationsEnabled,
-  readOnly,
-  enablePing,
-  defaultActivationAnimation,
-  mergeHighlights,
-  selectionAdjustingTools,
-  cursors,
-  onShapesChange,
-  onHistoryChange,
-  onDimensionsChange,
-  renderTextLayer,
-}) => {
-  return (
-    <div className="shadow-lg" style={{ position: "relative" }}>
-      <PdfAnnotationPage
-        pageNumber={pageNumber}
-        scale={scale}
-        tool={tool}
-        style={style}
-        textStyle={textStyle}
-        onTextStyleChange={onTextStyleChange}
-        shapes={shapes}
-        annotationsEnabled={annotationsEnabled}
-        readOnly={readOnly}
-        enablePing={enablePing}
-        defaultActivationAnimation={defaultActivationAnimation}
-        mergeHighlights={mergeHighlights}
-        selectionAdjustingTools={selectionAdjustingTools}
-        cursors={cursors}
-        onShapesChange={onShapesChange}
-        onHistoryChange={onHistoryChange}
-        onDimensionsChange={onDimensionsChange}
-        renderTextLayer={renderTextLayer}
-      />
-    </div>
-  );
-};
-
-// =============================================================================
 // MAIN COMPONENT
 // =============================================================================
 
@@ -216,16 +113,9 @@ const ScrollModePage: React.FC<ScrollModePageProps> = ({
  *
  * @example
  * ```tsx
- * const { annotations, setPageAnnotations } = usePdfAnnotations();
+ * const { doc } = usePdfAnnotations();
  *
- * <PdfAnnotationViewer
- *   source={pdfFile}
- *   scale={1.5}
- *   viewMode="scroll"
- *   annotations={annotations}
- *   onAnnotationsChange={setPageAnnotations}
- *   tool="text-highlight"
- * />
+ * <PdfAnnotationViewer source={pdfFile} scale={1.5} viewMode="scroll" doc={doc} tool="text-highlight" />
  * ```
  */
 export const PdfAnnotationViewer = React.forwardRef<
@@ -239,46 +129,60 @@ export const PdfAnnotationViewer = React.forwardRef<
       viewMode = "single",
       currentPage: controlledPage,
       onPageChange,
+      doc: givenDoc,
       annotations,
       onAnnotationsChange,
-      tool = "select",
+      tool,
       style,
+      toolColors,
       textStyle,
+      renderConfig,
+      keyboard,
+      onSelectionChange,
+      onToolChange,
+      onStyleChange,
       onTextStyleChange,
-      annotationsEnabled = true,
-      readOnly = false,
-      enablePing = true,
-      defaultActivationAnimation = "ping",
-      mergeHighlights = true,
-      selectionAdjustingTools,
-      cursors,
+      onHistoryChange,
       onPdfLoad,
       onPdfError,
       onDimensionsChange,
-      onHistoryChange,
-      controllerRef,
+      docRef,
+      viewRef,
       pageGap = DEFAULT_PAGE_GAP,
-      renderTextLayer = true,
       loadingComponent,
       errorComponent,
       className = "",
       style_,
+      ...layer
     },
     ref
   ) => {
-    // State
+    // One document for all pages, with an undo for each. (Made in any case: a host may give its own later.)
+    const [ownDoc] = useState(() =>
+      createAnnotationDocument({
+        history: { mode: "per-page" },
+        pages: annotations?.size
+          ? [...annotations].map(([page, shapes]) => ({ id: pdfPageId(page), shapes }))
+          : [{ id: pdfPageId(1) }],
+        toolColors: toolColors ?? (style ? "document" : "tool"),
+      })
+    );
+    const doc = givenDoc ?? ownDoc;
+    useImperativeHandle(docRef, () => doc, [doc]);
+    useDocumentSettings(doc, { tool, style, textStyle, renderConfig });
+    useDocumentEvents(doc, { onSelectionChange, onToolChange, onStyleChange, onTextStyleChange, onHistoryChange });
+    const rootRef = useRef<HTMLDivElement>(null);
+    const getRoot = useCallback(() => rootRef.current, []);
+    useDocumentKeyboard(doc, getRoot, keyboard ?? !givenDoc);
+
     const [numPages, setNumPages] = useState(0);
     const [internalPage, setInternalPage] = useState(1);
-    const [internalAnnotations, setInternalAnnotations] =
-      useState<PageAnnotations>(new Map());
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- pageDimensions kept for future use
-    const [pageDimensions, setPageDimensions] = useState<PageDimensions | null>(
-      null
-    );
-
-    // Controlled vs uncontrolled
     const currentPage = controlledPage ?? internalPage;
-    const effectiveAnnotations = annotations ?? internalAnnotations;
+
+    // Undo and the keys are for the page that is shown (a document knows a page once the PDF is loaded)
+    useEffect(() => {
+      if (viewMode === "single") doc.setActivePage(pdfPageId(currentPage));
+    }, [doc, viewMode, currentPage, numPages]);
 
     // Page numbers array for scroll mode
     const pageNumbers = useMemo(
@@ -286,16 +190,18 @@ export const PdfAnnotationViewer = React.forwardRef<
       [numPages]
     );
 
-    // Shapes for current page (single mode)
-    const currentPageShapes = effectiveAnnotations.get(currentPage) ?? [];
-
     // PDF load handler
     const handleDocumentLoadSuccess = useCallback(
       ({ numPages: pages }: { numPages: number }) => {
         setNumPages(pages);
+        // (in order, and before any is shown)
+        for (let page = 1; page <= pages; page++) {
+          const pageId = pdfPageId(page);
+          if (!doc.pageIds.includes(pageId)) doc.setPage(pageId);
+        }
         onPdfLoad?.(pages);
       },
-      [onPdfLoad]
+      [doc, onPdfLoad]
     );
 
     // PDF error handler
@@ -305,36 +211,6 @@ export const PdfAnnotationViewer = React.forwardRef<
         onPdfError?.(error);
       },
       [onPdfError]
-    );
-
-    // Shapes change handler for specific page
-    const handleShapesChangeForPage = useCallback(
-      (pageNum: number, newShapes: DrawShape[]) => {
-        if (annotations) {
-          // Controlled mode
-          onAnnotationsChange?.(pageNum, newShapes);
-        } else {
-          // Uncontrolled mode
-          setInternalAnnotations((prev) => {
-            const next = new Map(prev);
-            if (newShapes.length === 0) {
-              next.delete(pageNum);
-            } else {
-              next.set(pageNum, newShapes);
-            }
-            return next;
-          });
-        }
-      },
-      [annotations, onAnnotationsChange]
-    );
-
-    // Shapes change handler for current page (single mode)
-    const handleShapesChange = useCallback(
-      (newShapes: DrawShape[]) => {
-        handleShapesChangeForPage(currentPage, newShapes);
-      },
-      [currentPage, handleShapesChangeForPage]
     );
 
     // Page navigation
@@ -361,7 +237,7 @@ export const PdfAnnotationViewer = React.forwardRef<
     }, [currentPage, goToPage]);
 
     // Expose imperative handle
-    React.useImperativeHandle(
+    useImperativeHandle(
       ref,
       () => ({
         prevPage,
@@ -378,13 +254,10 @@ export const PdfAnnotationViewer = React.forwardRef<
       if (viewMode !== "single") return;
 
       const handleKeyDown = (e: KeyboardEvent) => {
-        // Don't intercept if user is typing
-        if (
-          e.target instanceof HTMLInputElement ||
-          e.target instanceof HTMLTextAreaElement
-        ) {
-          return;
-        }
+        // Don't intercept if user is typing, or the key has done something
+        if (e.defaultPrevented || isEditableKeyboardTarget(e)) return;
+        // With a shape selected the arrow keys move it
+        if (e.key.startsWith("Arrow") && doc.getSelection().ids.length) return;
 
         switch (e.key) {
           case "ArrowLeft":
@@ -410,7 +283,7 @@ export const PdfAnnotationViewer = React.forwardRef<
 
       window.addEventListener("keydown", handleKeyDown);
       return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [viewMode, prevPage, nextPage, goToPage, numPages]);
+    }, [doc, viewMode, prevPage, nextPage, goToPage, numPages]);
 
     // No source provided
     if (!source) {
@@ -441,8 +314,19 @@ export const PdfAnnotationViewer = React.forwardRef<
       </div>
     );
 
+    const pageProps = (page: number) => ({
+      ...layer,
+      doc,
+      pageNumber: page,
+      scale,
+      keyboard: false,
+      shapes: annotations && (annotations.get(page) ?? NO_SHAPES),
+      onShapesChange: (shapes: PageSnapshot<AnnotationShape>) => onAnnotationsChange?.(page, shapes),
+      className: "shadow-lg",
+    });
+
     return (
-      <div className={`${className}`} style={style_}>
+      <div ref={rootRef} className={`${className}`} style={style_}>
         <Document
           file={source}
           onLoadSuccess={handleDocumentLoadSuccess}
@@ -461,36 +345,11 @@ export const PdfAnnotationViewer = React.forwardRef<
                 gap: pageGap,
               }}
             >
-              {pageNumbers.map((pageNum) => (
-                <ScrollModePage
-                  key={pageNum}
-                  pageNumber={pageNum}
-                  scale={scale}
-                  tool={tool}
-                  style={style}
-                  textStyle={textStyle}
-                  onTextStyleChange={onTextStyleChange}
-                  shapes={effectiveAnnotations.get(pageNum) ?? []}
-                  annotationsEnabled={annotationsEnabled}
-                  readOnly={readOnly}
-                  enablePing={enablePing}
-                  defaultActivationAnimation={defaultActivationAnimation}
-                  mergeHighlights={mergeHighlights}
-                  selectionAdjustingTools={selectionAdjustingTools}
-                  cursors={cursors}
-                  onShapesChange={(shapes) =>
-                    handleShapesChangeForPage(pageNum, shapes)
-                  }
-                  onHistoryChange={onHistoryChange}
-                  onDimensionsChange={
-                    pageNum === 1
-                      ? (dims) => {
-                          setPageDimensions(dims);
-                          onDimensionsChange?.(dims);
-                        }
-                      : undefined
-                  }
-                  renderTextLayer={renderTextLayer}
+              {pageNumbers.map((page) => (
+                <PdfAnnotationPage
+                  key={page}
+                  {...pageProps(page)}
+                  onDimensionsChange={page === 1 ? onDimensionsChange : undefined}
                 />
               ))}
             </div>
@@ -498,29 +357,9 @@ export const PdfAnnotationViewer = React.forwardRef<
             // Single mode: one page
             <PdfAnnotationPage
               key={`page-${currentPage}`}
-              pageNumber={currentPage}
-              scale={scale}
-              tool={tool}
-              style={style}
-              textStyle={textStyle}
-              onTextStyleChange={onTextStyleChange}
-              shapes={currentPageShapes}
-              annotationsEnabled={annotationsEnabled}
-              readOnly={readOnly}
-              enablePing={enablePing}
-              defaultActivationAnimation={defaultActivationAnimation}
-              mergeHighlights={mergeHighlights}
-              selectionAdjustingTools={selectionAdjustingTools}
-              cursors={cursors}
-              onShapesChange={handleShapesChange}
-              onHistoryChange={onHistoryChange}
-              onDimensionsChange={(dims) => {
-                setPageDimensions(dims);
-                onDimensionsChange?.(dims);
-              }}
-              controllerRef={controllerRef}
-              renderTextLayer={renderTextLayer}
-              className="shadow-lg"
+              {...pageProps(currentPage)}
+              onDimensionsChange={onDimensionsChange}
+              viewRef={viewRef}
             />
           )}
         </Document>

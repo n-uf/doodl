@@ -10,7 +10,7 @@
  */
 
 import { userEvent } from "vitest/browser";
-import { registerBuiltinShapes, type DrawShape } from "@n-uf/doodl";
+import type { DoodlDocument, PageView, ShapeStyle } from "@n-uf/doodl";
 import React, { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
@@ -24,9 +24,44 @@ import {
 } from "../image-annotation";
 import { readImageDocument, toImageDocument } from "../image-document";
 import { toBoxes } from "../image-boxes";
-import type { PageAnnotationController } from "../page-annotation-controller";
+import type { AnnotationShape as DrawShape } from "../annotation-document";
 
-registerBuiltinShapes();
+type Doc = DoodlDocument<DrawShape>;
+
+/** What these tests ask the document and the view of the marks. The same object for the same document. */
+interface Marks {
+  getShapes(): readonly DrawShape[];
+  getSelectedIds(): readonly string[];
+  select(ids: string[]): void;
+  getStyle(): ShapeStyle;
+  setStyle(style: ShapeStyle): void;
+  getScale(): number;
+  undo(): boolean;
+  redo(): boolean;
+  canUndo(): boolean;
+  canRedo(): boolean;
+}
+
+const marksOf = new WeakMap<Doc, Marks>();
+function toMarks(doc: Doc, viewRef: React.RefObject<PageView<DrawShape> | null>): Marks {
+  let marks = marksOf.get(doc);
+  if (!marks) {
+    marks = {
+      getShapes: () => doc.getPageSnapshot("main"),
+      getSelectedIds: () => doc.getSelection().ids,
+      select: (ids) => doc.select(ids),
+      getStyle: () => doc.getSnapshot().style,
+      setStyle: (style) => doc.setStyle({ ...doc.getSnapshot().style, ...style }),
+      getScale: () => viewRef.current!.transform.scale,
+      undo: () => doc.undo(),
+      redo: () => doc.redo(),
+      canUndo: () => doc.canUndo(),
+      canRedo: () => doc.canRedo(),
+    };
+    marksOf.set(doc, marks);
+  }
+  return marks;
+}
 
 const NAT_W = 400;
 const NAT_H = 300;
@@ -129,11 +164,11 @@ interface Harness {
   host: HTMLDivElement;
   root: Root;
   /** Every `onShapesChange` call, in order. */
-  log: DrawShape[][];
+  log: (readonly DrawShape[])[];
   errors: number[];
   loads: Array<{ width: number; height: number }>;
   layouts: ImageAnnotationLayout[];
-  controllerRef: React.MutableRefObject<PageAnnotationController | null>;
+  controllerRef: { readonly current: Marks | null };
   rerender(next?: Partial<ImageAnnotationProps>): void;
   /** Resize the container the image fits. */
   setWidth(px: number): void;
@@ -141,9 +176,9 @@ interface Harness {
 
 let harness: Harness | null = null;
 
-function Controlled(props: Partial<ImageAnnotationProps> & { log: DrawShape[][] }) {
+function Controlled(props: Partial<ImageAnnotationProps> & { log: (readonly DrawShape[])[] }) {
   const { log, shapes: initial, ...rest } = props;
-  const [shapes, setShapes] = useState<DrawShape[]>(initial ?? []);
+  const [shapes, setShapes] = useState<readonly DrawShape[]>(initial ?? []);
   // A new `shapes` prop from the host replaces the state (the host loaded a file)
   const [seen, setSeen] = useState(initial);
   if (initial !== seen) {
@@ -180,12 +215,16 @@ function mount(
   else host.style.width = `${initial.containerWidth ?? 400}px`;
   document.body.appendChild(host);
   const root = createRoot(host);
-  const log: DrawShape[][] = [];
+  const log: (readonly DrawShape[])[] = [];
   const errors: number[] = [];
   const loads: Array<{ width: number; height: number }> = [];
   const layouts: ImageAnnotationLayout[] = [];
-  const controllerRef: React.MutableRefObject<PageAnnotationController | null> = {
-    current: null,
+  const docRef = React.createRef<Doc>();
+  const viewRef = React.createRef<PageView<DrawShape>>();
+  const controllerRef = {
+    get current(): Marks | null {
+      return docRef.current && toMarks(docRef.current, viewRef);
+    },
   };
   const uncontrolled = initial.uncontrolled === true;
   let props: Partial<ImageAnnotationProps> = { ...initial };
@@ -200,7 +239,8 @@ function mount(
           <ImageAnnotation
             src={SRC}
             alt="A grid"
-            controllerRef={controllerRef}
+            docRef={docRef}
+            viewRef={viewRef}
             coordinateSpace={SPACE}
             onError={() => errors.push(1)}
             onLoad={(size) => loads.push(size)}
@@ -211,7 +251,8 @@ function mount(
         ) : (
           <Controlled
             log={log}
-            controllerRef={controllerRef}
+            docRef={docRef}
+            viewRef={viewRef}
             coordinateSpace={SPACE}
             onError={() => errors.push(1)}
             onLoad={(size) => loads.push(size)}
@@ -1219,25 +1260,17 @@ describe("ImageAnnotation: shapes keep their form", () => {
     }
   });
 
-  it("controllerRef's getShapes returns the rounded shapes onShapesChange emits, from a stable controller", async () => {
-    // uncontrolled, at 333 px (20 px is 60.0600... units): the engine's own copy is not rounded
+  it("without a `shapes` prop the document keeps the marks as they were drawn, and what is emitted is rounded", async () => {
+    // at 333 px (20 px is 60.0600... units)
     const h = mount({ containerWidth: 333, tool: "rect", uncontrolled: true });
     await ready(h);
     const controller = h.controllerRef.current!;
     await drag(h, { x: 20, y: 10 }, { x: 100, y: 60 });
-    const emitted = h.log.at(-1)!;
-    const got = controller.getShapes();
-    expect(got).toHaveLength(1);
-    expect(rectOf(got[0]).x).toBe(60.06);
-    expect(got[0]).toBe(emitted[0]);
-    expect(JSON.stringify(got)).toBe(JSON.stringify(emitted));
-    // the wrapper is the controller for everything else, and the same object each time
-    expect(controller.getTool()).toBe("rect");
-    expect(h.controllerRef.current).toBe(controller);
+    expect(rectOf(h.log.at(-1)![0]).x).toBe(60.06);
+    expect(rectOf(controller.getShapes()[0]).x).toBeCloseTo(60.06, 2);
     h.setWidth(250);
     await until(() => canvasOf(h)!.getBoundingClientRect().width === 250);
     expect(h.controllerRef.current).toBe(controller);
-    expect(controller.getShapes()[0]).toBe(emitted[0]);
   });
 
   it("feeding the output back causes no further emit, and the data round-trips byte for byte", async () => {
@@ -1647,7 +1680,7 @@ describe("ImageAnnotation: saving, loading and exporting with the space", () => 
     await drag(a, { x: 100, y: 75 }, { x: 200, y: 125 });
     const layout = a.layouts.at(-1)!;
     const json = toImageDocument(a.log.at(-1)!, layout);
-    expect(JSON.parse(json).space).toMatchObject({
+    expect(JSON.parse(json).metadata.space).toMatchObject({
       kind: "image",
       width: 1000,
       height: 750,

@@ -1,5 +1,22 @@
 # @n-uf/doodl-react-pdf
 
+## 27.1.0 (unreleased)
+
+For version 2 of `@n-uf/doodl` and `@n-uf/doodl-react` (see their changelogs). Code written for 26.x has to be changed; saved annotations open.
+
+- Change: a PDF has one `DoodlDocument`. `usePdfAnnotations()` makes it and returns it as `doc`; give that to `<PdfAnnotationViewer doc={doc}>` or to every `<PdfAnnotationPage doc={doc}>`. The shapes and the undo of a page stay when the page is turned or scrolled away. A page's id is `pdfPageId(number)`.
+- Change: `usePdfAnnotations` takes one object of options: `usePdfAnnotations(map)` is `usePdfAnnotations({ initialAnnotations: map })`. `clearAllAnnotations` is a step of undo.
+- Change: `exportAnnotations` writes version 2 of the core's saved state. `importAnnotations` reads that and the files of 26.x.
+- Change: `ZoomControls` is `PdfZoomControls`, and `ZoomControlsProps` is `PdfZoomControlsProps`.
+- Change: `PageAnnotations` is `PdfPageShapes`, a readonly map of `PageSnapshot`s. `SerializedPageAnnotations` is `SerializedDocument` of `@n-uf/doodl/state`.
+- Change: `docRef` and `viewRef` replace `controllerRef`. `enablePing` and `defaultActivationAnimation` are gone: `doc.locate(id, { ping: true })`.
+- Change: `usePdfFind` with a `doc` shows its matches by itself, on top of the shapes and apart from them, so they are in no `onShapesChange` and no file. `getShapesForPage` stays for a host without one. `accept` is `FindTextOptions["accept"]` of `@n-uf/doodl/text-layer`.
+- Change: in `PdfAnnotationViewer` the arrow keys move the selected shape, and turn the page when none is selected.
+- Change: `ANNOTATION_TYPE_LABELS`, its icons and its order are by `getAnnotationType(shape)`, which tells the four kinds of text markup and an arrow apart.
+- Change: highlights are painted as crisp boxes. For the wavy marker pass a `renderConfig` of `{ markupRenderer: organicMarker() }`, made once outside the component.
+- New: `parsePdfAnnotations`, `pdfPageId`, `pdfPageNumber` and `getAnnotationType`.
+- New options `selectionMode`, `interceptErase` and `onPendingSelection` of the page and the viewer: selected text can wait for the host.
+
 ## Unreleased
 
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor (see the `@n-uf/doodl` changelog). Over the words of a page the text marker and its eraser show theirs: `styles/text-layer.css` now has the words take the cursor of their text layer.

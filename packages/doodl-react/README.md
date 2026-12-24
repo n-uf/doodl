@@ -5,8 +5,8 @@ React bindings for `@n-uf/doodl`.
 > [!CAUTION]
 > ## Not yet stable
 >
-> **@n-uf/doodl-react is young and still changing. Its API and the saved-drawing JSON (the `DrawingState` of
-> `@n-uf/doodl` and the per-page `SerializedPageAnnotations`) are not final.**
+> **@n-uf/doodl-react is young and still changing. Its API and the saved-drawing JSON (of `@n-uf/doodl/state`)
+> are not final.**
 >
 > Version numbers are dates (YY.M.R), not semantic versions, so any release may break things, including
 > saved drawings that need converting. Pin an exact version and read the
@@ -19,62 +19,118 @@ React bindings for `@n-uf/doodl`.
 pnpm add @n-uf/doodl-react @n-uf/doodl react react-dom
 ```
 
-## Sizing
+## A canvas
 
-`<Doodl width={800} height={500} />` sizes the canvas buffer to 800×500 CSS pixels
-times the device pixel ratio, at mount and whenever the props change. Leave them
-out and the component fills its parent (give the parent a size): a
-`ResizeObserver` keeps the buffer at the parent's size. Calling
-`ref.current.doodl.setDimensions(w, h)` yourself wins and stops the auto-sizing.
+```tsx
+import { useRef } from "react";
+import { DoodlCanvas, type DoodlCanvasRef } from "@n-uf/doodl-react";
 
-The component positions everything with inline styles, so it needs no Tailwind
-and no stylesheet. `ref.current.doodl` is the live instance from the parent's
-first `useEffect` on.
+export function Sketch() {
+  const drawing = useRef<DoodlCanvasRef>(null);
+  return (
+    <>
+      <button onClick={() => drawing.current?.doc.setTool("arrow")}>Arrow</button>
+      <DoodlCanvas ref={drawing} width={800} height={500} initialTool="rect" onShapesChange={(shapes) => {}} />
+    </>
+  );
+}
+```
+
+`ref.current.doc` is the drawing, a `DoodlDocument` of `@n-uf/doodl`: its tool, styles, selection, undo and
+shapes, and every call that changes them. `exportJSON()` and `importJSON(json)` save and load it, also files
+of 26.x. Without `width` and `height` the canvas fills its parent (give the parent a size) and follows it.
+Everything is placed with inline styles, so it needs no Tailwind and no stylesheet.
+
+## One document, many layers
+
+Pages, panes and toolbars share one document. A layer shows one page of it, for as long as it is rendered:
+the shapes, the undo and the selection stay in the document when a page scrolls away.
+
+```tsx
+import { createAnnotationDocument, DoodlDocumentProvider, PageAnnotationLayer, useDocument, useDoodlDocument, usePageShapes } from "@n-uf/doodl-react";
+
+const doc = createAnnotationDocument({ history: { mode: "per-page" } });
+
+function Toolbar() {
+  const doc = useDoodlDocument();
+  const { tool, history } = useDocument(doc);
+  return <button disabled={!history.canUndo} onClick={() => doc.undo()}>Undo ({tool})</button>;
+}
+
+function Count({ page }: { page: string }) {
+  return <span>{usePageShapes(useDoodlDocument(), page).length}</span>;
+}
+
+<DoodlDocumentProvider doc={doc}>
+  <Toolbar />
+  <div style={{ position: "relative" }}>
+    <img src="/page-1.png" alt="Page 1" />
+    <PageAnnotationLayer pageId="1" pageWidth={595} pageHeight={842} scale={1.5} />
+  </div>
+</DoodlDocumentProvider>;
+```
+
+- `useDocument(doc)` renders again when the document changes, `usePageShapes(doc, pageId)` only when a shape of
+  that page does. Neither does for a stroke that is being drawn or a shape that is being dragged: the canvas
+  paints those itself.
+- `createAnnotationDocument` has the seven shapes, all tools, undo and the animations of
+  `doc.locate(id, { ping: true })`. `createDocument` of `@n-uf/doodl` makes one with only what you name.
+- A `PageAnnotationLayer` without a document makes its own. With `shapes` and `onShapesChange` you keep the
+  shapes: what you pass in is not reported back, and undo does not take it away.
+- `tool`, `style`, `textStyle` and the `on…Change` of a layer are the document's. With several layers use
+  `useDocumentSettings` and `useDocumentEvents` once instead, and `useDocumentKeyboard` for the keys.
+- `usePageView` mounts a view on a `<canvas>` of your own.
+
+Highlights are painted as crisp boxes. For the wavy marker make `const MARKER = { markupRenderer: organicMarker() }`
+once, outside the component (`organicMarker` is in `@n-uf/doodl/shapes`), and pass `renderConfig={MARKER}`: a new
+renderer with every render would paint everything again each time.
+
+## Text
+
+With the Text tool a click opens an editor there, or on the text under it; so does a double click with Select.
+Enter commits, Shift+Enter starts a new line, Escape cancels. The editor lays its text out as the canvas does: the
+lines, the width it wraps at (`maxWidth`), the line height, the alignment, the turn and the box behind it. An edit is one
+undo step. `<TextEditor>` is the editor alone.
+
+## Mark the text of a page
+
+Give a layer the DOM text under it (`textLayerElement`, or `withTextLayer` of `DoodlCanvas`) and the tools
+`text-highlight`, `text-underline`, `text-strikeout`, `text-squiggly` and `text-erase` work on it. With
+`selectionMode="host"` a selection waits for you: `onPendingSelection` gets it, with `commit(overrides?)` and `cancel()`.
 
 ## Touch and pen
 
-`<Doodl>`, `PageAnnotationLayer` and `ImageAnnotation` draw with a finger or a pen as
-with the mouse. With a drawing tool the canvas takes the finger (`touch-action: none`),
+`DoodlCanvas`, `PageAnnotationLayer` and `ImageAnnotation` draw with a finger or a pen as
+with the mouse. With a drawing tool the canvas takes the finger (`touch-action: pinch-zoom`),
 so the page does not scroll under a stroke. With Select, and in `readOnly`, the page
 scrolls and zooms under a finger (`pan-x pan-y pinch-zoom`); a drag that starts on a
 selected shape or a resize handle moves or resizes it instead. The Text tool opens its
 editor on a tap. See the `@n-uf/doodl` README for the full table.
 
-## Engine options
+## Options of the view
 
-`<Doodl>` and `useDoodl` take every option of the core's `createDoodl` as a prop under
-the same name, except the three the binding owns (`initialState` is `initialShapes`,
-`textLayer` is `textLayerRef`, `initialTextStyle` is `textStyle`); a test fails if one is
-accepted and not passed on. Most are read when the instance is created (at mount) and a
-later change does nothing: `keyboard`, `touch`, `mergeHighlights`, `history` (`false`: no
-undo history), `performanceConfig` (except `rendering.maxDevicePixelRatio`) and the other
-creation options. A few follow a change on the live instance, which is not re-created:
-`scale`, `readOnly`, `minStrokePx`, `enablePing`, `defaultActivationAnimation`,
-`textStyle` and `selectionAdjustingTools`. `onBeforePress` is the core's press hook, taken
-once by the core, so it gets a wrapper that calls the latest function you pass.
+`readOnly`, `boundsPolicy`, `touch`, `minStrokePx`, `selectionAdjustingTools`, `cursors` and
+`onBeforePress` are those of the core's `mountView`. Each can change at any time: the view, the
+selection and the undo stay.
 
 `selectionAdjustingTools` lists the drawing tools with which a press on the selected
-mark or its handles moves or resizes it instead of drawing (default
-`["rect", "ellipse", "polygon", "text"]`; `[]`: every tool always draws).
-`PageAnnotationLayer`, `ImageAnnotation` and, in `@n-uf/doodl-react-pdf`,
-`PdfAnnotationPage` and `PdfAnnotationViewer` take it under the same name. A change is
-applied in place. A prop that is dropped keeps the list in use on `<Doodl>` and `useDoodl`,
-and on a page or image until it is made anew (a page turn in single view, a page size change,
-a new image); then the default applies.
+mark or its handles moves or resizes it instead of drawing (default: all but the freehand
+and the highlighter; `[]`: every tool always draws). `DoodlCanvas`, `PageAnnotationLayer`,
+`ImageAnnotation` and, in `@n-uf/doodl-react-pdf`, `PdfAnnotationPage` and
+`PdfAnnotationViewer` take it under the same name.
 
 ```tsx
-<Doodl selectionAdjustingTools={["rect"]} history={false} onBeforePress={(event, point) => {}} />
+<DoodlCanvas selectionAdjustingTools={["rect"]} history={false} onBeforePress={(event, point) => {}} />
 <ImageAnnotation src="/photo.jpg" alt="…" selectionAdjustingTools={[]} />
 ```
 
 Every tool has a cursor of its own, in the colour a new mark gets (see "Cursors" in the
 README of `@n-uf/doodl`). `cursors` replaces them, by tool, with any CSS `cursor` value, or
-all of them with the browser's own (`false`). The same four components take it; it is read
-at mount.
+all of them with the browser's own (`false`).
 
 ```tsx
-<Doodl cursors={{ rect: "crosshair" }} />
-<Doodl cursors={false} />
+<DoodlCanvas cursors={{ rect: "crosshair" }} />
+<DoodlCanvas cursors={false} />
 ```
 
 ## Annotate an image
@@ -83,17 +139,17 @@ at mount.
 
 ```tsx
 import { useState } from "react";
-import { ImageAnnotation, type DrawShape, type DrawTool } from "@n-uf/doodl-react";
+import { ImageAnnotation, type AnnotationShape, type AnnotationToolId } from "@n-uf/doodl-react";
 
-export function Photo({ tool }: { tool: DrawTool }) {
-  const [shapes, setShapes] = useState<DrawShape[]>([]); // load a saved file here
+export function Photo({ tool }: { tool: AnnotationToolId }) {
+  const [shapes, setShapes] = useState<readonly AnnotationShape[]>([]); // load a saved file here
   return (
     <ImageAnnotation
       src="/photo.jpg"
       alt="The kitchen, seen from the door"
       shapes={shapes}
       onShapesChange={setShapes} // save these, e.g. JSON.stringify(shapes)
-      tool={tool} // "rect", "ellipse", "freehand", "text", "select", ...
+      tool={tool} // "rect", "ellipse", "arrow", "freehand", "text", "select", ...
     />
   );
 }
@@ -117,7 +173,7 @@ shapes get `style.screenSpaceStroke`, so their stroke keeps its width in CSS pix
 size or zoom (`strokeWidth` is then in CSS pixels, and the flag is stored on each shape).
 Switching back to `"image"` stores new shapes without it again. `shapeStyle` is merged over the
 default style, and a later change of `shapeStyle` (or a style you set with
-`controllerRef.current.setStyle`) only touches the fields it names. Changing `minStrokePx`
+`docRef.current.setStyle`) only touches the fields it names. Changing `minStrokePx`
 redraws the marks in place; the undo history and the selection are kept.
 Hit tolerance and selection handles are constant on screen, so a thin mark is as easy to
 select on a thumbnail as at full size.
@@ -171,8 +227,8 @@ Over the image:
 `referrerPolicy`, `loading` and `decoding` go to the `<img>` (an image drawn onto a canvas to
 export a flattened PNG needs `crossOrigin`). The natural size is measured from the loaded
 image, so resolution switching with `srcSet` works with the default space at no other cost. `readOnly` makes it selection-only, `enabled={false}`
-shows the plain image, and `controllerRef` gives the page controller (undo, redo,
-`setTool`, ...) as on `PageAnnotationLayer`, which this is built on.
+shows the plain image, and `docRef` gives the document of the marks (`undo`, `setTool`,
+...) as on `PageAnnotationLayer`, which this is built on.
 
 Accessibility: the marks are canvas drawing, which assistive technology cannot read. Set
 `annotationsLabel` to name the area (it becomes a `role="group"` with that `aria-label`) and
@@ -199,11 +255,10 @@ Limits:
   below 1 if need be, so a tall screenshot (1000 × 20000, say) still draws everywhere. Marks
   are softer, never wrong; pointer input and hit tests are in CSS pixels and do not change. A
   development warning names the ratio used.
-- `controllerRef.current.getShapes()` returns the same rounded shapes `onShapesChange` emits.
-  The controller's own events (`on("shapesChange")`) carry the stored values, which are not
-  rounded.
+- The document (`docRef`) holds a mark as it was drawn; what `onShapesChange` emits is rounded, and
+  once you pass that back as `shapes` the document holds the rounded values.
 - A change of size (a container resize, `zoom`) resizes the canvas in place and redraws it, as
-  a PDF zoom does: the undo history, the selection, the shapes and the controller are all
+  a PDF zoom does: the undo, the selection, the shapes and the document are all
   kept, and an undo after a resize restores the earlier state at the new size.
 
 ### Saving and loading image marks
@@ -224,13 +279,14 @@ const file = toImageDocument(shapes, layout!);
 const { shapes: loaded, aspectMismatch } = readImageDocument(file, layout!.space);
 ```
 
-The document is the usual envelope with one optional field:
+The document is that of `@n-uf/doodl/state`, with the space in its metadata. The files of 26.x, which had
+`space` beside the shapes, are read too.
 
 ```json
-{ "format": "doodl.state", "version": 1, "shapeVersion": 1,
-  "space": { "kind": "image", "width": 1000, "height": 666.67,
-             "natural": { "width": 1200, "height": 800 } },
-  "shapes": [ ]
+{ "format": "doodl.state", "version": 2,
+  "pages": [{ "id": "main", "size": { "width": 1000, "height": 666.67 }, "shapes": [ ] }],
+  "metadata": { "space": { "kind": "image", "width": 1000, "height": 666.67,
+                           "natural": { "width": 1200, "height": 800 } } }
 }
 ```
 
@@ -247,8 +303,8 @@ The document is the usual envelope with one optional field:
   (within 0.01).
 - An aspect ratio more than 1 % off the target's is returned as `aspectMismatch: true`.
   Nothing is stretched and the file is not changed.
-- `getState` and `exportJSON` of the engine build a fresh envelope and do not know the space;
-  use these helpers with `onShapesChange`'s shapes instead.
+- `serializeState` of the core does not know the space; use these helpers with
+  `onShapesChange`'s shapes instead.
 
 ### Exporting to COCO, Pascal VOC, YOLO and W3C / IIIF
 
@@ -287,7 +343,7 @@ Shapes and their boxes:
 - An ellipse is its exact bounds and a polygon of `ellipseSegments` points (32 by default).
 - A polygon and a closed freehand path are their points.
 - A rotated shape's box is the bounds of its rotated outline.
-- An open freehand path has a box in every format (its points' bounds widened by half its stroke
+- A line and an open freehand path have a box in every format (their bounds widened by half the stroke
   width, in space units; a `screenSpaceStroke` stroke is not widened) but no COCO segmentation,
   since a stroke is not an area. That is recorded in `skipped` (`segmentation: an open path...`)
   while the box is still given.
@@ -298,7 +354,7 @@ Shapes and their boxes:
   or height left, even when its bounds overlap the image) gets no box (W3C forbids an empty
   region).
 - **Nothing is dropped silently**: such marks, text (its width is only an estimate without a
-  canvas), a text highlight and a region (not marks on an image) and anything with bad numbers
+  canvas), text markup (not a mark on an image) and anything with bad numbers
   come back in `skipped` with their `id`, `type` and a `reason`.
 
 EXIF: the space and `natural` are the image as displayed, with its orientation applied (the
@@ -312,7 +368,7 @@ without `exif_transpose`, say), auto-orient the files first.
 `toToolItems()` maps doodl's annotation tool definitions to generic toolbar items
 (`ToolItemLike`, a structural twin of the `ToolItem` used by generic toolbar kits),
 with a default stroke icon for each tool (`DRAW_TOOL_ICONS`). `isDrawTool()`
-narrows a toolbar id back to a doodl `DrawTool`.
+narrows a toolbar id back to an `AnnotationToolId`.
 
 ```tsx
 import { ToolToolbar } from "@n-uf/harbuz";
@@ -326,10 +382,9 @@ toolbar kit), the item shapes simply match. Any toolbar that renders
 `{ id, label, icon, tooltip, shortcut, group }` items works.
 
 Options: `toToolItems(defs?, { only, shortcuts, icons })`. `defs` defaults to
-`ANNOTATION_TOOL_DEFINITIONS`, which is a subset of doodl's tools (select,
-text highlight, text unhighlight, rectangle, freehand; ellipse, polygon,
-highlight and text are left out, pass your own `defs` to show them);
-`only` keeps a subset (definition order);
+`ANNOTATION_TOOL_DEFINITIONS`, all fifteen tools; `only` keeps some of them
+(in the order of the definitions), for instance
+`["select", "text-highlight", "text-erase", "rect", "freehand"]`, the five of 26.x;
 `shortcuts` and `icons` override per tool; `icons: false` drops icons. Icons are
 render props `({ active, size }) => ReactNode` on a 24×24 viewBox drawn with
 `currentColor`; the highlighter icon fills in while active.
@@ -346,11 +401,9 @@ components.
 The adapter is also exported from the package root. `useAnnotationShortcuts` and
 `getToolTooltip` are deprecated in favor of the generic toolbar's
 `useToolShortcuts` and `formatToolTooltip` (from `@n-uf/angiospermae`).
-`useAnnotationShortcuts` keeps its original, weaker ignore rules (Ctrl/Cmd/Alt
-combos and input/textarea only).
 
 ## Shortcuts
 
-Shortcut keys follow `TOOL_CONFIGS` in `@n-uf/doodl`: V select, R rectangle,
-O ellipse, P polygon, F freehand, H highlight, T text, M text highlight,
-U text unhighlight.
+V select, R rectangle, O ellipse, P polygon, L line, A arrow, F freehand,
+H highlighter, T text, E eraser, M text highlight, U text erase. The other text
+markup tools have none.

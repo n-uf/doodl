@@ -10,8 +10,8 @@
  * from client components.
  */
 
-import type { DrawTool } from "@n-uf/doodl";
 import type { ReactNode } from "react";
+import type { AnnotationToolId } from "./annotation-document";
 import {
   ANNOTATION_TOOL_DEFINITIONS,
   type AnnotationToolDefinition,
@@ -40,32 +40,17 @@ export interface ToolItemLike<Id extends string = string> {
 /** Options for {@link toToolItems}. */
 export interface ToToolItemsOptions {
   /** Keep only these tools (definition order is preserved). */
-  only?: readonly DrawTool[];
+  only?: readonly AnnotationToolId[];
   /** Override shortcut keys per tool; an empty string removes the shortcut. */
-  shortcuts?: Partial<Record<DrawTool, string>>;
+  shortcuts?: Partial<Record<AnnotationToolId, string>>;
   /** Override icons per tool (merged over `DRAW_TOOL_ICONS`), or `false` for no icons. */
-  icons?: Partial<Record<DrawTool, ToolItemLike["icon"]>> | false;
+  icons?: Partial<Record<AnnotationToolId, ToolItemLike["icon"]>> | false;
 }
 
-/**
- * Exhaustive set of doodl tool ids. `satisfies` makes the compiler flag a
- * missing entry when `DrawTool` grows.
- */
-const DRAW_TOOL_IDS = {
-  select: true,
-  rect: true,
-  ellipse: true,
-  polygon: true,
-  freehand: true,
-  highlight: true,
-  text: true,
-  "text-highlight": true,
-  "text-unhighlight": true,
-} as const satisfies Record<DrawTool, true>;
-
-/** Type guard: narrows a toolbar item id back to a doodl `DrawTool`. */
-export function isDrawTool(id: string): id is DrawTool {
-  return Object.prototype.hasOwnProperty.call(DRAW_TOOL_IDS, id);
+/** Type guard: narrows a toolbar item id back to the id of an annotation tool. */
+export function isDrawTool(id: string): id is AnnotationToolId {
+  // (there is an icon for each: its type says so)
+  return Object.hasOwn(DRAW_TOOL_ICONS, id);
 }
 
 /**
@@ -89,7 +74,7 @@ export function isDrawTool(id: string): id is DrawTool {
 export function toToolItems(
   defs: readonly AnnotationToolDefinition[] = ANNOTATION_TOOL_DEFINITIONS,
   opts: ToToolItemsOptions = {}
-): ToolItemLike<DrawTool>[] {
+): ToolItemLike<AnnotationToolId>[] {
   const { only, shortcuts, icons } = opts;
   const selected = only ? defs.filter((d) => only.includes(d.id)) : defs;
 
@@ -103,7 +88,7 @@ export function toToolItems(
           ? icons[def.id]
           : DRAW_TOOL_ICONS[def.id];
 
-    const item: ToolItemLike<DrawTool> = {
+    const item: ToolItemLike<AnnotationToolId> = {
       id: def.id,
       label: def.label,
       group: def.category,

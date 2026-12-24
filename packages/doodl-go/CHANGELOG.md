@@ -1,5 +1,21 @@
 # @n-uf/doodl-go
 
+## 27.1.0 (unreleased)
+
+For version 2 of `@n-uf/doodl` (see its changelog, and those of `@n-uf/doodl-react` and `@n-uf/doodl-react-pdf`).
+
+- Change: highlights keep their wavy marker here, now by `renderConfig`, which defaults to `{ markupRenderer: organicMarker() }`. `renderConfig={{}}` paints crisp boxes, as the other packages do.
+- Change: `ZoomControls` is `StudioZoomControls`, `ZoomControlsProps` is `StudioZoomControlsProps`, and the type `ToolDef` is `StudioToolDef`, whose `key` is optional.
+- Change: `PdfViewMode` is that of `@n-uf/doodl-react-pdf`: `"exploded"` is `"scroll"`. `usePdfAnnotations` is the hook of that package, exported from here as well.
+- Change: `PdfContent` takes a `doc` in place of `annotations`, `tool`, `style` and their callbacks. `PageAnnotationsMap` is `PdfPageShapes` of `@n-uf/doodl-react-pdf`.
+- Change: `onShapesChange` is called with the shapes of the page that changed. `exportJSON` of the ref gives the core's saved state in PDF mode too, and it can be imported.
+- Change: the drawing of a mode stays when you change to the other one. Clearing can be undone. Each tool keeps the style you gave it.
+- Fix: the keys that turn a PDF's pages leave the arrows to a selected shape.
+- New: `ArrangeBar`: the order of the selected shapes, and quarter turns, each a step of undo.
+- New: tools for lines, arrows, a freehand marker, the eraser, and underline, strikeout and squiggly on text. The tools are two in a row.
+- New buttons save a page's marks as SVG and PNG. The ref has `exportPage` for that, and `importJSON` and `getDocument`.
+- New: `getToolStyle`.
+
 ## Unreleased
 
 - Change: every tool has a cursor of its own, in the colour a new mark gets, in place of the browser's arrow, crosshair and text cursor, on images and on PDF pages (see the `@n-uf/doodl` changelog). To keep the old ones, set them on `TOOL_CONFIGS` of `@n-uf/doodl` before the first render, for example `TOOL_CONFIGS.rect.cursor = "crosshair"`.

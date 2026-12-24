@@ -11,7 +11,7 @@
 /// <reference types="@vitest/browser-playwright" />
 
 import { cdp } from "vitest/browser";
-import { isPersisted, registerBuiltinShapes, type DrawShape, type DrawTool } from "@n-uf/doodl";
+import type { AnnotationShape as DrawShape, AnnotationToolId as DrawTool } from "@n-uf/doodl-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -20,8 +20,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PdfAnnotationPage } from "../components/pdf-annotation-page";
 import { makePdf, until } from "./pdf-fixture";
-
-registerBuiltinShapes();
 
 const SCALE = 1.5;
 /** The visible height of the scrolling box: the two pages (300 px each) are taller */
@@ -34,10 +32,11 @@ const nextFrames = async (n = 3): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 60));
 };
 
-let shapes: DrawShape[] = [];
+let shapes: readonly DrawShape[] = [];
+const NONE: readonly DrawShape[] = [];
 
 function Harness({ file, tool }: { file: { data: Uint8Array }; tool: DrawTool }) {
-  const [own, setOwn] = useState<DrawShape[]>([]);
+  const [own, setOwn] = useState<readonly DrawShape[]>([]);
   shapes = own;
   return (
     <Document file={file}>
@@ -47,9 +46,9 @@ function Harness({ file, tool }: { file: { data: Uint8Array }; tool: DrawTool })
           pageNumber={n}
           scale={SCALE}
           tool={tool}
-          shapes={n === 1 ? own : []}
+          shapes={n === 1 ? own : NONE}
           onShapesChange={(next) => {
-            if (n === 1) setOwn(next.filter((s) => isPersisted(s.behavior)));
+            if (n === 1) setOwn(next);
           }}
         />
       ))}
@@ -151,7 +150,7 @@ describe("Touch on a PDF page", () => {
   for (const tool of ["rect", "ellipse", "freehand"] as const) {
     it(`a finger drag with ${tool} draws one shape on the page; the box does not scroll`, async () => {
       await mount(tool);
-      expect(layerCanvas(1)!.style.touchAction).toBe("none");
+      expect(layerCanvas(1)!.style.touchAction).toBe("pinch-zoom");
       await swipe([80, 60], [260, 200]);
       expect(shapes).toHaveLength(1);
       expect(shapes[0]!.type).toBe(tool);
