@@ -29,7 +29,7 @@ it("each file begins with the banner, and the room file with the licences of wha
     expect(names).toEqual(["doodl-notes-live.js", expect.stringMatching(/^doodl-notes-room-\w+\.js$/)]);
     const [live, room] = await Promise.all(names.map((name) => readFile(join(outDir, name), "utf8")));
     for (const text of [live!, room!]) {
-      expect(text.split("\n")[0]).toBe(`/*! @n-uf/doodl-notes-live ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/ */`);
+      expect(text.split("\n").slice(0, 2)).toEqual([`/*! @n-uf/doodl-notes-live ${manifest.version} | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/`, "Required Notice: Copyright (c) 2026 n-uf */"]);
     }
     // (The room file is asked for beside the script, wherever that is.)
     expect(live).toContain(`import("./${names[1]}")`);

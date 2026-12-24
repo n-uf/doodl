@@ -1,8 +1,10 @@
 // What every built script says of itself, for the files a site copies out of a package (a file for a <script> tag, and
 // the chunks beside it). A copied file is on its own: no package.json and no LICENSE beside it. So each one begins with
 //
-//   /*! @n-uf/doodl-notes 26.12.1 | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/ */
+//   /*! @n-uf/doodl-notes 26.12.1 | PolyForm Perimeter 1.0.1 | https://doodl-notes.n-uf.com/
+//   Required Notice: Copyright (c) 2026 n-uf */
 //
+// (the licence asks for that notice, as a line of its own, with every copy)
 // and, when code of other packages was bundled into it, with their licences, which ask for that. What is in a file is
 // read from the bundler, not from a list, so a new dependency brings its licence by itself.
 //
@@ -12,11 +14,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const LICENCES = { "LicenseRef-PolyForm-Perimeter-1.0.1": "PolyForm Perimeter 1.0.1" };
+/** The line of the root LICENSE that has to go with every copy (a test compares them). */
+export const REQUIRED_NOTICE = "Required Notice: Copyright (c) 2026 n-uf";
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "license"];
 
-/** The first line of a package's script files. */
+/** What a package's script files begin with. */
 export function bannerOf({ name, version, license, homepage }) {
-  return `/*! ${name} ${version} | ${LICENCES[license] ?? license} | ${homepage} */`;
+  return `/*! ${name} ${version} | ${LICENCES[license] ?? license} | ${homepage}\n${REQUIRED_NOTICE} */`;
 }
 
 /** The folder of the package a bundled file is from, or undefined for one of this workspace. */
