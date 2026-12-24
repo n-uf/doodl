@@ -1,5 +1,6 @@
 /** How a shape gets on a canvas. An SVG is painted by the same calls, see `svg.ts`. */
 import type { Bounds, OrientedBox, ShapeRenderContext, ShapeShadow, ShapeStyle } from "../../contracts";
+import { isPainted } from "../../kernel/styles";
 
 export type PathSink = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "quadraticCurveTo" | "ellipse" | "closePath">;
 /** Draws an outline. */
@@ -8,15 +9,21 @@ export type Trace = (path: PathSink) => void;
 export type Mark = (ctx: CanvasRenderingContext2D, isStroke: boolean) => void | true;
 export type View = Partial<ShapeRenderContext>;
 
+/** How a mark looks in the modes that paint a shape weaker. */
+export interface Tone {
+  /** Its colour as glass. */
+  readonly glass: string;
+  /** The part of its opacity that is left when it is muted. */
+  readonly muted: number;
+}
+
 /** What a shape paints with. Each call paints nothing where the style has no such colour. */
 export interface Pen {
   /** With the style's fill, or a colour of the shape's own. */
-  fill(mark: Mark, color?: string): void;
+  fill(mark: Mark, color?: string, tone?: Tone): void;
   /** With the style's stroke, or parts of the shape's own. The width 0: the mark is the stroke's whole area. */
-  stroke(mark: Mark, own?: { readonly color?: string; readonly width?: number; readonly dash?: readonly number[] }): void;
+  stroke(mark: Mark, own?: { readonly color?: string; readonly width?: number; readonly dash?: readonly number[]; readonly tone?: Tone }): void;
 }
-
-export const isPainted = (color: string | undefined): color is string => !!color && color !== "none";
 
 /** Page units of one CSS pixel. */
 const pixelOf = (view: View): number => 1 / (view.scale || 1);
@@ -49,9 +56,12 @@ export const traceBox =
     path.closePath();
   };
 
-const GLASS_FILL = "rgba(156,163,175,.12)";
-const GLASS_STROKE = "rgba(107,114,128,.25)";
-const DIM: Readonly<Record<string, number | undefined>> = { muted: 0.5, ghost: 0.3 };
+/**
+ * Glass is grey, whatever the shape's colours are. It is multiplied, so what is under it stays readable. An area is
+ * a tint, and a line has a contrast of 3 to 1 on white, the least of WCAG for what is not text. (Letters: `text.ts`.)
+ */
+const AREA: Tone = { glass: "rgba(156,163,175,.3)", muted: 0.5 };
+const LINE: Tone = { glass: "rgba(107,114,128,.77)", muted: 0.5 };
 
 /**
  * Paints a shape: what `draw` does, with the style's shadow, and then the style's outline around `box`.
@@ -74,9 +84,9 @@ export function paint(
   const unit = unitOf(style, view);
   const isGlass = styleMode === "glass";
   /** The width 0: an area. */
-  const put = (mark: Mark, color: string | undefined, glass: string, opacity = 1, width = 0, dash: readonly number[] = []): void => {
+  const put = (mark: Mark, color: string | undefined, { glass, muted }: Tone, opacity = 1, width = 0, dash: readonly number[] = []): void => {
     if (!isPainted(color)) return;
-    ctx.globalAlpha = isGlass ? 1 : opacity * (DIM[styleMode] ?? 1);
+    ctx.globalAlpha = isGlass ? 1 : opacity * (styleMode === "muted" ? muted : styleMode === "ghost" ? 0.3 : 1);
     ctx.fillStyle = ctx.strokeStyle = isGlass ? glass : color;
     ctx.setLineDash(dash.map((length) => length * unit));
     ctx.beginPath();
@@ -105,10 +115,10 @@ export function paint(
   ctx.lineDashOffset = (style.strokeDashOffset ?? 0) * unit;
   shade(style.shadow);
   draw({
-    fill: (mark, color = style.fill) => put(mark, color, GLASS_FILL, style.fillOpacity),
-    stroke(mark, { color = style.stroke, width, dash = style.strokeDash ?? (styleMode === "ghost" ? [4, 2] : []) } = {}) {
+    fill: (mark, color = style.fill, tone = AREA) => put(mark, color, tone, style.fillOpacity),
+    stroke(mark, { color = style.stroke, width, dash = style.strokeDash ?? (styleMode === "ghost" ? [4, 2] : []), tone = LINE } = {}) {
       const own = width ?? strokeWidthOf(style, view);
-      if (own || width === 0) put(mark, color, GLASS_STROKE, style.strokeOpacity, own, dash);
+      if (own || width === 0) put(mark, color, tone, style.strokeOpacity, own, dash);
     },
   });
   if (outline) {
@@ -132,7 +142,7 @@ export function paint(
           }
         : traceBox(box, radius, by),
       stroke,
-      GLASS_STROKE,
+      LINE,
       strokeOpacity,
       strokeWidth * unit,
       strokeDash

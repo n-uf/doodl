@@ -1,5 +1,5 @@
 import type { Bounds, MarkupRenderer } from "../contracts";
-import { unionBounds } from "../kernel/geometry";
+import { toBox, unionBounds } from "../kernel/geometry";
 import { paint, type PathSink } from "./common/paint";
 
 /** How the strokes of `organicMarker` look. */
@@ -81,8 +81,7 @@ export const organicMarker: (settings?: OrganicMarkerSettings) => MarkupRenderer
   ].map((layer) => ({ ...layer, paths: new WeakMap<object, Path2D>() }));
 
   return (ctx, { rects, style }, view) => {
-    const { x, y, width, height } = unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 };
-    const box = { cx: x + width / 2, cy: y + height / 2, width, height, rotation: 0 };
+    const box = toBox(unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 });
     const { fillOpacity = 0.4 } = style;
     layers.forEach(({ opacity, wave, grow, paths }, layer) => {
       let path = paths.get(rects);

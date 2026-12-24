@@ -1,13 +1,16 @@
 import type { OrientedBox, Point, ShapeDef, ShapeInit, ShapeStyle, TextMeasurer, TextShape, TransformOp } from "../contracts";
 import { defineShape } from "../kernel/define";
 import { normalizeAngle, rotatePoint } from "../kernel/geometry";
+import { isPainted } from "../kernel/styles";
 import { hitBox, movePoint, transformBox } from "./common/box";
 import { isNumber, isShape, makeShape } from "./common/fields";
-import { isPainted, type Mark, paint, paintedBounds, strokeWidthOf, traceBox, type View } from "./common/paint";
+import { type Mark, paint, paintedBounds, strokeWidthOf, type Tone, traceBox, type View } from "./common/paint";
 import { attribute, escapeXml, type SvgCanvas, svgOf } from "./common/svg";
 
 /** New text is black and has no stroke: the drawing style's would outline its letters. */
 const TEXT_STYLE: ShapeStyle = { fill: "#000000", fillOpacity: 1, stroke: "none", strokeWidth: 0 };
+/** Letters stay readable where shapes are painted weaker: black ones, and all that are glass, have at least 4.5 to 1 on white. */
+const LETTERS: Tone = { glass: "rgba(75,85,99,.9)", muted: 0.75 };
 const LINE_HEIGHT = 1.25;
 
 const fontOf = ({ fontStyle = "normal", fontWeight = "normal", fontSize, fontFamily }: TextShape): string =>
@@ -152,8 +155,8 @@ function render(ctx: CanvasRenderingContext2D, shape: TextShape, view: View): vo
         pen.fill(edge, box.fill ?? "none");
         if (boxStroke(shape)) pen.stroke(edge, { color: box.stroke, width: boxStroke(shape), dash: [] });
       }
-      pen.fill(letters);
-      pen.stroke(letters);
+      pen.fill(letters, shape.style.fill, LETTERS);
+      pen.stroke(letters, { tone: LETTERS });
     },
     radius,
     "butt",

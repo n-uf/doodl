@@ -1,14 +1,12 @@
 import type { Bounds, OrientedBox, ShapeDef, ShapeInit, ShapeStyle, TextMarkupShape, TransformOp } from "../contracts";
 import { defineShape } from "../kernel/define";
-import { unionBounds } from "../kernel/geometry";
+import { toBox, unionBounds } from "../kernel/geometry";
 import { DEFAULT_STYLE, HIGHLIGHT_STYLE } from "../kernel/styles";
 import { movePoint } from "./common/box";
 import { isNumber, isPoint, isShape, makeShape } from "./common/fields";
 import { paint, paintedBounds, strokeWidthOf, traceBox, type Trace, type View } from "./common/paint";
 import { boxAround, pointMap } from "./common/path";
 import { svgOf } from "./common/svg";
-
-const toBox = ({ x, y, width, height }: Bounds): OrientedBox => ({ cx: x + width / 2, cy: y + height / 2, width, height, rotation: 0 });
 
 const boxOf = ({ rects }: TextMarkupShape): OrientedBox => toBox(unionBounds(rects) ?? { x: 0, y: 0, width: 0, height: 0 });
 

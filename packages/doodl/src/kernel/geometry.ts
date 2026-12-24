@@ -24,6 +24,9 @@ export function rotatePoint(point: Point, origin: Point, radians: number): Point
   return { x: origin.x + dx * cos - dy * sin, y: origin.y + dx * sin + dy * cos };
 }
 
+/** Bounds as a box that is not turned. (Internal.) */
+export const toBox = ({ x, y, width, height }: Bounds): OrientedBox => ({ cx: x + width / 2, cy: y + height / 2, width, height, rotation: 0 });
+
 /** The corners of a box: nw, ne, se, sw before it was turned. */
 export function getBoxCorners(box: OrientedBox): readonly [Point, Point, Point, Point] {
   const cx = finite(box.cx);

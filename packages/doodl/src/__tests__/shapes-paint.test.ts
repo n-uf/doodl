@@ -27,12 +27,14 @@ describe.each(oneOfEach().map((shape) => [shape.type, shape] as const))("%s", (_
     const normal = inMode("normal");
     expect(normal.length).toBeGreaterThan(0);
     expect(new Set(alphas(normal))).toEqual(new Set([1]));
-    expect(new Set(alphas(inMode("muted")))).toEqual(new Set([0.5]));
+    for (const { op, state } of inMode("muted")) expect(state.globalAlpha, op).toBe(op.endsWith("Text") ? 0.75 : 0.5);
     expect(new Set(alphas(inMode("ghost")))).toEqual(new Set([0.3]));
     for (const { op, state } of inMode("glass")) {
       expect(state.globalCompositeOperation).toBe("multiply");
-      if (op.startsWith("stroke")) expect(state.strokeStyle).toBe("rgba(107,114,128,.25)");
-      else expect(state.fillStyle).toBe("rgba(156,163,175,.12)");
+      expect(state.globalAlpha).toBe(1);
+      expect(state[op.startsWith("stroke") ? "strokeStyle" : "fillStyle"], op).toBe(
+        op.endsWith("Text") ? "rgba(75,85,99,.9)" : op === "stroke" ? "rgba(107,114,128,.77)" : "rgba(156,163,175,.3)"
+      );
     }
     // the behavior's own mode, where nobody names one
     expect(new Set(alphas(paintedBy({ ...shape, behavior: "staged" })))).toEqual(new Set([0.3]));
@@ -69,6 +71,42 @@ describe.each(oneOfEach().map((shape) => [shape.type, shape] as const))("%s", (_
     const { box: _, ...rest } = withStyle({ fill: "none", stroke: "none" }) as typeof shape & { box?: unknown };
     expect(paintedBy(rest as typeof shape)).toEqual([]);
     expect(schema.getDef(shape.type)!.toSVG!(rest, { uniqueId: (prefix) => prefix })).toBe("");
+  });
+});
+
+describe("what a weaker mode leaves to see on a white page", () => {
+  type Rgb = readonly [number, number, number];
+  const WHITE: Rgb = [255, 255, 255];
+  const light = (color: Rgb): number => {
+    const [r, g, b] = color.map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: Rgb, b: Rgb): number => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  /** The colour a mark gives on `under`, as a canvas mixes it. */
+  const over = ({ op, state }: Painted, under: Rgb): Rgb => {
+    const css = state[op.startsWith("stroke") ? "strokeStyle" : "fillStyle"] as string;
+    const hex = css.length === 4 ? css.replace(/\w/g, "$&$&") : css;
+    const [r, g, b, a = 1] = hex.startsWith("#") ? [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) : css.match(/[\d.]+/g)!.map(Number);
+    const alpha = a * (state.globalAlpha as number);
+    const isMultiplied = state.globalCompositeOperation === "multiply";
+    return [r!, g!, b!].map((value, i) => (isMultiplied ? (value * under[i]!) / 255 : value) * alpha + under[i]! * (1 - alpha)) as unknown as Rgb;
+  };
+  const black = { fill: "#000000", stroke: "#000000", strokeWidth: 2 };
+  const inMode = (styleMode: ShapeStyleMode) => oneOfEach(black).map((shape) => paintedBy(shape, { styleMode, measure: halfWide }));
+
+  it.each(["glass", "muted"] as const)("%s: letters can be read, lines can be seen, and an area is a tint that can be told from the page", (styleMode) => {
+    let letters = 0;
+    for (const painted of inMode(styleMode)) {
+      for (const mark of painted) {
+        // (the text has a white box behind it: what it leaves is what the letters are on)
+        const under = mark.op.endsWith("Text") ? over(painted[0]!, WHITE) : WHITE;
+        if (mark.op.endsWith("Text")) letters++;
+        if (mark.state.fillStyle === "#fff") continue;
+        const least = mark.op.endsWith("Text") ? 4.5 : mark.op === "stroke" ? 3 : 1.2;
+        expect(contrast(over(mark, under), under), `${styleMode} ${mark.op}`).toBeGreaterThanOrEqual(least);
+      }
+    }
+    expect(letters).toBeGreaterThan(0);
   });
 });
 

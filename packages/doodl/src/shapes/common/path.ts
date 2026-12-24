@@ -1,8 +1,9 @@
 /** What shapes that are a path of points share. */
 import type { Bounds, HitTestResult, OrientedBox, Point, ShapeStyle, TransformOp } from "../../contracts";
-import { rotatePoint, unionBounds } from "../../kernel/geometry";
+import { rotatePoint, toBox, unionBounds } from "../../kernel/geometry";
+import { isPainted } from "../../kernel/styles";
 import { movePoint } from "./box";
-import { isPainted, paintedBounds, strokeWidthOf, type Trace } from "./paint";
+import { paintedBounds, strokeWidthOf, type Trace } from "./paint";
 
 /** A point of a path. The whole part of `at` counts the pieces before it, the rest is how far it is in its own. */
 export interface PathPoint extends Point {
@@ -89,10 +90,7 @@ const boundsOf = (points: readonly Point[]): Bounds =>
   unionBounds(points.map(({ x, y }) => ({ x, y, width: 0, height: 0 }))) ?? { x: 0, y: 0, width: 0, height: 0 };
 
 /** The box around points, not turned. */
-export function boxAround(points: readonly Point[]): OrientedBox {
-  const { x, y, width, height } = boundsOf(points);
-  return { cx: x + width / 2, cy: y + height / 2, width, height, rotation: 0 };
-}
+export const boxAround = (points: readonly Point[]): OrientedBox => toBox(boundsOf(points));
 
 /**
  * The painted bounds of a path. `corners`: its points, where straight pieces meet in them and `join` is what a

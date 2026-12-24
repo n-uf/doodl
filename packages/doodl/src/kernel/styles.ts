@@ -1,5 +1,8 @@
 import type { ShapeStyle } from "../contracts";
 
+/** Whether a style's colour is one, and not left out or `"none"`. (Internal.) */
+export const isPainted = (color: string | undefined): color is string => !!color && color !== "none";
+
 /** The style of a new shape when nobody sets one. */
 export const DEFAULT_STYLE: ShapeStyle = {
   fill: "#3B82F6",
