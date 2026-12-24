@@ -631,6 +631,8 @@ export class SelectionDriver {
 
   private _showCursor(): void {
     const { style } = this._textContainer;
+    // Cleared first: a value the browser refuses would leave the last one standing
+    style.cursor = "";
     style.cursor = this._cursor;
     this._shownCursor = style.cursor;
   }
