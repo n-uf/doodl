@@ -446,7 +446,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     let y = (height - size.height) >> 1;
     // (Only a side start's bar reads it: one the person placed keeps its own offsets, below.)
     if (upright) {
-      if (framed && !running) hung ??= y;
+      if (framed) hung ??= y;
       y = Math.min(hung ?? y, height - SCREEN_MARGIN - size.height);
     }
     const dy = mid ? height - y - size.height : shown.dy;
@@ -500,6 +500,13 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       focused = undefined;
     }
   };
+  /** Ends a growth that runs, and puts the bar and what is by it as they are now. */
+  const grown = (): void => {
+    running?.cancel();
+    running = undefined;
+    bar.style.overflow = bar.style.flexWrap = "";
+    reclamp();
+  };
   /** The control of the idle bar with the focus, also when it lost it by being hidden. (Not the tools, Done or the strip: the overlay says where the focus goes from there.) */
   let focused: HTMLElement | undefined;
   for (const part of [idle, addons]) part.addEventListener("focusin", ({ target }) => (focused = target as HTMLElement));
@@ -509,7 +516,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   // centred again.
   const recentre = (): void => {
     hung = undefined;
-    reclamp();
+    grown();
   };
   win.addEventListener("resize", recentre, { passive: true });
   // The bar's own size (it has none until it is on the page: a standing bar is measured then; fonts and a wrapped row
@@ -532,11 +539,15 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
   };
   const settle = (from: DOMRect, next: DockSpot | undefined): void => {
     spot = next ?? home;
-    recentre();
+    grown();
     place.onPlace(next && !isHome(next) ? next : undefined);
     glide(from);
   };
-  const reset = (): void => settle(bar.getBoundingClientRect(), undefined);
+  const reset = (): void => {
+    const from = bar.getBoundingClientRect();
+    hung = undefined;
+    settle(from, undefined);
+  };
   let started: DockSpot = spot;
   let origin: DOMRect;
   /** Where the pointer holds the bar (from its top-left): a bar that turns mid-drag is picked up by its grip. */
@@ -557,7 +568,7 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
     grab: (target) => !target.closest("button"),
     keys: grip,
     begin() {
-      measure();
+      grown();
       started = spot;
       origin = bar.getBoundingClientRect();
       held = undefined;
@@ -631,13 +642,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
    * to another it would leave buttons outside (a narrow window, where the adding bar wraps).
    */
   const shape = () => ({ width: `${bar.offsetWidth}px`, up: +upright, ...(upright && { height: `${bar.offsetHeight}px`, top: `${bar.offsetTop}px` }) });
-  // The bar's size is read once it has grown (while it grows, it is the animation's), and only then a bar that was put
-  // near an edge is brought back on screen.
-  const grown = (): void => {
-    running = undefined;
-    bar.style.overflow = bar.style.flexWrap = "";
-    reclamp();
-  };
   /**
    * The bar's content changed: with `animate` it grows or shrinks from what it was `before` (to the left when the dock
    * sits at the right edge; down or up when it stands), unless the person asks for less motion. A change that comes while
@@ -645,7 +649,6 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
    */
   const morph = (before: ReturnType<typeof shape>, animate: boolean): void => {
     animate ||= !!running;
-    running?.cancel();
     // (The panels beside the bar are put by the size it will have, not by the one it passes through.)
     grown();
     const after = shape();
@@ -656,8 +659,10 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       // (And the add-ons' buttons go to a second row, if they do, only at that size.)
       bar.style.overflow = "hidden";
       bar.style.flexWrap = "nowrap";
-      running = bar.animate([before, after], { duration: 200, easing: "ease-out" });
-      running.onfinish = grown;
+      const made = (running = bar.animate([before, after], { duration: 200, easing: "ease-out" }));
+      // The bar's size is read once it has grown (while it grows, it is the animation's). Also when the browser cancels
+      // the growth; an animation that was ended or replaced here says nothing.
+      made.onfinish = made.oncancel = () => running === made && grown();
     }
   };
 
@@ -679,9 +684,9 @@ export function createDock(doc: Document, handlers: DockHandlers, place: DockPla
       if (on === minimized) return;
       minimized = on;
       paintFold();
-      // (No animation here: the menu's fold and the strip's button change the bar in one step. Adding and Done are the
-      // bar's usual width change in `update`, strip included.)
-      reclamp();
+      // (No animation here: the menu's fold and the strip's button change the bar in one step, and end one that runs.
+      // Adding and Done are the bar's usual width change in `update`, strip included.)
+      grown();
     },
     update(view) {
       const before = shape();
