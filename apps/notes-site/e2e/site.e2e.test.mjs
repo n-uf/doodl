@@ -1,8 +1,8 @@
-// The built site in headless Chromium: the home and /install/ on a desktop, a narrow window and a phone.
-// Build first (`pnpm --filter doodl-notes-site build`), then `pnpm --filter doodl-notes-site test:browser`.
+// The built site in headless Chromium (or Firefox, or WebKit): the home and /install/ on a desktop, a narrow window
+// and a phone. Build first (`pnpm --filter doodl-notes-site build`), then `pnpm --filter doodl-notes-site test:browser`.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { chromium, firefox } from "playwright";
+import * as playwright from "playwright";
 import { serveDist } from "../scripts/serve-dist.mjs";
 
 const DESK = { viewport: { width: 1440, height: 900 } };
@@ -10,19 +10,26 @@ const NARROW = { viewport: { width: 768, height: 900 } };
 const TABLET = { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const SHOW_TAKES = 90_000;
-// NOTES_BROWSER=firefox runs the same set in Firefox (the nuf set `notes-site-firefox`).
-const FIREFOX = process.env.NOTES_BROWSER === "firefox";
+// NOTES_BROWSER=firefox|webkit runs the same checks in that engine (the nuf sets `notes-site-firefox` and
+// `notes-site-webkit*`); NOTES_PART=home|story|install one part alone.
+const ENGINE = process.env.NOTES_BROWSER || "chromium";
+const FIREFOX = ENGINE === "firefox";
+const only = (part) => !!process.env.NOTES_PART && process.env.NOTES_PART !== part && `NOTES_PART=${process.env.NOTES_PART}`;
 // (Playwright's Firefox gives a page a touch screen but not its media queries, so the page takes it for a mouse.)
 const NO_TOUCH = FIREFOX && "needs a touch screen's media queries";
+// How a test gets to read what was copied: a permission, or in Firefox a preference. DOODL_CHROMIUM: a Chromium of
+// one's own, as the packages' browser checks take it.
+const LAUNCH = {
+  chromium: { executablePath: process.env.DOODL_CHROMIUM || undefined },
+  firefox: { firefoxUserPrefs: { "dom.events.testing.asyncClipboard": true } },
+  webkit: {},
+};
+const PERMISSIONS = { chromium: ["clipboard-read", "clipboard-write"], firefox: [], webkit: ["clipboard-read"] };
 
 let site, browser;
 before(async () => {
   site = await serveDist();
-  browser = FIREFOX
-    ? // (Firefox gives a test the clipboard by a preference, not by a permission.)
-      await firefox.launch({ firefoxUserPrefs: { "dom.events.testing.asyncClipboard": true } })
-    : // DOODL_CHROMIUM: a Chromium of one's own, as the packages' browser checks take it.
-      await chromium.launch({ executablePath: process.env.DOODL_CHROMIUM || undefined });
+  browser = await playwright[ENGINE].launch(LAUNCH[ENGINE]);
 });
 after(async () => {
   await browser?.close();
@@ -31,9 +38,8 @@ after(async () => {
 
 /** A page that keeps what went wrong on it, what it asked for, and what moved by itself. */
 async function open(path, how, extra = {}) {
-  const options = { ...how, ...extra, acceptDownloads: true };
+  const options = { ...how, ...extra, acceptDownloads: true, permissions: PERMISSIONS[ENGINE] };
   if (FIREFOX) delete options.isMobile;
-  else options.permissions = ["clipboard-read", "clipboard-write"];
   const context = await browser.newContext(options);
   // Each layout shift nobody asked for, with what moved (Chromium tells; a part in a shadow tree has no name).
   await context.addInitScript(() => {
@@ -150,7 +156,7 @@ async function tracks(page) {
   await at(0);
 }
 
-describe("the home", () => {
+describe("the home", { skip: only("home") }, () => {
   for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
     test(`${name}, mouse: the show runs to its end with the bar at the right; Copy, Download, the tracker`, { timeout: SHOW_TAKES + 60_000 }, async () => {
       const { page, context, check } = await open("/", how);
@@ -189,14 +195,6 @@ describe("the home", () => {
       await context.close();
     });
   }
-
-  test("left alone, the story plays on by itself to its end", { timeout: 260_000 }, async () => {
-    const { page, context, check } = await open("/", DESK);
-    await page.waitForFunction(() => window.wall?.stage?.x >= 5.99, undefined, { timeout: 240_000 });
-    assert.ok(await page.evaluate(() => scrollY > innerHeight), "the page did not go on");
-    await check();
-    await context.close();
-  });
 
   // The demonstration's notes stay out of the browser's storage (apart() in the home's home.js), so a second tab with
   // its own demonstration can't mix in; a visitor's own notes are stored and pass between tabs as the tool does it.
@@ -338,7 +336,17 @@ describe("the home", () => {
   });
 });
 
-describe("/install/", () => {
+describe("the home left alone", { skip: only("story") }, () => {
+  test("the story plays on by itself to its end", { timeout: 260_000 }, async () => {
+    const { page, context, check } = await open("/", DESK);
+    await page.waitForFunction(() => window.wall?.stage?.x >= 5.99, undefined, { timeout: 240_000 });
+    assert.ok(await page.evaluate(() => scrollY > innerHeight), "the page did not go on");
+    await check();
+    await context.close();
+  });
+});
+
+describe("/install/", { skip: only("install") }, () => {
   for (const [name, how] of [["1440", DESK], ["768", NARROW]]) {
     test(`${name}, mouse: the bar follows the choice to the right; Copy and Download`, async () => {
       const { page, context, check } = await open("/install/", how);

@@ -1,5 +1,10 @@
-// The built site over HTTP, on this machine only, for the browser checks and the share image. A plain static server:
-// no rewrites, no redirects (vercel.json's are Vercel's to do), so an address that has no file is a 404.
+// The built site over HTTP, on this machine only: the one way every check serves it. A plain static server: no
+// rewrites, no redirects (vercel.json's are Vercel's to do), so an address that has no file is a 404.
+//
+// In a script: `const site = await serveDist()`, then `site.url` and `site.close()`. For a program that takes the
+// address as its argument: `node scripts/serve-dist.mjs -- <program> [args…]` runs it with the address added at the
+// end, closes the server when it ends and leaves with its exit code. With no program it prints the address and serves.
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -39,4 +44,18 @@ export async function serveDist(root = DIST) {
     url: `http://127.0.0.1:${address.port}`,
     close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); }),
   };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const site = await serveDist();
+  const [program, ...args] = process.argv.slice(process.argv.indexOf("--") < 0 ? process.argv.length : process.argv.indexOf("--") + 1);
+  if (!program) console.log(site.url);
+  else {
+    const child = spawn(program, [...args, `${site.url}/`], { stdio: "inherit" });
+    child.on("error", (error) => {
+      console.error(error.message);
+      process.exit(127);
+    });
+    child.on("exit", (code, signal) => void site.close().then(() => process.exit(signal ? 1 : code)));
+  }
 }
